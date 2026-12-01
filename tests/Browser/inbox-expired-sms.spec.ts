@@ -73,6 +73,13 @@ test.beforeAll(() => {
     artisan('db:seed', '--class=Database\\Seeders\\InboxBrowserSeeder', '--force');
 });
 
+test.afterAll(() => {
+    // The scenarios above leave #4820's reply window expired. InboxBrowserSeeder
+    // heals that on the next seed; this puts the canonical window back as soon
+    // as the file ends, including for a following spec that does not reseed.
+    artisan('sms:fixture-expired-card', '--restore');
+});
+
 test('one click queues the re-engagement SMS (the queued line appears)', async ({ page }) => {
     prepareExpired(true, true);
     await login(page);

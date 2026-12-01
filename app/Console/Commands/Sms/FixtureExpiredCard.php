@@ -16,13 +16,15 @@ use Illuminate\Support\Str;
  * #4820 ticket's conversation into the expired reply window, sets a
  * non-covering quiet-hours window (so a re-engagement QUEUES rather than
  * holding overnight), and toggles the phone identity / an active gateway /
- * a recent already-sent re-engagement per the flags.
+ * a recent already-sent re-engagement per the flags. `--restore` puts #4820's
+ * reply window back to its canonical unset state and drops the quiet-hours
+ * override, so a later spec is not left typing into an expired composer.
  */
 final class FixtureExpiredCard extends Command
 {
     use RunsWithinTenant;
 
-    protected $signature = 'sms:fixture-expired-card {--gateway} {--phone} {--duplicate}';
+    protected $signature = 'sms:fixture-expired-card {--gateway} {--phone} {--duplicate} {--restore}';
 
     protected $description = 'Seed the expired-window SMS re-engagement browser scenario on ticket #4820';
 
@@ -31,6 +33,20 @@ final class FixtureExpiredCard extends Command
         $p = DB::connection('pgsql_platform');
         /** @var object{id: string, tenant_id: string, conversation_id: string, customer_id: string} $t */
         $t = $p->table('tickets')->where('number', 4820)->first(['id', 'tenant_id', 'conversation_id', 'customer_id']);
+
+        if ($this->option('restore')) {
+            $p->table('conversations')->where('id', $t->conversation_id)->update([
+                'reply_window_state' => null,
+                'reply_window_expires_at' => null,
+            ]);
+            $this->withinTenant($t->tenant_id, function () use ($t): void {
+                app(SettingsRepository::class)->reset('sms.quiet_hours');
+                app(\App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($t->id);
+            });
+            $this->info('expired-card fixture restored on #4820');
+
+            return self::SUCCESS;
+        }
 
         // the seeder leaves open_ticket_id unset (the real flow stamps it when a
         // ticket opens); the reengage door 404s without it (C-10), so the fixture
