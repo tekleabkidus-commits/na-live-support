@@ -1,5 +1,5 @@
 import type { FunctionComponent } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { t } from '../i18n';
 import { config, earlierCursor, envelope, language, messages } from '../state';
@@ -178,7 +178,11 @@ export const Thread: FunctionComponent<{
 }> = ({ onStar, onShortcut, onLoadEarlier }) => {
     const list = messages.value.slice(-FOLD);
     const endRef = useRef<HTMLDivElement>(null);
-    useEffect(() => {
+    // Before paint, not after. A post-paint scrollIntoView moves the star row
+    // under an in-flight click: the button takes focus (the run-345 snapshot's
+    // active "5 of 5") and the click event is never delivered, so no POST
+    // /csat leaves. The retry passes because nothing is still scrolling.
+    useLayoutEffect(() => {
         endRef.current?.scrollIntoView({ block: 'end' });
     }, [list.length]);
     if (list.length === 0) {
@@ -240,6 +244,22 @@ export const Thread: FunctionComponent<{
     );
 };
 
+// One score per token+value, including a press whose click is then cancelled
+// and a remount of the same star during that gesture. A different star still
+// sends (the 1 h edit window). Keyboard activation is click-only, so both
+// events share this guard.
+const postedStars = new Set<string>();
+function postStar(
+    token: string,
+    score: number,
+    onStar: (token: string, score: number) => void,
+): void {
+    const key = token + '\0' + String(score);
+    if (postedStars.has(key)) return;
+    postedStars.add(key);
+    onStar(token, score);
+}
+
 /** D16/D17: the CSAT star row inline — a radiogroup; the thread simply carries on after it (BR-04). */
 export const StarRow: FunctionComponent<{
     token: string;
@@ -256,7 +276,11 @@ export const StarRow: FunctionComponent<{
                     aria-checked="false"
                     aria-label={t('csat.star', { n })}
                     class="nlw-star"
-                    onClick={() => onStar(token, n)}
+                    onPointerDown={(event) => {
+                        if (event.button !== 0) return;
+                        postStar(token, n, onStar);
+                    }}
+                    onClick={() => postStar(token, n, onStar)}
                 >
                     ★
                 </button>

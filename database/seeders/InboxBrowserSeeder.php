@@ -155,6 +155,25 @@ final class InboxBrowserSeeder extends Seeder
             app(\App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($kidistTicket);
         }
 
+        // #4820 (Yonas) is the thread scene. Its reply window is canonically
+        // unset — the insert never stamps either column. sms:fixture-expired-card
+        // (inbox-expired-sms.spec.ts) sets reply_window_state = 'expired', and
+        // the ticket-field heal above does not notice: ComposerPane then
+        // unmounts composer-input (canType is false while expired) for every
+        // later spec that types on Yonas. Restore both columns to NULL and
+        // reproject, the same every-seed refresh as #4802's closing window.
+        /** @var string|null $yonasTicket */
+        $yonasTicket = DB::table('ticket_list_items')->where('number', 4820)->value('ticket_id');
+        if (is_string($yonasTicket)) {
+            DB::table('conversations')
+                ->whereIn('id', DB::table('ticket_list_items')->where('ticket_id', $yonasTicket)->select('conversation_id'))
+                ->update([
+                    'reply_window_state' => null,
+                    'reply_window_expires_at' => null,
+                ]);
+            app(\App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($yonasTicket);
+        }
+
         // T-04: the seeded scene must be SEARCHABLE. The projector's direct
         // recomputeTicket path (deliberately) does not dispatch the indexer —
         // only the event-consuming path does — so browser fixtures feed the
