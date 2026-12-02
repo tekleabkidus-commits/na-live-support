@@ -89,6 +89,41 @@ async function openCopilotThread(page: Page): Promise<void> {
     await expect(page.getByTestId('composer')).toBeVisible();
 }
 
+/**
+ * Suggest, and if EC-09 refuses because the previous test in this file just
+ * drafted, wait out the cooldown and click once more.
+ *
+ * The panel sets the button disabled and announces "Cooling down"; it does
+ * not retry. A fresh page still has cooldownLeft 0, so the click is accepted
+ * and the server answer is the only signal. Run 343's 375px failure snapshot
+ * is that announcement plus "No suggestion yet" for the whole 15s; the retry
+ * passed because the 5s window had elapsed during the failure.
+ */
+async function suggestUntilCard(page: Page): Promise<void> {
+    const button = page.getByTestId('copilot-regenerate');
+    const card = page.getByTestId('card-text');
+    const pending = page.getByTestId('card-pending');
+    const cooling = page.locator('[data-testid="copilot-tab"] p[role="status"]');
+
+    await expect(button).toBeEnabled();
+    await button.click();
+    await expect(pending.or(card)).toBeVisible({ timeout: 15_000 });
+    if (await pending.isVisible()) {
+        await expect(pending).toBeHidden({ timeout: 15_000 });
+    }
+    if (await card.isVisible()) {
+        return;
+    }
+    await expect
+        .poll(async () => (await cooling.textContent()) ?? '', { timeout: 5_000 })
+        .toContain('Cooling down');
+    // Disabled until regenerate_cooldown_seconds elapses (default 5). The
+    // wait ends when the button enables; it is not a longer card timeout.
+    await expect(button).toBeEnabled({ timeout: 15_000 });
+    await button.click();
+    await expect(card).toBeVisible({ timeout: 15_000 });
+}
+
 test.describe('B8-S01 — the Copilot panel', () => {
     test('§A/§C/§D: six labelled regions in reading order with stamps; the draft card carries the meter as TEXT; Discard rests the region; axe-clean light + dark', async ({
         page,
@@ -174,8 +209,7 @@ test.describe('B8-S01 — the Copilot panel', () => {
         await page.getByTestId('tab-copilot').click();
         const tab = page.getByTestId('copilot-tab');
         await expect(tab).toBeVisible();
-        await page.getByTestId('copilot-regenerate').click();
-        await expect(page.getByTestId('card-text')).toBeVisible({ timeout: 15_000 });
+        await suggestUntilCard(page);
         for (const id of ['copilot-insert', 'copilot-regenerate', 'copilot-discard']) {
             const box = await page.getByTestId(id).boundingBox();
             expect(box?.height ?? 0, `${id} height`).toBeGreaterThanOrEqual(44);
