@@ -75,12 +75,7 @@ final class BrowserFixtureSeeder extends Seeder
 
     public function run(): void
     {
-        if (! app()->environment(['local', 'testing', 'ci'])) {
-            throw new RuntimeException(
-                'BrowserFixtureSeeder creates accounts with published credentials and must never run '
-                .'outside local/testing/ci.'
-            );
-        }
+        $this->requireFixtureEnvironment();
 
         $primary = $this->tenant('Fixture Operator A');
         $this->user($primary, self::PRIMARY_EMAIL);
@@ -117,6 +112,30 @@ final class BrowserFixtureSeeder extends Seeder
             $primary->identifier(),
             $second->identifier(),
         ));
+    }
+
+    /** Provision a login for a scenario that owns its entire workspace. */
+    public function authorizedScenarioAgent(string $tenantName, string $email): User
+    {
+        $this->requireFixtureEnvironment();
+        $tenant = $this->tenant($tenantName);
+        $agent = $this->user($tenant, $email);
+        app(\App\Domain\Rbac\RoleSeeder::class)->seed();
+        $role = \App\Models\Role::query()->where('name', 'Super Admin')->firstOrFail();
+        $agent->setAttribute('role_id', $role->identifier());
+        $agent->save();
+
+        return $agent;
+    }
+
+    private function requireFixtureEnvironment(): void
+    {
+        if (! app()->environment(['local', 'testing', 'ci'])) {
+            throw new RuntimeException(
+                'BrowserFixtureSeeder creates accounts with published credentials and must never run '
+                .'outside local/testing/ci.'
+            );
+        }
     }
 
     /**
