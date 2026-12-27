@@ -115,7 +115,7 @@ return [
         'similar' => 'ተመሳሳይ የተፈቱ ቲኬቶች',
         'similar_empty' => 'በእርስዎ ወሰን ውስጥ ተመሳሳይ የተፈታ ጥያቄ የለም።',
         'macros' => 'የማክሮ ጥቆማዎች',
-        'macros_seam' => 'ማክሮዎች ከአውቶሜሽን ሞጁሉ ጋር ይመጣሉ።',
+        'macros_seam' => 'ማክሮዎች እዚህ አይገኙም።',
         'state_pending' => 'በማሰብ ላይ…',
         'state_artifact' => 'ተጠቁሟል',
         'state_low_confidence' => 'ዝቅተኛ እርግጠኝነት',
