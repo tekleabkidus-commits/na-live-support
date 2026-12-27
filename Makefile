@@ -38,7 +38,7 @@ fresh:
 	@grep -q '^APP_KEY=base64' .env || { \
 		KEY=$$($(COMPOSE) exec -T app php artisan key:generate --show) && \
 		sed -i "s|^APP_KEY=.*|APP_KEY=$$KEY|" .env && \
-		$(COMPOSE) up -d app worker scheduler reverb; \
+		$(COMPOSE) up -d app worker lanes scheduler reverb; \
 	}
 	$(COMPOSE) exec app php artisan migrate:fresh --seed --force --database=pgsql_migrator
 	$(COMPOSE) exec -T minio sh -c "mc alias set local http://localhost:9000 minio_local minio_local_secret >/dev/null && mc mb --ignore-existing local/na-live-support"
@@ -53,9 +53,9 @@ fresh:
 # without it that race is a flaky test.
 reload:
 	$(COMPOSE) exec -T app php artisan octane:reload
-	$(COMPOSE) restart worker scheduler reverb
-	$(COMPOSE) up -d --wait app worker scheduler reverb
-	@echo "Octane reloaded; worker/scheduler/reverb restarted and healthy."
+	$(COMPOSE) restart worker lanes scheduler reverb
+	$(COMPOSE) up -d --wait app worker lanes scheduler reverb
+	@echo "Octane reloaded; worker/lanes/scheduler/reverb restarted and healthy."
 
 ## full Pest suite, run INSIDE the app container (parity; 'make up' first)
 ## The `soak` group is EXCLUDED here and run by `make soak` — see that target.

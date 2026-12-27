@@ -1265,6 +1265,10 @@ entries:
       here means a deterministic kill-point drill, not a literal SIGKILL of a
       container — see the Doc01 AC-03 row for why the harness cannot host the literal
       version, and Doc 18 FR-23 for the scheduled monthly staging drill that can.
+      ADDED 2026-12-27 (ADR 0025): a real `lanes:work` process IS SIGKILLed in mid-send
+      against a real socket, and the next worker decides the row without a second send
+      (tests/Feature/Conversations/LaneSupervisorTest.php). The container-level kill
+      stays with Doc 18 FR-23.
 
   - ac_ref: "Doc04 FS-05"
     suite_path: tests/Feature/Conversations/DeadLetterTest.php

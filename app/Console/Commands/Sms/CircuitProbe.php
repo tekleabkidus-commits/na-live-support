@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands\Sms;
 
 use App\Domain\Sms\Failover\CircuitBreaker;
-use App\Models\Tenant;
-use App\Support\Tenancy\RunsWithinTenant;
+use App\Support\Tenancy\VisitsActiveTenants;
 use DateTimeImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +19,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class CircuitProbe extends Command
 {
-    use RunsWithinTenant;
+    use VisitsActiveTenants;
 
     protected $signature = 'sms:circuit-probe';
 
@@ -32,17 +31,17 @@ final class CircuitProbe extends Command
         $row = DB::selectOne('SELECT clock_timestamp() AS now');
         $now = new DateTimeImmutable($row->now);
         $totals = ['half_opened' => 0, 'closed' => 0, 'reopened' => 0];
-        foreach (Tenant::query()->pluck('id') as $tenantId) {
-            if (! is_string($tenantId)) {
-                continue;
-            }
-            $counts = $this->withinTenant($tenantId, static fn (): array => $breaker->probe($now));
-            foreach ($counts as $k => $v) {
-                $totals[$k] += $v;
-            }
-        }
+        $failed = $this->visitActiveTenants(
+            'Doc 14 FR-09 circuit probe: tenants with an SMS gateway',
+            'SELECT tenant_id FROM sms_gateways WHERE deleted_at IS NULL',
+            function () use ($breaker, $now, &$totals): void {
+                foreach ($breaker->probe($now) as $k => $v) {
+                    $totals[$k] += $v;
+                }
+            },
+        );
         $this->info(sprintf('sms circuits: %d half-opened, %d closed, %d re-opened', $totals['half_opened'], $totals['closed'], $totals['reopened']));
 
-        return self::SUCCESS;
+        return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }
 }

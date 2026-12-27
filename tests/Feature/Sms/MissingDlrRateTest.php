@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Console\Commands\Sms\MissingDlrRate;
 use App\Domain\Sms\Pipeline\EnqueueSms;
 use App\Domain\Sms\Pipeline\SendRequest;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 
@@ -43,26 +42,30 @@ it('over-threshold silence degrades the gateway once (transition-only, evented, 
     expect(DB::table('sms_messages')->where('gateway_id', $geez->identifier())->where('state', 'sent')->count())->toBe(10)
         ->and($geez->health)->toBe('healthy');
 
-    // two hours from now, every one of those rows is silent past the one-hour grace
-    Artisan::call('sms:missing-dlr-rate', ['--now' => (int) ((microtime(true) + 2 * 3600) * 1_000_000)]);
-    bindTenant($scene['tenant']);
+    try {
+        // two hours from now, every one of those rows is silent past the one-hour grace
+        runScheduledCommand('sms:missing-dlr-rate', ['--now' => (int) ((microtime(true) + 2 * 3600) * 1_000_000)]);
+        bindTenant($scene['tenant']);
 
-    $geez->refresh();
-    expect($geez->health)->toBe('degraded')->and($geez->circuit_state)->toBe('closed');
-    $healthEvents = smsPipeOutbox('sms.gateway.health_changed');
-    expect($healthEvents)->toHaveCount(1);
-    expect(json_decode($healthEvents[0]->payload, true, flags: JSON_THROW_ON_ERROR)['new_health'])->toBe('degraded');
-    $line = implode("\n", array_map(static fn (array $r): string => json_encode($r, JSON_THROW_ON_ERROR), $records));
-    expect($line)->toContain('sms.dlr.missing_rate');
+        $geez->refresh();
+        expect($geez->health)->toBe('degraded')->and($geez->circuit_state)->toBe('closed');
+        $healthEvents = smsPipeOutbox('sms.gateway.health_changed');
+        expect($healthEvents)->toHaveCount(1);
+        expect(json_decode($healthEvents[0]->payload, true, flags: JSON_THROW_ON_ERROR)['new_health'])->toBe('degraded');
+        $line = implode("\n", array_map(static fn (array $r): string => json_encode($r, JSON_THROW_ON_ERROR), $records));
+        expect($line)->toContain('sms.dlr.missing_rate');
 
-    // the reference gateway sent nothing: below MIN_SAMPLE, no verdict
-    /** @var App\Models\SmsGateway $reference */
-    $reference = App\Models\SmsGateway::query()->where('name', 'Reference aggregator (FIXTURE profile)')->firstOrFail();
-    expect($reference->health)->toBe('healthy');
+        // the reference gateway sent nothing: below MIN_SAMPLE, no verdict
+        /** @var App\Models\SmsGateway $reference */
+        $reference = App\Models\SmsGateway::query()->where('name', 'Reference aggregator (FIXTURE profile)')->firstOrFail();
+        expect($reference->health)->toBe('healthy');
 
-    // TRANSITION-ONLY: a second sweep re-emits nothing for the unchanged health
-    Artisan::call('sms:missing-dlr-rate', ['--now' => (int) ((microtime(true) + 2 * 3600) * 1_000_000)]);
-    bindTenant($scene['tenant']);
-    expect(smsPipeOutbox('sms.gateway.health_changed'))->toHaveCount(1)
-        ->and(MissingDlrRate::MIN_SAMPLE)->toBe(10)->and(MissingDlrRate::THRESHOLD)->toBe(0.5);
+        // TRANSITION-ONLY: a second sweep re-emits nothing for the unchanged health
+        runScheduledCommand('sms:missing-dlr-rate', ['--now' => (int) ((microtime(true) + 2 * 3600) * 1_000_000)]);
+        bindTenant($scene['tenant']);
+        expect(smsPipeOutbox('sms.gateway.health_changed'))->toHaveCount(1)
+            ->and(MissingDlrRate::MIN_SAMPLE)->toBe(10)->and(MissingDlrRate::THRESHOLD)->toBe(0.5);
+    } finally {
+        cleanupTenants([$scene['tenant']->identifier()]);
+    }
 });

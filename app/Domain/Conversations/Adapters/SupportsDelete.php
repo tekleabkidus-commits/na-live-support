@@ -9,8 +9,12 @@ namespace App\Domain\Conversations\Adapters;
  *
  * Gated by the `telegram.message.delete` permission key where the surface is Telegram
  * (the KEY is wired this session; Telegram behavior is Doc 05's — pre-agreed bucket).
+ *
+ * `$channelMeta` is {@see ChannelContext}: which endpoint (and business connection)
+ * the conversation belongs to. Same meaning as OutboundMessage::$channelMeta (ADR 0023).
  */
 interface SupportsDelete
 {
-    public function deleteMessage(string $externalChatId, string $externalMessageId): SendResult;
+    /** @param array<string, mixed> $channelMeta */
+    public function deleteMessage(string $externalChatId, string $externalMessageId, array $channelMeta = []): SendResult;
 }

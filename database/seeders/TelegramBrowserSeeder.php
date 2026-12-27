@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Models\Customer;
 use App\Models\TelegramBot;
 use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\RlsSession;
@@ -83,13 +84,8 @@ final class TelegramBrowserSeeder extends Seeder
                 'mode' => 'business',
                 'bot_token' => '8144038601:FAKECREDbrowserfixturebrowserfixture',
             ]);
-            DB::update(
-                "UPDATE telegram_bots SET health_status = 'down', health_changed_at = clock_timestamp() - interval '41 minutes',
-                        webhook_pending_updates = 912, last_inbound_at = clock_timestamp() - interval '41 minutes',
-                        last_polled_at = clock_timestamp() WHERE id = ?",
-                [$downBot->id],
-            );
         }
+        $this->keepDown($downBot, $row->id);
 
         // A paused, reply-refused connection on the down bot (F03's second row).
         if (! DB::table('telegram_business_connections')->where('bot_id', $downBot->id)->exists()) {
@@ -225,5 +221,37 @@ final class TelegramBrowserSeeder extends Seeder
 
         app(TenantContext::class)->clear();
         app(RlsSession::class)->clear();
+    }
+
+    /**
+     * The scheduler polls every active bot each 5 minutes, beside the browser suite, and writes
+     * the health it computes (FR-29). So "down" needs its cause: replies that failed within the
+     * last hour. Repeated on every seed, because that hour passes.
+     */
+    private function keepDown(TelegramBot $bot, string $tenantId): void
+    {
+        $chat = ['tenant_id' => $tenantId, 'channel' => 'telegram', 'channel_ref_id' => $bot->id, 'external_chat_id' => '900000003'];
+        $conversationId = DB::table('conversations')->where($chat)->value('id');
+        if (! is_string($conversationId)) {
+            $customer = Customer::query()->create([
+                'display_name' => 'Fixture Down Player', 'username' => '@fixture_down_player',
+                'is_shell' => true, 'created_source' => 'staff',
+            ]);
+            $conversationId = (string) Str::uuid7();
+            DB::table('conversations')->insert($chat + ['id' => $conversationId, 'customer_id' => $customer->identifier()]);
+        }
+        foreach (range(1, 3) as $i) {
+            DB::table('messages')->insert([
+                'id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $conversationId,
+                'direction' => 'out', 'author_type' => 'agent', 'kind' => 'text', 'body' => 'fixture failed reply '.$i,
+                'delivery_state' => 'failed_final', 'delivery_error' => json_encode(['reason' => 'blocked_by_user']),
+            ]);
+        }
+        DB::update(
+            "UPDATE telegram_bots SET health_status = 'down', health_changed_at = clock_timestamp() - interval '41 minutes',
+                    webhook_pending_updates = 912, last_inbound_at = clock_timestamp() - interval '41 minutes',
+                    last_polled_at = clock_timestamp() WHERE id = ?",
+            [$bot->id],
+        );
     }
 }

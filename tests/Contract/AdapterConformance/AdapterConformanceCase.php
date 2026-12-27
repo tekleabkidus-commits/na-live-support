@@ -179,9 +179,11 @@ abstract class AdapterConformanceCase extends TestCase
             DeliveryFailureReason::WindowExpired->value => false,
             DeliveryFailureReason::InvalidContent->value => false,
             // A-20 (S23 plan approval): the two Doc 05 document-required rows,
-            // added in the same commit as their enum cases — the ONLY sanctioned
-            // edit to this suite since it froze.
+            // added in the same commit as their enum cases — the first
+            // sanctioned edit to this suite since it froze.
             DeliveryFailureReason::ConnectionPaused->value => false,
+            // ADR 0025 (owner ruling 2026-12-27): added with its enum case, the A-20 way.
+            DeliveryFailureReason::DeliveryUnknown->value => false,
             DeliveryFailureReason::RateLimited->value => true,
             DeliveryFailureReason::NetworkError->value => true,
             DeliveryFailureReason::ChannelUnavailable->value => true,

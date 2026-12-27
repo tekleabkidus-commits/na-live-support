@@ -171,14 +171,62 @@ final class MessageRepository
      */
     public function updateDeliveryState(Message $message, string $state, ?array $deliveryError = null): void
     {
+        $this->writeDeliveryState(Message::query()->whereKey($message->identifier()), $message, $state, $deliveryError);
+    }
+
+    /**
+     * The same write, only while the row is still in `$from`.
+     *
+     * @param  array<string, mixed>|null  $deliveryError
+     * @return bool false when another process moved the row first; `$message` then shows its real state
+     */
+    public function moveDeliveryState(Message $message, string $from, string $to, ?array $deliveryError = null): bool
+    {
+        return $this->writeDeliveryState(
+            Message::query()->whereKey($message->identifier())->where('delivery_state', $from),
+            $message,
+            $to,
+            $deliveryError,
+        ) === 1;
+    }
+
+    /**
+     * @param  \Illuminate\Database\Eloquent\Builder<Message>  $row
+     * @param  array<string, mixed>|null  $deliveryError
+     */
+    private function writeDeliveryState(\Illuminate\Database\Eloquent\Builder $row, Message $message, string $state, ?array $deliveryError): int
+    {
         $update = ['delivery_state' => $state];
 
         if ($deliveryError !== null) {
             $update['delivery_error'] = json_encode($deliveryError, JSON_THROW_ON_ERROR);
         }
 
-        Message::query()->whereKey($message->identifier())->update($update);
+        $written = $row->update($update);
         $message->refresh();
+
+        return $written;
+    }
+
+    /**
+     * The parts of one split text, in order (Doc 05 FR-16; `channel_meta.split`, ADR 0025).
+     *
+     * @return list<Message>
+     */
+    public function splitParts(Message $part): array
+    {
+        $split = $part->splitPosition();
+        if ($split === null) {
+            return [$part];
+        }
+
+        return array_values(Message::query()
+            ->where('conversation_id', $part->conversation_id)
+            ->where('direction', 'out')
+            ->where('channel_meta->split->id', $split['id'])
+            ->orderByRaw("(channel_meta->'split'->>'index')::int")
+            ->get()
+            ->all());
     }
 
     /**

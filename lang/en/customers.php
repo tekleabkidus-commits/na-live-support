@@ -232,7 +232,7 @@ return [
         'type_phone' => 'Phone',
         'type_email' => 'Email',
         'audit_tab' => 'Audit',
-        'audit_seam' => 'Full audit depth arrives with the audit module (Doc 17). The trail is already being written.',
+        'audit_seam' => 'The full history is not shown here yet. Every change is already being recorded.',
         'rating_history' => 'Rating history',
         'undo_open' => 'Undo a merge',
     ],

@@ -14,6 +14,7 @@ use App\Domain\Conversations\Adapters\InboundSender;
 use App\Domain\Conversations\Adapters\NormalizedInbound;
 use App\Domain\Conversations\Adapters\OutboundMessage;
 use App\Domain\Conversations\Adapters\SendResult;
+use App\Domain\Conversations\Adapters\SplitsLongText;
 use App\Domain\Conversations\Adapters\SupportsDelete;
 use App\Domain\Conversations\Adapters\SupportsEdit;
 use App\Domain\Conversations\Adapters\SupportsTyping;
@@ -51,7 +52,7 @@ use Throwable;
  * - Telegram's `date` is METADATA (EC-13/ADR 0010): preserved exact in
  *   occurredAt/channel_meta, never an ordering input.
  */
-final class TelegramAdapter implements ChannelAdapter, SupportsDelete, SupportsEdit, SupportsTyping
+final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsDelete, SupportsEdit, SupportsTyping
 {
     /**
      * @param  Closure(array<string, mixed>): string  $tokenResolver
@@ -173,7 +174,11 @@ final class TelegramAdapter implements ChannelAdapter, SupportsDelete, SupportsE
 
             return SendResult::sent(is_scalar($externalId) ? (string) $externalId : null);
         } catch (TelegramApiError|TelegramTransportError $e) {
-            $classified = ErrorClassifier::classify($e);
+            // The Bot API has no idempotency key: when the answer was lost, sending again
+            // could be a second copy of the same message (ADR 0025).
+            $classified = $e instanceof TelegramTransportError && $e->mayHaveArrived
+                ? new AdapterError(DeliveryFailureReason::DeliveryUnknown)
+                : ErrorClassifier::classify($e);
             // R-05: a 429 feeds the adaptive slowdown penalty.
             if ($rateLimiter instanceof Outbound\TelegramRateLimiter && $classified->reason === DeliveryFailureReason::RateLimited) {
                 $rateLimiter->penalize($botId);
@@ -181,6 +186,12 @@ final class TelegramAdapter implements ChannelAdapter, SupportsDelete, SupportsE
 
             return SendResult::failed($classified);
         }
+    }
+
+    /** FR-16. */
+    public function splitText(string $text, string $language): array
+    {
+        return array_column(Outbound\MessageSplitter::split($text, $this->capabilities->maxText, $language), 'text');
     }
 
     public function capabilities(): Capabilities
@@ -195,29 +206,30 @@ final class TelegramAdapter implements ChannelAdapter, SupportsDelete, SupportsE
         return AdapterHealth::ok();
     }
 
-    public function sendTyping(string $externalChatId): void
+    public function sendTyping(string $externalChatId, array $channelMeta = []): void
     {
         if (! $this->capabilities->supportsTyping) {
             throw new DomainException('typing is not in this bot\'s declared capability set.');
         }
 
         try {
-            $token = ($this->tokenResolver)([]);
-            $this->api->call($token, 'sendChatAction', ['chat_id' => $externalChatId, 'action' => 'typing']);
+            $token = ($this->tokenResolver)($channelMeta);
+            // FR-19: business_connection_id where applicable.
+            $this->api->call($token, 'sendChatAction', ['chat_id' => $externalChatId, 'action' => 'typing'] + $this->connectionParams($channelMeta));
         } catch (Throwable) {
             // FR-19: typing is best-effort; failures (incl. no resolvable bot
             // context) are silently ignored.
         }
     }
 
-    public function editMessage(string $externalChatId, string $externalMessageId, \App\Domain\Conversations\Adapters\DeliverablePayload $payload): SendResult
+    public function editMessage(string $externalChatId, string $externalMessageId, \App\Domain\Conversations\Adapters\DeliverablePayload $payload, array $channelMeta = []): SendResult
     {
         if (! $this->capabilities->supportsEdit) {
             return SendResult::failed(new AdapterError(DeliveryFailureReason::InvalidContent));
         }
 
         try {
-            $token = ($this->tokenResolver)([]);
+            $token = ($this->tokenResolver)($channelMeta);
         } catch (Throwable) {
             return SendResult::failed(new AdapterError(DeliveryFailureReason::CredentialsUnavailable));
         }
@@ -227,7 +239,7 @@ final class TelegramAdapter implements ChannelAdapter, SupportsDelete, SupportsE
                 'chat_id' => $externalChatId,
                 'message_id' => (int) $externalMessageId,
                 'text' => (string) $payload->body,
-            ]);
+            ] + $this->connectionParams($channelMeta));
 
             return SendResult::sent($externalMessageId);
         } catch (TelegramApiError|TelegramTransportError $e) {
@@ -235,23 +247,33 @@ final class TelegramAdapter implements ChannelAdapter, SupportsDelete, SupportsE
         }
     }
 
-    public function deleteMessage(string $externalChatId, string $externalMessageId): SendResult
+    public function deleteMessage(string $externalChatId, string $externalMessageId, array $channelMeta = []): SendResult
     {
         if (! $this->capabilities->supportsDelete) {
             return SendResult::failed(new AdapterError(DeliveryFailureReason::InvalidContent));
         }
 
         try {
-            $token = ($this->tokenResolver)([]);
+            $token = ($this->tokenResolver)($channelMeta);
         } catch (Throwable) {
             return SendResult::failed(new AdapterError(DeliveryFailureReason::CredentialsUnavailable));
         }
 
         try {
-            $this->api->call($token, 'deleteMessage', [
-                'chat_id' => $externalChatId,
-                'message_id' => (int) $externalMessageId,
-            ]);
+            $connection = $this->connectionParams($channelMeta);
+
+            if ($connection === []) {
+                $this->api->call($token, 'deleteMessage', [
+                    'chat_id' => $externalChatId,
+                    'message_id' => (int) $externalMessageId,
+                ]);
+            } else {
+                // The Bot API's deleteMessage takes no connection: a message sent on
+                // behalf of a business account is deleted by its own method.
+                $this->api->call($token, 'deleteBusinessMessages', $connection + [
+                    'message_ids' => [(int) $externalMessageId],
+                ]);
+            }
 
             return SendResult::sent($externalMessageId);
         } catch (TelegramApiError|TelegramTransportError $e) {
@@ -328,14 +350,24 @@ final class TelegramAdapter implements ChannelAdapter, SupportsDelete, SupportsE
         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
     }
 
+    /**
+     * FR-16: an act on a business conversation names its connection; a direct one
+     * names nothing.
+     *
+     * @param  array<string, mixed>  $channelMeta
+     * @return array<string, string>
+     */
+    private function connectionParams(array $channelMeta): array
+    {
+        $connectionId = $channelMeta['business_connection_id'] ?? null;
+
+        return is_string($connectionId) && $connectionId !== '' ? ['business_connection_id' => $connectionId] : [];
+    }
+
     /** @return array{0: string, 1: array<string, mixed>} [method, params] by payload kind (FR-16's mapping grows at step 7). */
     private function sendCall(OutboundMessage $message): array
     {
-        $params = ['chat_id' => $message->externalChatId];
-
-        if (is_string($message->channelMeta['business_connection_id'] ?? null)) {
-            $params['business_connection_id'] = $message->channelMeta['business_connection_id'];
-        }
+        $params = ['chat_id' => $message->externalChatId] + $this->connectionParams($message->channelMeta);
 
         if ($message->payload->kind === DeliverableKind::Text) {
             return ['sendMessage', $params + ['text' => (string) $message->payload->body]];

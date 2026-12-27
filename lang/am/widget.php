@@ -273,7 +273,7 @@ return [
         'px' => 'ፒክስል',
         'icon' => 'የአስጀማሪ አዶ',
         'icon_upload' => 'ስቀል',
-        'icon_upload_note' => 'ብጁ አዶዎች ከንብረት ቤተ-መጻሕፍት ጋር ይመጣሉ።',
+        'icon_upload_note' => 'ብጁ አዶዎች ገና አይገኙም።',
         'font' => 'ቅርጸ-ቁምፊ',
         'font_note' => 'የተመረጠ ዝርዝር ብቻ — የኢትዮጵያዊ ፊደል ሽፋን የሌለው ቅርጸ-ቁምፊ አማርኛ ለሚያገለግል ተከራይ ሊመረጥ አይችልም።',
         'font_inter_noto_ethiopic' => 'Inter + Noto Sans Ethiopic',

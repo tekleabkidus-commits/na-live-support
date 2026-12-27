@@ -26,6 +26,120 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## TELEGRAM-ONLY MVP LAUNCH — THE FIVE LAUNCH FIXES (2026-12-27)
+
+**Owner ruling:** go live with Telegram only. Docs 15–17 are paused. The full browser battery and
+the load tests wait until after launch. No CI gate is disabled or weakened.
+
+| # | Fix | Where | Proven by |
+|---|---|---|---|
+| 1 | The lane worker tells the adapter which bot and which business connection to use | `ChannelContext`, `LaneWorker`, `InboundPersister` (ADR 0023) | `LaneRoundtripTest` |
+| 2 | Edit, delete and typing use the same bot and connection | `SupportsEdit/Delete/Typing`, `MessageEditing`, `TypingSignals`, `ChatbotTurn`, `TelegramAdapter` (ADR 0023) | `LaneRoundtripTest` |
+| 3 | A `lanes` service runs one `lanes:work` per active tenant and picks up new tenants without a restart | `lanes:supervise`, `docker/compose.yaml` (ADR 0024) | `LaneSupervisorTest` (real processes) |
+| 4 | Live-screen pushes have their own supervised queue and reach the `reverb` service | `broadcasts` family, `config/broadcasting.php` (ADR 0024) | `BroadcastFamilyTest`, `BroadcastDeliveryTest` (real Reverb) |
+| 5 | Developer notes removed from agent screens, English and Amharic | `lang/*/inbox.php`, `customers.php`, `ai.php`, `widget.php` | `NoDeveloperNotesInCopyTest` |
+
+**Found on the way and fixed, because fix 1 needs it:** nothing ever wrote
+`conversations.business_connection_id`, so no business reply could have left on the right line.
+
+**Fail-first:** `LaneRoundtripTest` on `f67eaa8` = 6 failed / 6; on this branch = 6 passed / 6.
+
+**Test run (sandbox, services in containers, app native on PHP 8.4):** Conversations + Telegram +
+Contract 222 passed / 222. Wider run 1,780 tests: 1,727 passed, 10 skipped, 43 red. Of the 43, 41 were re-run and
+pass: they had failed because files were split from their shared helpers, one PHP build lacks
+`GLOB_BRACE`, and one timing test ran under load. The other 2 (`SidecarContractTest`) need the
+SMPP sidecar and were **not run**. `make gates` 17/17. The gates that normally enter the app
+container ran natively through their own `RUNNING_IN_CONTAINER` branch; no gate file changed.
+**Not run here:** the app Docker image (it cannot build in the sandbox), `StackSmokeTest`, the
+browser battery, `tests/Performance`. CI runs the first three on the pull request.
+
+### The three problems that had to be fixed BEFORE launch — FIXED (owner ruling 2026-12-27)
+
+| # | Before | Now | Proven by |
+|---|---|---|---|
+| 1 | Five scheduled commands crashed on every run | They visit each active tenant themselves (`VisitsActiveTenants`). Two SMS commands had the same fault and are fixed too. One tenant's failure does not stop the others | `ScheduledCommandsTest` starts every tenant command from the real schedule, as its own process, with no tenant bound |
+| 2 | A message stuck in `sending` blocked its conversation for ever | `lanes:work` runs `SendingReconciler` at start and every 10 seconds (ADR 0025). Telegram cannot recognise a repeated send, so a message that may have arrived is marked failed ("delivery_unknown") and **never re-sent by itself** | `LaneSupervisorTest` (a real worker killed in mid-send), `LostAnswerTest` (real sockets), `NodeKillReplayDrillTest` |
+| 3 | Text over 4,096 characters failed | It leaves as parts "(part 1/3)", in order. A part never passes an earlier one (Doc 05 FR-16/EC-09) | `SplitTextLaneTest`, `LaneRoundtripTest` (direct and business) |
+
+**Found on the way and fixed, because "never twice" needs it:**
+
+- A timeout was treated as "not sent" and retried up to five times. Now it is retried only when the
+  message certainly never left.
+- cURL repeated a send by itself when a kept-open connection closed (seen: one call, two requests).
+- FR-13's manual retry had no door. It is now a route (`tickets.reply`, audited) and a
+  "Send again" button on a failed reply. EC-09 needs it to resume from the failed part.
+- `telegram:window-sweep` published its event outside a transaction and would have crashed on its
+  first real window.
+
+**Test run after these fixes:** 2,117 tests: 2,069 passed, 13 skipped, 35 red. Of the 35, 27 were
+sandbox limits (test files split from their shared helpers, a substitute PHP build) and pass when
+re-run properly. The other 8 were **not run**: `StackSmokeTest` (6) needs the app container,
+`SidecarContractTest` (2) needs the SMPP sidecar. `make lint` exit 0. `make gates` 17/17. With each
+fix switched off, its tests fail. Output: `docs/evidence/launch-telegram/`.
+
+**Not proven:** the "Send again" button was rendered and type-checked, but no browser test presses it.
+
+### The wrong-tag bug — FIXED (owner ruling 2026-12-27; it was already on `main`)
+
+The tag picker could add a tag from an **older** search: a slow answer replaced a newer one, and
+Enter picked from the old list while the new search was still running. Now only the answer to the
+latest search fills the list, a new search empties it at once, and Enter does nothing until that
+answer is there ("Searching…"). The row action and the bulk action share the picker, so both are
+fixed. "Assign to…" uses the same search code and could have picked the wrong person; it is fixed
+by the same change but has no late-answer test of its own.
+
+**Proven by** `inbox-shortcuts.spec.ts` "the tag picker (row / bulk) never adds a tag that belongs
+to an older search", on the real app: old code 2 failed / 2, half of the fix 2 failed / 2, now
+2 passed / 2 (`docs/evidence/launch-telegram/wrong-tag-red-before.txt`).
+
+**Test run on this branch with the latest `main` merged in (#2, #4):** 1,495 PHP tests of the suites
+the merge touches: 1,454 passed, 10 skipped, 31 red. 30 of the 31 were the same sandbox limits as above;
+the other was `LockoutTest` (a per-minute limit, once, on a busy machine; cause not proven). All
+pass when re-run: 68 / 68, and `LockoutTest` 3 times out of 3. Browser, on the real app:
+`inbox-shortcuts` 10 / 10, `inbox-bulk` 2 / 2. `make lint` exit 0. `make gates` 17/17.
+
+### The "down" test bot was healed by the health check — FIXED (test data only)
+
+CI on `cbbb791`, one of two browser runs: two S06 tests in `telegram-screens.spec.ts` failed on all
+three tries. Cause: the scheduler fix on this branch. `telegram:health-poll` used to crash before it
+reached a bot; now it really runs every 5 minutes, and it correctly set the seeded "down" bot to
+healthy, because nothing was wrong with it. `TelegramBrowserSeeder` now gives that bot the cause:
+replies that failed in the last hour. No test and no product code was changed for it.
+
+**Proven by** a new test in `ScheduledCommandsTest` that runs the real seeders and the real poll
+(red on the old data), and by the screens with the poll firing beside them: old data 5 failed of 6,
+new data 28 / 28 (`docs/evidence/launch-telegram/down-bot-fixture.txt`).
+
+### Known limits around sending
+
+- **HTTP 5xx from Telegram is retried** (Doc 05 FR-18/AC-05). Owner ruling 2026-12-27: keep it. If
+  Telegram's gateway answered 5xx after delivering, the customer would get a second copy. Rare.
+- When Telegram says "wait N seconds" (429), the lane uses its own waiting times and not N.
+- Two separate replies sent within milliseconds of each other can enter the lane swapped, because
+  production runs four `telegram-out` workers. Parts of one split text cannot.
+
+### After-launch work
+
+- **The three star-rating problems in `widget/src/panel/components/Thread.tsx`** (owner ruling: after launch). The
+  `widget-csat.spec.ts` browser test stays as it is, enabled and strict; it was flaky on PR #1.
+- **Two more browser tests can fail by timing and pass on retry**; neither is changed here.
+  `inbox-mobile-interactions.spec.ts` "SWIPE-RIGHT CLAIM" (once in CI) clicks before the first-visit help
+  box has opened. `customers-directory.spec.ts` "G03" (only on a slow local machine) reads the
+  count before the list has loaded.
+- **The health check calls a bot "healthy" when Telegram refuses the question** (for example a revoked
+  token). It stores the error, but `TelegramHealthPoll`'s own comment promises at least "degraded".
+  It was like this before; needs an owner decision.
+- **"Load earlier messages" (`widget-frames.spec.ts:126`)** fails now and then and passes on retry,
+  also on branches without this work. Owner ruling: after launch. The test is unchanged.
+- **About 180 admin-screen texts still carry spec codes** such as "(BR-05)" (AI back office 19,
+  knowledge base 53, workflow 104, SMS 4). The groups are named in `NoDeveloperNotesInCopyTest`, so
+  no agent screen can join them.
+- Staff edit, staff delete and staff typing work end to end but no screen calls them yet.
+- A failed edit or delete at Telegram is not shown to anybody (`MessageEditing` ignores the result).
+- A customer who writes to one hybrid bot both directly and through the business account has one
+  conversation, not two (Doc 05 FR-11/EC-04). Replies follow the line used last.
+- `tenant:provision-retry` still queues on `default`, which nothing reads.
+
 ## SESSION-03 (S19) launch incident note
 
 SESSION-03 launch ran in concurrent sessions; `ba014d9` contains cross-verified

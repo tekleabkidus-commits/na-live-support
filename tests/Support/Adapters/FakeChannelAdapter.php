@@ -8,6 +8,7 @@ use App\Domain\Conversations\Adapters\AdapterError;
 use App\Domain\Conversations\Adapters\AdapterHealth;
 use App\Domain\Conversations\Adapters\Capabilities;
 use App\Domain\Conversations\Adapters\ChannelAdapter;
+use App\Domain\Conversations\Adapters\DedupesSends;
 use App\Domain\Conversations\Adapters\DeliverableKind;
 use App\Domain\Conversations\Adapters\DeliverablePayload;
 use App\Domain\Conversations\Adapters\DeliveryFailureReason;
@@ -16,6 +17,7 @@ use App\Domain\Conversations\Adapters\InboundSender;
 use App\Domain\Conversations\Adapters\NormalizedInbound;
 use App\Domain\Conversations\Adapters\OutboundMessage;
 use App\Domain\Conversations\Adapters\SendResult;
+use App\Domain\Conversations\Adapters\SendState;
 use App\Domain\Conversations\Adapters\SupportsDelete;
 use App\Domain\Conversations\Adapters\SupportsEdit;
 use App\Domain\Conversations\Adapters\SupportsTyping;
@@ -39,7 +41,7 @@ use InvalidArgumentException;
  *  text?, media?: [{kind, url, mime, bytes?, width?, height?, duration?}],
  *  reply_to?, occurred_at (ISO-8601)}
  */
-class FakeChannelAdapter implements ChannelAdapter, SupportsDelete, SupportsEdit, SupportsTyping
+class FakeChannelAdapter implements ChannelAdapter, DedupesSends, SupportsDelete, SupportsEdit, SupportsTyping
 {
     /** @var list<OutboundMessage> */
     public array $sent = [];
@@ -59,6 +61,9 @@ class FakeChannelAdapter implements ChannelAdapter, SupportsDelete, SupportsEdit
     private AdapterHealth $health;
 
     private int $externalIdSequence = 0;
+
+    /** @var array<string, SendResult> */
+    private array $accepted = [];
 
     public function __construct(private readonly Capabilities $capabilities)
     {
@@ -123,13 +128,23 @@ class FakeChannelAdapter implements ChannelAdapter, SupportsDelete, SupportsEdit
             return $refusal;
         }
 
-        $this->sent[] = $message;
-
-        if ($this->scriptedResults !== []) {
-            return array_shift($this->scriptedResults);
+        // DedupesSends: a key this channel already accepted answers the first result again.
+        $key = $message->idempotencyKey;
+        if ($key !== null && isset($this->accepted[$key])) {
+            return $this->accepted[$key];
         }
 
-        return SendResult::sent('fake-out-'.(++$this->externalIdSequence));
+        $this->sent[] = $message;
+
+        $result = $this->scriptedResults !== []
+            ? array_shift($this->scriptedResults)
+            : SendResult::sent('fake-out-'.(++$this->externalIdSequence));
+
+        if ($key !== null && $result->state === SendState::Sent) {
+            $this->accepted[$key] = $result;
+        }
+
+        return $result;
     }
 
     public function capabilities(): Capabilities
@@ -142,7 +157,7 @@ class FakeChannelAdapter implements ChannelAdapter, SupportsDelete, SupportsEdit
         return $this->health;
     }
 
-    public function sendTyping(string $externalChatId): void
+    public function sendTyping(string $externalChatId, array $channelMeta = []): void
     {
         if (! $this->capabilities->supportsTyping) {
             throw new DomainException('this channel does not support typing signals (capability off).');
@@ -151,7 +166,7 @@ class FakeChannelAdapter implements ChannelAdapter, SupportsDelete, SupportsEdit
         $this->typingSignals[] = $externalChatId;
     }
 
-    public function editMessage(string $externalChatId, string $externalMessageId, DeliverablePayload $payload): SendResult
+    public function editMessage(string $externalChatId, string $externalMessageId, DeliverablePayload $payload, array $channelMeta = []): SendResult
     {
         if (! $this->capabilities->supportsEdit) {
             return SendResult::failed(new AdapterError(DeliveryFailureReason::InvalidContent));
@@ -162,7 +177,7 @@ class FakeChannelAdapter implements ChannelAdapter, SupportsDelete, SupportsEdit
         return SendResult::sent($externalMessageId);
     }
 
-    public function deleteMessage(string $externalChatId, string $externalMessageId): SendResult
+    public function deleteMessage(string $externalChatId, string $externalMessageId, array $channelMeta = []): SendResult
     {
         if (! $this->capabilities->supportsDelete) {
             return SendResult::failed(new AdapterError(DeliveryFailureReason::InvalidContent));

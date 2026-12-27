@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Telegram\Api;
 
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Exception\RequestException;
 use JsonException;
 use SensitiveParameter;
 
@@ -51,13 +53,13 @@ final class TelegramBotApi implements TelegramApi
         try {
             $response = $this->http->post(
                 sprintf('%s/bot%s/%s', rtrim($this->apiBase, '/'), $botToken, $method),
-                ['json' => (object) $params, 'http_errors' => false],
+                ['json' => (object) $params, 'http_errors' => false] + $this->transportOptions($method),
             );
         } catch (GuzzleException $e) {
             // The exception chain may carry the request URL (which contains
             // the token) — TelegramTransportError re-states the failure
             // WITHOUT chaining it (T-07).
-            throw TelegramTransportError::forMethod($method, $e::class, $this->scrubToken($e->getMessage(), $botToken));
+            throw TelegramTransportError::forMethod($method, $e::class, $this->scrubToken($e->getMessage(), $botToken), $this->mayHaveArrived($e));
         }
 
         $body = (string) $response->getBody();
@@ -66,7 +68,10 @@ final class TelegramBotApi implements TelegramApi
             /** @var array<array-key, mixed> $decoded */
             $decoded = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
-            throw TelegramTransportError::forMethod($method, 'malformed-json', sprintf('HTTP %d, undecodable body', $response->getStatusCode()));
+            // An unreadable 2xx is Telegram having answered: the call may well have worked.
+            $status = $response->getStatusCode();
+
+            throw TelegramTransportError::forMethod($method, 'malformed-json', sprintf('HTTP %d, undecodable body', $status), $status >= 200 && $status < 300);
         }
 
         if (($decoded['ok'] ?? false) !== true) {
@@ -86,6 +91,39 @@ final class TelegramBotApi implements TelegramApi
     public function fileUrl(#[SensitiveParameter] string $botToken, string $filePath): string
     {
         return sprintf('%s/file/bot%s/%s', rtrim($this->apiBase, '/'), $botToken, ltrim($filePath, '/'));
+    }
+
+    /**
+     * cURL repeats a request BY ITSELF when a kept-open connection closes without answering —
+     * and Telegram may already have delivered the first one. It does that only on a reused
+     * connection, so a message always gets a new one (ADR 0025). The typing signal may repeat.
+     *
+     * @return array<string, mixed>
+     */
+    private function transportOptions(string $method): array
+    {
+        return str_starts_with($method, 'send') && $method !== 'sendChatAction'
+            ? ['curl' => [CURLOPT_FRESH_CONNECT => true]]
+            : [];
+    }
+
+    /**
+     * Had the request started to leave when the connection failed? The exception CLASS cannot
+     * say: Guzzle reports "refused" and "no answer for 30 s" as the same ConnectException.
+     * cURL's own numbers can: `pretransfer_time` stays 0 until the proxy tunnel and TLS are up
+     * and the request is about to be written. No numbers means no proof, so: maybe.
+     */
+    private function mayHaveArrived(GuzzleException $e): bool
+    {
+        $context = $e instanceof ConnectException || $e instanceof RequestException ? $e->getHandlerContext() : [];
+        $pretransfer = $context['pretransfer_time'] ?? null;
+        $uploaded = $context['size_upload'] ?? null;
+
+        if (! is_numeric($pretransfer) || ! is_numeric($uploaded)) {
+            return true;
+        }
+
+        return (float) $pretransfer > 0.0 || (float) $uploaded > 0.0;
     }
 
     /** Belt-and-braces: no token fragment survives into an exception message. */

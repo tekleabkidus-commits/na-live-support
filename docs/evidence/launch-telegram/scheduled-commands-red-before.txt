@@ -1,0 +1,221 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Scheduler\ScheduledCommandsTest
+  ⨯ it telegram:window-sweep expires a due reply window in EVERY active… 4.20s
+  ⨯ it telegram:health-poll asks Telegram about each active bot, with t… 1.68s
+  ⨯ it ai:supervisor-hourly, ai:supervisor-daily and ai:embed-ticket-su… 1.12s
+  ⨯ it ai:embed-ticket-summaries stores the summary when the provider a… 0.61s
+  ✓ it one tenant's failure is reported and does not stop the next tena… 0.22s
+  ⨯ it EVERY command in routes/console.php starts with no tenant bound… 10.87s
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Scheduler\ScheduledCommandsTest > it telegram:windo…
+  Illuminate\Database\QueryException
+
+  SQLSTATE[42704]: Undefined object: 7 ERROR:  unrecognized configuration parameter "app.tenant_id" (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: SELECT DISTINCT tenant_id FROM conversations WHERE channel = 'telegram' AND reply_window_expires_at IS NOT NULL)
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:857
+    853▕             $exceptionType = ($isUniqueConstraintError = $this->isUniqueConstraintError($e))
+    854▕                 ? UniqueConstraintViolationException::class
+    855▕                 : QueryException::class;
+    856▕
+  ➜ 857▕             $exception = new $exceptionType(
+    858▕                 $this->getNameWithReadWriteType(),
+    859▕                 $query,
+    860▕                 $this->prepareBindings($bindings),
+    861▕                 $e,
+
+      [2m+7 vendor frames [22m
+
+  8   app/Console/Commands/TelegramWindowSweep.php:37
+      Illuminate\Support\Facades\Facade::__callStatic("select")
+      [2m+13 vendor frames [22m
+
+  22  artisan:16
+      Illuminate\Foundation\Application::handleCommand(Object(Symfony\Component\Console\Input\ArgvInput))
+
+
+Failed asserting that 1 is identical to 0.
+
+  at tests/Feature/Scheduler/ScheduledCommandsTest.php:113
+    109▕         }
+    110▕
+    111▕         $run = runScheduled('telegram:window-sweep');
+    112▕
+  ➜ 113▕         expect($run->getExitCode())->toBe(0, $run->getOutput().$run->getErrorOutput());
+    114▕         $states = array_map(static fn (array $scene): mixed => $platform->table('conversations')->where('id', $scene['conversation'])->value('reply_window_state'), $scenes);
+    115▕         expect($states)->toBe(['expired', 'expired', 'open'])
+    116▕             ->and(scheduledOutbox($scenes[0]['tenant'], 'telegram.window.expired'))->toBe(1)
+    117▕             ->and(scheduledOutbox($scenes[1]['tenant'], 'telegram.window.expired'))->toBe(1);
+
+  1   tests/Feature/Scheduler/ScheduledCommandsTest.php:113
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Scheduler\ScheduledCommandsTest > it telegram:healt…
+  Illuminate\Database\QueryException
+
+  SQLSTATE[42704]: Undefined object: 7 ERROR:  unrecognized configuration parameter "app.tenant_id" (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: SELECT DISTINCT tenant_id FROM telegram_bots WHERE status = 'active')
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:857
+    853▕             $exceptionType = ($isUniqueConstraintError = $this->isUniqueConstraintError($e))
+    854▕                 ? UniqueConstraintViolationException::class
+    855▕                 : QueryException::class;
+    856▕
+  ➜ 857▕             $exception = new $exceptionType(
+    858▕                 $this->getNameWithReadWriteType(),
+    859▕                 $query,
+    860▕                 $this->prepareBindings($bindings),
+    861▕                 $e,
+
+      [2m+7 vendor frames [22m
+
+  8   app/Console/Commands/TelegramHealthPoll.php:43
+      Illuminate\Support\Facades\Facade::__callStatic("select")
+      [2m+13 vendor frames [22m
+
+  22  artisan:16
+      Illuminate\Foundation\Application::handleCommand(Object(Symfony\Component\Console\Input\ArgvInput))
+
+
+Failed asserting that 1 is identical to 0.
+
+  at tests/Feature/Scheduler/ScheduledCommandsTest.php:130
+    126▕
+    127▕     try {
+    128▕         $run = runScheduled('telegram:health-poll');
+    129▕
+  ➜ 130▕         expect($run->getExitCode())->toBe(0, $run->getOutput().$run->getErrorOutput());
+    131▕         $asked = collect(Http::get('http://mock-telegram:8081/_recorded')->json('calls'))->where('method', 'getWebhookInfo')->pluck('token')->all();
+    132▕         foreach ($scenes as $scene) {
+    133▕             expect($asked)->toContain($scene['bot']->bot_token)
+    134▕                 ->and(DB::connection('pgsql_platform')->table('telegram_bots')->where('id', $scene['bot']->id)->value('last_polled_at'))->not->toBeNull();
+
+  1   tests/Feature/Scheduler/ScheduledCommandsTest.php:130
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Scheduler\ScheduledCommandsTest > it ai:supervisor-…
+  Illuminate\Database\QueryException
+
+  SQLSTATE[42704]: Undefined object: 7 ERROR:  unrecognized configuration parameter "app.tenant_id" (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: SELECT DISTINCT tenant_id FROM ai_decisions WHERE task = 'classify_message' AND created_at >= clock_timestamp() - interval '8 days')
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:857
+    853▕             $exceptionType = ($isUniqueConstraintError = $this->isUniqueConstraintError($e))
+    854▕                 ? UniqueConstraintViolationException::class
+    855▕                 : QueryException::class;
+    856▕
+  ➜ 857▕             $exception = new $exceptionType(
+    858▕                 $this->getNameWithReadWriteType(),
+    859▕                 $query,
+    860▕                 $this->prepareBindings($bindings),
+    861▕                 $e,
+
+      [2m+7 vendor frames [22m
+
+  8   app/Console/Commands/AiSupervisorHourly.php:25
+      Illuminate\Support\Facades\Facade::__callStatic("select")
+      [2m+13 vendor frames [22m
+
+  22  artisan:16
+      Illuminate\Foundation\Application::handleCommand(Object(Symfony\Component\Console\Input\ArgvInput))
+
+
+Failed asserting that 1 is identical to 0.
+
+  at tests/Feature/Scheduler/ScheduledCommandsTest.php:146
+    142▕     $scene = scheduledScene();
+    143▕
+    144▕     try {
+    145▕         $hourly = runScheduled('ai:supervisor-hourly');
+  ➜ 146▕         expect($hourly->getExitCode())->toBe(0, $hourly->getOutput().$hourly->getErrorOutput())
+    147▕             ->and(scheduledOutbox($scene['tenant'], 'ai.anomaly.detected'))->toBe(1, 'the withdrawals spike raised its alert');
+    148▕
+    149▕         $daily = runScheduled('ai:supervisor-daily');
+    150▕         expect($daily->getExitCode())->toBe(0, $daily->getOutput().$daily->getErrorOutput())
+
+  1   tests/Feature/Scheduler/ScheduledCommandsTest.php:146
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Scheduler\ScheduledCommandsTest > i…  QueryException
+  SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type uuid: "" (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: SELECT DISTINCT tenant_id FROM tickets WHERE status IN ('resolved', 'closed'))
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:440
+    436▕             );
+    437▕
+    438▕             $this->bindValues($statement, $this->prepareBindings($bindings));
+    439▕
+  ➜ 440▕             $statement->execute();
+    441▕
+    442▕             return $statement->fetchAll(...$fetchUsing);
+    443▕         });
+    444▕     }
+
+      [2m+6 vendor frames [22m
+  7   app/Console/Commands/AiEmbedTicketSummaries.php:30
+      [2m+14 vendor frames [22m
+  22  tests/Feature/Scheduler/ScheduledCommandsTest.php:174
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Scheduler\ScheduledCommandsTest > it EVERY command…
+  Failed asserting that two arrays are identical.
+  -Array &0 []
+  +Array &0 [
+  +    'telegram:window-sweep' => '\n
+  +   Illuminate\Database\QueryException \n
+  +\n
+  +  SQLSTATE[42704]: Undefined object: 7 ERROR:  unrecognized configuration parameter "app.tenant_id" (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: SELECT DISTINCT tenant_id FROM conversations WHERE channel = 'telegram' AND reply_window_expires_at IS NOT NULL)\n
+  +\n
+  +  at vendor/laravel/framework/src/Illuminate/Database/Connec...',
+  +    'telegram:health-poll' => '\n
+  +   Illuminate\Database\QueryException \n
+  +\n
+  +  SQLSTATE[42704]: Undefined object: 7 ERROR:  unrecognized configuration parameter "app.tenant_id" (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: SELECT DISTINCT tenant_id FROM telegram_bots WHERE status = 'active')\n
+  +\n
+  +  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:857\n
+  +    853▕             $exceptio...',
+  +    'ai:embed-ticket-summaries' => '\n
+  +   Illuminate\Database\QueryException \n
+  +\n
+  +  SQLSTATE[42704]: Undefined object: 7 ERROR:  unrecognized configuration parameter "app.tenant_id" (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: SELECT DISTINCT tenant_id FROM tickets WHERE status IN ('resolved', 'closed'))\n
+  +\n
+  +  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:857\n
+  +    853▕...',
+  +    'ai:supervisor-hourly' => '\n
+  +   Illuminate\Database\QueryException \n
+  +\n
+  +  SQLSTATE[42704]: Undefined object: 7 ERROR:  unrecognized configuration parameter "app.tenant_id" (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: SELECT DISTINCT tenant_id FROM ai_decisions WHERE task = 'classify_message' AND created_at >= clock_timestamp() - interval '8 days')\n
+  +\n
+  +  at vendor/laravel/framework/src/Illumi...',
+  +    'ai:supervisor-daily' => '\n
+  +   Illuminate\Database\QueryException \n
+  +\n
+  +  SQLSTATE[42703]: Undefined column: 7 ERROR:  column "status" does not exist\n
+  +LINE 1: SELECT id FROM tenants WHERE status = 'active'\n
+  +                                     ^\n
+  +HINT:  Perhaps you meant to reference the column "tenants.state". (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: SELECT id FROM tenants WHERE status...',
+  +    'sms:circuit-probe' => '\n
+  +   App\Support\Tenancy\Exceptions\MissingTenantContext \n
+  +\n
+  +  No tenant context is bound, so App\Models\Tenant cannot be queried (Doc 01 T-05). Every entry point must resolve a tenant first: HTTP through the tenant middleware, jobs through the tenant job middleware, sockets through the Reverb channel callback, CLI through --tenant. If this is genuinely a platform-wide operation, it belongs behind Pl...',
+  +    'sms:missing-dlr-rate' => '\n
+  +   App\Support\Tenancy\Exceptions\MissingTenantContext \n
+  +\n
+  +  No tenant context is bound, so App\Models\Tenant cannot be queried (Doc 01 T-05). Every entry point must resolve a tenant first: HTTP through the tenant middleware, jobs through the tenant job middleware, sockets through the Reverb channel callback, CLI through --tenant. If this is genuinely a platform-wide operation, it belongs behind Pl...',
+  +]
+
+
+  at tests/Feature/Scheduler/ScheduledCommandsTest.php:250
+    246▕                 $broken[$match[1]] = Str::limit($run->getOutput().$run->getErrorOutput(), 400);
+    247▕             }
+    248▕         }
+    249▕
+  ➜ 250▕         expect($broken)->toBe([]);
+    251▕     } finally {
+    252▕         cleanupTenants([$scene['tenant']]);
+    253▕     }
+    254▕ });
+
+  1   tests/Feature/Scheduler/ScheduledCommandsTest.php:250
+
+
+  Tests:    5 failed, 1 passed (39 assertions)
+  Duration: 18.76s
+

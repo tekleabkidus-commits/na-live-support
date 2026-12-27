@@ -280,7 +280,7 @@ return [
         'px' => 'px',
         'icon' => 'Launcher icon',
         'icon_upload' => 'Upload',
-        'icon_upload_note' => 'Custom icons arrive with the asset library.',
+        'icon_upload_note' => 'Custom icons are not available yet.',
         'font' => 'Font',
         'font_note' => 'Curated list only — a font without Ethiopic coverage cannot be chosen for a tenant serving Amharic.',
         'font_inter_noto_ethiopic' => 'Inter + Noto Sans Ethiopic',

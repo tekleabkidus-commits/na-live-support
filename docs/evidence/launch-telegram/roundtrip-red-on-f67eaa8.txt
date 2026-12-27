@@ -1,0 +1,14 @@
+LaneRoundtripTest run against main f67eaa8 (before the fix): 6 failed / 6
+
+- it_customer_message_in_→_ticket_created_→_agent_reply_out_→_sent__by_the_bot_the_customer_wrote_to with data set "dataset "direct""
+    Failed asserting that 0 is identical to 1.
+- it_customer_message_in_→_ticket_created_→_agent_reply_out_→_sent__by_the_bot_the_customer_wrote_to with data set "dataset "business""
+    the line the customer wrote on was not remembered — the reply cannot leave on it
+- it_edit__delete_and_typing_act_through_the_same_bot_and_the_same_line with data set "dataset "direct""
+    Failed asserting that two strings are identical.
+- it_edit__delete_and_typing_act_through_the_same_bot_and_the_same_line with data set "dataset "business""
+    Failed asserting that two strings are identical.
+- it_a_support_account_that_reconnects_under_a_new_connection_id_is_answered_on_the_NEW_line
+    Failed asserting that two arrays are identical.
+- it_FS_03__a_bot_with_no_stored_token_waits_as_retryable_credentials__unavailable_—_another_bot_never_answers_in_its_place
+    Failed asserting that two strings are identical.

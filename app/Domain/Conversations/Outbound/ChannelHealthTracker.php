@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\DB;
  * `degraded` belongs to Doc 05's threshold rollup (its producer registers at
  * S23 step 11).
  *
- * Only CHANNEL-CLASS failures count (network_error, channel_unavailable):
+ * Only CHANNEL-CLASS failures count (network_error, channel_unavailable, delivery_unknown):
  * blocked-by-user is a conversation fact and invalid content a payload fact —
  * neither says anything about the channel being alive. Rate limiting is the
  * channel WORKING as designed.
@@ -67,7 +67,7 @@ final class ChannelHealthTracker
 
     public function observeFailure(string $channel, string $channelRefId, ?DeliveryFailureReason $reason): void
     {
-        if (! in_array($reason, [DeliveryFailureReason::NetworkError, DeliveryFailureReason::ChannelUnavailable], true)) {
+        if (! in_array($reason, [DeliveryFailureReason::NetworkError, DeliveryFailureReason::ChannelUnavailable, DeliveryFailureReason::DeliveryUnknown], true)) {
             return;
         }
 

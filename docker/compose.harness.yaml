@@ -56,55 +56,8 @@ services:
       retries: 6
       start_period: 10s
 
-  # ── The two processes the dev stack never had (filed at S13 step 8b): ──────────
-  # (1) the outbound LANES worker for the fixture tenant — Doc 04 T-05's one-process-
-  #     per-tenant rule (the multi-tenant wiring is Doc 18's); without it an outbound
-  #     row stays `queued` and no push ever reaches the visitor;
-  # (2) a consumer for the `default` queue, where every `RealtimePush` (ShouldBroadcast)
-  #     lands and which NO per-family Horizon supervisor drains (9964 stale pushes found
-  #     on the dev stack). The production topology for broadcasts is a Doc 07 / Doc 18
-  #     decision — this is the harness's own drain so the browser can be shown a real frame.
-  harness-lanes:
-    image: na-live-support/app:dev
-    entrypoint: ["/bin/sh", "/harness/lanes.sh"]
-    env_file: ../.env
-    volumes:
-      - ./harness:/harness:ro
-    networks: [na-net]
-    depends_on:
-      app:
-        condition: service_healthy
-    # S13 Batch C (F-C2, found FATAL in CI run 33972978742): without its own healthcheck this worker inherits the
-    # frankenphp base image's `curl -f http://localhost:2019/metrics`, which only a Caddy process answers — so it
-    # reports unhealthy and CI's `compose up --wait` refuses the whole stack before a single browser test runs.
-    # The relay's proven pattern (docker/compose.yaml): the process is alive when its command line is in /proc.
-    healthcheck:
-      # ALIVE while WAITING too: in CI the fixture tenant is seeded AFTER the bring-up (Stage 4 step 9), so at
-      # bring-up the script (`/bin/sh /harness/lanes.sh`, PID 1) is still in its tenant loop — run 33975886140
-      # on 7025d7a went unhealthy on exactly that (locally the tenant already existed, so the check passed).
-      test: ["CMD", "sh", "-c", "grep -aq 'lanes[.]sh\\|lanes[:]work' /proc/*/cmdline"]
-      interval: 15s
-      timeout: 5s
-      retries: 8
-      start_period: 90s   # lanes.sh waits for the fixture tenant (a tinker loop) before exec'ing lanes:work
-  harness-broadcast:
-    image: na-live-support/app:dev
-    command: ["php", "artisan", "queue:work", "redis", "--queue=default", "--sleep=1", "--tries=1", "--timeout=30"]
-    env_file: ../.env
-    environment:
-      # The broadcaster's TARGET is the reverb service on the compose network — `.env`'s
-      # REVERB_HOST=localhost is the BROWSER-facing host and, inside a container, connects to
-      # nothing (cURL 7 on every push — the second half of the same filed finding).
-      REVERB_HOST: reverb
-      REVERB_PORT: "8080"
-      REVERB_SCHEME: https
-    networks: [na-net]
-    depends_on:
-      app:
-        condition: service_healthy
-    healthcheck:   # same reason as harness-lanes (F-C2)
-      test: ["CMD", "sh", "-c", "grep -aq 'queue[:]work' /proc/*/cmdline"]
-      interval: 15s
-      timeout: 5s
-      retries: 8
-      start_period: 30s
+  # The two stand-in workers this file carried from S13 step 8b (`harness-lanes`,
+  # `harness-broadcast`) are gone: the main stack now owns both jobs (ADR 0024 — the
+  # `lanes` service and the `broadcasts` Horizon supervisor), so the browser battery
+  # proves the production wiring and not a copy of it. An older checkout may still have
+  # them running; `docker compose ... up -d --remove-orphans` clears them.

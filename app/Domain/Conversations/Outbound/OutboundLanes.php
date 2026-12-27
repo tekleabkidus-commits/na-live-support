@@ -26,11 +26,12 @@ final class OutboundLanes
         private readonly TenantContext $context,
     ) {}
 
-    public function push(string $conversationId, string $messageId): void
+    /** All ids in one RPUSH: the parts of a split text enter the lane together, in order. */
+    public function push(string $conversationId, string ...$messageIds): void
     {
         $connection = $this->redis->connection(self::CONNECTION);
 
-        $connection->command('rpush', [$this->laneKey($conversationId), $messageId]);
+        $connection->command('rpush', [$this->laneKey($conversationId), ...array_values($messageIds)]);
         $connection->command('sadd', [$this->indexKey(), $conversationId]);
     }
 

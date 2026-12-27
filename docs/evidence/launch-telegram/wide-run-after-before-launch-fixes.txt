@@ -1,0 +1,73 @@
+# Wide run after the before-launch fixes (2026-12-27, commit a346def), PHP tests except Performance and Browser
+## First pass
+{'tests': 2117, 'passed': 2069, 'failed': 6, 'errors': 29, 'skipped': 13, 'assertions': 54121}
+ F | SmsCredentialWriteOnlyTest.php | SmsCredentialWriteOnlyTest::it_creates_an_http__generic_gateway__the_mapping_stored__the_credential_a_vault___sms__ref__the_DLR_key_minted_through_Ten | Call to undefined function smsGatewayScene()
+ F | SmsCredentialWriteOnlyTest.php | SmsCredentialWriteOnlyTest::it_SEC_01_write_only__replacing_the_credential_mints_a_NEW_ref_and_retires_the_old__a_token_shaped_value_or_a_secret_key_i | Call to undefined function smsGatewayScene()
+ F | StackSmokeTest.php | StackSmokeTest::every_port_compose_yaml_publishes_has_a_real_listener_on_the_host | published port(s) with NO host listener: app (host port 443), app (host port 80), mailpit (host port 8025), mailpit (host port 1025), meilisearch (host port 7700), minio (host port 9000), mi
+ F | StackSmokeTest.php | StackSmokeTest::horizon_supervises_every_queue_family | Expecting [] not to be empty 'no Horizon master is running …er up?'.
+ F | StackSmokeTest.php | StackSmokeTest::host_published_database_ports_reach_the_stack_containers__not_a_host_impostor | Connection refused
+ F | StackSmokeTest.php | StackSmokeTest::the_running_app_server_answers__up_over_TLS_with_a_chain_that_validates | App server unreachable at app:443. This suite runs INSIDE the stack — use `make test`, not pest from the host. (No localhost fallback exists: a host service on the same port would an
+ F | StackSmokeTest.php | StackSmokeTest::the_app_serves_NOTHING_over_cleartext___80_only_redirects__SEC_06_ | App server cleartext unreachable at app:80. This suite runs INSIDE the stack — use `make test`, not pest from the host. (No localhost fallback exists: a host service on the same port woul
+ F | StackSmokeTest.php | StackSmokeTest::the_app_certificate_covers_every_name_the_stack_addresses_it_by | App server unreachable at app:443. This suite runs INSIDE the stack — use `make test`, not pest from the host. (No localhost fallback exists: a host service on the same port would answer and
+ F | AssignBySystemDoorTest.php | AssignBySystemDoorTest::it_assigns_as_the_SYSTEM__assignee_set__FR_05_new_→_open_through_the_transition_service_as_the_system_actor__ticket_assigned_w | Call to undefined function creationFixture()
+ F | AssignBySystemDoorTest.php | AssignBySystemDoorTest::it_carries_FR_15_s_as_if_assigned_check_exactly_as_the_staff_path__a_Team_scoped_assignee_outside_the_department_is_REFUSED_as | Call to undefined function creationFixture()
+ F | AssignBySystemDoorTest.php | AssignBySystemDoorTest::it_loses_the_FR_16_race_to_a_manual_claim_that_landed_first__BR_03__humans_override_machines__—_the_guarded_UPDATE_matches_not | Call to undefined function creationFixture()
+ F | AssignmentStatsConsumerTest.php | AssignmentStatsConsumerTest::it_recomputes_FROM_TRUTH__a_manual_claim__a_pending_move_and_an_unassign_each_drive_the_counters__a_REPLAY_of_the_same_ev | Call to undefined function assignmentFixture()
+ F | CapacityRaceTest.php | CapacityRaceTest::it_AC_03__1___capacity_C_admits_exactly_C_assignments__the_C_1th_and_C_2nd_are_AtCapacity_with_their_rows_untouched | Call to undefined function creationFixture()
+ F | CapacityRaceTest.php | CapacityRaceTest::it_AC_03__2___the_commit_path_WAITS_on_the_stats_row_lock_held_by_another_session_—_serialization_is_the_database_s | Call to undefined function creationFixture()
+ F | CapacityRaceTest.php | CapacityRaceTest::it_FR_06__pending__customer_does_not_consume_a_slot_unless_count__pending__the_per_user_override_outranks_the_queue_capacity__US_07_ | Call to undefined function creationFixture()
+ F | LaneSupervisorTest.php | LaneSupervisorTest::it_serves_every_active_tenant__picks_up_a_NEW_one_without_a_restart__revives_a_dead_worker__drops_a_paused_tenant__and_stops_clean | never happened within 20s: the first tenant's reply is sent lanes:supervise: worker started for tenant 01a2b7fe-6081-
+ F | Process.php | LaneSupervisorTest::it_waits_instead_of_dying_while_the_database_is_not_there_yet__and_still_stops_clean | The process has been signaled with signal "11".
+ F | SubjectTest.php | SubjectTest::FR_03__Doc_09_s_seam_writes_the_subject_and_marks_it_ai_authored | Call to undefined function creationFixture()
+ F | SubjectTest.php | SubjectTest::FR_03__the_AI_seam_never_overwrites_a_subject_that_already_exists | Call to undefined function creationFixture()
+ F | SubjectTest.php | SubjectTest::FR_03__a_staff_edit_needs_tickets_edit__and_the_source_label_follows_the_editor | Call to undefined function creationFixture()
+ F | SubjectTest.php | SubjectTest::FR_03__a_subject_may_be_absent_but_may_not_be_blanked_to_an_empty_string | Call to undefined function creationFixture()
+ F | SubjectTest.php | SubjectTest::EC_11__a_failed_generation_leaves_the_subject_NULL_—_no_sentinel__no_error_text__ticket_still_usable | Call to undefined function creationFixture()
+ F | EffectiveMembersTest.php | EffectiveMembersTest::it_A_50_obligation_1__department_access_without_queue_membership_is_NOT_membership__queue_membership_without_department_access_i | Call to undefined function scopedActor()
+ F | RgStorageTest.php | RgStorageTest::it_SABOTAGE_16_CONTROL__2__inverted_R_19___customers_rg__flag__set__at_is_a_BYTE_COPY_of_the_owning_history_row_s_own_DB_stamp_—_never_ | Call to undefined function rgScene()
+ F | RgStorageTest.php | RgStorageTest::it_FR_14_set__staff___flag___provenance_columns__history_row__outbox_event__audit_entry_—_all_in_one_transaction | Call to undefined function rgScene()
+ F | RgStorageTest.php | RgStorageTest::it_FR_14_set__ai__the__D09__fixture___actor_NULL_by_the_schema_s_own_CHECK__excerpt_reference_MANDATORY_and_stored | Call to undefined function rgScene()
+ F | RgStorageTest.php | RgStorageTest::it_FR_15_EC_06_clear__permission___reason__history_keeps_BOTH_rows_forever__clearing_an_unset_flag_is_the_honest_no_change_the_door_wil | Call to undefined function rgScene()
+ F | RgStorageTest.php | RgStorageTest::it_AC_B4_02__server_half___the_history_exports_WHOLE_—_authors__reasons__sources__AI_excerpt_refs_—_including_entries_whose_flag_has_si | Call to undefined function rgScene()
+ F | SidecarContractTest.php | SidecarContractTest::it_mTLS__a_call_without_our_client_certificate_never_reaches_HTTP__with_it___health_answers_bind_up_and__send_accepts | the sidecar volume must carry the client certificate — is mock-smpp-sidecar up? Failed asserting that false is true.
+ F | CurlFactory.php | SidecarContractTest::it_restart_transparency__T_03___FS_02___the_gap_is_retryable__not_fatal__the_next_attempt_lands__a_sidecar_DLR_parses_by_the_cont | SSL CA bundle not found: /certs-smpp/ca.crt
+ F | ScheduledCommandsTest.php | ScheduledCommandsTest::it_telegram_window_sweep_expires_a_due_reply_window_in_EVERY_active_tenant__and_in_no_suspended_one | PHPUnit 12.5.30 by Sebastian Bergmann and contributors.  Test file "telegram:window-sweep" not found  Failed asserting that 2 is identical to 
+ F | ScheduledCommandsTest.php | ScheduledCommandsTest::it_telegram_health_poll_asks_Telegram_about_each_active_bot__with_that_bot_s_own_token | PHPUnit 12.5.30 by Sebastian Bergmann and contributors.  Test file "telegram:health-poll" not found  Failed asserting that 2 is identical to 0.
+ F | ScheduledCommandsTest.php | ScheduledCommandsTest::it_ai_supervisor_hourly__ai_supervisor_daily_and_ai_embed_ticket_summaries_reach_the_tenant_s_own_work | PHPUnit 12.5.30 by Sebastian Bergmann and contributors.  Test file "ai:supervisor-hourly" not found  Failed asserting that 2 is identical t
+ F | MembershipTransitionTest.php | MembershipTransitionTest::it_A_50_obligation_2_—_DIVERGENCE__a_teammate_ASSIGNED_a_ticket_in_a_department_OUTSIDE_the_team_s_queue_reach_is_NOT_in_Tea | Call to undefined function scopedActor()
+ F | NoVerifiedAffordanceTest.php | NoVerifiedAffordanceTest::it_has_no_verified_named_component_anywhere_in_the_client_tree__BR_01_component_library_ | Undefined constant "GLOB_BRACE"
+
+## The 27 sandbox reds re-run with their helper files / a real PHP build (3 groups)
+== r1.log
+{'tool': 'pest', 'result': 'passed', 'tests': 15, 'passed': 15, 'assertions': 91, 'duration_ms': 43181}
+== r2.log
+{'tool': 'pest', 'result': 'passed', 'tests': 49, 'passed': 49, 'assertions': 800, 'duration_ms': 8073}
+== r3.log
+{'tool': 'pest', 'result': 'passed', 'tests': 14, 'passed': 14, 'assertions': 104, 'duration_ms': 3497}
+
+## Not run here: StackSmokeTest (6, needs the app container), SidecarContractTest (2, needs the SMPP sidecar)
+
+## make gates
+Running 17 gates (registries/gates.yaml order):
+-----------------------------------------------------------------
+  registry-check            PASS
+  string-lint               PASS
+  no-channel-conditionals   PASS
+  migration-safety          PASS
+  permission-mapping        PASS
+  audit-coverage            PASS
+  traceability              PASS
+  isolation-suite           PASS
+  log-scrubber              PASS
+  event-catalog             PASS
+  gate-skip-guard           PASS
+  adapter-conformance       PASS
+  ticket-status-writer      PASS
+  bundle-budget             PASS
+  widget-bundle-budget      PASS
+  widget-vocabulary         PASS
+  sms-no-free-text          PASS
+-----------------------------------------------------------------
+Gate summary: 17 passed, 0 failed, 0 skipped.
+
+real	1m2.330s

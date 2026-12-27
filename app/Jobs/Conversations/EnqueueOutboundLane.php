@@ -25,15 +25,17 @@ final class EnqueueOutboundLane implements ShouldQueue
 
     public int $tries = 3;
 
+    /** @param list<string> $laterParts the remaining parts of a split text, in order (Doc 05 FR-16) */
     public function __construct(
         public readonly string $conversationId,
         public readonly string $messageId,
+        public readonly array $laterParts = [],
     ) {
         $this->captureTenant();
     }
 
     public function handle(OutboundLanes $lanes): void
     {
-        $lanes->push($this->conversationId, $this->messageId);
+        $lanes->push($this->conversationId, $this->messageId, ...$this->laterParts);
     }
 }

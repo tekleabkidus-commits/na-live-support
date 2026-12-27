@@ -1,0 +1,33 @@
+   PASS  Tests\Feature\Telegram\LaneRoundtripTest
+  ✓ it customer message in → ticket created → agent reply out → sent, b… 2.96s  
+  ✓ it customer message in → ticket created → agent reply out → sent, b… 0.82s  
+  ✓ it edit, delete and typing act through the same bot and the same li… 0.85s  
+  ✓ it edit, delete and typing act through the same bot and the same li… 0.87s  
+  ✓ it a support account that reconnects under a new connection id is a… 0.81s  
+  ✓ it FS-03: a bot with no stored token waits as retryable credentials… 0.72s  
+
+   PASS  Tests\Feature\Conversations\LaneSupervisorTest
+  ✓ it serves every active tenant, picks up a NEW one without a restart… 7.76s  
+  ✓ it one worker per tenant is enforced: a second lanes:work refuses t… 1.20s  
+  ✓ it waits instead of dying while the database is not there yet, and…  2.47s  
+  ✓ it the stack starts it: compose.yaml runs lanes:supervise, keeps it… 0.05s  
+
+   PASS  Tests\Feature\Conversations\BroadcastFamilyTest
+  ✓ it both broadcast events are queued on the supervised broadcasts fa… 0.04s  
+  ✓ it a broadcast event added later cannot fall back to the unread def… 0.04s  
+  ✓ it the server pushes to the internal Reverb address, never to the h… 0.04s  
+
+   PASS  Tests\Integration\BroadcastDeliveryTest
+  ✓ it a push reaches a subscribed browser through the broadcasts queue  3.16s  
+
+   PASS  Tests\Unit\NoDeveloperNotesInCopyTest
+  ✓ it no agent or customer copy names a document, a requirement or the… 0.01s  
+  ✓ it no agent or customer copy names a document, a requirement or the… 0.01s  
+  ✓ it the check recognizes the notes that were really there with ('Departments arrive with Doc 1… here.')
+  ✓ it the check recognizes the notes that were really there with ('ክፍሎች ከሰነድ 11 ጋር ይመጣሉ — መስመር አ…ይሰይማል።')
+  ✓ it the check recognizes the notes that were really there with ('Team sharing arrives with the…ectory')
+  ✓ it the check recognizes the notes that were really there with ('Presence is platform law (BR-05).')
+
+  Tests:    20 passed (134 assertions)
+  Duration: 21.91s
+

@@ -161,6 +161,7 @@ final class TelegramAdapterConformanceTest extends AdapterConformanceCase
                 'ok' => false, 'error_code' => 502, 'description' => 'Bad Gateway',
             ]),
             DeliveryFailureReason::NetworkError => TelegramTransportError::forMethod('sendMessage', 'ConnectException', 'connection refused'),
+            DeliveryFailureReason::DeliveryUnknown => TelegramTransportError::forMethod('sendMessage', 'ConnectException', 'operation timed out', mayHaveArrived: true),
             DeliveryFailureReason::CredentialsUnavailable => throw new RuntimeException('handled above'),
         });
 

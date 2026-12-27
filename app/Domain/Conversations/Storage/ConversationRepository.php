@@ -134,6 +134,23 @@ final class ConversationRepository
         $conversation->refresh();
     }
 
+    /**
+     * Doc 05 FR-11/FR-16: remember the business connection the customer last wrote
+     * on (null = they wrote to the endpoint itself), because the reply must leave
+     * on that same line. Latest wins, so a support account that reconnects under a
+     * new connection id is answered correctly from the customer's next message.
+     */
+    public function recordBusinessConnection(Conversation $conversation, ?string $connectionId): void
+    {
+        if ($conversation->business_connection_id === $connectionId) {
+            return;
+        }
+
+        Conversation::query()->whereKey($conversation->identifier())
+            ->update(['business_connection_id' => $connectionId]);
+        $conversation->refresh();
+    }
+
     /** Recency rollups (FR-02) — stamped in DB time (C-11), never PHP now(). */
     public function touchCustomerActivity(Conversation $conversation): void
     {

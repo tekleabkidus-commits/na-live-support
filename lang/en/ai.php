@@ -126,7 +126,7 @@ return [
         'similar' => 'Similar resolved tickets',
         'similar_empty' => 'No similar resolved tickets in your scope.',
         'macros' => 'Macro suggestions',
-        'macros_seam' => 'Macros arrive with the automation module.',
+        'macros_seam' => 'Macros are not available here.',
         'state_pending' => 'Thinking…',
         'state_artifact' => 'Suggested',
         'state_low_confidence' => 'Low confidence',

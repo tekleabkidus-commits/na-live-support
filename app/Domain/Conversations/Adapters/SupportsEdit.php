@@ -9,8 +9,12 @@ namespace App\Domain\Conversations\Adapters;
  *
  * Staff-side outbound edit, only where the channel allows it and within channel limits
  * (FR-22). The payload is a DeliverablePayload for the same SEC-07 reason send()'s is.
+ *
+ * `$channelMeta` is {@see ChannelContext}: which endpoint (and business connection)
+ * the conversation belongs to. Same meaning as OutboundMessage::$channelMeta (ADR 0023).
  */
 interface SupportsEdit
 {
-    public function editMessage(string $externalChatId, string $externalMessageId, DeliverablePayload $payload): SendResult;
+    /** @param array<string, mixed> $channelMeta */
+    public function editMessage(string $externalChatId, string $externalMessageId, DeliverablePayload $payload, array $channelMeta = []): SendResult;
 }

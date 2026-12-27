@@ -44,6 +44,12 @@ final class WidgetConfigPush implements ShouldBroadcast
         return 'widget.config.published';
     }
 
+    /** ADR 0024: the supervised family — `default` has no worker. */
+    public function broadcastQueue(): string
+    {
+        return 'broadcasts';
+    }
+
     /** @return array{v: int, version: int, version_id: string} */
     public function broadcastWith(): array
     {

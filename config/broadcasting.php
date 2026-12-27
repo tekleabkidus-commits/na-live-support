@@ -38,8 +38,12 @@ return [
             'secret' => env('REVERB_APP_SECRET'),
             'app_id' => env('REVERB_APP_ID'),
             'options' => [
-                'host' => env('REVERB_HOST'),
-                'port' => env('REVERB_PORT', 443),
+                // The INTERNAL address, not REVERB_HOST: that one is what a BROWSER dials
+                // (localhost on a dev box), and from the worker container it is the worker
+                // itself — every push died there with a refused connection (ADR 0024). The
+                // same two variables config/services.php gives SessionRevoker.
+                'host' => env('REVERB_INTERNAL_HOST', 'reverb'),
+                'port' => env('REVERB_INTERNAL_PORT', '8080'),
                 'scheme' => env('REVERB_SCHEME', 'https'),
                 'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
             ],

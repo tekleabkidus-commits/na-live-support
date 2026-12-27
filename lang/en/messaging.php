@@ -26,9 +26,16 @@ return [
         'rate_limited' => 'The channel is rate-limiting sends; delivery will retry automatically.',
         'network_error' => 'A network error interrupted delivery; delivery will retry automatically.',
         'channel_unavailable' => 'The channel is currently unavailable; delivery will retry automatically.',
+        'delivery_unknown' => 'We could not confirm whether this message reached the customer. Check the chat before you send it again.',
         'credentials_unavailable' => 'Channel credentials are temporarily unavailable; delivery will retry automatically.',
         'too_large' => 'The attachment exceeds the configured limit of :max_mb MB.',
         'unknown' => 'Delivery failed for an unrecognized reason.',
+    ],
+    'split' => [
+        'part' => '(part :index/:total)',
+    ],
+    'retry' => [
+        'not_failed' => 'Only a failed message can be sent again.',
     ],
     'state' => [
         'queued' => 'Queued',

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Conversations\Revisions;
 
 use App\Domain\Conversations\Adapters\AdapterRegistry;
+use App\Domain\Conversations\Adapters\ChannelContext;
 use App\Domain\Conversations\Adapters\DeliverablePayload;
 use App\Domain\Conversations\Adapters\SupportsDelete;
 use App\Domain\Conversations\Adapters\SupportsEdit;
@@ -124,6 +125,7 @@ final class MessageEditing
                 $conversation->external_chat_id,
                 (string) $message->external_message_id,
                 DeliverablePayload::text($newBody),
+                ChannelContext::for($conversation),
             );
 
             $this->emit($message, 'message.edited', 'conversation.message_edited', AuditActor::Staff, $actor->identifier());
@@ -155,7 +157,11 @@ final class MessageEditing
                 ->update(['deleted_at' => DB::raw('now()')]);
             $message->refresh();
 
-            $adapter->deleteMessage($conversation->external_chat_id, (string) $message->external_message_id);
+            $adapter->deleteMessage(
+                $conversation->external_chat_id,
+                (string) $message->external_message_id,
+                ChannelContext::for($conversation),
+            );
 
             $this->emit($message, 'message.deleted', 'conversation.message_deleted', AuditActor::Staff, $actor->identifier());
 

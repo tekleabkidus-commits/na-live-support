@@ -352,6 +352,79 @@ test('P sets priority through the door with the OPTIMISTIC patch (T-06); T adds 
         .toBe('pending_customer');
 });
 
+// The tag picker under a slow server, one row and bulk (the same picker, two doors). Every
+// suggestion answer is held here and released by hand, so the order is chosen, never raced.
+// The add/bulk doors are answered here too: what matters is the tag that LEAVES the screen.
+for (const door of ['row', 'bulk'] as const) {
+    test(`the tag picker (${door}) never adds a tag that belongs to an older search`, async ({
+        page,
+    }) => {
+        const typed = `sc-late-${RUN}`;
+        const answers: Record<string, () => void> = {};
+        const added: string[][] = [];
+        await page.route('**/inbox/tags/suggest?**', async (route) => {
+            const q = new URL(route.request().url()).searchParams.get('q') ?? '';
+            await new Promise<void>((release) => (answers[q] = release));
+            const tags = q === '' ? ['older-one', 'older-two'] : [];
+            await route.fulfill({ json: { tags } });
+        });
+        await page.route('**/inbox/t/*/tags/add', async (route) => {
+            added.push((route.request().postDataJSON() as { tags: string[] }).tags);
+            await route.fulfill({ json: {} });
+        });
+        await page.route('**/inbox/bulk', async (route) => {
+            added.push(
+                (route.request().postDataJSON() as { params: { tags: string[] } }).params.tags,
+            );
+            await route.fulfill({ status: 422, json: { code: 'fixture' } });
+        });
+        const answer = async (q: string): Promise<void> => {
+            await expect.poll(() => q in answers).toBe(true);
+            const arrived = page.waitForResponse(
+                (r) => new URL(r.url()).searchParams.get('q') === q && r.url().includes('/suggest'),
+            );
+            answers[q]!();
+            delete answers[q];
+            await (await arrived).finished();
+        };
+        const input = page.getByTestId('action-palette-input');
+        const items = page.getByTestId('action-palette-item');
+        const openPicker = async (): Promise<void> => {
+            if (door === 'row') await page.keyboard.press('t');
+            else await page.getByTestId('bulk-tag').click();
+            await expect(page.getByTestId('action-palette')).toHaveAttribute('data-kind', 'tags');
+        };
+
+        await openInbox(page);
+        await page.keyboard.press('j');
+        if (door === 'bulk') await page.keyboard.press('x');
+
+        // 1. The OLDER answer arrives last. It must not replace the newer one.
+        await openPicker();
+        await input.fill(typed);
+        await answer(typed);
+        await answer('');
+        await expect(page.getByTestId('action-palette-empty')).toBeVisible();
+        await expect(items).toHaveCount(0);
+        await input.press('Enter');
+        await expect.poll(() => added).toEqual([[typed]]);
+
+        // 2. The older list is on screen and the newer answer has not come: Enter adds nothing.
+        await openPicker();
+        await answer('');
+        await expect(items).toHaveText(['older-one', 'older-two']);
+        await input.fill(typed);
+        await input.press('Enter');
+        await expect(page.getByTestId('action-palette')).toBeVisible();
+        await expect(items).toHaveCount(0);
+        expect(added).toEqual([[typed]]);
+        await answer(typed);
+        await expect(page.getByTestId('action-palette-empty')).toBeVisible();
+        await input.press('Enter');
+        await expect.poll(() => added).toEqual([[typed], [typed]]);
+    });
+}
+
 test('R focuses the reply box, N flips to (announced) note mode, ⌘Enter sends, E resolves the open thread — the composer half of the map', async ({
     page,
 }) => {
