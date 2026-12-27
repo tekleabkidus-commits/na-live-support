@@ -22,12 +22,14 @@ const props = defineProps<{
     message: Record<string, unknown>;
     channel: string;
     t: Record<string, string>;
+    canReply?: boolean;
 }>();
 
 const emit = defineEmits<{
     (e: 'open-media', media: Media): void;
     (e: 'open-history', id: string): void;
     (e: 'jump-to', id: string): void;
+    (e: 'retry', id: string): void;
 }>();
 
 const str = (key: string): string => {
@@ -82,6 +84,14 @@ const deliveryGlyph = computed((): { glyph: string; state: string; label: string
 
     return entry === null ? null : { glyph: entry.glyph, state: truthful, label: entry.label };
 });
+
+// Doc 04 FR-13: a failed(final) reply can go back into the queue. When the channel
+// could not confirm the first send, the agent is told so BEFORE the button (ADR 0025).
+const failed = computed(() => isOut.value && str('delivery_state') === 'failed_final');
+const canRetry = computed(() => failed.value && props.canReply === true);
+const deliveryUnknown = computed(
+    () => failed.value && str('failed_reason') === 'delivery_unknown',
+);
 
 // EC-10: clamp at 40 lines; "show more" expands.
 const expanded = ref(false);
@@ -270,6 +280,10 @@ const time = computed(() => {
                 </button>
             </template>
 
+            <p v-if="deliveryUnknown" data-role="delivery-unknown" class="mt-1 text-xs">
+                {{ t.delivery_unknown }}
+            </p>
+
             <!-- Meta line: time, edited marker (B12-S02), delivery glyph. -->
             <p class="mt-1 flex items-center gap-1.5 text-[10px]">
                 <span>{{ time }}</span>
@@ -289,6 +303,15 @@ const time = computed(() => {
                     :aria-label="deliveryGlyph.label"
                     >{{ deliveryGlyph.glyph }} {{ deliveryGlyph.label }}</span
                 >
+                <button
+                    v-if="canRetry"
+                    type="button"
+                    data-role="retry"
+                    class="underline"
+                    @click="emit('retry', String(message.id))"
+                >
+                    {{ t.retry }}
+                </button>
             </p>
         </div>
     </div>

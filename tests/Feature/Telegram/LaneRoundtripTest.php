@@ -211,6 +211,33 @@ it('customer message in → ticket created → agent reply out → sent, by the 
     }
 })->with('both telegram modes');
 
+it('FR-16: a reply longer than Telegram takes leaves as part 1, 2, 3 — in order, on the same bot and line', function (string $mode, ?string $connectionId): void {
+    $ctx = roundtripScene($mode);
+    $conversation = roundtripInbound($ctx, 61010, '[FIXTURE] please explain the rules', $connectionId);
+    roundtripTicket($ctx, $conversation);
+    roundtripCycle(); // the handoff notice
+
+    $body = trim(str_repeat('rules word ', 1000)); // 10,999 characters
+    $first = roundtripReply($ctx, roundtripAgent(), $conversation, $body);
+    Cache::flush(); // a full per-chat bucket: three sends in one burst
+    expect([roundtripCycle(), roundtripCycle(), roundtripCycle()])->toBe([1, 1, 1]);
+
+    $sends = array_slice(roundtripCalls('sendMessage'), 1);
+    $text = '';
+    foreach ($sends as $i => $send) {
+        $annotation = sprintf("\n\n(part %d/3)", $i + 1);
+        expect($send['params']['text'])->toEndWith($annotation)
+            ->and(mb_strlen($send['params']['text']))->toBeLessThanOrEqual(4096)
+            ->and($send['token'])->toBe(ROUNDTRIP_TOKEN)
+            ->and($send['params']['business_connection_id'] ?? null)->toBe($connectionId);
+        $text .= ' '.substr($send['params']['text'], 0, -strlen($annotation));
+    }
+    expect($sends)->toHaveCount(3)
+        ->and(trim($text))->toBe($body)
+        ->and($first->refresh()->delivery_state)->toBe('sent')
+        ->and(Message::query()->where('direction', 'out')->where('delivery_state', '!=', 'sent')->count())->toBe(0);
+})->with('both telegram modes');
+
 it('edit, delete and typing act through the same bot and the same line', function (string $mode, ?string $connectionId): void {
     $ctx = roundtripScene($mode);
     $agent = roundtripAgent();

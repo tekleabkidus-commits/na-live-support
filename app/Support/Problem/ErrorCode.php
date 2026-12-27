@@ -133,6 +133,9 @@ enum ErrorCode: string
      */
     case DeadLetterNotParked = 'dead_letter_not_parked';
 
+    /** Doc 04 FR-13: only a failed(final) message can be retried by hand. */
+    case MessageNotFailed = 'message_not_failed';
+
     // ── Doc 07 (S07 step 4): the saved-view surface's stable refusals ──
     case ViewFiltersInvalid = 'view_filters_invalid';
 

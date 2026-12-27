@@ -1,0 +1,94 @@
+# Each fix switched off, its tests run (2026-12-27): 1) lanes:work without the reconciler 2) compose without the splitter, scripted API 3) the same over HTTP
+== a.log
+{'tool': 'pest', 'result': 'failed', 'tests': 1, 'passed': 0, 'assertions': 4, 'duration_ms': 24697, 'errors': 1}
+  error_details it_SS_04_ADR_0025__a_worker_killed_in_mid_send_—_the_next_worker_never_sends_that_message_again__and_the_lane_ 
+       never happened within 20s: the lane moves again
+== b.log
+{'tool': 'pest', 'result': 'failed', 'tests': 9, 'passed': 2, 'assertions': 33, 'duration_ms': 6804, 'failed': 6, 'errors': 1}
+  failures it_FR_16__a_long_reply_leaves_as_parts_1__2__3_—_every_word_once__in_order__before_the_next_reply 
+       Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &0 [
+-    0 => '(part 1/3)',
+-    1 => '(part 2/3)',
+-    2 => '(part 3/3)',
+-    3 => 'the next reply',
++    0 => 'the next reply',
+ ]
+  failures it_T_03__the_same_send_repeated_under_its_key_writes_no_second_set_of_parts 
+       Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+-Array &0 [
+-    0 => '(part 1/3)',
+-    1 => '(part 2/3)',
+-    2 => '(part 3/3)',
+-]
++Array &0 []
+  failures it_a_temporary_failure_of_part_2_holds_part_3_back__then_order_continues 
+       Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &0 [
+-    0 => 'sent',
+-    1 => 'failed_retryable',
+-    2 => 'queued',
++    0 => 'failed_final',
+ ]
+  failures it_EC_09__part_2_fails_for_good_—_the_lane_holds__and_retry_RESUMES_at_part_2__never_at_part_1 
+       something overtook the failed part
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &0 [
+-    0 => '(part 1/3)',
+-    1 => '(part 2/3)',
++    0 => 'the next reply',
+ ]
+  failures it_EC_09___FR_15__after_10_minutes_the_lane_goes_on_WITHOUT_the_later_parts_—_once_warned_—_and_a_late_retry_s 
+       part 3 must never be sent with a hole before it
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &0 [
+-    0 => '(part 1/3)',
+-    1 => '(part 2/3)',
+-    2 => 'the next reply',
++    0 => 'the next reply',
+ ]
+  failures it_EC_04__a_conversation_blocked_between_two_parts_sends_nothing_more 
+       Failed asserting that actual size 0 matches expected size 1.
+  error_details it_Telegram_counts_an_emoji_as_two__no_part_is_over_4_096_in_ITS_units__and_Amharic_text_gets_an_Amharic_annot 
+       SQLSTATE[23514]: Check violation: 7 ERROR:  new row for relation "messages_2026_12" violates check constraint "messages_body_size_check" (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: insert into "messages" ("conversation_id", "direction", "author_type", "author_id", "kind", "body", "language", "delivery_state", "client_idempotency_key", "id", "tenant_id", "updated_at") values (01a2b7fc-2ffd-713a-b5ae-085cb4783d5c, out, agent, ?, text, ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም። ሰላም ገንዘቤ አልገባም
+== c.log
+{'tool': 'pest', 'result': 'failed', 'tests': 2, 'passed': 0, 'assertions': 10, 'duration_ms': 3522, 'failed': 2}
+  failures it_FR_16__a_reply_longer_than_Telegram_takes_leaves_as_part_1__2__3_—_in_order__on_the_same_bot_and_line with  
+       Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &0 [
+     0 => 1,
+-    1 => 1,
+-    2 => 1,
++    1 => 0,
++    2 => 0,
+ ]
+  failures it_FR_16__a_reply_longer_than_Telegram_takes_leaves_as_part_1__2__3_—_in_order__on_the_same_bot_and_line with  
+       Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &0 [
+     0 => 1,
+-    1 => 1,
+-    2 => 1,
++    1 => 0,
++    2 => 0,
+ ]

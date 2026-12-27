@@ -528,6 +528,9 @@ Route::middleware([
     // door has no adapter path beyond it (N-04; sabotage #14's target).
     Route::post('thread/{conversationId}/reply', [App\Http\Controllers\Inbox\ComposerController::class, 'reply'])
         ->middleware('permission:tickets.reply')->name('inbox.composer.reply');
+    // Doc 04 FR-13: failed(final) → manual retry (permission tickets.reply).
+    Route::post('thread/{conversationId}/messages/{messageId}/retry', [App\Http\Controllers\Inbox\ComposerController::class, 'retry'])
+        ->middleware(['permission:tickets.reply', 'audit:conversation.message_retried'])->name('inbox.composer.retry');
     Route::post('thread/{conversationId}/note', [App\Http\Controllers\Inbox\ComposerController::class, 'note'])
         ->middleware(['permission:tickets.note', 'audit:conversation.note_added'])->name('inbox.composer.note');
     Route::get('thread/{conversationId}/draft', [App\Http\Controllers\Inbox\ComposerController::class, 'draftShow'])

@@ -35,6 +35,8 @@ use Illuminate\Support\Facades\DB;
  *    its audit entry, and the lane drains past it;
  *  - FR-16: the rate gate refusing means the head WAITS in queued — not an
  *    error, not a drop, just "not this cycle";
+ *  - a part of a split text never overtakes an earlier part (Doc 05 EC-09): while one
+ *    before it is unsent, THAT part is this lane's business — see earlierUnsentPart();
  *  - otherwise: queued/failed_retryable → sending → adapter.send → sent, or
  *    failed_retryable with the FR-13 backoff schedule stamped, or failed_final
  *    (non-retryable class, or attempt ×5 exhausted).
@@ -120,11 +122,26 @@ final class LaneWorker
             return false;
         }
 
+        $earlier = $this->earlierUnsentPart($message);
+
+        if ($earlier instanceof Message) {
+            if (in_array($earlier->delivery_state, ['failed_final', 'canceled'], true)) {
+                return $this->waitBehind($conversationId, $earlier, $message, $now);
+            }
+
+            // It went back to `queued` on a manual retry, or it was moved to the tail while
+            // retrying: sending resumes there. The lane entry in front stays where it is.
+            $message = $earlier;
+            $state = (string) $earlier->delivery_state;
+        }
+
+        $isHead = $message->identifier() === $headId;
+
         if ($state === 'sending') {
             // A head stuck in `sending` is a worker that died mid-send. Re-sending
-            // blind risks a double delivery; the SS-04 reconciliation drill (step 9)
-            // owns deciding sent-vs-retry from adapter truth. Until reconciled, the
-            // lane holds — out-of-order prevention outranks throughput (FR-15).
+            // blind risks a double delivery; SendingReconciler, which `lanes:work` runs,
+            // decides (SS-04, ADR 0025). Until then the lane holds — out-of-order
+            // prevention outranks throughput (FR-15).
             return false;
         }
 
@@ -149,12 +166,12 @@ final class LaneWorker
             return false;
         }
 
-        $this->attemptSend($conversation, $message, $now);
+        $this->attemptSend($conversation, $message, $now, $isHead);
 
         return true;
     }
 
-    private function attemptSend(Conversation $conversation, Message $message, CarbonImmutable $now): void
+    private function attemptSend(Conversation $conversation, Message $message, CarbonImmutable $now, bool $isHead): void
     {
         $priorError = $message->delivery_error ?? [];
 
@@ -175,7 +192,7 @@ final class LaneWorker
             }
 
             $this->machine->transition($message, DeliveryState::Sent);
-            $this->lanes->popHead($conversation->identifier());
+            $this->popIf($isHead, $conversation->identifier());
 
             // FS-01: first success after a down transition announces recovery.
             $this->health->observeSuccess($conversation->channel, $conversation->channel_ref_id);
@@ -197,8 +214,9 @@ final class LaneWorker
             $this->machine->transition($message, DeliveryState::FailedFinal, [
                 'reason' => $reason,
                 'attempts' => $attempts,
+                'failed_at' => $now->toIso8601String(),
             ], $reason);
-            $this->lanes->popHead($conversation->identifier());
+            $this->popIf($isHead, $conversation->identifier());
 
             return;
         }
@@ -216,25 +234,92 @@ final class LaneWorker
         // The head stays: that IS the lane block.
     }
 
+    /** The first part of the same split text that comes before this one and has not been sent. */
+    private function earlierUnsentPart(Message $message): ?Message
+    {
+        $position = $message->splitPosition();
+
+        if ($position === null || $position['index'] === 1) {
+            return null;
+        }
+
+        foreach ($this->messages->splitParts($message) as $part) {
+            if (($part->splitPosition()['index'] ?? 0) >= $position['index']) {
+                return null;
+            }
+
+            if (! in_array($part->delivery_state, ['sent', 'delivered'], true)) {
+                return $part;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * An earlier part will not be sent on its own. Canceled: the rest is canceled with it.
+     * Failed: the lane holds, up to FR-15's cap, for somebody to press retry; after that the
+     * later parts LEAVE the lane, still `queued`, so newer replies can go. RetryOutbound
+     * brings them back. They never go out with a hole in the text.
+     */
+    private function waitBehind(string $conversationId, Message $earlier, Message $head, CarbonImmutable $now): bool
+    {
+        if ($earlier->delivery_state === DeliveryState::Canceled->value) {
+            $this->machine->transition(
+                $head,
+                $head->delivery_state === DeliveryState::Queued->value ? DeliveryState::Canceled : DeliveryState::FailedFinal,
+                reason: 'earlier_part_canceled',
+            );
+            $this->lanes->popHead($conversationId);
+
+            return false;
+        }
+
+        $failedAt = $earlier->delivery_error['failed_at'] ?? null;
+
+        if (is_string($failedAt) && $now->diffInSeconds(CarbonImmutable::parse($failedAt), true) <= self::HEAD_BLOCK_CAP_SECONDS) {
+            return false;
+        }
+
+        if (($head->splitPosition()['index'] ?? 0) === ($earlier->splitPosition()['index'] ?? 0) + 1) {
+            $this->announceLaneSkip($conversationId, $earlier);
+        }
+        $this->lanes->popHead($conversationId);
+
+        return false;
+    }
+
+    /** The lane entry goes only when it is the row that was just decided. */
+    private function popIf(bool $isHead, string $conversationId): void
+    {
+        if ($isHead) {
+            $this->lanes->popHead($conversationId);
+        }
+    }
+
     /** FR-15's cap: demote the stuck head, warn loudly, drain the lane past it. */
     private function laneSkip(Conversation $conversation, Message $message): void
     {
-        DB::transaction(function () use ($conversation, $message): void {
+        $this->announceLaneSkip($conversation->identifier(), $message);
+        $this->lanes->demoteHead($conversation->identifier());
+    }
+
+    private function announceLaneSkip(string $conversationId, Message $message): void
+    {
+        DB::transaction(function () use ($conversationId, $message): void {
             $this->events->publish('conversation.lane_skipped', [
-                'tenant_id' => $conversation->getAttribute('tenant_id'),
-                'conversation_id' => $conversation->identifier(),
+                'tenant_id' => $message->getAttribute('tenant_id'),
+                'conversation_id' => $conversationId,
                 'message_id' => $message->identifier(),
             ]);
 
             $this->audit->record(
                 actionKey: 'conversation.lane_skipped',
                 entity: 'conversation',
-                entityId: $conversation->identifier(),
+                entityId: $conversationId,
                 actorType: AuditActor::System,
-                payload: ['conversation_id' => $conversation->identifier(), 'message_id' => $message->identifier()],
+                payload: ['conversation_id' => $conversationId, 'message_id' => $message->identifier()],
             );
         });
-
-        $this->lanes->demoteHead($conversation->identifier());
     }
 }

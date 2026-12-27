@@ -61,6 +61,8 @@ const props = defineProps<{
     // B1-S04 split (step 14): the panel's Split… bumps this to arm the
     // message-selection mode here (the messages live in this pane).
     splitArmTick?: number;
+    // tickets.reply — without it a failed reply shows no retry (the server refuses too).
+    canReply?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -398,6 +400,20 @@ async function jumpTo(messageId: string): Promise<void> {
         ?.scrollIntoView({ block: 'center' });
 }
 
+// Doc 04 FR-13: put a failed reply back into the queue, then show its real state.
+const retryFailed = ref(false);
+async function retryMessage(messageId: string): Promise<void> {
+    const response = await fetch(
+        `/inbox/thread/${props.conversationId}/messages/${messageId}/retry`,
+        {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'X-XSRF-TOKEN': bannerXsrf() },
+        },
+    ).catch(() => null);
+    retryFailed.value = response === null || !response.ok;
+    await load();
+}
+
 async function openHistory(messageId: string): Promise<void> {
     const response = await fetch(`/inbox/messages/${messageId}/history`, {
         headers: { Accept: 'application/json' },
@@ -625,13 +641,25 @@ onMounted(async () => {
                         :message="item.message"
                         :channel="channel"
                         :t="t"
+                        :can-reply="canReply"
                         @open-media="openMedia"
                         @open-history="openHistory"
                         @jump-to="jumpTo"
+                        @retry="retryMessage"
                     />
                 </div>
             </template>
         </div>
+
+        <p
+            v-if="retryFailed"
+            role="alert"
+            data-role="retry-failed"
+            class="border-t px-4 py-2 text-xs"
+            :style="{ borderColor: 'var(--ds-border-soft)', color: 'var(--ds-text-primary)' }"
+        >
+            {{ t.retry_failed }}
+        </p>
 
         <!-- B1-S04: the split-selection strip (count + verb + cancel). -->
         <div

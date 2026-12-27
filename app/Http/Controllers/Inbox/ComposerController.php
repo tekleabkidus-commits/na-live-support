@@ -7,6 +7,9 @@ namespace App\Http\Controllers\Inbox;
 use App\Domain\Conversations\Drafts\DraftStore;
 use App\Domain\Conversations\Notes\NotesWriter;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
+use App\Domain\Conversations\Outbound\MessageNotFailed;
+use App\Domain\Conversations\Outbound\RetryOutbound;
+use App\Domain\Conversations\Storage\MessageRepository;
 use App\Domain\Inbox\ReadModels\ListProjector;
 use App\Domain\Inbox\ReadModels\ListReadModel;
 use App\Domain\Tickets\Transitions\TicketStatus;
@@ -50,6 +53,8 @@ final class ComposerController extends Controller
     public function __construct(
         private readonly ScopeSets $scopes,
         private readonly ComposeOutbound $compose,
+        private readonly RetryOutbound $retryOutbound,
+        private readonly MessageRepository $messages,
         private readonly NotesWriter $notes,
         private readonly DraftStore $drafts,
         private readonly TicketTransitionService $transitions,
@@ -155,6 +160,31 @@ final class ComposerController extends Controller
             // BR-01: the claim that rode this reply is visible, not implied.
             'implicit_claim' => $implicitClaim,
         ], 201);
+    }
+
+    /**
+     * Doc 04 FR-13's manual retry: a failed reply goes back into the queue, as the same
+     * message. `tickets.reply` — it is a send. A split text resumes at its failed part.
+     */
+    public function retry(Request $request, string $conversationId, string $messageId): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $conversation = $this->resolveScoped($user, $conversationId);
+        $message = $conversation === null ? null : $this->messages->findById($messageId);
+        if ($conversation === null || $message === null || $message->conversation_id !== $conversationId) {
+            return $this->notFound();
+        }
+
+        try {
+            $message = $this->retryOutbound->retry($conversation, $message, $user);
+        } catch (MessageNotFailed) {
+            return ProblemDetails::response(ErrorCode::MessageNotFailed, 409, (string) __('messaging.retry.not_failed'));
+        } catch (DomainException $e) {
+            return ProblemDetails::response(ErrorCode::ConversationBlocked, 422, $e->getMessage());
+        }
+
+        return new JsonResponse(['message_id' => $message->identifier(), 'delivery_state' => $message->delivery_state], 202);
     }
 
     /** The NOTE door — no adapter path exists beyond it (N-04, structural). */

@@ -65,7 +65,9 @@ final class ThreadController extends Controller
                 'id', 'created_at', 'direction', 'author_type', 'author_id', 'kind', 'body',
                 'media', 'language', 'delivery_state', 'edited_at', 'deleted_at',
                 'reply_to_message_id', 'is_internal', 'channel_meta',
-            ]);
+            ])
+            // Why a failed reply failed — the reason code only (FR-14's guidance).
+            ->selectRaw("delivery_error->>'reason' AS failed_reason");
 
         if (isset($input['anchor'])) {
             // EC-08: the page CONTAINING the anchor — half a page each side.

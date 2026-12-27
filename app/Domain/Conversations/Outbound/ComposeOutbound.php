@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Domain\Conversations\Outbound;
 
 use App\Domain\Conversations\Adapters\AdapterRegistry;
+use App\Domain\Conversations\Adapters\SplitsLongText;
+use App\Domain\Conversations\Messages\LanguageDetector;
 use App\Domain\Conversations\Storage\MessageRepository;
 use App\Jobs\Conversations\EnqueueOutboundLane;
 use App\Models\Conversation;
@@ -12,6 +14,7 @@ use App\Models\Message;
 use App\Support\Events\EventPublisher;
 use DomainException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * FR-12: every compose source — agent (Doc 07), AI (Doc 09), automation
@@ -29,6 +32,11 @@ use Illuminate\Support\Facades\DB;
  * BR-02's early half: composing INTO a blocked conversation refuses immediately
  * with `conversation_blocked` — automations included, no exceptions. (EC-04 —
  * blocked BETWEEN compose and send — is the lane worker's check.)
+ *
+ * A TEXT LONGER THAN THE CHANNEL TAKES (Doc 05 FR-16, ADR 0025) becomes several rows,
+ * written in one transaction and pushed onto the lane together: part 1 carries the
+ * caller's idempotency key and is what compose() returns, so a repeated compose still
+ * finds the original and writes no second set.
  *
  * kind=note never composes here: notes are not deliverable (SEC-07's type-level
  * exclusion — DeliverablePayload has no note constructor) and take the notes
@@ -91,23 +99,61 @@ final class ComposeOutbound
             }
         }
 
-        $message = DB::transaction(function () use ($conversation, $authorType, $authorId, $kind, $body, $idempotencyKey, $channelMeta): Message {
-            $message = $this->messages->persistOutbound($conversation, $authorType, $authorId, $kind, $body, $idempotencyKey, $channelMeta);
+        $parts = DB::transaction(function () use ($conversation, $authorType, $authorId, $kind, $body, $idempotencyKey, $channelMeta): array {
+            $texts = $this->texts($conversation, $kind, $body);
+            $total = count($texts);
+            $splitId = $total > 1 ? (string) Str::uuid7() : null;
+            $parts = [];
 
-            $this->events->publish('message.queued', [
-                'tenant_id' => $conversation->getAttribute('tenant_id'),
-                'message_id' => $message->identifier(),
-                'conversation_id' => $conversation->identifier(),
-            ]);
+            foreach ($texts as $i => $text) {
+                $part = $this->messages->persistOutbound(
+                    $conversation, $authorType, $authorId, $kind, $text,
+                    // Each part is its own send, so each needs its own key at the channel.
+                    $i === 0 || $idempotencyKey === null ? $idempotencyKey : hash('sha256', $idempotencyKey.'#'.($i + 1)),
+                    ($i === 0 ? $channelMeta : []) + ($splitId === null ? [] : ['split' => ['id' => $splitId, 'index' => $i + 1, 'total' => $total]]),
+                );
 
-            return $message;
+                $this->events->publish('message.queued', [
+                    'tenant_id' => $conversation->getAttribute('tenant_id'),
+                    'message_id' => $part->identifier(),
+                    'conversation_id' => $conversation->identifier(),
+                ]);
+
+                $parts[] = $part;
+            }
+
+            return $parts;
         });
+
+        $message = array_shift($parts);
 
         // afterCommit by bus default (C-06): the lane learns of the row only
         // after the row exists for every reader.
-        EnqueueOutboundLane::dispatch($conversation->identifier(), $message->identifier())
+        EnqueueOutboundLane::dispatch(
+            $conversation->identifier(),
+            $message->identifier(),
+            array_map(static fn (Message $part): string => $part->identifier(), $parts),
+        )
             ->onQueue($this->registry->outboundFamily($conversation->channel));
 
         return $message;
+    }
+
+    /**
+     * The body as the message(s) this channel can carry — one, unless the adapter splits.
+     *
+     * @return non-empty-list<string|null>
+     */
+    private function texts(Conversation $conversation, string $kind, ?string $body): array
+    {
+        $adapter = $this->registry->adapter($conversation->channel);
+
+        if ($kind !== 'text' || $body === null || ! $adapter instanceof SplitsLongText) {
+            return [$body];
+        }
+
+        $parts = $adapter->splitText($body, app(LanguageDetector::class)->detect($body) ?? 'en');
+
+        return $parts === [] ? [$body] : $parts;
     }
 }

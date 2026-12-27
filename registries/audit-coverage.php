@@ -717,6 +717,15 @@ return [
         'owning_doc' => 'Doc04',
     ],
     [
+        // FR-13's manual retry (ADR 0025). Staff actor with id: when the channel could not
+        // confirm the first send, a retry can be a second copy — a person's decision.
+        'action_key' => 'conversation.message_retried',
+        'entity' => 'message',
+        'actor_types' => ['staff'],
+        'required_fields' => ['conversation_id', 'message_id', 'failed_reason'],
+        'owning_doc' => 'Doc04',
+    ],
+    [
         // Doc 06 FR-04 + SEC-03: EVERY transition is audited with actor and
         // old/new. SEC-03 names spam-unmark, staff reopen and escalation reasons
         // as always-audited; auditing every transition is the superset, and it is
