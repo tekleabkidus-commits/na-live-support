@@ -5,12 +5,16 @@ declare(strict_types=1);
 namespace App\Domain\Telegram\Bots;
 
 use App\Domain\Telegram\Api\TelegramApi;
+use App\Domain\Telegram\Api\TelegramApiError;
+use App\Domain\Telegram\Api\TelegramTransportError;
+use App\Domain\Telegram\Connections\ConnectionLifecycle;
 use App\Models\TelegramBot;
 use App\Models\TenantKey;
 use App\Models\WebhookCredential;
 use App\Support\Tenancy\TenantKeyIssuer;
 use DomainException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use SensitiveParameter;
 
 /**
@@ -28,10 +32,15 @@ use SensitiveParameter;
  * (re-)registration mints a FRESH key AND a fresh 256-bit secret_token —
  * the key plaintext is shown to Telegram once (inside the webhook URL) and
  * never stored (SEC-03's shown-once posture makes same-URL re-registration
- * impossible BY DESIGN, so rotation rotates both credentials). The old key
- * is revoked in the same transaction; Telegram redelivers pending updates
- * to the new URL, so nothing drops (FR-03's own text). Idempotent and safe
- * anytime.
+ * impossible BY DESIGN, so rotation rotates both credentials). Telegram
+ * redelivers pending updates to the new URL, so nothing drops (FR-03's own
+ * text).
+ *
+ * TELEGRAM FIRST, SWAP SECOND: the bot row changes only after setWebhook
+ * succeeded; then the new key goes live and the old key is revoked in ONE
+ * transaction. The other order revoked the working key before asking, so a
+ * press while Telegram was unreachable cut off a healthy bot. An update that
+ * lands between the two gets a 404 and Telegram redelivers it.
  *
  * FR-04: archive, never delete — zero active connections OR an explicit
  * cascade acknowledgment; deleteWebhook; conversations stay readable
@@ -60,7 +69,16 @@ final class BotProvisioner
      * FR-01 wizard step 1: validate the token against getMe, mint the route
      * key + webhook secret, register the webhook, verify via getWebhookInfo.
      *
+     * The row is created ARCHIVED and turns active in the swap, so a failure
+     * half way leaves nothing that looks connected. The same bot again is the
+     * SEC-01 re-entry path (a new token for a known bot), and the way back for
+     * an archived one: unique (tenant_id, telegram_bot_id) allows one row.
+     *
      * @return array{bot: TelegramBot, webhook_url: string, verified: bool}
+     *
+     * @throws BotRefused
+     * @throws TelegramApiError
+     * @throws TelegramTransportError
      */
     public function register(#[SensitiveParameter] string $botToken, string $mode): array
     {
@@ -70,22 +88,32 @@ final class BotProvisioner
         $username = is_string($me['username'] ?? null) ? $me['username'] : null;
 
         if ($telegramBotId === null || $username === null) {
-            throw new DomainException('getMe answered without id/username — not a usable bot token.');
+            throw new BotRefused(BotRefused::NOT_A_BOT, 'getMe answered without id/username — not a usable bot token.');
         }
 
-        $bot = DB::transaction(function () use ($botToken, $mode, $telegramBotId, $username, $me): TelegramBot {
-            $bot = TelegramBot::query()->create([
-                'telegram_bot_id' => $telegramBotId,
-                'username' => $username,
-                'display_name' => is_string($me['first_name'] ?? null) ? $me['first_name'] : $username,
-                'bot_token' => $botToken,
-                'mode' => $mode,
-            ]);
+        $bot = TelegramBot::query()->where('telegram_bot_id', $telegramBotId)->first();
 
-            return $bot;
-        });
+        // FR-06 owns a mode change on a live bot (typed confirmation, own rules);
+        // connecting must not become a quiet side door to it.
+        if ($bot !== null && $bot->status === 'active' && $bot->mode !== $mode) {
+            throw new BotRefused(BotRefused::OTHER_MODE, 'this bot is already connected with another connection method.');
+        }
 
-        [$webhookUrl, $verified] = $this->registerWebhook($bot);
+        $bot ??= TelegramBot::query()->create([
+            'telegram_bot_id' => $telegramBotId,
+            'username' => $username,
+            'display_name' => $username,
+            'mode' => $mode,
+            'status' => 'archived',
+        ]);
+
+        [$webhookUrl, $verified] = $this->registerWebhook($bot, $botToken, [
+            'username' => $username,
+            'display_name' => is_string($me['first_name'] ?? null) ? $me['first_name'] : $username,
+            'bot_token' => $botToken,
+            'mode' => $mode,
+            'status' => 'active',
+        ]);
 
         return ['bot' => $bot->refresh(), 'webhook_url' => $webhookUrl, 'verified' => $verified];
     }
@@ -98,14 +126,20 @@ final class BotProvisioner
      */
     public function reRegister(TelegramBot $bot): array
     {
-        [$webhookUrl, $verified] = $this->registerWebhook($bot);
+        $token = $bot->bot_token;
+        if (! is_string($token)) {
+            throw new DomainException('bot has no stored token; re-entry required (SEC-01).');
+        }
+
+        [$webhookUrl, $verified] = $this->registerWebhook($bot, $token);
 
         return ['webhook_url' => $webhookUrl, 'verified' => $verified];
     }
 
     /**
      * FR-04: archive the bot. Refuses while active business connections
-     * exist unless the caller explicitly acknowledged the cascade.
+     * exist unless the caller explicitly acknowledged the cascade; with it,
+     * the accounts are disconnected too (B6-S01 A06).
      */
     public function archive(TelegramBot $bot, bool $cascadeAcknowledged): void
     {
@@ -115,7 +149,7 @@ final class BotProvisioner
             ->count();
 
         if ($activeConnections > 0 && ! $cascadeAcknowledged) {
-            throw new DomainException(sprintf(
+            throw new BotRefused(BotRefused::LIVE_CONNECTIONS, sprintf(
                 'bot has %d non-revoked business connection(s); archiving requires the typed cascade acknowledgment (FR-04).',
                 $activeConnections,
             ));
@@ -123,32 +157,43 @@ final class BotProvisioner
 
         $token = $bot->bot_token;
         if (is_string($token)) {
-            $this->api->call($token, 'deleteWebhook');
+            try {
+                $this->api->call($token, 'deleteWebhook');
+            } catch (TelegramApiError $e) {
+                // A token revoked in BotFather has no webhook left to delete;
+                // refusing here would make a dead bot impossible to archive.
+                if (! self::isDeadToken($e)) {
+                    throw $e;
+                }
+            }
         }
 
         DB::transaction(function () use ($bot): void {
             if (is_string($bot->key_id)) {
-                TenantKey::query()->whereKey($bot->key_id)
-                    ->update(['revoked_at' => DB::raw('clock_timestamp()')]);
+                $this->revokeKey($bot->key_id);
             }
+
+            app(ConnectionLifecycle::class)->disconnectAll($bot->id);
 
             $bot->forceFill(['status' => 'archived'])->save();
         });
     }
 
+    /** Telegram answers 401 for a revoked token and 404 for one it never issued. */
+    public static function isDeadToken(TelegramApiError $e): bool
+    {
+        return in_array($e->errorCode, [401, 404], true);
+    }
+
     /**
      * The shared mint-and-register core: fresh key, fresh secret, setWebhook
-     * with FR-01's exact allowed_updates, getWebhookInfo verification.
+     * with FR-01's exact allowed_updates, the swap, getWebhookInfo verification.
      *
+     * @param  array<string, string>  $onAccepted  bot columns that change with the swap
      * @return array{0: string, 1: bool} [webhook_url, verified]
      */
-    private function registerWebhook(TelegramBot $bot): array
+    private function registerWebhook(TelegramBot $bot, #[SensitiveParameter] string $token, #[SensitiveParameter] array $onAccepted = []): array
     {
-        $token = $bot->bot_token;
-        if (! is_string($token)) {
-            throw new DomainException('bot has no stored token; re-entry required (SEC-01).');
-        }
-
         $secretToken = bin2hex(random_bytes(32)); // 256-bit (SEC-02)
 
         [$keyId, $plaintextKey] = DB::transaction(function () use ($bot, $secretToken): array {
@@ -163,14 +208,6 @@ final class BotProvisioner
                 'header_secret_hash' => hash('sha256', $secretToken),
             ]);
 
-            $previousKeyId = $bot->key_id;
-            $bot->forceFill(['key_id' => $keyId])->save();
-
-            if (is_string($previousKeyId)) {
-                TenantKey::query()->whereKey($previousKeyId)
-                    ->update(['revoked_at' => DB::raw('clock_timestamp()')]);
-            }
-
             return [$keyId, $issued['plaintext']];
         });
 
@@ -181,18 +218,48 @@ final class BotProvisioner
             : (is_string($appUrl) ? $appUrl : '');
         $webhookUrl = rtrim($base, '/').'/api/webhooks/telegram/'.$plaintextKey;
 
-        $this->api->call($token, 'setWebhook', [
-            'url' => $webhookUrl,
-            'secret_token' => $secretToken,
-            'allowed_updates' => self::ALLOWED_UPDATES,
-        ]);
+        try {
+            $this->api->call($token, 'setWebhook', [
+                'url' => $webhookUrl,
+                'secret_token' => $secretToken,
+                'allowed_updates' => self::ALLOWED_UPDATES,
+            ]);
+        } catch (TelegramApiError|TelegramTransportError $e) {
+            $this->revokeKey($keyId); // never went live; the bot keeps the key it had
 
-        $this->registerCommands($token);
+            throw $e;
+        }
 
-        $info = $this->api->call($token, 'getWebhookInfo');
-        $verified = ($info['url'] ?? null) === $webhookUrl;
+        DB::transaction(function () use ($bot, $keyId, $onAccepted): void {
+            $previousKeyId = $bot->key_id;
+            $bot->forceFill($onAccepted + ['key_id' => $keyId])->save();
 
-        return [$webhookUrl, $verified];
+            if (is_string($previousKeyId)) {
+                $this->revokeKey($previousKeyId);
+            }
+        });
+
+        // The bot is live from here. A failure in the two follow-ups is reported
+        // as "not verified" (press Re-register), never as "not connected".
+        try {
+            $this->registerCommands($token);
+            $info = $this->api->call($token, 'getWebhookInfo');
+        } catch (TelegramApiError|TelegramTransportError $e) {
+            Log::warning('telegram webhook set but not verified', [
+                'metric' => 'telegram.webhook.unverified',
+                'bot_id' => $bot->id,
+                'method' => $e->method,
+            ]);
+
+            return [$webhookUrl, false];
+        }
+
+        return [$webhookUrl, ($info['url'] ?? null) === $webhookUrl];
+    }
+
+    private function revokeKey(string $keyId): void
+    {
+        TenantKey::query()->whereKey($keyId)->update(['revoked_at' => DB::raw('clock_timestamp()')]);
     }
 
     /**

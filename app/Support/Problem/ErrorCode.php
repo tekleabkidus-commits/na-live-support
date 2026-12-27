@@ -176,6 +176,9 @@ enum ErrorCode: string
     //    carries the specific reason (pull_in_active, expiry_in_past, rg_staff_required …).
     case RoutingRefused = 'routing_refused';
 
+    /** Doc 05 FR-01/FR-03/FR-04: Telegram refused or did not answer an admin action. Safe to retry. */
+    case TelegramUnavailable = 'telegram_unavailable';
+
     /**
      * The i18n key for this code's human-readable title (C-08/N-03).
      *
