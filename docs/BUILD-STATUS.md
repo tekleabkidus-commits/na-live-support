@@ -98,6 +98,18 @@ the other was `LockoutTest` (a per-minute limit, once, on a busy machine; cause 
 pass when re-run: 68 / 68, and `LockoutTest` 3 times out of 3. Browser, on the real app:
 `inbox-shortcuts` 10 / 10, `inbox-bulk` 2 / 2. `make lint` exit 0. `make gates` 17/17.
 
+### The "down" test bot was healed by the health check — FIXED (test data only)
+
+CI on `cbbb791`, one of two browser runs: two S06 tests in `telegram-screens.spec.ts` failed on all
+three tries. Cause: the scheduler fix on this branch. `telegram:health-poll` used to crash before it
+reached a bot; now it really runs every 5 minutes, and it correctly set the seeded "down" bot to
+healthy, because nothing was wrong with it. `TelegramBrowserSeeder` now gives that bot the cause:
+replies that failed in the last hour. No test and no product code was changed for it.
+
+**Proven by** a new test in `ScheduledCommandsTest` that runs the real seeders and the real poll
+(red on the old data), and by the screens with the poll firing beside them: old data 5 failed of 6,
+new data 28 / 28 (`docs/evidence/launch-telegram/down-bot-fixture.txt`).
+
 ### Known limits around sending
 
 - **HTTP 5xx from Telegram is retried** (Doc 05 FR-18/AC-05). Owner ruling 2026-12-27: keep it. If
@@ -110,6 +122,13 @@ pass when re-run: 68 / 68, and `LockoutTest` 3 times out of 3. Browser, on the r
 
 - **The three star-rating problems in `widget/src/panel/components/Thread.tsx`** (owner ruling: after launch). The
   `widget-csat.spec.ts` browser test stays as it is, enabled and strict; it was flaky on PR #1.
+- **Two more browser tests can fail by timing and pass on retry**; neither is changed here.
+  `inbox-mobile-interactions.spec.ts` "SWIPE-RIGHT CLAIM" (once in CI) clicks before the first-visit help
+  box has opened. `customers-directory.spec.ts` "G03" (only on a slow local machine) reads the
+  count before the list has loaded.
+- **The health check calls a bot "healthy" when Telegram refuses the question** (for example a revoked
+  token). It stores the error, but `TelegramHealthPoll`'s own comment promises at least "degraded".
+  It was like this before; needs an owner decision.
 - **"Load earlier messages" (`widget-frames.spec.ts:126`)** fails now and then and passes on retry,
   also on branches without this work. Owner ruling: after launch. The test is unchanged.
 - **About 180 admin-screen texts still carry spec codes** such as "(BR-05)" (AI back office 19,

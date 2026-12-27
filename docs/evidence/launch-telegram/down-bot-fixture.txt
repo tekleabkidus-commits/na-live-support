@@ -1,0 +1,56 @@
+# telegram-screens.spec.ts on the real app, with telegram:health-poll fired again and again beside it (2026-12-27)
+
+## old fixture (TelegramBrowserSeeder as in cbbb791), S06 tests only
+  ✘  1 [chromium] › tests/Browser/telegram-screens.spec.ts:184:9 › S06 health: down banner, masked viewer, tools, in light-1440 (6.5s)
+  ✘  2 [chromium] › tests/Browser/telegram-screens.spec.ts:184:9 › S06 health: down banner, masked viewer, tools, in light-375 (6.5s)
+  ✘  3 [chromium] › tests/Browser/telegram-screens.spec.ts:184:9 › S06 health: down banner, masked viewer, tools, in dark-1440 (6.3s)
+  ✘  4 [chromium] › tests/Browser/telegram-screens.spec.ts:184:9 › S06 health: down banner, masked viewer, tools, in dark-375 (6.1s)
+  ✘  5 [chromium] › tests/Browser/telegram-screens.spec.ts:224:1 › S06 §K: the update viewer traverses by keyboard; masking holds on every entry (30.0s)
+  ✓  6 [chromium] › tests/Browser/telegram-screens.spec.ts:243:1 › S06: simulate-window-expiry is enabled on staging at 1440 and labelled staging-only (3.2s)
+    Error: expect(locator).toBeVisible() failed
+    Error: element(s) not found
+    > 190 |             await expect(page.locator('[data-frame="F01-down"]')).toBeVisible(); // down banner
+    Error: expect(locator).toBeVisible() failed
+    Error: element(s) not found
+    > 190 |             await expect(page.locator('[data-frame="F01-down"]')).toBeVisible(); // down banner
+    Error: expect(locator).toBeVisible() failed
+    Error: element(s) not found
+    > 190 |             await expect(page.locator('[data-frame="F01-down"]')).toBeVisible(); // down banner
+    Error: expect(locator).toBeVisible() failed
+    Error: element(s) not found
+    > 190 |             await expect(page.locator('[data-frame="F01-down"]')).toBeVisible(); // down banner
+    Error: locator.focus: Test timeout of 30000ms exceeded.
+    > 231 |     await list.focus();
+  5 failed
+  1 passed (1.2m)
+
+## new fixture, whole file
+  ✓   1 [chromium] › tests/Browser/telegram-screens.spec.ts:92:9 › S01 bots screen renders in light-1440, tokens + a11y clean (3.6s)
+  ✓   2 [chromium] › tests/Browser/telegram-screens.spec.ts:107:9 › S02 connections screen renders the checklist + confirm gate in light-1440 (3.6s)
+  ✓   3 [chromium] › tests/Browser/telegram-screens.spec.ts:124:9 › S03 window settings: editable at 1440 / read-only at 375, in light-1440 (3.7s)
+  ✓   4 [chromium] › tests/Browser/telegram-screens.spec.ts:138:9 › S04 menu designer: builder + dual preview at 1440, read-only notice at 375, in light-1440 (3.9s)
+  ✓   5 [chromium] › tests/Browser/telegram-screens.spec.ts:164:9 › S05 templates: list + shipped wording + commands + /language gate, in light-1440 (4.2s)
+  ✓   6 [chromium] › tests/Browser/telegram-screens.spec.ts:184:9 › S06 health: down banner, masked viewer, tools, in light-1440 (4.1s)
+  ✓   7 [chromium] › tests/Browser/telegram-screens.spec.ts:92:9 › S01 bots screen renders in light-375, tokens + a11y clean (3.9s)
+  ✓   8 [chromium] › tests/Browser/telegram-screens.spec.ts:107:9 › S02 connections screen renders the checklist + confirm gate in light-375 (3.9s)
+  ✓   9 [chromium] › tests/Browser/telegram-screens.spec.ts:124:9 › S03 window settings: editable at 1440 / read-only at 375, in light-375 (3.7s)
+  ✓  10 [chromium] › tests/Browser/telegram-screens.spec.ts:138:9 › S04 menu designer: builder + dual preview at 1440, read-only notice at 375, in light-375 (3.8s)
+  ✓  11 [chromium] › tests/Browser/telegram-screens.spec.ts:164:9 › S05 templates: list + shipped wording + commands + /language gate, in light-375 (3.8s)
+  ✓  12 [chromium] › tests/Browser/telegram-screens.spec.ts:184:9 › S06 health: down banner, masked viewer, tools, in light-375 (3.7s)
+  ✓  13 [chromium] › tests/Browser/telegram-screens.spec.ts:92:9 › S01 bots screen renders in dark-1440, tokens + a11y clean (3.6s)
+  ✓  14 [chromium] › tests/Browser/telegram-screens.spec.ts:107:9 › S02 connections screen renders the checklist + confirm gate in dark-1440 (3.5s)
+  ✓  15 [chromium] › tests/Browser/telegram-screens.spec.ts:124:9 › S03 window settings: editable at 1440 / read-only at 375, in dark-1440 (3.4s)
+  ✓  16 [chromium] › tests/Browser/telegram-screens.spec.ts:138:9 › S04 menu designer: builder + dual preview at 1440, read-only notice at 375, in dark-1440 (3.6s)
+  ✓  17 [chromium] › tests/Browser/telegram-screens.spec.ts:164:9 › S05 templates: list + shipped wording + commands + /language gate, in dark-1440 (3.8s)
+  ✓  18 [chromium] › tests/Browser/telegram-screens.spec.ts:184:9 › S06 health: down banner, masked viewer, tools, in dark-1440 (3.7s)
+  ✓  19 [chromium] › tests/Browser/telegram-screens.spec.ts:92:9 › S01 bots screen renders in dark-375, tokens + a11y clean (3.6s)
+  ✓  20 [chromium] › tests/Browser/telegram-screens.spec.ts:107:9 › S02 connections screen renders the checklist + confirm gate in dark-375 (3.5s)
+  ✓  21 [chromium] › tests/Browser/telegram-screens.spec.ts:124:9 › S03 window settings: editable at 1440 / read-only at 375, in dark-375 (3.5s)
+  ✓  22 [chromium] › tests/Browser/telegram-screens.spec.ts:138:9 › S04 menu designer: builder + dual preview at 1440, read-only notice at 375, in dark-375 (3.6s)
+  ✓  23 [chromium] › tests/Browser/telegram-screens.spec.ts:164:9 › S05 templates: list + shipped wording + commands + /language gate, in dark-375 (3.6s)
+  ✓  24 [chromium] › tests/Browser/telegram-screens.spec.ts:184:9 › S06 health: down banner, masked viewer, tools, in dark-375 (3.7s)
+  ✓  25 [chromium] › tests/Browser/telegram-screens.spec.ts:208:1 › S04 §K: the menu reorders end to end with no pointer, position announced (3.2s)
+  ✓  26 [chromium] › tests/Browser/telegram-screens.spec.ts:224:1 › S06 §K: the update viewer traverses by keyboard; masking holds on every entry (3.1s)
+  ✓  27 [chromium] › tests/Browser/telegram-screens.spec.ts:243:1 › S06: simulate-window-expiry is enabled on staging at 1440 and labelled staging-only (3.1s)
+  ✓  28 [chromium] › tests/Browser/telegram-screens.spec.ts:254:1 › §14: the screens render in Amharic (server-localized copy, no raw keys) (3.6s)
+  28 passed (1.7m)

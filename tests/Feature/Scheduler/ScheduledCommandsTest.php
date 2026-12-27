@@ -138,6 +138,42 @@ it('telegram:health-poll asks Telegram about each active bot, with that bot\'s o
     }
 });
 
+it('telegram:health-poll leaves the browser fixture\'s "down" bot down, and a new seed repairs an old one', function (): void {
+    // The poll runs beside the browser suite. A "down" written on the row with no cause behind
+    // it was healed mid-suite, and the S06 health screen then showed the other bot.
+    $platform = DB::connection('pgsql_platform');
+    $fixtures = ['Fixture Operator A', 'Fixture Operator B'];
+    $before = $platform->table('tenants')->whereIn('name', $fixtures)->pluck('id')->all();
+    $bot = fn () => $platform->table('telegram_bots')->where('username', 'fixture_promo_bot');
+    $seed = function (): void {
+        foreach (['BrowserFixtureSeeder', 'TelegramBrowserSeeder'] as $seeder) {
+            $run = Process::fromShellCommandline(Illuminate\Console\Application::formatCommandString("db:seed --class={$seeder} --force"), base_path(), ['APP_ENV' => 'local'], timeout: 60);
+            expect($run->run())->toBe(0, $run->getOutput().$run->getErrorOutput());
+        }
+    };
+    $poll = function (): void {
+        $run = runScheduled('telegram:health-poll');
+        expect($run->getExitCode())->toBe(0, $run->getOutput().$run->getErrorOutput());
+    };
+
+    try {
+        $seed();
+        expect($bot()->value('health_status'))->toBe('down');
+        $poll();
+        expect($bot()->value('health_status'))->toBe('down', 'the poll found the cause behind it');
+
+        // A database seeded hours ago: the failures left the one-hour window, the poll healed the bot.
+        $platform->table('messages')->where('tenant_id', $bot()->value('tenant_id'))->update(['created_at' => DB::raw("created_at - interval '2 hours'")]);
+        $poll();
+        expect($bot()->value('health_status'))->toBe('healthy');
+        $seed();
+        $poll();
+        expect($bot()->value('health_status'))->toBe('down');
+    } finally {
+        cleanupTenants($platform->table('tenants')->whereIn('name', $fixtures)->whereNotIn('id', $before)->pluck('id')->all());
+    }
+});
+
 it('ai:supervisor-hourly, ai:supervisor-daily and ai:embed-ticket-summaries reach the tenant\'s own work', function (): void {
     $scene = scheduledScene();
 
