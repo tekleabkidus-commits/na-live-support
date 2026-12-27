@@ -53,18 +53,34 @@ container ran natively through their own `RUNNING_IN_CONTAINER` branch; no gate 
 **Not run here:** the app Docker image (it cannot build in the sandbox), `StackSmokeTest`, the
 browser battery, `tests/Performance`. CI runs the first three on the pull request.
 
-### Must be decided BEFORE launch — found, NOT fixed (outside the five)
+### The three problems that had to be fixed BEFORE launch — FIXED (owner ruling 2026-12-27)
 
-1. **Five scheduled commands crash on every run** (executed, output seen):
-   `telegram:health-poll`, `telegram:window-sweep`, `ai:supervisor-hourly`,
-   `ai:embed-ticket-summaries` (SQLSTATE 42704: they list tenants with a role that may not), and
-   `ai:supervisor-daily` (column `tenants.status` does not exist). Effect for Telegram: a broken bot
-   token or webhook raises no alarm, and closing/expired reply windows are never announced.
-   The tests pass because they run the commands with a tenant already bound.
-2. **A message stuck in `sending` blocks its conversation for ever.** `SendingReconciler` exists and
-   nothing runs it. Normal stops are now safe (ADR 0024); a crash or power cut in mid-send is not.
-3. **Text longer than 4,096 characters fails.** `MessageSplitter` exists and nothing calls it; the
-   composer accepts 16,384.
+| # | Before | Now | Proven by |
+|---|---|---|---|
+| 1 | Five scheduled commands crashed on every run | They visit each active tenant themselves (`VisitsActiveTenants`). Two SMS commands had the same fault and are fixed too. One tenant's failure does not stop the others | `ScheduledCommandsTest` starts every tenant command from the real schedule, as its own process, with no tenant bound |
+| 2 | A message stuck in `sending` blocked its conversation for ever | `lanes:work` runs `SendingReconciler` at start and every 10 seconds (ADR 0025). Telegram cannot recognise a repeated send, so a message that may have arrived is marked failed ("delivery_unknown") and **never re-sent by itself** | `LaneSupervisorTest` (a real worker killed in mid-send), `LostAnswerTest` (real sockets), `NodeKillReplayDrillTest` |
+| 3 | Text over 4,096 characters failed | It leaves as parts "(part 1/3)", in order. A part never passes an earlier one (Doc 05 FR-16/EC-09) | `SplitTextLaneTest`, `LaneRoundtripTest` (direct and business) |
+
+**Found on the way and fixed, because "never twice" needs it:**
+
+- A timeout was treated as "not sent" and retried up to five times. Now it is retried only when the
+  message certainly never left.
+- cURL repeated a send by itself when a kept-open connection closed (seen: one call, two requests).
+- FR-13's manual retry had no door. It is now a route (`tickets.reply`, audited) and a
+  "Send again" button on a failed reply. EC-09 needs it to resume from the failed part.
+- `telegram:window-sweep` published its event outside a transaction and would have crashed on its
+  first real window.
+
+**Not proven:** the "Send again" button was rendered and type-checked, but no browser test presses it.
+
+### Still open around sending — owner decisions, not blockers
+
+- **HTTP 5xx from Telegram is still retried**, because Doc 05 FR-18/AC-05 says so. If Telegram's
+  gateway answered 5xx after delivering, the customer would get a second copy. Rare; changing it
+  changes the document.
+- When Telegram says "wait N seconds" (429), the lane uses its own waiting times and not N.
+- Two separate replies sent within milliseconds of each other can enter the lane swapped, because
+  production runs four `telegram-out` workers. Parts of one split text cannot.
 
 ### After-launch work
 
