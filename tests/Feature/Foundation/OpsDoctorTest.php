@@ -303,6 +303,9 @@ describe('safety', function (): void {
             foreach (['main settings', 'log cleaner', 'allowed addresses', 'visitor addresses'] as $name) {
                 expect(diagnose(SafetyChecks::class, $name)[0])->toBe('OK', $name);
             }
+            config(['logging.channels.stack.channels' => ['stderr']]);
+            [$status, $message] = diagnose(SafetyChecks::class, 'log cleaner');
+            expect($status)->toBe('WARNING')->and($message)->toContain('do not reach the Laravel Cloud log page');
             config(['egress.mode' => 'proxy']);
             expect(diagnose(SafetyChecks::class, 'allowed addresses')[1])->toContain('no proxy on Laravel Cloud');
         }, $settings);

@@ -322,7 +322,9 @@ the app, Reverb, Horizon or SMPP containers, which only CI has. The 38 Performan
 separated tables — run by the owner's setup session, not here). Fixed, each with a test that was red before:
 - The app did not start without a bucket, nor without WebSockets. It does now, and `ops:doctor` names what is missing.
 - `ops:doctor` called an encrypted database connection unencrypted.
-- The running app kept the build's log channel. Log lines no longer appear on the `ops:doctor` screen.
+- The running app kept the build's log channel. The first repair (`068e799`) did not work on the real platform: it looked in
+  the process, and the setting is only in the `.env` file. The test now copies that case in separate processes.
+  `LOG_LEVEL` had the same fault. Log lines no longer appear on the `ops:doctor` screen.
 - The test helper `ManagedHost` read CI's `.env` again and put Docker's settings back; six tests were red in CI for it.
 
 **Not proven:** no live hosted service was called (no accounts, no keys). Restore and rollback on

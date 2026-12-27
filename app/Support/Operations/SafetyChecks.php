@@ -63,6 +63,11 @@ final class SafetyChecks
             }
         }
 
+        // Measured on the real platform: a line sent to stderr did not reach its log page.
+        if (laravel_cloud() && array_intersect(['laravel-cloud-socket', 'cloud'], $channels) === []) {
+            throw Finding::warning('It is on, but log lines go to "'.implode(', ', $channels).'" and do not reach the Laravel Cloud log page. Set LOG_CHANNEL to "stack" and LOG_STACK to "laravel-cloud-socket", then deploy again.');
+        }
+
         return 'on for: '.implode(', ', $channels);
     }
 

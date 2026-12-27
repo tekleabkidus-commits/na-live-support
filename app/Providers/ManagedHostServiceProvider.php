@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Support\Logging\SecurityLogTap;
+use Dotenv\Dotenv;
+use Dotenv\Exception\InvalidFileException;
 use Illuminate\Support\Env;
 use Illuminate\Support\ServiceProvider;
 
@@ -33,7 +35,7 @@ final class ManagedHostServiceProvider extends ServiceProvider
             return;
         }
 
-        $this->logWhereThisProcessIsToldTo();
+        $this->logWhereTheOwnerSays();
 
         // Doc 04 T-04: a failed write must be an error, never a silent false.
         config(['filesystems.disks.media.throw' => true]);
@@ -56,21 +58,46 @@ final class ManagedHostServiceProvider extends ServiceProvider
     }
 
     /**
-     * The build runs with LOG_STACK=stderr, and `php artisan optimize` saves what it sees, so
-     * the running app would keep the build's answer for ever. The variables of the process
-     * itself win here: stderr during the build, the owner's setting afterwards. `Env` and not
-     * config(), because the saved configuration is exactly what is wrong.
+     * The build runs with LOG_STACK=stderr in its process, and `php artisan optimize` saves that
+     * answer. The running processes have no such variable: the owner's settings are in the .env
+     * file, which Laravel does not open once the configuration is saved. So it is opened here,
+     * for the log settings only; every other setting is right in the saved configuration.
      */
-    private function logWhereThisProcessIsToldTo(): void
+    private function logWhereTheOwnerSays(): void
     {
-        $default = Env::get('LOG_CHANNEL');
-        if (is_string($default) && $default !== '') {
+        $file = $this->app->configurationIsCached() ? $this->environmentFile() : [];
+        // The process first: that is where the build is told to use stderr.
+        $setting = static function (string $name) use ($file): ?string {
+            $value = Env::get($name) ?? $file[$name] ?? null;
+
+            return is_string($value) && $value !== '' ? $value : null;
+        };
+
+        if (($default = $setting('LOG_CHANNEL')) !== null) {
             config(['logging.default' => $default]);
         }
-
-        $stack = Env::get('LOG_STACK');
-        if (is_string($stack) && $stack !== '') {
+        if (($stack = $setting('LOG_STACK')) !== null) {
             config(['logging.channels.stack.channels' => explode(',', $stack)]);
+        }
+        // The framework looks for LOG_LEVEL in the process only, and otherwise logs everything.
+        if (($level = $setting('LOG_LEVEL')) !== null) {
+            foreach (self::LOG_CHANNELS as $channel) {
+                if (is_array(config("logging.channels.{$channel}"))) {
+                    config(["logging.channels.{$channel}.level" => $level]);
+                }
+            }
+        }
+    }
+
+    /** @return array<string, string|null> */
+    private function environmentFile(): array
+    {
+        $path = $this->app->environmentFilePath();
+
+        try {
+            return is_readable($path) ? Dotenv::parse((string) file_get_contents($path)) : [];
+        } catch (InvalidFileException) {
+            return []; // its message quotes the file
         }
     }
 }

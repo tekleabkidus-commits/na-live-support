@@ -20,8 +20,9 @@ channels and replaces the attached storage disk.
    settings, chosen by `laravel_cloud()` where the platform tells us, and nothing in domain code.
 2. **What Laravel Cloud changes at start-up is put right again** in `ManagedHostServiceProvider`:
    the log cleaner (Doc 02 SEC-08) on its log channels, and storage errors that are loud
-   (Doc 04 T-04). Two more things: the build saves its own log channel (`LOG_STACK=stderr`), so the
-   running app takes the channel from its own variables; and the app starts with nothing attached
+   (Doc 04 T-04). Two more things: the build saves its own log channel (`LOG_STACK=stderr`). The
+   running processes do not have the owner's variables; those are in the `.env` file, which Laravel no
+   longer reads once the configuration is saved. So the log channel and level are read from it; and the app starts with nothing attached
    yet, so that `ops:doctor` can say what is missing.
 3. **Processes.** One App cluster (Octane) serves the web. One worker cluster with exactly one
    replica runs `horizon`, `outbox:relay` and `lanes:supervise`, one process each, and the

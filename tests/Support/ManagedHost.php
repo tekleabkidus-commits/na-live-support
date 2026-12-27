@@ -16,9 +16,10 @@ use Illuminate\Support\Env;
  * variables, its storage disk config, and nothing that only Docker sets. The addresses are
  * fixtures; no test dials them.
  *
- * There is no .env file on Laravel Cloud, so none is read here. CI has one (a copy of
- * .env.example), and starting the application again would read it again and quietly put back
- * the Docker settings this class has just taken away.
+ * The .env file of this folder is not read. Laravel Cloud has one too, with the owner's
+ * settings, but the one here is Docker's: CI copies .env.example, and starting the application
+ * again would read it again and quietly put back the settings this class has just taken away.
+ * What the platform's own .env file does is tested in ManagedHostConfigTest, in real processes.
  */
 final class ManagedHost
 {

@@ -218,8 +218,9 @@ TELEGRAM_WEBHOOK_BASE=https://support.yourcompany.com
 EGRESS_OFF=ai,sms
 ```
 
-Laravel Cloud uses another log channel (`stderr`) while it builds. That is normal: the running app uses
-`laravel-cloud-socket`, as written here. In `ops:doctor`, the line `log cleaner` shows which one is in use.
+Laravel Cloud uses another log channel (`stderr`) while it builds. That is normal: the running app reads
+`LOG_CHANNEL`, `LOG_STACK` and `LOG_LEVEL` from its `.env` file, so it uses `laravel-cloud-socket`, as
+written here. In `ops:doctor`, the line `log cleaner` shows which one is in use.
 
 Leave out every line you do not need. The words on the right are explanations; do not type them.
 

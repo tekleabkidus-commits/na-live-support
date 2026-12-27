@@ -5,8 +5,11 @@ declare(strict_types=1);
 use App\Domain\Conversations\Media\HostedScanner;
 use App\Domain\Conversations\Media\MediaScanner;
 use App\Support\Logging\SecurityLogTap;
+use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Log;
+use Symfony\Component\Process\Process;
 use Tests\Support\ManagedHost;
 
 /*
@@ -108,28 +111,72 @@ it('starts with nothing attached yet, so that ops:doctor can name what is missin
         ->toMatch('/^PROBLEM +email: .*MAIL_/m');
 });
 
-it('logs to the platform although the build saved another channel, and still removes secrets', function (): void {
-    $directory = sys_get_temp_dir().'/fixture-'.bin2hex(random_bytes(6));
-    mkdir($directory);
-    $socket = stream_socket_server("unix://{$directory}/log.sock");
-    $settings = ['LOG_CHANNEL' => 'stack', 'APP_CONFIG_CACHE' => "{$directory}/config.php", 'LARAVEL_CLOUD_LOG_SOCKET' => "unix://{$directory}/log.sock"];
+/*
+| The real case, as measured on Laravel Cloud: the build runs with LOG_STACK=stderr in its process
+| and saves the configuration; the running processes have a .env file with the owner's settings,
+| and none of them in their environment. Separate processes in a copy of the project folder, so
+| that the saved configuration and the .env file are real files and nothing leaks from this one.
+*/
+it('logs to the platform in every process, although the build saved another channel, and still removes secrets', function (): void {
+    $project = sys_get_temp_dir().'/fixture-'.bin2hex(random_bytes(6));
+    foreach (['bootstrap/cache', 'storage/framework/views', 'storage/framework/cache', 'storage/logs'] as $directory) {
+        mkdir("{$project}/{$directory}", 0700, true);
+    }
+    foreach (['app', 'config', 'database', 'lang', 'public', 'registries', 'resources', 'routes', 'vendor', 'composer.json'] as $name) {
+        symlink(base_path($name), "{$project}/{$name}");
+    }
+    foreach (['artisan', 'bootstrap/app.php', 'bootstrap/providers.php'] as $file) {
+        copy(base_path($file), "{$project}/{$file}"); // not links: they find the project by their own place
+    }
+    file_put_contents("{$project}/.env", "LOG_CHANNEL=stack\nLOG_STACK=laravel-cloud-socket\nLOG_LEVEL=info\n");
+    file_put_contents("{$project}/run.php", <<<'PHP'
+        <?php
+        require __DIR__.'/vendor/autoload.php';
+        $app = require __DIR__.'/bootstrap/app.php';
+        $app->make($argv[1])->bootstrap();
+        Illuminate\Support\Facades\Log::debug('fixture debug line');
+        Illuminate\Support\Facades\Log::warning('fixture line', ['password' => 'fixture-secret-password']);
+        echo json_encode([
+            'saved' => $app->configurationIsCached(),
+            'variable' => Illuminate\Support\Env::get('LOG_STACK'),
+            'stack' => config('logging.channels.stack.channels'),
+        ]);
+        PHP);
+
+    $socket = stream_socket_server("unix://{$project}/log.sock");
+    // `false` removes a variable from the process.
+    $run = static function (array $command, string|false $stack) use ($project): Process {
+        $process = new Process([PHP_BINARY, ...$command], $project, [
+            'LARAVEL_CLOUD' => '1', 'LARAVEL_CLOUD_LOG_SOCKET' => "unix://{$project}/log.sock",
+            'LOG_STACK' => $stack, 'LOG_CHANNEL' => false, 'LOG_LEVEL' => false, 'EGRESS_MODE' => false,
+        ]);
+        $process->mustRun();
+
+        return $process;
+    };
 
     try {
-        // The build: Laravel Cloud says stderr, and `php artisan optimize` saves that.
-        startOnManagedHost(['LOG_STACK' => 'stderr'] + $settings);
-        ManagedHost::boot(fn () => Artisan::call('config:cache'), ['LOG_STACK' => 'stderr'] + $settings);
-        expect((require "{$directory}/config.php")['logging']['channels']['stack']['channels'])->toBe(['stderr']);
+        $run(['artisan', 'optimize'], 'stderr');
+        expect((require "{$project}/bootstrap/cache/config.php")['logging']['channels']['stack']['channels'])->toBe(['stderr']);
 
-        // The running app: the owner's own setting is there.
-        startOnManagedHost(['LOG_STACK' => 'laravel-cloud-socket'] + $settings);
-        expect(app()->configurationIsCached())->toBeTrue()
-            ->and(config('logging.channels.stack.channels'))->toBe(['laravel-cloud-socket']);
+        // A later build command: configuration saved, and still told to use stderr.
+        $build = $run(['run.php', ConsoleKernel::class], 'stderr');
+        expect(json_decode($build->getOutput(), true)['stack'])->toBe(['stderr'])
+            ->and($build->getErrorOutput())->toContain('fixture line')->not->toContain('fixture-secret-password');
 
-        Log::warning('fixture line', ['password' => 'fixture-secret-password']);
-        $line = (string) fgets(stream_socket_accept($socket, 2));
-        expect($line)->toContain('fixture line')->toContain('[scrubbed]')->not->toContain('fixture-secret-password');
+        // Horizon, the relay, the lanes, the scheduler and the console start one kernel, Octane the other.
+        foreach ([ConsoleKernel::class, HttpKernel::class] as $kernel) {
+            $app = $run(['run.php', $kernel], false);
+            expect(json_decode($app->getOutput(), true))->toBe(['saved' => true, 'variable' => null, 'stack' => ['laravel-cloud-socket']])
+                ->and($app->getErrorOutput())->not->toContain('fixture');
+
+            $lines = (string) stream_get_contents(stream_socket_accept($socket, 2));
+            expect($lines)->toContain('fixture line')->toContain('[scrubbed]')
+                ->not->toContain('fixture-secret-password')
+                ->not->toContain('fixture debug line'); // LOG_LEVEL=info counts there too
+        }
     } finally {
-        array_map(unlink(...), glob("{$directory}/*") ?: []);
-        rmdir($directory);
+        fclose($socket);
+        (new Filesystem)->deleteDirectory($project);
     }
 });
