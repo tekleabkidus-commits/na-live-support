@@ -329,7 +329,7 @@ it('FS-02/ADR 0011 drill: kill the consumer mid-upsert — no trace; re-drive co
     expect(listItemState($ticket->identifier()))->toBe($state);
 });
 
-it('registers the projector for its 33 events in the ConsumerRegistry (ADR 0011 — an entry, never a relay edit)', function (): void {
+it('registers the projector for its 36 events in the ConsumerRegistry (ADR 0011 — an entry, never a relay edit)', function (): void {
     $expected = [
         'message.received', 'message.sent', 'note.mentioned',
         'ticket.created', 'ticket.status_changed', 'ticket.assigned', 'ticket.assignee_deactivated',
@@ -343,9 +343,11 @@ it('registers the projector for its 33 events in the ConsumerRegistry (ADR 0011 
         'rescue.flagged', 'rescue.auto_returned',
         // S12 batch D (P-CHIP): the two SLA flip events — the row re-reads Chips' truth.
         'sla.warned', 'sla.breached',
+        // Doc 08 FR-01: the row shows the customer's name, so it follows the events that change it.
+        'customer.updated', 'customer.identity.unlinked', 'customer.unmerged',
     ];
 
-    expect(count($expected))->toBe(33);
+    expect(count($expected))->toBe(36);
     foreach ($expected as $event) {
         // in_array, NOT toContain($class, $message) — the S22 variadic-needle
         // trap, dodged by name (again).

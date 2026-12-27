@@ -1,0 +1,4 @@
+inbox-customer-name + customers-panel (1 worker):
+  12 passed (59.6s)
+customers-directory + customers-honesty + customers-profile + inbox-list (1 worker):
+  21 passed (2.2m)

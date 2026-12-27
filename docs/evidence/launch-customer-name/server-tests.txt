@@ -1,0 +1,1 @@
+CustomerNameTest + ListProjectorTest + InboxEventConsumerContractsTest: {'tool': 'pest', 'result': 'passed', 'tests': 26, 'passed': 26, 'assertions': 256, 'duration_ms': 14742}

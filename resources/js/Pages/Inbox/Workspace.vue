@@ -1673,7 +1673,11 @@ function dismissCoach(): void {
                         />
                     </template>
                     <template #customer>
-                        <CustomerPanel :customer-id="panelCustomerId" :t="tCustomers" />
+                        <CustomerPanel
+                            :customer-id="panelCustomerId"
+                            :t="tCustomers"
+                            @renamed="(name) => threadPaneRef?.rename(name)"
+                        />
                     </template>
                     <!-- S09 step 12 (countersigned packet): the Copilot slot — only with the Doc 09 props; the slot's own text otherwise. -->
                     <template v-if="tAi && can.ai_copilot_use" #copilot>
@@ -1716,7 +1720,11 @@ function dismissCoach(): void {
                         />
                     </template>
                     <template #customer>
-                        <CustomerPanel :customer-id="panelCustomerId" :t="tCustomers" />
+                        <CustomerPanel
+                            :customer-id="panelCustomerId"
+                            :t="tCustomers"
+                            @renamed="(name) => threadPaneRef?.rename(name)"
+                        />
                     </template>
                     <!-- S09 step 12 (countersigned packet): the Copilot slot — only with the Doc 09 props; the slot's own text otherwise. -->
                     <template v-if="tAi && can.ai_copilot_use" #copilot>
@@ -1992,7 +2000,11 @@ function dismissCoach(): void {
                                 />
                             </template>
                             <template #customer>
-                                <CustomerPanel :customer-id="panelCustomerId" :t="tCustomers" />
+                                <CustomerPanel
+                                    :customer-id="panelCustomerId"
+                                    :t="tCustomers"
+                                    @renamed="(name) => threadPaneRef?.rename(name)"
+                                />
                             </template>
                             <template v-if="tAi && can.ai_copilot_use" #copilot>
                                 <CopilotTab

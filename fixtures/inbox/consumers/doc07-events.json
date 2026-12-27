@@ -98,6 +98,34 @@
       ]
     },
     {
+      "event": "customer.unmerged",
+      "consumer": "Doc07/ListProjector",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "survivor_id"
+      ]
+    },
+    {
+      "event": "customer.updated",
+      "consumer": "Doc07/ListProjector",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "customer_id",
+        "changed"
+      ]
+    },
+    {
+      "event": "customer.identity.unlinked",
+      "consumer": "Doc07/ListProjector",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "customer_id"
+      ]
+    },
+    {
       "event": "ai.killswitch.changed",
       "consumer": "Doc07/Inbox",
       "schema_version": 1,

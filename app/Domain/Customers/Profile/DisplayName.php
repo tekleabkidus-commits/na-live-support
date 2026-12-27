@@ -38,18 +38,29 @@ final class DisplayName
     }
 
     /**
-     * The metadata slice derive() needs, from raw identity metadata JSON.
+     * The metadata slice derive() needs, from raw identity metadata JSON and the
+     * identity's own value.
      *
      * @return array{display: ?string, username: ?string}
      */
-    public static function factsFromMetadata(?string $metadataJson): array
+    public static function factsFromMetadata(?string $metadataJson, ?string $value): array
     {
         /** @var array<string, mixed> $metadata */
         $metadata = $metadataJson !== null ? (array) json_decode($metadataJson, true) : [];
 
         return [
-            'display' => is_string($metadata['display'] ?? null) ? $metadata['display'] : null,
+            'display' => is_string($metadata['display'] ?? null) && ! self::isStandIn($metadata['display'], $value) ? $metadata['display'] : null,
             'username' => is_string($metadata['username'] ?? null) ? $metadata['username'] : null,
         ];
+    }
+
+    /**
+     * An adapter must send SOME display, so a sender who gave no name arrives
+     * as their own channel id ("id" or "channel:id"). That is an address, not a
+     * name — FR-01 goes on to the username.
+     */
+    private static function isStandIn(string $display, ?string $value): bool
+    {
+        return $value !== null && $value !== '' && ($display === $value || str_ends_with($display, ':'.$value));
     }
 }

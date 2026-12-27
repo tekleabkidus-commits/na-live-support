@@ -58,7 +58,7 @@ final class CustomerSearchDocuments
         foreach ($identities as $identity) {
             /** @var array<string, mixed> $metadata */
             $metadata = $identity->metadata !== null ? (array) json_decode($identity->metadata, true) : [];
-            $nameFacts[] = \App\Domain\Customers\Profile\DisplayName::factsFromMetadata($identity->metadata);
+            $nameFacts[] = \App\Domain\Customers\Profile\DisplayName::factsFromMetadata($identity->metadata, $identity->value);
             if (is_string($metadata['username'] ?? null) && $metadata['username'] !== '') {
                 $usernames[] = $metadata['username'];
             }

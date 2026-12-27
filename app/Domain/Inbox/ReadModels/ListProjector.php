@@ -634,6 +634,23 @@ final class ListProjector
             return $stale;
         }
 
+        // Doc 08 FR-01: the row carries the customer's NAME, so the events that
+        // change a name (or whose name it is) recompute that customer's rows.
+        $renamed = match ($name) {
+            'customer.updated' => in_array('display_name', (array) ($payload['changed'] ?? []), true) ? 'customer_id' : null,
+            'customer.identity.unlinked' => 'customer_id',
+            'customer.unmerged' => 'survivor_id',
+            default => null,
+        };
+        if (str_starts_with($name, 'customer.')) {
+            /** @var list<string> $rows */
+            $rows = $renamed === null ? [] : DB::table('ticket_list_items')
+                ->where('customer_id', self::str($payload, $renamed))
+                ->pluck('ticket_id')->all();
+
+            return $rows;
+        }
+
         return array_values(array_filter(match ($name) {
             'ticket.merged', 'ticket.unmerged' => [self::str($payload, 'source_ticket_id'), self::str($payload, 'target_ticket_id')],
             'ticket.split' => [self::str($payload, 'origin_ticket_id'), self::str($payload, 'new_ticket_id')],

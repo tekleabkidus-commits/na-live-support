@@ -82,6 +82,7 @@ const props = defineProps<{
     customerId: string | null;
     t: Record<string, string>;
 }>();
+const emit = defineEmits<{ (e: 'renamed', name: string): void }>();
 
 const loading = ref(false);
 const failed = ref(false);
@@ -155,6 +156,8 @@ function cancelEdit(name: string): void {
     );
 }
 async function saveEdit(name: string): Promise<void> {
+    // Nothing typed is nothing to save: the shown name stays (FR-01).
+    if (name === 'display_name' && editValue.value.trim() === '') return cancelEdit(name);
     const previous = fieldValue(name);
     try {
         const response = await fetch(`/api/staff/customers/${props.customerId}/profile`, {
@@ -185,6 +188,7 @@ async function saveEdit(name: string): Promise<void> {
         }
         editing.value = null;
         savedField.value = name;
+        if (name === 'display_name') emit('renamed', editValue.value.trim());
         // A16: the write LANDED (last wins) — the loser is told, by name.
         if (result.conflict) {
             conflict.value = {
@@ -415,11 +419,17 @@ const filesData = computed(
                             >
                         </template>
                         <template v-else>
-                            <!-- A13: a shell is a real customer, not a lesser record. -->
+                            <!-- A13: a shell is a real customer, not a lesser record — staff can name them (FR-01). -->
                             <p
+                                v-if="editing !== 'display_name'"
+                                :role="can.edit ? 'button' : undefined"
+                                :tabindex="can.edit ? 0 : -1"
                                 class="text-sm font-semibold"
                                 :style="{ color: 'var(--ds-text-primary)' }"
                                 data-testid="shell-head"
+                                @focus="onFieldFocus('display_name')"
+                                @click="startEdit('display_name')"
+                                @keydown.enter="startEdit('display_name')"
                             >
                                 {{ (t.no_name ?? '').replace(':short', shortId) }}
                             </p>
@@ -430,7 +440,10 @@ const filesData = computed(
                             data-testid="chip-inactive"
                             role="status"
                             class="mt-0.5 inline-block rounded border px-1.5 py-0.5 text-[10.5px]"
-                            :style="{ borderColor: 'var(--ds-border-strong)', color: 'var(--ds-text-muted)' }"
+                            :style="{
+                                borderColor: 'var(--ds-border-strong)',
+                                color: 'var(--ds-text-muted)',
+                            }"
                             :title="
                                 fill(t.inactive_hint_title, {
                                     n: String(header.inactive_hint.hard_failures),
@@ -453,6 +466,7 @@ const filesData = computed(
                     v-if="editing === 'display_name'"
                     v-model="editValue"
                     data-testid="edit-display_name"
+                    :aria-label="fieldLabel('display_name')"
                     class="mt-1 w-full rounded border px-2 py-1 text-sm"
                     :style="{
                         borderColor: 'var(--ds-border-strong)',

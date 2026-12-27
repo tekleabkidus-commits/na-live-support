@@ -33,6 +33,41 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
+
+Owner ruling: show the Telegram customer's name in the inbox list and in the open ticket; a name typed by staff
+comes first; never show a customer as verified. No CI gate was changed.
+
+**Built**
+- One rule everywhere (`CustomerNames` → `DisplayName::derive`): staff name, then Telegram first + last name, then
+  username, then "Customer #short-id" (Amharic ደንበኛ #…). Used by the list row, the open ticket's new heading, the
+  reply box, the phone action sheet and the merge dialog.
+- The list follows name changes. `EventCatalog` already declared the inbox list as a reader of `customer.updated`,
+  `customer.identity.unlinked` and `customer.unmerged`, but it was never connected; now it is.
+- In the Customer tab staff can now name a customer who has none: before, "No name yet" could not be clicked. The box
+  starts empty: the Telegram name is not copied into the staff name.
+
+**Defects found on the way and fixed**
+- A sender with no first or last name was stored as "telegram:<id>" and counted as a name, so the username was never
+  reached. This also corrects the customer directory and customer search.
+- The assignee mark on a list row showed the CUSTOMER's initials. It is now a neutral dot, because the row does not
+  carry the assignee's name.
+
+**Changed existing test (extended, not weakened)** — `ListProjectorTest` counts the events the list reads: 33 → 36.
+
+**Proven** — `tests/Feature/Inbox/CustomerNameTest.php` (10; all red on the old server code) and
+`tests/Browser/inbox-customer-name.spec.ts` (2, English). The full path (new company, bot, real webhook posts, list,
+ticket, staff rename, Telegram rename, phone width) was walked in Chromium against the mock Telegram in English and
+in Amharic, 26 checks each: `docs/evidence/launch-customer-name/`. That walk is NOT a committed test.
+
+**Known limits (not fixed here)**
+- Tickets already in the list before this change get their name on their next event (a new message, for example).
+- The macro variable `{{customer.name}}` still reads only the name typed by staff.
+- Staff can replace the name they typed but cannot clear it; the door refused an empty name before this change too.
+- The Customer tab still says "No name yet" until staff type a name, also for a customer with a Telegram name. That
+  is the drawn state A13, held by `customers-panel.spec.ts`; changing it is an owner decision.
+- The ticket heading shows the name only. The avatar and channel line of the drawn frame B1-S01 are not built.
+
 ## LAUNCH PREP — CONNECT A TELEGRAM BOT FROM THE SCREEN (2026-12-27; Doc 05; not a document close-out)
 
 Owner ruling: launch blocker. The Bots page had a token box and no submit, Confirm and Reject did nothing, and no
@@ -73,8 +108,7 @@ Recorded in `docs/ANSWERS-FROM-DOC-AUTHOR.md`.
 - The inbox composer already had a link to Health; it was not changed.
 
 **Known problems (not fixed here)**
-- Doc 08 FR-01: the inbox shows a Telegram customer without a name. The name is stored, but the inbox reads only
-  the name set by staff (`DisplayName::derive` is not used there).
+- Doc 08 FR-01, the missing customer name in the inbox: fixed, see the section above.
 - `/start` and the other commands get no command reply, and a business-mode bot does not send its "please write to
   our account" redirect: `CommandHandler` and `ModePolicy` are not called for incoming messages.
 - FR-07 "waits live": the page has a "Check for a new account" button instead of refreshing itself.

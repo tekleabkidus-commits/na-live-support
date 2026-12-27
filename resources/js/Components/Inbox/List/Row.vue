@@ -15,6 +15,7 @@
 // unread bold + count. §13: every dot and glyph carries a text label.
 import { computed, ref } from 'vue';
 import WindowChip from '../../Telegram/WindowChip.vue';
+import { customerLabel } from '../../../lib/customerLabel';
 import type { ListRow } from '../../../stores/inbox/liveList';
 
 const props = defineProps<{
@@ -200,10 +201,13 @@ const relativeUpdated = computed(() => {
 
 const tags = computed(() => (Array.isArray(props.row.tags) ? (props.row.tags as string[]) : []));
 
-const initials = computed(() => {
-    const name = str('customer_display_name');
-    return name ? name.slice(0, 2) : '·';
-});
+const customerName = computed(() =>
+    customerLabel(str('customer_display_name'), str('customer_id'), props.t.customer_no_name),
+);
+
+// The row knows WHO holds the ticket only by id. A neutral mark, never the
+// customer's initials: those would name the wrong person.
+const assigneeMark = '·';
 
 // Computed here, not in the template — string-lint reads template text
 // nodes and a multiline expression looks like copy.
@@ -328,8 +332,9 @@ const SENTIMENT_HUES: Record<string, string> = {
                     <span
                         class="min-w-0 truncate text-sm"
                         :class="unread > 0 ? 'font-bold' : 'font-medium'"
-                        :style="{ color: 'var(--ds-text-primary)' }"
-                        >{{ str('customer_display_name') }}</span
+                        :style="{ color: 'var(--ds-text-primary)', unicodeBidi: 'isolate' }"
+                        data-role="customer-name"
+                        >{{ customerName }}</span
                     >
                     <span class="text-xs tabular-nums" :style="{ color: 'var(--ds-text-muted)' }"
                         >#{{ row.number }}</span
@@ -415,7 +420,7 @@ const SENTIMENT_HUES: Record<string, string> = {
                             borderColor: 'var(--ds-border-strong)',
                             color: 'var(--ds-text-secondary)',
                         }"
-                        >{{ initials }}</span
+                        >{{ assigneeMark }}</span
                     >
                     <span
                         v-else
