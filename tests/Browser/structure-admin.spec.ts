@@ -132,9 +132,11 @@ test('J04: "Remove from team" takes the member out for good, and a refusal is sh
     await page.unroute('**/members/remove');
 
     const answer = page.waitForResponse('**/members/remove');
+    // The screen reloads itself after a success. Wait for THAT load: a goto here would race it.
+    const reloaded = page.waitForEvent('load');
     await team.getByTestId('team-remove-member').click();
     expect((await answer).status()).toBe(200);
-    await page.goto('/admin/organization');
+    await reloaded;
     await page.getByTestId('org-tab-teams').click();
     await expect(team).toBeVisible();
     await expect(team).not.toContainText('Fixture Blind Member');
