@@ -26,6 +26,61 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## TELEGRAM-ONLY MVP LAUNCH — THE FIVE LAUNCH FIXES (2026-12-27)
+
+**Owner ruling:** go live with Telegram only. Docs 15–17 are paused. The full browser battery and
+the load tests wait until after launch. No CI gate is disabled or weakened.
+
+| # | Fix | Where | Proven by |
+|---|---|---|---|
+| 1 | The lane worker tells the adapter which bot and which business connection to use | `ChannelContext`, `LaneWorker`, `InboundPersister` (ADR 0022) | `LaneRoundtripTest` |
+| 2 | Edit, delete and typing use the same bot and connection | `SupportsEdit/Delete/Typing`, `MessageEditing`, `TypingSignals`, `ChatbotTurn`, `TelegramAdapter` (ADR 0022) | `LaneRoundtripTest` |
+| 3 | A `lanes` service runs one `lanes:work` per active tenant and picks up new tenants without a restart | `lanes:supervise`, `docker/compose.yaml` (ADR 0023) | `LaneSupervisorTest` (real processes) |
+| 4 | Live-screen pushes have their own supervised queue and reach the `reverb` service | `broadcasts` family, `config/broadcasting.php` (ADR 0023) | `BroadcastFamilyTest`, `BroadcastDeliveryTest` (real Reverb) |
+| 5 | Developer notes removed from agent screens, English and Amharic | `lang/*/inbox.php`, `customers.php`, `ai.php`, `widget.php` | `NoDeveloperNotesInCopyTest` |
+
+**Found on the way and fixed, because fix 1 needs it:** nothing ever wrote
+`conversations.business_connection_id`, so no business reply could have left on the right line.
+
+**Fail-first:** `LaneRoundtripTest` on `f67eaa8` = 6 failed / 6; on this branch = 6 passed / 6.
+
+**Test run (sandbox, services in containers, app native on PHP 8.4):** Conversations + Telegram +
+Contract 222 passed / 222. Wider run 1,780 tests: 1,727 passed, 10 skipped, 43 red. Of the 43, 41 were re-run and
+pass: they had failed because files were split from their shared helpers, one PHP build lacks
+`GLOB_BRACE`, and one timing test ran under load. The other 2 (`SidecarContractTest`) need the
+SMPP sidecar and were **not run**. `make gates` 17/17. The gates that normally enter the app
+container ran natively through their own `RUNNING_IN_CONTAINER` branch; no gate file changed.
+**Not run here:** the app Docker image (it cannot build in the sandbox), `StackSmokeTest`, the
+browser battery, `tests/Performance`. CI runs the first three on the pull request.
+
+### Must be decided BEFORE launch — found, NOT fixed (outside the five)
+
+1. **Five scheduled commands crash on every run** (executed, output seen):
+   `telegram:health-poll`, `telegram:window-sweep`, `ai:supervisor-hourly`,
+   `ai:embed-ticket-summaries` (SQLSTATE 42704: they list tenants with a role that may not), and
+   `ai:supervisor-daily` (column `tenants.status` does not exist). Effect for Telegram: a broken bot
+   token or webhook raises no alarm, and closing/expired reply windows are never announced.
+   The tests pass because they run the commands with a tenant already bound.
+2. **A message stuck in `sending` blocks its conversation for ever.** `SendingReconciler` exists and
+   nothing runs it. Normal stops are now safe (ADR 0023); a crash or power cut in mid-send is not.
+3. **Text longer than 4,096 characters fails.** `MessageSplitter` exists and nothing calls it; the
+   composer accepts 16,384.
+
+### After-launch work
+
+- **The three star-rating problems in `widget/src/panel/components/Thread.tsx`** (owner ruling: after launch). The
+  `widget-csat.spec.ts` browser test stays as it is, enabled and strict; it was flaky on PR #1.
+- **About 180 admin-screen texts still carry spec codes** such as "(BR-05)" (AI back office 19,
+  knowledge base 53, workflow 104, SMS 4). The groups are named in `NoDeveloperNotesInCopyTest`, so
+  no agent screen can join them.
+- Staff edit, staff delete and staff typing work end to end but no screen calls them yet.
+- A failed edit or delete at Telegram is not shown to anybody (`MessageEditing` ignores the result).
+- A customer who writes to one hybrid bot both directly and through the business account has one
+  conversation, not two (Doc 05 FR-11/EC-04). Replies follow the line used last.
+- `tenant:provision-retry` still queues on `default`, which nothing reads.
+- CI on `main` at `f67eaa8`: Stage 4 is red because the runner's port 443 was already in use. No
+  browser test ran.
+
 ## SESSION-03 (S19) launch incident note
 
 SESSION-03 launch ran in concurrent sessions; `ba014d9` contains cross-verified

@@ -1,0 +1,8 @@
+make lint, exit 0 (eslint: 0 errors, 45 warnings, none in a file this branch touches)
+    PASS   ........................................................ 1711 files  
+ [OK] No errors                                                                 
+npx eslint resources/js tests/Browser widget/src
+✖ 45 problems (0 errors, 45 warnings)
+npx vue-tsc --noEmit
+npx tsc --noEmit -p widget/tsconfig.json
+make lint exit 0
