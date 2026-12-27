@@ -44,12 +44,6 @@ final class TelegramServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        // The Backoffice menu row; resolved per request, never at boot.
-        \Inertia\Inertia::share(
-            'telegram_nav',
-            static fn (): ?array => app(\App\Support\Rbac\TelegramNav::class)->for(request()),
-        );
-
         // The FIRST REAL channel registration (T-01/T-02): one adapter for
         // channel 'telegram' on the constitutional telegram-in/out families.
         // Channel-level capability envelope per T-01; per-conversation

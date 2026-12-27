@@ -128,6 +128,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // hinted tenant is discarded. In the group, not per route — a route that
         // forgot to declare it would be a route where the check does not happen.
         $middleware->appendToGroup('web', App\Http\Middleware\VerifyTenantHint::class);
+        $middleware->appendToGroup('web', App\Http\Middleware\ShareTelegramNav::class);
         $middleware->appendToGroup('api', App\Http\Middleware\VerifyTenantHint::class);
 
         $middleware->appendToGroup('web', App\Http\Middleware\SecurityHeaders::class);
