@@ -6,23 +6,29 @@
 // screens — structure and tokens verbatim, content localized.
 // Strings arrive server-localized (the house pattern: Laravel's i18n chain
 // resolves them; the client never holds raw keys).
-defineProps<{
-    title: string;
-    breadcrumb: string;
-    permissionChip?: string;
-    navBadge?: number;
-    initials: string;
-    chrome: {
-        tenantLogo: string;
-        search: string;
-        notifications: string;
-        online: string;
-        backoffice: string;
-        people: string;
-        users: string;
-        roles: string;
-    };
-}>();
+withDefaults(
+    defineProps<{
+        title: string;
+        active?: 'users' | 'roles';
+        breadcrumb: string;
+        permissionChip?: string;
+        navBadge?: number;
+        initials: string;
+        chrome: {
+            tenantLogo: string;
+            search: string;
+            notifications: string;
+            online: string;
+            backoffice: string;
+            people: string;
+            users: string;
+            roles: string;
+        };
+    }>(),
+    { active: 'roles', permissionChip: undefined, navBadge: undefined },
+);
+
+const activeRow = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-primary)' };
 </script>
 
 <template>
@@ -118,14 +124,22 @@ defineProps<{
                     class="flex flex-col gap-px text-[12.5px]"
                     :style="{ color: 'var(--ds-text-secondary)' }"
                 >
-                    <span class="rounded-md px-2.5 py-1.5">{{ chrome.users }}</span>
-                    <span
-                        class="flex items-center gap-2 rounded-md px-2.5 py-1.5 font-semibold"
-                        :style="{
-                            background: 'var(--ds-inset-bg)',
-                            color: 'var(--ds-text-primary)',
-                        }"
-                        aria-current="page"
+                    <!-- ADR 0022: Users is a real screen now, so both rows are links. -->
+                    <a
+                        href="/admin/staff"
+                        class="rounded-md px-2.5 py-1.5"
+                        :class="{ 'font-semibold': active === 'users' }"
+                        :style="active === 'users' ? activeRow : {}"
+                        :aria-current="active === 'users' ? 'page' : undefined"
+                        data-testid="rbac-nav-users"
+                        >{{ chrome.users }}</a
+                    >
+                    <a
+                        href="/admin/roles"
+                        class="flex items-center gap-2 rounded-md px-2.5 py-1.5"
+                        :class="{ 'font-semibold': active === 'roles' }"
+                        :style="active === 'roles' ? activeRow : {}"
+                        :aria-current="active === 'roles' ? 'page' : undefined"
                     >
                         {{ chrome.roles }}
                         <span
@@ -137,7 +151,7 @@ defineProps<{
                             }"
                             >{{ navBadge }}</span
                         >
-                    </span>
+                    </a>
                 </div>
             </nav>
 

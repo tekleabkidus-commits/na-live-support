@@ -28,6 +28,10 @@ final class PageCapabilities
         'Admin/Rbac/PendingGrants' => [
             'admin.roles.view', 'admin.roles.manage', 'admin.overrides.manage',
         ],
+        // ADR 0022: the Staff screen — disabling a person has its own key (Doc 03 §4.1).
+        'Admin/Staff/Staff' => [
+            'admin.users.manage', 'admin.users.disable',
+        ],
         // Doc 04 FS-05 (R-17 class-2 fill): the re-drive button renders only
         // for holders of the key that gates the re-drive route (A-6).
         // Doc 11 §8 (S11 step 12): Backoffice → Organization — the keys its controls render against.

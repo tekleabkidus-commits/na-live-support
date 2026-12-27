@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // SESSION-F1 [B9] (frozen B9-S01…S04, the B5-S09 J01 chrome): the Backoffice shell the KB
-// pages share — 52 px top bar + 200 px nav (Organization a real link; People & roles and
-// Channels drawn dim, Docs 03/05 own them; Knowledge base its own row; Workflow the link to
+// pages share — 52 px top bar + 200 px nav (Organization and People & roles real
+// links, the second since ADR 0022; Channels drawn dim, Doc 05 owns it; Knowledge base its own row; Workflow the link to
 // Doc 12's hub) — the WorkflowShell idiom generalised for a second document. Tokens only;
 // logical properties (RTL-safe); no animation. Under 640 px the nav folds away and the
 // page states its READ posture (Doc 10 §9): nothing greyed, nothing blank.
@@ -30,7 +30,9 @@ defineProps<{
                     :class="{ on: active === 'organization' }"
                     >{{ t.nav_organization }}</a
                 >
-                <span class="bo-nav-a dim">{{ t.nav_people }}</span>
+                <a href="/admin/staff" class="bo-nav-a" data-testid="bo-nav-people">{{
+                    t.nav_people
+                }}</a>
                 <span class="bo-nav-a dim">{{ t.nav_channels }}</span>
                 <a
                     href="/admin/kb"

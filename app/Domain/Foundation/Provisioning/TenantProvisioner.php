@@ -169,13 +169,16 @@ final class TenantProvisioner
                 ]);
             });
         } catch (QueryException $e) {
-            // 23505 = unique violation. Either this step already completed (a retry) or
-            // another worker is running it right now (AC-05). Both mean: not ours.
-            if ($this->isUniqueViolation($e)) {
-                return;
+            if (! $this->isUniqueViolation($e)) {
+                throw $e;
             }
 
-            throw $e;
+            // 23505 = unique violation. Either this step already completed (a retry) or
+            // another worker is running it right now (AC-05). Both mean: not ours. The one
+            // exception is a step that FAILED: a retry takes it over and runs it again.
+            if (! $this->reclaimFailedStep($tenantId, $step)) {
+                return;
+            }
         }
 
         try {
@@ -216,6 +219,27 @@ final class TenantProvisioner
 
             throw $e;
         }
+    }
+
+    /**
+     * EC-05 / §9: "the failed step runs again". The guarded UPDATE is the lock, exactly as the
+     * INSERT is for a first run: of two workers retrying together, only one can move the row
+     * out of `failed`. Without this, a step that failed once blocked its own retry for ever and
+     * the tenant could never become active.
+     */
+    private function reclaimFailedStep(string $tenantId, ProvisioningStep $step): bool
+    {
+        return DB::table('tenant_provisioning_steps')
+            ->where('tenant_id', $tenantId)
+            ->where('step', $step->value)
+            ->where('status', 'failed')
+            ->update([
+                'status' => 'running',
+                'attempts' => DB::raw('attempts + 1'),
+                'error_ref' => null,
+                'started_at' => now(),
+                'updated_at' => now(),
+            ]) === 1;
     }
 
     /**

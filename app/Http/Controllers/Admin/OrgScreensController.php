@@ -53,7 +53,38 @@ final class OrgScreensController extends Controller
             'departments' => $this->departments(),
             'teams' => $this->teams(),
             'queues' => $this->queues(),
+            'staff' => $this->addableStaff(),
         ]);
+    }
+
+    /**
+     * Who can be added to a department or queue: every person who is not disabled. An
+     * invited person counts, so an admin can place a new agent before their first login.
+     *
+     * @return list<array{id: string, name: string, email: string}>
+     */
+    private function addableStaff(): array
+    {
+        /** @var list<object{id: string, name: string, email: string}> $rows */
+        $rows = DB::table('users')->whereNull('disabled_at')->whereNull('service_account_at')
+            ->orderBy('name')->orderBy('id')->get(['id', 'name', 'email'])->all();
+
+        return array_map(static fn (object $row): array => ['id' => $row->id, 'name' => $row->name, 'email' => $row->email], $rows);
+    }
+
+    /** @return array<string, list<array{id: string, name: string}>> department id → people given access to it directly */
+    private function departmentPeople(): array
+    {
+        /** @var list<object{department_id: string, id: string, name: string}> $rows */
+        $rows = DB::table('user_departments as ud')->join('users as u', 'u.id', '=', 'ud.user_id')
+            ->whereNull('ud.ended_at')->whereNull('u.disabled_at')->orderBy('u.name')
+            ->get(['ud.department_id', 'u.id', 'u.name'])->all();
+        $people = [];
+        foreach ($rows as $row) {
+            $people[$row->department_id][] = ['id' => $row->id, 'name' => $row->name];
+        }
+
+        return $people;
     }
 
     /** @return list<array<string, mixed>> */
@@ -64,8 +95,9 @@ final class OrgScreensController extends Controller
             ->get(['id', 'name', 'slug', 'description', 'position', 'default_queue_id', 'business_hours_override_ref', 'is_active', 'updated_at'])->all();
         $queueCounts = DB::table('queues')->whereNull('deleted_at')->selectRaw('department_id, count(*) AS n')->groupBy('department_id')->pluck('n', 'department_id');
         $queueNames = DB::table('queues')->whereNull('deleted_at')->pluck('name', 'id');
+        $people = $this->departmentPeople();
 
-        return array_map(function (object $row) use ($queueCounts, $queueNames): array {
+        return array_map(function (object $row) use ($queueCounts, $queueNames, $people): array {
             /** @var array<string, string> $name */
             $name = (array) json_decode($row->name, true);
 
@@ -81,6 +113,7 @@ final class OrgScreensController extends Controller
                 'is_active' => (bool) $row->is_active,
                 'queue_count' => is_numeric($queueCounts[$row->id] ?? null) ? (int) $queueCounts[$row->id] : 0,
                 'updated_at' => $row->updated_at,
+                'people' => $people[$row->id] ?? [],
             ];
         }, $rows);
     }
@@ -401,6 +434,10 @@ final class OrgScreensController extends Controller
         $input = $request->validate(['user_id' => ['required', 'string', 'uuid']]);
         /** @var User $user */
         $user = $request->user();
+        // C-10: a person outside this tenant does not exist here (the same check giveAccess makes).
+        if (! DB::table('users')->where('id', $input['user_id'])->exists()) {
+            return ProblemDetails::response(ErrorCode::ResourceNotFound, 404, 'not found');
+        }
         try {
             $act($input['user_id'], $user);
         } catch (OrgRefused $e) {

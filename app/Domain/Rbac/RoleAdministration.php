@@ -38,6 +38,7 @@ final class RoleAdministration
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
         private readonly CapabilityCacheInvalidator $invalidator,
+        private readonly RoleCeiling $ceiling,
     ) {}
 
     /**
@@ -179,7 +180,11 @@ final class RoleAdministration
     }
 
     /**
-     * BR-01: THE role change (one per user). FR-08a guards the demotion path.
+     * BR-01: THE role change (one per user). FR-08a guards the demotion path;
+     * ADR 0022 guards the promotion path.
+     *
+     * @throws GrantExceedsActor when the new role is stronger than the actor's own access
+     * @throws LastAdminProtected
      */
     public function assignRole(User $actor, User $subject, Role $role): void
     {
@@ -187,6 +192,8 @@ final class RoleAdministration
         if ($oldRoleId === $role->identifier()) {
             return;
         }
+
+        $this->ceiling->assertAllows($actor, $role);
 
         // FR-08a: if the subject currently anchors the admin pair, the change
         // must not empty the pool — resolved against what they would LOSE.
