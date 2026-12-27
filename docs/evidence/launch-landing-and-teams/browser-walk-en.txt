@@ -1,0 +1,21 @@
+  ok  new company, first login: the first admin lands on the inbox
+  ok  language is en
+  ok  front door again: the inbox, never the old page
+  ok  login card while signed in: back to the inbox
+  ok  teams screen shows the member
+  ok  accessibility clean: teams (light)
+  ok  accessibility clean: teams (dark)
+  ok  button in en
+  ok  no connection: a clear message, the member stays
+  ok  accessibility clean: teams, failed removal (light)
+  ok  accessibility clean: teams, failed removal (dark)
+  ok  remove member: the server says yes
+  ok  the member is gone after opening the screen again
+  ok  staffonly: signed out, the front door shows the login card
+  ok  staffonly: lands on /admin/staff, in en
+  ok  staffonly: front door again leads to /admin/staff
+  ok  nothing: signed out, the front door shows the login card
+  ok  nothing: lands on /security, in en
+  ok  nothing: front door again leads to /security
+answers >=400 and page errors: []
+en: 19 checks passed
