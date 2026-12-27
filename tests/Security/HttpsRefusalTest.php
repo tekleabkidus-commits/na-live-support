@@ -63,21 +63,72 @@ it('refuses cleartext even when the app believes it is production', function () 
     $this->get('http://localhost/')->assertStatus(426);
 });
 
-it('honours a trusted proxy\'s X-Forwarded-Proto rather than double-refusing', function () {
-    // Behind a TLS-terminating load balancer (Doc 18 FR-12's production shape),
-    // PHP sees a cleartext connection carrying X-Forwarded-Proto: https. Refusing
-    // that would make the middleware unusable in exactly the deployment it is
-    // meant to protect — so the check reads the resolved scheme, and the trusted
-    // proxy configuration is what decides whether the header is believed.
-    config(['app.url' => 'https://localhost']);
-
-    $response = $this->withServerVariables([
+/*
+ * Doc 18 FR-12 / ADR 0024: production TLS ends at the edge container. One EXACT
+ * address is believed; everything below is a way someone else could try to be it.
+ */
+function forwardedAs(Tests\TestCase $test, string $remoteAddr, string $url = 'http://localhost/login'): Illuminate\Testing\TestResponse
+{
+    return $test->withServerVariables([
         'HTTP_X_FORWARDED_PROTO' => 'https',
-        'REMOTE_ADDR' => '10.0.0.1',
-    ])->get('http://localhost/');
+        'HTTP_X_FORWARDED_FOR' => '203.0.113.7',
+        'REMOTE_ADDR' => $remoteAddr,
+    ])->get($url);
+}
 
-    $response->assertOk();
-})->skip('Trusted-proxy configuration is Doc 18 FR-12 infrastructure work; the header is not trusted yet, and trusting it before the proxy exists would be a spoofable bypass.');
+it('believes X-Forwarded-Proto from the one configured edge address', function () {
+    config(['trustedproxy.proxies' => ['172.30.250.10']]);
+
+    forwardedAs($this, '172.30.250.10')->assertOk();
+    // The real client, not the edge: per-IP login throttling depends on this.
+    expect(request()->ip())->toBe('203.0.113.7');
+});
+
+it('refuses the same header from any other address, and from everyone by default', function () {
+    config(['trustedproxy.proxies' => ['172.30.250.10']]);
+    forwardedAs($this, '172.30.250.11')->assertStatus(426);
+    forwardedAs($this, '198.51.100.20')->assertStatus(426);
+
+    config(['trustedproxy.proxies' => []]);
+    forwardedAs($this, '172.30.250.10')->assertStatus(426);
+});
+
+it('is not opened by the framework\'s hosting-provider host names', function () {
+    // TrustProxies trusts EVERYONE when its config is null and the Host header ends in
+    // .on-forge.com — a value the client chooses. The config must never be null.
+    expect(config('trustedproxy.proxies'))->toBe([]);
+
+    forwardedAs($this, '198.51.100.20', 'http://anything.on-forge.com/login')->assertStatus(426);
+});
+
+it('drops wildcards and ranges from TRUSTED_PROXIES: an exact address or nothing', function () {
+    $read = static function (string $value): mixed {
+        $_ENV['TRUSTED_PROXIES'] = $_SERVER['TRUSTED_PROXIES'] = $value;
+        try {
+            return (require config_path('trustedproxy.php'))['proxies'];
+        } finally {
+            unset($_ENV['TRUSTED_PROXIES'], $_SERVER['TRUSTED_PROXIES']);
+        }
+    };
+
+    expect($read('*'))->toBe([])
+        ->and($read('**'))->toBe([])
+        ->and($read('REMOTE_ADDR'))->toBe([])
+        ->and($read('0.0.0.0/0'))->toBe([])
+        ->and($read('172.30.250.10, *'))->toBe(['172.30.250.10']);
+});
+
+it('never believes a forwarded host, even from the edge', function () {
+    config(['trustedproxy.proxies' => ['172.30.250.10']]);
+
+    $this->withServerVariables([
+        'HTTP_X_FORWARDED_PROTO' => 'https',
+        'HTTP_X_FORWARDED_HOST' => 'evil.example',
+        'REMOTE_ADDR' => '172.30.250.10',
+    ])->get('http://localhost/login')->assertOk();
+
+    expect(request()->getHost())->toBe('localhost');
+});
 
 it('marks the session cookie secure and http-only in every environment', function () {
     // FR-10's cookie flags. Same reasoning as above: asserted in testing, where

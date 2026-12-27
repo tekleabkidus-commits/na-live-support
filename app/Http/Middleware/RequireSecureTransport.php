@@ -37,10 +37,10 @@ use Symfony\Component\HttpFoundation\Response;
  * what is wrong and names the transport in the `Upgrade` header.
  *
  * WHAT THIS DOES NOT DO. It does not decide whether X-Forwarded-Proto can be
- * believed — that is trusted-proxy configuration, and Doc 18 FR-12 owns it along
- * with the load balancer that sets the header. Until that lands the header is
- * untrusted, which is the safe direction: an attacker who could set it would
- * otherwise turn this middleware off with one header.
+ * believed — that is config/trustedproxy.php (Doc 18 FR-12, ADR 0024): exact
+ * addresses only, and nobody unless a deployment names its edge. TrustProxies runs
+ * immediately before this class (bootstrap/app.php). An attacker who could set the
+ * header would otherwise turn this middleware off with one header.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 final class RequireSecureTransport

@@ -1,0 +1,76 @@
+# The front door (Doc 18 FR-12, ADR 0024): the ONLY container the internet can reach.
+# Gets and renews the HTTPS certificates by itself (Let's Encrypt), ends TLS, and hands
+# requests to three private services. It holds no application secret and is not on the
+# database network.
+#
+# Forwarded headers: no `trusted_proxies` is set, so Caddy THROWS AWAY any X-Forwarded-*
+# a visitor sends and writes its own. The app in turn believes only this container's
+# exact address (config/trustedproxy.php).
+{
+	email {$ACME_EMAIL}
+	acme_ca {$ACME_CA}
+	admin off
+
+	servers {
+		# HTTP/3 would need UDP 443; only TCP 80 and 443 are public.
+		protocols h1 h2
+	}
+}
+
+# Container health only: loopback inside this container.
+http://127.0.0.1:8099 {
+	bind 127.0.0.1
+	respond /healthz 200
+}
+
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	request_body {
+		max_size 50MB
+	}
+
+	# Live updates: wss://<domain>/app/<key>
+	handle /app/* {
+		reverse_proxy reverb:8080
+	}
+
+	# Reverb's publishing API. Our own containers publish through here (they resolve the
+	# domain to this container); from the internet it does not exist.
+	handle /apps/* {
+		@inside remote_ip {$FRONT_SUBNET}
+		handle @inside {
+			reverse_proxy reverb:8080
+		}
+		respond 404
+	}
+
+	handle {
+		reverse_proxy app:8000
+	}
+}
+
+# Customer photos and files, on their own cookie-less host (Doc 04 T-04). Only a signed,
+# read-only link passes; listing, uploading and the storage admin API do not exist here.
+{$MEDIA_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=63072000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	@signed {
+		method GET HEAD
+		path /{$MEDIA_BUCKET}/*
+		query X-Amz-Signature=*
+	}
+	handle @signed {
+		# The link was signed for the store's own name, so that name is restored here.
+		reverse_proxy minio:9000 {
+			header_up Host minio:9000
+		}
+	}
+	handle {
+		respond 404
+	}
+}

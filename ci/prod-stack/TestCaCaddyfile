@@ -1,0 +1,23 @@
+# TEST ONLY: an ACME certificate authority (see compose.test.yaml). Its root is made fresh
+# for every run by run.sh and trusted only by the test.
+{
+	skip_install_trust
+	auto_https disable_redirects
+	pki {
+		ca local {
+			name "Na Live Support TEST CA"
+			intermediate_lifetime 80d
+			root {
+				cert /ca/root.crt
+				key /ca/root.key
+			}
+		}
+	}
+}
+
+https://test-ca {
+	tls internal
+	acme_server {
+		lifetime 60d
+	}
+}

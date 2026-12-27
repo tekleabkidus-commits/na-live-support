@@ -58,8 +58,11 @@ final class BreachChecker
         $timeout = config('services.breach_check.timeout_seconds');
         $seconds = is_numeric($timeout) ? (float) $timeout : 0.5;
 
+        $proxy = config('services.breach_check.egress_proxy');
+
         try {
             $response = $this->http
+                ->withOptions(is_string($proxy) && $proxy !== '' ? ['proxy' => $proxy] : [])
                 ->timeout($seconds)
                 ->connectTimeout($seconds)
                 ->get(rtrim($base, '/').'/range/'.$prefix);

@@ -78,6 +78,9 @@ return [
     'breach_check' => [
         'base_url' => env('BREACH_CHECK_BASE_URL', 'https://api.pwnedpasswords.com'),
         'timeout_seconds' => 0.5, // T-09's 500 ms, not tunable per tenant
+        // Doc 18 FR-13: production has no route to the internet except the egress
+        // proxy. Unset (local/CI) keeps the direct client the tests fake.
+        'egress_proxy' => env('BREACH_CHECK_EGRESS_PROXY'),
     ],
 
     /*

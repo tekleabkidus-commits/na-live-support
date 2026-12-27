@@ -1,0 +1,41 @@
+# ALLOWLIST: everything is excluded, then each needed path is named.
+*
+
+!app
+!artisan
+!bootstrap
+!composer.json
+!composer.lock
+!config
+!database/migrations
+!lang
+!package.json
+!package-lock.json
+!public
+!registries
+!resources
+!routes
+!tsconfig.json
+!vite.config.ts
+!widget
+
+# Synthetic reference files the running code reads (field definitions, SMS template
+# seeds, the AI rubric, persona previews). Not the recorded provider answers: those
+# exist only for the replay driver.
+!fixtures
+fixtures/ai/recordings
+
+!docker/app/Caddyfile.prod
+!docker/app/php.prod.ini
+!docker/app/prod-entrypoint.sh
+
+# Names and values the entrypoint must REFUSE (the published local passwords).
+!.env.example
+
+bootstrap/cache/*.php
+public/build
+public/w
+public/frankenphp-worker.php
+widget/node_modules
+widget/harness
+**/.DS_Store

@@ -1,0 +1,35 @@
+# The app's own web server in PRODUCTION (ADR 0024). It listens on a private network
+# only; the edge container (docker/edge/Caddyfile) is what the internet talks to and
+# where TLS ends. There is no certificate here on purpose.
+#
+# Plain HTTP on this hop does not weaken Doc 02 SEC-06: RequireSecureTransport still
+# answers 426 unless the request came from the edge's exact address carrying
+# X-Forwarded-Proto: https (config/trustedproxy.php).
+{
+	{$CADDY_GLOBAL_OPTIONS}
+
+	admin {$CADDY_SERVER_ADMIN_HOST}:{$CADDY_SERVER_ADMIN_PORT}
+
+	# Worker mode is required — see docker/app/Caddyfile for what happens without it.
+	frankenphp {
+		worker {
+			file "{$APP_PUBLIC_PATH}/frankenphp-worker.php"
+			{$CADDY_SERVER_WORKER_DIRECTIVE}
+			{$CADDY_SERVER_WATCH_DIRECTIVES}
+		}
+	}
+}
+
+{$CADDY_SERVER_SERVER_NAME} {
+	route {
+		root * "{$APP_PUBLIC_PATH}"
+
+		{$CADDY_SERVER_EXTRA_DIRECTIVES}
+
+		php_server {
+			index frankenphp-worker.php
+			try_files {path} frankenphp-worker.php
+			resolve_root_symlink
+		}
+	}
+}

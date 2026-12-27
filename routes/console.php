@@ -111,3 +111,10 @@ Schedule::command('sms:sweep-expired')->everyMinute()->withoutOverlapping();
 Schedule::command('sms:sweep-queued-ttl')->everyMinute()->withoutOverlapping();
 // FR-09's quiet half: the hourly missing-DLR-rate health signal.
 Schedule::command('sms:missing-dlr-rate')->hourly()->withoutOverlapping();
+
+// Doc 18 (ADR 0024): proof the scheduler is ALIVE, not merely started. The production
+// container healthcheck and `na doctor` read this file's age; `php -v` would stay green
+// with the scheduler hung. A file, not Redis: it must not depend on another service.
+Schedule::call(static function (): void {
+    touch(storage_path('framework/scheduler-heartbeat'));
+})->everyMinute()->name('scheduler:heartbeat');

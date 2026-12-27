@@ -1,0 +1,14 @@
+# PRODUCTION egress proxy + mail pipe (Doc 18 FR-13, ADR 0024). Built here rather than
+# pulled for the reason in docker/egress-proxy/Dockerfile: it is a security control.
+FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+
+RUN apk add --no-cache tinyproxy socat
+
+COPY tinyproxy.prod.conf /etc/tinyproxy/tinyproxy.conf
+COPY filter.prod /etc/tinyproxy/filter
+COPY prod-entrypoint.sh /usr/local/bin/na-egress
+RUN chmod 0755 /usr/local/bin/na-egress
+
+USER tinyproxy
+ENTRYPOINT ["/usr/local/bin/na-egress"]
+CMD ["proxy"]

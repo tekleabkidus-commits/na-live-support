@@ -24,6 +24,13 @@ return [
             env('SECURITY_CSP_REVERB_ORIGIN'),
         ])),
 
+        // The cookie-less media origin (Doc 04 T-04, Doc 18 FR-12): signed photo, video
+        // and voice links live on their own host, so the browser needs permission to
+        // show them. Empty (the default) leaves the policy at 'self'.
+        'media_src' => array_values(array_filter([
+            env('SECURITY_CSP_MEDIA_ORIGIN'),
+        ])),
+
         // Local development only: the Vite dev server's HTTP and websocket
         // origins. The middleware ignores this list outside APP_ENV=local, so it
         // can never loosen a deployed policy.

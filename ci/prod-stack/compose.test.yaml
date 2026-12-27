@@ -1,0 +1,67 @@
+# TEST ONLY (Doc 18, ADR 0024): what ci/prod-stack/run.sh adds around the PRODUCTION
+# stack to prove it on a machine with no real domain. It never reaches a server: `na` only
+# reads it when NA_COMPOSE_EXTRA names it.
+#
+#   test-ca    a real ACME certificate authority. The edge asks it for certificates over
+#              HTTP/TLS challenges exactly as it asks Let's Encrypt.
+#   mail-test  a mail server with STARTTLS and a login, under the name in MAIL_HOST.
+#
+# Everything else runs from docker/compose.prod.yaml unchanged, except the bind address
+# below: some GitHub runners already use port 443 on 127.0.0.2, which refuses 0.0.0.0.
+
+x-trust: &trust
+  volumes:
+    - ${TEST_CA_DIR}/trust.ini:/usr/local/etc/php/conf.d/zzz-test-ca.ini:ro
+    - ${TEST_CA_DIR}/bundle.crt:/test-ca/bundle.crt:ro
+
+services:
+  edge:
+    ports: !override ["127.0.0.1:80:80", "127.0.0.1:443:443"]
+    environment:
+      ACME_CA: https://test-ca/acme/local/directory
+      SSL_CERT_FILE: /test-ca/root.crt
+    volumes: ["${TEST_CA_DIR}/root.crt:/test-ca/root.crt:ro"]
+    depends_on:
+      test-ca: { condition: service_healthy }
+
+  app: *trust
+  worker: *trust
+  relay: *trust
+  scheduler: *trust
+  reverb: *trust
+  migrate: *trust
+
+  test-ca:
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    volumes:
+      - ./../ci/prod-stack/TestCaCaddyfile:/etc/caddy/Caddyfile:ro
+      - ${TEST_CA_DIR}/root.crt:/ca/root.crt:ro
+      - ${TEST_CA_DIR}/root.key:/ca/root.key:ro
+    networks: [front]
+    extra_hosts:
+      - "${APP_DOMAIN}:${EDGE_ADDRESS:-172.30.250.10}"
+      - "${MEDIA_DOMAIN}:${EDGE_ADDRESS:-172.30.250.10}"
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "443"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  mail-test:
+    image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    environment:
+      MP_SMTP_BIND_ADDR: "0.0.0.0:587"
+      MP_SMTP_TLS_CERT: /mail/mail.crt
+      MP_SMTP_TLS_KEY: /mail/mail.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_SMTP_AUTH: "fixture-mail:fixture-mail-password"
+    volumes:
+      - ${TEST_CA_DIR}/mail.crt:/mail/mail.crt:ro
+      - ${TEST_CA_DIR}/mail.key:/mail/mail.key:ro
+    networks:
+      outbound: { aliases: ["${MAIL_HOST}"] }
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 6

@@ -1,0 +1,76 @@
+# Na Live Support — PRODUCTION application image (Doc 18 FR-06; ADR 0024).
+#
+# One image, every PHP role (app, worker, relay, scheduler, reverb, migrate) by command.
+# What it leaves out compared with docker/app/Dockerfile (the local/CI image):
+#   - dev Composer packages, tests, docs, mocks, Node, Composer itself
+#   - the built-in development certificates: TLS ends at the edge container, which gets
+#     real certificates at run time. There is no private key in any layer here.
+#   - root: every process runs as www-data
+#
+# The build context is an ALLOWLIST (Dockerfile.prod.dockerignore): a new file at the
+# repository root does not enter this image unless someone names it there.
+#
+# Base images are pinned by digest: a moved tag must never change production by itself.
+
+# --- Stage 1: browser assets (same steps as docker/app/Dockerfile) -----------
+FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS assets
+WORKDIR /build
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY vite.config.ts tsconfig.json ./
+COPY resources ./resources
+RUN npm run build
+COPY widget/package.json widget/package-lock.json ./widget/
+RUN cd widget && npm ci --ignore-scripts
+COPY widget ./widget
+RUN cd widget && npm run build
+
+# --- Stage 2: PHP with the extensions the app needs --------------------------
+# The list equals docker/app/Dockerfile's; ProductionImageTest fails if they drift.
+FROM dunglas/frankenphp:1.14.3-php8.4@sha256:51d70a261599592f30930de11aff2621e81853121349b7a0becea105ed46052f AS runtime
+WORKDIR /app
+RUN install-php-extensions \
+    pcntl \
+    pdo_pgsql \
+    pgsql \
+    redis \
+    intl \
+    zip \
+    gd \
+    bcmath \
+    opcache
+
+# --- Stage 3: Composer packages, without the dev ones ------------------------
+FROM runtime AS vendor
+COPY --from=composer:2.11.4@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e /usr/bin/composer /usr/bin/composer
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction
+COPY app ./app
+COPY database ./database
+RUN composer dump-autoload --no-dev --optimize --no-scripts
+
+# --- Stage 4: the image that ships -------------------------------------------
+FROM runtime AS production
+COPY docker/app/php.prod.ini /usr/local/etc/php/conf.d/zz-na-production.ini
+COPY docker/app/prod-entrypoint.sh /usr/local/bin/na-entrypoint
+
+COPY . .
+COPY --from=vendor /app/vendor ./vendor
+COPY --from=assets /build/public/build ./public/build
+COPY --from=assets /build/public/w ./public/w
+
+# - the worker file Octane would otherwise try to write into public/ at start
+# - no file capabilities: port 8000 needs none, and cap_drop: ALL refuses to run a
+#   binary that asks for them
+RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
+    && cp vendor/laravel/octane/src/Commands/stubs/frankenphp-worker.php public/frankenphp-worker.php \
+    && setcap -r /usr/local/bin/frankenphp \
+    && chmod 0755 /usr/local/bin/na-entrypoint \
+    && mkdir -p storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && chown -R www-data:www-data storage bootstrap/cache /data /config
+
+USER www-data
+EXPOSE 8000
+HEALTHCHECK NONE
+ENTRYPOINT ["/usr/local/bin/na-entrypoint"]
+CMD ["php", "artisan", "octane:frankenphp", "--host=0.0.0.0", "--port=8000", "--caddyfile=/app/docker/app/Caddyfile.prod"]

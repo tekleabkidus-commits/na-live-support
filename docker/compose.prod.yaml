@@ -1,0 +1,424 @@
+# Na Live Support — PRODUCTION stack on ONE server (Doc 18 §4.2/§4.5; ADR 0024).
+#
+# Do not run this file by hand. `docker/prod/na` supplies the settings and secrets, in
+# the right order; docs/DEPLOY.md is the guide. This is a SEPARATE file, not an overlay
+# on compose.yaml: nothing local (mocks, harness, Mailpit, published ports, fixed
+# passwords, development certificates) can arrive here by inheritance.
+#
+# NETWORKS ARE THE SECURITY DESIGN. Only two containers have a route to the internet:
+#
+#   internet ──80/443──► edge ──front──► app · reverb · minio
+#                                         │
+#                              data ──────┴── postgres · redis ×2 · search · clamav · embeddings
+#                                         │
+#                              proxy ─────┴──► egress-proxy ──outbound──► allowlisted hosts only
+#                              mail  ────────► mail-relay ──proxy──► egress-proxy
+#
+# `internal: true` means Docker gives that network no way out. So "all egress goes through
+# the proxy" (Doc 18 FR-13) holds even for code that forgets to use the proxy.
+#
+# Every image is pinned by version AND digest. Changing one is a reviewed commit.
+#
+# ── LAUNCH BLOCKER ──────────────────────────────────────────────────────────────────────
+# Two processes are missing on purpose: `lanes` (sends replies to customers) and the
+# broadcast worker (pushes live updates to screens). Another session owns how they are
+# supervised. ProductionImageTest fails as soon as compose.yaml runs an application
+# process this file does not, so they cannot be forgotten. Until then `na doctor` reports
+# LAUNCH BLOCKED.
+
+name: na-live-support-prod
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+x-service: &service
+  restart: unless-stopped
+  logging: *logging
+  security_opt: ["no-new-privileges:true"]
+
+# What every PHP process needs. The schema owner's password is NOT here (ADR 0003's open
+# follow-up): only `migrate` and `scheduler` receive it.
+x-app-env: &app-env
+  APP_NAME: "Na Live Support"
+  APP_ENV: production
+  APP_DEBUG: "false"
+  APP_KEY: ${APP_KEY:?missing}
+  APP_URL: https://${APP_DOMAIN:?missing}
+  TRUSTED_PROXIES: ${EDGE_ADDRESS:-172.30.250.10}
+
+  LOG_CHANNEL: stderr
+  LOG_STDERR_FORMATTER: Monolog\Formatter\JsonFormatter
+  LOG_LEVEL: info
+
+  DB_CONNECTION: pgsql
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_DATABASE: na_live_support
+  DB_USERNAME: app
+  DB_PASSWORD: ${DB_PASSWORD:?missing}
+  DB_PLATFORM_USERNAME: platform_admin
+  DB_PLATFORM_PASSWORD: ${DB_PLATFORM_PASSWORD:?missing}
+
+  REDIS_CLIENT: phpredis
+  REDIS_VOLATILE_HOST: redis-volatile
+  REDIS_VOLATILE_PORT: "6379"
+  REDIS_VOLATILE_PASSWORD: ${REDIS_VOLATILE_PASSWORD:?missing}
+  REDIS_DURABLE_HOST: redis-durable
+  REDIS_DURABLE_PORT: "6379"
+  REDIS_DURABLE_PASSWORD: ${REDIS_DURABLE_PASSWORD:?missing}
+  CACHE_STORE: redis
+  QUEUE_CONNECTION: redis
+  SESSION_DRIVER: tenant-redis
+  SESSION_CONNECTION: volatile
+  SESSION_SECURE_COOKIE: "true"
+  OCTANE_SERVER: frankenphp
+
+  # Live updates. Browsers dial wss://<domain>. Our own processes publish to the same
+  # address: inside the private network the domain resolves to the edge, so the
+  # certificate is checked on that path too and one value is right for everybody.
+  BROADCAST_CONNECTION: reverb
+  REVERB_APP_ID: ${REVERB_APP_ID:?missing}
+  REVERB_APP_KEY: ${REVERB_APP_KEY:?missing}
+  REVERB_APP_SECRET: ${REVERB_APP_SECRET:?missing}
+  REVERB_HOST: ${APP_DOMAIN}
+  REVERB_PORT: "443"
+  REVERB_SCHEME: https
+  REVERB_INTERNAL_HOST: ${APP_DOMAIN}
+  REVERB_INTERNAL_PORT: "443"
+  SECURITY_CSP_REVERB_ORIGIN: wss://${APP_DOMAIN}
+
+  SCOUT_DRIVER: meilisearch
+  MEILISEARCH_HOST: http://meilisearch:7700
+  MEILISEARCH_KEY: ${MEILISEARCH_KEY:?missing}
+
+  FILESYSTEM_DISK: local
+  MEDIA_DISK: media
+  AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?missing}
+  AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?missing}
+  AWS_DEFAULT_REGION: us-east-1
+  AWS_BUCKET: na-live-support
+  AWS_ENDPOINT: http://minio:9000
+  AWS_USE_PATH_STYLE_ENDPOINT: "true"
+  AWS_TEMPORARY_URL: https://${MEDIA_DOMAIN:?missing}
+  SECURITY_CSP_MEDIA_ORIGIN: https://${MEDIA_DOMAIN}
+  CLAMD_HOST: clamav
+  CLAMD_PORT: "3310"
+
+  # Everything that leaves the server goes through the allowlist.
+  MEDIA_EGRESS_PROXY: http://egress-proxy:8888
+  TELEGRAM_EGRESS_PROXY: http://egress-proxy:8888
+  AI_EGRESS_PROXY: http://egress-proxy:8888
+  SMS_EGRESS_PROXY: http://egress-proxy:8888
+  AUTOMATION_EGRESS_PROXY: http://egress-proxy:8888
+  BREACH_CHECK_EGRESS_PROXY: http://egress-proxy:8888
+
+  TELEGRAM_API_BASE: https://api.telegram.org
+  TELEGRAM_WEBHOOK_BASE: https://${APP_DOMAIN}
+  SMS_DLR_CALLBACK_BASE: https://${APP_DOMAIN}
+
+  ADDIS_AI_BASE_URL: https://api.addisassistant.com/v1
+  ADDIS_AI_API_KEY: ${ADDIS_AI_API_KEY:-}
+  AI_EMBEDDINGS_BASE_URL: http://embeddings:8081/v1
+
+  MAIL_MAILER: smtp
+  MAIL_HOST: ${MAIL_HOST:?missing}
+  MAIL_PORT: ${MAIL_PORT:?missing}
+  MAIL_USERNAME: ${MAIL_USERNAME:?missing}
+  MAIL_PASSWORD: ${MAIL_PASSWORD:?missing}
+  MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?missing}
+  MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Na Live Support}
+
+x-app: &app
+  <<: *service
+  image: na-live-support/app:${RELEASE:?missing}
+  cap_drop: [ALL]
+  environment: *app-env
+  networks: [front, data, proxy, mail]
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis-volatile: { condition: service_healthy }
+    redis-durable: { condition: service_healthy }
+
+services:
+  # ── The front door ────────────────────────────────────────────────────────
+  edge:
+    <<: *service
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    # IPv4 only: on an IPv6 connection Docker would hide the visitor's real address, and
+    # the per-visitor login limit would then treat all of them as one visitor.
+    ports: ["0.0.0.0:80:80", "0.0.0.0:443:443"]
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+      MEDIA_DOMAIN: ${MEDIA_DOMAIN}
+      MEDIA_BUCKET: na-live-support
+      ACME_EMAIL: ${ACME_EMAIL:?missing}
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
+      FRONT_SUBNET: ${FRONT_SUBNET:-172.30.250.0/24}
+    volumes:
+      - ./edge/Caddyfile:/etc/caddy/Caddyfile:ro
+      - edge-data:/data      # certificates: losing them means asking for new ones
+      - edge-config:/config
+    networks:
+      outside: {}
+      front:
+        ipv4_address: ${EDGE_ADDRESS:-172.30.250.10}
+        aliases: ["${APP_DOMAIN}"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8099/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 10s
+
+  # ── The application, one image in five roles ──────────────────────────────
+  app:
+    <<: *app
+    build:
+      context: ..
+      dockerfile: docker/app/Dockerfile.prod
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/up"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 40s
+
+  worker:
+    <<: *app
+    command: ["php", "artisan", "horizon"]
+    stop_grace_period: 130s   # let a running job finish (Doc 18 EC-01)
+    healthcheck:
+      test: ["CMD", "php", "artisan", "horizon:status"]
+      interval: 30s
+      timeout: 15s
+      retries: 4
+      start_period: 40s
+
+  relay:
+    <<: *app
+    command: ["php", "artisan", "outbox:relay"]
+    healthcheck:
+      # Process liveness through /proc: the image has neither ps nor pgrep.
+      test: ["CMD", "sh", "-c", "grep -aq 'outbox[:]relay' /proc/*/cmdline"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+
+  scheduler:
+    <<: *app
+    command: ["php", "artisan", "schedule:work"]
+    environment:
+      <<: *app-env
+      # Partition maintenance and retention are DDL, run on the schedule as `migrator`.
+      DB_MIGRATOR_USERNAME: migrator
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?missing}
+    healthcheck:
+      # The heartbeat a scheduled task writes every minute — not "the process exists".
+      test: ["CMD", "sh", "-c", "[ -n \"$$(find /app/storage/framework/scheduler-heartbeat -mmin -3 2>/dev/null)\" ]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 100s
+
+  reverb:
+    <<: *app
+    command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/up"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  # Run by `na`, never left running: the only place besides the scheduler that holds the
+  # schema owner's password.
+  migrate:
+    <<: *app
+    profiles: [tools]
+    restart: "no"
+    command: ["php", "artisan", "migrate", "--force", "--database=pgsql_migrator"]
+    environment:
+      <<: *app-env
+      DB_MIGRATOR_USERNAME: migrator
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?missing}
+
+  # ── Data ──────────────────────────────────────────────────────────────────
+  postgres:
+    <<: *service
+    image: pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    entrypoint: ["/na-prod/entrypoint.sh"]
+    # Connections: about 35 queue workers plus the web workers, up to three each.
+    command: ["postgres", "-c", "max_connections=300", "-c", "shared_buffers=1GB"]
+    shm_size: 256m
+    stop_grace_period: 60s
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing}
+      DB_APP_PASSWORD: ${DB_PASSWORD}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?missing}
+      DB_PLATFORM_PASSWORD: ${DB_PLATFORM_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/prod:/na-prod:ro
+      - ./postgres/prod/10-init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+      - ./postgres/init:/na-init:ro
+    networks: [data]
+    healthcheck:
+      # Over TCP: during first-time set-up PostgreSQL answers only on its local socket,
+      # and must not be called ready before the roles exist.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  redis-volatile:
+    <<: *service
+    image: &redis redis:7.4.12@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669
+    command: ["sh", "-c", "exec redis-server /etc/na-redis.conf --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_VOLATILE_PASSWORD}
+      REDISCLI_AUTH: ${REDIS_VOLATILE_PASSWORD}
+    volumes: ["./redis/volatile.conf:/etc/na-redis.conf:ro"]
+    networks: [data]
+    healthcheck: &redis-health
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis-durable:
+    <<: *service
+    image: *redis
+    command: ["sh", "-c", "exec redis-server /etc/na-redis.conf --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_DURABLE_PASSWORD}
+      REDISCLI_AUTH: ${REDIS_DURABLE_PASSWORD}
+    volumes:
+      - ./redis/durable.conf:/etc/na-redis.conf:ro
+      - redis-durable-data:/data
+    networks: [data]
+    healthcheck: *redis-health
+
+  meilisearch:
+    <<: *service
+    image: getmeili/meilisearch:v1.16.0@sha256:c0c45cb82a96221d7c855d1cc36ca04ff4b3ce6330fbd8df5ba82e86e632a053
+    environment:
+      MEILI_ENV: production
+      MEILI_MASTER_KEY: ${MEILISEARCH_KEY}
+      MEILI_NO_ANALYTICS: "true"
+    volumes: ["meilisearch-data:/meili_data"]
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:7700/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  minio:
+    <<: *service
+    # The digest compose.yaml pins, for the reason recorded there (P-MINIO-REGISTRY).
+    image: dappros/minio@sha256:a1a8bd4ac40ad7881a245bab97323e18f971e4d4cba2c2007ec1bedd21cbaba2
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BROWSER: "off"
+    volumes: ["minio-data:/data"]
+    networks: [front, data]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  clamav:
+    <<: *service
+    image: clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
+    environment:
+      FRESHCLAM_CONF_HTTPProxyServer: egress-proxy
+      FRESHCLAM_CONF_HTTPProxyPort: "8888"
+    volumes: ["clamav-data:/var/lib/clamav"]
+    networks: [data, proxy]
+    mem_limit: 4g
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
+
+  embeddings:
+    <<: *service
+    build:
+      context: ../sidecars/embeddings
+    image: na-live-support/embeddings:${RELEASE}
+    environment: { PORT: "8081" }
+    networks: [data]
+    mem_limit: 4g
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8081/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 90s
+
+  # ── The only way out ──────────────────────────────────────────────────────
+  egress-proxy:
+    <<: *service
+    build:
+      context: ./egress-proxy
+      dockerfile: Dockerfile.prod
+    image: na-live-support/egress-proxy:${RELEASE}
+    command: ["proxy"]
+    cap_drop: [ALL]
+    environment: { MAIL_HOST: "${MAIL_HOST}" }
+    networks: [proxy, outbound]
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8888"]
+      interval: 15s
+      timeout: 3s
+      retries: 6
+
+  mail-relay:
+    <<: *service
+    image: na-live-support/egress-proxy:${RELEASE}
+    command: ["mail"]
+    cap_drop: [ALL]
+    environment: { MAIL_HOST: "${MAIL_HOST}", MAIL_PORT: "${MAIL_PORT}" }
+    networks:
+      proxy: {}
+      mail:
+        aliases: ["${MAIL_HOST}"]
+    depends_on:
+      egress-proxy: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 $$MAIL_PORT"]
+      interval: 15s
+      timeout: 3s
+      retries: 6
+
+networks:
+  outside: {}
+  outbound: {}
+  front:
+    internal: true
+    ipam:
+      config:
+        # The edge has a fixed address because the app trusts exactly that address; the
+        # others are handed out from the upper half so none of them can ever receive it.
+        - subnet: ${FRONT_SUBNET:-172.30.250.0/24}
+          ip_range: ${FRONT_POOL:-172.30.250.128/25}
+  data: { internal: true }
+  proxy: { internal: true }
+  mail: { internal: true }
+
+volumes:
+  edge-data:
+  edge-config:
+  postgres-data:
+  redis-durable-data:
+  meilisearch-data:
+  minio-data:
+  clamav-data:

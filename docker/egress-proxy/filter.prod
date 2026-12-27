@@ -1,0 +1,17 @@
+# PRODUCTION allowlist: the only internet hosts the platform can reach (Doc 18 FR-13,
+# ADR 0024). One regex per line, matched against the destination HOST. Everything else
+# is refused by the proxy, and no other container has a route to the internet.
+#
+# The mail server's name is added at start from MAIL_HOST (prod-entrypoint.sh).
+#
+# NOT here on purpose: every mock, minio, and the SMS gateway (SMS is not in the
+# Telegram-only MVP; add ^api\.geezsms\.com$ when it is).
+
+# Telegram Bot API (Doc 05)
+^api\.telegram\.org$
+# AI provider (Doc 09, ADR 0016/0019)
+^api\.addisassistant\.com$
+# Leaked-password check: five characters of a hash, never the password (Doc 02 T-09)
+^api\.pwnedpasswords\.com$
+# Virus definitions for ClamAV (Doc 04 T-04)
+^database\.clamav\.net$

@@ -3,7 +3,8 @@
 # allowRemoteModels=false, so it never reaches the internet (a build needs
 # network; a runtime does not). CLAUDE.md §3's /sidecars shape: a small
 # non-PHP service behind a private HTTP API.
-FROM node:20-bookworm-slim
+# Pinned by digest: production builds this image too (Doc 18, ADR 0024).
+FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0
 WORKDIR /srv
 COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force

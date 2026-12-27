@@ -1,0 +1,763 @@
+#!/usr/bin/env bash
+# na — the owner's one command on the production server (Doc 18, ADR 0024).
+# docs/DEPLOY.md explains each command in plain English. `na help` lists them.
+#
+# Rules this file keeps:
+#   - A secret is never printed, never passed on a command line, never written outside
+#     root-only files. Typed secrets do not show on the screen.
+#   - `update` makes a backup before it changes anything.
+#   - A step that fails stops the command; nothing continues past an error.
+set -euo pipefail
+umask 077
+
+SELF=$(readlink -f "${BASH_SOURCE[0]}")
+REPO=$(cd "$(dirname "$SELF")/../.." && pwd)
+ETC=${NA_ETC:-/etc/na-live-support}          # settings, secrets, backup key (root only)
+LIB=${NA_LIB:-/var/lib/na-live-support}      # which version runs, last backup, work space
+VAULT=${NA_VAULT:-/var/backups/na-live-support}  # the encrypted backups on this server
+
+SETTINGS=$ETC/settings.env
+SECRETS=$ETC/secrets.env
+BACKUP_KEY=$ETC/backup.key
+
+PROJECT=na-live-support-prod
+DRILL=na-live-support-drill
+DB=na_live_support
+RESTIC_IMAGE=restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+KEEP_HERE=7
+KEEP_AWAY=35    # Doc 18 FR-25's 35-day window, on the off-server copy
+
+say()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+note() { printf '    %s\n' "$*"; }
+die()  { printf '\n\033[31mSTOPPED: %s\033[0m\n' "$*" >&2; exit 1; }
+
+# ── Settings and secrets ─────────────────────────────────────────────────────
+# KEY='value' lines, read by Docker Compose. Read here line by line, never `source`d.
+
+get() { # get FILE KEY
+	[ -f "$1" ] || return 0
+	sed -n "s/^$2='\(.*\)'\$/\1/p" "$1" | tail -n 1
+}
+
+put() { # put FILE KEY VALUE
+	local file=$1 key=$2 value=$3 tmp
+	case "$value" in
+		*"'"*|*\\*|*$'\n'*) die "$key cannot contain a quote (') or a backslash (\\). Please use a different value." ;;
+	esac
+	mkdir -p "$ETC"
+	tmp=$(mktemp "$ETC/.write.XXXXXX")
+	if [ -f "$file" ]; then grep -v "^$key=" "$file" >"$tmp" || true; fi
+	printf "%s='%s'\n" "$key" "$value" >>"$tmp"
+	chmod 600 "$tmp"
+	mv "$tmp" "$file"
+}
+
+random_hex() { openssl rand -hex "$1"; }
+
+generate_secrets() {
+	say "Creating strong passwords for this server"
+	local made=0 key
+	make() { [ -n "$(get "$SECRETS" "$1")" ] || { put "$SECRETS" "$1" "$2"; made=$((made + 1)); }; }
+	make APP_KEY "base64:$(openssl rand -base64 32)"
+	for key in POSTGRES_PASSWORD DB_PASSWORD DB_MIGRATOR_PASSWORD DB_PLATFORM_PASSWORD \
+		REDIS_VOLATILE_PASSWORD REDIS_DURABLE_PASSWORD REVERB_APP_SECRET MEILISEARCH_KEY MINIO_ROOT_PASSWORD; do
+		make "$key" "$(random_hex 32)"
+	done
+	make REVERB_APP_ID "na$(random_hex 6)"
+	make REVERB_APP_KEY "$(random_hex 16)"
+	make MINIO_ROOT_USER "na$(random_hex 10)"
+	if [ ! -s "$BACKUP_KEY" ]; then
+		random_hex 32 >"$BACKUP_KEY"
+		made=$((made + 1))
+	fi
+	chmod 700 "$ETC"
+	chmod 600 "$SECRETS" "$BACKUP_KEY"
+	note "$made new, the others kept. They are in $ETC (only root can read it)."
+}
+
+ask() { # ask FILE KEY "question" [default] [hidden|optional|hidden-optional]
+	local file=$1 key=$2 question=$3 default=${4:-} kind=${5:-} current answer hint
+	current=$(get "$file" "$key")
+	current=${current:-$default}
+	while :; do
+		if [[ $kind == hidden* ]]; then
+			hint=$([ -n "$current" ] && echo " [press Enter to keep the saved one]" || true)
+			printf '%s%s\n  (what you type stays invisible): ' "$question" "$hint"
+			IFS= read -rs answer || die "no answer given"
+			echo
+		else
+			printf '%s%s: ' "$question" "${current:+ [$current]}"
+			IFS= read -r answer || die "no answer given"
+		fi
+		answer=${answer:-$current}
+		if [ -n "$answer" ] || [[ $kind == *optional ]]; then break; fi
+		echo "  This one is needed."
+	done
+	put "$file" "$key" "$answer"
+}
+
+must_match() { # must_match FILE KEY regex "what it should look like"
+	[[ $(get "$1" "$2") =~ $3 ]] || { local v; v=$(get "$1" "$2"); put "$1" "$2" ""; die "$2 is '$v', but it should look like $4. Run: sudo na configure"; }
+}
+
+cmd_configure() {
+	need_root
+	say "Settings"
+	note "Press Enter to keep the value shown in [brackets]."
+	local host='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$' domain
+	ask "$SETTINGS" APP_DOMAIN "Web address of the platform, for example support.yourcompany.com"
+	must_match "$SETTINGS" APP_DOMAIN "$host" "support.yourcompany.com"
+	domain=$(get "$SETTINGS" APP_DOMAIN)
+	ask "$SETTINGS" MEDIA_DOMAIN "Web address for customer photos and files" "media.$domain"
+	must_match "$SETTINGS" MEDIA_DOMAIN "$host" "media.support.yourcompany.com"
+	[ "$(get "$SETTINGS" MEDIA_DOMAIN)" != "$domain" ] || die "The two web addresses must be different."
+	ask "$SETTINGS" ACME_EMAIL "Your email, for certificate warnings"
+	say "Email sending (from your email provider)"
+	ask "$SETTINGS" MAIL_HOST "Mail server name, for example smtp.provider.com"
+	must_match "$SETTINGS" MAIL_HOST "$host" "smtp.provider.com"
+	ask "$SETTINGS" MAIL_PORT "Mail server port (587 or 465)" 587
+	must_match "$SETTINGS" MAIL_PORT '^(587|465)$' "587 or 465"
+	ask "$SETTINGS" MAIL_USERNAME "Mail user name"
+	ask "$SECRETS" MAIL_PASSWORD "Mail password" "" hidden
+	ask "$SETTINGS" MAIL_FROM_ADDRESS "Emails are sent from, for example support@yourcompany.com"
+	must_match "$SETTINGS" MAIL_FROM_ADDRESS '^[^@ ]+@[^@ ]+\.[^@ ]+$' "support@yourcompany.com"
+	say "AI assistant"
+	ask "$SECRETS" ADDIS_AI_API_KEY "Addis AI key (Enter to skip for now)" "" hidden-optional
+	say "Off-server backup copy (S3-compatible storage at a DIFFERENT company)"
+	ask "$SETTINGS" OFFSITE_ENDPOINT "Storage address, for example https://s3.eu-central-003.backblazeb2.com (Enter to skip for now)" "" optional
+	if [ -n "$(get "$SETTINGS" OFFSITE_ENDPOINT)" ]; then
+		must_match "$SETTINGS" OFFSITE_ENDPOINT '^https?://[^ /]+$' "https://s3.example.com"
+		ask "$SETTINGS" OFFSITE_BUCKET "Bucket name"
+		ask "$SECRETS" OFFSITE_ACCESS_KEY "Access key" "" hidden
+		ask "$SECRETS" OFFSITE_SECRET_KEY "Secret key" "" hidden
+	fi
+	note "Saved. If the platform is already running, apply the change with: sudo na restart"
+}
+
+# ── Docker ───────────────────────────────────────────────────────────────────
+
+need_root() { [ "$(id -u)" = 0 ] || die "please start the command with sudo, for example: sudo na doctor"; }
+need_installed() { need_root; [ -f "$SECRETS" ] && [ -f "$LIB/current" ] || die "the platform is not installed yet. Run: sudo na install"; }
+
+release() { cat "$LIB/current" 2>/dev/null || true; }
+
+# `env -i`: Compose prefers the shell's variables over the settings files, so a stray
+# variable in somebody's shell could silently replace a production secret.
+# DRILL_* point the same file at an isolated copy (restore-test).
+compose() {
+	local extra=() proxies=() v
+	for f in ${NA_COMPOSE_EXTRA:-}; do extra+=(-f "$f"); done
+	for v in HTTPS_PROXY HTTP_PROXY NO_PROXY; do [ -z "${!v:-}" ] || proxies+=("$v=${!v}"); done
+	env -i PATH="$PATH" HOME="${HOME:-/root}" "${proxies[@]}" \
+		RELEASE="${RELEASE:-$(release)}" ${COMPOSE_OVERRIDES:-} \
+		docker compose -p "${COMPOSE_AS:-$PROJECT}" \
+		--env-file "${SETTINGS_FROM:-$SETTINGS}" --env-file "${SECRETS_FROM:-$SECRETS}" \
+		-f "$REPO/docker/compose.prod.yaml" "${extra[@]}" "$@"
+}
+
+psql_prod() { compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -At "$@"; }
+
+build_images() {
+	if [ -n "${NA_SKIP_BUILD:-}" ]; then note "images: using the ones already built"; return; fi
+	say "Building version $RELEASE (10 to 20 minutes the first time)"
+	compose build app egress-proxy embeddings
+}
+
+start_all() {
+	say "Starting everything and waiting until it is healthy (up to 10 minutes)"
+	compose up -d --remove-orphans --wait --wait-timeout 600
+}
+
+make_bucket() {
+	compose exec -T minio sh -c 'mc alias set local http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc mb --ignore-existing local/na-live-support >/dev/null'
+}
+
+migrate() {
+	say "Updating the database structure (as the migrator role)"
+	compose run --rm -T migrate
+}
+
+wait_front_door() {
+	# Asking for certificates happens after the container is healthy.
+	local domain i
+	domain=$(get "$SETTINGS" APP_DOMAIN)
+	for i in $(seq 1 60); do
+		if curl -fsS -o /dev/null --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/login" 2>/dev/null; then
+			note "https://$domain answers with a valid certificate"
+			return 0
+		fi
+		sleep 3
+	done
+	note "https://$domain does not answer with a valid certificate yet."
+	return 1
+}
+
+# ── Install, update, rollback ────────────────────────────────────────────────
+
+ensure_tools() {
+	local missing=()
+	command -v docker >/dev/null || missing+=(docker.io)
+	docker compose version >/dev/null 2>&1 || missing+=(docker-compose-v2)
+	docker buildx version >/dev/null 2>&1 || missing+=(docker-buildx)
+	command -v curl >/dev/null || missing+=(curl)
+	command -v openssl >/dev/null || missing+=(openssl)
+	if [ ${#missing[@]} -gt 0 ]; then
+		say "Installing: ${missing[*]}"
+		apt-get update -q
+		DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${missing[@]}"
+	fi
+	docker info >/dev/null 2>&1 || systemctl enable --now docker
+}
+
+check_server() {
+	if [ -n "${NA_TEST_SERVER:-}" ]; then note "TEST SERVER: size and ports are not checked"; return; fi
+	say "Checking this server"
+	local memory free port
+	memory=$(awk '/MemTotal/{print int($2/1048576)}' /proc/meminfo)
+	free=$(df -BG --output=avail / | tail -n 1 | tr -dc 0-9)
+	note "memory: ${memory} GB, free disk: ${free} GB"
+	[ "$memory" -ge 11 ] || die "this server has ${memory} GB of memory. It needs 16 GB (12 is the minimum)."
+	[ "$free" -ge 40 ] || die "only ${free} GB of disk is free. It needs at least 40 GB."
+	for port in 80 443; do
+		if [ -z "$(compose ps -q edge 2>/dev/null)" ] && ss -ltnH "sport = :$port" | grep -q .; then
+			die "another program already uses port $port. This server must run only the platform."
+		fi
+	done
+}
+
+cmd_install() {
+	need_root
+	[ ! -f "$LIB/current" ] || die "already installed. To get a new version: sudo na update"
+	ensure_tools
+	[ -n "$(get "$SECRETS" MAIL_PASSWORD)" ] || cmd_configure
+	mkdir -p "$LIB" "$VAULT"
+	generate_secrets
+	export RELEASE
+	RELEASE=$(git -C "$REPO" rev-parse --short=12 HEAD)
+	check_server
+	build_images
+	say "Starting the database and storage"
+	compose up -d --wait --wait-timeout 300 postgres redis-volatile redis-durable minio
+	make_bucket
+	migrate
+	start_all
+	echo "$RELEASE" >"$LIB/current"
+	ln -sf "$SELF" /usr/local/bin/na
+	install_timer
+	wait_front_door || true
+	cmd_backup
+	say "Installed. Checking everything"
+	cmd_doctor || true
+	cat <<-TEXT
+
+	NEXT, before anything else: save the backup key somewhere that is NOT this server.
+	Without it nobody can open the backups. Run:  sudo na show-backup-key
+	TEXT
+}
+
+install_timer() {
+	if ! [ -d /run/systemd/system ]; then note "no systemd here: the nightly backup is not scheduled"; return; fi
+	cat >/etc/systemd/system/na-backup.service <<-UNIT
+	[Unit]
+	Description=Na Live Support nightly backup
+	After=docker.service
+	Requires=docker.service
+	[Service]
+	Type=oneshot
+	ExecStart=/usr/local/bin/na backup
+	UNIT
+	cat >/etc/systemd/system/na-backup.timer <<-UNIT
+	[Unit]
+	Description=Na Live Support nightly backup, 00:30 UTC (03:30 in Addis Ababa)
+	[Timer]
+	OnCalendar=*-*-* 00:30:00 UTC
+	Persistent=true
+	[Install]
+	WantedBy=timers.target
+	UNIT
+	chmod 644 /etc/systemd/system/na-backup.{service,timer}
+	systemctl daemon-reload
+	systemctl enable --now na-backup.timer
+	note "nightly backup scheduled for 00:30 UTC (03:30 in Addis Ababa)"
+}
+
+switch_to() { # start the images of $RELEASE with that version's own files
+	git -C "$REPO" checkout -q --detach "$RELEASE" &&
+		compose up -d --remove-orphans --wait --wait-timeout 600 && wait_front_door
+}
+
+cmd_update() {
+	need_installed
+	local old new
+	old=$(release)
+	[ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] || die "files in $REPO were changed by hand. Nothing was updated."
+	say "Looking for a new version"
+	git -C "$REPO" fetch -q origin "${1:-main}"
+	new=$(git -C "$REPO" rev-parse --short=12 FETCH_HEAD)
+	if [ "$new" = "$old" ]; then note "You already have the newest version ($old)."; return; fi
+	note "from $old to $new:"
+	git -C "$REPO" log --oneline --no-decorate "$old..$new" | head -n 20 | sed 's/^/      /'
+
+	cmd_backup
+	git -C "$REPO" checkout -q --detach "$new"
+	# From here the NEW version's own script does the work.
+	exec "$REPO/docker/prod/na" finish-update "$old" "$new"
+}
+
+cmd_finish_update() {
+	need_installed
+	local old=$1
+	export RELEASE=$2
+	if ! { build_images && migrate; }; then
+		git -C "$REPO" checkout -q --detach "$old"
+		die "the update failed before anything was switched. Version $old is still running."
+	fi
+	say "Switching to $RELEASE (a short pause; Telegram keeps the messages and sends them again)"
+	if switch_to; then
+		echo "$old" >"$LIB/previous"
+		echo "$RELEASE" >"$LIB/current"
+		remove_old_images
+		say "Updated to $RELEASE"
+		cmd_doctor || true
+		return
+	fi
+	say "The new version is not healthy. Going back to $old"
+	compose logs --tail=40 app worker 2>&1 | tail -n 60 || true
+	RELEASE=$old
+	switch_to || die "going back also failed. Run: sudo na doctor"
+	die "the update to $2 failed; $old is running again. No data was lost."
+}
+
+remove_old_images() { # keep the running version and the one `rollback` goes to
+	local image
+	docker image ls --format '{{.Repository}}:{{.Tag}}' | grep '^na-live-support/' \
+		| grep -v -e ":$(cat "$LIB/current")\$" -e ":$(cat "$LIB/previous")\$" \
+		| while IFS= read -r image; do docker image rm "$image" >/dev/null 2>&1 || true; done
+	docker builder prune -f --filter until=720h >/dev/null 2>&1 || true
+}
+
+cmd_rollback() {
+	need_installed
+	local now previous
+	now=$(release)
+	previous=$(cat "$LIB/previous" 2>/dev/null || true)
+	[ -n "$previous" ] || die "there is no earlier version on this server."
+	docker image inspect "na-live-support/app:$previous" >/dev/null 2>&1 || die "the images of $previous are gone."
+	say "Going back from $now to $previous (the database stays as it is)"
+	export RELEASE=$previous
+	switch_to || die "version $previous did not become healthy. Run: sudo na doctor"
+	echo "$previous" >"$LIB/current"
+	echo "$now" >"$LIB/previous"
+	say "Version $previous is running. To go forward again: sudo na rollback"
+}
+
+cmd_restart() { need_installed; start_all; wait_front_door || true; }
+cmd_stop() { need_installed; compose stop; note "Stopped. Start again with: sudo na restart"; }
+
+# ── Backup ───────────────────────────────────────────────────────────────────
+
+# restic REPO(here|away) ARGS… — the container has only what this function mounts.
+RESTIC_MOUNTS=()
+restic() {
+	local where=$1 repo
+	shift
+	repo=/vault
+	[ "$where" = here ] || repo="s3:$(get "$SETTINGS" OFFSITE_ENDPOINT)/$(get "$SETTINGS" OFFSITE_BUCKET)"
+	AWS_ACCESS_KEY_ID=$(get "$SECRETS" OFFSITE_ACCESS_KEY) \
+	AWS_SECRET_ACCESS_KEY=$(get "$SECRETS" OFFSITE_SECRET_KEY) \
+	docker run --rm --network host --hostname na-live-support \
+		-e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY ${HTTPS_PROXY:+-e HTTPS_PROXY} ${NO_PROXY:+-e NO_PROXY} \
+		-e RESTIC_REPOSITORY="$repo" -e RESTIC_PASSWORD_FILE=/backup.key -e RESTIC_CACHE_DIR=/cache \
+		-v "$BACKUP_KEY:/backup.key:ro" -v "$VAULT:/vault" -v "$LIB/restic-cache:/cache" \
+		"${RESTIC_MOUNTS[@]}" "$RESTIC_IMAGE" "$@"
+}
+
+has_offsite() { [ -n "$(get "$SETTINGS" OFFSITE_ENDPOINT)" ]; }
+
+# Exact row count of every table. Run in the dump's own snapshot at backup time and
+# again after a restore: the two lists must be identical.
+ROW_COUNTS="SELECT c.oid::regclass::text || ' ' || (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %s', c.oid::regclass), false, true, '')))[1]::text
+FROM pg_class c JOIN pg_namespace s ON s.oid = c.relnamespace
+WHERE c.relkind = 'r' AND s.nspname = 'public' ORDER BY 1"
+
+count_files() { # objects in the bucket, asked through the storage service itself
+	compose exec -T minio sh -c 'mc alias set local http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc ls --recursive local/na-live-support | wc -l' | tr -dc 0-9
+}
+
+cmd_backup() {
+	need_root
+	mkdir -p "$LIB/restic-cache" "$VAULT"
+	exec 9>"$LIB/backup.lock"
+	flock -n 9 || die "another backup or restore is running."
+	say "Backup"
+	local stage=$LIB/backup-stage snapshot line in out
+	rm -rf "$stage"
+	mkdir -p "$stage/database" "$stage/secrets"
+
+	# One read-only transaction gives the dump and the row counts the same instant.
+	coproc HOLD { compose exec -T postgres psql -U postgres -d "$DB" -v ON_ERROR_STOP=1 -At -q; }
+	in=${HOLD[1]} out=${HOLD[0]}
+	echo "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY; SELECT pg_export_snapshot();" >&"$in"
+	IFS= read -r -t 60 snapshot <&"$out" || die "the database did not answer."
+	compose exec -T postgres pg_dump -U postgres -Fc -Z0 --snapshot="$snapshot" "$DB" >"$stage/database/$DB.dump"
+	printf '%s;\nSELECT %s;\nCOMMIT;\n' "$ROW_COUNTS" "'--end--'" >&"$in"
+	while IFS= read -r -t 300 line <&"$out" && [ "$line" != "--end--" ]; do echo "$line"; done >"$stage/database/row-counts.txt"
+	[ "$line" = "--end--" ] || die "counting the rows did not finish."
+	exec {in}>&-
+	wait "$HOLD_PID" 2>/dev/null || true
+	note "database: $(wc -l <"$stage/database/row-counts.txt") tables, $(du -h "$stage/database/$DB.dump" | cut -f1)"
+
+	# After the database: every file a row mentions already exists by now.
+	count_files >"$stage/database/file-count.txt"
+	cp "$SETTINGS" "$SECRETS" "$stage/secrets/"
+	release >"$stage/database/release.txt"
+	date -u +%FT%TZ >"$stage/database/taken-at.txt"
+
+	restic here cat config >/dev/null 2>&1 || restic here init >/dev/null
+	RESTIC_MOUNTS=(-v "$stage/database:/data/database:ro" -v "$stage/secrets:/data/secrets:ro" -v "${PROJECT}_minio-data:/data/files:ro")
+	restic here backup --quiet --tag na /data
+	RESTIC_MOUNTS=()
+	rm -rf "$stage"
+	restic here forget --quiet --tag na --keep-daily "$KEEP_HERE" --keep-last 3 --prune
+	date +%s >"$LIB/last-backup"
+	note "encrypted copy on this server: done"
+
+	if has_offsite; then
+		restic away cat config >/dev/null 2>&1 || restic away init --from-repo /vault --from-password-file /backup.key --copy-chunker-params >/dev/null
+		restic away copy --quiet --from-repo /vault --from-password-file /backup.key --tag na
+		restic away forget --quiet --tag na --keep-daily "$KEEP_AWAY" --keep-last 3 --prune
+		date +%s >"$LIB/last-offsite"
+		note "encrypted copy off the server: done"
+	else
+		note "WARNING: no off-server storage is set. If this server is lost, everything is lost."
+		note "         Set it with: sudo na configure"
+	fi
+	flock -u 9
+}
+
+cmd_show_backup_key() {
+	need_root
+	[ -s "$BACKUP_KEY" ] || die "there is no backup key yet. Run: sudo na install"
+	cat <<-TEXT
+
+	This key opens your backups. Write it down on paper, or save it in a password manager
+	on your phone. Do NOT keep the only copy on this server. Do not send it in a chat.
+
+	    $(cat "$BACKUP_KEY")
+
+	TEXT
+	local answer
+	printf 'To confirm you saved it, type the LAST 6 characters: '
+	IFS= read -r answer || true
+	if [ "$answer" = "$(tail -c 7 "$BACKUP_KEY" | tr -d '\n')" ]; then
+		date +%s >"$LIB/backup-key-saved"
+		note "Thank you. Saved."
+	else
+		die "that does not match. Please check your copy and run the command again."
+	fi
+}
+
+# ── Restore ──────────────────────────────────────────────────────────────────
+
+# Load the dump into the cluster `compose` points at, into a database that did not exist
+# a moment ago, and compare every table's row count with the count taken at backup time.
+load_database() { # load_database FOLDER
+	local folder=$1
+	compose exec -T postgres pg_restore -U postgres -d postgres --create --exit-on-error --no-password <"$folder/$DB.dump"
+	compose exec -T postgres psql -U postgres -d "$DB" -v ON_ERROR_STOP=1 -At -q -c "$ROW_COUNTS" >"$folder/row-counts-restored.txt"
+	if ! diff "$folder/row-counts.txt" "$folder/row-counts-restored.txt" >"$folder/row-counts.diff"; then
+		sed 's/^/      /' "$folder/row-counts.diff" >&2
+		die "the restored tables do not match the backup."
+	fi
+	note "database: $(wc -l <"$folder/row-counts.txt") tables, $(awk '{n+=$NF} END {print n+0}' "$folder/row-counts.txt") rows — every count matches the backup"
+}
+
+fetch_backup() { # fetch_backup here|away FOLDER [snapshot]
+	mkdir -p "$2"
+	RESTIC_MOUNTS=(-v "$2:/out")
+	restic "$1" restore "${3:-latest}:/data" --target /out --exclude /files --quiet
+	RESTIC_MOUNTS=()
+	[ -s "$2/database/$DB.dump" ] || die "this backup has no database in it."
+	note "backup from $(cat "$2/database/taken-at.txt"), version $(cat "$2/database/release.txt")"
+}
+
+fetch_files() { # fetch_files here|away PROJECT [snapshot] — into that project's storage volume
+	RESTIC_MOUNTS=(-v "$2_minio-data:/out")
+	restic "$1" restore "${3:-latest}:/data/files" --target /out --delete --quiet
+	RESTIC_MOUNTS=()
+}
+
+check_files() { # check_files FOLDER
+	local expected found
+	expected=$(cat "$1/database/file-count.txt")
+	found=$(count_files)
+	[ "$found" -ge "$expected" ] || die "only $found of $expected files came back."
+	note "files: $found (at least $expected expected)"
+}
+
+drill_down() { compose down -v --timeout 5 >/dev/null 2>&1 || true; rm -rf "$LIB/drill"; }
+
+# The drill: build a second, private copy from NOTHING but the backup and its key, and
+# prove it works. The running platform is not touched.
+cmd_restore_test() {
+	need_installed
+	local from=here folder=$LIB/drill
+	if has_offsite && [ "${1:-}" != "--here" ]; then from=away; fi
+	exec 9>"$LIB/backup.lock"
+	flock -n 9 || die "another backup or restore is running."
+	say "Restore test, using the copy $([ $from = away ] && echo 'from the off-server storage' || echo 'on this server')"
+
+	export COMPOSE_AS=$DRILL SETTINGS_FROM=$folder/secrets/settings.env SECRETS_FROM=$folder/secrets/secrets.env
+	export COMPOSE_OVERRIDES="FRONT_SUBNET=172.30.251.0/24 FRONT_POOL=172.30.251.128/25 EDGE_ADDRESS=172.30.251.10"
+	rm -rf "$folder"
+	fetch_backup "$from" "$folder"
+	trap drill_down EXIT
+	compose down -v --timeout 5 >/dev/null 2>&1 || true
+
+	compose up -d --wait --wait-timeout 180 postgres redis-volatile redis-durable
+	[ "$(psql_prod -d "$DB" -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")" = 0 ] || die "the test database is not empty."
+	note "empty database: 0 tables"
+	psql_prod -d postgres -q -c "DROP DATABASE $DB"
+	load_database "$folder/database"
+
+	compose create minio >/dev/null 2>&1
+	fetch_files "$from" "$DRILL"
+	compose up -d --wait --wait-timeout 120 minio
+	check_files "$folder"
+
+	say "Reading the stored secrets with the APP_KEY from the backup"
+	compose run --rm -T --no-deps migrate php artisan ops:verify-secrets || die "the restored secrets cannot be read."
+	date +%s >"$LIB/last-restore-test"
+	say "RESTORE TEST PASSED"
+}
+
+cmd_restore() {
+	need_root
+	ensure_tools
+	local from=here snapshot=latest arg folder=$LIB/restore answer fresh=yes stamp key
+	for arg in "$@"; do
+		case "$arg" in
+			--from-offsite) from=away ;;
+			-*) die "unknown option $arg" ;;
+			*) snapshot=$arg ;;
+		esac
+	done
+	mkdir -p "$ETC" "$LIB/restic-cache" "$VAULT"
+	! docker volume inspect "${PROJECT}_postgres-data" >/dev/null 2>&1 || fresh=no
+	if [ ! -s "$BACKUP_KEY" ]; then
+		say "New server: the backup key and the off-server storage are needed"
+		printf 'Backup key (what you type stays invisible): '
+		IFS= read -rs answer
+		echo
+		printf '%s\n' "$answer" >"$BACKUP_KEY"
+		ask "$SETTINGS" OFFSITE_ENDPOINT "Storage address"
+		ask "$SETTINGS" OFFSITE_BUCKET "Bucket name"
+		ask "$SECRETS" OFFSITE_ACCESS_KEY "Access key" "" hidden
+		ask "$SECRETS" OFFSITE_SECRET_KEY "Secret key" "" hidden
+		from=away
+	fi
+
+	exec 9>"$LIB/backup.lock"
+	flock -n 9 || die "another backup or restore is running."
+	say "Fetching the backup"
+	rm -rf "$folder"
+	fetch_backup "$from" "$folder" "$snapshot"
+	cat <<-TEXT
+
+	This puts the platform back to the moment of that backup.
+	Everything after that moment disappears from the screens (the current database is
+	kept aside on this server, not deleted).
+	TEXT
+	printf 'Type RESTORE to continue: '
+	IFS= read -r answer || true
+	[ "$answer" = RESTORE ] || die "nothing was changed."
+
+	export RELEASE
+	if [ "$fresh" = yes ]; then
+		install -m 600 "$folder/secrets/settings.env" "$SETTINGS"
+		install -m 600 "$folder/secrets/secrets.env" "$SECRETS"
+		RELEASE=$(git -C "$REPO" rev-parse --short=12 HEAD)
+		build_images
+	else
+		RELEASE=$(release)
+		cp -p "$SECRETS" "$SECRETS.before-restore"
+		# These belong to the data: APP_KEY opens the database's secrets, the storage
+		# login is stored with the files. The database passwords belong to THIS server.
+		for key in APP_KEY MINIO_ROOT_USER MINIO_ROOT_PASSWORD; do
+			put "$SECRETS" "$key" "$(get "$folder/secrets/secrets.env" "$key")"
+		done
+		say "Stopping the platform"
+		compose stop
+	fi
+
+	say "Restoring the database"
+	compose up -d --wait --wait-timeout 300 postgres redis-volatile redis-durable
+	if [ "$fresh" = yes ]; then
+		psql_prod -d postgres -q -c "DROP DATABASE $DB"
+	else
+		stamp=$(date -u +%Y%m%d%H%M%S)
+		psql_prod -d postgres -q -c "ALTER DATABASE $DB RENAME TO ${DB}_before_$stamp"
+		note "the current database is kept as ${DB}_before_$stamp"
+	fi
+	load_database "$folder/database"
+
+	say "Restoring files"
+	compose create minio >/dev/null 2>&1
+	compose stop minio >/dev/null 2>&1
+	fetch_files "$from" "$PROJECT" "$snapshot"
+	compose up -d --wait --wait-timeout 120 minio
+	check_files "$folder"
+
+	compose run --rm -T --no-deps migrate php artisan ops:verify-secrets || die "the restored secrets cannot be read."
+	migrate
+
+	say "Rebuilding lists and timers from the restored database"
+	# Queues and lists still describe the time after the backup; they are rebuilt from
+	# the database, which is the truth (Doc 18 FR-25).
+	compose exec -T redis-durable redis-cli FLUSHALL >/dev/null
+	compose exec -T redis-volatile redis-cli FLUSHALL >/dev/null
+	start_all
+	local job
+	for job in tickets:timers-rebuild inbox:views-rebuild routing:rebuild; do
+		compose exec -T scheduler php artisan "$job" || note "WARNING: $job did not finish; run it again: sudo na artisan $job"
+	done
+	compose exec -T scheduler php artisan kb:index-rebuild || note "WARNING: kb:index-rebuild did not finish; run it again: sudo na artisan kb:index-rebuild"
+
+	echo "$RELEASE" >"$LIB/current"
+	ln -sf "$SELF" /usr/local/bin/na
+	install_timer
+	wait_front_door || true
+	rm -rf "$folder"
+	flock -u 9
+	say "Restored. Checking everything"
+	cmd_doctor || true
+}
+
+# ── Doctor ───────────────────────────────────────────────────────────────────
+
+FAILS=0 WARNS=0
+line() { # line OK|WARN|FAIL name detail
+	case "$1" in
+		OK)   printf '  \033[32m[ OK ]\033[0m %-24s %s\n' "$2" "$3" ;;
+		WARN) printf '  \033[33m[WARN]\033[0m %-24s %s\n' "$2" "$3"; WARNS=$((WARNS + 1)) ;;
+		*)    printf '  \033[31m[FAIL]\033[0m %-24s %s\n' "$2" "$3"; FAILS=$((FAILS + 1)) ;;
+	esac
+}
+
+check_age() { # check_age FILE name max-hours level "advice"
+	local hours
+	if [ ! -s "$1" ]; then line "$4" "$2" "never — $5"; return; fi
+	hours=$((($(date +%s) - $(cat "$1")) / 3600))
+	if [ "$hours" -gt "$3" ]; then line "$4" "$2" "$hours hours ago — $5"; else line OK "$2" "$hours hours ago"; fi
+}
+
+check_certificate() {
+	local end days
+	end=$(openssl s_client -connect 127.0.0.1:443 -servername "$1" -verify_return_error -verify_hostname "$1" </dev/null 2>/dev/null \
+		| openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2 || true)
+	if [ -z "$end" ]; then line FAIL "certificate" "$1 has no valid certificate — check the DNS records"; return; fi
+	days=$((($(date -d "$end" +%s) - $(date +%s)) / 86400))
+	# Caddy renews when a third of the lifetime is left (30 of 90 days).
+	if [ "$days" -lt 7 ]; then line FAIL certificate "$1 ends in $days days and was not renewed"
+	elif [ "$days" -lt 20 ]; then line WARN certificate "$1 ends in $days days; it should have renewed itself"
+	else line OK certificate "$1, $days days left"; fi
+}
+
+cmd_doctor() {
+	need_installed
+	FAILS=0 WARNS=0
+	local service id state services used public
+	services=$(compose config --services | sort)
+
+	say "Programs"
+	for service in $services; do
+		id=$(compose ps -aq "$service" | head -n 1)
+		if [ -z "$id" ]; then line FAIL "$service" "not running"; continue; fi
+		state=$(docker inspect -f '{{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}} {{.RestartCount}}' "$id")
+		case "$state" in
+			"running healthy 0") line OK "$service" "healthy" ;;
+			"running healthy "*) line WARN "$service" "healthy now, but it restarted ${state##* } time(s)" ;;
+			*) line FAIL "$service" "${state% *}" ;;
+		esac
+	done
+	# `lanes` sends every staff and AI reply to the customer (Doc 04 FR-15).
+	grep -qx lanes <<<"$services" || line FAIL lanes "LAUNCH BLOCKED: no program sends replies to customers in this version"
+
+	say "Inside the platform"
+	local result name detail answers
+	answers=$(compose exec -T app php artisan ops:doctor 2>/dev/null || true)
+	[ -n "$answers" ] || line FAIL "app" "cannot run its own check"
+	while IFS=$'\t' read -r result name detail; do
+		[ -z "$name" ] || line "$result" "$name" "$detail"
+	done <<<"$answers"
+	if compose exec -T app php artisan ops:verify-secrets >/dev/null 2>&1; then line OK "stored secrets" "readable with this server's key"
+	else line FAIL "stored secrets" "cannot be read with this server's APP_KEY"; fi
+
+	say "Server"
+	check_certificate "$(get "$SETTINGS" APP_DOMAIN)"
+	check_certificate "$(get "$SETTINGS" MEDIA_DOMAIN)"
+	public=$(docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Ports}}' | tr ',' '\n' | sed -n 's/.*:\([0-9]*\)->.*/\1/p' | sort -un | xargs)
+	if [ "$public" = "80 443" ]; then line OK "public ports" "only 80 and 443"; else line FAIL "public ports" "expected 80 443, found: ${public:-none}"; fi
+	used=$(df --output=pcent / | tail -n 1 | tr -dc 0-9)
+	if [ "$used" -ge 90 ]; then line FAIL "disk" "$used% full"
+	elif [ "$used" -ge 80 ]; then line WARN "disk" "$used% full"
+	else line OK "disk" "$used% used, $(df -h --output=avail / | tail -n 1 | xargs) free"; fi
+	if command -v timedatectl >/dev/null && [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = no ]; then
+		line WARN "clock" "not synchronised; login codes may fail"
+	fi
+
+	say "Backups"
+	check_age "$LIB/last-backup" "last backup" 26 FAIL "run: sudo na backup"
+	if has_offsite; then check_age "$LIB/last-offsite" "off-server copy" 26 FAIL "run: sudo na backup"
+	else line FAIL "off-server copy" "not set up — run: sudo na configure"; fi
+	check_age "$LIB/last-restore-test" "last restore test" 840 WARN "run: sudo na restore-test"
+	[ -s "$LIB/backup-key-saved" ] && line OK "backup key" "you confirmed you saved a copy" \
+		|| line FAIL "backup key" "not confirmed as saved elsewhere — run: sudo na show-backup-key"
+
+	echo
+	if [ "$FAILS" -gt 0 ]; then
+		echo "RESULT: NOT READY — $FAILS problem(s), $WARNS warning(s)."
+		return 1
+	fi
+	echo "RESULT: ALL GOOD — $WARNS warning(s)."
+}
+
+# ── Small helpers ────────────────────────────────────────────────────────────
+
+cmd_artisan() { need_installed; if [ -t 0 ]; then compose exec app php artisan "$@"; else compose exec -T app php artisan "$@"; fi; }
+cmd_logs() { need_installed; compose logs --tail=200 -f "$@"; }
+cmd_status() { need_installed; note "version: $(release)"; compose ps; }
+
+cmd_help() {
+	cat <<-'TEXT'
+	sudo na install           first installation on a new server
+	sudo na configure         change settings, or type the AI key, mail password, storage keys
+	sudo na restart           apply changed settings
+	sudo na doctor            check everything
+	sudo na update            back up, then install the newest version
+	sudo na rollback          go back to the version before the last update
+	sudo na backup            make a backup now (it also runs every night)
+	sudo na restore-test      prove the newest backup works, without touching anything
+	sudo na restore           put a backup back (asks first)
+	sudo na show-backup-key   show the key you must save outside this server
+	sudo na logs [name]       watch what the programs write (Ctrl+C to stop)
+	sudo na stop              stop the platform
+	TEXT
+}
+
+main() {
+	local command=${1:-help}
+	[ $# -eq 0 ] || shift
+	case "$command" in
+		install|configure|restart|stop|doctor|update|rollback|backup|restore|status|logs|artisan|help) "cmd_$command" "$@" ;;
+		restore-test) cmd_restore_test "$@" ;;
+		show-backup-key) cmd_show_backup_key ;;
+		finish-update) cmd_finish_update "$@" ;;
+		generate-secrets) need_root; generate_secrets ;;
+		*) echo "I do not know '$command'."; cmd_help; exit 64 ;;
+	esac
+}
+
+# One line, at the end: bash has read the whole file before it starts, so `update` can
+# replace this script while it runs.
+main "$@"; exit
