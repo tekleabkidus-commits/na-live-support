@@ -19,6 +19,8 @@ const props = defineProps<{
     title: string;
     searchable: boolean;
     items: PaletteItem[];
+    // The answer to what is typed now has not arrived: nothing on screen may be picked.
+    searching: boolean;
     currentTags?: string[];
     t: Record<string, string>;
 }>();
@@ -66,7 +68,7 @@ function onKeydown(event: KeyboardEvent): void {
     }
     if (event.key === 'ArrowDown') {
         event.preventDefault();
-        active.value = Math.min(props.items.length - 1, active.value + 1);
+        active.value = Math.max(0, Math.min(props.items.length - 1, active.value + 1));
         return;
     }
     if (event.key === 'ArrowUp') {
@@ -76,6 +78,8 @@ function onKeydown(event: KeyboardEvent): void {
     }
     if (event.key === 'Enter') {
         event.preventDefault();
+        // Too early to know what Enter means; the palette stays open for the next press.
+        if (props.searching) return;
         const item = props.items[active.value];
         if (item) {
             emit('pick', item.id);
@@ -144,7 +148,12 @@ function onKeydown(event: KeyboardEvent): void {
                 :style="{ borderColor: 'var(--ds-border)', color: 'var(--ds-text-primary)' }"
                 :placeholder="t.search_placeholder"
             />
-            <ul role="listbox" :aria-label="title" class="max-h-72 overflow-y-auto py-1">
+            <ul
+                role="listbox"
+                :aria-label="title"
+                :aria-busy="searching"
+                class="max-h-72 overflow-y-auto py-1"
+            >
                 <li
                     v-for="(item, index) in items"
                     :key="item.id"
@@ -172,9 +181,9 @@ function onKeydown(event: KeyboardEvent): void {
                     v-if="items.length === 0"
                     class="px-3 py-2 text-xs"
                     :style="{ color: 'var(--ds-text-muted)' }"
-                    data-testid="action-palette-empty"
+                    :data-testid="searching ? 'action-palette-searching' : 'action-palette-empty'"
                 >
-                    {{ t.empty }}
+                    {{ searching ? t.searching : t.empty }}
                 </li>
             </ul>
         </div>

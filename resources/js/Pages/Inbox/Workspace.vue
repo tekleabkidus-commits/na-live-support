@@ -762,7 +762,33 @@ const palette = ref<{
     currentTags: string[];
 }>({ kind: null, items: [], currentTags: [] });
 
+// The list always belongs to the LATEST search, whatever order the answers arrive in: a new
+// search empties it at once, and an answer to any older search (or to a palette closed since)
+// is dropped. Row and bulk palettes both come through here.
+let latestSearch = 0;
+const paletteSearching = ref(false);
+async function searchPalette(
+    url: string,
+    toItems: (body: unknown) => PaletteItem[],
+): Promise<void> {
+    const mine = ++latestSearch;
+    paletteSearching.value = true;
+    palette.value.items = [];
+    let items: PaletteItem[] = [];
+    try {
+        const response = await fetch(url, { headers: { Accept: 'application/json' } });
+        if (response.ok) items = toItems(await response.json());
+    } finally {
+        if (mine === latestSearch) {
+            paletteSearching.value = false;
+            palette.value.items = items;
+        }
+    }
+}
+
 function closeActionPalette(): void {
+    latestSearch++;
+    paletteSearching.value = false;
     palette.value = { kind: null, items: [], currentTags: [] };
     paletteBulk.value = false;
 }
@@ -772,15 +798,13 @@ async function openAssignPalette(): Promise<void> {
     palette.value = { kind: 'assign', items: [], currentTags: [] };
     await searchAssignees('');
 }
-async function searchAssignees(q: string): Promise<void> {
-    const response = await fetch('/inbox/assignees?q=' + encodeURIComponent(q), {
-        headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) return;
-    const body = (await response.json()) as { assignees: { id: string; name: string }[] };
-    if (palette.value.kind === 'assign') {
-        palette.value.items = body.assignees.map((a) => ({ id: a.id, label: a.name }));
-    }
+function searchAssignees(q: string): Promise<void> {
+    return searchPalette('/inbox/assignees?q=' + encodeURIComponent(q), (body) =>
+        (body as { assignees: { id: string; name: string }[] }).assignees.map((a) => ({
+            id: a.id,
+            label: a.name,
+        })),
+    );
 }
 
 function openPriorityPalette(): void {
@@ -806,17 +830,12 @@ async function openTagPalette(): Promise<void> {
     };
     await searchTags('');
 }
-async function searchTags(q: string): Promise<void> {
-    const response = await fetch('/inbox/tags/suggest?q=' + encodeURIComponent(q), {
-        headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) return;
-    const body = (await response.json()) as { tags: string[] };
-    if (palette.value.kind === 'tags') {
-        palette.value.items = body.tags
+function searchTags(q: string): Promise<void> {
+    return searchPalette('/inbox/tags/suggest?q=' + encodeURIComponent(q), (body) =>
+        (body as { tags: string[] }).tags
             .filter((tag) => !palette.value.currentTags.includes(tag))
-            .map((tag) => ({ id: tag, label: tag }));
-    }
+            .map((tag) => ({ id: tag, label: tag })),
+    );
 }
 
 function openSnoozePalette(): void {
@@ -1269,6 +1288,7 @@ function dismissCoach(): void {
             :title="palette.kind ? (t.action_palette['title_' + palette.kind] ?? '') : ''"
             :searchable="palette.kind === 'assign' || palette.kind === 'tags'"
             :items="palette.items"
+            :searching="paletteSearching"
             :current-tags="palette.currentTags"
             :t="t.action_palette"
             @close="closeActionPalette"

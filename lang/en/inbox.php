@@ -735,6 +735,7 @@ return [
         'title_snooze' => 'Snooze to pending',
         'search_placeholder' => 'Type to search…',
         'empty' => 'Nothing matches.',
+        'searching' => 'Searching…',
         'priority_urgent' => 'Urgent',
         'priority_high' => 'High',
         'priority_normal' => 'Normal',

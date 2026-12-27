@@ -729,6 +729,7 @@ return [
         'title_snooze' => 'ወደ በመጠባበቅ አዘግይ',
         'search_placeholder' => 'ለመፈለግ ይተይቡ…',
         'empty' => 'ምንም አይዛመድም።',
+        'searching' => 'በመፈለግ ላይ…',
         'priority_urgent' => 'አስቸኳይ',
         'priority_high' => 'ከፍተኛ',
         'priority_normal' => 'መደበኛ',

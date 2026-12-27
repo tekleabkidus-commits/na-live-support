@@ -1,0 +1,19 @@
+# Wrong-tag bug, tests/Browser/inbox-shortcuts.spec.ts on the real app (2026-12-27)
+
+## old code (Workspace.vue, ActionPalette.vue as on main)
+  ✘  1 [chromium] › tests/Browser/inbox-shortcuts.spec.ts:359:5 › the tag picker (row) never adds a tag that belongs to an older search (6.9s)
+  ✘  2 [chromium] › tests/Browser/inbox-shortcuts.spec.ts:359:5 › the tag picker (bulk) never adds a tag that belongs to an older search (6.9s)
+    Error: expect(locator).toBeVisible() failed
+    > 407 |         await expect(page.getByTestId('action-palette-empty')).toBeVisible();
+    Error: expect(locator).toBeVisible() failed
+    > 407 |         await expect(page.getByTestId('action-palette-empty')).toBeVisible();
+  2 failed
+
+## half fix: late answers dropped, but Enter still allowed on the old list
+  ✘  1 [chromium] › tests/Browser/inbox-shortcuts.spec.ts:359:5 › the tag picker (row) never adds a tag that belongs to an older search (9.0s)
+  ✘  2 [chromium] › tests/Browser/inbox-shortcuts.spec.ts:359:5 › the tag picker (bulk) never adds a tag that belongs to an older search (9.0s)
+    Error: expect(locator).toBeVisible() failed
+    > 418 |         await expect(page.getByTestId('action-palette')).toBeVisible();
+    Error: expect(locator).toBeVisible() failed
+    > 418 |         await expect(page.getByTestId('action-palette')).toBeVisible();
+  2 failed
