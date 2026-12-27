@@ -79,11 +79,23 @@ fix switched off, its tests fail. Output: `docs/evidence/launch-telegram/`.
 
 **Not proven:** the "Send again" button was rendered and type-checked, but no browser test presses it.
 
-### Still open around sending — owner decisions, not blockers
+### The wrong-tag bug — FIXED (owner ruling 2026-12-27; it was already on `main`)
 
-- **HTTP 5xx from Telegram is still retried**, because Doc 05 FR-18/AC-05 says so. If Telegram's
-  gateway answered 5xx after delivering, the customer would get a second copy. Rare; changing it
-  changes the document.
+The tag picker could add a tag from an **older** search: a slow answer replaced a newer one, and
+Enter picked from the old list while the new search was still running. Now only the answer to the
+latest search fills the list, a new search empties it at once, and Enter does nothing until that
+answer is there ("Searching…"). The row action and the bulk action share the picker, so both are
+fixed. "Assign to…" uses the same search code and could have picked the wrong person; it is fixed
+by the same change but has no late-answer test of its own.
+
+**Proven by** `inbox-shortcuts.spec.ts` "the tag picker (row / bulk) never adds a tag that belongs
+to an older search", on the real app: old code 2 failed / 2, half of the fix 2 failed / 2, now
+2 passed / 2 (`docs/evidence/launch-telegram/wrong-tag-red-before.txt`).
+
+### Known limits around sending
+
+- **HTTP 5xx from Telegram is retried** (Doc 05 FR-18/AC-05). Owner ruling 2026-12-27: keep it. If
+  Telegram's gateway answered 5xx after delivering, the customer would get a second copy. Rare.
 - When Telegram says "wait N seconds" (429), the lane uses its own waiting times and not N.
 - Two separate replies sent within milliseconds of each other can enter the lane swapped, because
   production runs four `telegram-out` workers. Parts of one split text cannot.
@@ -92,6 +104,8 @@ fix switched off, its tests fail. Output: `docs/evidence/launch-telegram/`.
 
 - **The three star-rating problems in `widget/src/panel/components/Thread.tsx`** (owner ruling: after launch). The
   `widget-csat.spec.ts` browser test stays as it is, enabled and strict; it was flaky on PR #1.
+- **"Load earlier messages" (`widget-frames.spec.ts:126`)** fails now and then and passes on retry,
+  also on branches without this work. Owner ruling: after launch. The test is unchanged.
 - **About 180 admin-screen texts still carry spec codes** such as "(BR-05)" (AI back office 19,
   knowledge base 53, workflow 104, SMS 4). The groups are named in `NoDeveloperNotesInCopyTest`, so
   no agent screen can join them.
@@ -100,8 +114,6 @@ fix switched off, its tests fail. Output: `docs/evidence/launch-telegram/`.
 - A customer who writes to one hybrid bot both directly and through the business account has one
   conversation, not two (Doc 05 FR-11/EC-04). Replies follow the line used last.
 - `tenant:provision-retry` still queues on `default`, which nothing reads.
-- CI on `main` at `f67eaa8`: Stage 4 is red because the runner's port 443 was already in use. No
-  browser test ran.
 
 ## SESSION-03 (S19) launch incident note
 

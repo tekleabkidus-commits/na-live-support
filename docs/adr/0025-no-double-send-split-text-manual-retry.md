@@ -54,7 +54,7 @@ i18n entries in the same change (the A-20 way).
 
 - **HTTP 5xx from Telegram stays retryable** (Doc 05 FR-18, AC-05). An answer with an error code
   says "not sent". A gateway in front of Telegram could in theory answer 5xx after a delivery.
-  Changing this needs an owner ruling, because it changes the document.
+  Owner ruling 2026-12-27: keep retrying, as the document says.
 
 ## Alternatives
 
