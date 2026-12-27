@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Domain\Conversations\Media\HostedScanner;
 use App\Domain\Conversations\Media\MediaScanner;
 use App\Support\Logging\SecurityLogTap;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Log;
 use Tests\Support\ManagedHost;
 
 /*
@@ -12,7 +14,7 @@ use Tests\Support\ManagedHost;
 | rewrites part of our configuration there; these tests prove what is left afterwards.
 */
 
-/** @param  array<string, string>  $extra */
+/** @param  array<string, string|null>  $extra */
 function startOnManagedHost(array $extra = []): void
 {
     $test = test();
@@ -78,5 +80,56 @@ it('speaks TLS to both caches when the platform asks for it', function (): void 
 
     foreach (['default', 'volatile', 'durable'] as $connection) {
         expect(config("database.redis.{$connection}.scheme"))->toBe('tls');
+    }
+});
+
+it('starts with nothing attached yet, so that ops:doctor can name what is missing', function (): void {
+    $test = test();
+    ManagedHost::boot(function () use ($test): void {
+        (fn () => $this->refreshApplication())->call($test->target ?? $test);
+        Artisan::call('ops:doctor');
+    }, [
+        'APP_ENV' => 'production', 'BROADCAST_CONNECTION' => 'reverb', 'MAIL_MAILER' => 'smtp', 'MEDIA_DISK' => 'media',
+        'LARAVEL_CLOUD_DISK_CONFIG' => null, 'AWS_BUCKET' => null, 'AWS_ACCESS_KEY_ID' => null, 'AWS_SECRET_ACCESS_KEY' => null,
+        'REVERB_HOST' => null, 'REVERB_PORT' => null, 'REVERB_APP_ID' => null, 'REVERB_APP_KEY' => null, 'REVERB_APP_SECRET' => null,
+        'MEILISEARCH_HOST' => null, 'MEILISEARCH_KEY' => null, 'MEDIA_SCANNER_KEY' => null, 'MAIL_HOST' => null,
+        'REDIS_VOLATILE_HOST' => null, 'REDIS_DURABLE_HOST' => null, 'REDIS_VOLATILE_PORT' => null, 'REDIS_DURABLE_PORT' => null,
+    ]);
+
+    expect(config('filesystems.disks.media.endpoint'))->toBeNull()
+        ->and(config('security.csp.media_src'))->toBe([])
+        ->and(Artisan::output())->toContain('OK       database logins: ')
+        ->toMatch('/^PROBLEM +fast cache: .*REDIS_VOLATILE_/m')
+        ->toMatch('/^PROBLEM +queue cache: .*REDIS_DURABLE_/m')
+        ->toMatch('/^PROBLEM +live updates \(WebSockets\): .*Attach WebSockets/m')
+        ->toMatch('/^PROBLEM +search: .*MEILISEARCH_HOST/m')
+        ->toMatch('/^PROBLEM +file storage: .*bucket with the disk name "media"/m')
+        ->toMatch('/^PROBLEM +virus scanner: MEDIA_SCANNER_KEY is empty/m')
+        ->toMatch('/^PROBLEM +email: .*MAIL_/m');
+});
+
+it('logs to the platform although the build saved another channel, and still removes secrets', function (): void {
+    $directory = sys_get_temp_dir().'/fixture-'.bin2hex(random_bytes(6));
+    mkdir($directory);
+    $socket = stream_socket_server("unix://{$directory}/log.sock");
+    $settings = ['LOG_CHANNEL' => 'stack', 'APP_CONFIG_CACHE' => "{$directory}/config.php", 'LARAVEL_CLOUD_LOG_SOCKET' => "unix://{$directory}/log.sock"];
+
+    try {
+        // The build: Laravel Cloud says stderr, and `php artisan optimize` saves that.
+        startOnManagedHost(['LOG_STACK' => 'stderr'] + $settings);
+        ManagedHost::boot(fn () => Artisan::call('config:cache'), ['LOG_STACK' => 'stderr'] + $settings);
+        expect((require "{$directory}/config.php")['logging']['channels']['stack']['channels'])->toBe(['stderr']);
+
+        // The running app: the owner's own setting is there.
+        startOnManagedHost(['LOG_STACK' => 'laravel-cloud-socket'] + $settings);
+        expect(app()->configurationIsCached())->toBeTrue()
+            ->and(config('logging.channels.stack.channels'))->toBe(['laravel-cloud-socket']);
+
+        Log::warning('fixture line', ['password' => 'fixture-secret-password']);
+        $line = (string) fgets(stream_socket_accept($socket, 2));
+        expect($line)->toContain('fixture line')->toContain('[scrubbed]')->not->toContain('fixture-secret-password');
+    } finally {
+        array_map(unlink(...), glob("{$directory}/*") ?: []);
+        rmdir($directory);
     }
 });

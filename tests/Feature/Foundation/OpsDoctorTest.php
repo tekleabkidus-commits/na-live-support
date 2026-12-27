@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Redis;
+use Symfony\Component\Process\Process;
 use Tests\Support\ManagedHost;
 
 /*
@@ -84,6 +85,41 @@ describe('database', function (): void {
         expect(diagnose(DatabaseChecks::class, 'database logins')[1])->toContain('DB_MIGRATOR_USERNAME');
         DB::purge('pgsql_migrator');
     });
+
+    it('believes the client, not the server, about encryption', function (string $sslmode, bool $throughProvider, string $status, string $words): void {
+        $test = test();
+        $server = config('database.connections.pgsql');
+        $proxy = $throughProvider ? new Process([PHP_BINARY, base_path('tests/Support/tls-ending-proxy.php'), $server['host'], (string) $server['port']]) : null;
+        $proxy?->start();
+        $port = '';
+        $proxy?->waitUntil(static function (string $type, string $output) use (&$port): bool {
+            $port .= $type === Process::OUT ? $output : '';
+
+            return str_ends_with($port, "\n");
+        });
+
+        try {
+            ManagedHost::boot(function () use ($test, $status, $words, $throughProvider): void {
+                (fn () => $this->refreshApplication())->call($test->target ?? $test);
+                [$actual, $message] = diagnose(DatabaseChecks::class, 'database');
+                expect($actual)->toBe($status, $message)->and($message)->toContain($words);
+                if ($throughProvider) {
+                    // The false alarm: encrypted, and Postgres cannot know it.
+                    expect(DB::connection()->scalar('SELECT ssl::text FROM pg_stat_ssl WHERE pid = pg_backend_pid()'))->toBe('false');
+                }
+                DB::disconnect();
+            }, ['DB_SSLMODE' => $sslmode] + ($throughProvider ? ['DB_HOST' => '127.0.0.1', 'DB_PORT' => trim($port)] : []));
+        } finally {
+            $proxy?->stop(0);
+            (fn () => $this->refreshApplication())->call($test->target ?? $test);
+        }
+    })->with([
+        'required, and the provider ends TLS in front of Postgres' => ['require', true, 'OK', 'encrypted'],
+        'not required, and really unencrypted' => ['prefer', false, 'PROBLEM', 'not encrypted'],
+        'switched off' => ['disable', false, 'PROBLEM', 'not encrypted'],
+        // "require" cannot be a lie: without TLS there is no connection at all.
+        'required, but the server has no TLS' => ['require', false, 'PROBLEM', 'cannot be reached'],
+    ]);
 
     it('says STOP when one table is not separated by company', function (): void {
         // Inside a transaction that is rolled back; seen through the same connection.
@@ -333,4 +369,22 @@ it('prints one sentence per service, counts the problems, and never the message 
     foreach (['database', 'search', 'file storage', 'virus scanner', 'email', 'workers (Horizon)', 'event relay', 'message lanes', 'scheduler', 'Telegram'] as $name) {
         expect($output)->toMatch('/^(OK|WARNING|PROBLEM) +'.preg_quote($name, '/').': /m');
     }
+});
+
+it('shows the owner only its own sentences, never a log line', function (): void {
+    $doctor = new Process([PHP_BINARY, 'artisan', 'ops:doctor'], base_path(), [
+        'LOG_CHANNEL' => 'stack', 'LOG_STACK' => 'stderr', 'LOG_LEVEL' => 'debug', 'LOG_STDERR_FORMATTER' => Monolog\Formatter\JsonFormatter::class,
+        'MEDIA_SCANNER' => 'clamd', 'CLAMD_HOST' => '127.0.0.1', 'CLAMD_PORT' => '1', // away: the scanner client logs a warning
+    ]);
+    $log = storage_path('logs/laravel.log');
+    $before = is_file($log) ? (int) filesize($log) : 0;
+    $doctor->run();
+    $screen = $doctor->getOutput().$doctor->getErrorOutput();
+
+    expect($screen)->toMatch('/^PROBLEM +virus scanner: /m')->toContain('Result: ');
+    foreach (array_filter(explode("\n", $screen)) as $line) {
+        expect($line)->toMatch('/^(OK|WARNING|PROBLEM|Result:) /');
+    }
+    // Moved, not lost: each use of the platform_admin login still leaves its line (Doc 01 SEC-02).
+    expect((string) file_get_contents($log, offset: $before))->toContain('platform_admin connection opened')->toContain('clamd unreachable');
 });

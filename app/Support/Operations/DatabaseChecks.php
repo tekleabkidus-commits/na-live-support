@@ -53,11 +53,30 @@ final class DatabaseChecks
         if ($major !== 17) {
             throw Finding::problem("The database is Postgres {$major}. This platform is tested on Postgres 17.");
         }
-        if (laravel_cloud() && $this->text(DB::connection(), 'SELECT ssl::text FROM pg_stat_ssl WHERE pid = pg_backend_pid()') === 'false') {
-            throw Finding::problem('The connection to the database is not encrypted. Set DB_SSLMODE to "require".');
+        if (laravel_cloud() && ! $this->encrypted()) {
+            throw Finding::problem('The connection to the database is not encrypted, or nothing guarantees that it is. Set DB_SSLMODE to "require".');
         }
 
-        return 'Postgres 17 answers on a direct connection';
+        return 'Postgres 17 answers on a direct connection'.(laravel_cloud() ? ', encrypted' : '');
+    }
+
+    /**
+     * Postgres is not a good witness here: a managed provider ends TLS in front of it, and then
+     * pg_stat_ssl says "false" for a connection that is encrypted all the way to the provider.
+     * Our own side is: with these modes the Postgres client library refuses to connect without
+     * TLS, so an OPEN connection is an encrypted one. They mean nothing on a local socket.
+     */
+    private function encrypted(): bool
+    {
+        $connection = DB::connection();
+        $connection->getPdo();
+        $host = $connection->getConfig('host');
+
+        if (in_array($connection->getConfig('sslmode'), ['require', 'verify-ca', 'verify-full'], true) && is_string($host) && $host !== '' && $host[0] !== '/') {
+            return true;
+        }
+
+        return $this->text($connection, 'SELECT ssl::text FROM pg_stat_ssl WHERE pid = pg_backend_pid()') === 'true';
     }
 
     private function logins(): string

@@ -13,7 +13,12 @@ use App\Support\Operations\ServiceChecks;
 use App\Support\Operations\TelegramChecks;
 use Illuminate\Console\Command;
 use Illuminate\Mail\Message;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Monolog\Handler\ErrorLogHandler;
+use Monolog\Handler\HandlerInterface;
+use Monolog\Handler\StreamHandler;
+use Monolog\Logger;
 use Throwable;
 
 /**
@@ -35,6 +40,8 @@ final class OpsDoctor extends Command
 
     public function handle(DatabaseChecks $database, ServiceChecks $services, ProcessChecks $processes, SafetyChecks $safety, TelegramChecks $telegram): int
     {
+        $this->keepLogLinesOffTheScreen();
+
         foreach ([$safety->all(), $database->all(), $services->all(), $processes->all()] as $group) {
             foreach ($group as $check) {
                 $this->examine($check);
@@ -63,6 +70,30 @@ final class OpsDoctor extends Command
         $this->line($this->problems === 0 ? "Result: no problems, {$this->warnings} warning(s)." : "Result: {$this->problems} problem(s), {$this->warnings} warning(s). Start with the first PROBLEM.");
 
         return $this->problems === 0 ? self::SUCCESS : self::FAILURE;
+    }
+
+    /**
+     * The owner reads this screen. A log channel that writes to it (stderr) is replaced for this
+     * run; the lines are moved, not dropped, because each use of the platform_admin login must
+     * leave one (Doc 01 SEC-02). The scrubber belongs to the logger, so it stays.
+     */
+    private function keepLogLinesOffTheScreen(): void
+    {
+        $logger = $this->monolog(null);
+        $quiet = array_values(array_filter($logger?->getHandlers() ?? [], static fn (HandlerInterface $handler): bool => ! $handler instanceof ErrorLogHandler
+            && ! ($handler instanceof StreamHandler && in_array($handler->getUrl(), ['php://stderr', 'php://stdout', 'php://output'], true))));
+
+        if ($logger !== null && count($quiet) !== count($logger->getHandlers())) {
+            $logger->setHandlers($quiet !== [] ? $quiet : ($this->monolog(laravel_cloud() ? 'laravel-cloud-socket' : 'single')?->getHandlers() ?? []));
+        }
+    }
+
+    private function monolog(?string $channel): ?Logger
+    {
+        $logger = Log::channel($channel);
+        $monolog = $logger instanceof \Illuminate\Log\Logger ? $logger->getLogger() : null;
+
+        return $monolog instanceof Logger ? $monolog : null;
     }
 
     private function examine(Check $check): void
