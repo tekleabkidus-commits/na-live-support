@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Inbox;
 
 use App\Domain\Conversations\Revisions\HistoryReader;
+use App\Domain\Customers\Profile\CustomerNames;
 use App\Domain\Inbox\ReadModels\ListReadModel;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
@@ -403,8 +404,8 @@ final class ThreadController extends Controller
             ? DB::table('telegram_business_connections')->where('connection_id', $conversation->getAttribute('business_connection_id'))->first(['state', 'account_name'])
             : null;
 
-        /** @var object{display_name: string|null}|null $customer */
-        $customer = DB::table('customers')->where('id', $conversation->getAttribute('customer_id'))->first(['display_name']);
+        $customerId = $conversation->getAttribute('customer_id');
+        $customerId = is_string($customerId) ? $customerId : null;
 
         // P-EXPIRED-CARD (Doc 14, countersigned; D07-N3): phone presence is Doc 08's
         // phone IDENTITY — the SAME predicate Doc 14's guard reads — never the
@@ -422,7 +423,8 @@ final class ThreadController extends Controller
             'state' => $conversation->getAttribute('state'),
             'reply_window_state' => $conversation->getAttribute('reply_window_state'),
             'reply_window_expires_at' => $conversation->getAttribute('reply_window_expires_at'),
-            'customer_display_name' => $customer->display_name ?? null,
+            'customer_id' => $customerId,
+            'customer_display_name' => app(CustomerNames::class)->of($customerId), // Doc 08 FR-01
             'customer_has_phone' => $customerHasPhone,
             // §8: "SMS is off until a gateway exists" — the card degrades to phone-guidance-only.
             'sms_available' => app(\App\Domain\Sms\Gateways\GatewayAvailability::class)->exists(),

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Inbox\ReadModels;
 
+use App\Domain\Customers\Profile\CustomerNames;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -21,7 +22,7 @@ use Illuminate\Support\Facades\DB;
  * @phpstan-type TicketTruth object{
  *     ticket: object{id: string, tenant_id: string, conversation_id: string, customer_id: string|null, number: int|string, status: string, priority: string, pending_reason: string|null, source: string, assignee_id: string|null, department_id: string|null, channel_unreachable: bool, subject: string|null, created_at: string},
  *     conversation: object{channel: string, reply_window_expires_at: string|null}|null,
- *     customer: object{display_name: string|null}|null,
+ *     customerName: string|null,
  *     lastPublic: object{kind: string, body: string|null, created_at: string, language: string|null}|null,
  *     lastActivityAt: string,
  *     tagsJson: string
@@ -29,6 +30,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class CanonicalTicketReader
 {
+    public function __construct(private readonly CustomerNames $names) {}
+
     /** @return TicketTruth|null */
     public function read(string $ticketId): ?object
     {
@@ -42,11 +45,6 @@ final class CanonicalTicketReader
 
         /** @var object{channel: string, reply_window_expires_at: string|null}|null $conversation */
         $conversation = DB::table('conversations')->where('id', $ticket->conversation_id)->first();
-
-        /** @var object{display_name: string|null}|null $customer */
-        $customer = $ticket->customer_id !== null
-            ? DB::table('customers')->where('id', $ticket->customer_id)->first()
-            : null;
 
         // TOMBSTONES NEVER SERVE THE LIST (S09 post-close ruling): a deleted
         // message's body must not keep leaking as the row's snippet — the
@@ -76,7 +74,7 @@ final class CanonicalTicketReader
         return (object) [
             'ticket' => $ticket,
             'conversation' => $conversation,
-            'customer' => $customer,
+            'customerName' => $this->names->of($ticket->customer_id),
             'lastPublic' => $lastPublic,
             'lastActivityAt' => $activity->last_activity ?? $ticket->created_at,
             'tagsJson' => $ticket->tags_json ?? '[]',

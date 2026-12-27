@@ -12,6 +12,7 @@
 // consumer calls; the harness scripts what Reverb will feed.
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { runCommand } from '../../../lib/commands';
+import { customerLabel } from '../../../lib/customerLabel';
 import { useInboxConnection } from '../../../stores/inbox/connection';
 import { useInboxPrefs } from '../../../stores/inbox/prefs';
 import { useLiveList, type ListRow } from '../../../stores/inbox/liveList';
@@ -787,7 +788,11 @@ watch(
         <MobileActionsSheet
             :open="sheetFor !== null"
             :title="
-                String(sheetFor?.customer_display_name ?? '') +
+                customerLabel(
+                    sheetFor?.customer_display_name as string | null,
+                    sheetFor?.customer_id as string | null,
+                    t.row?.customer_no_name,
+                ) +
                 ' · #' +
                 String(sheetFor?.number ?? '')
             "

@@ -101,7 +101,7 @@ final class MergeController extends Controller
 
         return new JsonResponse([
             'same_customer' => count($customerIds) === 1,
-            'customer_name' => (string) $target->customer_display_name,
+            'customer_name' => $target->customer_display_name ?? __('inbox.row.customer_no_name', ['short' => substr((string) $target->customer_id, -4)]),
             'target' => $targetCard,
             'sources' => $sourceCards,
             'effects' => [

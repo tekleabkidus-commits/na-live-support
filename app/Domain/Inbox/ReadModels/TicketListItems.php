@@ -128,6 +128,7 @@ final class TicketListItems
             'sla_state' => $row->sla_state,
             'sla_due_at' => $row->sla_due_at,
             'window_expires_at' => $row->window_expires_at,
+            'customer_id' => $row->customer_id, // the nameless row's "Customer #short-id" (Doc 08 FR-01)
             'customer_display_name' => $row->customer_display_name,
             'channel' => $row->channel,
             'dual_channel' => (bool) $row->dual_channel,
@@ -162,7 +163,7 @@ final class TicketListItems
             'assignee_id' => $t->assignee_id,
             'department_id' => $t->department_id,
             'customer_id' => $t->customer_id,
-            'customer_display_name' => $truth->customer->display_name ?? null,
+            'customer_display_name' => $truth->customerName,
             'channel' => $truth->conversation->channel ?? 'unknown',
             'channel_unreachable' => (bool) $t->channel_unreachable,
             'subject' => $t->subject,

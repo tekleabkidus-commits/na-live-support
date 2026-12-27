@@ -163,7 +163,7 @@ final class DirectoryController
                     'value' => $identityRow->value,
                     'display' => $this->identityDisplay($identityRow->type, $identityRow->value, $identityRow->metadata),
                 ];
-                $nameFacts[$identityRow->customer_id][] = DisplayName::factsFromMetadata($identityRow->metadata);
+                $nameFacts[$identityRow->customer_id][] = DisplayName::factsFromMetadata($identityRow->metadata, $identityRow->value);
             }
         }
 

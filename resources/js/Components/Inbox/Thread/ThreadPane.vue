@@ -10,6 +10,7 @@
 // Only viewer's 403 is swallowed SILENTLY into session-local read state
 // (the R-26 fourth-sibling consequence, the countersign's posture).
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { customerLabel } from '../../../lib/customerLabel';
 import { useInboxConnection } from '../../../stores/inbox/connection';
 import ComposerPane from './ComposerPane.vue';
 
@@ -23,7 +24,11 @@ function insertAi(
 ): void {
     composerRef.value?.insertAi(text, kind, artifactId, target);
 }
-defineExpose({ insertAi });
+// Staff renamed the customer in the panel beside this thread (Doc 08 FR-01: that name wins).
+function rename(name: string): void {
+    customerName.value = name;
+}
+defineExpose({ insertAi, rename });
 import TicketStateBanner from './TicketStateBanner.vue';
 import HandoffCard from './HandoffCard.vue';
 import MediaLightbox from './MediaLightbox.vue';
@@ -176,7 +181,8 @@ async function load(anchor?: string): Promise<void> {
     channel.value = body.conversation.channel;
     const conversationMeta = body.conversation as unknown as {
         channel: string;
-        customer_display_name?: string;
+        customer_display_name?: string | null;
+        customer_id?: string | null;
         state?: string;
         reply_window_state?: string;
         reply_window_expires_at?: string | null;
@@ -186,7 +192,11 @@ async function load(anchor?: string): Promise<void> {
         connection_state?: string;
         connection_account?: string;
     };
-    customerName.value = conversationMeta.customer_display_name ?? '';
+    customerName.value = customerLabel(
+        conversationMeta.customer_display_name,
+        conversationMeta.customer_id,
+        props.t.customer_no_name,
+    );
     conversationState.value = conversationMeta.state ?? 'active';
     windowExpiresAt.value = conversationMeta.reply_window_expires_at ?? null;
     // FR-20's real data (the advisor's step-13 order, delivered at step 12):
@@ -460,6 +470,15 @@ onMounted(async () => {
 
 <template>
     <div class="flex min-h-0 flex-1 flex-col" data-testid="thread-pane">
+        <h2
+            v-if="customerName"
+            data-testid="thread-customer-name"
+            class="truncate px-3 pt-2 text-sm font-semibold"
+            :style="{ color: 'var(--ds-text-primary)', unicodeBidi: 'isolate' }"
+            :title="customerName"
+        >
+            {{ customerName }}
+        </h2>
         <div
             class="flex items-center gap-2 border-b px-3 py-1.5"
             :style="{ borderColor: 'var(--ds-border)' }"

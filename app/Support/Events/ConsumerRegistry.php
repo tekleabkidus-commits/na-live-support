@@ -188,15 +188,17 @@ final class ConsumerRegistry
         //    merged customer recompute from the survivor ROW (truth, never
         //    payload). Routine line applied: doc07-events.json moved same-commit.
         'customer.merged' => [RollupConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, ListProjectorConsumer::class],
-        'customer.unmerged' => [RollupConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class],
+        'customer.unmerged' => [RollupConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, ListProjectorConsumer::class],
 
         // Doc 08 T-04 (S08 step 8): the customers_index feed — the seven
         //    FR-22 events the catalog names Doc08/SearchIndexer on. Documents
         //    are rewritten from TRUTH per delivery (C-09 by construction).
         'customer.created' => [\App\Jobs\Customers\CustomerSearchIndexer::class],
-        'customer.updated' => [\App\Jobs\Customers\CustomerSearchIndexer::class],
+        // Doc 08 FR-01: the catalog declares Doc07/ListProjector on updated, unlinked and
+        //    unmerged — the inbox row shows the customer's name and must follow it.
+        'customer.updated' => [\App\Jobs\Customers\CustomerSearchIndexer::class, ListProjectorConsumer::class],
         'customer.identity.linked' => [\App\Jobs\Customers\CustomerSearchIndexer::class],
-        'customer.identity.unlinked' => [\App\Jobs\Customers\CustomerSearchIndexer::class],
+        'customer.identity.unlinked' => [\App\Jobs\Customers\CustomerSearchIndexer::class, ListProjectorConsumer::class],
         'customer.fields_changed' => [\App\Jobs\Customers\CustomerSearchIndexer::class],
 
         // Doc 08 FR-18/T-06 (S08 step 7): the blocking cascade — quiets every
