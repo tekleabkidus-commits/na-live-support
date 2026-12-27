@@ -189,4 +189,7 @@ enum ErrorCode: string
     {
         return sprintf('foundation.error.%s', $this->value);
     }
+
+    /** ADR 0022: the invitation could not be handed to the mail queue. Safe to retry. */
+    case MailUnavailable = 'mail_unavailable';
 }

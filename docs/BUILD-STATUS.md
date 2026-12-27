@@ -110,6 +110,37 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
+
+Owner ruling: go live with a Telegram-only MVP. Docs 15–17 are paused; the full browser battery and the load
+tests wait until after launch. No CI gate was changed.
+
+**Built**
+- `php artisan tenant:create` — a real company through `TenantProvisioner`, its first admin with the owner role
+  ("Super Admin"), and the Doc 02 FR-17 invitation. No password option; prints neither a password nor the link.
+- Staff screen `/admin/staff` (`admin.users.manage`): list, add, resend. Unlock, disable and role change reuse the
+  endpoints that existed.
+- Organization: add a person to a department or a queue. The queue/team member endpoints now answer 404 for a
+  person outside the tenant.
+- Role ceiling, always on: nobody gives a person more access than they hold.
+- **Doc 01 EC-05 defect fixed:** a provisioning step that failed once was never run again, so the tenant stayed
+  `provisioning` for ever. Red on the old code, green on the new (`ConcurrentProvisioningTest`).
+
+**Proven** — `tests/Feature/Auth/StaffOnboardingTest.php` (7) and `tests/Isolation/ConcurrentProvisioningTest.php`.
+Also walked by hand in Chromium, with real queued mail, from the command to the agent's inbox; axe found no
+violation on Staff (page and two dialogs) or Organization. That walk is NOT a committed browser test.
+
+**Not done / known problems (none fixed here)**
+- `/` still shows the Session 0 placeholder page, and that is where login lands. People must open `/inbox` or
+  `/admin/staff` themselves. Needs an owner decision before launch.
+- No way to turn a disabled account back on; no document defines one.
+- `rbac.strict_grant` (Doc 03 BR-04) is off by default, so someone with `admin.roles.manage` can still widen a role.
+- Organization → Teams → remove member posts to a URL that does not exist (`…/members`, the route is `…/members/remove`), so removing does not work (found by reading).
+- After launch, star ratings in the widget's `Thread.tsx` (found by reading, not tested): going back to an earlier
+  rating is ignored; a failed send is not retried; touching a star while scrolling sends a rating.
+- `widget-csat.spec.ts` is flaky (one of two CI runs on PR #1 failed on it alone). Not disabled, not weakened.
+- The new Amharic text is machine-written and waits for native review.
+
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
 **Power (R-D13-6):** BAT1 2026-10-20 at the close battery: BatteryStatus 1 (discharging), 73% — figures indicative; the wall-power timing legs' on-AC verdicts stand from the step-13 sitting (161/0) and D✓.

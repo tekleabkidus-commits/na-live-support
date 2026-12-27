@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
+use App\Domain\Rbac\GrantExceedsActor;
 use App\Domain\Rbac\LastAdminProtected;
 use App\Domain\Rbac\RoleAdministration;
 use App\Domain\Rbac\RoleAssignedDeleteBlocked;
@@ -131,6 +132,12 @@ final class RbacRolesController extends Controller
 
         try {
             $this->roles->assignRole($this->actor($request), $subject, $role);
+        } catch (GrantExceedsActor) {
+            return ProblemDetails::response(
+                code: ErrorCode::Forbidden,
+                status: 403,
+                detail: (string) __('staff.error.role_too_strong'),
+            );
         } catch (LastAdminProtected $blocked) {
             return $this->lastAdmin($blocked);
         }

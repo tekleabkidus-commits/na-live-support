@@ -125,6 +125,31 @@ it('refuses to run a job that carries no tenant context (FR-03f)', function () {
     expect($handlerRan)->toBeFalse('the handler ran despite there being no tenant context');
 });
 
+it('runs a FAILED step again on retry, so a tenant cannot stay stuck in provisioning (EC-05)', function () {
+    $tenant = createTenant(); // state: provisioning
+    $tenantId = $tenant->identifier();
+    // What runStep leaves behind when a step throws.
+    DB::table('tenant_provisioning_steps')->insert([
+        'id' => (string) Str::uuid7(),
+        'tenant_id' => $tenantId,
+        'step' => ProvisioningStep::Organization->value,
+        'status' => 'failed',
+        'attempts' => 1,
+        'error_ref' => (string) Str::uuid7(),
+    ]);
+
+    app(TenantContext::class)->clear();
+    app(TenantProvisioner::class)->provision(['name' => 'Fixture Operator RETRY'], $tenantId);
+
+    asTenant($tenantId, function () use ($tenantId): void {
+        $step = DB::table('tenant_provisioning_steps')->where('step', ProvisioningStep::Organization->value)->sole();
+        expect($step->status)->toBe('completed')
+            ->and((int) $step->attempts)->toBe(2)
+            ->and(DB::table('departments')->count())->toBeGreaterThan(0)
+            ->and(Tenant::query()->findOrFail($tenantId)->state())->toBe(TenantState::Active);
+    });
+});
+
 it('halts cleanly between steps when the tenant is suspended mid-flight (EC-04)', function () {
     $tenantId = (string) Str::uuid7();
 

@@ -203,6 +203,16 @@ Route::group([], function (): void {
                 ->middleware(['permission:admin.2fa.reset', 'audit:auth.2fa.reset_by_admin'])
                 ->name('auth.2fa.admin_reset');
 
+            // ADR 0022 — the Staff screen's two new doors; unlock, disable and role change
+            // below are reused as they are.
+            Route::post('admin/users', [App\Http\Controllers\Admin\StaffController::class, 'store'])
+                ->middleware(['permission:admin.users.manage', 'audit:auth.user.created'])
+                ->name('staff.users.store');
+            Route::post('admin/users/{userId}/invitation', [App\Http\Controllers\Admin\StaffController::class, 'resend'])
+                ->whereUuid('userId')
+                ->middleware(['permission:admin.users.manage', 'audit:auth.invite.resent'])
+                ->name('staff.users.invitation');
+
             // S19 step 7 — the Doc 02 admin surfaces that waited for real
             // enforcement (see AdminUsersController's docblock).
             Route::post('admin/users/{userId}/unlock', [App\Http\Controllers\Auth\AdminUsersController::class, 'unlock'])

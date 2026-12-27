@@ -495,6 +495,15 @@ return [
         'owning_doc' => 'Doc02',
     ],
     [
+        'action_key' => 'auth.user.created',
+        'entity' => 'user',
+        // ADR 0022: 'staff' from the Staff screen; 'system' for the first admin that
+        // `tenant:create` makes, where no staff member exists yet to be the actor.
+        'actor_types' => ['staff', 'system'],
+        'required_fields' => ['role_id', 'locale'],
+        'owning_doc' => 'Doc02',
+    ],
+    [
         'action_key' => 'auth.user.disabled',
         'entity' => 'user',
         // 'system' until Doc 03's admin surface exists to supply a staff actor
