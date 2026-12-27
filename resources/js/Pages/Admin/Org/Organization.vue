@@ -7,7 +7,10 @@
 // the platform SR cadence (CountdownChip).
 import { computed, ref } from 'vue';
 import AddPerson from '../../../Components/Org/AddPerson.vue';
+import { useTelegramNav } from '../../../Components/Backoffice/telegramNav';
 import CountdownChip from '../../../Components/Rbac/CountdownChip.vue';
+
+const telegram = useTelegramNav();
 
 type Dept = {
     id: string;
@@ -311,6 +314,14 @@ function strategyLabel(strategy: string): string {
                         class="rounded-md px-2 py-1.5"
                         :style="{ color: 'var(--ds-text-primary)' }"
                         >{{ t.nav.channels }}</span
+                    >
+                    <a
+                        v-if="telegram"
+                        :href="telegram.href"
+                        data-testid="nav-telegram"
+                        class="rounded-md px-2 py-1.5"
+                        :style="{ color: 'var(--ds-text-primary)' }"
+                        >{{ telegram.label }}</a
                     >
                     <!-- P-NAV (S12, countersigned): the three siblings Doc 12 now owns are REAL links; the drawn set is unchanged. -->
                     <a

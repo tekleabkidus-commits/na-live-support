@@ -1,13 +1,17 @@
 <script setup lang="ts">
 // SESSION-F1 [B9] (frozen B9-S01…S04, the B5-S09 J01 chrome): the Backoffice shell the KB
 // pages share — 52 px top bar + 200 px nav (Organization and People & roles real
-// links, the second since ADR 0022; Channels drawn dim, Doc 05 owns it; Knowledge base its own row; Workflow the link to
+// links, the second since ADR 0022; Channels a heading, with Telegram under it for people
+// who hold a Telegram permission; Knowledge base its own row; Workflow the link to
 // Doc 12's hub) — the WorkflowShell idiom generalised for a second document. Tokens only;
 // logical properties (RTL-safe); no animation. Under 640 px the nav folds away and the
 // page states its READ posture (Doc 10 §9): nothing greyed, nothing blank.
+import { useTelegramNav } from './telegramNav';
+
+const telegram = useTelegramNav();
 defineProps<{
     t: Record<string, string>;
-    active: 'kb' | 'workflow' | 'organization' | 'widgets' | 'sms' | 'sms-settings';
+    active: 'telegram' | 'kb' | 'workflow' | 'organization' | 'widgets' | 'sms' | 'sms-settings';
     title: string;
     crumb?: { label: string; href?: string }[];
     readNote?: string;
@@ -34,6 +38,15 @@ defineProps<{
                     t.nav_people
                 }}</a>
                 <span class="bo-nav-a dim">{{ t.nav_channels }}</span>
+                <a
+                    v-if="telegram"
+                    :href="telegram.href"
+                    class="bo-nav-a"
+                    :class="{ on: active === 'telegram' }"
+                    :aria-current="active === 'telegram' ? 'page' : undefined"
+                    data-testid="nav-telegram"
+                    >{{ telegram.label }}</a
+                >
                 <a
                     href="/admin/kb"
                     class="bo-nav-a"

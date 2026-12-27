@@ -1,11 +1,15 @@
 <script setup lang="ts">
 // B6-S01 — Telegram bot registry & connection method (FR-01…05).
-// Frames: A01–A08 (registry, empty, loading, delete-blocked/cascade, wizard
-// step 1 states) + B01–B06 (mode selector, redirect validation, typed
-// confirm). Tokens only; both colourways via [data-theme]; both viewports via
-// responsive classes; strings server-localized.
+// Frames: A01–A08 (registry, empty, loading, archive with its cascade, connect form)
+// + B01 (mode selector, part of the same form). Tokens only; both colourways via
+// [data-theme]; both viewports via responsive classes; strings server-localized.
+// The pasted bot token lives in this form until the server accepts it, then is dropped.
 import { computed, ref } from 'vue';
+import { router } from '@inertiajs/vue3';
+import ArchiveBotDialog from '../../../Components/Telegram/ArchiveBotDialog.vue';
 import HealthRollupPill from '../../../Components/Telegram/HealthRollupPill.vue';
+import TelegramScreen from '../../../Components/Telegram/TelegramScreen.vue';
+import { useTelegramAdmin } from '../../../Components/Telegram/telegramAdmin';
 
 type Bot = {
     id: string;
@@ -21,27 +25,108 @@ const props = defineProps<{
     bots: Bot[];
     loading?: boolean;
     t: Record<string, string>; // server-localized strings (en/am)
+    nav: Record<string, string>;
+    can: Record<string, boolean>;
     mode: 'direct' | 'business' | 'hybrid';
 }>();
 
-const wizardToken = ref('');
-const wizardState = ref<'empty' | 'validating' | 'rejected' | 'validated'>('empty');
+const token = ref('');
 const selectedMode = ref(props.mode);
+const connectedAccountBot = ref(false); // FR-07: a business/hybrid bot has a second step
+const archiving = ref<Bot | null>(null);
+const { busy, notice, problem, errors, send } = useTelegramAdmin(() => text('failed'));
 
 const isEmpty = computed(() => props.bots.length === 0);
+const canManage = computed(() => props.can['telegram.bots.manage'] ?? false);
+const canConnections = computed(() => props.can['telegram.connections.manage'] ?? false);
+const tabs = computed(() => [
+    { key: 'bots', href: '/admin/telegram/bots', label: text('tab'), active: true },
+    ...(canConnections.value
+        ? [
+              {
+                  key: 'connections',
+                  href: '/admin/telegram/connections',
+                  label: text('tab_connections'),
+                  active: false,
+              },
+          ]
+        : []),
+]);
+
+function text(key: string, username = ''): string {
+    return (props.t[key] ?? '').replaceAll(':name', username);
+}
+function finish(message: string): void {
+    notice.value = message;
+    router.reload();
+}
+
+async function connect(): Promise<void> {
+    connectedAccountBot.value = false;
+    const answer = await send('connect', 'POST', 'bots', {
+        bot_token: token.value.trim(),
+        mode: selectedMode.value,
+    });
+    if (!answer) return;
+    token.value = '';
+    connectedAccountBot.value = selectedMode.value !== 'direct';
+    finish(
+        text(
+            answer.webhook_verified ? 'connected' : 'connected_unverified',
+            answer.bot?.username ?? '',
+        ),
+    );
+}
+async function reRegister(bot: Bot): Promise<void> {
+    connectedAccountBot.value = false;
+    const answer = await send(bot.id, 'POST', `bots/${bot.id}/re-register`);
+    if (answer)
+        finish(
+            text(answer.webhook_verified ? 'reregistered' : 'connected_unverified', bot.username),
+        );
+}
+function openArchive(bot: Bot): void {
+    problem.value = '';
+    archiving.value = bot;
+}
+async function archive(cascade: boolean): Promise<void> {
+    const bot = archiving.value;
+    if (!bot) return;
+    connectedAccountBot.value = false;
+    const answer = await send('archive', 'DELETE', `bots/${bot.id}`, {
+        cascade_acknowledged: cascade,
+    });
+    if (answer) {
+        archiving.value = null;
+        finish(text('archived', bot.username));
+    } else {
+        router.reload(); // an account may have connected while the box was open
+    }
+}
 </script>
 
 <template>
-    <div
-        class="min-h-screen"
-        :style="{ background: 'var(--ds-page-bg)', color: 'var(--ds-text-primary)' }"
+    <TelegramScreen
+        :nav="nav"
+        :title="text('title')"
+        :subtitle="text('subtitle')"
+        :tabs="tabs"
+        :notice="notice"
+        :problem="archiving || errors.bot_token || errors.mode ? '' : problem"
     >
-        <div class="mx-auto max-w-[1100px] px-4 py-6 sm:px-6">
-            <h1 class="text-lg font-semibold" :style="{ color: 'var(--ds-text-primary)' }">
-                {{ t.title }}
-            </h1>
-            <p class="mt-1 text-sm" :style="{ color: 'var(--ds-text-muted)' }">{{ t.subtitle }}</p>
+        <template #notice-more>
+            <template v-if="connectedAccountBot && canConnections">
+                {{ text('next_business') }}
+                <a
+                    href="/admin/telegram/connections"
+                    data-testid="next-connections"
+                    class="font-semibold underline"
+                    >{{ text('open_connections') }}</a
+                >
+            </template>
+        </template>
 
+        <div class="max-w-[1100px]">
             <!-- A07 — empty state -->
             <div
                 v-if="isEmpty && !loading"
@@ -74,7 +159,7 @@ const isEmpty = computed(() => props.bots.length === 0);
             <div
                 v-else
                 data-frame="A01"
-                class="mt-6 overflow-hidden rounded-xl border"
+                class="mt-6 overflow-x-auto rounded-xl border"
                 :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
             >
                 <table class="w-full text-start text-sm">
@@ -98,6 +183,12 @@ const isEmpty = computed(() => props.bots.length === 0);
                                 class="hidden px-4 py-2 text-[11px] font-semibold uppercase tracking-wide sm:table-cell"
                             >
                                 {{ t.col_connections }}
+                            </th>
+                            <th
+                                v-if="canManage"
+                                class="px-4 py-2 text-[11px] font-semibold uppercase tracking-wide"
+                            >
+                                {{ t.col_actions }}
                             </th>
                         </tr>
                     </thead>
@@ -139,16 +230,55 @@ const isEmpty = computed(() => props.bots.length === 0);
                             >
                                 {{ bot.connections }}
                             </td>
+                            <td v-if="canManage" class="px-4 py-2">
+                                <div class="flex flex-wrap gap-2">
+                                    <button
+                                        type="button"
+                                        data-action="reregister"
+                                        :disabled="busy !== ''"
+                                        class="min-h-[44px] rounded-lg border px-3 text-xs font-medium disabled:opacity-60"
+                                        :style="{ borderColor: 'var(--ds-border-strong)' }"
+                                        @click="reRegister(bot)"
+                                    >
+                                        {{ busy === bot.id ? t.reregistering : t.reregister }}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        data-action="archive"
+                                        :disabled="busy !== ''"
+                                        class="min-h-[44px] rounded-lg border px-3 text-xs font-medium disabled:opacity-60"
+                                        :style="{
+                                            borderColor: 'var(--ds-danger-border)',
+                                            color: 'var(--ds-danger-text)',
+                                        }"
+                                        @click="openArchive(bot)"
+                                    >
+                                        {{ t.archive }}
+                                    </button>
+                                </div>
+                            </td>
                         </tr>
                     </tbody>
                 </table>
             </div>
 
-            <!-- §C — add-bot wizard step 1 (A02/A03/A04) -->
-            <section
+            <p
+                v-if="!canManage"
+                data-testid="bots-read-only"
+                class="mt-6 text-sm"
+                :style="{ color: 'var(--ds-text-secondary)' }"
+            >
+                {{ t.read_only }}
+            </p>
+
+            <!-- §C + §D — connect a bot: its token (A02–A04) and its connection method (B01) -->
+            <form
+                v-else
                 data-frame="A02"
+                data-testid="connect-bot"
                 class="mt-8 rounded-xl border p-5"
                 :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
+                @submit.prevent="connect"
             >
                 <h2 class="text-sm font-semibold" :style="{ color: 'var(--ds-text-primary)' }">
                     {{ t.wizard_title }}
@@ -161,9 +291,14 @@ const isEmpty = computed(() => props.bots.length === 0);
                 >
                 <input
                     id="tg-token"
-                    v-model="wizardToken"
+                    v-model="token"
                     type="password"
-                    class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"
+                    autocomplete="off"
+                    spellcheck="false"
+                    required
+                    :aria-invalid="errors.bot_token ? true : undefined"
+                    :aria-describedby="errors.bot_token ? 'tg-token-error' : 'tg-token-help'"
+                    class="mt-1 min-h-[44px] w-full rounded-lg border px-3 py-2 text-sm"
                     :style="{
                         borderColor: 'var(--ds-border-strong)',
                         background: 'var(--ds-panel-soft)',
@@ -173,83 +308,117 @@ const isEmpty = computed(() => props.bots.length === 0);
                 />
                 <!-- A04 — token rejected -->
                 <p
-                    v-if="wizardState === 'rejected'"
+                    v-if="errors.bot_token"
+                    id="tg-token-error"
                     data-frame="A04"
-                    class="mt-2 text-xs"
+                    class="mt-2 text-sm"
                     role="alert"
                     :style="{ color: 'var(--ds-danger-text)' }"
                 >
-                    {{ t.token_rejected }}
+                    {{ errors.bot_token }}
                 </p>
                 <p
-                    v-else-if="wizardState === 'validated'"
-                    data-frame="A02-validated"
+                    id="tg-token-help"
                     class="mt-2 text-xs"
-                    :style="{ color: 'var(--ds-success-text)' }"
+                    :style="{ color: 'var(--ds-text-muted)' }"
                 >
-                    {{ t.token_validated }}
+                    {{ t.token_help }}
                 </p>
-            </section>
 
-            <!-- §D — mode selector (B01) segmented control -->
-            <section
-                data-frame="B01"
-                class="mt-8 rounded-xl border p-5"
-                :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
-            >
-                <h2 class="text-sm font-semibold" :style="{ color: 'var(--ds-text-primary)' }">
-                    {{ t.mode_title }}
-                </h2>
-                <div
-                    class="mt-3 inline-flex rounded-lg border p-0.5"
-                    role="radiogroup"
-                    :aria-label="t.mode_title"
-                    :style="{
-                        borderColor: 'var(--ds-border-strong)',
-                        background: 'var(--ds-panel-soft)',
-                    }"
-                >
-                    <button
-                        v-for="m in ['direct', 'business', 'hybrid']"
-                        :key="m"
-                        type="button"
-                        role="radio"
-                        :aria-checked="selectedMode === m"
-                        :data-mode-option="m"
-                        class="rounded-md px-3 py-1.5 text-xs font-medium"
-                        :style="
-                            selectedMode === m
-                                ? {
-                                      background: 'var(--ds-accent)',
-                                      color: 'var(--ds-accent-contrast)',
-                                  }
-                                : { color: 'var(--ds-text-secondary)' }
-                        "
-                        @click="selectedMode = m as typeof selectedMode"
+                <div data-frame="B01" class="mt-6">
+                    <h2 class="text-sm font-semibold" :style="{ color: 'var(--ds-text-primary)' }">
+                        {{ t.mode_title }}
+                    </h2>
+                    <div
+                        class="mt-3 inline-flex rounded-lg border p-0.5"
+                        role="radiogroup"
+                        :aria-label="t.mode_title"
+                        :style="{
+                            borderColor: 'var(--ds-border-strong)',
+                            background: 'var(--ds-panel-soft)',
+                        }"
                     >
-                        {{ t['mode_' + m] ?? '' }}
-                        <!-- Class-1 (technical/a11y): the green "recommended"
+                        <button
+                            v-for="m in ['direct', 'business', 'hybrid']"
+                            :key="m"
+                            type="button"
+                            role="radio"
+                            :aria-checked="selectedMode === m"
+                            :data-mode-option="m"
+                            class="rounded-md px-3 py-1.5 text-xs font-medium"
+                            :style="
+                                selectedMode === m
+                                    ? {
+                                          background: 'var(--ds-accent)',
+                                          color: 'var(--ds-accent-contrast)',
+                                      }
+                                    : { color: 'var(--ds-text-secondary)' }
+                            "
+                            @click="selectedMode = m as typeof selectedMode"
+                        >
+                            {{ t['mode_' + m] ?? '' }}
+                            <!-- Class-1 (technical/a11y): the green "recommended"
                              hue fails contrast on the SELECTED button's dark
                              accent (N-18 has no override), so on the selected
                              option it takes the accent-contrast colour; the
                              green shows on the unselected option as drawn. -->
-                        <span
-                            v-if="m === 'business'"
-                            class="ms-1 text-[10px]"
-                            :style="{
-                                color:
-                                    selectedMode === m
-                                        ? 'var(--ds-accent-contrast)'
-                                        : 'var(--ds-success-text)',
-                            }"
-                            >{{ t.mode_recommended }}</span
-                        >
-                    </button>
+                            <span
+                                v-if="m === 'business'"
+                                class="ms-1 text-[10px]"
+                                :style="{
+                                    color:
+                                        selectedMode === m
+                                            ? 'var(--ds-accent-contrast)'
+                                            : 'var(--ds-success-text)',
+                                }"
+                                >{{ t.mode_recommended }}</span
+                            >
+                        </button>
+                    </div>
+                    <p class="mt-2 text-xs" :style="{ color: 'var(--ds-text-muted)' }">
+                        {{ t['mode_help_' + selectedMode] }}
+                    </p>
+                    <p
+                        v-if="errors.mode"
+                        role="alert"
+                        class="mt-2 text-sm"
+                        :style="{ color: 'var(--ds-danger-text)' }"
+                    >
+                        {{ errors.mode }}
+                    </p>
                 </div>
-                <p class="mt-2 text-xs" :style="{ color: 'var(--ds-text-muted)' }">
-                    {{ t['mode_help_' + selectedMode] }}
-                </p>
-            </section>
+
+                <button
+                    type="submit"
+                    data-action="connect"
+                    :disabled="busy !== '' || token.trim() === ''"
+                    class="mt-5 min-h-[44px] rounded-lg px-4 text-sm font-semibold"
+                    :style="
+                        busy === '' && token.trim() !== ''
+                            ? {
+                                  background: 'var(--ds-accent)',
+                                  color: 'var(--ds-accent-contrast)',
+                              }
+                            : {
+                                  background: 'var(--ds-inset-bg)',
+                                  color: 'var(--ds-text-muted)',
+                              }
+                    "
+                >
+                    {{ busy === 'connect' ? t.connecting : t.connect }}
+                </button>
+            </form>
         </div>
-    </div>
+
+        <ArchiveBotDialog
+            v-if="archiving"
+            :t="t"
+            :username="archiving.username"
+            :connections="archiving.connections"
+            :busy="busy === 'archive'"
+            :problem="problem"
+            @confirm="archive"
+            @cancel="archiving = null"
+        />
+    </TelegramScreen>
 </template>

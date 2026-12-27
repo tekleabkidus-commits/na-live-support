@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Telegram;
 
 use App\Models\TelegramBot;
+use App\Models\User;
+use App\Support\Rbac\PageCapabilities;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -19,8 +21,14 @@ use Inertia\Response;
  */
 final class TelegramScreensController
 {
+    public function __construct(private readonly PageCapabilities $capabilities) {}
+
     public function bots(Request $request): Response
     {
+        // Revoked accounts are history, not something archiving would disconnect.
+        $live = DB::table('telegram_business_connections')->whereIn('state', ['pending', 'active', 'paused'])
+            ->groupBy('bot_id')->selectRaw('bot_id, count(*) as n')->pluck('n', 'bot_id');
+
         $bots = TelegramBot::query()->where('status', 'active')->orderBy('created_at')->get()
             ->map(fn (TelegramBot $bot): array => [
                 'id' => $bot->id,
@@ -30,11 +38,13 @@ final class TelegramScreensController
                 'status' => $bot->status,
                 // FR-29: the real rollup column (step 11 replaced the stub).
                 'health' => is_string($h = $bot->getAttribute('health_status')) ? $h : 'healthy',
-                'connections' => DB::table('telegram_business_connections')->where('bot_id', $bot->id)->count(),
+                'connections' => is_numeric($n = $live[$bot->id] ?? 0) ? (int) $n : 0,
             ])->all();
 
         return Inertia::render('Admin/Telegram/Bots', [
             't' => __('telegram.ui.bots'),
+            'nav' => $this->shellWords(),
+            'can' => $this->can($request, 'Admin/Telegram/Bots'),
             'bots' => $bots,
             'mode' => 'business',
         ]);
@@ -43,10 +53,14 @@ final class TelegramScreensController
     public function connections(Request $request): Response
     {
         /** @var list<array<string, mixed>> $raw */
-        $raw = DB::table('telegram_business_connections')->orderByDesc('created_at')
-            ->get(['id', 'account_name', 'account_username', 'state', 'can_reply', 'last_inbound_at', 'sends_blocked_count'])
+        $raw = DB::table('telegram_business_connections as c')->join('telegram_bots as b', 'b.id', '=', 'c.bot_id')
+            ->orderByDesc('c.created_at')
+            ->get(['c.id', 'c.connection_id', 'c.account_name', 'c.account_username', 'c.state', 'c.can_reply', 'c.last_inbound_at', 'c.sends_blocked_count', 'b.username as bot_username'])
             ->map(static fn (object $c): array => [
                 'id' => is_scalar($c->id) ? (string) $c->id : '',
+                // The confirm and reject doors are keyed by Telegram's own id, not our row id.
+                'connection_id' => is_scalar($c->connection_id) ? (string) $c->connection_id : '',
+                'bot_username' => is_scalar($c->bot_username) ? (string) $c->bot_username : '',
                 'account_name' => is_scalar($c->account_name) ? (string) $c->account_name : '',
                 'account_username' => is_scalar($c->account_username) ? (string) $c->account_username : null,
                 'state' => is_scalar($c->state) ? (string) $c->state : '',
@@ -55,24 +69,55 @@ final class TelegramScreensController
                 'sends_blocked' => is_numeric($c->sends_blocked_count) ? (int) $c->sends_blocked_count : 0,
             ])->all();
 
-        $pending = null;
-        foreach ($raw as $row) {
-            if ($row['state'] === 'pending') {
-                $pending = $row;
-                break;
-            }
-        }
+        $states = array_column($raw, 'state');
+        $waiting = array_search('pending', $states, true);
+        $pending = $waiting === false ? null : $raw[$waiting];
+
+        // The phone and BotFather steps happen outside this product: an account
+        // that reached us is the only proof they were done.
+        $steps = match (true) {
+            $pending !== null => ['done', 'done', 'active'],
+            in_array('active', $states, true) => ['done', 'done', 'done'],
+            default => ['active', 'pending', 'pending'],
+        };
 
         return Inertia::render('Admin/Telegram/Connections', [
             't' => __('telegram.ui.connections'),
+            'nav' => $this->shellWords(),
+            'can' => $this->can($request, 'Admin/Telegram/Connections'),
             'connections' => $raw,
             'pending' => $pending,
             'checklist' => [
-                ['label' => __('telegram.ui.connections.step_botfather'), 'status' => 'done'],
-                ['label' => __('telegram.ui.connections.step_phone'), 'status' => 'active'],
-                ['label' => __('telegram.ui.connections.step_confirm'), 'status' => 'pending'],
+                ['label' => __('telegram.ui.connections.step_botfather'), 'status' => $steps[0]],
+                ['label' => __('telegram.ui.connections.step_phone'), 'status' => $steps[1]],
+                ['label' => __('telegram.ui.connections.step_confirm'), 'status' => $steps[2]],
             ],
         ]);
+    }
+
+    /**
+     * The shared shell's menu words live with the KB copy it was built for.
+     *
+     * @return array<string, string>
+     */
+    private function shellWords(): array
+    {
+        $words = [];
+        foreach ((array) __('kb.manager') as $key => $word) {
+            if (is_string($word) && str_starts_with((string) $key, 'nav_')) {
+                $words[(string) $key] = $word;
+            }
+        }
+
+        return $words;
+    }
+
+    /** @return array<string, bool> */
+    private function can(Request $request, string $page): array
+    {
+        $user = $request->user();
+
+        return $user instanceof User ? $this->capabilities->for($user, $page) : [];
     }
 
     public function window(Request $request): Response
