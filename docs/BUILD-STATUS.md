@@ -62,7 +62,8 @@ archive, reconnect) was walked in Chromium against the mock Telegram, in English
 messages reached the inbox by the "AI unavailable, hand to a person" path (Doc 09 FS-01). It never touched the
 real Telegram.
 
-**Deviation to confirm:** the archive box asks for the word ARCHIVE (Amharic ማህደር); the drawn frame says DELETE.
+**Owner ruling (2026-12-27):** the archive box asks for ARCHIVE (Amharic ማህደር) where the drawn frame A08 says DELETE.
+Recorded in `docs/ANSWERS-FROM-DOC-AUTHOR.md`.
 
 **Buttons that do nothing — after launch. The menu and tabs do not link to these pages**
 - Health: Re-register now, Send test, Open viewer, Simulate expiry, Copy.

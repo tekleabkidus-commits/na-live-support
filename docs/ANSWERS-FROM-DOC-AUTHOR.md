@@ -3402,3 +3402,14 @@ The S0 `sms` family (one supervisor, queue `['sms']`, `redis:sms` wait) becomes 
 `waits` gains `redis:sms-transactional`, `redis:sms-reengagement`, `redis:sms-broadcast`, `redis:sms-dlr` (60 / 120 / 300 / 30 s). T-04's "weighted workers" = the per-supervisor capacity; BR-05's "transactional beats broadcast always" = capacity isolation PLUS the gateway bucket's lane reserve (`sms.lane.reserve_fraction`). ADR 0017's text is cited as the precedent; no new ADR (no dependency).
 
 END OF HORIZON FAMILY AMENDMENT 1 — nothing follows this line.
+
+## OWNER RULING — the archive box asks for ARCHIVE, not DELETE (2026-12-27; Doc 05 FR-04, frame A08)
+
+**The design says DELETE.** `design/frozen/B6-S01-telegram-bots-connection-v1.dc.html` draws the typed word DELETE in
+the archive confirmation, in the light theme (lines 323–324) and the dark theme (lines 370–371).
+
+**Owner ruling: keep ARCHIVE.** Wherever that frame says DELETE, the product asks for **ARCHIVE** in English and
+**ማህደር** in Amharic (`telegram.ui.bots.archive_word`). The action archives the bot and keeps its conversations; it
+deletes nothing. The box itself, the typed confirmation and the acknowledgement stay as drawn.
+
+The frozen file is left untouched (DESIGN-FIDELITY-MANDATE §3). This ruling is the record, and it wins over the frame.
