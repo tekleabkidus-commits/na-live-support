@@ -51,7 +51,9 @@ it('refuses a cleartext API request with the problem-details shape', function ()
 });
 
 it('serves the same request over TLS', function () {
-    $this->get('https://localhost/')->assertOk();
+    // `/` is the front door now: over TLS it answers (a guest is sent to the login card, which is served).
+    $this->get('https://localhost/')->assertRedirect('https://localhost/login');
+    $this->get('https://localhost/login')->assertOk();
 });
 
 it('refuses cleartext even when the app believes it is production', function () {

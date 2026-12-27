@@ -16,7 +16,7 @@ declare(strict_types=1);
 */
 
 return [
-    '/' => 'Session 0 placeholder page; replaced by Doc 07 agent app (login-gated then)',
+    '/' => 'The front door: login-gated, shows nothing, only redirects to the first page the person\'s own permissions open (LandingPage)',
 
     /*
      | Doc 01's ingress probes. The three inbound ones authenticate via their

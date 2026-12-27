@@ -14,16 +14,6 @@ declare(strict_types=1);
 */
 
 return [
-    // Session 0 placeholder page. The i18n layer itself is Doc 01 FR-09
-    // (Session 1); this page is deleted when Doc 07's real agent app lands.
-    // Every entry below must disappear with it.
-    'resources/js/Pages/Welcome.vue' => [
-        'Na Live Support',
-        'Session 0 bootstrap',
-        // The boot-status pill text comes from a Vue interpolation, which the
-        // linter correctly does not treat as a literal text node.
-    ],
-
     // B6-S06 (Doc 05 step 11): the frozen frames draw the PERMISSION KEY as
     // a mono machine-identifier chip ("Permission gating shown", checklist
     // §Q) — it is a registry key, not copy, and must render verbatim in

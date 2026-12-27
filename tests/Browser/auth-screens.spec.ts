@@ -210,7 +210,7 @@ test('§13: keyboard-only sign-in at 360 px; errors are role="alert" and aria-as
     await page.locator('#login-password').focus();
     await page.keyboard.type(PASSWORD);
     await page.keyboard.press('Enter');
-    await page.waitForURL('**/');
+    await page.waitForURL('**/inbox');
 });
 
 test('§14: the language switcher re-renders the card in Amharic via the guest cookie, and back', async ({
@@ -241,7 +241,7 @@ test('§8 wizard: focus lands on each step heading, the code field is structural
     // login makes the login below the only session, every run.
     inspect('clear-tenant', `--tenant=${primaryTenantId()}`);
     await cardLogin(page, TWO_FACTOR_EMAIL, PASSWORD);
-    await page.waitForURL('**/');
+    await page.waitForURL('**/inbox');
     await page.goto('/security');
 
     // Prove the seeded state before relying on it — a failed seed must fail
@@ -337,7 +337,7 @@ test('§8 challenge step: heading takes focus, a wrong code alerts generically a
     await expect(input).toHaveValue('');
 
     await input.pressSequentially(totpFor(secret));
-    await page.waitForURL('**/');
+    await page.waitForURL('**/inbox');
 });
 
 test('FR-07 recovery path: consumes one code, shows the remaining count before moving on', async ({
@@ -362,7 +362,7 @@ test('FR-07 recovery path: consumes one code, shows the remaining count before m
     await expect(page.getByTestId('low-codes-banner')).toBeHidden();
 
     await page.getByTestId('continue-link').click();
-    await page.waitForURL('**/');
+    await page.waitForURL('**/inbox');
 });
 
 test('EC-02: a session revoked elsewhere raises the re-login modal OVER untouched page state; re-login (password + code) replays the action', async ({
@@ -371,7 +371,7 @@ test('EC-02: a session revoked elsewhere raises the re-login modal OVER untouche
     await cardLogin(page, TWO_FACTOR_EMAIL, PASSWORD);
     await expect(page.getByTestId('challenge-heading')).toBeVisible();
     await page.getByTestId('segmented-code-input').pressSequentially(totpFor(twoFactorSecret()));
-    await page.waitForURL('**/');
+    await page.waitForURL('**/inbox');
 
     await page.goto('/security');
     await expect(page.getByTestId('devices-table')).toBeVisible();
@@ -408,7 +408,7 @@ test('§8 timeout toast: fires at T-2 min on the SERVER\'s deadline, and "stay s
     page,
 }) => {
     await cardLogin(page, PRIMARY_EMAIL, PASSWORD);
-    await page.waitForURL('**/');
+    await page.waitForURL('**/inbox');
 
     await page.clock.install();
     await page.goto('/security');
@@ -487,7 +487,7 @@ test('§8/§9 invitation: dead link screen, resend, profile completion (name + l
     await probe.dispose();
 
     await cardLogin(page, INVITED_EMAIL, INVITE_PASSWORD_NEW);
-    await page.waitForURL('**/');
+    await page.waitForURL('**/security'); // no role yet: the one page everybody has
 
     // Restore the fixture for the next run (and password.spec.ts).
     inspect('make-invited', `--email=${INVITED_EMAIL}`);
