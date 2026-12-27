@@ -71,6 +71,12 @@ browser battery, `tests/Performance`. CI runs the first three on the pull reques
 - `telegram:window-sweep` published its event outside a transaction and would have crashed on its
   first real window.
 
+**Test run after these fixes:** 2,117 tests: 2,069 passed, 13 skipped, 35 red. Of the 35, 27 were
+sandbox limits (test files split from their shared helpers, a substitute PHP build) and pass when
+re-run properly. The other 8 were **not run**: `StackSmokeTest` (6) needs the app container,
+`SidecarContractTest` (2) needs the SMPP sidecar. `make lint` exit 0. `make gates` 17/17. With each
+fix switched off, its tests fail. Output: `docs/evidence/launch-telegram/`.
+
 **Not proven:** the "Send again" button was rendered and type-checked, but no browser test presses it.
 
 ### Still open around sending — owner decisions, not blockers
