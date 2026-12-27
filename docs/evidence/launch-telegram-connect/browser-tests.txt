@@ -1,0 +1,16 @@
+
+Running 12 tests using 1 worker
+
+[1/12] [chromium] › tests/Browser/telegram-screens.spec.ts:92:9 › S01 bots screen renders in light-1440, tokens + a11y clean
+[2/12] [chromium] › tests/Browser/telegram-screens.spec.ts:107:9 › S02 connections screen renders the checklist + confirm gate in light-1440
+[3/12] [chromium] › tests/Browser/telegram-screens.spec.ts:92:9 › S01 bots screen renders in light-375, tokens + a11y clean
+[4/12] [chromium] › tests/Browser/telegram-screens.spec.ts:107:9 › S02 connections screen renders the checklist + confirm gate in light-375
+[5/12] [chromium] › tests/Browser/telegram-screens.spec.ts:92:9 › S01 bots screen renders in dark-1440, tokens + a11y clean
+[6/12] [chromium] › tests/Browser/telegram-screens.spec.ts:107:9 › S02 connections screen renders the checklist + confirm gate in dark-1440
+[7/12] [chromium] › tests/Browser/telegram-screens.spec.ts:92:9 › S01 bots screen renders in dark-375, tokens + a11y clean
+[8/12] [chromium] › tests/Browser/telegram-screens.spec.ts:107:9 › S02 connections screen renders the checklist + confirm gate in dark-375
+[9/12] [chromium] › tests/Browser/telegram-screens.spec.ts:283:1 › FR-01: the admin menu leads to Bots, and a malformed token is refused in words
+[10/12] [chromium] › tests/Browser/telegram-screens.spec.ts:307:1 › FR-01/SEC-01: Connect sends the token and mode once, says so, and forgets the token
+[11/12] [chromium] › tests/Browser/telegram-screens.spec.ts:334:1 › SEC-04: Confirm needs the typed name; Confirm and Reject each call their own door
+[12/12] [chromium] › tests/Browser/telegram-screens.spec.ts:365:1 › FR-01: Archive asks for the typed word before it calls its door
+  12 passed (59.4s)
