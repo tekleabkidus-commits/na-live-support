@@ -116,6 +116,8 @@ return [
         'redis:reports' => 300,
         'redis:outbox-relay' => 60,
         'redis:audit' => 60,
+        // ADR 0023: a live-screen push that waits is a stale screen.
+        'redis:broadcasts' => 15,
     ],
 
     /*
@@ -456,6 +458,23 @@ return [
             'timeout' => 60,
             'nice' => 0,
         ],
+        // ADR 0023: every ShouldBroadcast event (live inbox, typing, widget config). Until
+        // this family existed they landed on `default`, which no supervisor reads. ONE
+        // process, in every environment: two would let a later frame overtake an earlier one.
+        // `tries` 1 — a push is a hint to re-read, and a late retry is only a stale one.
+        'broadcasts' => [
+            'connection' => 'redis',
+            'queue' => ['broadcasts'],
+            'balance' => 'auto',
+            'autoScalingStrategy' => 'time',
+            'maxProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 15,
+            'nice' => 0,
+        ],
     ],
 
     'environments' => [
@@ -474,6 +493,7 @@ return [
             'reports' => ['maxProcesses' => 1],
             'outbox-relay' => ['maxProcesses' => 2],
             'audit' => ['maxProcesses' => 2],
+            'broadcasts' => ['maxProcesses' => 1],
         ],
 
         // Local runs every family with a single process each — the families
@@ -493,6 +513,7 @@ return [
             'reports' => ['maxProcesses' => 1],
             'outbox-relay' => ['maxProcesses' => 1],
             'audit' => ['maxProcesses' => 1],
+            'broadcasts' => ['maxProcesses' => 1],
         ],
     ],
 

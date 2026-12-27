@@ -44,6 +44,12 @@ final class RealtimePush implements ShouldBroadcast
         return $this->eventName;
     }
 
+    /** ADR 0023: the supervised family — `default` has no worker. */
+    public function broadcastQueue(): string
+    {
+        return 'broadcasts';
+    }
+
     /** @return array<string, mixed> */
     public function broadcastWith(): array
     {
