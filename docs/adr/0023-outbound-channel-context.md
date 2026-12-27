@@ -1,4 +1,4 @@
-# ADR 0022 — Every outbound act says which line it leaves on
+# ADR 0023 — Every outbound act says which line it leaves on
 
 **Status:** accepted
 **Date:** 2026-12-27

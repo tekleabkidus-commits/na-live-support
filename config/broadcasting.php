@@ -40,7 +40,7 @@ return [
             'options' => [
                 // The INTERNAL address, not REVERB_HOST: that one is what a BROWSER dials
                 // (localhost on a dev box), and from the worker container it is the worker
-                // itself — every push died there with a refused connection (ADR 0023). The
+                // itself — every push died there with a refused connection (ADR 0024). The
                 // same two variables config/services.php gives SessionRevoker.
                 'host' => env('REVERB_INTERNAL_HOST', 'reverb'),
                 'port' => env('REVERB_INTERNAL_PORT', '8080'),

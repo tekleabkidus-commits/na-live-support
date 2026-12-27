@@ -116,7 +116,7 @@ return [
         'redis:reports' => 300,
         'redis:outbox-relay' => 60,
         'redis:audit' => 60,
-        // ADR 0023: a live-screen push that waits is a stale screen.
+        // ADR 0024: a live-screen push that waits is a stale screen.
         'redis:broadcasts' => 15,
     ],
 
@@ -458,7 +458,7 @@ return [
             'timeout' => 60,
             'nice' => 0,
         ],
-        // ADR 0023: every ShouldBroadcast event (live inbox, typing, widget config). Until
+        // ADR 0024: every ShouldBroadcast event (live inbox, typing, widget config). Until
         // this family existed they landed on `default`, which no supervisor reads. ONE
         // process, in every environment: two would let a later frame overtake an earlier one.
         // `tries` 1 — a push is a hint to re-read, and a late retry is only a stale one.

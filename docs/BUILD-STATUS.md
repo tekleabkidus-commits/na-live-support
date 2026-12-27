@@ -33,10 +33,10 @@ the load tests wait until after launch. No CI gate is disabled or weakened.
 
 | # | Fix | Where | Proven by |
 |---|---|---|---|
-| 1 | The lane worker tells the adapter which bot and which business connection to use | `ChannelContext`, `LaneWorker`, `InboundPersister` (ADR 0022) | `LaneRoundtripTest` |
-| 2 | Edit, delete and typing use the same bot and connection | `SupportsEdit/Delete/Typing`, `MessageEditing`, `TypingSignals`, `ChatbotTurn`, `TelegramAdapter` (ADR 0022) | `LaneRoundtripTest` |
-| 3 | A `lanes` service runs one `lanes:work` per active tenant and picks up new tenants without a restart | `lanes:supervise`, `docker/compose.yaml` (ADR 0023) | `LaneSupervisorTest` (real processes) |
-| 4 | Live-screen pushes have their own supervised queue and reach the `reverb` service | `broadcasts` family, `config/broadcasting.php` (ADR 0023) | `BroadcastFamilyTest`, `BroadcastDeliveryTest` (real Reverb) |
+| 1 | The lane worker tells the adapter which bot and which business connection to use | `ChannelContext`, `LaneWorker`, `InboundPersister` (ADR 0023) | `LaneRoundtripTest` |
+| 2 | Edit, delete and typing use the same bot and connection | `SupportsEdit/Delete/Typing`, `MessageEditing`, `TypingSignals`, `ChatbotTurn`, `TelegramAdapter` (ADR 0023) | `LaneRoundtripTest` |
+| 3 | A `lanes` service runs one `lanes:work` per active tenant and picks up new tenants without a restart | `lanes:supervise`, `docker/compose.yaml` (ADR 0024) | `LaneSupervisorTest` (real processes) |
+| 4 | Live-screen pushes have their own supervised queue and reach the `reverb` service | `broadcasts` family, `config/broadcasting.php` (ADR 0024) | `BroadcastFamilyTest`, `BroadcastDeliveryTest` (real Reverb) |
 | 5 | Developer notes removed from agent screens, English and Amharic | `lang/*/inbox.php`, `customers.php`, `ai.php`, `widget.php` | `NoDeveloperNotesInCopyTest` |
 
 **Found on the way and fixed, because fix 1 needs it:** nothing ever wrote
@@ -62,7 +62,7 @@ browser battery, `tests/Performance`. CI runs the first three on the pull reques
    token or webhook raises no alarm, and closing/expired reply windows are never announced.
    The tests pass because they run the commands with a tenant already bound.
 2. **A message stuck in `sending` blocks its conversation for ever.** `SendingReconciler` exists and
-   nothing runs it. Normal stops are now safe (ADR 0023); a crash or power cut in mid-send is not.
+   nothing runs it. Normal stops are now safe (ADR 0024); a crash or power cut in mid-send is not.
 3. **Text longer than 4,096 characters fails.** `MessageSplitter` exists and nothing calls it; the
    composer accepts 16,384.
 

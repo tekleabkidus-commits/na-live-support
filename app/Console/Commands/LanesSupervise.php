@@ -16,7 +16,7 @@ use function Illuminate\Support\artisan_binary;
 use function Illuminate\Support\php_binary;
 
 /**
- * The `lanes` service (ADR 0023): one `lanes:work --tenant=<id>` child process per
+ * The `lanes` service (ADR 0024): one `lanes:work --tenant=<id>` child process per
  * ACTIVE tenant (Doc 01 T-05), reconciled against the tenant list for ever.
  *
  *   a tenant becomes active  → a worker starts within --interval seconds

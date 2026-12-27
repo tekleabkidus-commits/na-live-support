@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 
 /*
 |--------------------------------------------------------------------------
-| ADR 0023 — live-screen pushes ride a queue somebody reads
+| ADR 0024 — live-screen pushes ride a queue somebody reads
 |--------------------------------------------------------------------------
 |
 | Laravel queues a broadcast on `default` unless the event says otherwise, and no

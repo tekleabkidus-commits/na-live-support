@@ -9,7 +9,7 @@ use Illuminate\Support\Str;
 
 /*
 |--------------------------------------------------------------------------
-| ADR 0023 — event → `broadcasts` queue → worker → the REAL Reverb → a socket
+| ADR 0024 — event → `broadcasts` queue → worker → the REAL Reverb → a socket
 |--------------------------------------------------------------------------
 |
 | A browser stand-in subscribes over WSS to the running `reverb` service; the push

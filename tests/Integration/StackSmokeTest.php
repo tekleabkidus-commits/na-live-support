@@ -42,7 +42,7 @@ const QUEUE_FAMILIES = [
     'ai', 'sms', 'automation', 'reports', 'outbox-relay', 'audit',
     'mail', // ADR 0007 — Doc 02 FS-02's auth-email family
     'sms-reengagement', 'sms-broadcast', 'sms-dlr', // Doc 14 HORIZON FAMILY AMENDMENT 1 (S14 step 2b): the three new SMS supervisors beside `sms`
-    'broadcasts', // ADR 0023 — live-screen pushes, unread on `default` until then
+    'broadcasts', // ADR 0024 — live-screen pushes, unread on `default` until then
 ];
 
 /** True if host:port accepts a TCP connection within the timeout. */

@@ -1,4 +1,4 @@
-# ADR 0023 — Two processes nothing started: the lanes and the broadcasts
+# ADR 0024 — Two processes nothing started: the lanes and the broadcasts
 
 **Status:** accepted
 **Date:** 2026-12-27

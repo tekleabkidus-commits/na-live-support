@@ -17,7 +17,7 @@ use Symfony\Component\Yaml\Yaml;
 
 /*
 |--------------------------------------------------------------------------
-| ADR 0023 — the `lanes` service, run as the REAL processes it is
+| ADR 0024 — the `lanes` service, run as the REAL processes it is
 |--------------------------------------------------------------------------
 |
 | `lanes:supervise` is started here exactly as compose starts it, against

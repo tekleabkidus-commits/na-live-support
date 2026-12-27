@@ -57,7 +57,7 @@ services:
       start_period: 10s
 
   # The two stand-in workers this file carried from S13 step 8b (`harness-lanes`,
-  # `harness-broadcast`) are gone: the main stack now owns both jobs (ADR 0023 — the
+  # `harness-broadcast`) are gone: the main stack now owns both jobs (ADR 0024 — the
   # `lanes` service and the `broadcasts` Horizon supervisor), so the browser battery
   # proves the production wiring and not a copy of it. An older checkout may still have
   # them running; `docker compose ... up -d --remove-orphans` clears them.

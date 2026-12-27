@@ -11,7 +11,7 @@ namespace App\Domain\Conversations\Adapters;
  * (the KEY is wired this session; Telegram behavior is Doc 05's — pre-agreed bucket).
  *
  * `$channelMeta` is {@see ChannelContext}: which endpoint (and business connection)
- * the conversation belongs to. Same meaning as OutboundMessage::$channelMeta (ADR 0022).
+ * the conversation belongs to. Same meaning as OutboundMessage::$channelMeta (ADR 0023).
  */
 interface SupportsDelete
 {

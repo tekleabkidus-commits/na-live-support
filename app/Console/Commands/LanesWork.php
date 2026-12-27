@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\DB;
  *
  * Tenant-scoped by T-05's console rule: one tenant per process, --tenant
  * mandatory, deliberately no all-tenants mode — `lanes:supervise` (the `lanes`
- * compose service, ADR 0023) runs one `lanes:work --tenant=<id>` per active
+ * compose service, ADR 0024) runs one `lanes:work --tenant=<id>` per active
  * tenant. Cross-tenant lane work would need PlatformConnection and would put
  * every tenant's ordering in one blast radius.
  *

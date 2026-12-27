@@ -98,7 +98,7 @@ services:
       retries: 4
       start_period: 15s
 
-  # The outbound LANES (Doc 04 FR-15, ADR 0023): every message to a customer
+  # The outbound LANES (Doc 04 FR-15, ADR 0024): every message to a customer
   # leaves through this service. One `lanes:work` process per ACTIVE tenant
   # (T-05), kept alive by one supervisor that re-reads the tenant list — a new
   # tenant is served without a restart. Until this service existed nothing

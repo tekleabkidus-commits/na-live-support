@@ -11,7 +11,7 @@ namespace App\Domain\Conversations\Adapters;
  * (FR-22). The payload is a DeliverablePayload for the same SEC-07 reason send()'s is.
  *
  * `$channelMeta` is {@see ChannelContext}: which endpoint (and business connection)
- * the conversation belongs to. Same meaning as OutboundMessage::$channelMeta (ADR 0022).
+ * the conversation belongs to. Same meaning as OutboundMessage::$channelMeta (ADR 0023).
  */
 interface SupportsEdit
 {

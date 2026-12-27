@@ -12,7 +12,7 @@ namespace App\Domain\Conversations\Adapters;
  * The CORE owns the ≤ every-4 s throttle (FR-18) — adapters just emit the signal.
  *
  * `$channelMeta` is {@see ChannelContext}: which endpoint (and business connection)
- * the conversation belongs to. Same meaning as OutboundMessage::$channelMeta (ADR 0022).
+ * the conversation belongs to. Same meaning as OutboundMessage::$channelMeta (ADR 0023).
  */
 interface SupportsTyping
 {
