@@ -92,6 +92,12 @@ by the same change but has no late-answer test of its own.
 to an older search", on the real app: old code 2 failed / 2, half of the fix 2 failed / 2, now
 2 passed / 2 (`docs/evidence/launch-telegram/wrong-tag-red-before.txt`).
 
+**Test run on this branch with the latest `main` merged in (#2, #4):** 1,495 PHP tests of the suites
+the merge touches: 1,454 passed, 10 skipped, 31 red. 30 of the 31 were the same sandbox limits as above;
+the other was `LockoutTest` (a per-minute limit, once, on a busy machine; cause not proven). All
+pass when re-run: 68 / 68, and `LockoutTest` 3 times out of 3. Browser, on the real app:
+`inbox-shortcuts` 10 / 10, `inbox-bulk` 2 / 2. `make lint` exit 0. `make gates` 17/17.
+
 ### Known limits around sending
 
 - **HTTP 5xx from Telegram is retried** (Doc 05 FR-18/AC-05). Owner ruling 2026-12-27: keep it. If
