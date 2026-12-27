@@ -27,6 +27,10 @@ RESTIC_IMAGE=restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17
 KEEP_HERE=7
 KEEP_AWAY=35    # Doc 18 FR-25's 35-day window, on the off-server copy
 
+# Everything `na` writes is root-only (umask above), except the program files: they are
+# built into images and mounted into containers that do not run as root.
+repo_git() { (umask 022 && git -C "$REPO" "$@"); }
+
 say()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
 die()  { printf '\n\033[31mSTOPPED: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -233,7 +237,7 @@ cmd_install() {
 	mkdir -p "$LIB" "$VAULT"
 	generate_secrets
 	export RELEASE
-	RELEASE=$(git -C "$REPO" rev-parse --short=12 HEAD)
+	RELEASE=$(repo_git rev-parse --short=12 HEAD)
 	check_server
 	build_images
 	say "Starting the database and storage"
@@ -282,7 +286,7 @@ install_timer() {
 }
 
 switch_to() { # start the images of $RELEASE with that version's own files
-	git -C "$REPO" checkout -q --detach "$RELEASE" &&
+	repo_git checkout -q --detach "$RELEASE" &&
 		compose up -d --remove-orphans --wait --wait-timeout 600 && wait_front_door
 }
 
@@ -290,16 +294,16 @@ cmd_update() {
 	need_installed
 	local old new
 	old=$(release)
-	[ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] || die "files in $REPO were changed by hand. Nothing was updated."
+	[ -z "$(repo_git status --porcelain --untracked-files=no)" ] || die "files in $REPO were changed by hand. Nothing was updated."
 	say "Looking for a new version"
-	git -C "$REPO" fetch -q origin "${1:-main}"
-	new=$(git -C "$REPO" rev-parse --short=12 FETCH_HEAD)
+	repo_git fetch -q origin "${1:-main}"
+	new=$(repo_git rev-parse --short=12 FETCH_HEAD)
 	if [ "$new" = "$old" ]; then note "You already have the newest version ($old)."; return; fi
 	note "from $old to $new:"
-	git -C "$REPO" log --oneline --no-decorate "$old..$new" | head -n 20 | sed 's/^/      /'
+	repo_git log --oneline --no-decorate "$old..$new" | head -n 20 | sed 's/^/      /'
 
 	cmd_backup
-	git -C "$REPO" checkout -q --detach "$new"
+	repo_git checkout -q --detach "$new"
 	# From here the NEW version's own script does the work.
 	exec "$REPO/docker/prod/na" finish-update "$old" "$new"
 }
@@ -309,7 +313,7 @@ cmd_finish_update() {
 	local old=$1
 	export RELEASE=$2
 	if ! { build_images && migrate; }; then
-		git -C "$REPO" checkout -q --detach "$old"
+		repo_git checkout -q --detach "$old"
 		die "the update failed before anything was switched. Version $old is still running."
 	fi
 	say "Switching to $RELEASE (a short pause; Telegram keeps the messages and sends them again)"
@@ -495,7 +499,7 @@ check_files() { # check_files FOLDER
 	note "files: $found (at least $expected expected)"
 }
 
-drill_down() { compose down -v --timeout 5 >/dev/null 2>&1 || true; rm -rf "$LIB/drill"; }
+drill_down() { compose down -v --timeout 5 >/dev/null 2>&1 || true; rm -rf "${LIB:?}/drill"; }
 
 # The drill: build a second, private copy from NOTHING but the backup and its key, and
 # prove it works. The running platform is not touched.
@@ -576,7 +580,7 @@ cmd_restore() {
 	if [ "$fresh" = yes ]; then
 		install -m 600 "$folder/secrets/settings.env" "$SETTINGS"
 		install -m 600 "$folder/secrets/secrets.env" "$SECRETS"
-		RELEASE=$(git -C "$REPO" rev-parse --short=12 HEAD)
+		RELEASE=$(repo_git rev-parse --short=12 HEAD)
 		build_images
 	else
 		RELEASE=$(release)

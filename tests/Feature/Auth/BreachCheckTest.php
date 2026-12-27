@@ -168,3 +168,19 @@ it('never logs anything password-derived on any path (SEC-08)', function (): voi
         ->and($joined)->not->toContain($digest)
         ->and($joined)->not->toContain(substr($digest, 0, 5));
 });
+
+test('the check leaves through the egress proxy when one is configured (Doc 18 FR-13)', function (): void {
+    $seen = [];
+    Http::fake(function (ClientRequest $request, array $options) use (&$seen) {
+        $seen[] = $options['proxy'] ?? null;
+
+        return Http::response('', 200);
+    });
+
+    config()->set('services.breach_check.egress_proxy', null);
+    app(BreachChecker::class)->isBreached('Some-Password-For-The-Proxy-01');
+    config()->set('services.breach_check.egress_proxy', 'http://egress-proxy:8888');
+    app(BreachChecker::class)->isBreached('Some-Password-For-The-Proxy-02');
+
+    expect($seen)->toBe([null, 'http://egress-proxy:8888']);
+});

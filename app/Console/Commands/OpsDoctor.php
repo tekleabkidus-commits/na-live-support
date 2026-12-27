@@ -87,7 +87,7 @@ final class OpsDoctor extends Command
     {
         $files = array_map(static fn (string $f): string => basename($f, '.php'), glob(database_path('migrations/*.php')) ?: []);
         $ran = DB::table('migrations')->pluck('migration')->all();
-        $pending = count(array_diff($files, $ran));
+        $pending = count(array_diff($files, array_filter($ran, is_string(...))));
 
         if ($pending > 0) {
             throw new RuntimeException($pending.' migration(s) have not run');
@@ -171,12 +171,12 @@ final class OpsDoctor extends Command
         $row = PlatformConnection::run(
             PlatformActor::PlatformConsole,
             'Doc 18: outbox lag for ops:doctor',
-            static fn (): ?object => DB::connection(PlatformConnection::NAME)->selectOne(
+            static fn (): array => (array) DB::connection(PlatformConnection::NAME)->selectOne(
                 'SELECT count(*) AS waiting, coalesce(extract(epoch FROM now() - min(occurred_at)), 0)::int AS oldest FROM outbox WHERE relayed_at IS NULL',
             ),
         );
-        $waiting = $row !== null && isset($row->waiting) && is_numeric($row->waiting) ? (int) $row->waiting : 0;
-        $oldest = $row !== null && isset($row->oldest) && is_numeric($row->oldest) ? (int) $row->oldest : 0;
+        $waiting = is_numeric($row['waiting'] ?? null) ? (int) $row['waiting'] : 0;
+        $oldest = is_numeric($row['oldest'] ?? null) ? (int) $row['oldest'] : 0;
 
         if ($waiting > 0 && $oldest > 60) {
             throw new RuntimeException("{$waiting} event(s) waiting, the oldest for {$oldest} seconds");
@@ -219,14 +219,21 @@ final class OpsDoctor extends Command
 
     private function telegram(TelegramApi $api, Encrypter $encrypter): void
     {
-        /** @var list<object{username: string, bot_token: ?string}> $bots */
+        /** @var array<string, string> $bots username => encrypted token */
         $bots = [];
         $this->check('telegram bots', function () use (&$bots): string {
             $bots = PlatformConnection::run(
                 PlatformActor::PlatformConsole,
                 'Doc 18: webhook check for ops:doctor',
-                static fn (): array => DB::connection(PlatformConnection::NAME)
-                    ->select("SELECT username, bot_token FROM telegram_bots WHERE status = 'active' ORDER BY username"),
+                static function (): array {
+                    $tokens = [];
+                    foreach (DB::connection(PlatformConnection::NAME)->table('telegram_bots')
+                        ->where('status', 'active')->orderBy('username')->pluck('bot_token', 'username') as $username => $token) {
+                        $tokens[(string) $username] = is_string($token) ? $token : '';
+                    }
+
+                    return $tokens;
+                },
             );
 
             return $bots === []
@@ -234,9 +241,9 @@ final class OpsDoctor extends Command
                 : count($bots).' active';
         });
 
-        foreach ($bots as $bot) {
-            $this->check('telegram @'.$bot->username, static function () use ($api, $encrypter, $bot): string {
-                $token = $encrypter->decrypt((string) $bot->bot_token, false);
+        foreach ($bots as $username => $ciphertext) {
+            $this->check('telegram @'.$username, static function () use ($api, $encrypter, $ciphertext): string {
+                $token = $encrypter->decrypt($ciphertext, false);
                 $info = $api->call(is_string($token) ? $token : '', 'getWebhookInfo');
 
                 $url = is_string($info['url'] ?? null) ? $info['url'] : '';
