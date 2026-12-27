@@ -92,8 +92,10 @@ return [
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '5432'),
             'database' => env('DB_DATABASE', 'laravel'),
-            'username' => env('DB_USERNAME', 'root'),
-            'password' => env('DB_PASSWORD', ''),
+            // DB_APP_* first: a managed host puts the database OWNER in DB_USERNAME, and the
+            // owner bypasses row security (ADR 0027; GuardedPostgresConnector refuses it).
+            'username' => env('DB_APP_USERNAME', env('DB_USERNAME', 'root')),
+            'password' => env('DB_APP_PASSWORD', env('DB_PASSWORD', '')),
             'charset' => env('DB_CHARSET', 'utf8'),
             'prefix' => '',
             'prefix_indexes' => true,
@@ -145,6 +147,22 @@ return [
             'database' => env('DB_DATABASE', 'laravel'),
             'username' => env('DB_PLATFORM_USERNAME', 'platform_admin'),
             'password' => env('DB_PLATFORM_PASSWORD', ''),
+            'charset' => env('DB_CHARSET', 'utf8'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => env('DB_SSLMODE', 'prefer'),
+        ],
+
+        // The login that CREATED the database, on a managed host only (ADR 0027).
+        // `db:provision-roles` is its one user; nothing that serves traffic may name it.
+        'pgsql_owner' => [
+            'driver' => 'pgsql',
+            'host' => env('DB_HOST', '127.0.0.1'),
+            'port' => env('DB_PORT', '5432'),
+            'database' => env('DB_DATABASE', 'laravel'),
+            'username' => env('DB_OWNER_USERNAME', env('DB_USERNAME', '')),
+            'password' => env('DB_OWNER_PASSWORD', env('DB_PASSWORD', '')),
             'charset' => env('DB_CHARSET', 'utf8'),
             'prefix' => '',
             'prefix_indexes' => true,
@@ -231,6 +249,7 @@ return [
 
         'volatile' => [
             'url' => env('REDIS_VOLATILE_URL'),
+            'scheme' => env('REDIS_VOLATILE_SCHEME'), // `tls` on a managed Valkey (ADR 0028)
             'host' => env('REDIS_VOLATILE_HOST', '127.0.0.1'),
             'username' => env('REDIS_VOLATILE_USERNAME'),
             'password' => env('REDIS_VOLATILE_PASSWORD'),
@@ -244,6 +263,7 @@ return [
 
         'durable' => [
             'url' => env('REDIS_DURABLE_URL'),
+            'scheme' => env('REDIS_DURABLE_SCHEME'), // `tls` on a managed Valkey (ADR 0028)
             'host' => env('REDIS_DURABLE_HOST', '127.0.0.1'),
             'username' => env('REDIS_DURABLE_USERNAME'),
             'password' => env('REDIS_DURABLE_PASSWORD'),
@@ -262,6 +282,7 @@ return [
         // work-loss incident. Queue/outbox code must name `durable` explicitly.
         'default' => [
             'url' => env('REDIS_VOLATILE_URL'),
+            'scheme' => env('REDIS_VOLATILE_SCHEME'), // `tls` on a managed Valkey (ADR 0028)
             'host' => env('REDIS_VOLATILE_HOST', '127.0.0.1'),
             'username' => env('REDIS_VOLATILE_USERNAME'),
             'password' => env('REDIS_VOLATILE_PASSWORD'),
