@@ -14,6 +14,7 @@ use App\Domain\Conversations\Adapters\InboundSender;
 use App\Domain\Conversations\Adapters\NormalizedInbound;
 use App\Domain\Conversations\Adapters\OutboundMessage;
 use App\Domain\Conversations\Adapters\SendResult;
+use App\Domain\Conversations\Adapters\SplitsLongText;
 use App\Domain\Conversations\Adapters\SupportsDelete;
 use App\Domain\Conversations\Adapters\SupportsEdit;
 use App\Domain\Conversations\Adapters\SupportsTyping;
@@ -51,7 +52,7 @@ use Throwable;
  * - Telegram's `date` is METADATA (EC-13/ADR 0010): preserved exact in
  *   occurredAt/channel_meta, never an ordering input.
  */
-final class TelegramAdapter implements ChannelAdapter, SupportsDelete, SupportsEdit, SupportsTyping
+final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsDelete, SupportsEdit, SupportsTyping
 {
     /**
      * @param  Closure(array<string, mixed>): string  $tokenResolver
@@ -173,7 +174,11 @@ final class TelegramAdapter implements ChannelAdapter, SupportsDelete, SupportsE
 
             return SendResult::sent(is_scalar($externalId) ? (string) $externalId : null);
         } catch (TelegramApiError|TelegramTransportError $e) {
-            $classified = ErrorClassifier::classify($e);
+            // The Bot API has no idempotency key: when the answer was lost, sending again
+            // could be a second copy of the same message (ADR 0025).
+            $classified = $e instanceof TelegramTransportError && $e->mayHaveArrived
+                ? new AdapterError(DeliveryFailureReason::DeliveryUnknown)
+                : ErrorClassifier::classify($e);
             // R-05: a 429 feeds the adaptive slowdown penalty.
             if ($rateLimiter instanceof Outbound\TelegramRateLimiter && $classified->reason === DeliveryFailureReason::RateLimited) {
                 $rateLimiter->penalize($botId);
@@ -181,6 +186,12 @@ final class TelegramAdapter implements ChannelAdapter, SupportsDelete, SupportsE
 
             return SendResult::failed($classified);
         }
+    }
+
+    /** FR-16. */
+    public function splitText(string $text, string $language): array
+    {
+        return array_column(Outbound\MessageSplitter::split($text, $this->capabilities->maxText, $language), 'text');
     }
 
     public function capabilities(): Capabilities

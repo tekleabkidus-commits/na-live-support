@@ -134,6 +134,20 @@ final class Message extends Model implements TenantScoped
         return MessageKind::from($this->kind);
     }
 
+    /**
+     * Where this row sits in a split text (Doc 05 FR-16), or null for a whole message.
+     *
+     * @return array{id: string, index: int, total: int}|null
+     */
+    public function splitPosition(): ?array
+    {
+        $split = $this->channel_meta['split'] ?? null;
+
+        return is_array($split) && is_string($split['id'] ?? null) && is_int($split['index'] ?? null) && is_int($split['total'] ?? null)
+            ? ['id' => $split['id'], 'index' => $split['index'], 'total' => $split['total']]
+            : null;
+    }
+
     /** The primary key as the string it always is (C-01). */
     public function identifier(): string
     {

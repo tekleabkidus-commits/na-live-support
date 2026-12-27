@@ -79,8 +79,12 @@ final class DeliveryStateMachine
             throw IllegalDeliveryTransition::make($from, $to->value);
         }
 
-        return DB::transaction(function () use ($message, $to, $deliveryError, $reason): Message {
-            $this->messages->updateDeliveryState($message, $to->value, $deliveryError);
+        return DB::transaction(function () use ($message, $from, $to, $deliveryError, $reason): Message {
+            // Compare-and-set: whoever read this row as `$from` a moment too late loses
+            // here, before the adapter is called. Two senders can never both win.
+            if (! $this->messages->moveDeliveryState($message, $from, $to->value, $deliveryError)) {
+                throw IllegalDeliveryTransition::make((string) $message->delivery_state, $to->value);
+            }
 
             $payload = [
                 'tenant_id' => $message->getAttribute('tenant_id'),

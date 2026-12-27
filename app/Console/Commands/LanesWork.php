@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Console\Concerns\ResolvesTenantOption;
 use App\Domain\Conversations\Outbound\LaneWorker;
+use App\Domain\Conversations\Outbound\SendingReconciler;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +33,10 @@ use Illuminate\Support\Facades\DB;
  * sends, never inside one: a worker killed mid-send leaves its row in `sending`,
  * and that holds the conversation's lane.
  *
+ * AFTER A CRASH, IT CLEANS UP FIRST. At start and every few seconds it runs
+ * SendingReconciler (SS-04, ADR 0025) between sends: a message a dead worker left in
+ * `sending` is decided, and its conversation moves again.
+ *
  * `--once` runs a single cycle and exits — the test/drill mode, and the honest
  * building block: the loop is just cycles.
  */
@@ -42,6 +47,9 @@ final class LanesWork extends Command
     /** Idle pause between cycles; short enough that NFR-02's 2 s p95 holds. */
     private const CYCLE_SLEEP_MICROSECONDS = 200_000;
 
+    /** How often a row left in `sending` is looked for; each look is one small query. */
+    private const RECONCILE_EVERY_SECONDS = 10;
+
     /** Advisory-lock namespace: "lane" in ASCII; the second key is the tenant. */
     private const LOCK_NAMESPACE = 0x6C616E65;
 
@@ -51,7 +59,7 @@ final class LanesWork extends Command
 
     protected $description = 'Consume per-conversation outbound FIFO lanes for one tenant (Doc 04 FR-15, T-02)';
 
-    public function handle(LaneWorker $worker): int
+    public function handle(LaneWorker $worker, SendingReconciler $reconciler): int
     {
         $this->bindTenantFromOption();
         $this->trap([SIGTERM, SIGINT], function (): void {
@@ -66,8 +74,15 @@ final class LanesWork extends Command
             return self::FAILURE;
         }
 
+        $reconcileAt = 0;
+
         try {
             do {
+                if (hrtime(true) >= $reconcileAt) {
+                    $reconciler->reconcile(CarbonImmutable::now('UTC'));
+                    $reconcileAt = hrtime(true) + self::RECONCILE_EVERY_SECONDS * 1_000_000_000;
+                }
+
                 $attempts = $worker->processOnce(CarbonImmutable::now('UTC'));
 
                 if (! $this->option('once') && $attempts === 0) {

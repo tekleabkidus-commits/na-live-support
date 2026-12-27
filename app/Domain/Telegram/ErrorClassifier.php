@@ -25,6 +25,8 @@ use App\Domain\Telegram\Api\TelegramTransportError;
  *   429 (+retry_after)           -> rate_limited         (retryable; header honored over backoff, T-08)
  *   5xx                          -> channel_unavailable  (retryable)
  *   transport failure            -> network_error        (retryable)
+ *     …but a SEND whose answer was lost -> delivery_unknown, decided in the adapter's
+ *     send() (ADR 0025): only a send can reach the customer twice.
  * credentials_unavailable (FS-03) is not an API answer — the adapter maps it
  * where token resolution itself fails.
  */

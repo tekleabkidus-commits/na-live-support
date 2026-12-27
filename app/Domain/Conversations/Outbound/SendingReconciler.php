@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace App\Domain\Conversations\Outbound;
 
+use App\Domain\Conversations\Adapters\AdapterRegistry;
+use App\Domain\Conversations\Adapters\DedupesSends;
+use App\Domain\Conversations\Adapters\DeliveryFailureReason;
+use App\Models\Conversation;
 use App\Models\Message;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
@@ -11,25 +15,27 @@ use Illuminate\Support\Facades\Log;
 /**
  * SS-04's post-crash reconciliation (Doc 04; also Doc 01 AC-03's vehicle):
  * a worker killed mid-send leaves its head in `sending`, and LaneWorker
- * deliberately HOLDS that lane — re-sending blind risks a double delivery,
- * so out-of-order prevention outranks throughput until someone decides
- * sent-vs-retry from recorded truth. This class is that decision, entirely
- * inside FR-13's frozen edges:
+ * deliberately HOLDS that lane. This class decides, inside FR-13's frozen
+ * edges, and never by guessing (ADR 0025 — a customer never gets the same
+ * message twice):
  *
- *  - external_message_id RECORDED → the adapter accepted the send before the
+ *  - external_message_id RECORDED → the channel accepted the send before the
  *    crash (the id is written before the sent transition) → `sending → sent`.
- *  - no external id → the send may or may not have left the building →
- *    `sending → failed_retryable` with an immediate next attempt. The retry
- *    carries the SAME client idempotency key (T-03) — that key, not optimism,
- *    is what makes the re-send safe: an adapter that already accepted the
- *    first attempt dedupes on it.
+ *  - no id, and the channel recognises a repeated idempotency key (DedupesSends)
+ *    → `sending → failed_retryable` with an immediate next attempt under the
+ *    SAME key (T-03). A second copy is impossible at the channel.
+ *  - no id, and the channel cannot promise that → `sending → failed_final`,
+ *    reason `delivery_unknown`. Nothing is lost: the message stays in the thread
+ *    marked failed, and a person who can look at the chat decides on the retry.
  *
- * Neither branch touches the lane: the row is still at its lane head (the
- * worker died before popHead), and the next LaneWorker cycle pops a `sent`
- * head as terminal or retries a `failed_retryable` one in order.
+ * No branch touches the lane: the row is still at its lane head (the worker died
+ * before popHead), and the next LaneWorker cycle pops a terminal head or retries
+ * a `failed_retryable` one in order.
  *
- * `$stuckAfterSeconds` guards against reconciling a LIVE send: a row is only
- * "stuck" once it has sat in `sending` longer than any healthy send takes.
+ * WHO RUNS IT: `lanes:work`, at start and on a timer, while it holds the tenant's
+ * lane lock — so no other worker of this tenant can be in mid-send.
+ * `$stuckAfterSeconds` is the second guard: a row is only "stuck" once it has sat
+ * in `sending` longer than any live send can take (the HTTP timeouts are shorter).
  */
 final class SendingReconciler
 {
@@ -37,13 +43,15 @@ final class SendingReconciler
 
     public function __construct(
         private readonly DeliveryStateMachine $machine,
+        private readonly AdapterRegistry $registry,
     ) {}
 
-    /** @return array{recovered_sent: int, requeued_retry: int} */
+    /** @return array{recovered_sent: int, requeued_retry: int, unknown: int} */
     public function reconcile(CarbonImmutable $now, int $stuckAfterSeconds = self::DEFAULT_STUCK_AFTER_SECONDS): array
     {
         $recovered = 0;
         $requeued = 0;
+        $unknown = 0;
 
         $stuck = Message::query()
             ->where('direction', 'out')
@@ -63,6 +71,17 @@ final class SendingReconciler
             $priorError = $message->delivery_error ?? [];
             $priorAttempts = $priorError['attempts'] ?? 0;
 
+            if (! $this->channelDedupes($message)) {
+                $this->machine->transition($message, DeliveryState::FailedFinal, [
+                    'reason' => DeliveryFailureReason::DeliveryUnknown->value,
+                    'attempts' => (is_int($priorAttempts) ? $priorAttempts : 0) + 1,
+                    'failed_at' => $now->toIso8601String(),
+                ], DeliveryFailureReason::DeliveryUnknown->value);
+                $unknown++;
+
+                continue;
+            }
+
             $this->machine->transition($message, DeliveryState::FailedRetryable, [
                 'reason' => 'network_error',
                 'attempts' => is_int($priorAttempts) ? $priorAttempts : 0,
@@ -74,14 +93,28 @@ final class SendingReconciler
             $requeued++;
         }
 
-        if ($recovered > 0 || $requeued > 0) {
-            Log::info('sending reconciliation completed', [
+        if ($recovered + $requeued + $unknown > 0) {
+            Log::warning('sending reconciliation completed', [
                 'metric' => 'messaging.outbound.reconciled',
                 'recovered_sent' => $recovered,
                 'requeued_retry' => $requeued,
+                'unknown' => $unknown,
             ]);
         }
 
-        return ['recovered_sent' => $recovered, 'requeued_retry' => $requeued];
+        return ['recovered_sent' => $recovered, 'requeued_retry' => $requeued, 'unknown' => $unknown];
+    }
+
+    /** Without a key there is nothing for the channel to recognise. */
+    private function channelDedupes(Message $message): bool
+    {
+        if ($message->client_idempotency_key === null) {
+            return false;
+        }
+
+        $conversation = Conversation::query()->find($message->conversation_id);
+
+        return $conversation instanceof Conversation
+            && $this->registry->adapter($conversation->channel) instanceof DedupesSends;
     }
 }

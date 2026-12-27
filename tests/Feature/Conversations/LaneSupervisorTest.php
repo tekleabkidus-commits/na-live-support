@@ -214,3 +214,53 @@ it('the stack starts it: compose.yaml runs lanes:supervise, keeps it alive, chec
     $overlay = (string) file_get_contents(base_path('docker/compose.harness.yaml'));
     expect(preg_match('/^\s+(command|entrypoint):.*lanes/m', $overlay))->toBe(0);
 });
+
+it('SS-04/ADR 0025: a worker killed in mid-send — the next worker never sends that message again, and the lane moves on', function (): void {
+    Http::delete('http://mock-telegram:8081/_recorded');
+    [$tenant, $lost] = laneTenant(8144039004, '8144039004:FAKECREDdddddddddddddddddddddddddddd');
+    $work = ['lanes:work', '--tenant='.$tenant->identifier()];
+
+    // A Telegram that takes the message and never answers.
+    $silent = new Process(['php', base_path('tests/Support/Telegram/failing-peer.php'), 'silent'], timeout: 60);
+    $silent->start();
+    $silent->waitUntil(static fn (string $type, string $output): bool => str_contains($output, "\n"));
+    $first = startLaneProcess($work, ['TELEGRAM_API_BASE' => 'http://mock-telegram:8081', 'TELEGRAM_EGRESS_PROXY' => 'http://'.strtok($silent->getOutput(), "\n")]);
+    $next = null;
+
+    try {
+        eventually(fn (): bool => str_contains($silent->getOutput(), 'arrived POST'), 'the message is on its way to Telegram', $first);
+        $first->signal(SIGKILL);
+        $first->wait();
+        expect(laneDeliveryState($tenant, $lost))->toBe('sending', 'the crash this test needs did not happen');
+
+        // A second reply waits behind it.
+        DB::connection('pgsql')->beginTransaction();
+        bindTenant($tenant);
+        $behind = app(ComposeOutbound::class)->compose(Conversation::query()->sole(), 'system', null, 'text', 'the reply behind')->identifier();
+        commitFixtures();
+
+        // Still inside the time a live send may take: hands off.
+        $next = startLaneProcess($work, ['TELEGRAM_API_BASE' => 'http://mock-telegram:8081']);
+        sleep(2);
+        expect(laneDeliveryState($tenant, $lost))->toBe('sending')
+            ->and(laneDeliveryState($tenant, $behind))->toBe('queued', 'a reply overtook the undecided one');
+
+        // The minute passes (the row is made older; the RUNNING worker must notice by its timer).
+        DB::connection('pgsql_platform')->table('messages')->where('tenant_id', $tenant->identifier())->where('id', $lost)
+            ->update(['updated_at' => DB::raw("now() - interval '61 seconds'")]);
+        eventually(fn (): bool => laneDeliveryState($tenant, $behind) === 'sent', 'the lane moves again', $next);
+
+        $row = DB::connection('pgsql_platform')->table('messages')->where('tenant_id', $tenant->identifier())->where('id', $lost)->first();
+        expect($row->delivery_state)->toBe('failed_final')
+            ->and(json_decode($row->delivery_error, true)['reason'])->toBe('delivery_unknown');
+
+        $texts = array_column(array_column(array_filter(Http::get('http://mock-telegram:8081/_recorded')->json('calls'), static fn (array $call): bool => $call['method'] === 'sendMessage'), 'params'), 'text');
+        expect($texts)->toBe(['the reply behind'], 'the lost message was sent a second time')
+            ->and(substr_count($silent->getOutput(), 'arrived POST'))->toBe(1);
+    } finally {
+        $first->stop(1);
+        $next?->stop(5);
+        $silent->stop(1);
+        forgetLaneTenants([$tenant]);
+    }
+});

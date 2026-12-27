@@ -22,6 +22,11 @@ namespace App\Domain\Conversations\Adapters;
  * no fallback storage. The conformance expected-table gained both rows in
  * the same commit; the overload alternative was rejected as
  * requirement-simplification.
+ *
+ * SERIES-REVIEW RECORD (ADR 0025, owner ruling 2026-12-27 "never send a customer the
+ * same message twice"): `delivery_unknown` — the channel may or may not have the
+ * message, and nobody can say. Non-retryable, because a retry could be a second copy;
+ * a person decides (FR-13's manual retry).
  */
 enum DeliveryFailureReason: string
 {
@@ -30,6 +35,7 @@ enum DeliveryFailureReason: string
     case WindowExpired = 'window_expired';
     case InvalidContent = 'invalid_content';
     case ConnectionPaused = 'connection_paused';
+    case DeliveryUnknown = 'delivery_unknown';
 
     // Retryable (transient channel conditions).
     case RateLimited = 'rate_limited';
@@ -40,7 +46,7 @@ enum DeliveryFailureReason: string
     public function retryable(): bool
     {
         return match ($this) {
-            self::BlockedByUser, self::WindowExpired, self::InvalidContent, self::ConnectionPaused => false,
+            self::BlockedByUser, self::WindowExpired, self::InvalidContent, self::ConnectionPaused, self::DeliveryUnknown => false,
             self::RateLimited, self::NetworkError, self::ChannelUnavailable, self::CredentialsUnavailable => true,
         };
     }

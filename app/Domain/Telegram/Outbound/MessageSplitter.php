@@ -15,35 +15,42 @@ namespace App\Domain\Telegram\Outbound;
  */
 final class MessageSplitter
 {
+    /** Room for the blank line and the longest annotation in either language. */
+    private const ANNOTATION_MARGIN = 24;
+
     /**
      * @return list<array{index: int, total: int, text: string}> one entry per part
      */
-    public static function split(string $text, int $limit): array
+    public static function split(string $text, int $limit, string $language = 'en'): array
     {
-        // The "part i/n" annotation costs characters, so the content budget
-        // per part is smaller than the raw limit. We reserve a fixed margin
-        // big enough for "\n\n(part NN/NN)".
-        $margin = 16;
-        $budget = max(1, $limit - $margin);
-
-        if (mb_strlen($text) <= $limit) {
+        if (self::length($text) <= $limit) {
             return [['index' => 1, 'total' => 1, 'text' => $text]];
         }
 
-        $segments = self::segment($text, $budget);
+        $segments = self::segment($text, max(1, $limit - self::ANNOTATION_MARGIN));
         $total = count($segments);
 
         $parts = [];
         foreach ($segments as $i => $segment) {
             $index = $i + 1;
+            $label = __('messaging.split.part', ['index' => $index, 'total' => $total], $language);
             $parts[] = [
                 'index' => $index,
                 'total' => $total,
-                'text' => $segment.sprintf("\n\n(part %d/%d)", $index, $total),
+                'text' => $segment."\n\n".(is_string($label) ? $label : $index.'/'.$total),
             ];
         }
 
         return $parts;
+    }
+
+    /**
+     * Length in UTF-16 units, which is how Telegram measures text: an emoji counts as two.
+     * Counting characters instead would let an emoji-heavy part through and fail at Telegram.
+     */
+    private static function length(string $text): int
+    {
+        return intdiv(strlen(mb_convert_encoding($text, 'UTF-16LE', 'UTF-8')), 2);
     }
 
     /**
@@ -54,37 +61,37 @@ final class MessageSplitter
      */
     private static function segment(string $text, int $budget): array
     {
-        $words = preg_split('/(\s+)/u', $text, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$text];
-
         $segments = [];
         $current = '';
+        $flush = static function () use (&$segments, &$current): void {
+            if (trim($current) !== '') {
+                $segments[] = rtrim($current);
+            }
+            $current = '';
+        };
 
-        foreach ($words as $token) {
-            if ($token === '') {
+        foreach (preg_split('/(\s+)/u', $text, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$text] as $token) {
+            if (self::length($token) > $budget) {
+                // A single oversize word: flush, then hard-cut it, character by character.
+                $flush();
+                foreach (mb_str_split($token) as $character) {
+                    if (self::length($current.$character) > $budget) {
+                        $flush();
+                    }
+                    $current .= $character;
+                }
+
                 continue;
             }
 
-            while (mb_strlen($token) > $budget) {
-                // A single oversize word: flush, then hard-cut it.
-                if ($current !== '') {
-                    $segments[] = rtrim($current);
-                    $current = '';
-                }
-                $segments[] = mb_substr($token, 0, $budget);
-                $token = mb_substr($token, $budget);
+            if (self::length($current) + self::length($token) > $budget) {
+                $flush();
+                $token = ltrim($token);
             }
-
-            if (mb_strlen($current) + mb_strlen($token) > $budget) {
-                $segments[] = rtrim($current);
-                $current = ltrim($token);
-            } else {
-                $current .= $token;
-            }
+            $current .= $token;
         }
 
-        if (trim($current) !== '') {
-            $segments[] = rtrim($current);
-        }
+        $flush();
 
         return $segments;
     }
