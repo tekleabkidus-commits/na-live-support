@@ -1,0 +1,33 @@
+# GitHub Actions only: publish the app on two addresses instead of on all of them.
+#
+# WHY. compose.yaml publishes "443:443", which binds 0.0.0.0:443. Some GitHub-hosted
+# runners already have a program of GitHub's own listening on 127.0.0.2:443
+# (actions/runner-images issue 15496), and Linux then refuses 0.0.0.0:443:
+# "failed to bind host port 0.0.0.0:443/tcp: address already in use". The job dies
+# before one test runs, on some runners and not on others (CI runs 352 and 354).
+#
+# Both addresses are needed:
+#   127.0.0.1   the browser tests, on the runner itself (https://localhost);
+#   172.30.0.1  the network's gateway, which is how StackSmokeTest reaches the host from
+#               inside the app container. Docker normally picks this address when it
+#               creates the network, so it is fixed here to be nameable.
+#
+# Every workflow step that runs `up` must name this file. Local development never does.
+# !override replaces the port list; a plain list would be ADDED to compose.yaml's.
+
+name: na-live-support
+
+networks:
+  na-net:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
+
+services:
+  app:
+    ports: !override
+      - "127.0.0.1:443:443"
+      - "172.30.0.1:443:443"
+      - "127.0.0.1:80:80"
+      - "172.30.0.1:80:80"
