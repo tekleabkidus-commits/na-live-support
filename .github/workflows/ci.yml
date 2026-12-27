@@ -73,7 +73,7 @@ jobs:
           cp .env.example .env
           sed -i "s|^APP_KEY=$|APP_KEY=base64:$(openssl rand -base64 32)|" .env
       - name: Bring up the ephemeral stack (same compose as local — parity)
-        run: docker compose -f docker/compose.yaml up -d --build --wait --wait-timeout 600
+        run: docker compose -f docker/compose.yaml -f docker/compose.ci.yaml up -d --build --wait --wait-timeout 600
       # Visibility on bring-up failure: an "unhealthy" verdict without the
       # container's own words cost three blind fix rounds on the relay
       # (S07 step 14/15) — the crash-looping service's log IS the diagnosis.
@@ -154,7 +154,7 @@ jobs:
           cp .env.example .env
           sed -i "s|^APP_KEY=$|APP_KEY=base64:$(openssl rand -base64 32)|" .env
       - name: Bring up the ephemeral stack (same compose as local — parity)
-        run: docker compose -f docker/compose.yaml up -d --build --wait --wait-timeout 600
+        run: docker compose -f docker/compose.yaml -f docker/compose.ci.yaml up -d --build --wait --wait-timeout 600
       # Visibility on bring-up failure: an "unhealthy" verdict without the
       # container's own words cost three blind fix rounds on the relay
       # (S07 step 14/15) — the crash-looping service's log IS the diagnosis.
@@ -201,7 +201,7 @@ jobs:
       # names are private to the job (never a public origin; the [OA] rows stay [OA]).
       - name: Harness hostnames resolve to the job's loopback
         run: echo "127.0.0.1 platform.harness.localhost media.harness.localhost customer.harness.localhost harness.localhost" | sudo tee -a /etc/hosts
-      - run: docker compose -f docker/compose.yaml -f docker/compose.harness.yaml up -d --build --wait --wait-timeout 600
+      - run: docker compose -f docker/compose.yaml -f docker/compose.harness.yaml -f docker/compose.ci.yaml up -d --build --wait --wait-timeout 600
       - name: Dump service logs when the bring-up failed
         if: failure()
         run: docker compose -f docker/compose.yaml -f docker/compose.harness.yaml ps; docker compose -f docker/compose.yaml -f docker/compose.harness.yaml logs --tail=100 relay postgres harness
