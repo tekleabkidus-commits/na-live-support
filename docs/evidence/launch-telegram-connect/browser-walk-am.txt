@@ -1,0 +1,53 @@
+Company "Fixture Bets am my60b029" (fixture-bets-am-my60b029) is created and active. | Company id: 01a2b821-5211-739e-ac10-ee9081c8057b | The invitation for tg-owner@fixture.example is in the mail queue.
+  ok  new company: the first admin signed in
+  ok  menu link on /admin/staff
+  ok  menu link on /admin/organization
+  ok  menu link on /admin/kb
+  ok  empty state
+  ok  language
+  ok  accessibility clean: bots, empty (light)
+  ok  accessibility clean: bots, empty (dark)
+  ok  bad format: clear message
+  ok  Telegram rejects the token: clear message
+  ok  accessibility clean: bots, rejected token (light)
+  ok  accessibility clean: bots, rejected token (dark)
+  ok  bot connected: success message and row
+  ok  token box emptied
+  ok  accessibility clean: bots, connected (light)
+  ok  accessibility clean: bots, connected (dark)
+  ok  customer sends /start
+  ok  customer sends a message
+  ok  the customer appears in the inbox
+  note: Telegram name shown in the open ticket: false
+  ok  the message text is readable in the inbox
+  ok  /start is in the thread
+  ok  re-register: success, new address
+  ok  old address is refused
+  ok  new address works
+  ok  no account yet
+  ok  a waiting account shows up
+  ok  Reject works: the account is gone
+  ok  Confirm is off until the name is typed
+  ok  …and with a wrong name
+  ok  accessibility clean: accounts, confirm box (light)
+  ok  accessibility clean: accounts, confirm box (dark)
+  ok  Confirm works: the account is active
+  ok  a customer writes to the support account
+  ok  that customer appears in the inbox too
+  ok  message after confirm is there
+  ok  message before confirm never came in
+  ok  no sideways scroll on a phone: bots
+  ok  no sideways scroll on a phone: connections
+  ok  Archive is off until acknowledged
+  ok  accessibility clean: archive box (light)
+  ok  accessibility clean: archive box (dark)
+  ok  Archive works: the bot left the list
+  ok  an archived bot takes no messages
+  ok  an archived bot can be connected again
+  ok  the token was in no page or answer the browser received
+  ok  the token is in no log file
+answers >=400 and page errors: [
+  '422 POST /api/staff/admin/telegram/bots',
+  '422 POST /api/staff/admin/telegram/bots'
+]
+am: 46 checks passed

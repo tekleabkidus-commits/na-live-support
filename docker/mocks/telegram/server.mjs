@@ -79,6 +79,10 @@ createServer(async (req, res) => {
             params = { _raw: raw };
         }
         recorded.push({ token, method, params });
+        // Telegram's answer to a token it never issued — here, any token of bot 4010000000.
+        if (token.startsWith('4010000000:')) {
+            return json(res, 401, { ok: false, error_code: 401, description: 'Unauthorized' });
+        }
         // Doc 05 S23 step 4: deterministic Bot API surfaces the provisioner
         // exercises (getMe/setWebhook/getWebhookInfo/deleteWebhook). Stateful
         // only in-memory per token; reset with DELETE /_recorded.

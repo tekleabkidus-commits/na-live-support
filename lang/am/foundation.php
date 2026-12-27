@@ -41,6 +41,8 @@ return [
         'kb_save_conflict' => 'ከመጨረሻው ማስቀመጥዎ በኋላ ጽሑፉ ተቀይሯል',
         'kb_category_has_articles' => 'ምድቡ አሁንም ጽሑፎችን ይዟል',
         'routing_refused' => 'የመስመር አሠራሩ ተከልክሏል',
+        'telegram_unavailable' => 'ቴሌግራም ጥያቄውን አልተቀበለም',
+        'mail_unavailable' => 'ኢሜይሉን መላክ አልተቻለም',
         'quota_exceeded' => 'የአጠቃቀም ገደብ ተደርሷል',
         'tenant_state_forbidden' => 'ለዚህ የሥራ ቦታ አይገኝም',
         'unregistered_setting' => 'ያልታወቀ ማስተካከያ',

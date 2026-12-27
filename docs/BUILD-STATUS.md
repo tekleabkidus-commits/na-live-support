@@ -33,6 +33,62 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## LAUNCH PREP — CONNECT A TELEGRAM BOT FROM THE SCREEN (2026-12-27; Doc 05; not a document close-out)
+
+Owner ruling: launch blocker. The Bots page had a token box and no submit, Confirm and Reject did nothing, and no
+menu led there. No CI gate and no existing test was changed.
+
+**Built**
+- Bots: connect (token + mode), re-register, archive (FR-01, FR-03, SEC-01). Connecting the same bot again with a
+  new token replaces the token; connecting an archived bot brings it back.
+- Support accounts: Confirm (typed account name) and Reject (FR-07, SEC-04).
+- "Telegram" in the admin menu, only for people who may use the page; it opens Bots, with a tab to Support accounts.
+
+**Defects found on the way and fixed**
+- None of the five doors wrote its declared audit entry, so outside production every success came back as an error.
+- Re-register switched the old webhook key off before Telegram had accepted the new one: a failed call left the
+  bot deaf. Telegram is now asked first (FR-03).
+- An archived bot could not be connected again (unique key).
+- SEC-04: an account first allowed as read-only and later given reply rights became active with no Confirm.
+- The Confirm box showed the display name as the username, and the page passed the row id where the door needs
+  Telegram's connection id.
+
+**Proven** — `tests/Feature/Telegram/BotAdminScreenTest.php` (14; 13 of them red on the old server code) and four new
+tests in `tests/Browser/telegram-screens.spec.ts`. In those browser tests the answers of the doors that call
+Telegram are stood in, because that CI stage has no mock Telegram behind the app.
+The full path (new company, invitation, menu, connect, `/start` and a message, inbox, re-register, reject, confirm,
+archive, reconnect) was walked in Chromium against the mock Telegram, in English and in Amharic, 46 checks each:
+`docs/evidence/launch-telegram-connect/`. That walk is NOT a committed test. It ran with no AI provider, so the
+messages reached the inbox by the "AI unavailable, hand to a person" path (Doc 09 FS-01). It never touched the
+real Telegram.
+
+**Owner ruling (2026-12-27):** the archive box asks for ARCHIVE (Amharic ማህደር) where the drawn frame A08 says DELETE.
+Recorded in `docs/ANSWERS-FROM-DOC-AUTHOR.md`.
+
+**Buttons that do nothing — after launch. The menu and tabs do not link to these pages**
+- Health: Re-register now, Send test, Open viewer, Simulate expiry, Copy.
+- Menu designer: Publish, Add row, Add, Suggestions, Restore version. Nothing on the page is saved.
+- Templates: Send test, Publish changes, Use instead. Nothing on the page is saved.
+- Window settings: the hours box is not saved; Simulate expiry does nothing.
+- The inbox composer already had a link to Health; it was not changed.
+
+**Known problems (not fixed here)**
+- Doc 08 FR-01: the inbox shows a Telegram customer without a name. The name is stored, but the inbox reads only
+  the name set by staff (`DisplayName::derive` is not used there).
+- `/start` and the other commands get no command reply, and a business-mode bot does not send its "please write to
+  our account" redirect: `CommandHandler` and `ModePolicy` are not called for incoming messages.
+- FR-07 "waits live": the page has a "Check for a new account" button instead of refreshing itself.
+- The mode of a live bot cannot be changed: archive it and connect it again.
+- The same bot connected in two companies: the last one takes the messages.
+- Telegram needs a public https address in `APP_URL` or `TELEGRAM_WEBHOOK_BASE`.
+- The new Amharic text is machine-written and needs a native reader.
+
+**Fixed after CI found it (2026-12-27):** the Telegram menu link was registered once, when the server starts. Octane
+clears such data between requests, so the link was missing from the second request on. The earlier browser walks ran
+on a server that starts fresh for every request and could not see it. The link is now added on every request
+(`ShareTelegramNav`), a server test repeats what Octane does, and `telegram-screens` + `structure-admin` pass 36/36
+against a real Octane worker.
+
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
 Owner ruling: go live with a Telegram-only MVP. Docs 15–17 are paused; the full browser battery and the load

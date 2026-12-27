@@ -13,7 +13,8 @@ use Illuminate\Support\Str;
 /**
  * The business-connection lifecycle (Doc 05 FR-07…10, SEC-04, EC-01/02/03/05/06/11,
  * FS-04). Update-driven truth: states change ONLY from business_connection
- * updates (FR-09) except the admin confirm/reject/disconnect actions.
+ * updates (FR-09) except the admin confirm/reject/disconnect actions and
+ * the archive cascade (FR-04).
  *
  * States: pending → active → paused ↔ active, and any → revoked.
  *  - pending  a fresh connection AWAITS admin confirmation (SEC-04); it NEVER
@@ -64,9 +65,10 @@ final class ConnectionLifecycle
         }
 
         $accountName = $this->accountName($user);
+        $accountUsername = is_string($user['username'] ?? null) ? $user['username'] : null;
         $rights = is_array($connection['rights'] ?? null) ? $connection['rights'] : [];
 
-        return DB::transaction(function () use ($botId, $connectionId, $accountUserId, $accountName, $rights, $isEnabled, $canReply): string {
+        return DB::transaction(function () use ($botId, $connectionId, $accountUserId, $accountName, $accountUsername, $rights, $isEnabled, $canReply): string {
             $existing = DB::table('telegram_business_connections')
                 ->where('bot_id', $botId)
                 ->where('connection_id', $connectionId)
@@ -74,10 +76,12 @@ final class ConnectionLifecycle
                 ->first();
 
             // EC-11: the target state, derived purely from the update.
-            // A connection that was EVER confirmed (state active or paused)
-            // resumes to active on can_reply=true — never back to pending.
-            // Pending is only the never-confirmed initial state (SEC-04).
-            $everConfirmed = $existing !== null && in_array($existing->state, ['active', 'paused'], true);
+            // A connection that was EVER confirmed resumes to active on
+            // can_reply=true — never back to pending. `paused` alone does not
+            // prove it: EC-03 saves a first read-only grant as paused, and that
+            // one still has to pass the confirm gate (SEC-04).
+            $everConfirmed = $existing !== null
+                && ($existing->state === 'active' || ($existing->state === 'paused' && $existing->confirmed_at !== null));
             $targetState = ! $isEnabled
                 ? 'revoked'
                 : (! $canReply ? 'paused' : ($everConfirmed ? 'active' : 'pending'));
@@ -90,7 +94,7 @@ final class ConnectionLifecycle
                     'connection_id' => $connectionId,
                     'account_user_id' => $accountUserId,
                     'account_name' => $accountName,
-                    'account_username' => $accountName,
+                    'account_username' => $accountUsername, // SEC-04: the admin checks it against the phone
                     'user_chat_id' => $accountUserId,
                     'state' => $targetState,
                     'can_reply' => $canReply,
@@ -102,6 +106,7 @@ final class ConnectionLifecycle
                     ->where('id', $existing->id)
                     ->update([
                         'account_name' => $accountName, // EC-05 forward-rename
+                        'account_username' => $accountUsername,
                         'can_reply' => $canReply,
                         'rights' => json_encode($rights),
                         'state' => $targetState,
@@ -121,15 +126,24 @@ final class ConnectionLifecycle
         });
     }
 
-    /** FR-07 step 3: the admin confirms "this is our account" — pending → active (SEC-04). */
-    public function confirm(string $connectionId, string $adminId): void
+    /**
+     * FR-07 step 3: the admin confirms "this is our account" — pending → active
+     * (SEC-04). The row lock is EC-02: of two admins at once, one confirms and
+     * the other is told it is already done.
+     *
+     * @return 'confirmed'|'already_active'|'not_pending'|'missing'
+     */
+    public function confirm(string $connectionId, string $adminId): string
     {
-        $row = DB::table('telegram_business_connections')->where('connection_id', $connectionId)->first();
-        if ($row === null || $row->state !== 'pending') {
-            return;
-        }
+        return DB::transaction(function () use ($adminId, $connectionId): string {
+            $row = DB::table('telegram_business_connections')->where('connection_id', $connectionId)->lockForUpdate()->first();
+            if ($row === null) {
+                return 'missing';
+            }
+            if ($row->state !== 'pending') {
+                return $row->state === 'active' ? 'already_active' : 'not_pending';
+            }
 
-        DB::transaction(function () use ($row, $adminId, $connectionId): void {
             DB::table('telegram_business_connections')->where('id', $row->id)->update([
                 'state' => 'active',
                 'confirmed_by' => $adminId,
@@ -137,16 +151,45 @@ final class ConnectionLifecycle
                 'updated_at' => DB::raw('clock_timestamp()'),
             ]);
             $this->onTransition(is_scalar($row->bot_id) ? (string) $row->bot_id : '', $connectionId, is_numeric($row->account_user_id) ? (int) $row->account_user_id : 0, 'active');
+
+            return 'confirmed';
         });
     }
 
     /** EC-01: the admin rejects a wrong account — the connection row is deleted, the checklist restarts. */
-    public function reject(string $connectionId): void
+    public function reject(string $connectionId): bool
     {
-        DB::table('telegram_business_connections')
+        return DB::table('telegram_business_connections')
             ->where('connection_id', $connectionId)
             ->where('state', 'pending')
-            ->delete();
+            ->delete() > 0;
+    }
+
+    /**
+     * FR-04's acknowledged cascade: the bot is being archived, so its accounts go
+     * too. Never-confirmed ones are dropped (EC-01); the rest are revoked with
+     * everything FR-10 attaches to that. Runs inside the caller's transaction.
+     */
+    public function disconnectAll(string $botId): void
+    {
+        DB::table('telegram_business_connections')->where('bot_id', $botId)->where('state', 'pending')->delete();
+
+        $live = DB::table('telegram_business_connections')
+            ->where('bot_id', $botId)->whereIn('state', ['active', 'paused'])
+            ->lockForUpdate()->get(['id', 'connection_id', 'account_user_id']);
+
+        foreach ($live as $row) {
+            DB::table('telegram_business_connections')->where('id', $row->id)->update([
+                'state' => 'revoked',
+                'updated_at' => DB::raw('clock_timestamp()'),
+            ]);
+            $this->onTransition(
+                $botId,
+                is_scalar($row->connection_id) ? (string) $row->connection_id : '',
+                is_numeric($row->account_user_id) ? (int) $row->account_user_id : 0,
+                'revoked',
+            );
+        }
     }
 
     private function onTransition(string $botId, string $connectionId, int $accountUserId, string $state): void

@@ -268,3 +268,123 @@ test('§14: the screens render in Amharic (server-localized copy, no raw keys)',
         expect(heading ?? '', path).not.toContain('telegram.ui');
     }
 });
+
+/*
+ * Launch blocker (owner ruling, 2026-12-27): the screen must DO the job, not
+ * only render. The door's own behaviour against Telegram (token check, webhook
+ * swap, audit, SEC-04) is proven server-side in
+ * tests/Feature/Telegram/BotAdminScreenTest.php. This stage has no mock
+ * Telegram behind the app, so the answers of the doors that would call it are
+ * stood in at the network edge; what is asserted is the browser half — which
+ * door each button calls, with what, and what the person is told.
+ */
+const CONNECT_TOKEN = '8144038699:FAKECREDbrowserfixturebrowserfixture';
+
+test('FR-01: the admin menu leads to Bots, and a malformed token is refused in words', async ({
+    page,
+}) => {
+    await login(page);
+    await page.setViewportSize(V1440);
+    await page.goto('/admin/organization');
+    await page.getByTestId('nav-telegram').click();
+    await page.waitForURL('**/admin/telegram/bots');
+    // The tabs offer only the pages whose buttons work.
+    await expect(page.getByTestId('telegram-tab-bots')).toBeVisible();
+    await expect(page.getByTestId('telegram-tab-connections')).toBeVisible();
+    for (const unfinished of ['health', 'menu', 'templates', 'reply-window']) {
+        await expect(page.locator(`a[href$="/admin/telegram/${unfinished}"]`)).toHaveCount(0);
+    }
+    await expect(page.locator('[data-action="connect"]')).toBeDisabled();
+    await page.locator('#tg-token').fill('not-a-token');
+    // The REAL door: a malformed token is refused before Telegram is asked.
+    const answer = page.waitForResponse('**/api/staff/admin/telegram/bots');
+    await page.locator('[data-action="connect"]').click();
+    expect((await answer).status()).toBe(422);
+    await expect(page.locator('#tg-token')).toHaveAttribute('aria-invalid', 'true');
+    await axeClean(page, 'connect refused');
+});
+
+test('FR-01/SEC-01: Connect sends the token and mode once, says so, and forgets the token', async ({
+    page,
+}) => {
+    await login(page);
+    await page.setViewportSize(V1440);
+    await page.goto('/admin/telegram/bots');
+    const sent: unknown[] = [];
+    await page.route('**/api/staff/admin/telegram/bots', async (route) => {
+        sent.push(route.request().postDataJSON());
+        await route.fulfill({
+            status: 201,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                bot: { username: 'fixture_new_bot', mode: 'direct' },
+                webhook_verified: true,
+            }),
+        });
+    });
+    await page.locator('[data-mode-option="direct"]').click();
+    await page.locator('#tg-token').fill(CONNECT_TOKEN);
+    await page.locator('[data-action="connect"]').click();
+    await expect(page.getByTestId('telegram-notice')).toContainText('@fixture_new_bot');
+    expect(sent).toEqual([{ bot_token: CONNECT_TOKEN, mode: 'direct' }]);
+    await expect(page.locator('#tg-token')).toHaveValue('');
+    expect(await page.content()).not.toContain('FAKECREDbrowserfixture');
+});
+
+test('SEC-04: Confirm needs the typed name; Confirm and Reject each call their own door', async ({
+    page,
+}) => {
+    await login(page);
+    await page.setViewportSize(V1440);
+    const doors: string[] = [];
+    await page.route('**/api/staff/admin/telegram/connections/**', async (route) => {
+        const { pathname } = new URL(route.request().url());
+        doors.push(`${route.request().method()} ${pathname}`);
+        await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ state: pathname.endsWith('/confirm') ? 'active' : 'revoked' }),
+        });
+    });
+    await page.goto('/admin/telegram/connections');
+    const confirm = page.locator('[data-action="confirm"]').first();
+    await expect(confirm).toBeDisabled();
+    await page.locator('#confirm-name').first().fill('Someone Else');
+    await expect(confirm).toBeDisabled();
+    await page.locator('#confirm-name').first().fill('Pending Fixture Account');
+    await confirm.click();
+    await expect(page.getByTestId('telegram-notice')).toContainText('Pending Fixture Account');
+    await page.goto('/admin/telegram/connections');
+    await page.locator('[data-action="reject"]').first().click();
+    await expect(page.getByTestId('telegram-notice')).toContainText('Pending Fixture Account');
+    expect(doors).toHaveLength(2);
+    expect(doors[0]).toMatch(/^POST .*\/fixture-conn-pending\/confirm$/);
+    expect(doors[1]).toMatch(/^POST .*\/fixture-conn-pending\/reject$/);
+});
+
+test('FR-01: Archive asks for the typed word before it calls its door', async ({ page }) => {
+    await login(page);
+    await page.setViewportSize(V1440);
+    let calls = 0;
+    await page.route('**/api/staff/admin/telegram/bots/*', async (route) => {
+        expect(route.request().method()).toBe('DELETE');
+        calls += 1;
+        await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ status: 'archived' }),
+        });
+    });
+    await page.goto('/admin/telegram/bots');
+    const row = page.locator('[data-bot="fixture_brand_bot"]');
+    await row.locator('[data-action="archive"]').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[data-action="archive-confirm"]')).toBeDisabled();
+    await axeClean(page, 'archive dialog');
+    await dialog.locator('input[type="checkbox"]').check(); // the bot has live accounts
+    await dialog.locator('#tg-archive-word').fill('ARCHIVE');
+    await dialog.locator('[data-action="archive-confirm"]').click();
+    await expect(page.getByTestId('telegram-notice')).toContainText('@fixture_brand_bot');
+    expect(calls).toBe(1);
+});

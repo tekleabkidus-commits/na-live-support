@@ -1,0 +1,28 @@
+The 14 new tests on the OLD server code (controllers, provisioner, lifecycle of 6d38cd0):
+14 tests, 1 passed, 13 failed
+- it_FR_01__connecting_a_bot_makes_it_live_—_it_is_on_the_page__its_webhook_takes_a_customer_message__and_the_action_is_audited
+    Expected response status code [201] but received 500.
+- it_SEC_01__the_token_is_in_no_answer__no_page__no_audit_row__no_event_and_no_log_line_—_on_success_and_on_every_refusal
+    Expected response status code [503] but received 500.
+- it_FR_01__every_refusal_says_what_to_do__in_the_reader_s_language__and_connects_nothing with data set "('en')"
+    Failed asserting that two strings are identical.
+- it_FR_01__every_refusal_says_what_to_do__in_the_reader_s_language__and_connects_nothing with data set "('am')"
+    Failed asserting that two strings are identical.
+- it_FR_03__re_register_rotates_the_key__when_Telegram_fails__the_working_key_KEEPS_working
+    Expected response status code [201] but received 500.
+- it_says_so_when_the_webhook_is_set_but_Telegram_cannot_confirm_it__connected__not_verified
+    Expected response status code [201] but received 500.
+- it_SEC_01__pasting_a_new_token_for_a_connected_bot_replaces_it__another_connection_method_is_refused__not_switched_quietly__FR_06_
+    Expected response status code [201] but received 500.
+- it_FR_04__archive_asks_before_it_disconnects_accounts__then_really_disconnects_them__the_bot_leaves_the_list_and_can_come_back
+    Expected response status code [201] but received 500.
+- it_FR_04__a_bot_whose_token_was_revoked_in_BotFather_can_still_be_archived__an_unreachable_Telegram_changes_nothing
+    Expected response status code [201] but received 500.
+- it_SEC_04_EC_02__confirm_turns_a_waiting_account_on__once__the_page_shows_what_the_admin_must_compare_and_the_id_the_door_needs
+    Expected response status code [201] but received 500.
+- it_EC_01__reject_removes_the_wrong_account__keeps_its_id_in_the_audit_trail__and_a_second_press_is_told_it_is_gone
+    Expected response status code [201] but received 500.
+- it_SEC_04__an_account_first_connected_read_only_cannot_skip_the_confirm_step_by_turning_replies_on_later
+    Expected response status code [201] but received 500.
+- it_C_10__another_company_s_bot_and_account_answer_404_and_stay_untouched
+    Expected response status code [201] but received 500.

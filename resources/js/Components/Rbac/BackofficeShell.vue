@@ -6,6 +6,9 @@
 // screens — structure and tokens verbatim, content localized.
 // Strings arrive server-localized (the house pattern: Laravel's i18n chain
 // resolves them; the client never holds raw keys).
+import { useTelegramNav } from '../Backoffice/telegramNav';
+
+const telegram = useTelegramNav();
 withDefaults(
     defineProps<{
         title: string;
@@ -152,6 +155,13 @@ const activeRow = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-prim
                             >{{ navBadge }}</span
                         >
                     </a>
+                    <a
+                        v-if="telegram"
+                        :href="telegram.href"
+                        class="rounded-md px-2.5 py-1.5"
+                        data-testid="nav-telegram"
+                        >{{ telegram.label }}</a
+                    >
                 </div>
             </nav>
 

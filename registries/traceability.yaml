@@ -1613,6 +1613,9 @@ entries:
       callback replay rejection (InboundPipelineTest SEC-06, step 5); viewer masking
       with positive controls and the no-unmask-door reflection proof
       (TelegramSecurityTest SEC-03/EC-12, step 11).
+      Launch fix 2026-12-27: the connect/confirm doors behind the screens, incl. the
+      read-only-then-reply SEC-04 path and the token's absence from answers, logs and
+      audit rows (BotAdminScreenTest).
   - ac_ref: "Doc05 AC-08"
     suite_path: tests/Browser/telegram-screens.spec.ts
     type: automated
