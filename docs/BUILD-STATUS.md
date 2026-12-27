@@ -23,7 +23,7 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 15 | Reporting, Analytics & Dashboards | NOT STARTED | — | — | |
 | 16 | White-Label, Settings & Feature Flags | NOT STARTED | — | — | |
 | 17 | Audit Logging & Compliance | NOT STARTED | — | — | |
-| 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session |
+| 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
 ## TELEGRAM-ONLY MVP LAUNCH — THE FIVE LAUNCH FIXES (2026-12-27)
@@ -296,6 +296,50 @@ committed test.
 - The remove button is drawn only beside a member with a "no access" warning (J04/J06). Other members have no remove
   button, and the screen has no way to add a person to a team.
 - A person who opens a link they may not use, signed out, is still returned to that link after login and refused.
+
+## LAUNCH PREP — LARAVEL CLOUD (2026-12-27; ADR 0026–0032; Doc 18, partly; not a document close-out)
+
+Owner ruling: the pilot runs on Laravel Cloud, Telegram only, on Postgres 17, with a hosted search and a hosted
+virus scanner. The Ubuntu server plan is cancelled. Guide: `docs/DEPLOY-LARAVEL-CLOUD.md`.
+
+**Built**
+- `db:provision-roles` — the four database roles on a managed server, repeatable, never prints a password (ADR 0027).
+- A pooled address, or an owner-like login for tenant work, is refused on every database connection (ADR 0027).
+- Settings for two TLS caches, managed WebSockets, storage, email, the trusted edge and Octane (ADR 0028, 0029, 0032).
+- The allowed-address list inside the app; the proxy stays for Docker (ADR 0030).
+- `HostedScanner` (attachmentAV, EU). Only an explicit "clean" passes; everything else holds (ADR 0031).
+- `ops:doctor` — tests every service in plain words (ADR 0026).
+- **Defect fixed:** with AI off, every message after the first in a chat ended as a failed job (Doc 09 FS-01, Doc 06 BR-05).
+- Docker and CI use Postgres 17, in a new data volume.
+
+**Proven here** (sandbox: real Postgres 17, Redis, Meilisearch, MinIO, ClamAV, Mailpit and the mocks in containers) —
+Pest without Performance, Golden and soak, in three parts: 2,349 tests, 14 of them skipped by their own rules. All others green except 16 that this sandbox could
+not run in that shape: 4 needed a helper from another file and 1 a migrated database, and pass when run so; 11 need
+the app, Reverb, Horizon or SMPP containers, which only CI has. The 38 Performance tests (budgets not enforced) and Golden pass. Gates 17/17
+(two of them run on the host, for Node and Python). PHPStan, Pint, ESLint, vue-tsc clean.
+
+**Not proven:** no live hosted service was called (no accounts, no keys). Nothing was deployed. Restore and rollback on
+Laravel Cloud were not practised. The worker's memory was measured idle only (1.8 GiB). Browser tests: CI only.
+
+**Doc 18 acceptance criteria** (the document stays CONTINUOUS; no traceability rows added, ADR 0004)
+
+| AC | Status |
+|---|---|
+| AC-01 gate inventory | PARTIAL — 17 gates; no gate changed |
+| AC-02 parity with staging | NOT IMPLEMENTED — no staging copy |
+| AC-03 deploy and rollback | NOT IMPLEMENTED — described in the guide, not drilled |
+| AC-04 alerts and dashboards | NOT IMPLEMENTED — `ops:doctor` is run by hand and raises no alert |
+| AC-05 backup and restore | NOT IMPLEMENTED — 7 days of database history by the platform; no drill; no file backup |
+| AC-06 network | PARTIAL — address list proven in the app (`EgressGuardTest`), weaker than the proxy (ADR 0030) |
+| AC-07 load | NOT IMPLEMENTED |
+| AC-08 email senders and DMARC | NOT IMPLEMENTED |
+| AC-09 write-once audit copy | NOT IMPLEMENTED |
+| AC-10 drill calendar | NOT IMPLEMENTED — Doc 18 BR-02 makes it a launch criterion |
+
+**Known limits**
+- CLAUDE.md §3 still says PostgreSQL 16 and "all egress goes through the proxy". It is the owner's file; not edited.
+- A file held for good (scanner down for more than 15 minutes) is never scanned again; the customer sends it again.
+- With AI off, the first automatic answer still introduces itself as an AI (N-08), then hands over.
 
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
