@@ -98,7 +98,7 @@ not registered **cannot ship**.
 |---|---|---|
 | Language | PHP 8.3+ | strict types everywhere |
 | Framework | Laravel (latest stable) + **Octane/FrankenPHP** | record the exact version in `README.md` |
-| DB | PostgreSQL 16 | RLS multitenancy, JSONB, partitioned `messages` / `events` / `audit` |
+| DB | PostgreSQL 17 | RLS multitenancy, JSONB, partitioned `messages` / `events` / `audit` |
 | Cache/queues | Redis 7, **two instances** | `redis-volatile` (cache, presence, rate limits, `allkeys-lru`) vs `redis-durable` (queues, outbox, timers, `appendonly yes`) — never merge them |
 | Queues | Horizon, **per-family supervisors** | telegram-in/out, webchat-in/out, media, ai, sms, automation, reports, outbox-relay, audit |
 | Realtime | Laravel Reverb | pub/sub backplane on redis-volatile |

@@ -7,7 +7,7 @@ the database roles and never prints passwords. Do not use the connection pooler.
 
 ## Context
 
-CLAUDE.md §3 says PostgreSQL 16. Laravel Cloud offers 17, 18 and 19. The roles were made by
+CLAUDE.md §3 said PostgreSQL 16. Laravel Cloud offers 17, 18 and 19. The roles were made by
 `docker/postgres/init/01-roles.sql`, which needs a superuser; a managed server gives none. Its
 default login is the database OWNER, which bypasses row security (N-01).
 
@@ -24,11 +24,16 @@ default login is the database OWNER, which bypasses row security (N-01).
    `-pooler` address on every connection, and an owner-like login on the tenant connection. It
    checks each new connection, in every environment (Doc 01 SEC-01).
 
+5. **Encryption is judged from our side.** The provider ends TLS in front of Postgres, so Postgres
+   reports "not encrypted" (`pg_stat_ssl`) for a connection that is. With `DB_SSLMODE=require` the
+   client library opens no connection without TLS; `ops:doctor` relies on that, and asks Postgres
+   only when nothing is required.
+
 ## Consequences
 
 - **No pooler, because** `app.tenant_id` and the lanes' advisory locks belong to one database
   session. A pooler shares sessions between strangers.
-- CLAUDE.md §3 still says 16. It is the owner's file, so it was not edited.
+- CLAUDE.md §3 says 17 since the owner's ruling of 2026-12-27.
 - The owner login stays in the environment, because the platform puts it there. After the first
   deploy it can be replaced (see the guide).
 - Proof: `RoleProvisionerTest`, `DatabaseLoginGuardTest`, and the isolation suite on Postgres 17.

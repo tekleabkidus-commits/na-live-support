@@ -20,13 +20,16 @@ channels and replaces the attached storage disk.
    settings, chosen by `laravel_cloud()` where the platform tells us, and nothing in domain code.
 2. **What Laravel Cloud changes at start-up is put right again** in `ManagedHostServiceProvider`:
    the log cleaner (Doc 02 SEC-08) on its log channels, and storage errors that are loud
-   (Doc 04 T-04).
+   (Doc 04 T-04). Two more things: the build saves its own log channel (`LOG_STACK=stderr`), so the
+   running app takes the channel from its own variables; and the app starts with nothing attached
+   yet, so that `ops:doctor` can say what is missing.
 3. **Processes.** One App cluster (Octane) serves the web. One worker cluster with exactly one
    replica runs `horizon`, `outbox:relay` and `lanes:supervise`, one process each, and the
    scheduler. We do not use Laravel Cloud's managed queues: our worker groups per family
    (CLAUDE.md §3) live in Horizon.
 4. **`ops:doctor`** tests every service by using it and answers in plain words. The processes that
    have no other sign of life leave a mark in the queue cache (`Heartbeat`).
+   Log lines never appear on its screen; they go to the platform's log.
 5. **AI, SMS and website chat are off.** AI and SMS addresses are refused (`EGRESS_OFF=ai,sms`,
    ADR 0030), whatever a screen says. Website chat is off because no widget is created;
    `ops:doctor` warns when one exists.
@@ -37,6 +40,9 @@ channels and replaces the attached storage disk.
 
 ## Consequences
 
+- **Nobody is flagged for a gambling problem automatically.** The two checks (Doc 09 FR-13) are AI
+  calls. With AI off, such a message gets no flag, does not reach the Responsible Gaming queue and
+  gets the normal first answer. Agents must do it by hand; the guide says how. Nothing was built.
 - The customer's first answer still says "I'm an AI assistant" before it hands over. N-08 forbids
   removing that sentence, and it is sent by the AI path. The owner should know this wording.
 - Doc 18's own servers, restore drill in CI, staging copy and dashboards are not built by this.

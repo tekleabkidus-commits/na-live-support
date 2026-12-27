@@ -318,7 +318,14 @@ not run in that shape: 4 needed a helper from another file and 1 a migrated data
 the app, Reverb, Horizon or SMPP containers, which only CI has. The 38 Performance tests (budgets not enforced) and Golden pass. Gates 17/17
 (two of them run on the host, for Node and Python). PHPStan, Pint, ESLint, vue-tsc clean.
 
-**Not proven:** no live hosted service was called (no accounts, no keys). Nothing was deployed. Restore and rollback on
+**After the review on a real Laravel Cloud test app** (Postgres 17: `db:provision-roles` twice, 118 migrations, 112
+separated tables — run by the owner's setup session, not here). Fixed, each with a test that was red before:
+- The app did not start without a bucket, nor without WebSockets. It does now, and `ops:doctor` names what is missing.
+- `ops:doctor` called an encrypted database connection unencrypted.
+- The running app kept the build's log channel. Log lines no longer appear on the `ops:doctor` screen.
+- The test helper `ManagedHost` read CI's `.env` again and put Docker's settings back; six tests were red in CI for it.
+
+**Not proven:** no live hosted service was called (no accounts, no keys). Restore and rollback on
 Laravel Cloud were not practised. The worker's memory was measured idle only (1.8 GiB). Browser tests: CI only.
 
 **Doc 18 acceptance criteria** (the document stays CONTINUOUS; no traceability rows added, ADR 0004)
@@ -337,7 +344,9 @@ Laravel Cloud were not practised. The worker's memory was measured idle only (1.
 | AC-10 drill calendar | NOT IMPLEMENTED — Doc 18 BR-02 makes it a launch criterion |
 
 **Known limits**
-- CLAUDE.md §3 still says PostgreSQL 16 and "all egress goes through the proxy". It is the owner's file; not edited.
+- **With AI off nobody is flagged for a gambling problem automatically** (Doc 09 FR-13 needs AI). Agents flag by hand,
+  and by default only the Super Admin role may. The guide, step 7, says how. Nothing was built for it.
+- CLAUDE.md §3 says PostgreSQL 17 since the owner's ruling. It still says "all egress goes through the proxy" (ADR 0030).
 - A file held for good (scanner down for more than 15 minutes) is never scanned again; the customer sends it again.
 - With AI off, the first automatic answer still introduces itself as an AI (N-08), then hands over.
 

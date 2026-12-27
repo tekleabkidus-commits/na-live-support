@@ -218,6 +218,9 @@ TELEGRAM_WEBHOOK_BASE=https://support.yourcompany.com
 EGRESS_OFF=ai,sms
 ```
 
+Laravel Cloud uses another log channel (`stderr`) while it builds. That is normal: the running app uses
+`laravel-cloud-socket`, as written here. In `ops:doctor`, the line `log cleaner` shows which one is in use.
+
 Leave out every line you do not need. The words on the right are explanations; do not type them.
 
 **Do not set:** `DB_URL`, `EGRESS_MODE`, `TRUSTED_PROXIES`, `MEDIA_SSE`, `AWS_TEMPORARY_URL`. Laravel
@@ -301,6 +304,31 @@ Telegram bot in the admin screens; that is the only place where its token is typ
 3. **A photo.** Send one from the phone. It must appear in the inbox after some seconds.
 
 Run `ops:doctor` once more. The bot must show `OK`.
+
+### Customers with a gambling problem: your agents must flag them by hand
+
+**While AI is off, the platform does NOT notice these messages by itself.** A customer who writes
+"I cannot stop, I lost my rent" gets the normal first answer and waits in the normal queue. A person
+must see it and act. Tell every agent this before the first day.
+
+**Before the first day, give the right to your agents.** At the start only the **Super Admin** role may
+see or set this flag; other people do not even see the button.
+
+1. Open `https://support.yourcompany.com/admin/roles`. Press **Edit** beside the role (for example *Agent*).
+2. Turn on **See RG flags** and **Set RG flags**. Save. If it says *Waiting for approval*, a second
+   admin must approve it.
+3. Do this for each role that answers customers. Check it with a normal agent's login.
+
+**What the agent does when a customer shows a gambling problem:**
+
+1. Open `https://support.yourcompany.com/customers`, search for the customer and open the profile.
+   (The inbox has no link to this page yet, so save it as a bookmark.)
+2. Go to **Responsible gambling**, write the reason, and press **Set RG flag**.
+3. Go back to the ticket and press **Escalate…**, so that a supervisor looks at it now.
+
+**The flag does not move the ticket that is already open.** It works from the customer's next ticket:
+that one goes to the **Responsible Gaming** queue. So step 3 is needed. Make sure that somebody is a
+member of that queue: `https://support.yourcompany.com/admin/organization`.
 
 ---
 
