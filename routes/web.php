@@ -192,6 +192,10 @@ Route::middleware([
         ->middleware('permission:org.departments.manage')->name('org.screens.department.wizard');
     Route::post('organization/queues/{queueId}/deactivate', [App\Http\Controllers\Admin\OrgScreensController::class, 'deactivateQueue'])
         ->middleware(['permission:org.queues.manage', 'audit:org.queue.deactivated'])->name('org.screens.queue.deactivate');
+    // ADR 0022: Backoffice → People → Users. The page's own key is the one its actions need.
+    Route::get('staff', [App\Http\Controllers\Admin\StaffController::class, 'index'])
+        ->middleware('permission:admin.users.manage')
+        ->name('staff.screens.index');
     Route::get('roles', [App\Http\Controllers\Admin\RbacScreensController::class, 'roles'])
         ->middleware('permission:admin.roles.view')
         ->name('rbac.screens.roles');

@@ -53,6 +53,17 @@ return [
         'create_queue' => 'ወረፋ ፍጠር',
         'set_default' => 'ነባሪ ወረፋ አዘጋጅ',
     ],
+    // ADR 0022: ሰውን ወደ ክፍል ወይም ወረፋ መጨመር።
+    'add' => [
+        'department_people' => 'ወደዚህ ክፍል መዳረሻ የተሰጣቸው ሰዎች',
+        'nobody' => 'እስካሁን ማንም የለም',
+        'to_department' => 'ሰው ወደ :name ጨምር',
+        'to_queue' => 'ሰው ወደ :name ጨምር',
+        'choose' => 'ሰው ይምረጡ',
+        'button' => 'ጨምር',
+        'everyone' => 'በሠራተኞች ዝርዝርዎ ያሉ ሁሉ አስቀድመው እዚህ አሉ።',
+        'failed' => 'ሰውየውን መጨመር አልተቻለም። እባክዎ እንደገና ይሞክሩ።',
+    ],
     'teams' => [
         'members' => ':count አባላት · :departments ያካልላል',
         'lead' => 'መሪ',

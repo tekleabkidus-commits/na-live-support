@@ -6,6 +6,7 @@
 // locked starvation row's caption is programmatically associated, countdown chips follow
 // the platform SR cadence (CountdownChip).
 import { computed, ref } from 'vue';
+import AddPerson from '../../../Components/Org/AddPerson.vue';
 import CountdownChip from '../../../Components/Rbac/CountdownChip.vue';
 
 type Dept = {
@@ -20,6 +21,7 @@ type Dept = {
     is_active: boolean;
     queue_count: number;
     updated_at: string | null;
+    people: { id: string; name: string }[];
 };
 type TeamMember = {
     user_id: string;
@@ -76,6 +78,7 @@ const props = defineProps<{
     departments: Dept[];
     teams: Team[];
     queues: Queue[];
+    staff: { id: string; name: string; email: string }[];
 }>();
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -238,6 +241,17 @@ async function giveAccess(departmentId: string, userId: string): Promise<void> {
     await post(`/admin/organization/departments/${departmentId}/access`, { user_id: userId });
     window.location.reload();
 }
+// ADR 0022: both adds use the doors that already existed; a refusal is shown, never swallowed.
+const addFailed = ref<string | null>(null);
+async function addPerson(key: string, url: string, userId: string): Promise<void> {
+    addFailed.value = null;
+    const response = await post(url, { user_id: userId }).catch(() => null);
+    if (response?.ok) reloadPage();
+    else addFailed.value = key;
+}
+function peopleNames(dept: Dept): string {
+    return dept.people.map((person) => person.name).join(', ') || t.add.nobody;
+}
 function strategyGlyph(strategy: string): string {
     return strategy === 'round_robin' ? '⟳' : strategy === 'load_based' ? '⚖' : '◎';
 }
@@ -286,12 +300,17 @@ function strategyLabel(strategy: string): string {
                         aria-current="page"
                         >{{ t.nav.organization }}</span
                     >
-                    <span
-                        v-for="key in ['people', 'channels']"
-                        :key="key"
+                    <a
+                        href="/admin/staff"
+                        data-testid="org-nav-people"
                         class="rounded-md px-2 py-1.5"
                         :style="{ color: 'var(--ds-text-primary)' }"
-                        >{{ t.nav[key] }}</span
+                        >{{ t.nav.people }}</a
+                    >
+                    <span
+                        class="rounded-md px-2 py-1.5"
+                        :style="{ color: 'var(--ds-text-primary)' }"
+                        >{{ t.nav.channels }}</span
                     >
                     <!-- P-NAV (S12, countersigned): the three siblings Doc 12 now owns are REAL links; the drawn set is unchanged. -->
                     <a
@@ -610,6 +629,44 @@ function strategyLabel(strategy: string): string {
                                             }}
                                         </p>
                                     </div>
+                                </div>
+                                <!-- ADR 0022: who was given this department, and the add control -->
+                                <div class="mt-3" :data-department-people="dept.slug">
+                                    <p
+                                        class="mb-1 text-[11px] font-semibold"
+                                        :style="{ color: 'var(--ds-text-secondary)' }"
+                                    >
+                                        {{ t.add.department_people }}
+                                    </p>
+                                    <p class="text-[12.5px]">
+                                        {{ peopleNames(dept) }}
+                                    </p>
+                                    <AddPerson
+                                        v-if="can['org.departments.manage']"
+                                        :label="tr(t.add.to_department, { name: deptName(dept) })"
+                                        :placeholder="t.add.choose"
+                                        :button="t.add.button"
+                                        :everyone="t.add.everyone"
+                                        :staff="staff"
+                                        :taken="dept.people.map((p) => p.id)"
+                                        :busy="saving"
+                                        testid="dept-add-person"
+                                        @add="
+                                            void addPerson(
+                                                dept.id,
+                                                `/admin/organization/departments/${dept.id}/access`,
+                                                $event,
+                                            )
+                                        "
+                                    />
+                                    <p
+                                        v-if="addFailed === dept.id"
+                                        role="alert"
+                                        class="mt-1 text-[11.5px]"
+                                        :style="{ color: 'var(--ds-danger-strong)' }"
+                                    >
+                                        {{ t.add.failed }}
+                                    </p>
                                 </div>
                                 <!-- J05: the danger zone -->
                                 <div
@@ -1372,6 +1429,32 @@ function strategyLabel(strategy: string): string {
                                             >
                                         </div>
                                     </div>
+                                    <AddPerson
+                                        v-if="can['org.queues.manage']"
+                                        :label="tr(t.add.to_queue, { name: queue.name })"
+                                        :placeholder="t.add.choose"
+                                        :button="t.add.button"
+                                        :everyone="t.add.everyone"
+                                        :staff="staff"
+                                        :taken="queue.members.map((m) => m.user_id)"
+                                        :busy="saving"
+                                        testid="queue-add-person"
+                                        @add="
+                                            void addPerson(
+                                                queue.id,
+                                                `/admin/organization/queues/${queue.id}/members/add`,
+                                                $event,
+                                            )
+                                        "
+                                    />
+                                    <p
+                                        v-if="addFailed === queue.id"
+                                        role="alert"
+                                        class="mt-1 text-[11.5px]"
+                                        :style="{ color: 'var(--ds-danger-strong)' }"
+                                    >
+                                        {{ t.add.failed }}
+                                    </p>
                                     <p
                                         class="mb-1.5 mt-4 text-[11px] font-semibold"
                                         :style="{ color: 'var(--ds-text-secondary)' }"

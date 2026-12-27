@@ -53,6 +53,17 @@ return [
         'create_queue' => 'Create a queue',
         'set_default' => 'Set a default queue',
     ],
+    // ADR 0022: adding a person to a department or a queue.
+    'add' => [
+        'department_people' => 'People given access to this department',
+        'nobody' => 'No one yet',
+        'to_department' => 'Add a person to :name',
+        'to_queue' => 'Add a person to :name',
+        'choose' => 'Choose a person',
+        'button' => 'Add',
+        'everyone' => 'Everyone on your staff list is already here.',
+        'failed' => 'The person could not be added. Please try again.',
+    ],
     'teams' => [
         'members' => ':count members · spans :departments',
         'lead' => 'Lead',
