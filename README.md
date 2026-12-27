@@ -3,6 +3,8 @@
 AI-first, white-label customer support platform for betting operators.
 Ethiopia first: Amharic + English, Telegram-dominant, local SMS gateways.
 
+**Putting it online:** [docs/DEPLOY-LARAVEL-CLOUD.md](docs/DEPLOY-LARAVEL-CLOUD.md).
+
 **Start here:** [CLAUDE.md](CLAUDE.md) is the project constitution. The 19
 specification documents in [docs/](docs/) are law. [docs/BUILD-STATUS.md](docs/BUILD-STATUS.md)
 says what is actually built and proven.
@@ -14,7 +16,7 @@ says what is actually built and proven.
 | PHP | 8.4.23 |
 | Laravel | **13.23.0** |
 | Octane / FrankenPHP | 2.18.0 / `dunglas/frankenphp:1-php8.4` image |
-| PostgreSQL | 16 (`postgres:16` image) |
+| PostgreSQL | 17 (`pgvector/pgvector:pg17` image; ADR 0027) |
 | Redis | 7 (`redis:7` image) × 2 instances |
 | Horizon | 5.48.1 |
 | Reverb | 1.11.0 |
@@ -58,7 +60,7 @@ Changing `composer.json`, `package.json` or the Dockerfile still needs `make up`
 ## Stack topology (docker/compose.yaml)
 
 App, worker (Horizon, 11 queue-family supervisors), scheduler, reverb —
-one shared image. Postgres 16 (RLS-ready; separate `app` and `platform_admin`
+one shared image. Postgres 17 (RLS-ready; separate `app` and `platform_admin`
 roles), redis-volatile (cache; LRU, no persistence) + redis-durable (queues;
 AOF) — **never merged** (ADR 0001), Meilisearch, MinIO, Mailpit, ClamAV, and
 three deterministic mock providers (`mock-telegram`, `mock-sms`, `mock-ai`)

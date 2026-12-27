@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Support\Events\OutboxRelay;
+use App\Support\Operations\Heartbeat;
 use Illuminate\Console\Command;
 use Illuminate\Database\QueryException;
 
@@ -94,6 +95,9 @@ final class RelayOutbox extends Command
                 continue;
             }
             $waitingAnnounced = false;
+            if (! $once) {
+                Heartbeat::beat(Heartbeat::RELAY);
+            }
 
             if ($relayed > 0) {
                 $this->info(sprintf('relayed %d event(s)', $relayed));

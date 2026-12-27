@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Support\Database\GuardedPostgresConnector;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Database\Events\ConnectionEstablished;
@@ -49,6 +50,9 @@ final class TenancyServiceProvider extends ServiceProvider
         $this->app->scoped(TenantContext::class);
 
         $this->app->singleton(RlsSession::class);
+
+        // Every physical Postgres connection passes through the guard (ADR 0027).
+        $this->app->bind('db.connector.pgsql', GuardedPostgresConnector::class);
     }
 
     public function boot(): void

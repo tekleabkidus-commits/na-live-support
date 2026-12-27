@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Log;
  * way to add one without deleting the enum case (AC-05's scan-timeout fixture
  * pins the behavior).
  */
-final class ClamdClient
+final class ClamdClient implements MediaScanner
 {
     private const CHUNK_BYTES = 8192;
 
@@ -30,6 +30,12 @@ final class ClamdClient
         private readonly int $port,
         private readonly int $timeoutSeconds,
     ) {}
+
+    /** clamd's own stream limit (StreamMaxLength) answers with an error, which is Unavailable. */
+    public function maxBytes(): ?int
+    {
+        return null;
+    }
 
     /**
      * @param  resource  $stream  positioned at the start of the bytes to scan

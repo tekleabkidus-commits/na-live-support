@@ -20,6 +20,18 @@ return [
     // mean direct egress — the SEC-03 test exists to catch exactly that.
     'egress_proxy' => env('MEDIA_EGRESS_PROXY', 'http://egress-proxy:8888'),
 
+    // ADR 0031. `clamd` runs beside the app in Docker; `hosted` is for a host that cannot
+    // run it. Whichever it is: no answer means the file stays on hold (EC-11).
+    'scanner' => env('MEDIA_SCANNER', laravel_cloud() ? 'hosted' : 'clamd'),
+
+    'hosted_scanner' => [
+        // The EU address is the only one on the allowlist (config/egress.php).
+        'url' => 'https://eu.developer.attachmentav.com/v1',
+        'key' => (string) env('MEDIA_SCANNER_KEY', ''),
+        // Fetch (60) + scan must fit in the media queue's 120-second limit.
+        'timeout_seconds' => 45,
+    ],
+
     'clamd' => [
         'host' => env('CLAMD_HOST', 'clamav'),
         'port' => (int) env('CLAMD_PORT', 3310),

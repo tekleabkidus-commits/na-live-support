@@ -95,11 +95,14 @@ final class SecurityHeaders
             default => "'none'",
         };
 
+        $media = $this->configuredOrigins('security.csp.media_src');
+
         return implode('; ', [
             "default-src 'self'",
             'script-src '.implode(' ', $script),
             'style-src '.implode(' ', $style),
-            "img-src 'self' data:",
+            implode(' ', ["img-src 'self' data:", ...$media]),
+            implode(' ', ["media-src 'self'", ...$media]),
             "font-src 'self'",
             'connect-src '.implode(' ', $connect),
             "object-src 'none'",

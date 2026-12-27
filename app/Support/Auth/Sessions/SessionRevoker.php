@@ -215,7 +215,8 @@ final class SessionRevoker
         $wireQuery = http_build_query($params + ['auth_signature' => $signature]);
 
         try {
-            $response = Http::withoutVerifying()
+            // Only the container's own self-signed certificate goes unchecked (ADR 0029).
+            $response = Http::withOptions(['verify' => config('services.reverb.verify_tls') === true])
                 ->timeout(2)
                 ->send('POST', sprintf('https://%s:%s%s?%s', $host, $port, $path, $wireQuery));
 

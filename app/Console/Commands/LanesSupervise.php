@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Domain\Foundation\Tenancy\TenantState;
+use App\Support\Operations\Heartbeat;
 use App\Support\Tenancy\PlatformActor;
 use App\Support\Tenancy\PlatformConnection;
 use Illuminate\Console\Command;
@@ -75,6 +76,7 @@ final class LanesSupervise extends Command
             }
 
             $this->reconcile($tenantIds);
+            Heartbeat::beat(Heartbeat::LANES);
             usleep(self::TICK_MICROSECONDS);
         }
 

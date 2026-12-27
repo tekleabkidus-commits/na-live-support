@@ -81,6 +81,99 @@ it('honours a trusted proxy\'s X-Forwarded-Proto rather than double-refusing', f
     $response->assertOk();
 })->skip('Trusted-proxy configuration is Doc 18 FR-12 infrastructure work; the header is not trusted yet, and trusting it before the proxy exists would be a spoofable bypass.');
 
+/*
+ * Doc 18 FR-12 / ADR 0029: on a managed host TLS ends at its edge. One EXACT
+ * address is believed; everything below is a way someone else could try to be it.
+ */
+function forwardedAs(Tests\TestCase $test, string $remoteAddr, string $url = 'http://localhost/login'): Illuminate\Testing\TestResponse
+{
+    return $test->withServerVariables([
+        'HTTP_X_FORWARDED_PROTO' => 'https',
+        'HTTP_X_FORWARDED_FOR' => '203.0.113.7',
+        'REMOTE_ADDR' => $remoteAddr,
+    ])->get($url);
+}
+
+it('believes X-Forwarded-Proto from the one configured edge address', function () {
+    config(['trustedproxy.proxies' => ['172.30.250.10']]);
+
+    forwardedAs($this, '172.30.250.10')->assertOk();
+    // The real client, not the edge: per-IP login throttling depends on this.
+    expect(request()->ip())->toBe('203.0.113.7');
+});
+
+it('refuses the same header from any other address, and from everyone by default', function () {
+    config(['trustedproxy.proxies' => ['172.30.250.10']]);
+    forwardedAs($this, '172.30.250.11')->assertStatus(426);
+    forwardedAs($this, '198.51.100.20')->assertStatus(426);
+
+    config(['trustedproxy.proxies' => []]);
+    forwardedAs($this, '172.30.250.10')->assertStatus(426);
+});
+
+it('is not opened by the framework\'s hosting-provider host names', function () {
+    // TrustProxies trusts EVERYONE when its config is null and the Host header ends in
+    // .on-forge.com — a value the client chooses. The config must never be null.
+    expect(config('trustedproxy.proxies'))->toBe([]);
+
+    forwardedAs($this, '198.51.100.20', 'http://anything.on-forge.com/login')->assertStatus(426);
+});
+
+it('drops wildcards and ranges from TRUSTED_PROXIES: an exact address or nothing', function () {
+    $read = static function (string $value): mixed {
+        $_ENV['TRUSTED_PROXIES'] = $_SERVER['TRUSTED_PROXIES'] = $value;
+        try {
+            return (require config_path('trustedproxy.php'))['proxies'];
+        } finally {
+            unset($_ENV['TRUSTED_PROXIES'], $_SERVER['TRUSTED_PROXIES']);
+        }
+    };
+
+    expect($read('*'))->toBe([])
+        ->and($read('**'))->toBe([])
+        ->and($read('REMOTE_ADDR'))->toBe([])
+        ->and($read('0.0.0.0/0'))->toBe([])
+        ->and($read('172.30.250.10, *'))->toBe(['172.30.250.10']);
+});
+
+it('never believes a forwarded host, even from the edge', function () {
+    config(['trustedproxy.proxies' => ['172.30.250.10']]);
+
+    $this->withServerVariables([
+        'HTTP_X_FORWARDED_PROTO' => 'https',
+        'HTTP_X_FORWARDED_HOST' => 'evil.example',
+        'REMOTE_ADDR' => '172.30.250.10',
+    ])->get('http://localhost/login')->assertOk();
+
+    expect(request()->getHost())->toBe('localhost');
+});
+
+/*
+ * ADR 0029: on Laravel Cloud every caller is the platform's edge, so every caller is
+ * trusted — which makes the FIRST address in X-Forwarded-For the visitor's own claim.
+ */
+it('takes the visitor address from the edge, never from what the visitor typed', function (array $headers, string $expected) {
+    config(['trustedproxy.proxies' => '*', 'trustedproxy.edge_client_address' => true]);
+
+    $this->withServerVariables($headers + ['HTTP_X_FORWARDED_PROTO' => 'https', 'REMOTE_ADDR' => '10.0.0.9'])
+        ->get('http://localhost/login')->assertOk();
+
+    expect(request()->ip())->toBe($expected);
+})->with([
+    'the edge header wins over a typed chain' => [['HTTP_X_FORWARDED_FOR' => '203.0.113.66, 198.51.100.7', 'HTTP_CF_CONNECTING_IP' => '198.51.100.7'], '198.51.100.7'],
+    'without it, the last hop, not the first' => [['HTTP_X_FORWARDED_FOR' => '203.0.113.66, 198.51.100.7'], '198.51.100.7'],
+    'nonsense is dropped' => [['HTTP_X_FORWARDED_FOR' => 'evil, 1.2.3'], '10.0.0.9'],
+    'IPv6 visitors' => [['HTTP_CF_CONNECTING_IP' => '2001:db8::7'], '2001:db8::7'],
+]);
+
+it('ignores the edge header everywhere else', function () {
+    $this->withServerVariables(['HTTP_CF_CONNECTING_IP' => '203.0.113.66', 'REMOTE_ADDR' => '198.51.100.20'])
+        ->get('https://localhost/login')->assertOk();
+
+    expect(config('trustedproxy.edge_client_address'))->toBeFalse()
+        ->and(request()->ip())->toBe('198.51.100.20');
+});
+
 it('marks the session cookie secure and http-only in every environment', function () {
     // FR-10's cookie flags. Same reasoning as above: asserted in testing, where
     // the stock framework default would be to relax them.

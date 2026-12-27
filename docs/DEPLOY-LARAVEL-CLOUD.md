@@ -1,0 +1,406 @@
+# Putting Na Live Support online with Laravel Cloud
+
+For the owner and for the session that does the setup. Decisions: ADR 0026 to 0032.
+
+**The pilot is Telegram only.** AI, SMS and website chat stay off.
+
+**Never put a password, a token or a key in a chat, an email or a screenshot.** Type it only into
+the Laravel Cloud page or into the program that needs it, and keep a copy in a password manager.
+
+**What is proven and what is not.** The code, the four database logins, row security and all 118
+table updates were tested on Postgres 17. The live services (search, scanner, email, WebSockets,
+storage) were tested only against local copies or test answers, because nobody has the accounts yet.
+`php artisan ops:doctor` (step 6) is the first real test of each one.
+
+---
+
+## 1. What to buy or create
+
+| What | Why | Choose |
+|---|---|---|
+| **Laravel Cloud, Growth plan** | Runs everything. The Starter plan has no size large enough for our worker. | Region **Frankfurt** |
+| **A domain name** | The address of the platform | Use a sub-name: `support.yourcompany.com` |
+| **Meilisearch Cloud** | Search | Smallest plan, **Frankfurt** |
+| **attachmentAV** | Virus scanner | The API plan, **EU** region. It has a 14-day trial. |
+| **Resend** | Email: invitations and password resets | EU region. Verify your domain there. |
+| **A Telegram bot** | The pilot's channel | Made in Telegram with **@BotFather** |
+
+**Before the first real customer**, ask attachmentAV, Meilisearch and Resend for a *data-processing
+agreement* (DPA) and keep it. Payment screenshots pass through the scanner, and names and messages
+are copied into search. Also check with a lawyer that customer data may be kept in Germany.
+
+Use a sub-name, not `yourcompany.com` itself: the platform tells browsers to use only secure
+connections for its address and everything under it.
+
+## 2. Monthly cost
+
+In US dollars, Frankfurt, read on 2026-12-27, before tax. Laravel Cloud charges by use, so the
+real bill moves a little.
+
+| Laravel Cloud | Size | About |
+|---|---|---|
+| Growth plan | with $5 of credit | $20 − $5 |
+| App (web) | Flex 2 GiB, 1 copy | $28 |
+| Worker | Pro 1 vCPU, 4 GiB, 1 copy | $34 |
+| Postgres 17 | 0.25 to 1 unit, never asleep | $19 when quiet, up to $77 when always busy |
+| Postgres storage and 7 days of history | first few GB | $2 to $5 |
+| Two Valkey caches | 250 MB each | $12 |
+| WebSockets | 100 open browser tabs | $5 |
+| File storage | $0.02 for each GB | $1 |
+| **Laravel Cloud together** | | **about $115 to $120, up to $180** |
+
+| Other companies | About |
+|---|---|
+| Meilisearch Cloud, smallest | $20 |
+| attachmentAV, 50,000 scans | €49 |
+| Resend | free up to 3,000 emails a month and 100 a day, then $20 |
+| Domain | $1 to $2 |
+| **Other companies together** | **about $75 to $100** |
+
+**Total: about $190 to $280 a month.**
+
+Sources: [Laravel Cloud](https://laravel.com/cloud/docs/pricing),
+[Meilisearch](https://www.meilisearch.com/pricing),
+[attachmentAV](https://attachmentav.com/pricing/virus-malware-scan-api/),
+[Resend](https://resend.com/docs/knowledge-base/what-is-resend-pricing).
+Set a spending limit in Laravel Cloud: **Organization > Settings > Billing > Spending limit**.
+Use alerts only: the other choice switches the platform off when the limit is reached.
+
+Why 4 GiB for the worker: with no work at all, its 17 worker groups already used 1.6 GiB in our
+test, and the relay, the lanes and the scheduler about 0.15 GiB more. When it is busy, Horizon may
+double its workers (34), so we expect up to about 3.5 GiB; that was not measured. Each further company
+adds one small lane process (about 50 MB). The web size was not measured either;
+start with 2 GiB and look at the graph after a week.
+
+### Why attachmentAV
+
+| | attachmentAV | Scanii | Verisys (Ionx) |
+|---|---|---|---|
+| Price a month | €49 for 50,000 scans | $49 for 1,000; $99 for 5,000; $199 for 10,000 | $39 for 1,000; $79 for 5,000; $199 for 15,000 |
+| Privacy | EU; says it deletes the file right after the scan; says ISO 27001 and GDPR | EU possible; deletes the file; keeps the result up to 400 days | EU; says it deletes the file immediately |
+
+Links and details: [ADR 0031](adr/0031-hosted-virus-scanner.md). We send only the file itself: no
+name, no phone number, no company.
+
+---
+
+## 3. Create the resources
+
+In Laravel Cloud, make the application from the GitHub repository, branch `main`, region
+**Frankfurt**. Then turn off **push to deploy** (Settings > Deployments), so nothing goes live
+without you.
+
+| Resource | Exactly |
+|---|---|
+| **Runtime** | PHP **8.4**, Node **22** |
+| **App cluster** | Flex 2 GiB · 1 replica · **Use Octane as runtime: on** · scale to zero: **off** · scheduler: **off** |
+| **Worker cluster** | Pro 1 vCPU 4 GiB · **exactly 1 replica, no autoscaling** · stays awake · scheduler: **on** |
+| **Database** | Laravel Serverless Postgres, version **17** (not the default 19) · Frankfurt · 0.25 to 1 unit · scale to zero: **off** · history **7 days** |
+| **Cache 1** `na-volatile` | Laravel Valkey 250 MB · rule **allkeys-lru** · scale to zero: **off** |
+| **Cache 2** `na-durable` | Laravel Valkey 250 MB · rule **noeviction** · scale to zero: **off** |
+| **WebSockets** | 100 connections, attached |
+| **Bucket** | Laravel Object Storage · **private** · jurisdiction **European Union** · disk name **`media`** · default disk |
+| **Domain** | `support.yourcompany.com` |
+
+Do **not** make a "managed queue". Horizon does that work.
+
+Laravel Cloud attaches only one cache to an environment. Attach neither or one, it does not matter:
+we name both caches in full below. Their addresses are at **Organization > Resources > Caches >
+(the cache) > View credentials**.
+
+### The background processes
+
+On the **worker cluster**, add three **custom** background processes, **1 process each**:
+
+```
+php artisan horizon
+```
+```
+php artisan outbox:relay
+```
+```
+php artisan lanes:supervise
+```
+
+| Process | What it does | If it stops |
+|---|---|---|
+| `horizon` | all the work in the queues | nothing happens after a message arrives |
+| `outbox:relay` | passes events on | no ticket, no live update |
+| `lanes:supervise` | sends replies, one lane process for each company | customers get no answer |
+| scheduler (the switch) | timers, clean-up, checks | deadlines and reminders do not run |
+
+Never run the scheduler on two clusters. The App cluster runs no background process.
+
+### Build and deploy commands
+
+**Build commands** (Settings > Deployments):
+
+```
+composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
+npm ci
+npm run build
+npm --prefix widget ci
+npm --prefix widget run build
+php artisan optimize
+```
+
+**Deploy commands — for the first deploy:**
+
+```
+php artisan db:provision-roles
+php artisan migrate --force --database=pgsql_migrator
+```
+
+After the first deploy works, take the first line out again (step 5).
+
+**Health checks:** startup and readiness ask `/up`. Leave liveness on its default.
+
+---
+
+## 4. Settings
+
+Laravel Cloud fills in by itself: `APP_KEY`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`,
+`DB_PASSWORD`, all `REVERB_…` and the storage settings. Do not type those.
+
+**Save a copy of `APP_KEY` in your password manager today.** Without it, a restored database cannot
+read the Telegram tokens and the two-factor codes.
+
+### Normal settings (Settings > General > environment variables)
+
+```
+APP_NAME="Na Live Support"
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://support.yourcompany.com
+APP_MAINTENANCE_DRIVER=cache
+
+LOG_CHANNEL=stack
+LOG_STACK=laravel-cloud-socket
+LOG_LEVEL=info
+
+DB_CONNECTION=pgsql
+DB_SSLMODE=require
+DB_APP_USERNAME=app
+DB_MIGRATOR_USERNAME=migrator
+DB_PLATFORM_USERNAME=platform_admin
+
+CACHE_STORE=redis
+QUEUE_CONNECTION=redis
+SESSION_DRIVER=tenant-redis
+SESSION_CONNECTION=volatile
+SESSION_SECURE_COOKIE=true
+BROADCAST_CONNECTION=reverb
+OCTANE_SERVER=frankenphp
+
+REDIS_CLIENT=phpredis
+REDIS_VOLATILE_SCHEME=tls
+REDIS_VOLATILE_HOST=            the host of na-volatile
+REDIS_VOLATILE_PORT=            its port
+REDIS_VOLATILE_USERNAME=        its user name, if the page shows one
+REDIS_DURABLE_SCHEME=tls
+REDIS_DURABLE_HOST=             the host of na-durable
+REDIS_DURABLE_PORT=             its port
+REDIS_DURABLE_USERNAME=         its user name, if the page shows one
+
+MEILISEARCH_HOST=               like https://ms-xxxx.fra.meilisearch.io
+MEDIA_DISK=media
+MEDIA_SCANNER=hosted
+
+MAIL_MAILER=smtp
+MAIL_SCHEME=smtps
+MAIL_HOST=smtp.resend.com
+MAIL_PORT=465
+MAIL_USERNAME=resend
+MAIL_FROM_ADDRESS=              an address of your verified domain
+MAIL_FROM_NAME="Na Live Support"
+
+TELEGRAM_WEBHOOK_BASE=https://support.yourcompany.com
+EGRESS_OFF=ai,sms
+```
+
+Laravel Cloud uses another log channel (`stderr`) while it builds. That is normal: the running app reads
+`LOG_CHANNEL`, `LOG_STACK` and `LOG_LEVEL` from its `.env` file, so it uses `laravel-cloud-socket`, as
+written here. In `ops:doctor`, the line `log cleaner` shows which one is in use.
+
+Leave out every line you do not need. The words on the right are explanations; do not type them.
+
+**Do not set:** `DB_URL`, `EGRESS_MODE`, `TRUSTED_PROXIES`, `MEDIA_SSE`, `AWS_TEMPORARY_URL`. Laravel
+Cloud needs none of them, and some would break a protection.
+
+**Never add `-pooler` to `DB_HOST`.** The platform refuses to start with it, because it keeps the
+companies apart with a setting that belongs to one direct connection.
+
+### Secret settings (Organization > Settings > Secrets, then link them to the environment)
+
+Laravel Cloud never shows a secret again after you save it.
+
+| Name | Where it comes from |
+|---|---|
+| `DB_APP_PASSWORD` | make one: 40 random letters and digits |
+| `DB_MIGRATOR_PASSWORD` | make another one |
+| `DB_PLATFORM_PASSWORD` | make another one |
+| `REDIS_VOLATILE_PASSWORD` | credentials page of `na-volatile` |
+| `REDIS_DURABLE_PASSWORD` | credentials page of `na-durable` |
+| `MEILISEARCH_KEY` | Meilisearch: the **Default Admin API Key**, not the master key |
+| `MEDIA_SCANNER_KEY` | attachmentAV: the API key for the EU region |
+| `MAIL_PASSWORD` | Resend: an API key that may only send |
+
+Make the three database passwords in your password manager. Only letters and digits, at least 32
+of them, all three different. The command in step 5 refuses anything weaker.
+
+---
+
+## 5. The first deploy
+
+1. Check that both deploy commands from step 3 are there. Press **Deploy**.
+2. Open the log of the deployment. **You should see** lines that start with `OK`, no `PROBLEM`, and
+   then the table updates. The passwords are never shown.
+3. Remove `php artisan db:provision-roles` from the deploy commands. Leave the `migrate` line.
+4. Optional, but safer: add two custom settings, `DB_USERNAME=app` and `DB_PASSWORD` with the same
+   value as `DB_APP_PASSWORD`. Then the owner login of the database is no longer inside the app.
+   Take them out again whenever you need `db:provision-roles`.
+5. Press **Deploy** again.
+
+`db:provision-roles` may be run again at any time. It repairs the logins and sets the passwords from
+the settings. It is how you change a database password: change the secret, put the line back for one
+deploy, then remove it.
+
+## 6. Check everything
+
+Open **Commands > Open console** and run:
+
+```
+php artisan ops:doctor
+```
+
+It tests every service by using it, and leaves nothing behind. Each line begins with:
+
+- `OK` — works.
+- `WARNING` — works, but read the sentence.
+- `PROBLEM` — does not work or is not safe. The sentence says what to do. Start with the first one.
+
+The first time, run it with your own address to get one real test email:
+
+```
+php artisan ops:doctor --mail-to=you@yourcompany.com
+```
+
+Expected in the beginning: `WARNING Telegram: No bot is connected yet`. If the queue cache gives a
+`WARNING` about saving every change to disk, read ADR 0028; the pilot can run with it.
+
+## 7. Start the first company
+
+```
+php artisan tenant:create --name="Company name" --admin-name="Your Name" --admin-email=you@yourcompany.com
+```
+
+You get an email with a link. Choose a password and turn on two-factor sign-in. Then connect the
+Telegram bot in the admin screens; that is the only place where its token is typed.
+
+**Three checks before real customers:**
+
+1. **Your own address.** Sign in and open the page with your signed-in devices (Security > Devices). The
+   address there must be the one you see at a "what is my IP" page. If not, stop and report it.
+2. **A message both ways.** Write to the bot from a phone, answer in the inbox, see the answer.
+3. **A photo.** Send one from the phone. It must appear in the inbox after some seconds.
+
+Run `ops:doctor` once more. The bot must show `OK`.
+
+### Customers with a gambling problem: your agents must flag them by hand
+
+**While AI is off, the platform does NOT notice these messages by itself.** A customer who writes
+"I cannot stop, I lost my rent" gets the normal first answer and waits in the normal queue. A person
+must see it and act. Tell every agent this before the first day.
+
+**Before the first day, give the right to your agents.** At the start only the **Super Admin** role may
+see or set this flag; other people do not even see the button.
+
+1. Open `https://support.yourcompany.com/admin/roles`. Press **Edit** beside the role (for example *Agent*).
+2. Turn on **See RG flags** and **Set RG flags**. Save. If it says *Waiting for approval*, a second
+   admin must approve it.
+3. Do this for each role that answers customers. Check it with a normal agent's login.
+
+**What the agent does when a customer shows a gambling problem:**
+
+1. Open `https://support.yourcompany.com/customers`, search for the customer and open the profile.
+   (The inbox has no link to this page yet, so save it as a bookmark.)
+2. Go to **Responsible gambling**, write the reason, and press **Set RG flag**.
+3. Go back to the ticket and press **Escalate…**, so that a supervisor looks at it now.
+
+**The flag does not move the ticket that is already open.** It works from the customer's next ticket:
+that one goes to the **Responsible Gaming** queue. So step 3 is needed. Make sure that somebody is a
+member of that queue: `https://support.yourcompany.com/admin/organization`.
+
+---
+
+## 8. Every day
+
+- Run `php artisan ops:doctor` once a day in the pilot, and always after a deploy.
+- **A new version:** press **Deploy**. Customers do not notice it. The deploy runs the table updates.
+- **Logs** are kept for 7 days on the Growth plan.
+
+| What you see | What to do |
+|---|---|
+| Photos stay "scanning" | `ops:doctor`, line `virus scanner`. Usual cause: the monthly number of scans is used up. Such a photo is never let through; after 15 minutes staff see a mark, and the customer must send it again. |
+| A customer cannot send a file | Files over 10 MB are refused, because the scanner cannot take them. The customer is told. |
+| Replies do not leave | `ops:doctor`, line `message lanes` |
+| Nothing changes on the screen by itself | line `live updates` |
+| Page says 426 | The site was opened without https |
+
+## 9. Backup and restore
+
+| Data | Backup |
+|---|---|
+| **Database** (companies, customers, messages, tickets, audit) | Laravel Cloud keeps every change for **7 days**. You can go back to any minute. |
+| **Photos and files** | **No backup.** Laravel Cloud describes none for buckets. A deleted file is gone. |
+| **Search** | not needed; it can be made again from the database |
+| **Caches** | not needed; but the queue cache holds waiting work, so never empty it by hand |
+| **`APP_KEY` and secrets** | your password manager. Do this today. |
+
+All of this is inside one Laravel Cloud account. If the account is lost, the backup is lost too. For
+a second copy at another place, somebody with the rights must run this from their own computer once a
+week, with the *owner* login from the database page, and keep the file encrypted:
+
+```
+pg_dump --format=custom --no-owner --file=na-live-support.dump "host=… dbname=… user=… sslmode=require"
+```
+
+This weekly copy is not automatic. It is not built.
+
+### Restore the database
+
+1. **Write down the minute** you want to go back to. Everything written after it will be lost.
+2. Press **...** beside Deploy, then **Stop**. The whole platform stops, so nothing writes. Telegram
+   keeps new messages for a while and sends them again later.
+3. **Organization > Resources > Databases > (cluster) > Backups > Restore point-in-time.** Choose the
+   time and a new name. This makes a **new** cluster; the old one stays as it was.
+4. Attach the database of the new cluster to the environment.
+5. Remove `DB_USERNAME`/`DB_PASSWORD` if you added them in step 5.4. Put
+   `php artisan db:provision-roles` back as the first deploy command. Start the environment again from
+   the same **...** menu; that is a full deploy.
+6. Run `php artisan ops:doctor`. The line `stored secrets` proves that `APP_KEY` fits this database.
+7. In the console run `php artisan kb:index-rebuild` only if search shows wrong articles. Remove the
+   `db:provision-roles` line again. Delete the old cluster only after a few days.
+
+**Practise this once before the first real customer.** It has not been practised on Laravel Cloud.
+
+## 10. Go back to the version before
+
+1. **Deployments > the previous deployment > the arrow beside Redeploy > Roll back.** This takes back
+   the code *and the settings* of that day. It works only for the one deployment before the current.
+2. For an older version: open it and press **Redeploy**.
+3. Run `ops:doctor`.
+
+**Going back does not undo table updates**, and it does not need to: our updates only add, and remove
+nothing in the same version (CLAUDE.md C-12). Never run `migrate:rollback` or `migrate:fresh` here;
+the second one deletes everything.
+
+If the data itself was damaged, use step 9 instead.
+
+## 11. What is different from our own Docker stack
+
+- The list of allowed addresses is checked **inside the app**, not by a separate machine. That is
+  weaker: it stops mistakes and bad links, not a program an attacker has taken over (ADR 0030).
+- Files up to 10 MB instead of 25 MB.
+- When AI is off, the first automatic answer still says "I'm an AI assistant" and then hands over to
+  a person. CLAUDE.md N-08 forbids removing that sentence.

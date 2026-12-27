@@ -101,7 +101,24 @@ return Application::configure(basePath: dirname(__DIR__))
         // request whose secrets already crossed the wire in the open. Prepended
         // globally for that reason; see the middleware for why it has no
         // environment carve-out.
-        $middleware->prepend(App\Http\Middleware\RequireSecureTransport::class);
+        //
+        // The two before it exist because a managed host ends TLS at its own edge
+        // (Doc 18 FR-12, ADR 0029): whether this request is secure, and who sent it, are
+        // facts only the edge knows. The stock order runs TrustProxies later, which would
+        // answer 426 to every request there. WHO is believed: config/trustedproxy.php.
+        $middleware->prepend([
+            App\Http\Middleware\UseEdgeClientAddress::class,
+            Illuminate\Http\Middleware\TrustProxies::class,
+            App\Http\Middleware\RequireSecureTransport::class,
+        ]);
+
+        // Two headers only: the client address (rate limits, login allowlist, audit) and
+        // the scheme. NOT the forwarded host/port/prefix — nothing needs them, and an
+        // accepted-but-unneeded header is a spoofing surface (password-reset links are
+        // built from the host).
+        $middleware->trustProxies(
+            headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO,
+        );
 
         // The tenant hint is SIGNED, not secret (see TenantHint): its integrity
         // comes from an HMAC, and its authority from VerifyTenantHint comparing

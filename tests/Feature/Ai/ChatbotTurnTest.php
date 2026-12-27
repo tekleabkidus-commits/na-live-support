@@ -332,3 +332,21 @@ it('EC-01 (AC-01\'s pipeline clause): a six-message burst yields ONE coherent tu
     expect($burst)->toContain('my deposit')->toContain('can someone help me');
     expect(outboundBodies($conversation))->toHaveCount(1, 'the burst produced more than one turn');
 });
+
+it('ADR 0026 (FS-01/BR-05): with every provider refused — the pilot\'s AI-off state — the first message reaches a human with one ticket and one template, and later messages neither crash nor repeat it', function (): void {
+    [$tenantId, $customerId, $conversation] = turnTenant(chatbotEnabled: false);
+    $driver = new FakeDriver(new FixturesOnlyEgress); // nothing scripted: every call throws
+    app(ProviderRegistry::class)->swap('fake-off', $driver);
+    config(['ai.default_routing.fast' => [['provider' => 'fake-off', 'model' => 'm']], 'ai.default_routing.strong' => [['provider' => 'fake-off', 'model' => 'm']]]);
+
+    turnInbound($tenantId, $conversation, $customerId, '[FIXTURE] where is my withdrawal?');
+    $firstReply = outboundBodies($conversation);
+    expect($firstReply)->toHaveCount(1)
+        ->and(DB::table('tickets')->where('conversation_id', $conversation->identifier())->count())->toBe(1);
+
+    turnInbound($tenantId, $conversation, $customerId, '[FIXTURE] are you there?');
+    turnInbound($tenantId, $conversation, $customerId, '[FIXTURE] hello?');
+
+    expect(outboundBodies($conversation))->toBe($firstReply)
+        ->and(DB::table('tickets')->where('conversation_id', $conversation->identifier())->count())->toBe(1);
+});

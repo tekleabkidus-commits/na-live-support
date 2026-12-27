@@ -1,0 +1,60 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Support\Database;
+
+use Illuminate\Database\Connectors\PostgresConnector;
+use PDO;
+use RuntimeException;
+
+/**
+ * Refuses the two database logins that would switch tenant isolation off without a
+ * single error (N-01, ADR 0003, ADR 0027). A managed host makes both easy to get:
+ *
+ *   1. The connection pooler. Behind it, "session" state belongs to whichever server
+ *      connection the pooler hands out: `app.tenant_id` (RlsSession) and the lanes'
+ *      advisory locks (ADR 0024) would leak between unrelated clients.
+ *   2. The database OWNER as the application login — the login such a host puts in
+ *      DB_USERNAME by default. It bypasses row security, so every tenant would see
+ *      every other tenant's data and every page would look perfectly normal.
+ *
+ * Here, not in a ConnectionEstablished listener: that event fires before the lazy PDO
+ * exists and not on reconnect. This runs once per physical connection, everywhere — no
+ * environment carve-out (SEC-01).
+ */
+final class GuardedPostgresConnector extends PostgresConnector
+{
+    /** The one connection that serves tenants. */
+    private const TENANT_CONNECTION = 'pgsql';
+
+    /** @param  array<array-key, mixed>  $config */
+    public function connect(array $config): PDO
+    {
+        $host = is_string($config['host'] ?? null) ? $config['host'] : '';
+
+        if (self::isPooler($host)) {
+            throw new RuntimeException('DB_HOST is a connection pooler address. Use the direct address (without "-pooler"): tenant isolation and message ordering need a real database session (ADR 0027).');
+        }
+
+        $pdo = parent::connect($config);
+
+        if (($config['name'] ?? null) === self::TENANT_CONNECTION && $this->escapesIsolation($pdo)) {
+            throw new RuntimeException('The application database login can bypass tenant isolation. Set DB_APP_USERNAME and DB_APP_PASSWORD to the restricted "app" login (ADR 0027).');
+        }
+
+        return $pdo;
+    }
+
+    public static function isPooler(string $host): bool
+    {
+        return preg_match('/-pooler(\.|$)/i', $host) === 1;
+    }
+
+    private function escapesIsolation(PDO $pdo): bool
+    {
+        $statement = $pdo->query('SELECT rolsuper OR rolbypassrls OR rolcreaterole FROM pg_roles WHERE rolname = current_user');
+
+        return $statement === false || $statement->fetchColumn() !== false;
+    }
+}

@@ -6,7 +6,7 @@ namespace App\Providers;
 
 use App\Domain\Telegram\Api\TelegramApi;
 use App\Domain\Telegram\Api\TelegramBotApi;
-use GuzzleHttp\Client;
+use App\Support\Egress\EgressGuard;
 use Illuminate\Support\ServiceProvider;
 
 /**
@@ -15,13 +15,14 @@ use Illuminate\Support\ServiceProvider;
  * THE proxy pin lives here and only here: the Guzzle client is constructed
  * with the egress proxy on its options, so every TelegramBotApi request
  * rides it and no call site can opt out (SEC-07; the S23 broken-proxy test
- * pins the absence of a direct-egress fallback).
+ * pins the absence of a direct-egress fallback). Where no proxy can run, EgressGuard
+ * refuses inside the app instead (ADR 0030).
  */
 final class TelegramServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->singleton(TelegramBotApi::class, static function (): TelegramBotApi {
+        $this->app->singleton(TelegramBotApi::class, static function (\Illuminate\Contracts\Foundation\Application $app): TelegramBotApi {
             /** @var string $proxy */
             $proxy = config('telegram.egress_proxy');
             /** @var string $apiBase */
@@ -30,7 +31,7 @@ final class TelegramServiceProvider extends ServiceProvider
             $connectTimeout = config('telegram.connect_timeout_seconds');
 
             return new TelegramBotApi(
-                http: new Client([
+                http: $app->make(EgressGuard::class)->client([
                     'proxy' => $proxy,
                     'timeout' => is_numeric($timeout) ? (int) $timeout : 30,
                     'connect_timeout' => is_numeric($connectTimeout) ? (int) $connectTimeout : 10,

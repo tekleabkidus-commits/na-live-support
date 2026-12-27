@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Conversations\Media;
 
-use GuzzleHttp\Client;
+use App\Support\Egress\EgressGuard;
 use GuzzleHttp\Exception\GuzzleException;
 use RuntimeException;
 
@@ -12,7 +12,8 @@ use RuntimeException;
  * T-04's streamed download, THROUGH the egress proxy (SEC-03): the adapter's
  * sourceUrl is hostile input, and this class never talks to it directly — the
  * proxy's filter file is the allowlist, and a non-allowlisted host dies with
- * the proxy's 403 before a byte of it reaches PHP.
+ * the proxy's 403 before a byte of it reaches PHP. Where no proxy can run, EgressGuard
+ * applies the same list in this process, on every redirect too (ADR 0030).
  *
  * The size cap is enforced IN-STREAM (T-04: "no full-buffer"; EC-02): bytes are
  * counted as chunks arrive and the transfer aborts the moment the cap is
@@ -26,7 +27,10 @@ final class MediaFetcher
 {
     private const CHUNK_BYTES = 65536;
 
-    public function __construct(private readonly string $proxyUrl) {}
+    public function __construct(
+        private readonly string $proxyUrl,
+        private readonly EgressGuard $egress,
+    ) {}
 
     /**
      * @return resource
@@ -36,11 +40,11 @@ final class MediaFetcher
      */
     public function fetch(string $sourceUrl, int $capBytes)
     {
-        $client = new Client([
+        $client = $this->egress->client([
             'proxy' => $this->proxyUrl,
             'timeout' => 60,
             'connect_timeout' => 10,
-        ]);
+        ], '', 'storage');
 
         try {
             $response = $client->request('GET', $sourceUrl, ['stream' => true]);

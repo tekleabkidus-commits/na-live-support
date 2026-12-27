@@ -1,7 +1,7 @@
 -- ADR 0015 (Doc 09 T-05) — pgvector, installed at PROVISION TIME as superuser.
 --
 -- CORRECTION OF RECORD vs ADR 0015's first text: the pgvector/pgvector:pg16
--- image ships the extension with trusted = false (verified:
+-- image (and :pg17, ADR 0027) ships the extension with trusted = false (verified:
 -- pg_available_extension_versions), so the migrator CANNOT install it even
 -- holding CREATE on the database. Init scripts run as the postgres superuser
 -- on a fresh volume (dev `make fresh` and CI both), so the install lives

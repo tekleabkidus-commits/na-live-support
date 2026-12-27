@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Console\Commands\Widget\WidgetHarness;
 use App\Models\Widget;
 use App\Support\Audit\AuditActor;
 use App\Support\Tenancy\ResolutionSource;
@@ -98,7 +99,7 @@ final class WidgetHarnessSeeder extends Seeder
             $actor = (string) \Illuminate\Support\Str::uuid7();
             if (is_string($calendarId)) {
                 // S13 Batch C: the seeder runs at EVERY spec's key fetch, so it must never override the harness's
-                // OWN explicit hours state — `widget:harness hours-close` (00:00–00:01 ×7) / `hours-open` (24×7).
+                // OWN explicit hours state — `widget:harness hours-close` (one minute ×7) / `hours-open` (24×7).
                 // It heals only a FOREIGN shape (the browser fixtures' weekend-closed calendar) to 24×7. Found by
                 // the Batch C battery: F09/F10 and AC-B3-01's out-of-hours leg closed the hours, then the key fetch
                 // silently reopened them.
@@ -118,7 +119,7 @@ final class WidgetHarnessSeeder extends Seeder
 
     /**
      * True when every one of the seven days carries exactly one shift that is a harness shape —
-     * all open (00:00–24:00) or the harness's closed minute (00:00–00:01).
+     * all open (00:00–24:00) or one of the harness's closed minutes.
      *
      * @param  array<int|string, mixed>  $weekdays
      */
@@ -132,9 +133,7 @@ final class WidgetHarnessSeeder extends Seeder
             if (! is_array($shifts) || count($shifts) !== 1 || ! is_array($shifts[0])) {
                 return false;
             }
-            $open = $shifts[0]['open'] ?? null;
-            $close = $shifts[0]['close'] ?? null;
-            if ($open !== '00:00' || ($close !== '24:00' && $close !== '00:01')) {
+            if (! in_array($shifts[0], [WidgetHarness::OPEN_SHIFT, ...WidgetHarness::CLOSED_SHIFTS], false)) { // == : jsonb does not keep the order of keys
                 return false;
             }
         }

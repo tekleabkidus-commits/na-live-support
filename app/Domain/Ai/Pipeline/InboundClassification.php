@@ -116,15 +116,23 @@ final class InboundClassification
                 return null; // P-CLS: a refresh has nothing to hand off — no fallback row, no route
             }
             $reason = $refused instanceof AiQuotaExhausted ? 'quota_exhausted' : 'degraded';
+            // The rule TurnDecision keeps for a working AI holds for a silent one: an open
+            // ticket means a human owns this conversation, so there is nobody to hand it to
+            // (BR-05). Without it every further message died on OpenTicketExists — each
+            // message, all day, while AI is off (ADR 0026).
+            $humanOwnsIt = $this->decide->decide($message->conversation_id, $conversation->channel, $conversation->channel_ref_id, 0.0) === 'copilot_context';
             $fallbackId = (string) new UuidV7;
             $this->decisions->record(new DecisionRecord(
                 id: $fallbackId, surface: 'chatbot', task: 'classify_message', provider: 'none', model: 'none',
                 layerHashes: ['immutable' => \App\Domain\Ai\Prompt\ImmutableLayer::hash()],
                 conversationId: $message->conversation_id, customerId: $message->author_id, messageId: $messageId,
-                endpointRef: $conversation->channel_ref_id, language: $language, action: 'bypass_handoff',
+                endpointRef: $conversation->channel_ref_id, language: $language, action: $humanOwnsIt ? 'copilot_context' : 'bypass_handoff',
                 errorCategory: $reason === 'quota_exhausted' ? 'quota_exhausted' : 'provider_error',
             ));
             $this->decisions->flush();
+            if ($humanOwnsIt) {
+                return $fallbackId;
+            }
             $this->executor->execute('bypass_handoff:'.$reason, $fallbackId, $message->conversation_id, $messageId, $language, ['intent' => 'other', 'confidence' => 0.0, 'sentiment' => 0, 'urgency' => 2, 'spam' => 0.0, 'rg_risk' => 0.0]);
 
             return $fallbackId;

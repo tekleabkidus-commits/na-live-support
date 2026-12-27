@@ -44,14 +44,17 @@ return [
     |
     | REVERB_HOST is the address a BROWSER dials. Server-side calls into Reverb's
     | HTTP API — such as Doc 02 T-04's socket termination — need the internal
-    | address instead, which in the container stack is the service name. Doc 18
-    | sets these per environment.
+    | address instead, which in the container stack is the service name. Managed
+    | WebSockets have ONE public address for both, so without REVERB_INTERNAL_HOST
+    | the public one is used — and its certificate is checked (ADR 0029). Only the
+    | container's self-signed certificate on the private network is not.
     |
     */
 
     'reverb' => [
-        'internal_host' => env('REVERB_INTERNAL_HOST', 'reverb'),
-        'internal_port' => env('REVERB_INTERNAL_PORT', '8080'),
+        'internal_host' => env('REVERB_INTERNAL_HOST', env('REVERB_HOST', 'reverb')),
+        'internal_port' => env('REVERB_INTERNAL_PORT', env('REVERB_PORT', '8080')),
+        'verify_tls' => env('REVERB_INTERNAL_HOST') === null,
     ],
 
     /*
