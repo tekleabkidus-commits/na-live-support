@@ -1,0 +1,29 @@
+  ok  new company: the first admin signed in
+  ok  bot connected on the screen
+  ok  customer 90001 writes
+  ok  customer 90002 writes
+  ok  customer 90003 writes
+  list: [ 'Abel Tesfaye', '@fixture_nameless', 'Customer #ce2b' ]
+  ok  the list shows the Telegram first and last name
+  ok  no name: the list shows the username
+  ok  no name and no username: "Customer #…"
+  ok  no raw Telegram id is shown as a name
+  ok  open ticket shows the username
+  ok  open ticket shows "Customer #…"
+  ok  open ticket shows the Telegram name
+  ok  the reply box is addressed to that name
+  ok  the Customer tab: staff typed no name yet, as drawn (A13)
+  ok  accessibility clean: inbox with an open ticket (light)
+  ok  accessibility clean: inbox with an open ticket (dark)
+  ok  the edit box starts empty: a Telegram name is not turned into a staff name
+  ok  staff typed a name: the open ticket shows it at once
+  ok  staff typed a name: the list shows it
+  ok  customer 90001 writes
+  ok  the customer renames in Telegram: the staff name stays first
+  ok  customer 90002 writes
+  ok  a customer adds a name in Telegram: the list follows
+  ok  nothing on the page calls the customer verified
+  ok  phone: names shown, no sideways scroll
+  ok  phone: the open ticket shows the name, no sideways scroll
+answers >=400 and page errors: []
+en: 26 checks passed
