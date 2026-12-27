@@ -26,7 +26,7 @@ final class KbSearchIndex
         /** @var string $key */
         $key = config('services.meilisearch.key');
 
-        return new Client($host, $key);
+        return new Client($host, $key, app(\App\Support\Egress\EgressGuard::class)->searchClient());
     }
 
     public function indexName(): string

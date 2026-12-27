@@ -102,3 +102,16 @@ it('rotates the CSP nonce on every request', function () {
         // 16 random bytes base64-encoded — length pins entropy was not quietly reduced.
         ->and(strlen(base64_decode($nonceA, true) ?: ''))->toBeGreaterThanOrEqual(16);
 });
+
+test('customer photos may load from the configured media address and from nowhere else (Doc 18 FR-12)', function (): void {
+    config()->set('security.csp.media_src', ['https://media.support.fixture.example']);
+    $with = (string) $this->get('/login')->headers->get('Content-Security-Policy');
+
+    config()->set('security.csp.media_src', []);
+    $without = (string) $this->get('/login')->headers->get('Content-Security-Policy');
+
+    expect($with)->toContain("img-src 'self' data: https://media.support.fixture.example;")
+        ->and($with)->toContain("media-src 'self' https://media.support.fixture.example")
+        ->and($without)->not->toContain('media.support.fixture.example')
+        ->and($without)->toContain("img-src 'self' data:");
+});

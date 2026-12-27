@@ -41,9 +41,10 @@ return [
                 // The INTERNAL address, not REVERB_HOST: that one is what a BROWSER dials
                 // (localhost on a dev box), and from the worker container it is the worker
                 // itself — every push died there with a refused connection (ADR 0024). The
-                // same two variables config/services.php gives SessionRevoker.
-                'host' => env('REVERB_INTERNAL_HOST', 'reverb'),
-                'port' => env('REVERB_INTERNAL_PORT', '8080'),
+                // same two variables config/services.php gives SessionRevoker. Managed
+                // WebSockets have no internal address: the public one is used (ADR 0029).
+                'host' => env('REVERB_INTERNAL_HOST', env('REVERB_HOST', 'reverb')),
+                'port' => env('REVERB_INTERNAL_PORT', env('REVERB_PORT', '8080')),
                 'scheme' => env('REVERB_SCHEME', 'https'),
                 'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
             ],

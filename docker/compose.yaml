@@ -13,7 +13,9 @@ networks:
     driver: bridge
 
 volumes:
-  postgres-data:
+  # Postgres 17 cannot open a Postgres 16 volume, so it got a new name (ADR 0027). The
+  # old `postgres-data` volume is left alone.
+  postgres17-data:
   smpp-certs:   # Doc 14 T-03 (S14 step 4): the mock sidecar's mTLS material, read by the app (FIXTURE keys, public by construction)
   redis-durable-data:
   meilisearch-data:
@@ -145,13 +147,13 @@ services:
       start_period: 15s
 
   postgres:
-    image: pgvector/pgvector:pg16 # ADR 0015: drop-in Postgres 16 + the vector extension (Doc 09 T-05)
+    image: pgvector/pgvector:pg17 # ADR 0027: Postgres 17, as on Laravel Cloud; ADR 0015: with the vector extension
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres_local_password
       POSTGRES_DB: postgres
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres17-data:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
     ports:
       - "5432:5432"

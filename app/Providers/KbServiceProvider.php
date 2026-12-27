@@ -38,7 +38,7 @@ final class KbServiceProvider extends ServiceProvider
             return new \App\Domain\Kb\Media\ArticleMedia(
                 $app->make(\Illuminate\Contracts\Filesystem\Factory::class),
                 $app->make(\App\Support\Tenancy\TenantContext::class),
-                $app->make(\App\Domain\Conversations\Media\ClamdClient::class),
+                $app->make(\App\Domain\Conversations\Media\MediaScanner::class),
                 $app->make(\App\Domain\Conversations\Media\MediaStore::class),
                 $config->string('media.disk'),
                 $config->boolean('media.sse'),

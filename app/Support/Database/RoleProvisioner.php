@@ -68,7 +68,7 @@ final class RoleProvisioner
                 $this->role(self::KEY_RESOLVER, login: false, bypassRls: true);
             },
             'the owner may act for migrator' => function () use ($migrator): void {
-                if (! $this->isTrue('SELECT rolsuper FROM pg_roles WHERE rolname = current_user')) {
+                if (! $this->isTrue('SELECT rolsuper::text FROM pg_roles WHERE rolname = current_user')) {
                     $this->run("GRANT {$migrator} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE");
                 }
             },
@@ -131,17 +131,17 @@ final class RoleProvisioner
     {
         $name = $this->prefix.$role;
         $wanted = ($login ? 'LOGIN' : 'NOLOGIN').' NOCREATEDB NOCREATEROLE '.($bypassRls ? 'BYPASSRLS' : 'NOBYPASSRLS');
-        $statement = $this->owner->prepare('SELECT rolsuper FROM pg_roles WHERE rolname = ?');
+        $statement = $this->owner->prepare('SELECT rolsuper::text FROM pg_roles WHERE rolname = ?');
         $statement->execute([$name]);
-        $existing = $statement->fetchColumn();
+        $isSuperuser = $statement->fetchColumn();
 
-        if ($statement->rowCount() === 0) {
+        if ($isSuperuser === false) {
             $this->run('CREATE ROLE '.$this->identifier($name).' '.$wanted);
 
             return;
         }
 
-        if ($existing === true) {
+        if ($isSuperuser !== 'false') {
             throw new RoleProvisioningFailed($this->step, "the role \"{$name}\" already exists and is a superuser");
         }
 
@@ -193,9 +193,7 @@ final class RoleProvisioner
 
     private function isTrue(string $sql): bool
     {
-        $statement = $this->owner->query($sql);
-
-        return $statement !== false && $statement->fetchColumn() === true;
+        return $this->text($sql) === 'true';
     }
 
     private function identifier(string $name): string

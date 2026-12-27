@@ -21,7 +21,7 @@ use RuntimeException;
 
 /**
  * FR-10 step 5's chain for ONE media item: fetch (streamed, capped, via the
- * egress proxy) → scan (clamd INSTREAM) → EXIF-strip (BR-06) → store (T-04) →
+ * egress proxy) → scan (MediaScanner) → EXIF-strip (BR-06) → store (T-04) →
  * thumbnails (queued) → hooks (T-05). Nothing is ever delivered unscanned: the
  * ONLY path to a storage_key runs through a Clean verdict, and MediaStore
  * refuses signed URLs for anything else (SEC-04).
@@ -30,7 +30,7 @@ use RuntimeException;
  *  - EC-02 cap crossed mid-stream → scan_status `rejected`, a media_rejected
  *    SYSTEM marker for staff, and an adapter-delivered customer notice
  *    (messaging.fail.too_large) — terminal, files do not shrink.
- *  - clamd unreachable → `scanning`, held (EC-11); past the 15-min hold OR
+ *  - scanner unreachable → `scanning`, held (EC-11); past the 15-min hold OR
  *    three unavailable attempts (NFR-05's ×3) → `quarantined_pending` + staff
  *    marker. There is no default-allow.
  *  - fetch transport failure → retry ×3 (FS-02's "attachment pending"), then
@@ -51,7 +51,7 @@ final class MediaPipeline
     public function __construct(
         private readonly MediaFetcher $fetcher,
         private readonly SourceUrlResolvers $resolvers,
-        private readonly ClamdClient $clamd,
+        private readonly MediaScanner $scanner,
         private readonly MediaStore $store,
         private readonly MessageRepository $messages,
         private readonly EventPublisher $events,
@@ -95,7 +95,7 @@ final class MediaPipeline
             return $this->holdOrFail($message, $index, $conversation, $attempts, $firstAttemptAt, $now, 'failed');
         }
 
-        $scan = $this->clamd->scan($stream);
+        $scan = $this->scanner->scan($stream);
 
         if ($scan['verdict'] === ScanVerdict::Unavailable) {
             return $this->holdOrFail($message, $index, $conversation, $attempts, $firstAttemptAt, $now, 'quarantined_pending');
@@ -196,13 +196,12 @@ final class MediaPipeline
         // template this session; Docs 05/13 re-prove per channel — bucket).
         // Locale: tenant-default fallback chain (C-08); per-customer language
         // arrives with Doc 08's profile.
-        $maxMb = $this->settings->get('media.max_mb');
         $this->compose->compose(
             $conversation,
             'system',
             null,
             'text',
-            __('messaging.fail.too_large', ['max_mb' => is_int($maxMb) ? $maxMb : 0]),
+            __('messaging.fail.too_large', ['max_mb' => intdiv($this->capBytes(), 1024 * 1024)]),
         );
     }
 
@@ -275,7 +274,9 @@ final class MediaPipeline
             throw new RuntimeException('setting media.max_mb must be a positive int (registered validation).');
         }
 
-        return $maxMb * 1024 * 1024;
+        // A file the scanner cannot take could only be held for ever; refusing it tells the
+        // customer why (EC-02, ADR 0031).
+        return min($maxMb * 1024 * 1024, $this->scanner->maxBytes() ?? PHP_INT_MAX);
     }
 
     /** @return array<string, mixed> */

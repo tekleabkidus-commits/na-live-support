@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Kb\Media;
 
-use App\Domain\Conversations\Media\ClamdClient;
+use App\Domain\Conversations\Media\MediaScanner;
 use App\Domain\Conversations\Media\MediaStore;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
@@ -13,7 +13,7 @@ use Symfony\Component\Uid\UuidV7;
 
 /**
  * Doc 10 FR-05 / SEC-02 / EC-05 (S10 step 11) — article images RIDE Doc 04's media
- * pipeline: the SAME clamd scan (ClamdClient — an infected upload never touches the
+ * pipeline: the SAME virus scan (MediaScanner — an infected upload never touches the
  * disk) and the SAME serve half (MediaStore::signedUrl for staff editing — clean-only,
  * tenant-namespace-checked). Only the WRITE is Doc 10's: MediaStore::store's key shape
  * is conversation-bound (t/{tenant}/conversations/…), so article files land beside it
@@ -31,7 +31,7 @@ final class ArticleMedia
     public function __construct(
         private readonly FilesystemFactory $filesystems,
         private readonly TenantContext $context,
-        private readonly ClamdClient $clamd,
+        private readonly MediaScanner $scanner,
         private readonly MediaStore $store,
         private readonly string $disk,
         private readonly bool $sse,
@@ -49,7 +49,7 @@ final class ArticleMedia
         if (! in_array($extension, self::EXTENSIONS, true)) {
             throw new InvalidArgumentException('unsupported image type');
         }
-        $scan = $this->clamd->scan($stream);
+        $scan = $this->scanner->scan($stream);
         if ($scan['verdict'] !== \App\Domain\Conversations\Media\ScanVerdict::Clean) {
             // Infected refuses outright; scanner-down ALSO refuses (an article image has an editor
             // to retry — no held-in-scanning state like Doc 04's inbound media needs).

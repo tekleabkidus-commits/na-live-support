@@ -22,3 +22,8 @@
 # Doc 14 (S14 step 4, R-D14-1.6, ADR 0008): the GeezSMS aggregator — the gateway of record; every
 # send rides this proxy (the mock-sms FIXTURE stands in locally; a live call needs a vault-held token).
 ^api\.geezsms\.com$
+# ADR 0030/0031: this list and config/egress.php are the SAME list (tests/Security/
+# EgressGuardTest). The hosted virus scanner (EU), when MEDIA_SCANNER=hosted:
+^eu\.developer\.attachmentav\.com$
+# Doc 02 T-09: the breached-password check (sends five characters of a hash).
+^api\.pwnedpasswords\.com$
