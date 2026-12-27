@@ -326,6 +326,8 @@ separated tables — run by the owner's setup session, not here). Fixed, each wi
   the process, and the setting is only in the `.env` file. The test now copies that case in separate processes.
   `LOG_LEVEL` had the same fault. Log lines no longer appear on the `ops:doctor` screen.
 - The test helper `ManagedHost` read CI's `.env` again and put Docker's settings back; six tests were red in CI for it.
+- `widget-hours-cliff.spec.ts` went red when CI ran across midnight in Addis Ababa: the harness's "closed" calendar was open
+  from 00:00 to 00:01. The closed minute is now always hours away. This fault was older than the hosting work.
 
 **Not proven:** no live hosted service was called (no accounts, no keys). Restore and rollback on
 Laravel Cloud were not practised. The worker's memory was measured idle only (1.8 GiB). Browser tests: CI only.

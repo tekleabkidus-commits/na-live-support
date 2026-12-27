@@ -50,9 +50,25 @@ use Illuminate\Support\Str;
  */
 final class WidgetHarness extends Command
 {
+    public const OPEN_SHIFT = ['open' => '00:00', 'close' => '24:00'];
+
+    public const CLOSED_SHIFTS = [['open' => '06:00', 'close' => '06:01'], ['open' => '18:00', 'close' => '18:01']];
+
     protected $signature = 'widget:harness {action} {--visitor=} {--latest} {--text=} {--key=} {--value=}';
 
     protected $description = 'Doc 13 HARNESS driver: staff-side actions on the harness visitor through the real doors (local/testing/ci only)';
+
+    /**
+     * "Closed" still needs one drawn minute, so that the widget can say when it opens. That minute is
+     * always more than 6 hours ahead: with a fixed one (00:00) the harness was open for one
+     * minute every night, and a browser test that ran across midnight in Addis Ababa failed.
+     *
+     * @return array{open: string, close: string}
+     */
+    public static function closedShift(\DateTimeImmutable $localNow): array
+    {
+        return self::CLOSED_SHIFTS[(int) $localNow->format('G') < 12 ? 1 : 0];
+    }
 
     public function handle(TenantContext $context, RlsSession $rls): int
     {
@@ -185,17 +201,17 @@ final class WidgetHarness extends Command
         }
 
         if ($action === 'hours-close' || $action === 'hours-open') {
-            // Doc 12's calendar door: the tenant default calendar's weekdays — closed = a one-minute window at 00:00, open = all day.
+            // Doc 12's calendar door: the tenant default calendar's weekdays — closed = one minute, hours away from now; open = all day.
             $writer = app(\App\Domain\Hours\CalendarWriter::class);
-            $calendarId = DB::table('business_calendars')->where('is_tenant_default', true)->whereNull('department_id')->value('id');
-            $weekdays = [];
-            for ($d = 1; $d <= 7; $d++) {
-                $weekdays[(string) $d] = $action === 'hours-open' ? [['open' => '00:00', 'close' => '24:00']] : [['open' => '00:00', 'close' => '00:01']];
-            }
+            $calendar = DB::table('business_calendars')->where('is_tenant_default', true)->whereNull('department_id')->first(['id', 'timezone']);
+            $calendarId = $calendar?->id;
+            $timezone = is_string($calendar?->timezone) ? $calendar->timezone : 'Africa/Addis_Ababa';
+            $now = app(\App\Domain\Routing\Hours\HoursContract::class)->now()->setTimezone(new \DateTimeZone($timezone));
+            $weekdays = array_fill(1, 7, [$action === 'hours-open' ? self::OPEN_SHIFT : self::closedShift($now)]);
             if (is_string($calendarId)) {
                 $writer->update($calendarId, ['weekdays' => $weekdays], $agent->identifier());
             } else {
-                $calendarId = $writer->create('[FIXTURE] Harness hours', 'Africa/Addis_Ababa', $weekdays, $agent->identifier(), true, null);
+                $calendarId = $writer->create('[FIXTURE] Harness hours', $timezone, $weekdays, $agent->identifier(), true, null);
             }
             $this->line('CALENDAR='.$calendarId.' '.$action);
 
