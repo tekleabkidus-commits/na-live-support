@@ -1,0 +1,28 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Support\Operations;
+
+use RuntimeException;
+
+/** A sentence written for the owner. Only these messages are ever printed by `ops:doctor`. */
+final class Finding extends RuntimeException
+{
+    private function __construct(string $message, public readonly bool $isProblem)
+    {
+        parent::__construct($message);
+    }
+
+    /** Something does not work, or is not safe. */
+    public static function problem(string $message): self
+    {
+        return new self($message, true);
+    }
+
+    /** Worth knowing; the platform still works. */
+    public static function warning(string $message): self
+    {
+        return new self($message, false);
+    }
+}
