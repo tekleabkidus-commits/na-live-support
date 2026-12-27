@@ -114,6 +114,34 @@ test('J04/J06: the team warning names the SPECIFIC member and department, and "G
     await expect(page.getByTestId('team-config-warning')).toHaveCount(0);
 });
 
+test('J04: "Remove from team" takes the member out for good, and a refusal is shown instead of swallowed', async ({
+    page,
+}) => {
+    // The test above gave the member access; the seeder brings the warning (and its button) back.
+    artisan('db:seed', '--class=Database\\Seeders\\InboxBrowserSeeder', '--force');
+    await openOrganization(page);
+    await page.getByTestId('org-tab-teams').click();
+    const team = page.locator('[data-team-row="Fixture night shift"]');
+    await expect(team).toContainText('Fixture Blind Member');
+
+    await page.route('**/members/remove', (route) => route.fulfill({ status: 500, body: '{}' }));
+    await team.getByTestId('team-remove-member').click();
+    await expect(team.getByRole('alert')).toHaveText(
+        'The person could not be removed. Please try again.',
+    );
+    await page.unroute('**/members/remove');
+
+    const answer = page.waitForResponse('**/members/remove');
+    await team.getByTestId('team-remove-member').click();
+    expect((await answer).status()).toBe(200);
+    await page.goto('/admin/organization');
+    await page.getByTestId('org-tab-teams').click();
+    await expect(team).toBeVisible();
+    await expect(team).not.toContainText('Fixture Blind Member');
+
+    artisan('db:seed', '--class=Database\\Seeders\\InboxBrowserSeeder', '--force');
+});
+
 test('J07–J15 on the Queues tab: strategy badges icon+text, the REAL rotation preview, the dashed temporary chip with countdown, the locked starvation row (no controls, caption associated), vip source warning, tags, the skill panel with the live hold, the J15 bands; light AND dark axe-clean; §C/§D: identical controls at 375', async ({
     page,
     browser,

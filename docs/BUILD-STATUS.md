@@ -110,15 +110,44 @@ Also walked by hand in Chromium, with real queued mail, from the command to the 
 violation on Staff (page and two dialogs) or Organization. That walk is NOT a committed browser test.
 
 **Not done / known problems (none fixed here)**
-- `/` still shows the Session 0 placeholder page, and that is where login lands. People must open `/inbox` or
-  `/admin/staff` themselves. Needs an owner decision before launch.
+- `/` and the old Session 0 page: fixed, see the section below.
 - No way to turn a disabled account back on; no document defines one.
 - `rbac.strict_grant` (Doc 03 BR-04) is off by default, so someone with `admin.roles.manage` can still widen a role.
-- Organization → Teams → remove member posts to a URL that does not exist (`…/members`, the route is `…/members/remove`), so removing does not work (found by reading).
+- Organization → Teams → remove member: fixed, see the section below.
 - After launch, star ratings in the widget's `Thread.tsx` (found by reading, not tested): going back to an earlier
   rating is ignored; a failed send is not retried; touching a star while scrolling sends a rating.
 - `widget-csat.spec.ts` is flaky (one of two CI runs on PR #1 failed on it alone). Not disabled, not weakened.
 - The new Amharic text is machine-written and waits for native review.
+
+## LAUNCH PREP — FIRST PAGE AFTER LOGIN, AND "REMOVE FROM TEAM" (2026-12-27; Doc 02 FR-11, Doc 11 FR-02; not a document close-out)
+
+Owner ruling: after login a person lands on the inbox when they may open it, otherwise on the first page they may
+open; nobody ever sees the Session 0 page.
+
+**Built**
+- `/` shows nothing any more. Guests go to the login card, staff to their first page (`LandingPage`, a fixed order).
+  The permission is read from the page's own route. Someone who may open no page gets their own Security page.
+- The Session 0 page is deleted, with its string-lint exception (one exception fewer).
+- "Remove from team" works. **Cause:** the button posted to `…/teams/{id}/members`, an address that does not exist
+  (the real one is `…/members/remove`), and the screen ignored the error and reloaded. The server side was correct.
+  A failure is now shown (en + am).
+
+**Existing tests changed, because the page they opened is gone**
+- `placeholder.spec.ts` became `landing.spec.ts`: guest check, axe check, and three kinds of people signing in.
+- `transport.spec.ts`: looks for the login card instead of the old page's text.
+- `HttpsRefusalTest`: `/` over TLS now answers with the redirect; the test also asks that the login card is served.
+- `auth-screens.spec.ts`: seven waits for `/` now name the page the person must land on (stricter).
+
+**Proven** — `LandingPageTest` (32) and `TeamMemberRemoveTest` (2): 32 of these 34 are red on the old code. The two
+others are the server's own remove door, which was never broken, and the check that no staff page is left out of the
+list. Browser: `landing.spec.ts` (4) and one new test in `structure-admin.spec.ts`. Walked in Chromium with a brand
+new company in English and in Amharic, 19 checks each: `docs/evidence/launch-landing-and-teams/`. That walk is NOT a
+committed test.
+
+**Known limits (not fixed here)**
+- The remove button is drawn only beside a member with a "no access" warning (J04/J06). Other members have no remove
+  button, and the screen has no way to add a person to a team.
+- A person who opens a link they may not use, signed out, is still returned to that link after login and refused.
 
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 

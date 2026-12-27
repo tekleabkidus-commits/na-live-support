@@ -21,7 +21,7 @@ test('a cleartext address redirects to https and the page is served over TLS', a
     // Landed on https, having followed the redirect rather than being served.
     expect(page.url()).toMatch(/^https:\/\//);
     expect(response?.url()).toMatch(/^https:\/\//);
-    await expect(page.getByTestId('boot-status')).toHaveText('app booted');
+    await expect(page.getByTestId('auth-card')).toBeVisible();
 });
 
 test('responses carry HSTS and the nonce-based CSP (T-07)', async ({ page }) => {

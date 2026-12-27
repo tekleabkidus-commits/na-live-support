@@ -25,7 +25,7 @@ export default defineConfigWithVueTs(
         },
     },
     {
-        // Inertia page components are addressed by file path (Pages/Welcome),
+        // Inertia page components are addressed by file path (Pages/Auth/Login),
         // so single-word filenames are the framework convention, not a smell.
         files: ['resources/js/Pages/**/*.vue'],
         rules: {

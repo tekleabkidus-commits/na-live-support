@@ -1,0 +1,5 @@
+landing + structure-admin + transport (transport.spec.ts:10 needs port 80, which the sandbox does not serve):
+  1 failed
+  11 passed (34.7s)
+auth-screens + password:
+  11 passed (1.1m)

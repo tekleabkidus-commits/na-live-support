@@ -3,13 +3,9 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
-use Inertia\Inertia;
 
-Route::get('/', function () {
-    return Inertia::render('Welcome', [
-        'appBooted' => true,
-    ]);
-});
+// The front door: where every sign-in lands (Doc 02 FR-11's default return URL). Never a page itself.
+Route::get('/', App\Http\Controllers\LandingController::class)->name('landing');
 
 // ── Doc 13 T-01 / FR-01 / FR-04 — the widget's two key-addressed documents
 // (S13 step 6). The key rides the PATH; WidgetKeyFromPath hands it to the ONE
