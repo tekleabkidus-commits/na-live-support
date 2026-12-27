@@ -226,12 +226,15 @@ async function moveBoost(queue: Queue, index: number, delta: number): Promise<vo
     await saveQueue(queue, { priority_rules: boosts });
     reloadPage();
 }
+const removeFailed = ref<string | null>(null);
 async function removeTeamMember(teamId: string, userId: string): Promise<void> {
-    await post(`/admin/organization/teams/${teamId}/members`, {
+    removeFailed.value = null;
+    // The same address the server registers (add and remove are separate doors); a refusal is shown.
+    const response = await post(`/admin/organization/teams/${teamId}/members/remove`, {
         user_id: userId,
-        action: 'remove',
-    });
-    reloadPage();
+    }).catch(() => null);
+    if (response?.ok) reloadPage();
+    else removeFailed.value = `${teamId}:${userId}`;
 }
 async function deactivateQueue(queue: Queue): Promise<void> {
     const response = await post(`/admin/organization/queues/${queue.id}/deactivate`, {});
@@ -880,11 +883,20 @@ function strategyLabel(strategy: string): string {
                                                 borderColor: 'var(--ds-warn-border)',
                                                 color: 'var(--ds-warn-text)',
                                             }"
+                                            data-testid="team-remove-member"
                                             @click="void removeTeamMember(team.id, member.user_id)"
                                         >
                                             {{ t.teams.remove }}
                                         </button>
                                     </div>
+                                    <p
+                                        v-if="removeFailed === `${team.id}:${member.user_id}`"
+                                        role="alert"
+                                        class="mt-1 text-[11.5px]"
+                                        :style="{ color: 'var(--ds-warn-text)' }"
+                                    >
+                                        {{ t.teams.remove_failed }}
+                                    </p>
                                 </div>
                             </div>
                         </div>

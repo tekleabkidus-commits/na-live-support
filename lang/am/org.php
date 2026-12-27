@@ -71,6 +71,7 @@ return [
         'warning_body' => 'ወደ :team የሚመሩ የ:department ትኬቶች ያልፉታል፤ ስለዚህ ቡድኑ ከሚመስለው ያንሳል።',
         'give_access' => 'የ:department መዳረሻ ስጥ',
         'remove' => 'ከቡድን አስወግድ',
+        'remove_failed' => 'ሰውየውን ማስወገድ አልተቻለም። እባክዎ እንደገና ይሞክሩ።',
     ],
     'queues' => [
         'strategy_round_robin' => 'ተራ በተራ',

@@ -71,6 +71,7 @@ return [
         'warning_body' => ':department tickets routed to :team will skip them, so the team is effectively smaller than it looks.',
         'give_access' => 'Give :department access',
         'remove' => 'Remove from team',
+        'remove_failed' => 'The person could not be removed. Please try again.',
     ],
     'queues' => [
         'strategy_round_robin' => 'Round robin',
