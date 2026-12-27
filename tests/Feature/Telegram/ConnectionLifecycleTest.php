@@ -285,30 +285,34 @@ it('EC-06: bot removed from Business AND token revoked in the same minute — bo
     config(['telegram.api_base' => 'http://127.0.0.1:1']);
     app()->forgetInstance(App\Domain\Telegram\Api\TelegramBotApi::class);
     app()->forgetInstance(App\Domain\Telegram\Api\TelegramApi::class);
-    Illuminate\Support\Facades\Artisan::call('telegram:health-poll');
-    bindTenant($bot->tenant_id);
+    try {
+        runScheduledCommand('telegram:health-poll');
+        bindTenant($bot->tenant_id);
 
-    // Convergence: revoked + webhook failure, both recorded truthfully.
-    expect(DB::table('telegram_business_connections')->where('connection_id', 'conn-life-1')->value('state'))->toBe('revoked');
-    $webhookError = DB::table('telegram_bots')->where('id', $bot->id)->value('webhook_last_error');
-    expect($webhookError)->not->toBeNull('the poll recorded the webhook failure as a snapshot fact');
+        // Convergence: revoked + webhook failure, both recorded truthfully.
+        expect(DB::table('telegram_business_connections')->where('connection_id', 'conn-life-1')->value('state'))->toBe('revoked');
+        $webhookError = DB::table('telegram_bots')->where('id', $bot->id)->value('webhook_last_error');
+        expect($webhookError)->not->toBeNull('the poll recorded the webhook failure as a snapshot fact');
 
-    // The COMPOUND cause is visible: the panel's data carries BOTH the
-    // revoked connection state and the webhook error side by side (F05/F06
-    // read exactly these columns — health never collapses one cause into
-    // the other).
-    expect((string) $webhookError)->toContain('poll:');
+        // The COMPOUND cause is visible: the panel's data carries BOTH the
+        // revoked connection state and the webhook error side by side (F05/F06
+        // read exactly these columns — health never collapses one cause into
+        // the other).
+        expect((string) $webhookError)->toContain('poll:');
 
-    // Redelivery of the revoke (EC-11) while the token is also dead — the
-    // second arrival changes nothing and prepares no second rescue row.
-    $lifecycle->applyUpdate($bot->id, connectionUpdate(ownerId: 800800, enabled: false)['business_connection']);
-    bindTenant($bot->tenant_id);
+        // Redelivery of the revoke (EC-11) while the token is also dead — the
+        // second arrival changes nothing and prepares no second rescue row.
+        $lifecycle->applyUpdate($bot->id, connectionUpdate(ownerId: 800800, enabled: false)['business_connection']);
+        bindTenant($bot->tenant_id);
 
-    $rescue = DB::table('tickets')
-        ->join('conversations', 'conversations.id', '=', 'tickets.conversation_id')
-        ->where('conversations.business_connection_id', 'conn-life-1')
-        ->where('tickets.channel_unreachable', true)
-        ->pluck('tickets.id');
-    expect($rescue->count())->toBe(1, 'EC-06: the rescue view lists the ticket ONCE — both paths converged on one flag, not two rows');
-    expect((string) $rescue->first())->toBe($ticket);
+        $rescue = DB::table('tickets')
+            ->join('conversations', 'conversations.id', '=', 'tickets.conversation_id')
+            ->where('conversations.business_connection_id', 'conn-life-1')
+            ->where('tickets.channel_unreachable', true)
+            ->pluck('tickets.id');
+        expect($rescue->count())->toBe(1, 'EC-06: the rescue view lists the ticket ONCE — both paths converged on one flag, not two rows');
+        expect((string) $rescue->first())->toBe($ticket);
+    } finally {
+        cleanupTenants([$bot->tenant_id]);
+    }
 });

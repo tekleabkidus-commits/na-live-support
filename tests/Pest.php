@@ -213,6 +213,19 @@ function commitFixtures(): void
 }
 
 /**
+ * Run a scheduled command as the scheduler does: fixtures committed, NO tenant bound.
+ * The caller cleans up with cleanupTenants(), like every commitFixtures() caller.
+ *
+ * @param  array<string, mixed>  $parameters
+ */
+function runScheduledCommand(string $command, array $parameters = []): int
+{
+    commitFixtures();
+
+    return asPlatformWorker(static fn (): int => Illuminate\Support\Facades\Artisan::call($command, $parameters));
+}
+
+/**
  * Delete everything belonging to the given tenants, children before parents.
  *
  * Through the platform connection because the app role holds no DELETE on business tables
@@ -236,7 +249,16 @@ function cleanupTenants(array $tenantIds): void
     // queues/departments — detach before the Doc 11 tables go (the same null-out shape as the default queue).
     $platform->table('tickets')->whereIn('tenant_id', $tenantIds)->update(['queue_id' => null, 'department_id' => null]);
 
+    // Two Telegram/SMS pairs point at each other (current published version): detach first.
+    $platform->table('telegram_menus')->whereIn('tenant_id', $tenantIds)->update(['active_version_id' => null]);
+    $platform->table('sms_templates')->whereIn('tenant_id', $tenantIds)->update(['live_version_id' => null]);
+
     foreach ([
+        // Docs 05/14: children before the bot / gateway / template they reference, and all of
+        // them before customers, users, webhook credentials and tenant keys.
+        'telegram_acquisitions', 'telegram_flow_targets', 'telegram_templates', 'telegram_menu_versions', 'telegram_menus',
+        'telegram_owner_phone_identities', 'telegram_business_connections', 'telegram_bots',
+        'sms_messages', 'sms_broadcasts', 'sms_routes', 'sms_gateways', 'sms_template_versions', 'sms_templates', 'sms_optouts', 'vault_secrets',
         // Doc 11: decisions reference tickets; memberships/stats/skills/capacity reference
         // users and queues; queue_teams reference teams; queues reference departments.
         'rescue_flags', 'routing_decisions', 'agent_assignment_stats', 'user_routing_capacity', 'user_skills',

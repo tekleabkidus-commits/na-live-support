@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Domain\Telegram\Window\WindowSweep;
-use App\Support\Tenancy\RunsWithinTenant;
+use App\Support\Tenancy\VisitsActiveTenants;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class TelegramWindowSweep extends Command
 {
-    use RunsWithinTenant;
+    use VisitsActiveTenants;
 
     protected $signature = 'telegram:window-sweep';
 
@@ -33,27 +33,22 @@ final class TelegramWindowSweep extends Command
 
     public function handle(): int
     {
-        /** @var list<object{tenant_id: string}> $tenants */
-        $tenants = DB::select(
-            "SELECT DISTINCT tenant_id FROM conversations WHERE channel = 'telegram' AND reply_window_expires_at IS NOT NULL",
-        );
-
         $totals = ['closing' => 0, 'expired' => 0, 'paused' => 0];
-        foreach ($tenants as $row) {
-            /** @var array{closing: int, expired: int, paused: int} $counts */
-            $counts = $this->withinTenant($row->tenant_id, function (): array {
+        $failed = $this->visitActiveTenants(
+            'Doc 05 FR-22 window sweep: tenants with a tracked reply window',
+            "SELECT tenant_id FROM conversations WHERE channel = 'telegram' AND reply_window_expires_at IS NOT NULL",
+            function () use (&$totals): void {
                 $nowRow = DB::selectOne('SELECT (extract(epoch from clock_timestamp()) * 1000000)::bigint AS m');
                 $now = is_object($nowRow) && is_numeric($nowRow->m ?? null) ? (int) $nowRow->m : 0;
 
-                return app(WindowSweep::class)->run($now);
-            });
-            foreach ($counts as $k => $v) {
-                $totals[$k] += $v;
-            }
-        }
+                foreach (app(WindowSweep::class)->run($now) as $k => $v) {
+                    $totals[$k] += $v;
+                }
+            },
+        );
 
         $this->info(sprintf('closing %d, expired %d, paused %d (FS-01)', $totals['closing'], $totals['expired'], $totals['paused']));
 
-        return self::SUCCESS;
+        return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }
 }

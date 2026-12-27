@@ -6,8 +6,7 @@ namespace App\Console\Commands\Sms;
 
 use App\Domain\Sms\Failover\CircuitBreaker;
 use App\Models\SmsGateway;
-use App\Models\Tenant;
-use App\Support\Tenancy\RunsWithinTenant;
+use App\Support\Tenancy\VisitsActiveTenants;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -29,7 +28,7 @@ final class MissingDlrRate extends Command
     /** Below this many sent rows in the window, no verdict (a quiet hour is not evidence). */
     public const MIN_SAMPLE = 10;
 
-    use RunsWithinTenant;
+    use VisitsActiveTenants;
 
     protected $signature = 'sms:missing-dlr-rate {--now= : microseconds; defaults to the wall clock}';
 
@@ -41,11 +40,10 @@ final class MissingDlrRate extends Command
         $windowStart = date('Y-m-d H:i:s', intdiv($nowMicros, 1_000_000) - 86_400);
         $graceEnd = date('Y-m-d H:i:s', intdiv($nowMicros, 1_000_000) - 3_600);
 
-        foreach (Tenant::query()->pluck('id') as $tenantId) {
-            if (! is_string($tenantId)) {
-                continue;
-            }
-            $this->withinTenant($tenantId, function () use ($breaker, $windowStart, $graceEnd): void {
+        $failed = $this->visitActiveTenants(
+            'Doc 14 FR-09 missing-DLR rate: tenants with an active SMS gateway',
+            'SELECT tenant_id FROM sms_gateways WHERE deleted_at IS NULL AND active',
+            function () use ($breaker, $windowStart, $graceEnd): void {
                 foreach (SmsGateway::query()->whereNull('deleted_at')->where('active', true)->get() as $gateway) {
                     /** @var object{total: int, silent: int}|null $counts */
                     $counts = DB::table('sms_messages')
@@ -70,9 +68,9 @@ final class MissingDlrRate extends Command
                     ]);
                     $breaker->degradeForMissingDlr($gateway, $rate);
                 }
-            });
-        }
+            },
+        );
 
-        return self::SUCCESS;
+        return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }
 }

@@ -9,7 +9,7 @@ use App\Domain\Telegram\Health\HealthRollup;
 use App\Domain\Telegram\Health\SilentWebhookVerdict;
 use App\Models\TelegramBot;
 use App\Support\Settings\SettingsRepository;
-use App\Support\Tenancy\RunsWithinTenant;
+use App\Support\Tenancy\VisitsActiveTenants;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -31,7 +31,7 @@ use Throwable;
  */
 final class TelegramHealthPoll extends Command
 {
-    use RunsWithinTenant;
+    use VisitsActiveTenants;
 
     protected $signature = 'telegram:health-poll';
 
@@ -39,17 +39,18 @@ final class TelegramHealthPoll extends Command
 
     public function handle(TelegramApi $api): int
     {
-        /** @var list<object{tenant_id: string}> $tenants */
-        $tenants = DB::select('SELECT DISTINCT tenant_id FROM telegram_bots WHERE status = \'active\'');
-
         $polled = 0;
-        foreach ($tenants as $row) {
-            $polled += (int) $this->withinTenant($row->tenant_id, fn (): int => $this->pollTenant($api));
-        }
+        $failed = $this->visitActiveTenants(
+            'Doc 05 FR-29 health poll: tenants with an active bot',
+            "SELECT tenant_id FROM telegram_bots WHERE status = 'active'",
+            function () use ($api, &$polled): void {
+                $polled += $this->pollTenant($api);
+            },
+        );
 
         $this->info(sprintf('polled %d bot(s)', $polled));
 
-        return self::SUCCESS;
+        return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }
 
     private function pollTenant(TelegramApi $api): int

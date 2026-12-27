@@ -143,15 +143,20 @@ it('FS-02 through the POLL: getWebhookInfo growth on a silent normally-active bo
     $api->script(['pending_update_count' => 912, 'last_error_message' => null]);
     app()->instance(App\Domain\Telegram\Api\TelegramApi::class, $api);
 
-    $this->artisan('telegram:health-poll')->assertSuccessful();
+    try {
+        expect(runScheduledCommand('telegram:health-poll'))->toBe(0);
+        bindTenant($f['tenant']);
 
-    $row = DB::table('telegram_bots')->where('id', $f['bot']->id)
-        ->first(['health_status', 'webhook_pending_updates', 'last_polled_at']);
-    expect($row->health_status)->toBe('down', 'FS-02: silent-broken drives the rollup down')
-        ->and((int) $row->webhook_pending_updates)->toBe(912)
-        ->and($row->last_polled_at)->not->toBeNull();
+        $row = DB::table('telegram_bots')->where('id', $f['bot']->id)
+            ->first(['health_status', 'webhook_pending_updates', 'last_polled_at']);
+        expect($row->health_status)->toBe('down', 'FS-02: silent-broken drives the rollup down')
+            ->and((int) $row->webhook_pending_updates)->toBe(912)
+            ->and($row->last_polled_at)->not->toBeNull();
 
-    expect(DB::table('outbox')->where('name', 'channel.health.changed')->count())->toBe(1);
+        expect(DB::table('outbox')->where('name', 'channel.health.changed')->count())->toBe(1);
+    } finally {
+        cleanupTenants([$f['tenant']]);
+    }
 });
 
 it('NFR (FR-29 rollup ≤1 s): evaluate + panel metrics + apply complete inside the budget (dev-hardware-indicative)', function (): void {
@@ -188,7 +193,12 @@ it('FR-22 wiring: the telegram:window-sweep command sweeps a due window across t
     $expiry = DB::table('conversations')->where('id', $conversationId)->value('reply_window_expires_at');
     app(App\Domain\Telegram\Window\WindowTracker::class)->index($conversationId, (string) $expiry);
 
-    $this->artisan('telegram:window-sweep')->assertSuccessful();
+    try {
+        expect(runScheduledCommand('telegram:window-sweep'))->toBe(0);
+        bindTenant($tenant);
 
-    expect(DB::table('conversations')->where('id', $conversationId)->value('reply_window_state'))->toBe('expired');
+        expect(DB::table('conversations')->where('id', $conversationId)->value('reply_window_state'))->toBe('expired');
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
 });
