@@ -265,6 +265,8 @@ function cleanupTenants(array $tenantIds): void
         // customers — so drafts/revisions/messages first, customers last.
         'message_drafts', 'message_revisions', 'legal_hold_messages', 'message_dead_letters',
         'messages', 'conversations',
+        // Doc 05: business connections reference bots.
+        'telegram_business_connections', 'telegram_bots',
         // Doc 08 (same harness fix): every customer child before customers.
         'customer_block_cascade_items', 'customer_field_values', 'customer_identity_conflicts',
         'customer_merge_snapshots', 'customer_notes', 'rg_flag_history',

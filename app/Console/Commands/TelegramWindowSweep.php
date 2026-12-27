@@ -33,15 +33,15 @@ final class TelegramWindowSweep extends Command
 
     public function handle(): int
     {
-        /** @var list<object{tenant_id: string}> $tenants */
-        $tenants = DB::select(
+        $tenants = $this->tenantsFrom(
+            'Doc 05 FR-22: tenants with a Telegram reply window',
             "SELECT DISTINCT tenant_id FROM conversations WHERE channel = 'telegram' AND reply_window_expires_at IS NOT NULL",
         );
 
         $totals = ['closing' => 0, 'expired' => 0, 'paused' => 0];
-        foreach ($tenants as $row) {
+        foreach ($tenants as $tenantId) {
             /** @var array{closing: int, expired: int, paused: int} $counts */
-            $counts = $this->withinTenant($row->tenant_id, function (): array {
+            $counts = $this->withinTenant($tenantId, function (): array {
                 $nowRow = DB::selectOne('SELECT (extract(epoch from clock_timestamp()) * 1000000)::bigint AS m');
                 $now = is_object($nowRow) && is_numeric($nowRow->m ?? null) ? (int) $nowRow->m : 0;
 

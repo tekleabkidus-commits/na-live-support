@@ -39,12 +39,14 @@ final class TelegramHealthPoll extends Command
 
     public function handle(TelegramApi $api): int
     {
-        /** @var list<object{tenant_id: string}> $tenants */
-        $tenants = DB::select('SELECT DISTINCT tenant_id FROM telegram_bots WHERE status = \'active\'');
+        $tenants = $this->tenantsFrom(
+            'Doc 05 FR-29: tenants with an active bot',
+            'SELECT DISTINCT tenant_id FROM telegram_bots WHERE status = \'active\'',
+        );
 
         $polled = 0;
-        foreach ($tenants as $row) {
-            $polled += (int) $this->withinTenant($row->tenant_id, fn (): int => $this->pollTenant($api));
+        foreach ($tenants as $tenantId) {
+            $polled += (int) $this->withinTenant($tenantId, fn (): int => $this->pollTenant($api));
         }
 
         $this->info(sprintf('polled %d bot(s)', $polled));

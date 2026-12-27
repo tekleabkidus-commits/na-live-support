@@ -98,12 +98,16 @@ final class WindowSweep
 
     private function transition(string $conversationId, string $state, string $expiresAt): void
     {
-        DB::table('conversations')->where('id', $conversationId)->update(['reply_window_state' => $state]);
+        // The state and its event commit together (Doc 01 T-03); the scheduler opens no
+        // transaction of its own.
+        DB::transaction(function () use ($conversationId, $state, $expiresAt): void {
+            DB::table('conversations')->where('id', $conversationId)->update(['reply_window_state' => $state]);
 
-        $this->events->publish('telegram.window.'.$state, [
-            'tenant_id' => $this->context->tenantId(),
-            'conversation_id' => $conversationId,
-            'expires_at' => $expiresAt,
-        ]);
+            $this->events->publish('telegram.window.'.$state, [
+                'tenant_id' => $this->context->tenantId(),
+                'conversation_id' => $conversationId,
+                'expires_at' => $expiresAt,
+            ]);
+        });
     }
 }

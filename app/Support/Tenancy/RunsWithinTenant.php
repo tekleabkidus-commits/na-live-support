@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Support\Tenancy;
 
+use Illuminate\Support\Facades\DB;
+
 /**
  * Run a write inside a specific tenant's context, then restore what was there.
  *
@@ -77,5 +79,32 @@ trait RunsWithinTenant
                 $rls->set($previous);
             }
         }
+    }
+
+    /**
+     * Which tenants have work, for a scheduled pass that starts with NO tenant bound.
+     *
+     * The app role cannot answer: without `app.tenant_id` every RLS policy raises, so the
+     * whole pass dies before its first tenant. Finding tenants is the cross-tenant read
+     * PlatformConnection exists for; the work itself then runs inside each tenant.
+     *
+     * @return list<string>
+     */
+    protected function tenantsFrom(string $reason, string $sql): array
+    {
+        $rows = PlatformConnection::run(
+            PlatformActor::RetentionJob,
+            $reason,
+            static fn (): array => DB::connection(PlatformConnection::NAME)->select($sql),
+        );
+
+        $tenants = [];
+        foreach ($rows as $row) {
+            if (is_object($row) && isset($row->tenant_id) && is_string($row->tenant_id)) {
+                $tenants[] = $row->tenant_id;
+            }
+        }
+
+        return $tenants;
     }
 }

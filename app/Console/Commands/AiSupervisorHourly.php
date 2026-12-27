@@ -8,7 +8,6 @@ use App\Domain\Ai\Supervisor\AnomalyScan;
 use App\Domain\Ai\Supervisor\SentimentWatch;
 use App\Support\Tenancy\RunsWithinTenant;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 
 /** Doc 09 FR-17 (S09 step 11): the hourly supervisor pass — anomaly scan + sentiment watch, per tenant, within tenant context. */
 final class AiSupervisorHourly extends Command
@@ -21,14 +20,16 @@ final class AiSupervisorHourly extends Command
 
     public function handle(): int
     {
-        /** @var list<object{tenant_id: string}> $tenants */
-        $tenants = DB::select("SELECT DISTINCT tenant_id FROM ai_decisions WHERE task = 'classify_message' AND created_at >= clock_timestamp() - interval '8 days'");
+        $tenants = $this->tenantsFrom(
+            'Doc 09 FR-17: tenants with classified messages',
+            "SELECT DISTINCT tenant_id FROM ai_decisions WHERE task = 'classify_message' AND created_at >= clock_timestamp() - interval '8 days'",
+        );
         $alerts = 0;
         $items = 0;
         $paused = 0;
-        foreach ($tenants as $row) {
+        foreach ($tenants as $tenantId) {
             /** @var array{alerts: int, items: int, paused: int} $counts */
-            $counts = $this->withinTenant($row->tenant_id, function (): array {
+            $counts = $this->withinTenant($tenantId, function (): array {
                 $scan = app(AnomalyScan::class)->run();
                 $watch = app(SentimentWatch::class)->run();
 
