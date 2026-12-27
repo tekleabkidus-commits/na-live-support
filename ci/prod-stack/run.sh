@@ -15,7 +15,7 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source_repo=$(cd "$here/../.." && pwd)
 work=${PROOF_DIR:-$(mktemp -d)}
-export APP_DOMAIN=support.prod-test.example MEDIA_DOMAIN=media.prod-test.example MAIL_HOST=smtp.prod-test.example
+export APP_DOMAIN=support.prod-test.example MEDIA_DOMAIN=media.support.prod-test.example MAIL_HOST=smtp.prod-test.example
 PROOF_PASSWORD=$(openssl rand -hex 16)
 export PROOF_PASSWORD
 
@@ -27,11 +27,12 @@ use_server() { # a "server" is one set of folders
 }
 export NA_TEST_SERVER=1 NA_COMPOSE_EXTRA=$here/compose.test.yaml
 OFFSITE_IMAGE=dappros/minio@sha256:a1a8bd4ac40ad7881a245bab97323e18f971e4d4cba2c2007ec1bedd21cbaba2
-passed=0
+passed=0 failed=()
 
 title() { printf '\n\033[1m######## %s  [%s s]\033[0m\n' "$*" "$SECONDS"; }
 ok()    { passed=$((passed + 1)); printf '\033[32mPROVEN\033[0m  %s\n' "$*"; }
-bad()   { printf '\033[31mFAILED\033[0m  %s\n' "$*" >&2; exit 1; }
+# One run reports every failed check; any one of them fails the run at the end.
+bad()   { failed+=("$*"); printf '\033[31mFAILED\033[0m  %s\n' "$*" >&2; }
 same()  { if [ "$2" = "$3" ]; then ok "$1: ${3:-none}"; else bad "$1: expected '$2', got '$3'"; fi; }
 na()    { "$server/docker/prod/na" "$@"; }
 
@@ -90,10 +91,11 @@ first=$(cat "$NA_LIB/current")
 image=na-live-support/app:$first
 ok "installed version $first"
 same "secret files are readable by root only" "600 600 600" "$(stat -c %a "$NA_ETC/settings.env" "$NA_ETC/secrets.env" "$NA_ETC/backup.key" | xargs)"
+printed=()
 for key in $(cut -d= -f1 "$NA_ETC/secrets.env"); do
-	if grep -qF -- "$(secret "$key")" "$work/install.log"; then bad "$key was printed during the installation"; fi
+	if grep -qF -- "$(secret "$key")" "$work/install.log"; then printed+=("$key"); fi
 done
-ok "no secret was printed during the installation"
+same "secrets printed during the installation" "" "${printed[*]}"
 
 # ─────────────────────────────────────────────────────────────────────────────
 title "HTTPS and the front door"
@@ -104,9 +106,9 @@ same "a neighbour container that skips the edge is refused, even claiming https"
 	"$(stack exec -T reverb curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-Proto: https' http://app:8000/login)"
 same "the live-update publishing API is hidden from the internet" 404 "$(status "https://$APP_DOMAIN/apps/x/events")"
 policy=$(visit -D - -o /dev/null "https://$APP_DOMAIN/login" | tr -d '\r' | grep -i '^content-security-policy:')
-grep -q "connect-src[^;]*wss://$APP_DOMAIN" <<<"$policy" || bad "live updates are not in the page policy: $policy"
-grep -q "img-src[^;]*https://$MEDIA_DOMAIN" <<<"$policy" || bad "the media address is not in the page policy: $policy"
-ok "the page policy allows wss://$APP_DOMAIN and https://$MEDIA_DOMAIN"
+if grep -q "connect-src[^;]*wss://$APP_DOMAIN" <<<"$policy" && grep -q "img-src[^;]*https://$MEDIA_DOMAIN" <<<"$policy"; then
+	ok "the page policy allows wss://$APP_DOMAIN and https://$MEDIA_DOMAIN"
+else bad "page policy: $policy"; fi
 
 title "Using it: company, person, bot, file, email"
 link=$(stack exec -T -e PROOF_PASSWORD="$PROOF_PASSWORD" app php <"$here/seed.php" | tail -n 1)
@@ -119,8 +121,8 @@ same "email went out with TLS and a login, through the proxy" "Fixture mail" \
 
 title "A real browser"
 PUSH_COMMAND="$(declare -f stack); $(declare -p server NA_LIB NA_ETC NA_COMPOSE_EXTRA); stack exec -T app php <'$here/push.php'" \
-	REVERB_KEY="$(secret REVERB_APP_KEY)" node "$here/browser.mjs"
-ok "login page, live updates and sign-in work in a browser"
+	REVERB_KEY="$(secret REVERB_APP_KEY)" node "$here/browser.mjs" \
+	&& ok "login page, live updates and sign-in work in a browser" || bad "the browser"
 
 # ─────────────────────────────────────────────────────────────────────────────
 title "What the internet can reach"
@@ -130,10 +132,11 @@ same "ports in the production file" "80 443" "$(env -i PATH="$PATH" RELEASE=x do
 		console.log(Object.values(c.services).flatMap((s) => (s.ports ?? []).map((p) => p.published)).sort((a, b) => a - b).join(" "))')"
 same "ports the running stack opened on this machine" "80 443" \
 	"$(docker ps --filter label=com.docker.compose.project=na-live-support-prod --format '{{.Ports}}' | tr ',' '\n' | sed -n 's/.*:\([0-9]*\)->.*/\1/p' | sort -un | xargs)"
+open=()
 for port in 5432 6379 6380 7700 9000 8080 8000 3310 8888; do
-	if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then bad "port $port answers"; fi
+	if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then open+=("$port"); fi
 done
-ok "PostgreSQL, Redis, search, storage, Reverb, app, scanner and proxy ports are closed"
+same "open PostgreSQL, Redis, search, storage, Reverb, app, scanner or proxy ports" "" "${open[*]}"
 
 title "What the platform can reach"
 through_proxy() { stack exec -T app curl -s -o /dev/null --max-time 15 -w '%{http_connect}' -x http://egress-proxy:8888 "$1" || true; }
@@ -143,9 +146,9 @@ if [ -n "${NO_INTERNET:-}" ]; then
 	echo "NOT CHECKED  Telegram through the proxy: containers on this machine have no internet"
 else
 	same "Telegram, through the proxy" 200 "$(through_proxy https://api.telegram.org/)"
-	if stack exec -T app curl -s -o /dev/null --max-time 5 https://1.1.1.1/; then bad "the app reached the internet without the proxy"; fi
-	if stack exec -T postgres timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' 2>/dev/null; then bad "the database reached the internet"; fi
-	ok "without the proxy there is no way out, for the app and for the database"
+	if stack exec -T app curl -s -o /dev/null --max-time 5 https://1.1.1.1/; then bad "the app reached the internet without the proxy"
+	elif stack exec -T postgres timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' 2>/dev/null; then bad "the database reached the internet"
+	else ok "without the proxy there is no way out, for the app and for the database"; fi
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -187,22 +190,24 @@ out=$(docker run --rm -v "$server/docker/postgres/prod:/na-prod:ro" -e POSTGRES_
 	--entrypoint /na-prod/entrypoint.sh "$(docker inspect -f '{{.Image}}' "$(stack ps -q postgres)")" postgres 2>&1) || code=$?
 if [ "$code" = 78 ]; then ok "PostgreSQL with a published password → ${out##*TO START: }"; else bad "PostgreSQL started: exit $code, $out"; fi
 opens() { stack exec -T -e PGPASSWORD="$2" app php -r 'new PDO("pgsql:host=postgres;dbname=na_live_support", $argv[1], getenv("PGPASSWORD"));' "$1" >/dev/null 2>&1; }
-opens app "$(secret DB_PASSWORD)" || bad "control: the real password does not open the database"
+if opens app "$(secret DB_PASSWORD)"; then ok "control: the real password opens the live database"; else bad "control: the real password does not open it"; fi
+accepted=()
 for role in app migrator platform_admin; do
-	if opens "$role" "${role}_local_password"; then bad "the published password of $role opens the live database"; fi
+	if opens "$role" "${role}_local_password"; then accepted+=("$role"); fi
 done
-ok "none of the three published passwords opens the live database (the real one does)"
+same "roles whose published password opens the live database" "" "${accepted[*]}"
 
 # ─────────────────────────────────────────────────────────────────────────────
 title "Backup, then restore into an empty database"
 na backup
-if grep -rqF -e FAKECRED -e 'fixture file contents' -e agent@fixture.example "$NA_VAULT"; then bad "the backup is readable without its key"; fi
-ok "the backup on disk is encrypted"
-na restore-test 2>&1 | tee "$work/restore-test.log"
-grep -q 'empty database: 0 tables' "$work/restore-test.log" || bad "the restore did not start from an empty database"
-grep -q 'every count matches the backup' "$work/restore-test.log" || bad "row counts"
-grep -q 'telegram bot tokens: 1 of 1 readable' "$work/restore-test.log" || bad "bot token"
-ok "restored from the off-server copy: row counts match, the bot token is readable"
+if grep -rqF -e FAKECRED -e 'fixture file contents' -e agent@fixture.example "$NA_VAULT"; then bad "the backup is readable without its key"
+else ok "the backup on disk is encrypted"; fi
+na restore-test 2>&1 | tee "$work/restore-test.log" || bad "na restore-test"
+says() { if grep -q "$2" "$1"; then ok "$3"; else bad "$3"; fi; }
+says "$work/restore-test.log" 'copy from the off-server storage' "the restore test used the off-server copy"
+says "$work/restore-test.log" 'empty database: 0 tables' "it started from an empty database"
+says "$work/restore-test.log" 'every count matches the backup' "every table's row count matches"
+says "$work/restore-test.log" 'telegram bot tokens: 1 of 1 readable' "the bot token is readable"
 code=0
 out=$(stack run --rm -T --no-deps -e APP_KEY="base64:$(openssl rand -base64 32)" migrate php artisan ops:verify-secrets 2>/dev/null) || code=$?
 if [ "$code" != 0 ] && grep -q 'telegram bot tokens: 0 of 1 readable' <<<"$out"; then
@@ -219,8 +224,8 @@ grep -q '^  lanes:' "$server/docker/compose.prod.yaml" || expected+=(lanes)
 grep -q "'broadcasts' =>" "$server/config/horizon.php" || expected+=("live updates")
 same "the only failing checks" "$(printf '%s\n' "${expected[@]}" | sort | paste -sd,)" \
 	"$(sed 's/\x1b\[[0-9;]*m//g' "$work/doctor.log" | sed -n 's/^  \[FAIL\] \(.\{24\}\).*/\1/p' | sed 's/ *$//' | sort | paste -sd,)"
-if stack logs scheduler 2>&1 | grep -E ' FAIL|"level_name":"(ERROR|CRITICAL)"' | cut -c1-500 | sort -u | grep .; then bad "a scheduled task failed (above)"; fi
-ok "no scheduled task failed"
+if stack logs scheduler 2>&1 | grep -E ' FAIL|"level_name":"(ERROR|CRITICAL)"' | cut -c1-500 | sort -u | grep .; then bad "a scheduled task failed (above)"
+else ok "no scheduled task failed"; fi
 
 # ─────────────────────────────────────────────────────────────────────────────
 title "na update"
@@ -242,9 +247,9 @@ same "login page after the update" 200 "$(status "https://$APP_DOMAIN/login")"
 title "A new version that cannot serve must not take the platform down"
 echo 'fixture: this web server file is broken' >>"$work/next/docker/app/Caddyfile.prod"
 change "test: a version that cannot serve"
-if na update >"$work/broken.log" 2>&1; then bad "the broken version was accepted"; fi
+if na update >"$work/broken.log" 2>&1; then bad "the broken version was accepted"; else ok "the broken version was refused"; fi
 tail -n 5 "$work/broken.log"
-grep -q "Going back to $second" "$work/broken.log" || bad "it did not go back by itself"
+says "$work/broken.log" "Going back to $second" "it went back by itself"
 same "version after the refused update" "$second" "$(cat "$NA_LIB/current")"
 same "login page after the refused update" 200 "$(status "https://$APP_DOMAIN/login")"
 
@@ -261,9 +266,13 @@ use_server second
 git -C "$server" checkout -q --detach "$first"
 printf '%s\n' "$key" http://127.0.0.1:19000 fixture-backups fixtureoffsite fixtureoffsitesecret RESTORE \
 	| na restore 2>&1 | tee "$work/restore.log" | tail -n 80
-grep -q 'telegram bot tokens: 1 of 1 readable' "$work/restore.log" || bad "bot token on the new server"
-ok "the bot token is readable on the new server"
+says "$work/restore.log" 'telegram bot tokens: 1 of 1 readable' "the bot token is readable on the new server"
 same "login page on the new server" 200 "$(status "https://$APP_DOMAIN/login")"
 same "the company is back" "Fixture Production Proof" "$(stack exec -T postgres psql -U postgres -d na_live_support -At -c 'SELECT name FROM tenants')"
 
+if [ ${#failed[@]} -gt 0 ]; then
+	title "${#failed[@]} CHECK(S) FAILED, $passed passed"
+	printf 'FAILED  %s\n' "${failed[@]}"
+	exit 1
+fi
 title "ALL $passed CHECKS PASSED in $SECONDS seconds"
