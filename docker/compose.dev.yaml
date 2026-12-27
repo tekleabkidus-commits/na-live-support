@@ -49,3 +49,5 @@ services:
   # ran the baked image and never learned a consumer registered after the image was built.
   relay:
     <<: *dev-source
+  lanes:
+    <<: *dev-source

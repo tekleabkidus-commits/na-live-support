@@ -98,6 +98,26 @@ services:
       retries: 4
       start_period: 15s
 
+  # The outbound LANES (Doc 04 FR-15, ADR 0023): every message to a customer
+  # leaves through this service. One `lanes:work` process per ACTIVE tenant
+  # (T-05), kept alive by one supervisor that re-reads the tenant list — a new
+  # tenant is served without a restart. Until this service existed nothing
+  # started the lanes and every reply stayed `queued` for ever.
+  lanes:
+    <<: *app-image
+    command: ["php", "artisan", "lanes:supervise"]
+    restart: unless-stopped
+    # Each worker finishes the send it is in before it stops.
+    stop_grace_period: 40s
+    healthcheck:
+      # The relay's proven /proc pattern. The supervisor is healthy with zero
+      # tenants and before migrations — CI gates the bring-up on both.
+      test: ["CMD", "sh", "-c", "grep -aq 'lanes[:]supervise' /proc/*/cmdline"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+
   scheduler:
     <<: *app-image
     command: ["php", "artisan", "schedule:work"]
