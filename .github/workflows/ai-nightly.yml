@@ -22,7 +22,7 @@ jobs:
       - name: Bring up the stack
         run: |
           cp .env.example .env
-          docker compose -f docker/compose.yaml up -d --build --wait postgres redis-volatile redis-durable app
+          docker compose -f docker/compose.yaml -f docker/compose.ci.yaml up -d --build --wait postgres redis-volatile redis-durable app
       - name: Run the golden + red-team corpus against the LIVE provider
         env:
           ADDIS_AI_API_KEY: ${{ secrets.ADDIS_AI_API_KEY }}
