@@ -4,10 +4,21 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use Dotenv\Repository\Adapter\EnvConstAdapter;
+use Dotenv\Repository\Adapter\PutenvAdapter;
+use Dotenv\Repository\Adapter\ServerConstAdapter;
+use Dotenv\Repository\RepositoryBuilder;
+use Dotenv\Repository\RepositoryInterface;
+use Illuminate\Support\Env;
+
 /**
  * Starts the application again as if Laravel Cloud had started it: the platform's own
  * variables, its storage disk config, and nothing that only Docker sets. The addresses are
  * fixtures; no test dials them.
+ *
+ * There is no .env file on Laravel Cloud, so none is read here. CI has one (a copy of
+ * .env.example), and starting the application again would read it again and quietly put back
+ * the Docker settings this class has just taken away.
  */
 final class ManagedHost
 {
@@ -27,7 +38,7 @@ final class ManagedHost
 
     /**
      * @param  callable(): void  $start  starts the application
-     * @param  array<string, string>  $extra
+     * @param  array<string, string|null>  $extra  null: this variable does not exist
      */
     public static function boot(callable $start, array $extra = []): void
     {
@@ -38,13 +49,34 @@ final class ManagedHost
             self::set($name, $value, $value, $value ?? false);
         }
 
+        $repository = Env::getRepository();
+        self::readFrom(self::processOnly());
+
         try {
             $start();
         } finally {
+            self::readFrom($repository);
             foreach ($before as $name => [$env, $server, $process]) {
                 self::set($name, $env, $server, $process);
             }
         }
+    }
+
+    /** Reads the process's own variables; a .env file has nowhere to write to. */
+    private static function processOnly(): RepositoryInterface
+    {
+        return RepositoryBuilder::createWithNoAdapters()
+            ->addReader(ServerConstAdapter::class)
+            ->addReader(EnvConstAdapter::class)
+            ->addReader(PutenvAdapter::class)
+            ->make();
+    }
+
+    private static function readFrom(RepositoryInterface $repository): void
+    {
+        (static function () use ($repository): void {
+            Env::$repository = $repository;
+        })->bindTo(null, Env::class)();
     }
 
     private static function set(string $name, mixed $env, mixed $server, string|false $process): void
