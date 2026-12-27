@@ -83,6 +83,12 @@ Recorded in `docs/ANSWERS-FROM-DOC-AUTHOR.md`.
 - Telegram needs a public https address in `APP_URL` or `TELEGRAM_WEBHOOK_BASE`.
 - The new Amharic text is machine-written and needs a native reader.
 
+**Fixed after CI found it (2026-12-27):** the Telegram menu link was registered once, when the server starts. Octane
+clears such data between requests, so the link was missing from the second request on. The earlier browser walks ran
+on a server that starts fresh for every request and could not see it. The link is now added on every request
+(`ShareTelegramNav`), a server test repeats what Octane does, and `telegram-screens` + `structure-admin` pass 36/36
+against a real Octane worker.
+
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
 Owner ruling: go live with a Telegram-only MVP. Docs 15–17 are paused; the full browser battery and the load

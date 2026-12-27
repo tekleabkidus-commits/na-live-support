@@ -350,6 +350,16 @@ it('C-10: another company\'s bot and account answer 404 and stay untouched', fun
     expect(TelegramBot::query()->sole()->status)->toBe('active')->and(connectionState('conn-foreign'))->toBe('pending');
 });
 
+it('keeps the menu row on every request of a long-running Octane worker, not only the first', function (): void {
+    [$tenant, $admin] = telegramAdmin();
+
+    foreach (['first', 'second'] as $request) {
+        // What Octane itself does before each request it serves.
+        (new Laravel\Octane\Listeners\PrepareInertiaForNextOperation)->handle((object) ['sandbox' => app()]);
+        expect(telegramPage($tenant, $admin, '/admin/organization')['telegram_nav']['href'] ?? null)->toBe('/admin/telegram/bots', "the {$request} request");
+    }
+});
+
 it('Doc 03: the menu row and the controls follow the permission — admin, viewer, agent', function (): void {
     [$tenant, $admin] = telegramAdmin(locale: 'am');
     $organization = telegramPage($tenant, $admin, '/admin/organization');
