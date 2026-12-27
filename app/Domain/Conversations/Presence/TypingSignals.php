@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Conversations\Presence;
 
 use App\Domain\Conversations\Adapters\AdapterRegistry;
+use App\Domain\Conversations\Adapters\ChannelContext;
 use App\Domain\Conversations\Adapters\SupportsTyping;
 use App\Models\Conversation;
 use App\Support\Cache\TenantCache;
@@ -53,7 +54,7 @@ final class TypingSignals
 
         $this->cache->put($throttleKey, '1', self::STAFF_SIGNAL_WINDOW_SECONDS, 'TTL expiry (the window IS the invalidation)');
 
-        $adapter->sendTyping($conversation->external_chat_id);
+        $adapter->sendTyping($conversation->external_chat_id, ChannelContext::for($conversation));
     }
 
     /** A customer typing signal arrived from the channel: record with expiry. */

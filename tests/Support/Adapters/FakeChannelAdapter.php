@@ -142,7 +142,7 @@ class FakeChannelAdapter implements ChannelAdapter, SupportsDelete, SupportsEdit
         return $this->health;
     }
 
-    public function sendTyping(string $externalChatId): void
+    public function sendTyping(string $externalChatId, array $channelMeta = []): void
     {
         if (! $this->capabilities->supportsTyping) {
             throw new DomainException('this channel does not support typing signals (capability off).');
@@ -151,7 +151,7 @@ class FakeChannelAdapter implements ChannelAdapter, SupportsDelete, SupportsEdit
         $this->typingSignals[] = $externalChatId;
     }
 
-    public function editMessage(string $externalChatId, string $externalMessageId, DeliverablePayload $payload): SendResult
+    public function editMessage(string $externalChatId, string $externalMessageId, DeliverablePayload $payload, array $channelMeta = []): SendResult
     {
         if (! $this->capabilities->supportsEdit) {
             return SendResult::failed(new AdapterError(DeliveryFailureReason::InvalidContent));
@@ -162,7 +162,7 @@ class FakeChannelAdapter implements ChannelAdapter, SupportsDelete, SupportsEdit
         return SendResult::sent($externalMessageId);
     }
 
-    public function deleteMessage(string $externalChatId, string $externalMessageId): SendResult
+    public function deleteMessage(string $externalChatId, string $externalMessageId, array $channelMeta = []): SendResult
     {
         if (! $this->capabilities->supportsDelete) {
             return SendResult::failed(new AdapterError(DeliveryFailureReason::InvalidContent));

@@ -18,6 +18,7 @@ use App\Domain\Ai\Providers\RefusalDetector;
 use App\Domain\Ai\Quota\AiQuotaExhausted;
 use App\Domain\Ai\Retrieval\HybridRetriever;
 use App\Domain\Conversations\Adapters\AdapterRegistry;
+use App\Domain\Conversations\Adapters\ChannelContext;
 use App\Domain\Conversations\Adapters\SupportsTyping;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
 use App\Domain\Kb\Tombstones\CitationLinks;
@@ -374,7 +375,7 @@ final class ChatbotTurn
         try {
             $adapter = $this->adapters->adapter(self::str($conversation->getAttribute('channel')));
             if ($adapter instanceof SupportsTyping && $adapter->capabilities()->supportsTyping) {
-                $adapter->sendTyping(self::str($conversation->getAttribute('external_chat_id')));
+                $adapter->sendTyping(self::str($conversation->getAttribute('external_chat_id')), ChannelContext::for($conversation));
             }
         } catch (Throwable) {
             // typing is a courtesy, never a dependency

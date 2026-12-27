@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Conversations\Outbound;
 
 use App\Domain\Conversations\Adapters\AdapterRegistry;
+use App\Domain\Conversations\Adapters\ChannelContext;
 use App\Domain\Conversations\Adapters\DeliverablePayload;
 use App\Domain\Conversations\Adapters\OutboundMessage;
 use App\Domain\Conversations\Adapters\SendState;
@@ -164,6 +165,7 @@ final class LaneWorker
         $result = $adapter->send(new OutboundMessage(
             externalChatId: $conversation->external_chat_id,
             payload: DeliverablePayload::text((string) $message->body),
+            channelMeta: ChannelContext::for($conversation),
             idempotencyKey: $message->client_idempotency_key,
         ));
 

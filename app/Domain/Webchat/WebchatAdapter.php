@@ -192,7 +192,7 @@ final class WebchatAdapter implements ChannelAdapter, SupportsTyping
         return SendResult::sent($externalMessageId);
     }
 
-    public function sendTyping(string $externalChatId): void
+    public function sendTyping(string $externalChatId, array $channelMeta = []): void
     {
         if (! $this->capabilities()->supportsTyping) {
             throw new DomainException('typing is not a declared capability of this webchat profile (FR-18).');

@@ -75,6 +75,17 @@ final class InboundPersister
                 ]);
             }
 
+            // Doc 05 FR-11: only an adapter that REPORTS a connection line moves the
+            // column — the key's presence decides, never the channel's name (N-20).
+            // Before message.received, so its consumers read the current value.
+            if (array_key_exists('connection_id', $inbound->channelMeta)) {
+                $connectionId = $inbound->channelMeta['connection_id'];
+                $this->conversations->recordBusinessConnection(
+                    $conversation,
+                    is_string($connectionId) && $connectionId !== '' ? $connectionId : null,
+                );
+            }
+
             $quarantined = $conversation->state === 'blocked';
 
             $message = $this->messages->persistInbound($conversation, $inbound, $customerId, $quarantined, $author);
