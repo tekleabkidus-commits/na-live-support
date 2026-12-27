@@ -227,6 +227,17 @@ jobs:
           BASE_URL: https://localhost
           # The widget specs seed their fixture through `docker compose … exec app`; CI's stack has no dev overlay.
           NLW_COMPOSE_FILES: "-f docker/compose.yaml -f docker/compose.harness.yaml"
+      # Traces (on-first-retry) and the HTML report otherwise die with the runner.
+      # Upload only when the browser step failed — a green run has nothing to keep.
+      - name: Upload Playwright traces and report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-stage4-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: warn
       - if: always()
         run: docker compose -f docker/compose.yaml -f docker/compose.harness.yaml down -v
 

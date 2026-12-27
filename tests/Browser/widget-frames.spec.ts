@@ -131,6 +131,16 @@ test('row 20 · D19 fold: the tail renders first; "Load earlier messages" walks 
     try {
         const { panel } = await openWidget(page);
         await sendFromPanel(panel, 'row 20: start my history');
+        // The handoff reply (disclosure + "with you shortly — :queue_wait") is
+        // one AI message on the ai lane. seed-messages writes 210 staff lines
+        // and then drainLanes waits for that lane: a handoff job still queued
+        // commits AFTER line 210 and becomes the tail. Runs 341 and 343 both
+        // stopped on that bubble (the band phrase changes with the queue; the
+        // message does not). Wait until the reply is stored, then seed, so
+        // every history line is newer than it.
+        await expect(panel.locator('[data-message][data-author=ai]').last()).toBeVisible({
+            timeout: 30_000,
+        });
         harness('seed-messages', '--value=210');
         await page.reload();
         await page.evaluate(() =>

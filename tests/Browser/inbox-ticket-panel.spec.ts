@@ -381,13 +381,17 @@ test('D7–D10: the race and system surfaces — a lost claim swaps the avatar i
         .toBe('unassigned');
 
     // D9/D10: system events explain themselves when they are the newest
-    // thing — seeded as the relayed log's own rows.
+    // thing — seeded as the relayed log's own rows. The stamp is a few
+    // seconds ahead of DB now: the claim scene's ticket.waiting row is
+    // relayed AFTER this insert and otherwise becomes the newest line
+    // (run 347: the timeline's first row was "Queued", so the hand-back
+    // banner never drew; the retry passed once that relay had landed).
     artisan(
         'tinker',
         '--execute',
         '$t = DB::connection("pgsql_platform")->table("tickets")->where("number", 4820)->first(["id","tenant_id","conversation_id"]); ' +
             'DB::connection("pgsql_platform")->table("tickets")->where("number", 4820)->update(["assignee_id" => null]); ' +
-            'DB::connection("pgsql_platform")->table("events")->insert(["id" => (string) Str::uuid7(), "tenant_id" => $t->tenant_id, "name" => "ticket.assignee_deactivated", "schema_version" => 1, "payload" => json_encode(["tenant_id" => $t->tenant_id, "ticket_id" => $t->id, "conversation_id" => $t->conversation_id, "actor_type" => "system", "actor_id" => null]), "correlation_id" => (string) Str::uuid7(), "occurred_at" => DB::raw("clock_timestamp()")]); ' +
+            'DB::connection("pgsql_platform")->table("events")->insert(["id" => (string) Str::uuid7(), "tenant_id" => $t->tenant_id, "name" => "ticket.assignee_deactivated", "schema_version" => 1, "payload" => json_encode(["tenant_id" => $t->tenant_id, "ticket_id" => $t->id, "conversation_id" => $t->conversation_id, "actor_type" => "system", "actor_id" => null]), "correlation_id" => (string) Str::uuid7(), "occurred_at" => DB::raw("clock_timestamp() + make_interval(secs => 5)")]); ' +
             'app(App\\Support\\Tenancy\\TenantContext::class)->bind($t->tenant_id, App\\Support\\Tenancy\\ResolutionSource::Console); app(App\\Support\\Tenancy\\RlsSession::class)->set($t->tenant_id); app(App\\Domain\\Inbox\\ReadModels\\ListProjector::class)->recomputeTicket($t->id); ' +
             'echo "deactivation seeded";',
     );
