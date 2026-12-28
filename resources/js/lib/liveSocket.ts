@@ -28,6 +28,8 @@ const CONNECT_TIMEOUT_MS = 8_000;
 // A dead network often closes nothing: silence is only noticed by asking.
 const PING_AFTER_MS = 10_000;
 const PONG_WITHIN_MS = 4_000;
+// An ended session must not go on hearing because the question about it hangs.
+const ANSWER_WITHIN_MS = 5_000;
 
 export class LiveSocket {
     readonly accepted = new Set<string>();
@@ -71,10 +73,15 @@ export class LiveSocket {
         this.subscribe();
     }
 
-    /** Ask the server again about a channel we are on. Only its signature is a yes. */
+    /** Ask the server again about a channel we are on. Only its signature, in time, is a yes. */
     async mayStillHear(channel: string): Promise<boolean> {
         if (this.socketId === null) return false;
-        const answer = await this.handlers.authorize(this.socketId, channel);
+        const answer = await Promise.race([
+            this.handlers.authorize(this.socketId, channel),
+            new Promise<'unavailable'>((resolve) =>
+                setTimeout(() => resolve('unavailable'), ANSWER_WITHIN_MS),
+            ),
+        ]);
         return typeof answer === 'object';
     }
 

@@ -597,6 +597,15 @@ test('FR-10 / FR-29: another session of this person ends — a page that is stil
         await stays.evaluate(() => [...(window as unknown as { states: Set<string> }).states]),
     ).toEqual(['online']);
     expect((await live(stays))?.status).toBe('up');
+
+    // The question gets no answer at all: then the page stops listening, and does not wait for ever.
+    await stays.route('**/broadcasting/auth', () => undefined);
+    inCompany(
+        COMPANY,
+        `App\\Events\\Realtime\\AccessChanged::dispatch($t, (string) App\\Models\\User::query()->where('email','${email('two')}')->value('id'), 'session_ended');`,
+    );
+    await expect(stays.getByTestId('reconnecting-pill')).toBeVisible({ timeout: 12_000 });
+    await stays.unroute('**/broadcasting/auth');
 });
 
 test('T-02: an answer that is older than a live change does not undo it', async ({ browser }) => {
