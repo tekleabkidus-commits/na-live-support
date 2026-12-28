@@ -362,6 +362,8 @@ Laravel Cloud were not practised. The worker's memory was measured idle only (1.
 
 **Now**
 - An agent's public reply stops both clocks when the channel accepts it (`message.sent`). An internal note stops nothing.
+- A message the account owner types on the phone stops both clocks too, and starts none (owner ruling 2026-12-28,
+  `docs/ANSWERS-FROM-DOC-AUTHOR.md`). It arrives as `message.received`.
 - "Send and resolve" counts too. The ticket is already resolved when the message leaves, and the consumer looked at open
   tickets only, so both clocks would have stayed on.
 - The same event delivered twice does not stop the clock of a newer customer message (C-09). Limit: a clock start is kept
@@ -371,14 +373,10 @@ Laravel Cloud were not practised. The worker's memory was measured idle only (1.
 
 **Why no test saw it.** `InstanceLifecycleTest` and `SlaProjectionTest` called `StageLifecycle::onStaffReply()` by hand; the
 second did so for a `system` message. No test sent a real `message.sent` through the consumer. `SlaProjectionTest` now does, and
-`StaffReplyStopsClockTest` (6) goes the whole way: composer door, lane, relay, queued job.
+`StaffReplyStopsClockTest` (7) goes the whole way: composer door or Telegram webhook, lane, relay, queued job.
 
-**Proven.** Old code: 5 of the 6 new tests red, and the changed `SlaProjectionTest` case red. New code: all green. Each of the
-five conditions in the fix, removed alone, turns a test red. Output: `docs/evidence/reply-clock/`.
-
-**Open, for the owner.** Must a message the account owner types on the phone stop these clocks? Doc 05 FR-11/BR-03 makes it a
-manual reply by an `agent`; Doc 12 FR-09 says "staff public reply"; no line joins the two. Today it does
-not stop them. (Until pull request 10 is merged it even STARTS `next_response`, like a customer message.)
+**Proven.** Old code: 6 of the 7 new tests red, and the changed `SlaProjectionTest` case red. New code: all green. Each of the
+six conditions in the fix, removed alone, turns a test red. Output: `docs/evidence/reply-clock/`.
 
 **Found on the way, NOT fixed here**
 - **`tickets.first_response_at` is never filled in production.** Doc 06 FR-24 defines it, the database is ready for it, but nothing

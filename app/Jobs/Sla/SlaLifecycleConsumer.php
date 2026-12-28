@@ -34,6 +34,21 @@ final class SlaLifecycleConsumer extends OutboxConsumer
         $payload = json_decode($event->payload, true, 16, JSON_THROW_ON_ERROR);
         $occurredAt = $event->occurred_at;
 
+        // A public staff reply stops the reply clocks by either road: sent from the workspace
+        // (message.sent), or typed by the account owner on the phone, which arrives like any
+        // inbound message (Doc 05 FR-11/BR-03; owner ruling 2026-12-28). It never starts one.
+        if (in_array($event->name, ['message.sent', 'message.received'], true)) {
+            $reply = $this->publicStaffReply($payload['message_id'] ?? null);
+            if ($reply !== null) {
+                $ticketId = $this->ticketAnsweredBy($reply);
+                if ($ticketId !== null) {
+                    $stages->onStaffReply($ticketId, $reply->created_at);
+                }
+
+                return;
+            }
+        }
+
         switch ($event->name) {
             case 'ticket.created':
                 if (is_string($payload['ticket_id'] ?? null)) {
@@ -48,13 +63,6 @@ final class SlaLifecycleConsumer extends OutboxConsumer
                     if ($ticketId !== null) {
                         $stages->onCustomerMessage($ticketId, $occurredAt);
                     }
-                }
-                break;
-            case 'message.sent':
-                $reply = $this->publicStaffReply($payload['message_id'] ?? null);
-                $ticketId = $reply === null ? null : $this->ticketAnsweredBy($reply);
-                if ($reply !== null && $ticketId !== null) {
-                    $stages->onStaffReply($ticketId, $reply->created_at);
                 }
                 break;
             case 'ticket.status_changed':

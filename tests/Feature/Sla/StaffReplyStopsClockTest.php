@@ -6,8 +6,11 @@ use App\Domain\Conversations\Outbound\ComposeOutbound;
 use App\Domain\Conversations\Outbound\LaneWorker;
 use App\Domain\Inbox\ReadModels\ListProjector;
 use App\Domain\Sla\Policies\PolicyWriter;
+use App\Domain\Telegram\Bots\BotProvisioner;
 use App\Jobs\Conversations\EnqueueOutboundLane;
+use App\Jobs\Conversations\NormalizeInbound;
 use App\Jobs\Sla\SlaLifecycleConsumer;
+use App\Jobs\Telegram\RouteTelegramUpdate;
 use App\Models\Conversation;
 use App\Models\Tenant;
 use App\Models\Ticket;
@@ -16,6 +19,7 @@ use App\Support\Events\EventPublisher;
 use App\Support\Events\OutboxRelay;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
@@ -33,6 +37,9 @@ use Illuminate\Support\Str;
 | StageLifecycle::onStaffReply() themselves and stayed green. Nothing here does:
 | the reply enters by the composer's own door, the lane sends it, the relay
 | carries the real `message.sent` and builds the job, and the job is run.
+| A message the account owner types on the PHONE is a staff reply as well (owner ruling
+| 2026-12-28). It arrives as `message.received`, so it enters by the Telegram webhook.
+|
 | Fixtures are COMMITTED (the relay reads as the platform role, and each step
 | needs its own database time), so every test cleans up its tenant.
 */
@@ -244,3 +251,88 @@ it('Doc 06 FR-24: a message written before the ticket existed is not its first r
         cleanupTenants([$tenant->identifier()]);
     }
 })->with(['agent', 'ai']);
+
+/**
+ * A Telegram support account, a customer who wrote to it, and a ticket whose clocks run.
+ *
+ * @return array{tenant: Tenant, conversation: Conversation, ticket: Ticket, webhook: string, secret: string}
+ */
+function telegramReplyClockScene(): array
+{
+    config(['telegram.api_base' => 'http://mock-telegram:8081', 'telegram.webhook_base' => 'https://dev.fixture.example']);
+    app()->forgetInstance(App\Domain\Telegram\Api\TelegramBotApi::class);
+    app()->forgetInstance(App\Domain\Telegram\Api\TelegramApi::class);
+    Http::delete('http://mock-telegram:8081/_recorded');
+    Queue::fake()->except([RouteTelegramUpdate::class, NormalizeInbound::class]);
+
+    $tenant = activateTenant(createTenant());
+    bindTenant($tenant);
+    replyClockPolicy();
+    $registered = app(BotProvisioner::class)->register('8144038606:FAKECREDrrrrrrrrrrrrrrrrrrrrrrrrrr', 'business');
+    DB::table('telegram_business_connections')->insert([
+        'id' => (string) Str::uuid7(), 'tenant_id' => $tenant->identifier(), 'bot_id' => $registered['bot']->id,
+        'connection_id' => 'fixture-conn-clock', 'account_user_id' => 900000300, 'account_name' => 'Fixture Account',
+        'user_chat_id' => 900000300, 'state' => 'active', 'can_reply' => true,
+    ]);
+    commitFixtures();
+
+    $scene = [
+        'tenant' => $tenant,
+        'webhook' => '/api/webhooks/telegram/'.Str::afterLast($registered['webhook_url'], '/'),
+        'secret' => collect(Http::get('http://mock-telegram:8081/_recorded')->json('calls'))->where('method', 'setWebhook')->last()['params']['secret_token'],
+    ];
+    telegramWrites($scene, 'customer', 72001);
+    $scene['conversation'] = asTenant($tenant, fn (): Conversation => Conversation::query()->sole());
+    $scene['ticket'] = asTenant($tenant, function () use ($tenant, $scene): Ticket {
+        [$ticket] = inboxTicketRow($tenant->identifier(), $scene['conversation']);
+        publishTicketCreated($tenant, $ticket);
+
+        return $ticket;
+    });
+    runSlaJobs($scene);
+    telegramWrites($scene, 'customer', 72002);
+    runSlaJobs($scene);
+    expect(liveClocks($scene))->toBe(['first_response', 'next_response', 'resolution'], 'fixture failed: the clocks are not running');
+
+    return $scene;
+}
+
+/** One message in the private chat, through the webhook door, typed by the customer or by the account owner on the phone. */
+function telegramWrites(array $scene, string $who, int $messageId): void
+{
+    test()->postJson($scene['webhook'], [
+        'update_id' => 960000000 + $messageId,
+        'business_message' => [
+            'message_id' => $messageId, 'date' => 1754700000, 'text' => '[FIXTURE] message '.$messageId,
+            'business_connection_id' => 'fixture-conn-clock',
+            'from' => ['id' => $who === 'owner' ? 900000300 : 900000400, 'is_bot' => false, 'first_name' => 'Fixture'],
+            'chat' => ['id' => 900000400, 'type' => 'private', 'first_name' => 'Fixture'],
+        ],
+    ], ['X-Telegram-Bot-Api-Secret-Token' => $scene['secret']])->assertStatus(202);
+
+    $author = asTenant($scene['tenant'], fn (): mixed => DB::table('messages')->where('external_message_id', (string) $messageId)->value('author_type'));
+    expect($author)->toBe($who === 'owner' ? 'agent' : 'customer');
+}
+
+it('owner ruling 2026-12-28: a reply typed on the PHONE stops both reply clocks and starts none; the customer\'s next message starts next_response again', function (): void {
+    $scene = telegramReplyClockScene();
+    try {
+        telegramWrites($scene, 'owner', 72003);
+        $phone = runSlaJobs($scene);
+        expect(liveClocks($scene))->toBe(['resolution'], 'the owner answered from the phone and the reply clocks still run');
+
+        telegramWrites($scene, 'owner', 72004);
+        runSlaJobs($scene);
+        expect(liveClocks($scene))->toBe(['resolution'], 'the owner\'s own message started an "answer the customer" clock');
+
+        DB::selectOne('SELECT pg_sleep(1.1)'); // a clock start is kept to the second
+        telegramWrites($scene, 'customer', 72005);
+        runSlaJobs($scene);
+        foreach ($phone as $job) {
+            runSlaJob($scene, $job); // C-09: the old phone reply delivered again
+        }
+        expect(liveClocks($scene))->toBe(['next_response', 'resolution'], 'a new customer message must wait for a new answer');
+    } finally {
+        cleanupTenants([$scene['tenant']->identifier()]);
+    }
+});
