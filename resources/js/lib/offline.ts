@@ -242,8 +242,11 @@ async function attemptReconnect(): Promise<void> {
 
 let catchingUp = false;
 
-/** The live feed is back while the page itself never left `online`. */
-export async function catchUp(): Promise<void> {
+/**
+ * The live feed is up, or back, while the page itself never left `online`. `everything`:
+ * refetch all that is on screen; otherwise only what the slice says has changed.
+ */
+export async function catchUp(everything = true): Promise<void> {
     if (catchingUp || store().state !== 'online' || options === null) {
         return; // one is on its way already, or attemptReconnect() does the same
     }
@@ -252,13 +255,13 @@ export async function catchUp(): Promise<void> {
     if (answer !== null && 'waitMs' in answer) {
         setTimeout(() => {
             catchingUp = false;
-            void catchUp();
+            void catchUp(everything);
         }, answer.waitMs);
         return;
     }
     catchingUp = false;
     if (answer !== null) {
-        options.onCaughtUp(null);
+        options.onCaughtUp(everything ? null : answer.changed);
     }
 }
 
@@ -268,7 +271,7 @@ export async function poll(): Promise<void> {
         return;
     }
     const answer = await sync();
-    if (answer !== null && 'changed' in answer && answer.changed?.size !== 0) {
+    if (answer !== null && 'changed' in answer) {
         options?.onCaughtUp(answer.changed);
     }
 }

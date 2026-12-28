@@ -32,6 +32,8 @@ const LIST_MAX_MS = 3_000;
 // Queue counts have no channel of their own; T-07's answer carries them.
 const QUEUE_COUNTS_MS = 10_000;
 const POLL_MS = 20_000;
+// A little more than SyncReader::WATERMARK_SECONDS: from then on a slice has it all.
+const SETTLED_MS = 11_000;
 // SEC-01: a role change reaches everyone who holds it in the same second (EC-08).
 const ACCESS_JITTER_MS = 5_000;
 // What the page renders from the person's rights, beside the lists and the counts.
@@ -71,6 +73,8 @@ export function useLiveInbox(options: LiveInboxOptions): {
 
     let feed: LiveFeed | null = null;
     let polling: ReturnType<typeof setInterval> | null = null;
+    let settling: ReturnType<typeof setTimeout> | null = null;
+    let opening = true;
     let rightsStale = false;
     // A hidden tab does not fetch; it catches up when somebody looks at it.
     let missedList = false;
@@ -171,8 +175,16 @@ export function useLiveInbox(options: LiveInboxOptions): {
             onEvent,
             onUp: () => {
                 connection.live = 'up';
-                // Something may have happened between the page's own answer and this moment.
-                void catchUp();
+                if (!opening) {
+                    void catchUp();
+                    return;
+                }
+                // Only the moment between the page's own answer and this one can hide something.
+                // The counts say at once whether a ticket came or went; the rest is in the slice
+                // a little later (A-33). Refetch only then: opening must not load all twice.
+                opening = false;
+                void catchUp(false);
+                settling = setTimeout(() => void catchUp(false), SETTLED_MS);
             },
             onDown: (why) => {
                 connection.live = 'down';
@@ -225,6 +237,7 @@ export function useLiveInbox(options: LiveInboxOptions): {
         stop();
         for (const pending of [refreshList, refreshThread, refreshQueueCounts]) pending.cancel();
         if (polling !== null) clearInterval(polling);
+        if (settling !== null) clearTimeout(settling);
         window.removeEventListener('pagehide', stop);
         window.removeEventListener('pageshow', onPageShow);
         document.removeEventListener('visibilitychange', onVisible);
@@ -241,7 +254,12 @@ export function useLiveInbox(options: LiveInboxOptions): {
             rightsStale ||= before !== state.views.map((view) => view.hash).join();
             connection.views = state.views;
             connection.queues = state.queues;
-            for (const view of state.views) list.onServerCount(view.key, view.count);
+            for (const view of state.views) {
+                if (view.key === list.viewKey && list.plain && view.count !== list.total) {
+                    refreshList();
+                }
+                list.onServerCount(view.key, view.count);
+            }
         },
         onCaughtUp: (changed) => {
             if (rightsStale) {
@@ -251,7 +269,7 @@ export function useLiveInbox(options: LiveInboxOptions): {
                 // keep those rows until the pointer leaves the list (FR-11).
                 list.hydrate(list.viewKey, [], 0, null, list.plain);
                 connection.viewRefetchTick += 1;
-            } else {
+            } else if (changed?.size !== 0) {
                 connection.viewLiveTick += 1;
             }
             if (changed === null || options.openIds().some((id) => changed.has(id))) {
