@@ -20,8 +20,10 @@ use Illuminate\Support\Facades\DB;
  * open is computed from the message's created_at (fixed), so reprocessing the
  * SAME event recomputes the SAME expiry and re-sets state open — a no-op the
  * second time. The FR-24 assignee notification is emitted ONLY on the
- * expired→open TRANSITION (guarded by the prior state read inside the same
- * statement), so a re-drive after a mid-flight death notifies exactly once.
+ * expired→open TRANSITION, and the transition and its event COMMIT TOGETHER
+ * (Doc 01 T-03): the prior state is read under a row lock in the transaction
+ * that writes both. A failure leaves the window expired for the retry; a
+ * re-drive after the commit sees `open` — so it notifies exactly once.
  *
  * "Notifies the assignee through Doc 06's doors": the assignee is read from
  * the conversation's open_ticket_id → tickets.assignee_id (Doc 06 data); the
@@ -50,7 +52,7 @@ final class WindowReopenConsumer extends OutboxConsumer
 
         $conversation = DB::table('conversations')
             ->where('id', $payload['conversation_id'])
-            ->first(['id', 'channel', 'business_connection_id', 'reply_window_state', 'open_ticket_id']);
+            ->first(['id', 'channel', 'business_connection_id']);
 
         // Only telegram BUSINESS conversations have a window.
         if ($conversation === null
@@ -67,26 +69,34 @@ final class WindowReopenConsumer extends OutboxConsumer
             return;
         }
 
-        $wasExpired = $conversation->reply_window_state === 'expired';
         $conversationId = is_scalar($conversation->id) ? (string) $conversation->id : '';
 
-        // Recompute + reopen from the message's DB-time receipt (idempotent).
-        $expiry = $tracker->openFromInbound($conversationId, $payload['message_id']);
+        $expiry = DB::transaction(function () use ($tracker, $events, $conversationId, $payload): string {
+            /** @var object{reply_window_state: string|null, open_ticket_id: string|null} $before */
+            $before = DB::table('conversations')->where('id', $conversationId)->lockForUpdate()
+                ->first(['reply_window_state', 'open_ticket_id']);
 
-        // FR-24: notify the assignee ONLY on the expired→open transition.
-        if ($wasExpired) {
-            $assigneeId = null;
-            if (is_string($conversation->open_ticket_id)) {
-                $assigneeId = DB::table('tickets')->where('id', $conversation->open_ticket_id)->value('assignee_id');
+            // Recompute + reopen from the message's DB-time receipt (idempotent).
+            $expiry = $tracker->writeOpen($conversationId, $payload['message_id']);
+
+            // FR-24: notify the assignee ONLY on the expired→open transition.
+            if ($before->reply_window_state === 'expired') {
+                $assigneeId = $before->open_ticket_id === null ? null
+                    : DB::table('tickets')->where('id', $before->open_ticket_id)->value('assignee_id');
+
+                $events->publish('telegram.window.reopened', [
+                    'tenant_id' => $this->tenantId(),
+                    'conversation_id' => $conversationId,
+                    'expires_at' => $expiry,
+                    'assignee_id' => is_string($assigneeId) ? $assigneeId : null,
+                ]);
             }
 
-            $events->publish('telegram.window.reopened', [
-                'tenant_id' => $this->tenantId(),
-                'conversation_id' => $conversationId,
-                'expires_at' => $expiry,
-                'assignee_id' => is_string($assigneeId) ? $assigneeId : null,
-            ]);
-        }
+            return $expiry;
+        });
+
+        // Redis after the commit. If it fails the job retries: same expiry, no second event.
+        $tracker->index($conversationId, $expiry);
     }
 
     private function tenantId(): string

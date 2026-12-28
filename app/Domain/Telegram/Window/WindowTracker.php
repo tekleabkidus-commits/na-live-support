@@ -38,6 +38,18 @@ final class WindowTracker
      */
     public function openFromInbound(string $conversationId, string $messageId): string
     {
+        $expiry = $this->writeOpen($conversationId, $messageId);
+        $this->index($conversationId, $expiry);
+
+        return $expiry;
+    }
+
+    /**
+     * The database half of openFromInbound(), for a caller that commits it together with an event
+     * (Doc 01 T-03). That caller calls index() AFTER its commit: the ZSET follows the truth.
+     */
+    public function writeOpen(string $conversationId, string $messageId): string
+    {
         $windowHours = $this->intSetting('telegram.business.window_hours');
 
         // The expiry is DB-derived: the message's own created_at + interval,
@@ -57,8 +69,6 @@ final class WindowTracker
         if (! is_string($expiry)) {
             throw new RuntimeException('window open failed: message or conversation not found in this tenant.');
         }
-
-        $this->index($conversationId, $expiry);
 
         return $expiry;
     }

@@ -1,0 +1,66 @@
+Server suites on the new code. Not run here: Integration, Performance, soak, browser (CI runs them).
+
+=== 1. The Feature suite in one process, in its normal order
+  ⨯ it SABOTAGE-16 CONTROL #2 (inverted R-19): customers.rg_flag_set_at… 0.09s
+  ⨯ it FR-14 set (staff): flag + provenance columns, history row, outbo… 0.04s
+  ⨯ it FR-14 set (ai, the [D09] fixture): actor NULL by the schema's ow… 0.04s
+  ⨯ it FR-15/EC-06 clear: permission + reason, history keeps BOTH rows…  0.04s
+  ⨯ it AC-B4-02 (server half): the history exports WHOLE — authors, rea… 0.04s
+  ⨯ it queued + 24 h → failed:no_route_available (EC-12's ladder half);… 0.92s
+  Tests:    6 failed, 1 skipped, 1703 passed (37640 assertions)
+exit 2
+   FAILED  Tests\Feature\Customers\RgStorageTest > it SABOTAGE-16 CON…  Error
+  Call to undefined function rgScene()
+   FAILED  Tests\Feature\Customers\RgStorageTest > it FR-14 set (staf…  Error
+  Call to undefined function rgScene()
+   FAILED  Tests\Feature\Customers\RgStorageTest > it FR-14 set (ai,…   Error
+  Call to undefined function rgScene()
+   FAILED  Tests\Feature\Customers\RgStorageTest > it FR-15/EC-06 cle…  Error
+  Call to undefined function rgScene()
+   FAILED  Tests\Feature\Customers\RgStorageTest > it AC-B4-02 (serve…  Error
+  Call to undefined function rgScene()
+   FAILED  Tests\Feature\Sms\ExpiredSweepTest > it queued + 24 h → failed:no…
+  Failed asserting that two strings are identical.
+
+The five RgStorageTest reds need a helper function that lives in tests/Security, which this run did not load.
+The sms:sweep-queued-ttl red was caused by the NEW test file: it left 501 timer entries in Redis. The test file now cleans
+up. The new tests and the whole Sms folder, again in one process, after that change:
+  Tests:    111 passed (1188 assertions)
+exit 0
+
+=== 2. All server suites, in three groups side by side (before that clean-up)
+--- group 1
+  Tests:    688 passed (7586 assertions)
+exit 0
+--- group 2
+  ⨯ it A-50 obligation 2 — DIVERGENCE: a teammate ASSIGNED a ticket in…  0.12s
+  ⨯ it creates an http_generic gateway: the mapping stored, the credent… 0.03s
+  ⨯ it SEC-01 write-only: replacing the credential mints a NEW ref and…  0.03s
+  Tests:    3 failed, 10 skipped, 853 passed (35377 assertions)
+exit 2
+--- group 3
+  ⨯ it SABOTAGE-16 CONTROL #2 (inverted R-19): customers.rg_flag_set_at… 0.05s
+  ⨯ it FR-14 set (staff): flag + provenance columns, history row, outbo… 0.05s
+  ⨯ it FR-14 set (ai, the [D09] fixture): actor NULL by the schema's ow… 0.05s
+  ⨯ it FR-15/EC-06 clear: permission + reason, history keeps BOTH rows…  0.03s
+  ⨯ it AC-B4-02 (server half): the history exports WHOLE — authors, rea… 0.08s
+  ⨯ it assigns as the SYSTEM: assignee set, FR-05 new → open through th… 0.03s
+  ⨯ it carries FR-15's as-if-assigned check exactly as the staff path:…  0.03s
+  ⨯ it loses the FR-16 race to a manual claim that landed first (BR-03:… 0.05s
+  ⨯ it recomputes FROM TRUTH: a manual claim, a pending move and an una… 0.03s
+  ⨯ it AC-03 (1): capacity C admits exactly C assignments; the C+1th an… 0.03s
+  ⨯ it AC-03 (2): the commit path WAITS on the stats row lock held by a… 0.06s
+  ⨯ it FR-06: pending_customer does not consume a slot unless count_pen… 0.04s
+  ⨯ it A-50 obligation 1: department access without queue membership is… 0.04s
+  ⨯ it FR-22: publish mints sequential immutable versions, moves the po… 0.08s
+  Tests:    14 failed, 752 passed (14243 assertions)
+exit 2
+
+Sixteen of these reds call a helper function from a file in another group; the seventeenth (FormPublishTest) counts audit
+entries per process, so it depends on the order of the files. Run again with their helper files:
+  Tests:    17 passed (139 assertions)
+exit 0
+  Tests:    49 passed (796 assertions)
+exit 0
+  Tests:    11 passed (96 assertions)
+exit 0

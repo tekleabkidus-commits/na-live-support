@@ -12,6 +12,7 @@ use App\Domain\Sms\Pipeline\SendRequest;
 use App\Jobs\Middleware\BindTenantContextToJob;
 use App\Models\SmsBroadcast;
 use App\Models\User;
+use App\Support\Events\CausationTrace;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantAware;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -29,7 +30,7 @@ use Illuminate\Support\Facades\Log;
  * (EC-07: a STOP mid-run skips every later chunk's member; per-recipient
  * guard logs on the rows), idempotent per (broadcast, customer) so a
  * re-driven chunk lands nothing twice (C-09 by state). Progress publishes
- * ONCE PER CHUNK, never per recipient.
+ * ONCE PER CHUNK, never per recipient — also when a chunk is delivered twice.
  *
  * EC-11's quota wall is the `BroadcastQuotaGate` seam: at step 10 it always
  * allows (the meter's SMS case is P-QUOTA-SMS, landing at step 11); the
@@ -109,19 +110,42 @@ final class BroadcastChunkJob implements ShouldQueue
             )));
         }
 
-        $this->refreshCounters($broadcast);
-        $events->publish('sms.broadcast.progress', $writer->eventPayload($broadcast->refresh(), null)); // ONCE per chunk
+        $lastChunk = count($recipients) < self::CHUNK;
+        $this->report($writer, $events, $lastChunk);
 
-        if (count($recipients) < self::CHUNK) {
-            DB::transaction(function () use ($broadcast, $writer, $events): void {
+        if (! $lastChunk) {
+            // After the commit, and on EVERY delivery: if the worker died before this push, the
+            // redelivered chunk is the only thing that can still hand over.
+            self::dispatch($this->broadcastId, $last);
+        }
+    }
+
+    /**
+     * The chunk's report, all or nothing (Doc 01 T-03): the counters, their progress event and, on the
+     * last chunk, `done` with its completed event. It opens only after every recipient has been handled.
+     */
+    private function report(BroadcastWriter $writer, EventPublisher $events, bool $lastChunk): void
+    {
+        $delivery = CausationTrace::idFor('sms-broadcast-chunk', $this->broadcastId, $this->afterCustomerId ?? 'first');
+
+        DB::transaction(function () use ($writer, $events, $lastChunk, $delivery): void {
+            // The lock makes two deliveries of a chunk take turns, and a cancel is final.
+            $broadcast = SmsBroadcast::query()->lockForUpdate()->findOrFail($this->broadcastId);
+            if ($broadcast->state !== 'sending') {
+                return;
+            }
+
+            $this->refreshCounters($broadcast);
+            if (! CausationTrace::seen('sms.broadcast.progress', $delivery)) {
+                $events->publish('sms.broadcast.progress', $writer->eventPayload($broadcast->refresh(), null), $delivery); // ONCE per chunk
+            }
+
+            if ($lastChunk) {
                 $broadcast->fill(['state' => 'done']);
                 $broadcast->save();
                 $events->publish('sms.broadcast.completed', $writer->eventPayload($broadcast->refresh(), null));
-            });
-
-            return;
-        }
-        self::dispatch($this->broadcastId, $last);
+            }
+        });
     }
 
     /** The counters are AGGREGATES of the rows — recomputed, never incremented (a re-drive cannot double-count). */
@@ -131,14 +155,12 @@ final class BroadcastChunkJob implements ShouldQueue
         $agg = DB::table('sms_messages')->where('broadcast_id', $broadcast->identifier())
             ->selectRaw("count(*) FILTER (WHERE state IN ('sent','delivered','undelivered','expired')) AS sent, count(*) FILTER (WHERE state = 'skipped') AS skipped, count(*) FILTER (WHERE state = 'failed') AS failed, sum(cost_amount) AS cost")
             ->first();
-        DB::transaction(function () use ($broadcast, $agg): void {
-            $broadcast->fill([
-                'sent' => (int) $agg->sent,
-                'skipped' => (int) $agg->skipped,
-                'failed' => (int) $agg->failed,
-                'cost_accrued' => $agg->cost ?? '0',
-            ]);
-            $broadcast->save();
-        });
+        $broadcast->fill([
+            'sent' => (int) $agg->sent,
+            'skipped' => (int) $agg->skipped,
+            'failed' => (int) $agg->failed,
+            'cost_accrued' => $agg->cost ?? '0',
+        ]);
+        $broadcast->save();
     }
 }

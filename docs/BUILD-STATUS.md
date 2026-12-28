@@ -228,6 +228,47 @@ in Amharic, 26 checks each: `docs/evidence/launch-customer-name/`. That walk is 
   is the drawn state A13, held by `customers-panel.spec.ts`; changing it is an owner decision.
 - The ticket heading shows the name only. The avatar and channel line of the drawn frame B1-S01 are not built.
 
+## LAUNCH PREP — SEVEN MORE PLACES SAVE THEIR EVENT TOGETHER WITH THE CHANGE (2026-12-28; Doc 01 T-03, C-09; not a document close-out)
+
+**The bug.** A real queue worker, and a web page, have no database transaction open. In these places the change was saved,
+then the event was refused. The tests did not see it, because they all run inside a transaction. Pull request 13 fixed the
+same fault for ticket routing. All seven places were run without a transaction, and all seven failed:
+
+| place | event | what happened | now |
+|---|---|---|---|
+| `RouteTelegramUpdate` | `telegram.bot_blocked`, `telegram.bot_unblocked` | the job failed, the event was never saved | saved, once per Telegram update |
+| `WindowReopenConsumer` | `telegram.window.reopened` | the window opened, the event was lost | both together, or the retry does both |
+| `TicketBulkJob` | `ticket.bulk_completed` | batch "completed", event and audit entry lost | all three together |
+| `BroadcastChunkJob` | `sms.broadcast.progress` | stayed on "sending"; past 500 people the rest got no SMS | counters and event together; the next 500 follow |
+| `TicketFollowers::unfollow` (web page) | `ticket.follower_removed` | error page; the person was removed, with no event and no audit entry | all three together |
+| `FeedbackWriter` (help page) | `kb.feedback.anomaly` | error page instead of "too many votes"; event lost for that day | polite refusal, one event |
+| `CommandHandler::human` (still not connected) | `telegram.handoff_requested` | failed | saved |
+
+**Delivered twice (C-09).** A block update and a broadcast chunk had nothing that recognised a second delivery. Their event
+now carries an id made from the update or the chunk (`CausationTrace`, the way `SmsEventConsumer` already works).
+
+**No transaction is held around Telegram or SMS.** Each one opens after that work is finished and holds database work only.
+In `WindowReopenConsumer` the Redis index is written after the commit.
+
+**Also fixed, same lines** — a broadcast canceled while its last chunk was finishing could be changed to "done". The chunk now
+looks again, under a lock, before it writes.
+
+**Proven** — `tests/Feature/Foundation/PublishOutsideTransactionTest.php`, 18 tests with no surrounding transaction: 18 of 18
+red on the old code, 18 green now. With any one of seven parts of the fix switched off, a test goes red. `make lint` exit 0,
+`make gates` 17/17. No gate and no existing test was changed. Server suites: 2,320 tests, 10 skipped by their own rules, all others green. 17 were red only
+because of how the files were split into groups, and green when run again with their helper files. The first full run also
+showed that the new test file left timers behind and broke a later SMS test; it cleans up now, and both are green together.
+Integration, Performance, soak and browser: CI only.
+Output: `docs/evidence/publish-outside-transaction/`.
+
+**Known limits**
+- What was lost before this fix is not repaired: old finished batches still have no event or audit entry, and a broadcast
+  stuck on "sending" stays stuck until its failed job is run again or the broadcast is canceled.
+- If one broadcast chunk is worked on by two workers at the same moment, one person could still get the SMS twice. The check
+  "already sent?" is older than this work and is not locked.
+- If the database fails exactly while the `kb.feedback.anomaly` event is saved, that visitor raises no event until the next
+  day: the "first refusal today" mark is in Redis.
+
 ## LAUNCH PREP — CONNECT A TELEGRAM BOT FROM THE SCREEN (2026-12-27; Doc 05; not a document close-out)
 
 Owner ruling: launch blocker. The Bots page had a token box and no submit, Confirm and Reject did nothing, and no

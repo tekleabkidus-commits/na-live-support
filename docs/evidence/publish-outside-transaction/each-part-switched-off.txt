@@ -1,0 +1,23 @@
+### a late or double block update is not recognised (app/Jobs/Telegram/RouteTelegramUpdate.php)
+  ⨯ it C-09: the SAME block update delivered again adds nothing, also w… 0.10s
+  Tests:    1 failed, 17 passed (135 assertions)
+### the trace asks the outbox only, not the events log (app/Support/Events/CausationTrace.php)
+  ⨯ it C-09: the SAME block update delivered again adds nothing, also w… 0.10s
+  Tests:    1 failed, 17 passed (136 assertions)
+### the window is written before the transaction (app/Jobs/Telegram/WindowReopenConsumer.php)
+  ⨯ it FR-24 on a worker: the window opens AND the event names the assi… 0.32s
+  ⨯ it T-03: when the reopened event cannot be saved the window stays e… 0.13s
+  Tests:    2 failed, 16 passed (131 assertions)
+### the batch is marked completed before the transaction (app/Jobs/Tickets/TicketBulkJob.php)
+  ⨯ it T-03: when the bulk event or its audit entry cannot be saved the… 0.21s
+  ⨯ it T-03: when the bulk event or its audit entry cannot be saved the… 0.23s
+  Tests:    2 failed, 16 passed (121 assertions)
+### a repeated chunk reports again (app/Jobs/Sms/BroadcastChunkJob.php)
+  ⨯ it T-07 on a worker: past 500 recipients the next chunk IS dispatch… 4.08s
+  Tests:    1 failed, 17 passed (131 assertions)
+### the next chunk is never dispatched (app/Jobs/Sms/BroadcastChunkJob.php)
+  ⨯ it T-07 on a worker: past 500 recipients the next chunk IS dispatch… 4.32s
+  Tests:    1 failed, 17 passed (128 assertions)
+### a cancel is not checked under the lock (app/Jobs/Sms/BroadcastChunkJob.php)
+  ⨯ it FR-17: a broadcast canceled while its last chunk is finishing st… 0.41s
+  Tests:    1 failed, 17 passed (137 assertions)
