@@ -1,0 +1,201 @@
+The new tests on the OLD code (app/ exactly as on pull request #10, e76ec4e). The one green test guards the new code only.
+
+$ pest tests/Feature/Ai/BurstTimingTest.php
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Ai\BurstTimingTest
+  ⨯ it the reported bug, as reported: A is the confirmed tail, B is new… 3.37s  
+  ⨯ it classification BEFORE the confirm: a second message, while the f… 3.24s  
+  ⨯ it classification BEFORE the confirm, inside a burst: free workers…  3.05s  
+  ⨯ it classification AFTER the confirm: busy workers reach three messa… 5.73s  
+  ⨯ it a burst of twelve: one answer, and the model reads all twelve —…  2.26s  
+  ⨯ it the owner's phone takes no part (Doc 05 FR-11): it drops no cust… 4.01s  
+  ⨯ it a worker whose clock runs ahead takes the job too early: it is p… 0.04s  
+  ⨯ it a rule that refreshes the classification during the wait (Doc 12… 1.88s  
+  ✓ it a refresh is never refused because the customer wrote more: it w… 0.08s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Ai\BurstTimingTest > it the reported bug, as report…   
+  Expecting null not to be null 'a newer message was dropped f…er one'.
+
+  at tests/Feature/Ai/BurstTimingTest.php:178
+    174▕     expect(app(BatchTailHint::class)->confirm($scene->conversation, $a))->toBeTrue();
+    175▕     pause(2.1);
+    176▕     $b = burstMessage($scene, 'B');
+    177▕ 
+  ➜ 178▕     expect(app(InboundClassification::class)->classify($b))->not->toBeNull('a newer message was dropped for an older one');
+    179▕ });
+    180▕ 
+    181▕ it('classification BEFORE the confirm: a second message, while the first one is still remembered as the tail, is classified — and its gambling-harm check runs', function (): void {
+    182▕     $scene = burstScene();
+
+  1   tests/Feature/Ai/BurstTimingTest.php:178
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Ai\BurstTimingTest > it classification BEFORE the c…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+       0 => 'where is my deposit',
+  -    1 => 'I cannot stop betting',
+   ]
+  
+
+  at tests/Feature/Ai/BurstTimingTest.php:190
+    186▕ 
+    187▕     arrives($scene, 'I cannot stop betting');
+    188▕     workUntilQuiet();
+    189▕ 
+  ➜ 190▕     expect(classifiedTexts($scene))->toBe(['where is my deposit', 'I cannot stop betting'])
+    191▕         ->and($scene->executor->routes)->toBe(['handoff_path', 'rg_override']);
+    192▕ });
+    193▕ 
+    194▕ it('classification BEFORE the confirm, inside a burst: free workers do not answer the first half — one classification, one answer', function (): void {
+
+  1   tests/Feature/Ai/BurstTimingTest.php:190
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Ai\BurstTimingTest > it classification BEFORE the c…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    0 => 'hello + my deposit + is missing',
+  +    0 => 'hello',
+  +    1 => 'hello + my deposit',
+  +    2 => 'hello + my deposit + is missing',
+   ]
+  
+
+  at tests/Feature/Ai/BurstTimingTest.php:203
+    199▕     pause(0.7);
+    200▕     $last = arrives($scene, 'is missing');
+    201▕     workUntilQuiet();
+    202▕ 
+  ➜ 203▕     expect(classifiedTexts($scene))->toBe(['hello + my deposit + is missing'])
+    204▕         ->and(DB::table('ai_decisions')->where('conversation_id', $scene->conversation)->value('message_id'))->toBe($last)
+    205▕         ->and($scene->executor->routes)->toHaveCount(1);
+    206▕ });
+    207▕
+
+  1   tests/Feature/Ai/BurstTimingTest.php:203
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Ai\BurstTimingTest > it classification AFTER the co…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    0 => 'A',
+  -    1 => 'B1 + B2',
+  +    0 => 'A + B1 + B2',
+   ]
+  
+
+  at tests/Feature/Ai/BurstTimingTest.php:219
+    215▕     pause(3.1);
+    216▕     workerPass('webchat-in'); // every confirm first …
+    217▕     workUntilQuiet();         // … then the classifications
+    218▕ 
+  ➜ 219▕     expect(classifiedTexts($scene))->toBe(['A', 'B1 + B2'])
+    220▕         ->and($scene->executor->routes)->toHaveCount(2);
+    221▕ });
+    222▕ 
+    223▕ it('a burst of twelve: one answer, and the model reads all twelve — the newest ones are not cut off', function (): void {
+
+  1   tests/Feature/Ai/BurstTimingTest.php:219
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Ai\BurstTimingTest > it a burst of twelve: one answ…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    0 => 'part 1 + part 2 + part 3 + part 4 + part 5 + part 6 + part 7 + part 8 + part 9 + part 10 + part 11 + part 12',
+  +    0 => 'part 1',
+  +    1 => 'part 1 + part 2',
+  +    2 => 'part 1 + part 2 + part 3',
+  +    3 => 'part 1 + part 2 + part 3 + part 4',
+  +    4 => 'part 1 + part 2 + part 3 + part 4 + part 5',
+  +    5 => 'part 1 + part 2 + part 3 + part 4 + part 5 + part 6',
+  +    6 => 'part 1 + part 2 + part 3 + part 4 + part 5 + part 6 + part 7',
+  +    7 => 'part 1 + part 2 + part 3 + part 4 + part 5 + part 6 + part 7 + part 8',
+  +    8 => 'part 1 + part 2 + part 3 + part 4 + part 5 + part 6 + part 7 + part 8 + part 9',
+  +    9 => 'part 1 + part 2 + part 3 + part 4 + part 5 + part 6 + part 7 + part 8 + part 9 + part 10',
+  +    10 => 'part 1 + part 2 + part 3 + part 4 + part 5 + part 6 + part 7 + part 8 + part 9 + part 10',
+  +    11 => 'part 1 + part 2 + part 3 + part 4 + part 5 + part 6 + part 7 + part 8 + part 9 + part 10',
+   ]
+  
+
+  at tests/Feature/Ai/BurstTimingTest.php:231
+    227▕         arrives($scene, $text);
+    228▕     }
+    229▕     workUntilQuiet();
+    230▕ 
+  ➜ 231▕     expect(classifiedTexts($scene))->toBe([implode(' + ', $texts)])
+    232▕         ->and($scene->executor->routes)->toHaveCount(1);
+    233▕ });
+    234▕ 
+    235▕ it('the owner\'s phone takes no part (Doc 05 FR-11): it drops no customer message, joins no burst, and does not tie two bursts together', function (): void {
+
+  1   tests/Feature/Ai/BurstTimingTest.php:231
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Ai\BurstTimingTest > it the owner's phone takes no…    
+  Failed asserting that two arrays are identical.
+   Array &0 [
+       0 => 'A',
+  -    1 => 'B',
+  +    1 => 'A + B',
+   ]
+  
+
+  at tests/Feature/Ai/BurstTimingTest.php:246
+    242▕     pause(0.3);
+    243▕     arrives($scene, 'the owner writes again', 'agent');
+    244▕     workUntilQuiet();
+    245▕ 
+  ➜ 246▕     expect(classifiedTexts($scene))->toBe(['A', 'B'])
+    247▕         ->and($scene->executor->routes)->toHaveCount(2);
+    248▕ });
+    249▕ 
+    250▕ it('a worker whose clock runs ahead takes the job too early: it is put back, nothing is lost and nothing is answered twice (C-11)', function (): void {
+
+  1   tests/Feature/Ai/BurstTimingTest.php:246
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Ai\BurstTimingTest > it a worker whose clock runs a…   
+  the queue no longer waits: every message would use up one of its three attempts
+Failed asserting that null is identical to 3.
+
+  at tests/Feature/Ai/BurstTimingTest.php:254
+    250▕ it('a worker whose clock runs ahead takes the job too early: it is put back, nothing is lost and nothing is answered twice (C-11)', function (): void {
+    251▕     $scene = burstScene();
+    252▕     foreach (['A', 'B'] as $text) {
+    253▕         $job = relayBurstMessage($scene, burstMessage($scene, $text));
+  ➜ 254▕         expect($job->delay)->toBe(3, 'the queue no longer waits: every message would use up one of its three attempts');
+    255▕         $job->delay = null; // due at once
+    256▕         dispatch($job);
+    257▕     }
+    258▕     workerPass();
+
+  1   tests/Feature/Ai/BurstTimingTest.php:254
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Ai\BurstTimingTest > it a rule that refreshes the c…   
+  Failed asserting that two arrays are identical.
+  -Array &0 [
+  -    0 => 'rg_override',
+  -]
+  +Array &0 []
+  
+
+  at tests/Feature/Ai/BurstTimingTest.php:273
+    269▕     expect(app(InboundClassification::class)->classifyOnly($id))->not->toBeNull();
+    270▕     workerPass('ai-background');
+    271▕     workUntilQuiet();
+    272▕ 
+  ➜ 273▕     expect($scene->executor->routes)->toBe(['rg_override']);
+    274▕ });
+    275▕ 
+    276▕ it('a refresh is never refused because the customer wrote more: it was asked for this message', function (): void {
+    277▕     $scene = burstScene();
+
+  1   tests/Feature/Ai/BurstTimingTest.php:273
+
+
+  Tests:    8 failed, 1 passed (20 assertions)
+  Duration: 23.72s
+

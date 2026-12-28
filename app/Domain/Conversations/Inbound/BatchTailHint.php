@@ -13,18 +13,20 @@ use App\Support\Cache\TenantCache;
  * on the tail — not ten. The mechanism is a 2-second debounce: every arrival
  * records itself as the current candidate; a confirm job dispatched 2 s behind
  * each arrival marks the hint ONLY if its message is still the candidate (nothing
- * newer arrived). Doc 09's turn-decision subscriber reads tailFor() — Doc 04 owns
- * setting the hint, never acting on it (pre-agreed Doc 09 bucket).
+ * newer arrived).
  *
- * Volatile Redis via TenantCache (C-07: prefixed, TTL'd, never source of truth) —
- * a lost hint costs one extra AI turn decision, nothing more.
+ * A HINT, NOT A VERDICT. Volatile Redis via TenantCache (C-07: prefixed, TTL'd, never
+ * source of truth): it says which message was the tail when it was set, not which one is
+ * the tail now — until the next confirm it still names the previous burst. Doc 09 once
+ * dropped every message that was not the hinted one, and so lost newer messages. Whether
+ * a message is superseded is CustomerBurst's question, answered from the stored rows.
  */
 final class BatchTailHint
 {
     /** Longer than any burst gap worth debouncing; the next burst overwrites. */
     private const CANDIDATE_TTL_SECONDS = 60;
 
-    /** How long Doc 09's subscriber has to read the confirmed hint. */
+    /** How long the confirmed hint stays readable. */
     private const HINT_TTL_SECONDS = 300;
 
     public function __construct(private readonly TenantCache $cache) {}
@@ -60,7 +62,7 @@ final class BatchTailHint
         return true;
     }
 
-    /** Doc 09's read side: the confirmed batch-tail message id, if any. */
+    /** The last confirmed batch-tail message id, if any. Never a reason to drop another message. */
     public function tailFor(string $conversationId): ?string
     {
         $tail = $this->cache->get('batch-tail:'.$conversationId);

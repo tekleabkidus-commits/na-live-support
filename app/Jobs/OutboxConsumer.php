@@ -32,8 +32,15 @@ abstract class OutboxConsumer implements ShouldQueue
     {
         $this->captureTenant();
         $this->onQueue($this->queueFamily());
+        $this->delay($this->delaySeconds());
     }
 
     /** The Horizon family this consumer runs on (Doc 01's per-family supervisors). */
     abstract protected function queueFamily(): string;
+
+    /** Seconds the queue holds the job back. Only a consumer whose spec names a wait has one. */
+    protected function delaySeconds(): ?int
+    {
+        return null;
+    }
 }
