@@ -1,0 +1,19 @@
+The same tests on the NEW code.
+
+$ pest tests/Feature/Ai/BurstTimingTest.php
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Feature\Ai\BurstTimingTest
+  ✓ it the reported bug, as reported: A is the confirmed tail, B is new… 3.39s  
+  ✓ it classification BEFORE the confirm: a second message, while the f… 6.15s  
+  ✓ it classification BEFORE the confirm, inside a burst: free workers…  3.92s  
+  ✓ it classification AFTER the confirm: busy workers reach three messa… 5.73s  
+  ✓ it a burst of twelve: one answer, and the model reads all twelve —…  2.44s  
+  ✓ it the owner's phone takes no part (Doc 05 FR-11): it drops no cust… 5.87s  
+  ✓ it a worker whose clock runs ahead takes the job too early: it is p… 3.03s  
+  ✓ it a rule that refreshes the classification during the wait (Doc 12… 3.02s  
+  ✓ it a refresh is never refused because the customer wrote more: it w… 0.05s  
+
+  Tests:    9 passed (31 assertions)
+  Duration: 33.66s
+

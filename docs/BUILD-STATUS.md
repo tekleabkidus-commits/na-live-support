@@ -417,8 +417,44 @@ right shape. `make lint` exit 0, `make gates` 17/17. Output: `docs/evidence/owne
   `staff`; the database only knows `agent` (Doc 12 FR-09).
 - **Every new ticket's routing ends with a false "engine error".** On a real worker `ticket.routed` is published outside a
   transaction and refused. The ticket does reach its queue, but the event is lost and an alarm is recorded (Doc 11 FR-12).
-- **AI on: a customer's second message within five minutes can be ignored.** The "last message" mark of the first one is
-  still there (Doc 09 EC-01). It matters before AI is switched on.
+- ~~AI on: a customer's second message within five minutes can be ignored.~~ **Fixed**, see the next section.
+
+## ONE ANSWER PER BURST, NO MESSAGE LOST (2026-12-28; Doc 04 EC-01, Doc 09 FR-06/EC-01/§4.2)
+
+**What was wrong.** The "last message" mark of an earlier message stays readable for 300 s. A newer message was compared with
+that old mark and dropped: no decision, no answer, no responsible-gambling check. And nobody waited for the 2 s debounce, so
+in a real burst the first message was already answered on its own. Two more faults showed up in the tests: a text could be
+read by two classifications, and in a burst of more than ten messages the newest ones were never read.
+
+**Who waits.** Doc 04 EC-01: "single AI turn decision on the batch tail (Doc 09 consumes batch_tail=true hint set by a 2 s
+debounce)". Doc 09 FR-06: classify is "batched on" that hint. A hint can only be used after it is set, so the classification
+waits. No ruling was needed.
+
+**What it does now.**
+
+| rule | where |
+|---|---|
+| Every message's classification waits until the 2 s are over (the queue holds it 3 s because it counts whole seconds; the database clock has the last word, C-11) | `ClassifyInboundMessage` |
+| Customer messages that follow each other within 2 s are one burst. A message steps aside only for a stored, newer customer message | `CustomerBurst::isSuperseded()` |
+| The last message of the burst is classified with all texts of its burst, and only those | `CustomerBurst::text()` |
+| What the owner types on the phone takes no part (Doc 05 FR-11), and neither do quarantined messages (Doc 04 FR-11) | `CustomerBurst` |
+| A rule's `classify_refresh` during the wait does not count as the answer, and is not refused because the customer wrote more | `ClassifyInboundMessage`, `InboundClassification` |
+
+The verdict is read from the stored messages, no longer from the Redis mark (C-07: a cache is never the source of truth). The
+mark is still written, as Doc 04 EC-01 says, but nothing in the product reads it any more.
+
+**Proven by** `BurstTimingTest` (9; real queue worker, real seconds). Old code: 8 red; the ninth guards the new code only. New
+code: 9 green. With any one of the guards removed, a test goes red. Output: `docs/evidence/burst-timing/`.
+
+**To know:**
+- The first automatic answer comes about 3 s later than before, also with AI off (the greeting and the handover).
+- A customer who never pauses for 2 s is answered only after the pause. EC-01 names no upper limit.
+- The model reads only the burst, no longer everything from the last two minutes. The chatbot's answer still sees the
+  conversation (Doc 09 FR-08).
+- A newer message that is saved in the same instant in which the 2 s end can still be classified on its own, next to the
+  earlier one. Then there are two classifications. Nothing is lost.
+- A "message received" rule with a condition on the AI's intent or mood runs before the classification exists, so the condition
+  finds nothing (Doc 12 FR-02). That was a race before; with the wait it is certain.
 
 ## LAUNCH PREP — LARAVEL CLOUD (2026-12-27; ADR 0026–0032; Doc 18, partly; not a document close-out)
 
