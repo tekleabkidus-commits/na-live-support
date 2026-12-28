@@ -2494,7 +2494,7 @@ entries:
     owner: platform-engineering
     status: partial
     justification: >-
-      GROWN AT S12 STEP 6: the property suite + goldens (step 1) PLUS SnapshotImmutabilityTest (BR-03 against LIVE policy/calendar/holiday edits, both layers), TimerTest (next-fire candidates, due fires with computed due_at, the FS-02 wipe-and-rebuild DRILL with late_fired honesty, pause = no candidate) and the EC-03 retarget record. REMAINING HALF: the +-30 s accuracy figure is a TIMING leg — not taken on battery power (the session's standing law); structural inverse-consistency (P5: next-fire == the clock's own answer, exactly) stands in its place until a wall-power run or Doc 19's [D19] profile.
+      GROWN AT S12 STEP 6: the property suite + goldens (step 1) PLUS SnapshotImmutabilityTest (BR-03 against LIVE policy/calendar/holiday edits, both layers), TimerTest (next-fire candidates, due fires with computed due_at, the FS-02 wipe-and-rebuild DRILL with late_fired honesty, pause = no candidate) and the EC-03 retarget record. REMAINING HALF: the +-30 s accuracy figure is a TIMING leg — not taken on battery power (the session's standing law); structural inverse-consistency (P5: next-fire == the clock's own answer, exactly) stands in its place until a wall-power run or Doc 19's [D19] profile. That an agent's public reply stops first_response/next_response through the real event and consumer (FR-09): tests/Feature/Sla/StaffReplyStopsClockTest.php (2026-12-28), which also proves the owner ruling of that day: a reply typed on the phone stops them too.
   - ac_ref: "Doc12 AC-01"
     suite_path: tests/Feature/Automation/EngineOrderTest.php
     type: automated
