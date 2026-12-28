@@ -2025,3 +2025,24 @@ function drainWebchatInbound(): int
 
     return $ran;
 }
+
+/**
+ * The pilot's "AI off" as Laravel Cloud runs it (ADR 0026/0030): the production AI provider
+ * behind the in-app egress guard, with EGRESS_OFF=ai,sms. Every call is refused before a
+ * connection is made. A scripted driver that fails would only imitate this.
+ */
+function switchAiOff(): void
+{
+    config([
+        'egress.mode' => 'app',
+        'egress.off' => ['ai', 'sms'],
+        'ai.providers.addis.base_url' => 'https://api.addisassistant.com/v1',
+        'ai.providers.addis.proxy' => null,
+        'ai.default_routing.fast' => [['provider' => 'addis', 'model' => 'fixture-model']],
+        'ai.default_routing.strong' => [['provider' => 'addis', 'model' => 'fixture-model']],
+    ]);
+    // Both were built before the guard was on.
+    app()->forgetInstance(Illuminate\Http\Client\Factory::class);
+    Http::clearResolvedInstances();
+    app()->forgetInstance(App\Domain\Ai\Providers\ProviderRegistry::class);
+}

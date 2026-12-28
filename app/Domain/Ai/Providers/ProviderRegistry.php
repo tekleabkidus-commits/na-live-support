@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Ai\Providers;
 
 use App\Domain\Ai\Guards\FixturesOnlyEgress;
+use App\Support\Egress\EgressGuard;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use InvalidArgumentException;
 
@@ -20,6 +21,7 @@ final class ProviderRegistry
     public function __construct(
         private readonly HttpFactory $http,
         private readonly FixturesOnlyEgress $guard,
+        private readonly EgressGuard $egress,
     ) {}
 
     public function driver(string $provider, int $timeoutSeconds = 30): ProviderDriver
@@ -49,6 +51,14 @@ final class ProviderRegistry
             'replay' => new ReplayDriver($this->guard),
             default => throw new InvalidArgumentException(sprintf('unknown AI driver "%s"', $driver)),
         };
+    }
+
+    /** Is this provider's address refused because the platform has AI switched off (EGRESS_OFF)? */
+    public function switchedOff(string $provider): bool
+    {
+        $address = config("ai.providers.{$provider}.base_url");
+
+        return is_string($address) && $this->egress->switchedOff($address);
     }
 
     /** Test seam: swap a named provider for a scripted driver. */

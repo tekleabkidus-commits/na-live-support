@@ -203,3 +203,20 @@ it('has no outgoing connection that goes around the guard', function (): void {
         expect(file_get_contents(app_path("Domain/{$index}.php")))->toContain('EgressGuard::class)->searchClient()');
     }
 });
+
+it('ADR 0026: tells "switched off by the owner" from "not on the list" and from "allowed"', function (): void {
+    config(['egress.mode' => 'app', 'egress.off' => ['ai', 'sms']]);
+    $guard = app(EgressGuard::class);
+
+    expect($guard->switchedOff('https://api.addisassistant.com/v1'))->toBeTrue()
+        ->and($guard->switchedOff('https://api.telegram.org/x'))->toBeFalse()
+        ->and($guard->switchedOff('https://api.addisassistant.example/v1'))->toBeFalse('a wrong address is a mistake, not a decision')
+        ->and($guard->switchedOff(''))->toBeFalse();
+
+    config(['egress.off' => ['sms']]);
+    expect($guard->switchedOff('https://api.addisassistant.com/v1'))->toBeFalse();
+
+    // In Docker the proxy decides and EGRESS_OFF is not read (config/egress.php).
+    config(['egress.mode' => 'proxy', 'egress.off' => ['ai', 'sms']]);
+    expect($guard->switchedOff('https://api.addisassistant.com/v1'))->toBeFalse();
+});

@@ -47,6 +47,9 @@ final class TranscribeVoiceConsumer extends MediaHookConsumer
 
             $messages->updateMediaItem($message, $index, ['transcript_ref' => ['text' => $transcript, 'provider' => $result['provider']]]);
         } catch (AllProvidersExhausted $outage) {
+            if ($outage->switchedOff) {
+                return; // ADR 0026: no AI on this platform — nothing to do, nothing failed
+            }
             // FS-03: transcript unavailable — the item is untouched and the
             // PROPAGATED throw is the retry path (OutboxConsumer tries=3,
             // then dead-letter + re-drive — the FS-05 posture); recovery
