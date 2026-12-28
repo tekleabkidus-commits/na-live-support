@@ -96,6 +96,15 @@ final class TelegramServiceProvider extends ServiceProvider
                 return $this->app->make(\App\Domain\Telegram\OwnerPhoneAuthor::class)->resolve($inbound);
             });
 
+        // FR-10: the customer wrote on a line that works — the "channel unreachable" mark ends.
+        $this->app->make(\App\Domain\Conversations\Inbound\CustomerMessageHooks::class)
+            ->register('telegram', function (\App\Models\Conversation $conversation, \App\Domain\Conversations\Adapters\NormalizedInbound $inbound): void {
+                $connectionId = $inbound->channelMeta['connection_id'] ?? null;
+                if (is_string($connectionId) && $connectionId !== '') {
+                    $this->app->make(\App\Domain\Telegram\Connections\ChannelUnreachableWriter::class)->onCustomerMessage($conversation, $connectionId);
+                }
+            });
+
         // A-26: the telegram-file resolver — the opaque persisted reference
         // becomes a fetchable URL PER FETCH ATTEMPT, inside the chain's own
         // try. The tokened URL is a LOCAL here and nowhere else (T-07).
