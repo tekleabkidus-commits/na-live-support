@@ -419,13 +419,15 @@ test('FR-29: the internet goes away in the MIDDLE of a reconnect attempt and ret
     await expect.poll(async () => (await machine(page)).state, { timeout: 20_000 }).toBe('online');
     await page.evaluate(() => window.__inboxOffline.setJitterMax(0));
 
-    // The first question gets its answer only when this test says so.
+    // Until the cut, a question gets its answer only when this test says so. There can be two:
+    // the page asks once by itself when its live connection is first up (liveInbox.ts).
     let answerLate: () => void = () => undefined;
     const late = new Promise<void>((resolve) => (answerLate = resolve));
     let asked = 0;
+    let cut = false;
     await page.route('**/inbox/sync**', async (route) => {
         asked += 1;
-        if (asked === 1) {
+        if (!cut) {
             await late;
             await route.fulfill({ status: 500, body: '' });
             return;
@@ -433,10 +435,13 @@ test('FR-29: the internet goes away in the MIDDLE of a reconnect attempt and ret
         await route.continue();
     });
 
+    const askedBefore = asked;
     await page.evaluate(() => window.__inboxOffline.drop());
-    await expect.poll(() => asked).toBe(1);
+    await expect.poll(() => asked).toBeGreaterThan(askedBefore);
     await context.setOffline(true);
     await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 2_000 });
+    cut = true;
+    const askedAtTheCut = asked;
     const reply = `offline mid attempt ${RUN}`;
     await page.getByTestId('composer-input').fill(reply);
     await page.getByTestId('composer-send').click();
@@ -447,7 +452,7 @@ test('FR-29: the internet goes away in the MIDDLE of a reconnect attempt and ret
     answerLate();
     await page.waitForTimeout(5_000);
     await expect(page.getByTestId('offline-banner')).toBeVisible();
-    expect(asked).toBe(1);
+    expect(asked).toBe(askedAtTheCut);
 
     await context.setOffline(false);
     await expect.poll(async () => (await machine(page)).state, { timeout: 15_000 }).toBe('online');
@@ -466,10 +471,14 @@ test('EC-08: a server that said "not before 6 seconds" is not asked earlier beca
     await expect.poll(async () => (await machine(page)).state, { timeout: 20_000 }).toBe('online');
     await page.evaluate(() => window.__inboxOffline.setJitterMax(0));
 
-    const asked: number[] = [];
+    // Until the cut the server refuses every question. There can be two: the page asks once by
+    // itself when its live connection is first up (liveInbox.ts).
+    const heardNotBefore: number[] = [];
+    const askedAgain: number[] = [];
+    let cut = false;
     await page.route('**/inbox/sync**', async (route) => {
-        asked.push(Date.now());
-        if (asked.length > 1) {
+        if (cut) {
+            askedAgain.push(Date.now());
             await route.continue();
             return;
         }
@@ -480,12 +489,18 @@ test('EC-08: a server that said "not before 6 seconds" is not asked earlier beca
             body: JSON.stringify({ code: 'rate_limited' }),
         });
     });
+    page.on('response', (response) => {
+        if (response.url().includes('/inbox/sync') && response.status() === 429) {
+            heardNotBefore.push(Date.now());
+        }
+    });
     await page.evaluate(() => window.__inboxOffline.drop());
-    await expect.poll(() => asked.length).toBe(1);
+    await expect.poll(() => heardNotBefore.length).toBeGreaterThan(0);
 
     await context.setOffline(true);
     await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 2_000 });
+    cut = true;
     await context.setOffline(false);
     await expect.poll(async () => (await machine(page)).state, { timeout: 20_000 }).toBe('online');
-    expect((asked[1] ?? 0) - (asked[0] ?? 0)).toBeGreaterThanOrEqual(5_900);
+    expect((askedAgain[0] ?? 0) - (heardNotBefore.at(-1) ?? 0)).toBeGreaterThanOrEqual(5_900);
 });

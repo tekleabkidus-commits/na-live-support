@@ -214,6 +214,12 @@ The four inbox test files around it: 26 of 26 green on a fresh database. The who
 database: 110 green, 7 red (explained in the evidence file, not caused by this fix). `make gates` 17/17, `make lint` exit 0.
 Output: `docs/evidence/offline-while-reconnecting/`.
 
+**Two of the new tests were themselves unstable in CI; repaired.** `:413` and the EC-08 test each failed once and passed on
+the second try. The page asks the server once by itself when its live connection is first up. On a slow machine that
+question came together with the test's own, and the tests counted it as asking too early. The page was right. With that
+moment forced, the first version is red 2 of 2 and the repaired one green 4 of 4. The repaired tests are still red on the
+old code and with their part of the fix switched off (`repaired-tests.txt`).
+
 **The four unstable browser tests — what is known**
 
 Staff may have 5 sessions. All tests sign in as the same agent, so from the sixth sign-in on the server ends the oldest

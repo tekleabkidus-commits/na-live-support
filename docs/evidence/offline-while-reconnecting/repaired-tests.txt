@@ -1,0 +1,87 @@
+Two of the three new tests were unstable in CI. Both faults were in the tests, not in the page.
+
+CI, commit 435ee58: inbox-offline.spec.ts:461  Expected: >= 5900  Received: 16
+CI, commit e91fda3: inbox-offline.spec.ts:413  Expected: 1        Received: 2
+(both passed when CI ran them again)
+
+Cause: when the live connection is first up, the page asks /inbox/sync once by itself (liveInbox.ts).
+On a slow machine that question came at the same moment as the test's own "drop". The tests counted
+it as the page asking too early. The repaired tests expect that question, and still allow not one
+question after the internet is gone, and none earlier than the server said.
+
+## The page's own question sent just before the test's 'drop' (forced)
+### test as pushed before (435ee58)
+  ✘  1 [chromium] › off.spec.ts:416:5 › FR-29: the internet goes away in the MIDDLE of a reconnect attempt and returns
+  ✘  2 [chromium] › off.spec.ts:465:5 › EC-08: a server that said "not before 6 seconds" is not asked earlier because
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 1
+    Received: 2
+    Error: expect(received).toBeGreaterThanOrEqual(expected)
+    Expected: >= 5900
+    Received:    18
+  2 failed
+### repaired test
+  ✓  1 [chromium] › off.spec.ts:416:5 › FR-29: the internet goes away in the MIDDLE of a reconnect attempt and returns
+  ✓  2 [chromium] › off.spec.ts:470:5 › EC-08: a server that said "not before 6 seconds" is not asked earlier because
+  ✓  3 [chromium] › off.spec.ts:416:5 › FR-29: the internet goes away in the MIDDLE of a reconnect attempt and returns
+  ✓  4 [chromium] › off.spec.ts:470:5 › EC-08: a server that said "not before 6 seconds" is not asked earlier because
+  4 passed (42.8s)
+
+## Repaired tests on the old product code
+  ✘  2 [chromium] › tests/Browser/inbox-offline.spec.ts:413:1 › FR-29: the internet goes away in the MIDDLE of a reconnect attempt and
+  ✘  3 [chromium] › tests/Browser/inbox-offline.spec.ts:466:1 › EC-08: a server that said "not before 6 seconds" is not asked earlier
+    Error: expect(locator).toBeVisible() failed
+    Expected: visible
+    Error: element(s) not found
+    > 380 |     await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 2_000 });
+    Error: expect(locator).toBeVisible() failed
+    Expected: visible
+    Error: element(s) not found
+    > 442 |     await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 2_000 });
+    Error: expect(locator).toBeVisible() failed
+    Expected: visible
+    Error: element(s) not found
+    > 500 |     await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 2_000 });
+  3 failed
+
+## Repaired tests, one part of the fix switched off at a time
+### old attempt still counts
+  ✘  1 [chromium] › tests/Browser/inbox-offline.spec.ts:413:1 › FR-29: the internet goes away in the MIDDLE of a recon
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 1
+    Received: 2
+    > 455 |     expect(asked).toBe(askedAtTheCut);
+  1 failed
+### server's 'not before' forgotten
+  ✘  1 [chromium] › tests/Browser/inbox-offline.spec.ts:466:1 › EC-08: a server that said "not before 6 seconds" is no
+    Error: expect(received).toBeGreaterThanOrEqual(expected)
+    Expected: >= 5900
+    Received:    136
+    > 505 |     expect((askedAgain[0] ?? 0) - (heardNotBefore.at(-1) ?? 0)).toBeGreaterThanOrEqual(5_900);
+  1 failed
+### complete fix
+  ✓  1 [chromium] › tests/Browser/inbox-offline.spec.ts:355:1 › FR-29: the internet goes away while the page is ALREAD
+  ✓  2 [chromium] › tests/Browser/inbox-offline.spec.ts:413:1 › FR-29: the internet goes away in the MIDDLE of a recon
+  ✓  3 [chromium] › tests/Browser/inbox-offline.spec.ts:466:1 › EC-08: a server that said "not before 6 seconds" is no
+  3 passed (25.1s)
+
+## The whole file, twice, no retries
+  ✓   1 [chromium] › tests/Browser/inbox-offline.spec.ts:107:1 › AC-07 THE OFFLINE GOLDEN: a network cut during compos
+  ✓   2 [chromium] › tests/Browser/inbox-offline.spec.ts:174:1 › FR-29: a SOCKET drop with live network shows the ambe
+  ✓   3 [chromium] › tests/Browser/inbox-offline.spec.ts:188:1 › EC-08: 429-on-connect is HONORED — the client backs
+  ✓   4 [chromium] › tests/Browser/inbox-offline.spec.ts:225:1 › FR-30: a build-id mismatch on sync shows the PASSIVE
+  ✓   5 [chromium] › tests/Browser/inbox-offline.spec.ts:259:1 › EC-07: relative times anchor to the SERVER clock —
+  ✓   6 [chromium] › tests/Browser/inbox-offline.spec.ts:289:1 › BR-01: a queued send the server REFUSES on flush is r
+  ✓   7 [chromium] › tests/Browser/inbox-offline.spec.ts:355:1 › FR-29: the internet goes away while the page is ALREA
+  ✓   8 [chromium] › tests/Browser/inbox-offline.spec.ts:413:1 › FR-29: the internet goes away in the MIDDLE of a reco
+  ✓   9 [chromium] › tests/Browser/inbox-offline.spec.ts:466:1 › EC-08: a server that said "not before 6 seconds" is n
+  ✓  10 [chromium] › tests/Browser/inbox-offline.spec.ts:107:1 › AC-07 THE OFFLINE GOLDEN: a network cut during compos
+  ✓  11 [chromium] › tests/Browser/inbox-offline.spec.ts:174:1 › FR-29: a SOCKET drop with live network shows the ambe
+  ✓  12 [chromium] › tests/Browser/inbox-offline.spec.ts:188:1 › EC-08: 429-on-connect is HONORED — the client backs
+  ✓  13 [chromium] › tests/Browser/inbox-offline.spec.ts:225:1 › FR-30: a build-id mismatch on sync shows the PASSIVE
+  ✓  14 [chromium] › tests/Browser/inbox-offline.spec.ts:259:1 › EC-07: relative times anchor to the SERVER clock —
+  ✓  15 [chromium] › tests/Browser/inbox-offline.spec.ts:289:1 › BR-01: a queued send the server REFUSES on flush is r
+  ✓  16 [chromium] › tests/Browser/inbox-offline.spec.ts:355:1 › FR-29: the internet goes away while the page is ALREA
+  ✓  17 [chromium] › tests/Browser/inbox-offline.spec.ts:413:1 › FR-29: the internet goes away in the MIDDLE of a reco
+  ✓  18 [chromium] › tests/Browser/inbox-offline.spec.ts:466:1 › EC-08: a server that said "not before 6 seconds" is n
+  18 passed (1.6m)
