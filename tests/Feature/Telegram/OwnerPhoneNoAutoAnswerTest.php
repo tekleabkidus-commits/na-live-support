@@ -229,10 +229,14 @@ it('the classify-only door (Doc 12) refuses an owner message as well', function 
         ->and(DB::table('ai_decisions')->count())->toBe(0);
 });
 
-it('Doc 06 FR-08/EC-09: only a CUSTOMER message reopens a closed ticket or opens the next one', function (string $last, string $stampedEarlier): void {
+it('Doc 06 FR-08/FR-10/EC-09: only a CUSTOMER message reopens a finished ticket or opens the next one', function (string $last, string $stampedEarlier): void {
     $ctx = ownerPhoneLine('off');
     $conversation = Conversation::query()->findOrFail(phoneMessage($ctx, OWNER_ID, 71007, '[FIXTURE] first')->conversation_id);
-    $ticket = machineClosedTicket($conversation, $last === 'terminal spam' ? 'open' : 'closed');
+    $ticket = machineClosedTicket($conversation, match ($last) {
+        'resolved' => 'resolved', // owner ruling 2026-12-28, over Doc 06 EC-08's staff reply
+        'terminal spam' => 'open',
+        default => 'closed',
+    });
     if ($last === 'terminal spam') {
         app(TicketTransitionService::class)->transition($ticket, TicketStatus::Spam, TransitionContext::system('fixture spam'));
     }
@@ -258,6 +262,7 @@ it('Doc 06 FR-08/EC-09: only a CUSTOMER message reopens a closed ticket or opens
         cleanupTenants([$ctx['bot']->tenant_id]);
     }
 })->with([
+    ['resolved', ''],
     ['closed within the window', ''],
     ['closed beyond the window', "UPDATE tickets SET closed_at = closed_at - interval '30 days' WHERE id = ?"],
     ['terminal spam', "UPDATE tickets SET spam_marked_at = spam_marked_at - interval '8 days' WHERE id = ?"],
