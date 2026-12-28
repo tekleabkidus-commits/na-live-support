@@ -389,7 +389,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'bot_id', 'connection_id', 'account_user_id'],
             'producers' => ['Doc05/ConnectionLifecycle'],
-            'consumers' => ['Doc06/Routing', 'Doc07/Inbox', 'Doc15/Reporting'],
+            'consumers' => ['Doc06/Routing', 'Doc07/Inbox', 'Doc12/SlaAutomation', 'Doc15/Reporting'],
             'description' => 'FR-09: a business connection became active (admin-confirmed, SEC-04, or resumed from paused). Three connection events, not one — the S23 plan resolution (i).',
         ],
         'telegram.connection.paused' => [
@@ -403,7 +403,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'bot_id', 'connection_id', 'account_user_id'],
             'producers' => ['Doc05/ConnectionLifecycle'],
-            'consumers' => ['Doc06/Routing', 'Doc07/Inbox', 'Doc15/Reporting'],
+            'consumers' => ['Doc06/Routing', 'Doc07/Inbox', 'Doc12/SlaAutomation', 'Doc15/Reporting'],
             'description' => 'FR-09/FR-10: the owner disconnected; open tickets flag channel_unreachable and the outbound lane freezes.',
         ],
         'telegram.connection.notified' => [

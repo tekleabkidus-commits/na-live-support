@@ -6,6 +6,8 @@ namespace App\Domain\Sla\Instances;
 
 use App\Domain\Sla\Clock\SlaClock;
 use App\Domain\Sla\Timers\SlaTimers;
+use DateTimeImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -24,8 +26,9 @@ use Illuminate\Support\Str;
  *   ({old_target_us, new_target_us, remaining_before_us, remaining_after_us,
  *   elapsed_at_us, at}) in `retargeted`; the effective total derives from it
  *   (target_us itself is immutable by grant — nominal history never rewrites).
- * - The unreachable pause rides the telegram window events (Doc 06 BR-07's
- *   column stays Doc 05's; the EVENTS drive the recorded interval).
+ * - The unreachable pause has TWO causes: the reply window expired, or the
+ *   channel is down (Doc 06 BR-07's `channel_unreachable` mark, FR-08). EVENTS
+ *   open and close the recorded interval; it closes only when both are over.
  */
 final class StageLifecycle
 {
@@ -155,7 +158,8 @@ final class StageLifecycle
         $this->recomputeTicket($ticketId);
     }
 
-    public function onWindowEvent(string $conversationId, bool $unreachable, string $occurredAt): void
+    /** The reply window expired: nobody can answer (Doc 05 FR-22). */
+    public function onWindowExpired(string $conversationId, string $occurredAt): void
     {
         $ticketId = DB::table('tickets')->where('conversation_id', $conversationId)
             ->whereIn('status', ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'])
@@ -163,6 +167,36 @@ final class StageLifecycle
         if (! is_string($ticketId)) {
             return;
         }
+        $this->pauseUnreachable($ticketId, $occurredAt);
+    }
+
+    /** The account disconnected (Doc 05 FR-10): the tickets it marked cannot be answered. */
+    public function onChannelLost(string $connectionId, string $occurredAt): void
+    {
+        /** @var list<string> $marked */
+        $marked = DB::table('tickets as t')->join('conversations as c', 'c.id', '=', 't.conversation_id')
+            ->where('c.business_connection_id', $connectionId)->where('t.channel_unreachable', true)
+            ->whereIn('t.status', ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'])
+            ->pluck('t.id')->all();
+        foreach ($marked as $ticketId) {
+            $this->pauseUnreachable($ticketId, $occurredAt);
+        }
+    }
+
+    /** The account is active again: its tickets run on, unless something still holds them. */
+    public function onChannelBack(string $connectionId, string $occurredAt): void
+    {
+        $this->resumeReachable('c.business_connection_id', $connectionId, $occurredAt);
+    }
+
+    /** The customer wrote, or the reply window reopened: the same, for one conversation. */
+    public function onConversationReachable(string $conversationId, string $occurredAt): void
+    {
+        $this->resumeReachable('c.id', $conversationId, $occurredAt);
+    }
+
+    private function pauseUnreachable(string $ticketId, string $from): void
+    {
         $context = $this->instanceOf($ticketId);
         if ($context === null) {
             return;
@@ -171,10 +205,31 @@ final class StageLifecycle
         if (($snapshot['pause_conditions']['channel_unreachable'] ?? false) !== true) {
             return; // EC-10's orthogonality: the flag changes answers only where the policy says so
         }
-        $unreachable
-            ? $this->openPause((string) $instance->id, 'channel_unreachable', $occurredAt)
-            : $this->closePause((string) $instance->id, 'channel_unreachable', $occurredAt);
+        $this->openPause((string) $instance->id, 'channel_unreachable', $from);
         $this->recomputeTicket($ticketId);
+    }
+
+    /**
+     * Decided from the ROWS, not from the event: a late or repeated event (C-09) cannot restart
+     * the clock of a ticket that is unreachable now. ANY ticket status, as the mark itself.
+     */
+    private function resumeReachable(string $column, string $value, string $until): void
+    {
+        $paused = DB::table('sla_instances as i')
+            ->join('tickets as t', 't.id', '=', 'i.ticket_id')
+            ->join('conversations as c', 'c.id', '=', 't.conversation_id')
+            ->where($column, $value)
+            ->where('t.channel_unreachable', false)
+            ->whereRaw("c.reply_window_state is distinct from 'expired'")
+            ->whereExists(static fn (Builder $stage): Builder => $stage->from('sla_instance_stages as s')
+                ->whereColumn('s.instance_id', 'i.id')->whereNull('s.cleared_at')
+                ->whereRaw('s.pauses @> \'[{"reason":"channel_unreachable","until":null}]\'::jsonb'))
+            ->pluck('t.id', 'i.id');
+        /** @var string $ticketId */
+        foreach ($paused as $instanceId => $ticketId) {
+            $this->closePause((string) $instanceId, 'channel_unreachable', $until);
+            $this->recomputeTicket($ticketId);
+        }
     }
 
     /** Recompute every live stage's next-fire and re-arm the ZSET (T-04's no-ticking law). */
@@ -232,7 +287,9 @@ final class StageLifecycle
             $changed = false;
             foreach ($pauses as $i => $pause) {
                 if ($pause['reason'] === $reason && $pause['until'] === null) {
-                    $pauses[$i]['until'] = $until;
+                    // A late event can be older than the pause: it ends where it began, never before
+                    // (the clock refuses an inverted interval).
+                    $pauses[$i]['until'] = new DateTimeImmutable($until) < new DateTimeImmutable($pause['from']) ? $pause['from'] : $until;
                     $changed = true;
                 }
             }
