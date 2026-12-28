@@ -2005,6 +2005,8 @@ entries:
       (a six-message burst -> ONE classification, ONE turn addressing the
       whole burst) and EC-08 (resolve -> reopen with post_resolution context
       -> third reply hands off), both through the REAL consumer + turn.
+      The same clause with the real timing (queue worker, real seconds; classification
+      before the confirm, after it, bursts of 3 and 12): BurstTimingTest (2026-12-28).
     gap: >-
       PARTIAL only for the LIVE-provider variance residual accepted at
       checkpoint B (nightly ai-nightly.yml, AI_GOLDEN_LIVE=1, is the
