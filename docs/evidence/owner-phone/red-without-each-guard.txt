@@ -1,0 +1,33 @@
+With the fix, one guard removed at a time. Each guard is needed.
+
+== without: author check in run()
+{'result': 'failed', 'tests': 11, 'passed': 3, 'assertions': 44, 'errors': 8}
+- error_details | ble_it_the_owner_writes_first__with_no_ticket__no_automatic_answer__no_classification__no_ticket_—_the_message_is_only_kept_in_the_thread with data set "dataset "AI off"" | non-production AI egress refused: messages[1] (role user) carries n
+- error_details | able_it_the_owner_writes_first__with_no_ticket__no_automatic_answer__no_classification__no_ticket_—_the_message_is_only_kept_in_the_thread with data set "dataset "AI on"" | non-production AI egress refused: messages[1] (role user) carries n
+- error_details | aluable_it_the_owner_writes_and_then_the_customer_answers__the_customer_s_message_is_handled_as_usual__whatever_the_owner_wrote_before_it with data set "dataset "AI off"" | non-production AI egress refused: messages[1] (role user) carries no 
+- error_details | valuable_it_the_owner_writes_and_then_the_customer_answers__the_customer_s_message_is_handled_as_usual__whatever_the_owner_wrote_before_it with data set "dataset "AI on"" | non-production AI egress refused: messages[1] (role user) carries no 
+- error_details | P\Tests\Feature\Telegram\OwnerPhoneNoAutoAnswerTest::__pest_evaluable_it_the_classify_only_door__Doc_12__refuses_an_owner_message_as_well | non-production AI egress refused: messages[1] (role user) carries no fixture tag (FixturesOnlyEgress::
+- error_details | AnswerTest::__pest_evaluable_it_Doc_06_FR_08_EC_09__only_a_CUSTOMER_message_reopens_a_closed_ticket_or_opens_the_next_one with data set "('closed within the window', '')" | non-production AI egress refused: messages[1] (role user) carries no 
+- error_details | 06_FR_08_EC_09__only_a_CUSTOMER_message_reopens_a_closed_ticket_or_opens_the_next_one with data set "('closed beyond the window', 'UPDATE tickets SET closed_at …id = ?')" | non-production AI egress refused: messages[1] (role user) carries n
+- error_details | ble_it_Doc_06_FR_08_EC_09__only_a_CUSTOMER_message_reopens_a_closed_ticket_or_opens_the_next_one with data set "('terminal spam', 'UPDATE tickets SET spam_marke…id = ?')" | non-production AI egress refused: messages[1] (role user) carries n
+== without: author filter in burstText()
+{'result': 'failed', 'tests': 11, 'passed': 9, 'assertions': 73, 'failed': 2}
+- failures | omer_writes_and_the_owner_answers_from_the_phone__the_customer_s_message_is_still_handled_once__and_the_owner_s_words_are_never_part_of_it with data set "dataset "AI on"" | Failed asserting that two strings are identical. --- Expected +++ Actual @
+- failures | valuable_it_the_owner_writes_and_then_the_customer_answers__the_customer_s_message_is_handled_as_usual__whatever_the_owner_wrote_before_it with data set "dataset "AI on"" | Failed asserting that two strings are identical. --- Expected +++ Actual @
+== without: customer-only batch tail
+{'result': 'failed', 'tests': 11, 'passed': 7, 'assertions': 59, 'failed': 4}
+- failures | mer_writes_and_the_owner_answers_from_the_phone__the_customer_s_message_is_still_handled_once__and_the_owner_s_words_are_never_part_of_it with data set "dataset "AI off"" | the owner's message hides the customer's waiting message Failed asserting 
+- failures | omer_writes_and_the_owner_answers_from_the_phone__the_customer_s_message_is_still_handled_once__and_the_owner_s_words_are_never_part_of_it with data set "dataset "AI on"" | the owner's message hides the customer's waiting message Failed asserting 
+- failures | aluable_it_the_owner_writes_and_then_the_customer_answers__the_customer_s_message_is_handled_as_usual__whatever_the_owner_wrote_before_it with data set "dataset "AI off"" | the customer's answer was lost, or the owner was classified too Failed ass
+- failures | valuable_it_the_owner_writes_and_then_the_customer_answers__the_customer_s_message_is_handled_as_usual__whatever_the_owner_wrote_before_it with data set "dataset "AI on"" | the customer's answer was lost, or the owner was classified too Failed ass
+== without: customer-only reopen
+{'result': 'failed', 'tests': 11, 'passed': 8, 'assertions': 70, 'failed': 3}
+- failures | AnswerTest::__pest_evaluable_it_Doc_06_FR_08_EC_09__only_a_CUSTOMER_message_reopens_a_closed_ticket_or_opens_the_next_one with data set "('closed within the window', '')" | the owner's phone message reopened or opened a ticket Failed asserting tha
+- failures | 06_FR_08_EC_09__only_a_CUSTOMER_message_reopens_a_closed_ticket_or_opens_the_next_one with data set "('closed beyond the window', 'UPDATE tickets SET closed_at …id = ?')" | the owner's phone message reopened or opened a ticket Failed asserting t
+- failures | ble_it_Doc_06_FR_08_EC_09__only_a_CUSTOMER_message_reopens_a_closed_ticket_or_opens_the_next_one with data set "('terminal spam', 'UPDATE tickets SET spam_marke…id = ?')" | the owner's phone message reopened or opened a ticket Failed asserting t
+== without: customer-only rule trigger
+{'result': 'failed', 'tests': 11, 'passed': 10, 'assertions': 75, 'failed': 1}
+- failures | pest_evaluable_it_Doc_12_FR_01_FR_09__an_owner_message_fires_no__message_received__customer___rule_and_starts_no__answer_the_customer__clock__a_customer_message_does_both | an operator rule for customer messages ran because the owner wrote Failed 
+== without: customer-only reply clock
+{'result': 'failed', 'tests': 11, 'passed': 10, 'assertions': 76, 'failed': 1}
+- failures | pest_evaluable_it_Doc_12_FR_01_FR_09__an_owner_message_fires_no__message_received__customer___rule_and_starts_no__answer_the_customer__clock__a_customer_message_does_both | the owner's own reply started an "answer the customer" clock Failed assert

@@ -6,6 +6,7 @@ namespace App\Jobs\Automation;
 
 use App\Domain\Automation\Engine\Evaluator;
 use App\Domain\Automation\Engine\TriggerMap;
+use App\Domain\Conversations\Inbound\CustomerInbound;
 use App\Jobs\OutboxConsumer;
 use Illuminate\Support\Facades\DB;
 
@@ -24,9 +25,19 @@ final class AutomationEventConsumer extends OutboxConsumer
 {
     public function handle(Evaluator $evaluator): void
     {
-        $name = DB::table('outbox')->where('event_id', $this->eventId)->value('name');
-        if (! is_string($name)) {
+        /** @var object{name: string, payload: string}|null $event */
+        $event = DB::table('outbox')->where('event_id', $this->eventId)->first(['name', 'payload']);
+        if ($event === null) {
             return;
+        }
+        $name = $event->name;
+        // FR-01's trigger is "message.received (customer)": a reply the account owner types on
+        // the phone wakes no rule — a rule may answer, and that would be an automatic answer.
+        if ($name === 'message.received') {
+            $payload = json_decode($event->payload, true);
+            if (! is_array($payload) || ! CustomerInbound::wrote($payload['message_id'] ?? null)) {
+                return;
+            }
         }
         foreach (TriggerMap::triggersFor($name) as $trigger) {
             $evaluator->evaluate($this->eventId, $trigger);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs\Sla;
 
+use App\Domain\Conversations\Inbound\CustomerInbound;
 use App\Domain\Sla\Instances\InstanceArmer;
 use App\Domain\Sla\Instances\StageLifecycle;
 use App\Jobs\OutboxConsumer;
@@ -38,9 +39,9 @@ final class SlaLifecycleConsumer extends OutboxConsumer
                 }
                 break;
             case 'message.received':
-                // message.received IS customer inbound (Doc 04's edge publishes it
-                // for customer traffic only); the customer_id key confirms.
-                if (is_string($payload['customer_id'] ?? null)) {
+                // "re-arms on each CUSTOMER message" (FR-09). The customer_id key says whose
+                // chat it is, not who wrote: the owner's phone replies arrive here too.
+                if (CustomerInbound::wrote($payload['message_id'] ?? null)) {
                     $ticketId = $this->openTicketOf($payload['conversation_id'] ?? null);
                     if ($ticketId !== null) {
                         $stages->onCustomerMessage($ticketId, $occurredAt);

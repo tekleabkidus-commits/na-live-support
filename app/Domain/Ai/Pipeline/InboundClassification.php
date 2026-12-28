@@ -77,9 +77,12 @@ final class InboundClassification
 
     private function run(string $messageId, bool $executeRoute): ?string
     {
-        /** @var object{conversation_id: string, direction: string, quarantined: bool, language: ?string, body: ?string, author_id: ?string}|null $message */
+        /** @var object{conversation_id: string, direction: string, author_type: string, quarantined: bool, language: ?string, body: ?string, author_id: ?string}|null $message */
         $message = DB::table('messages')->where('id', $messageId)->first();
-        if ($message === null || $message->direction !== 'in' || $message->quarantined) {
+        // Doc 09 §4.2: the pipeline runs "per inbound CUSTOMER message". What the account owner
+        // types on the phone is also direction=in, but it is a staff reply (Doc 05 FR-11/BR-03):
+        // it is never classified, answered or handed over.
+        if ($message === null || $message->direction !== 'in' || $message->author_type !== 'customer' || $message->quarantined) {
             return null;
         }
 
@@ -220,12 +223,13 @@ final class InboundClassification
         ];
     }
 
-    /** EC-01: the burst = recent inbound texts, oldest first, one block. */
+    /** EC-01: the burst = the customer's recent texts, oldest first, one block (never the owner's, Doc 05 BR-03). */
     private function burstText(string $conversationId): string
     {
         $rows = DB::table('messages')
             ->where('conversation_id', $conversationId)
             ->where('direction', 'in')
+            ->where('author_type', 'customer')
             ->where('quarantined', false)
             ->whereRaw("created_at > clock_timestamp() - interval '2 minutes'")
             ->orderBy('created_at')

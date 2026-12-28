@@ -29,7 +29,7 @@ final class BatchTailHint
 
     public function __construct(private readonly TenantCache $cache) {}
 
-    /** Every non-quarantined inbound records itself; the newest arrival wins. */
+    /** Every non-quarantined CUSTOMER inbound records itself; the newest arrival wins. */
     public function recordArrival(string $conversationId, string $messageId): void
     {
         $this->cache->put(
