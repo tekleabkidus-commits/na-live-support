@@ -1,0 +1,477 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Foundation\PublishOutsideTransactionTest
+  ⨯ it FR-15 on a worker: a block and an unblock each reach the outbox…  1.50s
+  ⨯ it FR-15 on a worker: a block and an unblock each reach the outbox…  0.12s
+  ⨯ it C-09: the SAME block update delivered again adds nothing, also w… 0.13s
+  ⨯ it FR-24 on a worker: the window opens AND the event names the assi… 0.38s
+  ⨯ it T-03: when the reopened event cannot be saved the window stays e… 0.24s
+  ⨯ it FR-25/SEC-03 on a worker: the batch finishes with ONE event and…  0.28s
+  ⨯ it T-03: when the bulk event or its audit entry cannot be saved the… 0.25s
+  ⨯ it T-03: when the bulk event or its audit entry cannot be saved the… 0.25s
+  ⨯ it T-07 on a worker: a one-chunk broadcast reports progress, comple… 0.50s
+  ⨯ it T-07 on a worker: past 500 recipients the next chunk IS dispatch… 5.29s
+  ⨯ it T-03: when a broadcast event cannot be saved nothing of the repo… 0.34s
+  ⨯ it T-03: when a broadcast event cannot be saved nothing of the repo… 0.36s
+  ⨯ it FR-17: a broadcast canceled while its last chunk is finishing st… 0.49s
+  ⨯ it FR-18 on a web request: unfollowing removes the follower with ON… 0.96s
+  ⨯ it T-03: when the unfollow event or audit entry cannot be saved the… 0.23s
+  ⨯ it T-03: when the unfollow event or audit entry cannot be saved the… 0.22s
+  ⨯ it A-48 on a web request: the first refused vote of the day is refu… 0.67s
+  ⨯ it FR-25 /human outside a transaction: the hand-off request reaches… 0.18s
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactio…  LogicException
+  Event "telegram.bot_blocked" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Jobs/Telegram/RouteTelegramUpdate.php:311
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactio…  LogicException
+  Event "telegram.bot_unblocked" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Jobs/Telegram/RouteTelegramUpdate.php:311
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactio…  LogicException
+  Event "telegram.bot_blocked" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Jobs/Telegram/RouteTelegramUpdate.php:311
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactio…  LogicException
+  Event "telegram.window.reopened" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Jobs/Telegram/WindowReopenConsumer.php:83
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactionTest > it T-03:…
+  Expected: Event "telegram.window.reopened" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  To contain: outbox unavailable
+
+  at tests/Feature/Foundation/PublishOutsideTransactionTest.php:204
+    200▕     $s = expiredWindowScene();
+    201▕
+    202▕     withNoTransaction(function () use ($s): void {
+    203▕         refuseInsertOnce('outbox', 'telegram.window.reopened');
+  ➜ 204▕         expect(fn () => WindowReopenConsumer::dispatchSync($s['event']))->toThrow(RuntimeException::class, 'outbox unavailable');
+    205▕         expect(DB::table('conversations')->where('id', $s['conversation'])->value('reply_window_state'))->toBe('expired', 'the window reopened without its event');
+    206▕
+    207▕         WindowReopenConsumer::dispatchSync($s['event']);
+    208▕         expect(DB::table('conversations')->where('id', $s['conversation'])->value('reply_window_state'))->toBe('open')
+
+  1   tests/Feature/Foundation/PublishOutsideTransactionTest.php:204
+  2   tests/Feature/Foundation/PublishOutsideTransactionTest.php:49
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactio…  LogicException
+  Event "ticket.bulk_completed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Jobs/Tickets/TicketBulkJob.php:228
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactionTest > it T-03:…
+  Expected: Event "ticket.bulk_completed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  To contain: outbox unavailable
+
+  at tests/Feature/Foundation/PublishOutsideTransactionTest.php:254
+    250▕     $s = bulkCloseScene();
+    251▕
+    252▕     withNoTransaction(function () use ($s, $table): void {
+    253▕         refuseInsertOnce($table, 'ticket.bulk_completed');
+  ➜ 254▕         expect(fn () => deliver(new TicketBulkJob($s['job'])))->toThrow(RuntimeException::class, $table.' unavailable');
+    255▕         expect(DB::table('ticket_bulk_jobs')->where('id', $s['job'])->value('status'))->toBe('running', 'the batch was completed without its event and audit entry')
+    256▕             ->and(publishedPayloads('ticket.bulk_completed'))->toHaveCount(0)
+    257▕             ->and(auditRows('ticket.bulk_completed'))->toBe(0);
+    258▕         $closes = count(publishedPayloads('ticket.closed'));
+
+  1   tests/Feature/Foundation/PublishOutsideTransactionTest.php:254
+  2   tests/Feature/Foundation/PublishOutsideTransactionTest.php:49
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactionTest > it T-03:…
+  Expected: Event "ticket.bulk_completed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  To contain: audit_log unavailable
+
+  at tests/Feature/Foundation/PublishOutsideTransactionTest.php:254
+    250▕     $s = bulkCloseScene();
+    251▕
+    252▕     withNoTransaction(function () use ($s, $table): void {
+    253▕         refuseInsertOnce($table, 'ticket.bulk_completed');
+  ➜ 254▕         expect(fn () => deliver(new TicketBulkJob($s['job'])))->toThrow(RuntimeException::class, $table.' unavailable');
+    255▕         expect(DB::table('ticket_bulk_jobs')->where('id', $s['job'])->value('status'))->toBe('running', 'the batch was completed without its event and audit entry')
+    256▕             ->and(publishedPayloads('ticket.bulk_completed'))->toHaveCount(0)
+    257▕             ->and(auditRows('ticket.bulk_completed'))->toBe(0);
+    258▕         $closes = count(publishedPayloads('ticket.closed'));
+
+  1   tests/Feature/Foundation/PublishOutsideTransactionTest.php:254
+  2   tests/Feature/Foundation/PublishOutsideTransactionTest.php:49
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactio…  LogicException
+  Event "sms.broadcast.progress" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Jobs/Sms/BroadcastChunkJob.php:113
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactio…  LogicException
+  Event "sms.broadcast.progress" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Jobs/Sms/BroadcastChunkJob.php:113
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactionTest > it T-03:…
+  Expected: Event "sms.broadcast.progress" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  To contain: outbox unavailable
+
+  at tests/Feature/Foundation/PublishOutsideTransactionTest.php:352
+    348▕     app(App\Domain\Sms\OptOut\OptOutRegistry::class)->addByStaff('+251900002000', 'fixture opt-out', User::query()->firstOrFail()->identifier());
+    349▕
+    350▕     withNoTransaction(function () use ($broadcastId, $event): void {
+    351▕         refuseInsertOnce('outbox', $event);
+  ➜ 352▕         expect(fn () => workChunk($broadcastId))->toThrow(RuntimeException::class, 'outbox unavailable');
+    353▕         $row = DB::table('sms_broadcasts')->where('id', $broadcastId)->first(['state', 'skipped']);
+    354▕         expect($row->state)->toBe('sending')
+    355▕             ->and((int) $row->skipped)->toBe(0, 'the counters were saved without their event')
+    356▕             ->and(publishedPayloads('sms.broadcast.progress'))->toHaveCount(0);
+
+  1   tests/Feature/Foundation/PublishOutsideTransactionTest.php:352
+  2   tests/Feature/Foundation/PublishOutsideTransactionTest.php:49
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactionTest > it T-03:…
+  Expected: Event "sms.broadcast.progress" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  To contain: outbox unavailable
+
+  at tests/Feature/Foundation/PublishOutsideTransactionTest.php:352
+    348▕     app(App\Domain\Sms\OptOut\OptOutRegistry::class)->addByStaff('+251900002000', 'fixture opt-out', User::query()->firstOrFail()->identifier());
+    349▕
+    350▕     withNoTransaction(function () use ($broadcastId, $event): void {
+    351▕         refuseInsertOnce('outbox', $event);
+  ➜ 352▕         expect(fn () => workChunk($broadcastId))->toThrow(RuntimeException::class, 'outbox unavailable');
+    353▕         $row = DB::table('sms_broadcasts')->where('id', $broadcastId)->first(['state', 'skipped']);
+    354▕         expect($row->state)->toBe('sending')
+    355▕             ->and((int) $row->skipped)->toBe(0, 'the counters were saved without their event')
+    356▕             ->and(publishedPayloads('sms.broadcast.progress'))->toHaveCount(0);
+
+  1   tests/Feature/Foundation/PublishOutsideTransactionTest.php:352
+  2   tests/Feature/Foundation/PublishOutsideTransactionTest.php:49
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactio…  LogicException
+  Event "sms.broadcast.progress" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Jobs/Sms/BroadcastChunkJob.php:113
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactionTest > it FR-18…
+  Expected response status code [200] but received 500.
+Failed asserting that 500 is identical to 200.
+
+The following exception occurred during the last request:
+
+LogicException: Event "ticket.follower_removed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction(). in /app/app/Support/Events/EventPublisher.php:58
+Stack trace:
+#0 /app/app/Domain/Tickets/Followers/TicketFollowers.php(85): App\Support\Events\EventPublisher->publish()
+#1 /app/app/Http/Controllers/Inbox/TicketActionsController.php(114): App\Domain\Tickets\Followers\TicketFollowers->unfollow()
+#2 /app/vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php(46): App\Http\Controllers\Inbox\TicketActionsController->unfollow()
+#3 /app/vendor/laravel/framework/src/Illuminate/Routing/Route.php(276): Illuminate\Routing\ControllerDispatcher->dispatch()
+#4 /app/vendor/laravel/framework/src/Illuminate/Routing/Route.php(216): Illuminate\Routing\Route->runController()
+#5 /app/vendor/laravel/framework/src/Illuminate/Routing/Router.php(822): Illuminate\Routing\Route->run()
+#6 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(180): Illuminate\Routing\Router->{closure:Illuminate\Routing\Router::runRouteWithinStack():821}()
+#7 /app/app/Http/Middleware/DeclareAuditAction.php(51): Illuminate\Pipeline\Pipeline->{closure:Illuminate\Pipeline\Pipeline::prepareDestination():178}()
+#8 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): App\Http\Middleware\DeclareAuditAction->handle()
+#9 /app/app/Http/Middleware/RequirePermission.php(88): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#10 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): App\Http\Middleware\RequirePermission->handle()
+#11 /app/app/Http/Middleware/EnforceTenantState.php(73): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#12 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): App\Http\Middleware\EnforceTenantState->handle()
+#13 /app/app/Http/Middleware/ResolveTenant.php(90): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#14 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): App\Http\Middleware\ResolveTenant->handle()
+#15 /app/app/Http/Middleware/EnforceTwoFactorForRole.php(62): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#16 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): App\Http\Middleware\EnforceTwoFactorForRole->handle()
+#17 /app/app/Http/Middleware/EnforcePasswordExpiry.php(88): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#18 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): App\Http\Middleware\EnforcePasswordExpiry->handle()
+#19 /app/app/Http/Middleware/ApplyUserLocale.php(87): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#20 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): App\Http\Middleware\ApplyUserLocale->handle()
+#21 /app/app/Http/Middleware/EnforceSessionLifetime.php(113): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#22 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): App\Http\Middleware\EnforceSessionLifetime->handle()
+#23 /app/app/Http/Middleware/SecurityHeaders.php(54): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#24 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): App\Http\Middleware\SecurityHeaders->handle()
+#25 /app/app/Http/Middleware/ShareTelegramNav.php(28): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#26 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): App\Http\Middleware\ShareTelegramNav->handle()
+#27 /app/app/Http/Middleware/VerifyTenantHint.php(85): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#28 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): App\Http\Middleware\VerifyTenantHint->handle()
+#29 /app/vendor/laravel/framework/src/Illuminate/Routing/Middleware/SubstituteBindings.php(52): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#30 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Routing\Middleware\SubstituteBindings->handle()
+#31 /app/vendor/laravel/framework/src/Illuminate/Auth/Middleware/Authenticate.php(63): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#32 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Auth\Middleware\Authenticate->handle()
+#33 /app/vendor/laravel/framework/src/Illuminate/Foundation/Http/Middleware/PreventRequestForgery.php(104): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#34 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Foundation\Http\Middleware\PreventRequestForgery->handle()
+#35 /app/vendor/laravel/framework/src/Illuminate/View/Middleware/ShareErrorsFromSession.php(48): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#36 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\View\Middleware\ShareErrorsFromSession->handle()
+#37 /app/vendor/laravel/framework/src/Illuminate/Session/Middleware/StartSession.php(120): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#38 /app/vendor/laravel/framework/src/Illuminate/Session/Middleware/StartSession.php(63): Illuminate\Session\Middleware\StartSession->handleStatefulRequest()
+#39 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Session\Middleware\StartSession->handle()
+#40 /app/vendor/laravel/framework/src/Illuminate/Cookie/Middleware/AddQueuedCookiesToResponse.php(36): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#41 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse->handle()
+#42 /app/vendor/laravel/framework/src/Illuminate/Cookie/Middleware/EncryptCookies.php(74): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#43 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Cookie\Middleware\EncryptCookies->handle()
+#44 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(137): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#45 /app/vendor/laravel/framework/src/Illuminate/Routing/Router.php(821): Illuminate\Pipeline\Pipeline->then()
+#46 /app/vendor/laravel/framework/src/Illuminate/Routing/Router.php(800): Illuminate\Routing\Router->runRouteWithinStack()
+#47 /app/vendor/laravel/framework/src/Illuminate/Routing/Router.php(764): Illuminate\Routing\Router->runRoute()
+#48 /app/vendor/laravel/framework/src/Illuminate/Routing/Router.php(753): Illuminate\Routing\Router->dispatchToRoute()
+#49 /app/vendor/laravel/framework/src/Illuminate/Foundation/Http/Kernel.php(200): Illuminate\Routing\Router->dispatch()
+#50 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(180): Illuminate\Foundation\Http\Kernel->{closure:Illuminate\Foundation\Http\Kernel::dispatchToRouter():197}()
+#51 /app/vendor/inertiajs/inertia-laravel/src/Middleware/EnsureGetOnRedirect.php(19): Illuminate\Pipeline\Pipeline->{closure:Illuminate\Pipeline\Pipeline::prepareDestination():178}()
+#52 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Inertia\Middleware\EnsureGetOnRedirect->handle()
+#53 /app/vendor/laravel/framework/src/Illuminate/Foundation/Http/Middleware/TransformsRequest.php(21): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#54 /app/vendor/laravel/framework/src/Illuminate/Foundation/Http/Middleware/ConvertEmptyStringsToNull.php(31): Illuminate\Foundation\Http\Middleware\TransformsRequest->handle()
+#55 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull->handle()
+#56 /app/vendor/laravel/framework/src/Illuminate/Foundation/Http/Middleware/TransformsRequest.php(21): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#57 /app/vendor/laravel/framework/src/Illuminate/Foundation/Http/Middleware/TrimStrings.php(51): Illuminate\Foundation\Http\Middleware\TransformsRequest->handle()
+#58 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Foundation\Http\Middleware\TrimStrings->handle()
+#59 /app/vendor/laravel/framework/src/Illuminate/Http/Middleware/ValidatePostSize.php(27): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#60 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Http\Middleware\ValidatePostSize->handle()
+#61 /app/vendor/laravel/framework/src/Illuminate/Foundation/Http/Middleware/PreventRequestsDuringMaintenance.php(109): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#62 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Foundation\Http\Middleware\PreventRequestsDuringMaintenance->handle()
+#63 /app/vendor/laravel/framework/src/Illuminate/Http/Middleware/HandleCors.php(61): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#64 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Http\Middleware\HandleCors->handle()
+#65 /app/vendor/laravel/framework/src/Illuminate/Foundation/Http/Middleware/InvokeDeferredCallbacks.php(22): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#66 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Foundation\Http\Middleware\InvokeDeferredCallbacks->handle()
+#67 /app/vendor/laravel/framework/src/Illuminate/Http/Middleware/ValidatePathEncoding.php(28): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#68 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Http\Middleware\ValidatePathEncoding->handle()
+#69 /app/app/Http/Middleware/RequireSecureTransport.php(54): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#70 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): App\Http\Middleware\RequireSecureTransport->handle()
+#71 /app/vendor/laravel/framework/src/Illuminate/Http/Middleware/TrustProxies.php(58): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#72 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): Illuminate\Http\Middleware\TrustProxies->handle()
+#73 /app/app/Http/Middleware/UseEdgeClientAddress.php(36): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#74 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(219): App\Http\Middleware\UseEdgeClientAddress->handle()
+#75 /app/vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php(137): Illuminate\Pipeline\Pipeline->{closure:{closure:Illuminate\Pipeline\Pipeline::carry():194}:195}()
+#76 /app/vendor/laravel/framework/src/Illuminate/Foundation/Http/Kernel.php(175): Illuminate\Pipeline\Pipeline->then()
+#77 /app/vendor/laravel/framework/src/Illuminate/Foundation/Http/Kernel.php(144): Illuminate\Foundation\Http\Kernel->sendRequestThroughRouter()
+#78 /app/vendor/laravel/framework/src/Illuminate/Foundation/Testing/Concerns/MakesHttpRequests.php(638): Illuminate\Foundation\Http\Kernel->handle()
+#79 /app/vendor/laravel/framework/src/Illuminate/Foundation/Testing/Concerns/MakesHttpRequests.php(604): Illuminate\Foundation\Testing\TestCase->call()
+#80 /app/vendor/laravel/framework/src/Illuminate/Foundation/Testing/Concerns/MakesHttpRequests.php(411): Illuminate\Foundation\Testing\TestCase->json()
+#81 /app/tests/Feature/Foundation/PublishOutsideTransactionTest.php(399): Illuminate\Foundation\Testing\TestCase->postJson()
+#82 /app/tests/Feature/Foundation/PublishOutsideTransactionTest.php(49): P\Tests\Feature\Foundation\PublishOutsideTransactionTest->{closure:{closure:/app/tests/Feature/Foundation/PublishOutsideTransactionTest.php:389}:397}()
+#83 /app/tests/Feature/Foundation/PublishOutsideTransactionTest.php(397): withNoTransaction()
+#84 /app/vendor/pestphp/pest/src/Factories/TestCaseMethodFactory.php(177): P\Tests\Feature\Foundation\PublishOutsideTransactionTest->{closure:/app/tests/Feature/Foundation/PublishOutsideTransactionTest.php:389}()
+#85 [internal function]: P\Tests\Feature\Foundation\PublishOutsideTransactionTest->{closure:Pest\Factories\TestCaseMethodFactory::getClosure():167}()
+#86 /app/vendor/pestphp/pest/src/Concerns/Testable.php(581): call_user_func_array()
+#87 /app/vendor/pestphp/pest/src/Support/ExceptionTrace.php(26): P\Tests\Feature\Foundation\PublishOutsideTransactionTest->{closure:Pest\Concerns\Testable::__callClosure():581}()
+#88 /app/vendor/pestphp/pest/src/Concerns/Testable.php(581): Pest\Support\ExceptionTrace::ensure()
+#89 /app/vendor/pestphp/pest/src/Concerns/Testable.php(403): P\Tests\Feature\Foundation\PublishOutsideTransactionTest->__callClosure()
+#90 /app/vendor/pestphp/pest/src/Factories/TestCaseFactory.php(178) : eval()'d code(125): P\Tests\Feature\Foundation\PublishOutsideTransactionTest->__runTest()
+#91 /app/vendor/phpunit/phpunit/src/Framework/TestCase.php(1318): P\Tests\Feature\Foundation\PublishOutsideTransactionTest->__pest_evaluable_it_FR_18_on_a_web_request__unfollowing_removes_the_follower_with_ONE_event_and_ONE_audit_entry__a_second_click_adds_nothing()
+#92 /app/vendor/phpunit/phpunit/src/Framework/TestCase.php(1355): PHPUnit\Framework\TestCase->invokeTestMethod()
+#93 /app/vendor/phpunit/phpunit/src/Framework/TestCase.php(521): PHPUnit\Framework\TestCase->runTest()
+#94 /app/vendor/phpunit/phpunit/src/Framework/TestRunner/TestRunner.php(99): PHPUnit\Framework\TestCase->runBare()
+#95 /app/vendor/phpunit/phpunit/src/Framework/TestCase.php(361): PHPUnit\Framework\TestRunner->run()
+#96 /app/vendor/phpunit/phpunit/src/Framework/TestSuite.php(374): PHPUnit\Framework\TestCase->run()
+#97 /app/vendor/phpunit/phpunit/src/TextUI/TestRunner.php(64): PHPUnit\Framework\TestSuite->run()
+#98 /app/vendor/phpunit/phpunit/src/TextUI/Application.php(229): PHPUnit\TextUI\TestRunner->run()
+#99 /app/vendor/pestphp/pest/src/Kernel.php(117): PHPUnit\TextUI\Application->run()
+#100 /app/vendor/pestphp/pest/bin/pest(207): Pest\Kernel->handle()
+#101 /app/vendor/pestphp/pest/bin/pest(215): {closure:/app/vendor/pestphp/pest/bin/pest:21}()
+#102 /app/vendor/bin/pest(119): include('...')
+#103 {main}
+
+----------------------------------------------------------------------------------
+
+Event "ticket.follower_removed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at tests/Feature/Foundation/PublishOutsideTransactionTest.php:399
+    395▕     runListProjector(relayOutboxRow('ticket.follower_added'));   // the page finds the ticket through its list row
+    396▕
+    397▕     withNoTransaction(function () use ($tenant, $ticket, $user): void {
+    398▕         foreach ([1, 2] as $click) {
+  ➜ 399▕             test()->actingAs($user, 'staff')->postJson('https://localhost/inbox/t/'.$ticket->identifier().'/unfollow')->assertOk();
+    400▕             bindTenant($tenant);
+    401▕         }
+    402▕
+    403▕         expect(app(TicketFollowers::class)->followerIds($ticket))->toBe([])
+
+  1   tests/Feature/Foundation/PublishOutsideTransactionTest.php:49
+  2   tests/Feature/Foundation/PublishOutsideTransactionTest.php:397
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactionTest > it T-03:…
+  Expected: Event "ticket.follower_removed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  To contain: outbox unavailable
+
+  at tests/Feature/Foundation/PublishOutsideTransactionTest.php:418
+    414▕     app(TicketFollowers::class)->follow($ticket, $user);
+    415▕
+    416▕     withNoTransaction(function () use ($ticket, $user, $table): void {
+    417▕         refuseInsertOnce($table, 'ticket.follower_removed');
+  ➜ 418▕         expect(fn () => app(TicketFollowers::class)->unfollow($ticket, $user))->toThrow(RuntimeException::class, $table.' unavailable');
+    419▕         expect(app(TicketFollowers::class)->followerIds($ticket))->toBe([$user->identifier()])
+    420▕             ->and(publishedPayloads('ticket.follower_removed'))->toHaveCount(0)
+    421▕             ->and(auditRows('ticket.follower_removed'))->toBe(0);
+    422▕     });
+
+  1   tests/Feature/Foundation/PublishOutsideTransactionTest.php:418
+  2   tests/Feature/Foundation/PublishOutsideTransactionTest.php:49
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactionTest > it T-03:…
+  Expected: Event "ticket.follower_removed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  To contain: audit_log unavailable
+
+  at tests/Feature/Foundation/PublishOutsideTransactionTest.php:418
+    414▕     app(TicketFollowers::class)->follow($ticket, $user);
+    415▕
+    416▕     withNoTransaction(function () use ($ticket, $user, $table): void {
+    417▕         refuseInsertOnce($table, 'ticket.follower_removed');
+  ➜ 418▕         expect(fn () => app(TicketFollowers::class)->unfollow($ticket, $user))->toThrow(RuntimeException::class, $table.' unavailable');
+    419▕         expect(app(TicketFollowers::class)->followerIds($ticket))->toBe([$user->identifier()])
+    420▕             ->and(publishedPayloads('ticket.follower_removed'))->toHaveCount(0)
+    421▕             ->and(auditRows('ticket.follower_removed'))->toBe(0);
+    422▕     });
+
+  1   tests/Feature/Foundation/PublishOutsideTransactionTest.php:418
+  2   tests/Feature/Foundation/PublishOutsideTransactionTest.php:49
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactionTest > it A-48…
+  Failed asserting that an instance of class LogicException is an instance of class App\Domain\Kb\Feedback\FeedbackRefused.
+
+  at tests/Feature/Foundation/PublishOutsideTransactionTest.php:435
+    431▕
+    432▕     withNoTransaction(function () use ($a): void {
+    433▕         $vote = static fn () => app(FeedbackWriter::class)->customer($a['variant_id'], 'fixture-bomber', 1, null, 'widget');
+    434▕         $vote();
+  ➜ 435▕         expect($vote)->toThrow(FeedbackRefused::class);
+    436▕         expect($vote)->toThrow(FeedbackRefused::class);
+    437▕
+    438▕         $anomalies = publishedPayloads('kb.feedback.anomaly');
+    439▕         expect($anomalies)->toHaveCount(1)->and($anomalies[0]['variant_id'])->toBe($a['variant_id']);
+
+  1   tests/Feature/Foundation/PublishOutsideTransactionTest.php:435
+  2   tests/Feature/Foundation/PublishOutsideTransactionTest.php:49
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Foundation\PublishOutsideTransactio…  LogicException
+  Event "telegram.handoff_requested" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Domain/Telegram/Direct/CommandHandler.php:77
+
+
+  Tests:    18 failed (31 assertions)
+  Duration: 12.46s
+

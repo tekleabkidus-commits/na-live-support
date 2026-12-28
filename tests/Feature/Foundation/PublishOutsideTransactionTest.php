@@ -20,6 +20,7 @@ use App\Models\Ticket;
 use App\Models\User;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
+use App\Support\Timers\DueSet;
 use Illuminate\Pipeline\Pipeline;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -49,6 +50,15 @@ function withNoTransaction(callable $work): void
         expect(DB::transactionLevel())->toBe(0, 'the work left a transaction open');
     } finally {
         cleanupTenants([$tenantId]);
+        // A sweep reads 500 candidates at a time: 501 left behind would hide the next test's own.
+        $timers = app(DueSet::class);
+        foreach (['sms_queued_ttl', 'sms_hold_release'] as $kind) {
+            foreach ($timers->due($kind, PHP_INT_MAX, 100_000) as $member) {
+                if (DueSet::parseMember($member)[0] === $tenantId) {
+                    $timers->cancel($kind, $member);
+                }
+            }
+        }
     }
 }
 
