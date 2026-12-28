@@ -74,11 +74,12 @@ final class CommandHandler
     /** FR-25 /human: emit the handoff-request event (Doc 09/06 seam). */
     public function human(string $conversationId, string $externalChatId): void
     {
-        $this->events->publish('telegram.handoff_requested', [
+        // Its own transaction (Doc 01 T-03): the command writes nothing else.
+        DB::transaction(fn () => $this->events->publish('telegram.handoff_requested', [
             'tenant_id' => $this->context->tenantId(),
             'conversation_id' => $conversationId,
             'external_chat_id' => $externalChatId,
-        ]);
+        ]));
     }
 
     /**

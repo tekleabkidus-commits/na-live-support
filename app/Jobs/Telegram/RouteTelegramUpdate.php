@@ -15,6 +15,7 @@ use App\Domain\Telegram\Direct\DeepLinkResolver;
 use App\Jobs\Conversations\NormalizeInbound;
 use App\Models\Message;
 use App\Models\TelegramBot;
+use App\Support\Events\CausationTrace;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantAware;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -43,7 +44,7 @@ use Illuminate\Support\Facades\Log;
  *    EXECUTION is Docs 09/10/12's (pre-agreed bucket); the designer arrives
  *    at step 9.
  *  - my_chat_member → FR-15: telegram.bot_blocked|unblocked through the
- *    outbox (closed payloads).
+ *    outbox (closed payloads), once per {bot}:{update_id} (FR-11's dedupe key, C-09).
  *  - business_connection → the FR-07…10 lifecycle machinery (S23 step 6);
  *    logged-and-held until that step lands. Dev has no public ingress
  *    (A-24), so no real update can reach the gap.
@@ -308,13 +309,22 @@ final class RouteTelegramUpdate implements ShouldQueue
             return; // administrator/left etc. — not FR-15's blocked/unblocked pair
         }
 
-        $events->publish(
-            $status === 'kicked' ? 'telegram.bot_blocked' : 'telegram.bot_unblocked',
-            [
+        $name = $status === 'kicked' ? 'telegram.bot_blocked' : 'telegram.bot_unblocked';
+        $updateId = $this->update['update_id'] ?? null;
+        $delivery = is_int($updateId) ? CausationTrace::idFor('telegram-update', $this->botId, (string) $updateId) : null;
+
+        // Its own transaction (Doc 01 T-03): a worker has none open. The bot row is the lock that
+        // makes two deliveries of the same update take turns.
+        \Illuminate\Support\Facades\DB::transaction(function () use ($events, $name, $chat, $delivery): void {
+            TelegramBot::query()->whereKey($this->botId)->lockForUpdate()->first(['id']);
+            if ($delivery !== null && CausationTrace::seen($name, $delivery)) {
+                return;
+            }
+            $events->publish($name, [
                 'tenant_id' => $this->tenantId,
                 'bot_id' => $this->botId,
                 'external_chat_id' => is_scalar($chat['id'] ?? null) ? (string) $chat['id'] : '',
-            ],
-        );
+            ], $delivery);
+        });
     }
 }
