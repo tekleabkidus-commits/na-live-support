@@ -71,6 +71,13 @@ export class LiveSocket {
         this.subscribe();
     }
 
+    /** Ask the server again about a channel we are on. Only its signature is a yes. */
+    async mayStillHear(channel: string): Promise<boolean> {
+        if (this.socketId === null) return false;
+        const answer = await this.handlers.authorize(this.socketId, channel);
+        return typeof answer === 'object';
+    }
+
     /** Silent by design: whoever closes it knows already. */
     close(): void {
         this.over = true;

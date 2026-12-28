@@ -256,3 +256,17 @@ it('a session that ran out by itself is found by the sweep; somebody with a sess
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), $gone->identifier().'/terminate_connections'));
     Http::assertNotSent(fn (Request $r): bool => str_contains($r->url(), $here->identifier().'/terminate_connections'));
 });
+
+it('FR-10: an ended session is announced as exactly that; a changed right is not — the page may keep listening only after the first', function (): void {
+    createTenant();
+    [$user] = connectedStaff();
+    Http::fake(['*' => Http::response('{}')]);
+    Event::fake([AccessChanged::class]);
+
+    app(App\Support\Auth\Sessions\SessionRevoker::class)
+        ->revoke($user->tenantId(), $user->identifier(), 'fixture-oldest-session', reason: 'concurrent_session_cap');
+    runClose(new CloseLiveConnections([$user->identifier()]));
+
+    expect(Event::dispatched(AccessChanged::class)->map(fn (array $call): array => $call[0]->broadcastWith())->all())
+        ->toBe([['v' => 1, 'reason' => 'session_ended'], ['v' => 1]]);
+});

@@ -26,7 +26,11 @@ server parts with six extra points (2026-12-28).
      public settings channel sends the fixed word `visitor`);
    - the page also gets `access.changed` on the person's own channel, hangs up at once and asks for
      every channel again;
-   - that signal also comes when any session of the person ends, so it does not mean "a right was lost". The page
+   - a session of the person ending (a sign-in too many, a sign-out elsewhere) sends the same signal with
+     `reason: session_ended`. No right changed, so the page only asks the server to sign its own channel once
+     more: a clear yes and it goes on, anything else and it hangs up. (Changed 2026-12-28: before, every page hung up. The signal
+     is queued, so the page whose own sign-in pushed out the oldest session went read-only seconds after opening.);
+   - when it does hang up, that does not mean "a right was lost". The page
      empties its list only when its channel names changed (they are made from the ticket rights); otherwise it
      refreshes quietly, and changes that wait for the 5-second batch stay;
    - a refused close is tried 5 times in about 86 seconds, is logged, and ends in `failed_jobs`;

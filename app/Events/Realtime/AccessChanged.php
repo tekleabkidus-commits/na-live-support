@@ -12,6 +12,9 @@ use Illuminate\Foundation\Events\Dispatchable;
  * Doc 07 SEC-01, the second protection (ADR 0033): "your rights changed — drop your
  * channels and ask for them again", on the user's own channel. It says nothing else; the
  * page learns its new rights from the server.
+ *
+ * `reason: session_ended` = no right changed, one of the person's sessions ended (FR-10's cap, a
+ * sign-out elsewhere). All their pages hear it; only the page of THAT session has to stop.
  */
 final class AccessChanged implements ShouldBroadcast
 {
@@ -19,7 +22,13 @@ final class AccessChanged implements ShouldBroadcast
 
     public const NAME = 'access.changed';
 
-    public function __construct(public readonly string $tenantId, public readonly string $userId) {}
+    public const SESSION_ENDED = 'session_ended';
+
+    public function __construct(
+        public readonly string $tenantId,
+        public readonly string $userId,
+        public readonly ?string $reason = null,
+    ) {}
 
     public function broadcastOn(): Channel
     {
@@ -37,9 +46,9 @@ final class AccessChanged implements ShouldBroadcast
         return 'broadcasts';
     }
 
-    /** @return array{v: int} */
+    /** @return array{v: int, reason?: string} */
     public function broadcastWith(): array
     {
-        return ['v' => 1];
+        return ['v' => 1] + ($this->reason === null ? [] : ['reason' => $this->reason]);
     }
 }
