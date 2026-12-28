@@ -1,0 +1,206 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Routing\RoutingOutsideTransactionTest
+  ⨯ it created, nobody online: one waiting row and ONE ticket.routed na… 1.90s
+  ⨯ it assigned: one assigned row, ONE ticket.routed, the waiting set e… 0.23s
+  ⨯ it starved (N-12): an availability event assigns a ticket past the…  0.26s
+  ⨯ it FS-04, no department at all: a REAL engine error parks — one par… 0.17s
+  ⨯ it FS-04, a strategy that throws: the ticket parks in the tenant de… 0.21s
+  ⨯ it T-03: the row and its event commit or vanish TOGETHER — when the… 0.19s
+  ⨯ it transferred: a second trigger routes the same way, and a redeliv… 0.24s
+  ⨯ it FR-16a rescue return (routing.rescue.auto): the visit returns th… 0.20s
+  ⨯ it a rescue return that fails half way leaves NOTHING behind: the a… 0.19s
+  ⨯ it EC-08 courtesy hold: the reopened consumer writes the hold, its…  0.19s
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Routing\RoutingOutsideTransactionTest > it created,…
+  ticket.routed did not reach the outbox exactly once
+Failed asserting that actual size 0 matches expected size 1.
+
+  at tests/Feature/Routing/RoutingOutsideTransactionTest.php:103
+     99▕
+    100▕         $rows = DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->get();
+    101▕         expect($rows)->toHaveCount(1)->and($rows[0]->outcome)->toBe('waiting');
+    102▕         $routed = outboxPayloads('ticket.routed');
+  ➜ 103▕         expect($routed)->toHaveCount(1, 'ticket.routed did not reach the outbox exactly once')
+    104▕             ->and($routed[0]['record_id'])->toBe($rows[0]->id)
+    105▕             ->and($routed[0]['queue_id'])->toBe($s['general'])
+    106▕             ->and($routed[0]['assigned_to'])->toBeNull();
+    107▕         expect(parkedAudits())->toBe(0, 'a healthy routing was audited as an engine error');
+
+  1   tests/Feature/Routing/RoutingOutsideTransactionTest.php:103
+  2   tests/Feature/Routing/RoutingOutsideTransactionTest.php:73
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Routing\RoutingOutsideTransactionTest > it assigned…
+  an assigned ticket was moved to the default queue as if the engine had failed
+Failed asserting that two strings are identical.
+  -'01a2bc19-6968-72ef-99bc-85580e7bb003'
+  +'01a2bc19-6963-714f-b760-243b4afc2b28'
+
+
+  at tests/Feature/Routing/RoutingOutsideTransactionTest.php:122
+    118▕         TicketCreatedRouter::dispatchSync($eventId);
+    119▕
+    120▕         $row = DB::table('tickets')->where('id', $ticket->identifier())->first(['assignee_id', 'queue_id']);
+    121▕         expect($row->assignee_id)->toBe($s['agent']->identifier())
+  ➜ 122▕             ->and($row->queue_id)->toBe($s['queue'], 'an assigned ticket was moved to the default queue as if the engine had failed');
+    123▕         $rows = DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->get();
+    124▕         expect($rows)->toHaveCount(1)->and($rows[0]->outcome)->toBe('assigned');
+    125▕         $routed = outboxPayloads('ticket.routed');
+    126▕         expect($routed)->toHaveCount(1)
+
+  1   tests/Feature/Routing/RoutingOutsideTransactionTest.php:122
+  2   tests/Feature/Routing/RoutingOutsideTransactionTest.php:73
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Routing\RoutingOutsideTransactionTe…  LogicException
+  Event "ticket.routed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Domain/Routing/Record/RoutingDecisionRecord.php:118
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Routing\RoutingOutsideTransactionTe…  LogicException
+  Event "ticket.routed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Domain/Routing/Record/RoutingDecisionRecord.php:118
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Routing\RoutingOutsideTransactionTe…  LogicException
+  Event "ticket.routed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Domain/Routing/Record/RoutingDecisionRecord.php:118
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Routing\RoutingOutsideTransactionTest > it T-03: th…
+  Expected: Event "ticket.routed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  To contain: outbox unavailable
+
+  at tests/Feature/Routing/RoutingOutsideTransactionTest.php:217
+    213▕         });
+    214▕
+    215▕         // Directly: the record alone. Nothing may survive the failed publish, and it can be closed again.
+    216▕         $record = new RoutingDecisionRecord(app(TenantContext::class), app(EventPublisher::class), $ticket->identifier(), (string) $ticket->conversation_id, 'created');
+  ➜ 217▕         expect(fn () => $record->close('waiting', $s['general'], null, null))->toThrow(RuntimeException::class, 'outbox unavailable');
+    218▕         expect(DB::table('routing_decisions')->where('id', $record->id)->exists())->toBeFalse('a decision row was committed without its event');
+    219▕
+    220▕         // Through the job: the failed close is a real engine error, so it parks — one truth, not two.
+    221▕         $refusals = 0;
+
+  1   tests/Feature/Routing/RoutingOutsideTransactionTest.php:217
+  2   tests/Feature/Routing/RoutingOutsideTransactionTest.php:73
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Routing\RoutingOutsideTransactionTest > it transfer…
+  Failed asserting that actual size 0 matches expected size 1.
+
+  at tests/Feature/Routing/RoutingOutsideTransactionTest.php:245
+    241▕         TicketTransferredRouter::dispatchSync($eventId);
+    242▕
+    243▕         expect(DB::table('tickets')->where('id', $ticket->identifier())->value('assignee_id'))->toBe($s['agent']->identifier());
+    244▕         expect(DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->count())->toBe(1)
+  ➜ 245▕             ->and(outboxPayloads('ticket.routed'))->toHaveCount(1)
+    246▕             ->and(parkedAudits())->toBe(0);
+    247▕     });
+    248▕ });
+    249▕
+
+  1   tests/Feature/Routing/RoutingOutsideTransactionTest.php:245
+  2   tests/Feature/Routing/RoutingOutsideTransactionTest.php:73
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Routing\RoutingOutsideTransactionTe…  LogicException
+  Event "ticket.routed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Domain/Routing/Record/RoutingDecisionRecord.php:118
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Routing\RoutingOutsideTransactionTest > it a rescue…
+  Expected: Event "ticket.routed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  To contain: outbox unavailable
+
+  at tests/Feature/Routing/RoutingOutsideTransactionTest.php:289
+    285▕             }
+    286▕         });
+    287▕
+    288▕         expect(fn () => app(App\Domain\Routing\Rescue\SystemReturn::class)->returnToQueue(Ticket::query()->findOrFail($ticket->identifier()), 'rescue:heartbeat_lost'))
+  ➜ 289▕             ->toThrow(RuntimeException::class, 'outbox unavailable');
+    290▕
+    291▕         expect(DB::table('tickets')->where('id', $ticket->identifier())->value('assignee_id'))->toBe($s['agent']->identifier())
+    292▕             ->and(DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->count())->toBe(0)
+    293▕             ->and(outboxPayloads('ticket.routed'))->toHaveCount(0);
+
+  1   tests/Feature/Routing/RoutingOutsideTransactionTest.php:289
+  2   tests/Feature/Routing/RoutingOutsideTransactionTest.php:73
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Routing\RoutingOutsideTransactionTe…  LogicException
+  Event "ticket.routed" was published outside a transaction (Doc 01 T-03). The outbox row must commit with the business write it describes, or the two can disagree: an event for a rolled-back write, or a committed write with no event. Wrap the operation in DB::transaction().
+
+  at app/Support/Events/EventPublisher.php:58
+     54▕         $definition = EventCatalog::definition($name);
+     55▕         EventCatalog::assertPayloadMatches($name, $payload);
+     56▕
+     57▕         if (DB::transactionLevel() === 0) {
+  ➜  58▕             throw new LogicException(sprintf(
+     59▕                 'Event "%s" was published outside a transaction (Doc 01 T-03). The outbox row must commit '
+     60▕                 .'with the business write it describes, or the two can disagree: an event for a rolled-back '
+     61▕                 .'write, or a committed write with no event. Wrap the operation in DB::transaction().',
+     62▕                 $name,
+
+  1   app/Support/Events/EventPublisher.php:58
+  2   app/Domain/Routing/Record/RoutingDecisionRecord.php:118
+
+
+  Tests:    10 failed (20 assertions)
+  Duration: 3.82s
+

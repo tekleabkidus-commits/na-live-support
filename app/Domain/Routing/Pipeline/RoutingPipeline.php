@@ -189,8 +189,12 @@ final class RoutingPipeline
         $record->step('position', ['matched' => $pos['matched'], 'age_seconds' => $pos['age_seconds'], 'cap_minutes' => $pos['cap_minutes'], 'starved' => $pos['starved'], 'score' => $pos['score']],
             $pos['starved'] ? sprintf('STARVED past %d min — promoted to the queue head, every boost outranked (NFR-06)', $pos['cap_minutes']) : sprintf('score %d (boosts: %s)', $pos['score'], $pos['boosts_applied'] === [] ? 'none' : implode(', ', $pos['boosts_applied'])));
         if ($pos['starved']) {
-            $this->events->publish('routing.starvation_boosted', ['tenant_id' => $this->context->tenantId(), 'ticket_id' => $ticket->identifier(), 'queue_id' => $queueId, 'waited_seconds' => $pos['age_seconds'], 'cap_minutes' => $pos['cap_minutes']]);
-            $this->audit->record('routing.starvation_boosted', 'ticket', $ticket->identifier(), AuditActor::System, ['ticket_id' => $ticket->identifier(), 'queue_id' => $queueId, 'waited_seconds' => $pos['age_seconds'], 'cap_minutes' => $pos['cap_minutes']]);
+            // Event + audit in their own transaction (Doc 01 T-03): a worker has none open here, and a
+            // refused publish would park the very ticket the cap exists to move (N-12).
+            DB::transaction(function () use ($ticket, $queueId, $pos): void {
+                $this->events->publish('routing.starvation_boosted', ['tenant_id' => $this->context->tenantId(), 'ticket_id' => $ticket->identifier(), 'queue_id' => $queueId, 'waited_seconds' => $pos['age_seconds'], 'cap_minutes' => $pos['cap_minutes']]);
+                $this->audit->record('routing.starvation_boosted', 'ticket', $ticket->identifier(), AuditActor::System, ['ticket_id' => $ticket->identifier(), 'queue_id' => $queueId, 'waited_seconds' => $pos['age_seconds'], 'cap_minutes' => $pos['cap_minutes']]);
+            });
         }
 
         // ── 4. Assignment attempt ───────────────────────────────────────────────
