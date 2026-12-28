@@ -84,13 +84,19 @@ final class RoutingDecisionRecord
         $this->snapshot = $snapshot + $this->snapshot;
     }
 
-    /** Persist ONCE: outcome ∈ assigned|waiting|parked_error|manual. */
+    /**
+     * Persist ONCE: outcome ∈ assigned|waiting|parked_error|manual.
+     *
+     * The row and its `ticket.routed` share ONE transaction, opened HERE (Doc 01 T-03): a queue
+     * worker has none of its own. It is only this wide on purpose — the assignment has already
+     * committed through Doc 06's door and the waiting set was cleaned after that commit (FS-02).
+     * A failed close leaves nothing behind and stays OPEN, so the pipeline can still park (FS-04).
+     */
     public function close(string $outcome, ?string $queueId, ?string $departmentId, ?string $assignedTo): string
     {
         if ($this->closed) {
             return $this->id;
         }
-        $this->closed = true;
         $record = [
             'trigger' => $this->trigger,
             'steps' => $this->steps,
@@ -101,28 +107,31 @@ final class RoutingDecisionRecord
             'waiting' => $assignedTo === null && $outcome === 'waiting',
             'outcome' => $outcome,
         ];
-        DB::table('routing_decisions')->insert([
-            'id' => $this->id,
-            'tenant_id' => $this->context->tenantId(),
-            'ticket_id' => $this->ticketId,
-            'queue_id' => $queueId,
-            'department_id' => $departmentId,
-            'trigger' => $this->trigger,
-            'outcome' => $outcome,
-            'assigned_to' => $assignedTo,
-            'strategy' => $this->strategy,
-            'eligible_count' => $this->eligibleCount,
-            'record' => json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-            'snapshot' => json_encode($this->snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-        ]);
-        $this->events->publish('ticket.routed', [
-            'tenant_id' => $this->context->tenantId(),
-            'ticket_id' => $this->ticketId,
-            'conversation_id' => $this->conversationId,
-            'record_id' => $this->id,
-            'queue_id' => $queueId,
-            'assigned_to' => $assignedTo,
-        ]);
+        DB::transaction(function () use ($record, $outcome, $queueId, $departmentId, $assignedTo): void {
+            DB::table('routing_decisions')->insert([
+                'id' => $this->id,
+                'tenant_id' => $this->context->tenantId(),
+                'ticket_id' => $this->ticketId,
+                'queue_id' => $queueId,
+                'department_id' => $departmentId,
+                'trigger' => $this->trigger,
+                'outcome' => $outcome,
+                'assigned_to' => $assignedTo,
+                'strategy' => $this->strategy,
+                'eligible_count' => $this->eligibleCount,
+                'record' => json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                'snapshot' => json_encode($this->snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            ]);
+            $this->events->publish('ticket.routed', [
+                'tenant_id' => $this->context->tenantId(),
+                'ticket_id' => $this->ticketId,
+                'conversation_id' => $this->conversationId,
+                'record_id' => $this->id,
+                'queue_id' => $queueId,
+                'assigned_to' => $assignedTo,
+            ]);
+        });
+        $this->closed = true;
 
         return $this->id;
     }

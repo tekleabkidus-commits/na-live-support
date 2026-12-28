@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs\Tickets;
 
+use App\Domain\Conversations\Inbound\CustomerInbound;
 use App\Domain\Tickets\Creation\CreateTicket;
 use App\Domain\Tickets\Creation\NewTicket;
 use App\Domain\Tickets\Creation\TicketSource;
@@ -67,6 +68,14 @@ final class TicketReopenConsumer extends OutboxConsumer
 
         /** @var array{message_id: string, conversation_id: string} $payload */
         $payload = json_decode($event->payload, true, 512, JSON_THROW_ON_ERROR);
+
+        // FR-08/FR-10/EC-09 all say "customer message". A reply the account owner types on the
+        // phone (Doc 05 FR-11) reopens nothing and opens nothing. That includes a RESOLVED
+        // ticket: EC-08 lets a staff reply reopen it, but only after a question on the screen,
+        // which a phone cannot show (owner ruling 2026-12-28).
+        if (! CustomerInbound::wrote($payload['message_id'])) {
+            return;
+        }
 
         /** @var Conversation|null $conversation */
         $conversation = Conversation::query()->find($payload['conversation_id']);

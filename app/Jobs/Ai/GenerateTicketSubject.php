@@ -8,6 +8,7 @@ use App\Domain\Ai\DecisionLog\DecisionRecord;
 use App\Domain\Ai\DecisionLog\DecisionWriter;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Prompt\LayeredAssembly;
+use App\Domain\Ai\Providers\AllProvidersExhausted;
 use App\Domain\Tickets\Creation\SubjectWriter;
 use App\Jobs\OutboxConsumer;
 use App\Models\Ticket;
@@ -75,7 +76,15 @@ final class GenerateTicketSubject extends OutboxConsumer
 
         $assembled = $assembly->assemble('generate_subject', self::TEMPLATE, ['language' => $language, 'prior_topics' => [], 'acquisition' => null, 'window' => $window]);
         $started = microtime(true);
-        $result = $orchestrator->execute('generate_subject', $assembled['messages']);
+        try {
+            $result = $orchestrator->execute('generate_subject', $assembled['messages']);
+        } catch (AllProvidersExhausted $outage) {
+            if ($outage->switchedOff) {
+                return; // ADR 0026: no AI on this platform — the ticket keeps no AI subject (EC-11)
+            }
+
+            throw $outage; // a real outage: retries, then a failed job somebody sees
+        }
         $subject = trim((string) preg_replace('/\s+/u', ' ', trim((string) $result['response']->content, " \t\n\r\"'“”")));
         $subject = mb_substr($subject, 0, 80);
 

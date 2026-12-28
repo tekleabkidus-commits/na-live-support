@@ -204,50 +204,54 @@ final class TicketBulkJob implements ShouldQueue
             ]);
         }
 
-        if ($cancelled) {
-            $store->failPending($job->id, 'cancelled');
-        }
+        // ONE ACT (Doc 01 T-03): the finished batch, its event and its audit entry commit together.
+        // Until they do the batch is not completed, so a retry comes back here with no items left.
+        DB::transaction(function () use ($store, $events, $audit, $job, $ok, $cancelled): void {
+            if ($cancelled) {
+                $store->failPending($job->id, 'cancelled');
+            }
 
-        $store->markCompleted($job->id);
+            $store->markCompleted($job->id);
 
-        // Failures recorded by EARLIER attempts of a re-driven job belong in the
-        // summary too — the event describes the batch, not this process run.
-        /** @var list<object{ticket_id: string, failure_reason: string|null}> $allFailed */
-        $allFailed = DB::table('ticket_bulk_job_items')
-            ->where('bulk_job_id', $job->id)
-            ->where('status', 'failed')
-            ->orderBy('position')
-            ->get(['ticket_id', 'failure_reason'])
-            ->all();
+            // Failures recorded by EARLIER attempts of a re-driven job belong in the
+            // summary too — the event describes the batch, not this process run.
+            /** @var list<object{ticket_id: string, failure_reason: string|null}> $allFailed */
+            $allFailed = DB::table('ticket_bulk_job_items')
+                ->where('bulk_job_id', $job->id)
+                ->where('status', 'failed')
+                ->orderBy('position')
+                ->get(['ticket_id', 'failure_reason'])
+                ->all();
 
-        $failedPayload = array_map(
-            static fn (object $row): array => ['ticket_id' => $row->ticket_id, 'reason' => $row->failure_reason],
-            $allFailed,
-        );
+            $failedPayload = array_map(
+                static fn (object $row): array => ['ticket_id' => $row->ticket_id, 'reason' => $row->failure_reason],
+                $allFailed,
+            );
 
-        $events->publish('ticket.bulk_completed', [
-            'tenant_id' => $this->tenantId,
-            'bulk_job_id' => $job->id,
-            'action' => $job->action,
-            'ok' => $ok,
-            'failed' => $failedPayload,
-            'requested_by' => $job->requested_by,
-        ]);
-
-        // SEC-03: "bulk summaries always audited."
-        $audit->record(
-            actionKey: 'ticket.bulk_completed',
-            entity: 'ticket_bulk_job',
-            entityId: $job->id,
-            actorType: AuditActor::Staff,
-            payload: [
+            $events->publish('ticket.bulk_completed', [
+                'tenant_id' => $this->tenantId,
                 'bulk_job_id' => $job->id,
                 'action' => $job->action,
                 'ok' => $ok,
-                'failed_count' => count($failedPayload),
-            ],
-            actorId: $job->requested_by,
-        );
+                'failed' => $failedPayload,
+                'requested_by' => $job->requested_by,
+            ]);
+
+            // SEC-03: "bulk summaries always audited."
+            $audit->record(
+                actionKey: 'ticket.bulk_completed',
+                entity: 'ticket_bulk_job',
+                entityId: $job->id,
+                actorType: AuditActor::Staff,
+                payload: [
+                    'bulk_job_id' => $job->id,
+                    'action' => $job->action,
+                    'ok' => $ok,
+                    'failed_count' => count($failedPayload),
+                ],
+                actorId: $job->requested_by,
+            );
+        });
     }
 
     private function finishItem(string $itemId, string $status, ?string $reason): void

@@ -3403,6 +3403,18 @@ The S0 `sms` family (one supervisor, queue `['sms']`, `redis:sms` wait) becomes 
 
 END OF HORIZON FAMILY AMENDMENT 1 — nothing follows this line.
 
+## OWNER RULING — a reply typed on the phone stops the reply clocks (2026-12-28; Doc 12 FR-09, Doc 05 FR-11/BR-03)
+
+**The question.** Doc 12 FR-09 says next_response "clears on staff public reply", and first_response clears on the first
+public "staff or AI message" (Doc 06 FR-24). Doc 05 FR-11/BR-03 maps a message the account owner types on the phone to
+`author_type=agent` and calls it a manual reply. No line says that such a message stops an SLA clock.
+
+**Owner ruling (the owner's words: "Phone stops clocks"): it does.** A reply typed on the phone stops `first_response` and
+`next_response`, like a reply sent from the workspace.
+
+**How it is built (engineering, not part of the ruling):** the reply counts from the moment the platform stored it, and it
+starts no clock. The ticket's status is not touched.
+
 ## OWNER RULING — the archive box asks for ARCHIVE, not DELETE (2026-12-27; Doc 05 FR-04, frame A08)
 
 **The design says DELETE.** `design/frozen/B6-S01-telegram-bots-connection-v1.dc.html` draws the typed word DELETE in
@@ -3413,3 +3425,16 @@ the archive confirmation, in the light theme (lines 323–324) and the dark them
 deletes nothing. The box itself, the typed confirmation and the acknowledgement stay as drawn.
 
 The frozen file is left untouched (DESIGN-FIDELITY-MANDATE §3). This ruling is the record, and it wins over the frame.
+
+## OWNER RULING — the owner's phone message does not reopen a RESOLVED ticket (2026-12-28; Doc 06 FR-08/FR-10/EC-08, Doc 05 FR-11/BR-03)
+
+**The question.** Doc 06 FR-10 says "a customer message on a resolved ticket reopens it", and the state diagram draws only
+"customer replies". Doc 06 EC-08 says "public reply to resolved-within-window → open", and Doc 05 FR-11/BR-03 makes a
+message the account owner types on the phone a staff reply. EC-08 also wants a question on the screen first; a phone
+cannot show one.
+
+**Owner ruling: it stays resolved.** Only a customer message reopens it. If the owner promises more work on the phone,
+somebody opens the ticket by hand. EC-08 is unchanged for replies written in the workspace.
+
+No ruling was needed for the other cases: FR-01's source list has no owner phone message, FR-08 and EC-09 say "customer
+message". So an owner phone message never creates a ticket and never reopens a closed one.

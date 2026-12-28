@@ -73,32 +73,36 @@ final class TicketFollowers
 
     public function unfollow(Ticket $ticket, User $self): bool
     {
-        $removed = DB::table('ticket_followers')
-            ->where('ticket_id', $ticket->identifier())
-            ->where('user_id', $self->identifier())
-            ->delete();
+        // The removal, its event and its audit entry are one act (Doc 01 T-03); a web request has no
+        // transaction open.
+        return DB::transaction(function () use ($ticket, $self): bool {
+            $removed = DB::table('ticket_followers')
+                ->where('ticket_id', $ticket->identifier())
+                ->where('user_id', $self->identifier())
+                ->delete();
 
-        if ($removed === 0) {
-            return false;
-        }
+            if ($removed === 0) {
+                return false;
+            }
 
-        $this->events->publish('ticket.follower_removed', [
-            'tenant_id' => $ticket->getAttribute('tenant_id'),
-            'ticket_id' => $ticket->identifier(),
-            'user_id' => $self->identifier(),
-            'by' => $self->identifier(),
-        ]);
+            $this->events->publish('ticket.follower_removed', [
+                'tenant_id' => $ticket->getAttribute('tenant_id'),
+                'ticket_id' => $ticket->identifier(),
+                'user_id' => $self->identifier(),
+                'by' => $self->identifier(),
+            ]);
 
-        $this->audit->record(
-            actionKey: 'ticket.follower_removed',
-            entity: 'ticket',
-            entityId: $ticket->identifier(),
-            actorType: AuditActor::Staff,
-            payload: ['ticket_id' => $ticket->identifier(), 'user_id' => $self->identifier()],
-            actorId: $self->identifier(),
-        );
+            $this->audit->record(
+                actionKey: 'ticket.follower_removed',
+                entity: 'ticket',
+                entityId: $ticket->identifier(),
+                actorType: AuditActor::Staff,
+                payload: ['ticket_id' => $ticket->identifier(), 'user_id' => $self->identifier()],
+                actorId: $self->identifier(),
+            );
 
-        return true;
+            return true;
+        });
     }
 
     /**

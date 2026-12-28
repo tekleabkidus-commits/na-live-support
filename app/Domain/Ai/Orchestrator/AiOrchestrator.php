@@ -137,6 +137,8 @@ final class AiOrchestrator
 
         throw new AllProvidersExhausted(
             'every provider in the chain failed or sits tripped (T-01 degraded mode)',
+            // Asked of the settings, not of $lastFailure: once the breakers are open there is none.
+            switchedOff: $chain !== [] && array_filter($chain, fn (array $hop): bool => ! $this->providers->switchedOff($hop['provider'])) === [],
             previous: $lastFailure,
         );
     }

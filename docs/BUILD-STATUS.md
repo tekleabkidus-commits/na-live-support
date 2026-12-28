@@ -188,6 +188,52 @@ three missing server parts and six extra points. No CI gate was changed.
   drawn behaviour (FR-11). The numbers change at once.
 - The other limits, and the one deviation from FR-29, are in ADR 0033.
 
+## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
+
+**The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
+`ticket.routed`, and the announcement was refused. The tests did not see it, because they all run inside a transaction.
+The new tests found more damage than the lost event:
+- a ticket that already had an agent was moved to the default queue;
+- a ticket waiting longer than the 30-minute limit could never be given to anyone;
+- with no default department, and also on a real engine error, the job failed and nothing was parked;
+- giving back the ticket of an agent who went offline failed halfway, and the "same agent" hold after a reopen had no timer.
+
+**Built**
+- `RoutingDecisionRecord::close()` saves the row and `ticket.routed` in one small transaction of its own. The assignment is
+  finished before it starts, so the FS-02 order stays. If the save fails, nothing is left and the ticket can still be parked.
+- The "waited too long" event and its audit entry are saved together (`RoutingPipeline`).
+- The rescue return is one act: ticket, note, event and audit, all or nothing (`SystemReturnViaDoc06`).
+
+**Callers checked** — `route()`: the five router jobs (created, transferred, unassigned, reopened, assignee deactivated),
+`QueueDispatcher`, `OrphanRescue`, the automation `AssignAction`, the widget harness and a dev seeder. `close()`: the
+pipeline, `SystemReturnViaDoc06`, `CourtesyHold`, and `Reassign` (already had a transaction).
+
+**Proven** — `RoutingOutsideTransactionTest` (10 tests, no surrounding transaction): 10 of 10 red on the old code, 10 green
+now. With any one part of the fix switched off, tests go red. Server suites: 2,301 tests, 10 skipped by their own rules. Three
+were red in the first run and green when run again: two went through this sandbox's own web proxy, and one compares login
+times and ran on a busy machine. `make lint` exit 0, `make gates` 17/17. Integration, Performance, soak and browser: CI only.
+Output: `docs/evidence/routing-outside-transaction/`.
+
+**The same fault in other places — found, NOT fixed here**
+
+| place | event | what happens on a real worker |
+|---|---|---|
+| `Jobs/Telegram/RouteTelegramUpdate.php:311` | `telegram.bot_blocked`, `telegram.bot_unblocked` | the job fails; nobody learns that the customer blocked the bot |
+| `Jobs/Telegram/WindowReopenConsumer.php:83` | `telegram.window.reopened` | the window opens, the event is lost, the agent is not told |
+| `Jobs/Tickets/TicketBulkJob.php:228` | `ticket.bulk_completed` | the tickets are changed, the event **and the audit entry** are lost |
+| `Jobs/Sms/BroadcastChunkJob.php:113` | `sms.broadcast.progress` | the broadcast stays on "sending" |
+| `Domain/Tickets/Followers/TicketFollowers.php:85` (web page) | `ticket.follower_removed` | read in the code, not run |
+| `Domain/Kb/Feedback/FeedbackWriter.php:59` (web page) | `kb.feedback.anomaly` | read in the code, not run |
+| `Domain/Telegram/Direct/CommandHandler.php:77` (not connected yet) | `telegram.handoff_requested` | read in the code, not run |
+
+The four jobs were each run outside a transaction and failed. No scheduled command has the fault any more; the rescue
+sweep had it and is fixed above.
+
+**Known limits (older than this work)**
+- If a worker dies between the assignment and the save, the ticket has its agent but no decision row.
+- If the save itself fails after an assignment, the ticket is still parked in the default queue.
+- Old false `routing.engine_error_parked` audit entries stay; the audit log cannot be changed (N-13).
+
 ## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
 
 Owner ruling: show the Telegram customer's name in the inbox list and in the open ticket; a name typed by staff
@@ -222,6 +268,47 @@ in Amharic, 26 checks each: `docs/evidence/launch-customer-name/`. That walk is 
 - The Customer tab still says "No name yet" until staff type a name, also for a customer with a Telegram name. That
   is the drawn state A13, held by `customers-panel.spec.ts`; changing it is an owner decision.
 - The ticket heading shows the name only. The avatar and channel line of the drawn frame B1-S01 are not built.
+
+## LAUNCH PREP — SEVEN MORE PLACES SAVE THEIR EVENT TOGETHER WITH THE CHANGE (2026-12-28; Doc 01 T-03, C-09; not a document close-out)
+
+**The bug.** A real queue worker, and a web page, have no database transaction open. In these places the change was saved,
+then the event was refused. The tests did not see it, because they all run inside a transaction. Pull request 13 fixed the
+same fault for ticket routing. All seven places were run without a transaction, and all seven failed:
+
+| place | event | what happened | now |
+|---|---|---|---|
+| `RouteTelegramUpdate` | `telegram.bot_blocked`, `telegram.bot_unblocked` | the job failed, the event was never saved | saved, once per Telegram update |
+| `WindowReopenConsumer` | `telegram.window.reopened` | the window opened, the event was lost | both together, or the retry does both |
+| `TicketBulkJob` | `ticket.bulk_completed` | batch "completed", event and audit entry lost | all three together |
+| `BroadcastChunkJob` | `sms.broadcast.progress` | stayed on "sending"; past 500 people the rest got no SMS | counters and event together; the next 500 follow |
+| `TicketFollowers::unfollow` (web page) | `ticket.follower_removed` | error page; the person was removed, with no event and no audit entry | all three together |
+| `FeedbackWriter` (help page) | `kb.feedback.anomaly` | error page instead of "too many votes"; event lost for that day | polite refusal, one event |
+| `CommandHandler::human` (still not connected) | `telegram.handoff_requested` | failed | saved |
+
+**Delivered twice (C-09).** A block update and a broadcast chunk had nothing that recognised a second delivery. Their event
+now carries an id made from the update or the chunk (`CausationTrace`, the way `SmsEventConsumer` already works).
+
+**No transaction is held around Telegram or SMS.** Each one opens after that work is finished and holds database work only.
+In `WindowReopenConsumer` the Redis index is written after the commit.
+
+**Also fixed, same lines** — a broadcast canceled while its last chunk was finishing could be changed to "done". The chunk now
+looks again, under a lock, before it writes.
+
+**Proven** — `tests/Feature/Foundation/PublishOutsideTransactionTest.php`, 18 tests with no surrounding transaction: 18 of 18
+red on the old code, 18 green now. With any one of seven parts of the fix switched off, a test goes red. `make lint` exit 0,
+`make gates` 17/17. No gate and no existing test was changed. Server suites: 2,320 tests, 10 skipped by their own rules, all others green. 17 were red only
+because of how the files were split into groups, and green when run again with their helper files. The first full run also
+showed that the new test file left timers behind and broke a later SMS test; it cleans up now, and both are green together.
+Integration, Performance, soak and browser: CI only.
+Output: `docs/evidence/publish-outside-transaction/`.
+
+**Known limits**
+- What was lost before this fix is not repaired: old finished batches still have no event or audit entry, and a broadcast
+  stuck on "sending" stays stuck until its failed job is run again or the broadcast is canceled.
+- If one broadcast chunk is worked on by two workers at the same moment, one person could still get the SMS twice. The check
+  "already sent?" is older than this work and is not locked.
+- If the database fails exactly while the `kb.feedback.anomaly` event is saved, that visitor raises no event until the next
+  day: the "first refusal today" mark is in Redis.
 
 ## LAUNCH PREP — CONNECT A TELEGRAM BOT FROM THE SCREEN (2026-12-27; Doc 05; not a document close-out)
 
@@ -338,6 +425,42 @@ committed test.
   button, and the screen has no way to add a person to a team.
 - A person who opens a link they may not use, signed out, is still returned to that link after login and refused.
 
+## FIRST LIVE DAY — TWO BUGS FIXED (2026-12-28; Doc 05 FR-11/BR-03, Doc 09 §4.2, ADR 0026)
+
+**1. The owner wrote from the phone and the person got the robot's greeting and a ticket.** Such a message is stored as
+`direction=in, author_type=agent`. The pipeline looked at the direction only. Six places asked the wrong question; now only
+a message the **customer** wrote
+
+| does this | where | document |
+|---|---|---|
+| is classified, answered or handed over | `InboundClassification::run()` | Doc 09 §4.2 |
+| is part of the text the AI reads | `burstText()` | Doc 09 EC-01 |
+| takes the "last message" place. The owner's message used to hide a waiting customer message | `NormalizeInbound` | Doc 09 EC-01 |
+| reopens a finished ticket or opens the next one | `TicketReopenConsumer` | Doc 06 FR-08/FR-10/EC-09; owner ruling 2026-12-28 for a resolved ticket |
+| starts a "message received" rule (a rule can send an answer) | `AutomationEventConsumer` | Doc 12 FR-01 |
+| starts the "answer the customer" clock | `SlaLifecycleConsumer` | Doc 12 FR-09 |
+
+The owner's message still stands in the thread, with its photos. The AI disclosure sentence is unchanged (N-08).
+
+**2. With AI switched off, `ops:doctor` warned about failed jobs.** The ticket subject, the voice transcript and the receipt
+reading each failed three times. Now they end quietly when the platform has AI switched off (`EGRESS_OFF`). A provider that
+is on and does not answer, a wrong address, or a chain where only one provider is off still ends as a visible failed job.
+Checked and already quiet: classification, handoff summary, copilot panel, knowledge-base index, rule AI tasks, nightly and
+hourly supervisor. Not changed: the knowledge-base "write" and "translate" jobs. A person starts those, so a failure is news.
+
+**Proven by** `OwnerPhoneNoAutoAnswerTest` (12; real webhook, every registered consumer, AI off and AI on) and
+`AiSwitchedOffTest` (12; real queue worker). Old code: 12 of 12 and 3 of 12 red. With any one of the six guards removed, tests
+go red. Related suites: 748 tests, 2 skipped by their own rules, 8 red at first for sandbox reasons and green when run in the
+right shape. `make lint` exit 0, `make gates` 17/17. Output: `docs/evidence/owner-phone/`.
+
+**Found on the way, older than this work, NOT fixed here:**
+- **The reply clock never stops when an agent answers.** `SlaLifecycleConsumer::isPublicStaffMessage()` looks for the author
+  `staff`; the database only knows `agent` (Doc 12 FR-09).
+- **Every new ticket's routing ends with a false "engine error".** On a real worker `ticket.routed` is published outside a
+  transaction and refused. The ticket does reach its queue, but the event is lost and an alarm is recorded (Doc 11 FR-12).
+- **AI on: a customer's second message within five minutes can be ignored.** The "last message" mark of the first one is
+  still there (Doc 09 EC-01). It matters before AI is switched on.
+
 ## LAUNCH PREP — LARAVEL CLOUD (2026-12-27; ADR 0026–0032; Doc 18, partly; not a document close-out)
 
 Owner ruling: the pilot runs on Laravel Cloud, Telegram only, on Postgres 17, with a hosted search and a hosted
@@ -394,6 +517,37 @@ Laravel Cloud were not practised. The worker's memory was measured idle only (1.
 - CLAUDE.md §3 says PostgreSQL 17 since the owner's ruling. It still says "all egress goes through the proxy" (ADR 0030).
 - A file held for good (scanner down for more than 15 minutes) is never scanned again; the customer sends it again.
 - With AI off, the first automatic answer still introduces itself as an AI (N-08), then hands over.
+
+## FIRST LIVE DAY — THE REPLY CLOCKS STOP WHEN AN AGENT ANSWERS (2026-12-28; Doc 12 FR-09, Doc 06 FR-24, Doc 07 FR-21; not a document close-out)
+
+**The bug.** `SlaLifecycleConsumer` looked for the author `staff`. `messages.author_type` can only hold `customer`, `agent`,
+`ai`, `system`. So no agent's reply ever stopped `first_response` or `next_response`, and answered tickets went on to
+"warning" and "breached".
+
+**Now**
+- An agent's public reply stops both clocks when the channel accepts it (`message.sent`). An internal note stops nothing.
+- A message the account owner types on the phone stops both clocks too, and starts none (owner ruling 2026-12-28,
+  `docs/ANSWERS-FROM-DOC-AUTHOR.md`). It arrives as `message.received`.
+- "Send and resolve" counts too. The ticket is already resolved when the message leaves, and the consumer looked at open
+  tickets only, so both clocks would have stayed on.
+- The same event delivered twice does not stop the clock of a newer customer message (C-09). Limit: a clock start is kept
+  to the whole second, so a customer message less than a second after the reply cannot be told apart.
+- A message written before the ticket existed is not its first response (Doc 06 FR-24). This changes one automatic case:
+  the responsible-gambling template is written just before its ticket, so it no longer stops that ticket's `first_response`.
+
+**Why no test saw it.** `InstanceLifecycleTest` and `SlaProjectionTest` called `StageLifecycle::onStaffReply()` by hand; the
+second did so for a `system` message. No test sent a real `message.sent` through the consumer. `SlaProjectionTest` now does, and
+`StaffReplyStopsClockTest` (7) goes the whole way: composer door or Telegram webhook, lane, relay, queued job.
+
+**Proven.** Old code: 6 of the 7 new tests red, and the changed `SlaProjectionTest` case red. New code: all green. Each of the
+six conditions in the fix, removed alone, turns a test red. Output: `docs/evidence/reply-clock/`.
+
+**Found on the way, NOT fixed here**
+- **`tickets.first_response_at` is never filled in production.** Doc 06 FR-24 defines it, the database is ready for it, but nothing
+  in `app/` calls `recordPublicReply()`. FR-06's check in `ResolveTicket` (used by bulk resolve) reads it, so it refuses a ticket
+  that was answered unless a note is given. Doc 15's first-response figures need it as well.
+- **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
+  This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 

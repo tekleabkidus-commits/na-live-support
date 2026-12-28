@@ -62,8 +62,13 @@ final class StageLifecycle
         $this->recomputeTicket($ticketId);
     }
 
-    /** A staff/AI PUBLIC reply clears first_response and next_response (FR-09). */
-    public function onStaffReply(string $ticketId): void
+    /**
+     * A staff/AI PUBLIC reply clears first_response and next_response (FR-09) — the clocks that
+     * were running when it was WRITTEN, so a repeated `message.sent` (C-09) does not stop the
+     * clock of a newer customer message. A clock starts at outbox.occurred_at, which Postgres
+     * rounds to the whole second: it can read half a second late, hence the allowance.
+     */
+    public function onStaffReply(string $ticketId, string $writtenAt): void
     {
         $context = $this->instanceOf($ticketId);
         if ($context === null) {
@@ -73,6 +78,7 @@ final class StageLifecycle
         DB::table('sla_instance_stages')
             ->where('instance_id', $instance->id)->whereNull('cleared_at')
             ->whereIn('stage', ['first_response', 'next_response'])
+            ->whereRaw("clock_start_at <= ?::timestamptz + interval '500 milliseconds'", [$writtenAt])
             ->update(['cleared_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
         $this->recomputeTicket($ticketId);
     }

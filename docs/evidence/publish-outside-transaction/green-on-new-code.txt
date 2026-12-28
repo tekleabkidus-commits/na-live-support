@@ -1,0 +1,25 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Feature\Foundation\PublishOutsideTransactionTest
+  ✓ it FR-15 on a worker: a block and an unblock each reach the outbox…  1.45s
+  ✓ it FR-15 on a worker: a block and an unblock each reach the outbox…  0.13s
+  ✓ it C-09: the SAME block update delivered again adds nothing, also w… 0.13s
+  ✓ it FR-24 on a worker: the window opens AND the event names the assi… 0.37s
+  ✓ it T-03: when the reopened event cannot be saved the window stays e… 0.23s
+  ✓ it FR-25/SEC-03 on a worker: the batch finishes with ONE event and…  0.29s
+  ✓ it T-03: when the bulk event or its audit entry cannot be saved the… 0.32s
+  ✓ it T-03: when the bulk event or its audit entry cannot be saved the… 0.28s
+  ✓ it T-07 on a worker: a one-chunk broadcast reports progress, comple… 0.50s
+  ✓ it T-07 on a worker: past 500 recipients the next chunk IS dispatch… 5.49s
+  ✓ it T-03: when a broadcast event cannot be saved nothing of the repo… 0.33s
+  ✓ it T-03: when a broadcast event cannot be saved nothing of the repo… 0.36s
+  ✓ it FR-17: a broadcast canceled while its last chunk is finishing st… 0.34s
+  ✓ it FR-18 on a web request: unfollowing removes the follower with ON… 0.61s
+  ✓ it T-03: when the unfollow event or audit entry cannot be saved the… 0.17s
+  ✓ it T-03: when the unfollow event or audit entry cannot be saved the… 0.17s
+  ✓ it A-48 on a web request: the first refused vote of the day is refu… 0.56s
+  ✓ it FR-25 /human outside a transaction: the hand-off request reaches… 0.16s
+
+  Tests:    18 passed (139 assertions)
+  Duration: 11.95s
+

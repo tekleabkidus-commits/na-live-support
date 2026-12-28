@@ -271,6 +271,8 @@ function cleanupTenants(array $tenantIds): void
         // before articles, articles before categories (current_version_id is a soft ref).
         'kb_feedback', 'kb_review_comments', 'kb_slug_history', 'kb_article_versions',
         'kb_article_variants', 'kb_articles', 'kb_categories',
+        // Doc 12: stages reference instances, instances reference tickets and policies.
+        'sla_instance_stages', 'sla_instances', 'sla_policies',
         // Doc 06: everything references tickets, tickets reference conversations —
         // so ticket children first, tickets before conversations. Self-FKs inside
         // tickets (merged_into, origin/previous/parent) are fine in one statement:
@@ -2024,4 +2026,25 @@ function drainWebchatInbound(): int
     }
 
     return $ran;
+}
+
+/**
+ * The pilot's "AI off" as Laravel Cloud runs it (ADR 0026/0030): the production AI provider
+ * behind the in-app egress guard, with EGRESS_OFF=ai,sms. Every call is refused before a
+ * connection is made. A scripted driver that fails would only imitate this.
+ */
+function switchAiOff(): void
+{
+    config([
+        'egress.mode' => 'app',
+        'egress.off' => ['ai', 'sms'],
+        'ai.providers.addis.base_url' => 'https://api.addisassistant.com/v1',
+        'ai.providers.addis.proxy' => null,
+        'ai.default_routing.fast' => [['provider' => 'addis', 'model' => 'fixture-model']],
+        'ai.default_routing.strong' => [['provider' => 'addis', 'model' => 'fixture-model']],
+    ]);
+    // Both were built before the guard was on.
+    app()->forgetInstance(Illuminate\Http\Client\Factory::class);
+    Http::clearResolvedInstances();
+    app()->forgetInstance(App\Domain\Ai\Providers\ProviderRegistry::class);
 }

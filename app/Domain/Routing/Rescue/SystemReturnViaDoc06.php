@@ -13,6 +13,7 @@ use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantContext;
+use Illuminate\Support\Facades\DB;
 
 /**
  * P-C6 (S11 step 9b) — the SystemReturn port bound to Doc 06's `AssignTicket::unassignBySystem()`.
@@ -21,6 +22,9 @@ use App\Support\Tenancy\TenantContext;
  * (`routing_rescue_returned`, N-03), `rescue.auto_returned` and `routing.rescue.auto_returned`
  * (system). Doc 11's unassigned trigger re-routes the ticket on the `ticket.assigned{new: null}` it
  * emits; AssignmentStats frees the agent's slot on the same event.
+ *
+ * ONE ACT, ONE TRANSACTION (Doc 01 T-03): the sweep and the consumers run with none open. Without it
+ * a failure after the door would leave a returned ticket with no note, event or audit.
  */
 final class SystemReturnViaDoc06 implements SystemReturn
 {
@@ -33,6 +37,11 @@ final class SystemReturnViaDoc06 implements SystemReturn
     ) {}
 
     public function returnToQueue(Ticket $ticket, string $reason, ?string $decisionId = null): Ticket
+    {
+        return DB::transaction(fn (): Ticket => $this->returnInTransaction($ticket, $reason, $decisionId));
+    }
+
+    private function returnInTransaction(Ticket $ticket, string $reason, ?string $decisionId): Ticket
     {
         $previous = $ticket->assignee_id;
         $queueId = $ticket->getAttribute('queue_id');

@@ -56,10 +56,12 @@ final class FeedbackWriter
             // A-48 (granted in part, batch-C countersign): the FIRST refusal of a visitor's day arms
             // Doc 15 — one event per bucket per day, identifiers + a truncated re-hash only.
             if ($this->limiter->firstRefusalToday($visitorHash)) {
-                $this->events->publish('kb.feedback.anomaly', [
+                $refusedCount = $this->limiter->anomaliesToday();
+                // Its own transaction (Doc 01 T-03): the refused vote writes nothing to join.
+                DB::transaction(fn () => $this->events->publish('kb.feedback.anomaly', [
                     'tenant_id' => $this->context->tenantId(), 'article_id' => $variant->article_id, 'variant_id' => $variant->id,
-                    'visitor_bucket' => substr(hash('sha256', 'kb-anomaly:'.$visitorHash), 0, 8), 'refused_count' => $this->limiter->anomaliesToday(),
-                ]);
+                    'visitor_bucket' => substr(hash('sha256', 'kb-anomaly:'.$visitorHash), 0, 8), 'refused_count' => $refusedCount,
+                ]));
             }
             throw new FeedbackRefused('rate_limited', 'feedback rate limit reached for this visitor');
         }

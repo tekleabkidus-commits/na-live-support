@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Jobs\Sla;
 
+use App\Domain\Conversations\Inbound\CustomerInbound;
 use App\Domain\Sla\Instances\InstanceArmer;
 use App\Domain\Sla\Instances\StageLifecycle;
 use App\Jobs\OutboxConsumer;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -16,10 +18,12 @@ use Illuminate\Support\Facades\DB;
  * retarget on priority flips (EC-03), the unreachable pause on the window
  * events. Carries ONLY the event id; every fact re-read from rows (the
  * RollupConsumer posture); idempotent per handler (live-row uniques, open-pause
- * checks, the instance unique).
+ * checks, the instance unique, a reply stops only the clocks it answered).
  */
 final class SlaLifecycleConsumer extends OutboxConsumer
 {
+    private const OPEN_FAMILY = ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'];
+
     public function handle(InstanceArmer $armer, StageLifecycle $stages): void
     {
         /** @var object{name: string, payload: string, occurred_at: string}|null $event */
@@ -31,6 +35,21 @@ final class SlaLifecycleConsumer extends OutboxConsumer
         $payload = json_decode($event->payload, true, 16, JSON_THROW_ON_ERROR);
         $occurredAt = $event->occurred_at;
 
+        // A public staff reply stops the reply clocks by either road: sent from the workspace
+        // (message.sent), or typed by the account owner on the phone, which arrives like any
+        // inbound message (Doc 05 FR-11/BR-03; owner ruling 2026-12-28). It never starts one.
+        if (in_array($event->name, ['message.sent', 'message.received'], true)) {
+            $reply = $this->publicStaffReply($payload['message_id'] ?? null);
+            if ($reply !== null) {
+                $ticketId = $this->ticketAnsweredBy($reply);
+                if ($ticketId !== null) {
+                    $stages->onStaffReply($ticketId, $reply->created_at);
+                }
+
+                return;
+            }
+        }
+
         switch ($event->name) {
             case 'ticket.created':
                 if (is_string($payload['ticket_id'] ?? null)) {
@@ -38,19 +57,13 @@ final class SlaLifecycleConsumer extends OutboxConsumer
                 }
                 break;
             case 'message.received':
-                // message.received IS customer inbound (Doc 04's edge publishes it
-                // for customer traffic only); the customer_id key confirms.
-                if (is_string($payload['customer_id'] ?? null)) {
+                // "re-arms on each CUSTOMER message" (FR-09). The customer_id key says whose
+                // chat it is, not who wrote: the owner's phone replies arrive here too.
+                if (CustomerInbound::wrote($payload['message_id'] ?? null)) {
                     $ticketId = $this->openTicketOf($payload['conversation_id'] ?? null);
                     if ($ticketId !== null) {
                         $stages->onCustomerMessage($ticketId, $occurredAt);
                     }
-                }
-                break;
-            case 'message.sent':
-                $ticketId = $this->openTicketOf($payload['conversation_id'] ?? null);
-                if ($ticketId !== null && $this->isPublicStaffMessage($payload['message_id'] ?? null)) {
-                    $stages->onStaffReply($ticketId);
                 }
                 break;
             case 'ticket.status_changed':
@@ -87,20 +100,49 @@ final class SlaLifecycleConsumer extends OutboxConsumer
             return null;
         }
         $ticketId = DB::table('tickets')->where('conversation_id', $conversationId)
-            ->whereIn('status', ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'])
+            ->whereIn('status', self::OPEN_FAMILY)
             ->orderByDesc('created_at')->value('id');
 
         return is_string($ticketId) ? $ticketId : null;
     }
 
-    private function isPublicStaffMessage(mixed $messageId): bool
+    /**
+     * FR-09's "staff public reply" (the AI's counts too, Doc 06 FR-24). The authors are the
+     * messages.author_type CHECK values: a person on the staff is `agent`, there is no `staff`.
+     * An internal note is written by an `agent` as well — is_internal is what keeps it out.
+     *
+     * @return object{conversation_id: string, created_at: string}|null
+     */
+    private function publicStaffReply(mixed $messageId): ?object
     {
         if (! is_string($messageId)) {
-            return false;
+            return null;
         }
-        /** @var object{is_internal: bool, author_type: string}|null $message */
-        $message = DB::table('messages')->where('id', $messageId)->first(['is_internal', 'author_type']);
+        /** @var object{conversation_id: string, created_at: string}|null $message */
+        $message = DB::table('messages')->where('id', $messageId)
+            ->where('is_internal', false)->whereIn('author_type', ['agent', 'ai'])
+            ->first(['conversation_id', 'created_at']);
 
-        return $message !== null && ! $message->is_internal && in_array($message->author_type, ['staff', 'ai'], true);
+        return $message;
+    }
+
+    /**
+     * The ticket this reply answered: it existed when the reply was written (Doc 06 FR-24 excludes
+     * pre-ticket messages) and it was not resolved yet. With "send and resolve" (Doc 07 FR-21) the
+     * ticket is already resolved when the channel accepts the message; the reply answered it all the same.
+     *
+     * @param  object{conversation_id: string, created_at: string}  $reply
+     */
+    private function ticketAnsweredBy(object $reply): ?string
+    {
+        $ticketId = DB::table('tickets')->where('conversation_id', $reply->conversation_id)
+            ->where('created_at', '<=', $reply->created_at)
+            ->where(static fn (Builder $ticket): Builder => $ticket
+                ->whereIn('status', self::OPEN_FAMILY)
+                ->orWhere(static fn (Builder $done): Builder => $done
+                    ->whereIn('status', ['resolved', 'closed'])->where('resolved_at', '>=', $reply->created_at)))
+            ->orderByDesc('created_at')->value('id');
+
+        return is_string($ticketId) ? $ticketId : null;
     }
 }

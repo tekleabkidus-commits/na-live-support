@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Domain\Conversations\Outbound\LaneWorker;
 use App\Domain\Inbox\ReadModels\ListProjector;
-use App\Domain\Sla\Instances\StageLifecycle;
+use App\Jobs\Sla\SlaLifecycleConsumer;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /*
@@ -70,11 +72,16 @@ it('P-CHIP: the CLEAR — a staff reply clears first_response in truth and the p
     app(ListProjector::class)->recomputeTicket($ticketId);
     expect(listItemState($ticketId)['sla_state'])->toBe('warned');
 
-    // The reply, through Doc 04's door (a real message row), then the SLA truth clears the stage.
+    // The agent's reply through Doc 04's door and its lane; the REAL message.sent then reaches the SLA
+    // consumer. (This called onStaffReply() by hand for a `system` message, and so stayed green while no
+    // agent's reply ever stopped a clock.)
     registerFakeChannel();
     $conversation = App\Models\Conversation::query()->findOrFail($ticket->getAttribute('conversation_id'));
-    $message = app(App\Domain\Conversations\Outbound\ComposeOutbound::class)->compose($conversation, 'system', null, 'text', 'first response lands', 'pchip-clear');
-    app(StageLifecycle::class)->onStaffReply($ticketId);
+    $message = app(App\Domain\Conversations\Outbound\ComposeOutbound::class)->compose($conversation, 'agent', null, 'text', 'first response lands', 'pchip-clear');
+    bindTenant($tenant); // the lane job ran inline and cleared the binding
+    app(LaneWorker::class)->processOnce(CarbonImmutable::now('UTC'));
+    $sentEvent = (string) DB::table('outbox')->where('name', 'message.sent')->where('payload->message_id', $message->identifier())->value('event_id');
+    app()->call([new SlaLifecycleConsumer($sentEvent), 'handle']);
     $resolutionTarget = (string) DB::table('sla_instance_stages')->where('instance_id', $instance->id)->where('stage', 'resolution')->value('target_at');
 
     $sent = inboxSeedEvent('message.sent', ['tenant_id' => $tenant->identifier(), 'message_id' => $message->identifier(), 'conversation_id' => $conversation->identifier()]);

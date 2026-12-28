@@ -129,6 +129,17 @@ final class EgressGuard
         return $reason;
     }
 
+    /**
+     * Is this address on the list, but for something the owner has switched off (EGRESS_OFF)?
+     * False for an address that is not on the list at all: that is a mistake, not a decision.
+     */
+    public function switchedOff(string $url): bool
+    {
+        $purpose = $this->config->array('egress.hosts')[strtolower((string) parse_url($url, PHP_URL_HOST))] ?? null;
+
+        return $this->enforced() && $purpose !== null && in_array($purpose, $this->config->array('egress.off'), true);
+    }
+
     public function allowsSmtp(string $host): bool
     {
         return ! $this->enforced() || in_array(strtolower($host), $this->config->array('egress.smtp_hosts'), true);

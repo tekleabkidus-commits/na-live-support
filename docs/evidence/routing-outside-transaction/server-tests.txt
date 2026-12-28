@@ -1,0 +1,38 @@
+Three groups of the suite, side by side, on the new code. Not run here: Integration, Performance, soak, browser (CI).
+
+=== group 1
+  Tests:    721 passed (9401 assertions)
+exit 0
+
+=== group 2
+   FAILED  Tests\Feature\Sms\SidecarContractTest > it mTLS: a call without o…
+  Failed asserting that false is true.
+   FAILED  Tests\Feature\Sms\SidecarContractTest > it r…  ConnectionException
+  cURL error 7: Failed to connect to 127.0.0.1 port 33501 after 0 ms: Could not connect to server (see https://curl.se/libcurl/c/libcurl-errors.html) for https://mock-smpp-sidecar:8443/_restart
+  Tests:    2 failed, 563 passed (8876 assertions)
+exit 2
+
+=== group 3
+   FAILED  Tests\Security\EnumerationTest > it spends the same work across 0…
+Failed asserting that 83.982034 is less than 50.0.
+  Tests:    1 failed, 10 skipped, 1004 passed (38920 assertions)
+exit 1
+
+=== group 2's two red tests again, without this sandbox's own web proxy setting
+
+   PASS  Tests\Feature\Sms\SidecarContractTest
+  ✓ it mTLS: a call without our client certificate never reaches HTTP;…  1.66s
+  ✓ it restart transparency (T-03 / FS-02): the gap is retryable, not f… 1.62s
+
+  Tests:    2 passed (13 assertions)
+  Duration: 3.38s
+
+exit 0
+
+=== group 3's red test (it compares login times; the machine was busy) again, alone, three times
+  Tests:    1 skipped, 6 passed (25 assertions)
+  exit 0
+  Tests:    1 skipped, 6 passed (25 assertions)
+  exit 0
+  Tests:    1 skipped, 6 passed (25 assertions)
+  exit 0

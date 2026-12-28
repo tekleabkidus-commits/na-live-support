@@ -1,0 +1,20 @@
+$ pest StaffReplyStopsClockTest SlaProjectionTest InstanceLifecycleTest   (this branch)
+   PASS  Tests\Feature\Sla\StaffReplyStopsClockTest
+  ✓ it an agent's public reply stops first_response and next_response,…  1.42s
+  ✓ it an internal note stops nothing — not by its own event, and not e… 0.20s
+  ✓ it "send and resolve": the ticket is already resolved when the repl… 0.20s
+  ✓ it C-09: the same message.sent delivered again does not stop the cl… 1.33s
+  ✓ it Doc 06 FR-24: a message written before the ticket existed is not… 0.14s
+  ✓ it Doc 06 FR-24: a message written before the ticket existed is not… 0.15s
+  ✓ it owner ruling 2026-12-28: a reply typed on the PHONE stops both r… 1.40s
+   PASS  Tests\Feature\Inbox\SlaProjectionTest
+  ✓ it P-CHIP: warned/breached project from TRUTH — the row carries Chi… 0.62s
+  ✓ it P-CHIP: the CLEAR — a staff reply clears first_response in truth… 0.62s
+  ✓ it P-CHIP: a ticket WITHOUT an SLA instance keeps its row's sla col… 0.06s
+   PASS  Tests\Feature\Sla\InstanceLifecycleTest
+  ✓ it FR-08/FR-09: the FIRST matching policy arms one instance with sn… 0.05s
+  ✓ it FR-08 walls: a queue key is refused (the vocabulary is closed);…  0.04s
+  ✓ it EC-02: five rapid customer messages hold ONE live next_response…  0.07s
+  ✓ it pauses per the snapshot toggles: pending_customer opens/closes a… 0.06s
+  ✓ it EC-03: retarget_remaining stores the documented formula record;…  0.06s
+  Tests:    15 passed (74 assertions)
