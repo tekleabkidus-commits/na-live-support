@@ -107,6 +107,22 @@ it('cuts exactly the right person, with staff and a website visitor connected at
     array_map(fclose(...), [$v, $a, $c]);
 })->group('reverb');
 
+it('a website visitor on the public settings channel, as the widget joins it, does not block the close', function (): void {
+    $tenantId = createTenant()->identifier();
+    $agent = User::factory()->create();
+
+    $widget = liveSocket();
+    fread($widget, 2048);
+    // widget/src/panel/transport/reverb.ts sends exactly this, unsigned: the channel is public.
+    liveSubscribe($widget, ['channel' => WidgetConfigPush::channelFor((string) Str::uuid7()), 'channel_data' => '{"user_id":"visitor"}']);
+    $a = namedConnection($agent, "private-tenant.{$tenantId}.user.{$agent->identifier()}");
+
+    expect(app(LiveConnections::class)->close([$agent->identifier()]))->toBe([])
+        ->and(liveSocketClosed($a))->toBeTrue('the person who lost their rights is still connected')
+        ->and(liveSocketClosed($widget))->toBeFalse('the website visitor was cut as well');
+    array_map(fclose(...), [$widget, $a]);
+})->group('reverb');
+
 it('with a nameless connection in the way: the refusal is seen, tried again, and the page still gets its second signal', function (): void {
     config(['queue.default' => 'redis', 'broadcasting.default' => 'reverb']);
     Queue::connection('redis')->clear('broadcasts');
