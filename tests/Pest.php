@@ -271,6 +271,8 @@ function cleanupTenants(array $tenantIds): void
         // before articles, articles before categories (current_version_id is a soft ref).
         'kb_feedback', 'kb_review_comments', 'kb_slug_history', 'kb_article_versions',
         'kb_article_variants', 'kb_articles', 'kb_categories',
+        // Doc 12: stages reference instances, instances reference tickets and policies.
+        'sla_instance_stages', 'sla_instances', 'sla_policies',
         // Doc 06: everything references tickets, tickets reference conversations —
         // so ticket children first, tickets before conversations. Self-FKs inside
         // tickets (merged_into, origin/previous/parent) are fine in one statement:

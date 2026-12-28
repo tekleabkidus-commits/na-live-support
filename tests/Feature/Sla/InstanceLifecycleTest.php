@@ -100,7 +100,8 @@ it('EC-02: five rapid customer messages hold ONE live next_response with the FIR
     expect($live)->toHaveCount(1)
         ->and((new DateTimeImmutable((string) $live[0]->clock_start_at))->format('H:i'))->toBe('10:00', 'the re-arm moved the clock — EC-02 broken');
 
-    $stages->onStaffReply($ticket->identifier());
+    // The event path to this call is StaffReplyStopsClockTest's subject.
+    $stages->onStaffReply($ticket->identifier(), (string) DB::scalar('SELECT clock_timestamp()'));
     $cleared = DB::table('sla_instance_stages')->where('instance_id', $instance->id)
         ->whereIn('stage', ['first_response', 'next_response'])->whereNull('cleared_at')->count();
     expect((int) $cleared)->toBe(0, 'a staff public reply did not clear the response stages');
