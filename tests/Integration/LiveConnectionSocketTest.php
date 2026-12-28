@@ -6,9 +6,12 @@ use App\Events\Realtime\AccessChanged;
 use App\Events\Webchat\WidgetConfigPush;
 use App\Jobs\Realtime\CloseLiveConnections;
 use App\Models\User;
+use App\Support\Auth\Sessions\SessionRegistry;
+use App\Support\Auth\Sessions\TenantPrefixedSessionHandler;
 use App\Support\Rbac\CapabilityCacheInvalidator;
 use App\Support\Realtime\LiveConnections;
 use App\Support\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Broadcast;
@@ -72,6 +75,21 @@ function namedConnection(object $user, string $channel): mixed
     return $socket;
 }
 
+/**
+ * Somebody who is signed in. Whoever is connected WITHOUT a session is cut by the stack's own
+ * scheduler, every minute (auth:close-ended-connections) — also in the middle of a test.
+ */
+function signedInUser(string $tenantId): User
+{
+    $user = User::factory()->create();
+    $sessionId = 'fixture-'.Str::uuid7();
+    app(SessionRegistry::class)->register($tenantId, $user->identifier(), $sessionId, CarbonImmutable::now());
+    app(Illuminate\Contracts\Redis\Factory::class)->connection((string) config('session.connection'))
+        ->setex(TenantPrefixedSessionHandler::keyFor($tenantId, $sessionId), 120, 'fixture');
+
+    return $user;
+}
+
 /** @param resource $socket */
 function liveSocketClosed(mixed $socket): bool
 {
@@ -89,8 +107,8 @@ function liveSocketClosed(mixed $socket): bool
 
 it('cuts exactly the right person, with staff and a website visitor connected at the same time', function (): void {
     $tenantId = createTenant()->identifier();
-    $agent = User::factory()->create();
-    $colleague = User::factory()->create();
+    $agent = signedInUser($tenantId);
+    $colleague = signedInUser($tenantId);
     $visitor = new App\Domain\Auth\Widget\WidgetVisitor((string) Str::uuid7(), $tenantId, (string) Str::uuid7());
 
     $v = namedConnection($visitor, "private-tenant.{$tenantId}.visitor.{$visitor->visitorId}.thread");
@@ -98,6 +116,9 @@ it('cuts exactly the right person, with staff and a website visitor connected at
     $c = namedConnection($colleague, "private-tenant.{$tenantId}.user.{$colleague->identifier()}");
     $live = app(LiveConnections::class);
     expect(array_column($live->connected(), 'user_id'))->toContain($agent->identifier(), $colleague->identifier());
+
+    Artisan::call('auth:close-ended-connections'); // the every-minute check leaves both alone
+    expect(liveSocketClosed($c))->toBeFalse('the every-minute check cut somebody who is signed in');
 
     expect($live->close([$agent->identifier()]))->toBe([]);
 
@@ -109,7 +130,7 @@ it('cuts exactly the right person, with staff and a website visitor connected at
 
 it('a website visitor on the public settings channel, as the widget joins it, does not block the close', function (): void {
     $tenantId = createTenant()->identifier();
-    $agent = User::factory()->create();
+    $agent = signedInUser($tenantId);
 
     $widget = liveSocket();
     fread($widget, 2048);
@@ -127,7 +148,7 @@ it('with a nameless connection in the way: the refusal is seen, tried again, and
     config(['queue.default' => 'redis', 'broadcasting.default' => 'reverb']);
     Queue::connection('redis')->clear('broadcasts');
     $tenantId = createTenant()->identifier();
-    $agent = User::factory()->create();
+    $agent = signedInUser($tenantId);
 
     $nameless = liveSocket();
     fread($nameless, 2048);
