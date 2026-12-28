@@ -66,8 +66,7 @@ final class SearchIndex
     /**
      * Create-if-missing with the T-04 settings. An index that has them already is only read:
      * creating and setting it again are two server tasks to wait for, and IndexSearchDocuments
-     * comes through here for every ticket event — on the queue that also puts new tickets into
-     * the inbox lists, which then appeared seconds late.
+     * comes through here for every ticket event, one after another (ADR 0034).
      *
      * @param  list<string>  $searchable
      */
