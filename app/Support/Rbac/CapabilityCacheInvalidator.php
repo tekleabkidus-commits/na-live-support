@@ -7,6 +7,7 @@ namespace App\Support\Rbac;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\Cache\TenantCache;
+use App\Support\Realtime\LiveConnections;
 use Throwable;
 
 /**
@@ -24,10 +25,16 @@ use Throwable;
  * Failures are swallowed after a metric: an unreachable cache means the
  * entries EXPIRE within 10 s anyway (FS-01/FS-02) — an invalidation that
  * cannot reach Redis must not fail the mutation that requested it.
+ *
+ * An open live connection does not read this cache at all, so forgetting is followed by
+ * LiveConnections::rightsChanged() — in that order (Doc 07 SEC-01).
  */
 final class CapabilityCacheInvalidator
 {
-    public function __construct(private readonly TenantCache $cache) {}
+    public function __construct(
+        private readonly TenantCache $cache,
+        private readonly LiveConnections $live,
+    ) {}
 
     public function forgetUser(User $user): void
     {
@@ -35,6 +42,13 @@ final class CapabilityCacheInvalidator
     }
 
     public function forgetUserId(string $userId): void
+    {
+        $this->clear($userId);
+        $this->live->rightsChanged([$userId]);
+    }
+
+    /** Only the cached rights, without touching the person's live connection. */
+    public function clear(string $userId): void
     {
         try {
             $this->cache->forget(CachedCapabilityMaps::suffix($userId));
@@ -47,13 +61,17 @@ final class CapabilityCacheInvalidator
     /**
      * A role-level change touches every holder: forget each member's map.
      * Bounded by role membership, not tenant size — §12's "role save
-     * affecting 200 users ≤ 2 s" is 200 Redis DELs.
+     * affecting 200 users ≤ 2 s" is 200 Redis DELs. Their live connections are
+     * closed by the queue, in groups.
      */
     public function forgetRoleMembers(Role $role): void
     {
+        $userIds = [];
         foreach ($role->users()->get(['id', 'tenant_id']) as $user) {
-            $this->forgetUserId($user->identifier());
+            $this->clear($user->identifier());
+            $userIds[] = $user->identifier();
         }
+        $this->live->rightsChanged($userIds);
     }
 
     /**

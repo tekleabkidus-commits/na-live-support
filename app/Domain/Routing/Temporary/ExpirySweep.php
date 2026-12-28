@@ -72,9 +72,9 @@ final class ExpirySweep
                    FROM queue_members WHERE override_id = ? AND kind = \'temporary\' AND ended_at IS NULL FOR UPDATE',
                 [$overrideId],
             );
-            /** @var list<object{id: string, is_due: bool}> $deptRows */
+            /** @var list<object{id: string, user_id: string, is_due: bool}> $deptRows */
             $deptRows = DB::select(
-                'SELECT id, (expires_at <= clock_timestamp()) AS is_due
+                'SELECT id, user_id, (expires_at <= clock_timestamp()) AS is_due
                    FROM user_departments WHERE override_id = ? AND kind = \'temporary\' AND ended_at IS NULL FOR UPDATE',
                 [$overrideId],
             );
@@ -99,7 +99,10 @@ final class ExpirySweep
                 $this->audit->record('routing.pull_in.ended', 'queue', $row->queue_id, AuditActor::System, [
                     'queue_id' => $row->queue_id, 'user_id' => $row->user_id, 'override_id' => $overrideId, 'cause' => 'expired',
                 ]);
-                $this->invalidator->forgetUserId($row->user_id);
+            }
+            // Doc 07 SEC-01: the rights AND the open live connection, after the commit.
+            foreach (array_unique(array_column([...$queueRows, ...$deptRows], 'user_id')) as $userId) {
+                $this->invalidator->forgetUserId($userId);
             }
 
             return 'ended';

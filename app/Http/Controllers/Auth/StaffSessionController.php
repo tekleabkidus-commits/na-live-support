@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Support\Auth\SafeReturnUrl;
 use App\Support\Auth\Sessions\SessionEstablisher;
 use App\Support\Auth\Sessions\SessionRegistry;
+use App\Support\Auth\Sessions\SessionRevoker;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Http\JsonResponse;
@@ -59,6 +60,7 @@ final class StaffSessionController extends Controller
         private readonly SessionRegistry $sessions,
         private readonly SessionEstablisher $establisher,
         private readonly PendingChallenge $pending,
+        private readonly SessionRevoker $revoker,
     ) {}
 
     /**
@@ -277,6 +279,7 @@ final class StaffSessionController extends Controller
         // Drop the index entry as well as the session: a logged-out session that
         // lingered in the index would show on the devices screen as active.
         $this->sessions->forget($user->tenantId(), $user->identifier(), $request->session()->getId());
+        $this->revoker->closeSockets($user->tenantId(), $user->identifier());
 
         auth('staff')->logout();
         $request->session()->invalidate();
