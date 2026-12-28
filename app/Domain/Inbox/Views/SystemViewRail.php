@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Inbox\Views;
+
+use App\Domain\Inbox\ReadModels\ViewZsets;
+use App\Domain\Inbox\Realtime\ViewHash;
+use App\Models\User;
+
+/**
+ * The seven system views as ONE viewer has them now: the channel hash their current rights
+ * derive (SEC-01) and the server's count (T-03). The page gets them when it opens, and again
+ * with every catch-up — a hash minted under old rights stops working, so the new one must
+ * arrive with the answer that brings the page back.
+ */
+final class SystemViewRail
+{
+    public function __construct(
+        private readonly ViewHash $hashes,
+        private readonly ViewVariants $variants,
+        private readonly ViewZsets $zsets,
+    ) {}
+
+    /** @return list<array{key: string, hash: string, count: int}> */
+    public function forViewer(User $user): array
+    {
+        $views = [];
+        foreach ([...ViewHash::PER_USER_VIEWS, ...ViewHash::SHARED_VIEWS] as $view) {
+            $zsetKey = $this->hashes->zsetKeyForViewer($view, $user);
+            if (str_contains($zsetKey, ':scope:')) {
+                // A-30: a narrower viewer reads their lazy variant — ensure
+                // materializes it on first touch, then the projector patches it.
+                [$base, $signature] = explode(':scope:', $zsetKey, 2);
+                $zsetKey = $this->variants->ensure($base, $signature);
+            }
+
+            $views[] = [
+                'key' => $view,
+                'hash' => $this->hashes->forViewer($view, $user),
+                'count' => $this->zsets->count($zsetKey),
+            ];
+        }
+
+        return $views;
+    }
+}
