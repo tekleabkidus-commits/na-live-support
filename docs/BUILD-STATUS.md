@@ -176,6 +176,9 @@ three missing server parts and six extra points. No CI gate was changed.
   list changed under the mouse. Now it is emptied only when the rights to see tickets really changed.
 - An older answer of the server could undo a newer live change: a ticket that a colleague took came back.
 - A signed-out page reloaded itself on top of a page change that was already under way.
+- "Check your rights" made the page read-only for some seconds, and a reply sent then waited in the queue. Now the reply
+  box stays usable: the network is fine, and the server checks every send.
+- A queued "Send & Resolve" whose resolve was refused said nothing to the agent. Now the usual warning appears (FR-21).
 
 **Proven** — `tests/Browser/inbox-realtime.spec.ts` (11, two browsers, real WebSocket server and workers),
 `tests/Integration/LiveConnectionSocketTest.php` (3, real server), `tests/Feature/Realtime/`,

@@ -531,9 +531,12 @@ test('FR-11 / SEC-01: another session of the same person ends — the list under
     const before = await railCount(page);
     const order = await page.evaluate(() => window.__inboxList.state().order);
     await page.evaluate(() => {
-        const seen = new Set<string>();
-        (window as unknown as { orders: Set<string> }).orders = seen;
-        setInterval(() => seen.add(window.__inboxList.state().order.join()), 20);
+        const [orders, states] = [new Set<string>(), new Set<string>()];
+        Object.assign(window, { orders, states });
+        setInterval(() => {
+            orders.add(window.__inboxList.state().order.join());
+            states.add(window.__inboxOffline.state().state);
+        }, 20);
     });
     customersWrite([{ chat: waiting, text: `still waiting ${waiting}` }]);
     await expect.poll(() => railCount(page), ARRIVES).toBe(before + 1);
@@ -545,8 +548,8 @@ test('FR-11 / SEC-01: another session of the same person ends — the list under
         COMPANY,
         `app(App\\Support\\Realtime\\LiveConnections::class)->recheck($t, (string) App\\Models\\User::query()->where('email','${email('one')}')->value('id'));`,
     );
-    await expect(page.getByTestId('reconnecting-pill')).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByTestId('reconnecting-pill')).toBeHidden({ timeout: 15_000 });
+    await expect.poll(async () => (await live(page))?.status, { timeout: 5_000 }).toBe('down');
+    await listening(page); // again, after a random delay of up to 5 seconds
     await page.waitForTimeout(1_500); // and the quiet refresh that follows
     await expect(page.getByTestId('resort-affordance')).toBeVisible(ARRIVES);
 
@@ -554,6 +557,10 @@ test('FR-11 / SEC-01: another session of the same person ends — the list under
     expect(
         await page.evaluate(() => [...(window as unknown as { orders: Set<string> }).orders]),
     ).toEqual([order.join()]);
+    // And the network was fine all the time: a reply would have gone out, not into the queue.
+    expect(
+        await page.evaluate(() => [...(window as unknown as { states: Set<string> }).states]),
+    ).toEqual(['online']);
     await page.getByTestId('inbox-topbar').hover();
     await expect(row(page, `still waiting ${waiting}`)).toBeVisible();
     await expect(row(page, `already here ${here}`)).toBeVisible();

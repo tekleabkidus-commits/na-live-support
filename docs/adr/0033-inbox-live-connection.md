@@ -28,7 +28,8 @@ server parts with six extra points (2026-12-28).
      every channel again;
    - that signal also comes when any session of the person ends, so it does not mean "a right was lost". The page
      empties its list only when its channel names changed (they are made from the ticket rights); otherwise it
-     refreshes quietly, and changes that wait for the 5-second batch stay;
+     refreshes quietly, and changes that wait for the 5-second batch stay. It is not a lost connection either: the
+     reply box stays usable while the page asks for its channels again (up to 5 seconds later);
    - a refused close is tried 5 times in about 86 seconds, is logged, and ends in `failed_jobs`;
    - every minute `auth:close-ended-connections` cuts whoever has no session left.
 

@@ -12,7 +12,7 @@ import { useInboxConnection } from '../stores/inbox/connection';
 import { useLiveList, type Delta } from '../stores/inbox/liveList';
 import { LiveFeed } from './liveFeed';
 import type { SocketAddress } from './liveSocket';
-import { catchUp, poll, signalDrop, type SyncedState } from './offline';
+import { askForChannelsAgain, catchUp, poll, signalDrop, type SyncedState } from './offline';
 
 type LiveInboxOptions = {
     /** null = this installation has no WebSocket server; the page asks regularly instead. */
@@ -191,10 +191,14 @@ export function useLiveInbox(options: LiveInboxOptions): {
                 settling = setTimeout(() => void catchUp(false), SETTLED_MS);
             },
             onDown: (why) => {
+                if (why === 'access') {
+                    connection.live = 'connecting';
+                    rightsStale = true;
+                    askForChannelsAgain(ACCESS_JITTER_MS);
+                    return;
+                }
                 connection.live = 'down';
-                rightsStale ||= why === 'access';
-                if (why === 'access') signalDrop('access', ACCESS_JITTER_MS);
-                else signalDrop('socket-lost');
+                signalDrop('socket-lost');
             },
             onRefused: (channel) => {
                 // A conversation: its thread route has said, or will say, the same (404).

@@ -75,6 +75,16 @@ const splitOpen = ref(false);
 const reopenPrompt = ref(false);
 const pendingThen = ref<string | null>(null);
 const transitionFailure = ref<{ to: string; detail: string } | null>(null);
+// The same, for a reply that waited for the network and went out later (FR-29).
+watch(
+    () => connection.refusedTransitions[props.conversationId],
+    (refused) => {
+        if (refused === undefined) return;
+        transitionFailure.value = refused;
+        delete connection.refusedTransitions[props.conversationId];
+    },
+    { immediate: true },
+);
 const typingBy = ref<string | null>(null); // FR-16 collision strip
 // P-EXPIRED-CARD (Doc 14 FR-02 / US-02 / EC-10, countersigned): the drawn
 // "Send SMS re-engagement" button fires Doc 14's door — an EVENT + ids, never

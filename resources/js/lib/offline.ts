@@ -114,7 +114,7 @@ export function setJitterMax(ms: number): void {
     jitterMaxMs = ms;
 }
 
-export function signalDrop(reason: string, jitterMs: number = jitterMaxMs): void {
+export function signalDrop(reason: string): void {
     const connection = store();
     if (connection.state !== 'online') {
         return;
@@ -126,7 +126,7 @@ export function signalDrop(reason: string, jitterMs: number = jitterMaxMs): void
         typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting';
     options?.announce(reason === 'browser-offline' ? 'offline' : 'reconnecting');
     if (connection.state === 'reconnecting') {
-        scheduleReconnect(jitterMs);
+        scheduleReconnect();
     }
 }
 
@@ -139,11 +139,11 @@ export function signalUp(): void {
     scheduleReconnect();
 }
 
-function scheduleReconnect(jitterMs: number = jitterMaxMs): void {
+function scheduleReconnect(): void {
     if (reconnectTimer !== null) {
         return;
     }
-    const jitter = Math.floor(Math.random() * (Math.min(jitterMs, jitterMaxMs) + 1));
+    const jitter = Math.floor(Math.random() * (jitterMaxMs + 1));
     reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
         void attemptReconnect();
@@ -275,6 +275,36 @@ export async function catchUp(everything = true): Promise<void> {
     }
 }
 
+/**
+ * SEC-01: "check your rights". We hung up ourselves and the network is fine, so nothing is
+ * read-only meanwhile (the server checks every send anyway): after the random delay, ask for the
+ * channels these rights have now, listen to them, and refetch what is on screen.
+ */
+export function askForChannelsAgain(jitterMs: number): void {
+    const wait = Math.floor(Math.random() * (Math.min(jitterMs, jitterMaxMs) + 1));
+    setTimeout(() => void listenAgain(), wait);
+}
+
+async function listenAgain(): Promise<void> {
+    if (store().state !== 'online' || options === null) {
+        return; // the connection is lost as well by now: attemptReconnect() does all of this
+    }
+    const answer = await sync();
+    if (answer === null) {
+        return;
+    }
+    if ('waitMs' in answer) {
+        setTimeout(() => void listenAgain(), answer.waitMs);
+        return;
+    }
+    if (!(await options.listen())) {
+        store().live = 'down';
+    }
+    if (store().state === 'online') {
+        options.onCaughtUp(null);
+    }
+}
+
 /** Without a WebSocket: ask what changed, refetch only that. Quiet when it fails. */
 export async function poll(): Promise<void> {
     if (store().state !== 'online') {
@@ -354,6 +384,16 @@ export async function flushQueue(): Promise<void> {
             if (response.ok || response.status === 201) {
                 await removeSend(send.id);
                 connection.flushedCount += 1;
+                // FR-21: the reply went out, "and resolve" did not. Say so, like a direct send.
+                const sent = (await response.json().catch(() => null)) as {
+                    transition?: { ok: boolean; to: string; detail?: string } | null;
+                } | null;
+                if (sent?.transition && !sent.transition.ok) {
+                    connection.refusedTransitions[send.conversationId] = {
+                        to: sent.transition.to,
+                        detail: sent.transition.detail ?? '',
+                    };
+                }
                 options.onFlushed(send.conversationId);
                 continue;
             }

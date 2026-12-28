@@ -28,6 +28,9 @@ export const useInboxConnection = defineStore('inbox-connection', {
         // VISIBLY): refusals are surfaced, never silently dropped.
         flushFailures: [] as FlushFailure[],
         flushedCount: 0,
+        // A queued reply that went out while its status change was refused (FR-21), by
+        // conversation: the composer shows it when that conversation is open.
+        refusedTransitions: {} as Record<string, { to: string; detail: string }>,
         // FR-30: build skew detected on a sync response → passive toast only.
         skewDetected: false,
         // FS-05: the session store was reset and rebuilt — tell the agent.

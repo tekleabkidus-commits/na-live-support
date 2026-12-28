@@ -332,3 +332,33 @@ test('BR-01: a queued send the server REFUSES on flush is reported visibly and n
     });
     await expect(page.locator(`text=refused send ${RUN}`)).toHaveCount(0);
 });
+
+test('FR-21/BR-01: a queued "Send & Resolve" goes out later and the RESOLVE is refused — the agent sees the rollback strip, exactly like a direct send', async ({
+    page,
+}) => {
+    await openThread(page, 'Yonas Tesfaye');
+    await page.getByTestId('composer-input').fill(`one more detail ${RUN}`);
+    await page.getByTestId('split-toggle').click();
+    await page.getByTestId('send-pending').click();
+    await expect(page.getByTestId('composer-input')).toHaveValue('');
+
+    // The connection drops; the reply waits in the queue (a wait long enough to see it there).
+    await page.evaluate(() => window.__inboxOffline.setJitterMax(0));
+    await page.route('**/inbox/sync**', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+        await route.continue();
+    });
+    await page.evaluate(() => window.__inboxOffline.drop());
+    await page.getByTestId('composer-input').fill(`resolving meanwhile ${RUN}`);
+    await page.getByTestId('split-toggle').click();
+    await page.getByTestId('send-resolve').click();
+    await expect(page.getByTestId('queued-send-chip')).toHaveCount(1);
+
+    // Back: the reply is sent once, and pending → resolved is ILLEGAL (Doc 06 T-01).
+    await expect(page.getByTestId('queued-send-chip')).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator(`text=resolving meanwhile ${RUN}`)).toHaveCount(1, {
+        timeout: 10_000,
+    });
+    await expect(page.getByTestId('transition-rollback')).toBeVisible();
+    await expect(page.getByTestId('transition-retry')).toBeVisible();
+});
