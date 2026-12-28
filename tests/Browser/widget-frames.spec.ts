@@ -168,9 +168,14 @@ test('row 20 · D19 fold: the tail renders first; "Load earlier messages" walks 
             )
             .not.toBe(oldestBefore); // older ones came back on request
         // walk to the very beginning: the control leaves when nothing earlier exists on the server
+        // (each press waits for ITS page: loading, and then the button is free again, or gone)
         for (let i = 0; i < 12 && (await earlier.count()) > 0; i++) {
             await earlier.click();
-            await page.waitForTimeout(800);
+            await expect(again.locator('[data-role=load-earlier][aria-disabled=true]')).toHaveCount(
+                0,
+                { timeout: 15000 },
+            );
+            await expect(again.getByText('Try again')).toHaveCount(0); // the server refused nothing
         }
         await expect(earlier).toHaveCount(0);
         // 211 rows are loaded; the FOLD renders at most 200 — the newest stay, the start is folded away
@@ -369,4 +374,64 @@ test('row 73 · M01/M02/M04 asserted individually: the AI is labelled with the p
     } finally {
         harness('hours-open');
     }
+});
+
+test('row 20 · NFR-01: a burst of live signals costs a read a second, not one each — and a refused "Load earlier" says so and works on the next press', async ({
+    page,
+}) => {
+    test.setTimeout(180000);
+    const { panel } = await openWidget(page);
+    await sendFromPanel(panel, 'row 20: many replies at once');
+    await expect(panel.locator('[data-message][data-author=ai]').last()).toBeVisible({
+        timeout: 30_000,
+    });
+    const reads: number[] = [];
+    page.on('request', (r) => {
+        if (r.method() === 'GET' && /\/api\/widget\/v1\/messages$/.test(r.url()))
+            reads.push(Date.now());
+    });
+    let frames = 0;
+    page.on('websocket', (socket) =>
+        socket.on('framereceived', (f) => {
+            if (String(f.payload).includes('message')) frames++;
+        }),
+    );
+    await page.reload(); // the listener above sees the socket of the page that follows
+    await page.evaluate(() =>
+        (window as unknown as { PlatformChat: { open(): void } }).PlatformChat.open(),
+    );
+    const again = page.frameLocator('iframe#nlw-panel');
+    await again.locator('#nlw-tab-messages').click();
+    await expect(again.locator('[data-message][data-author=customer]')).toHaveCount(1);
+    harness('seed-messages', '--value=40');
+    await expect(again.locator('[data-message]').last()).toContainText('history line 040', {
+        timeout: 60000,
+    });
+    await page.waitForTimeout(3000); // what is still on its way
+    expect(frames, 'no burst: this would prove nothing').toBeGreaterThan(20);
+    for (let i = 0; i + 5 < reads.length; i++)
+        expect(reads[i + 5]! - reads[i]!, 'more than five reads in three seconds').toBeGreaterThan(
+            3000,
+        );
+
+    // The server refuses one page of history (its own words: too many requests).
+    let refuse = true;
+    await page.route('**/api/widget/v1/messages?cursor=*', async (route) => {
+        if (!refuse) return route.continue();
+        refuse = false;
+        await route.fulfill({
+            status: 429,
+            headers: { 'Retry-After': '1' },
+            contentType: 'application/problem+json',
+            body: '{}',
+        });
+    });
+    const earlier = again.locator('[data-role=load-earlier]');
+    const before = await again.locator('[data-message]').count();
+    await earlier.click();
+    await expect(earlier).toHaveText('Try again');
+    await earlier.click();
+    await expect
+        .poll(() => again.locator('[data-message]').count(), { timeout: 15000 })
+        .toBeGreaterThan(before);
 });

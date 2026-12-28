@@ -32,3 +32,36 @@ test('D16/D17: the star row arrives after resolve; a star scores; the visitor ke
         /new chat|chat has ended|start over/i,
     );
 });
+
+test('D16: a rating the server could not take is not lost in silence — the same star, pressed again, is sent', async ({
+    page,
+}) => {
+    const { panel } = await openWidget(page);
+    await sendFromPanel(panel, 'csat: the line was busy');
+    harness('handoff');
+    harness('agent-join');
+    harness('staff-reply', '--text=Done — anything else?');
+    harness('resolve');
+    const stars = panel.locator('[data-role=csat] [role=radio]');
+    await expect(stars).toHaveCount(5, { timeout: 20000 });
+
+    const answers: number[] = [];
+    page.on('response', (r) => {
+        if (r.url().includes('/api/widget/v1/csat')) answers.push(r.status());
+    });
+    await page.route('**/api/widget/v1/csat', async (route) => {
+        if (answers.length > 0) return route.continue();
+        await route.fulfill({
+            status: 429,
+            contentType: 'application/problem+json',
+            body: '{}',
+            headers: { 'Access-Control-Allow-Origin': '*' },
+        });
+    });
+    await stars.nth(4).press('Enter'); // one event; a mouse press is two (down, click)
+    await expect.poll(() => answers[0], { timeout: 10000 }).toBe(429);
+    await expect(panel.getByRole('log')).toContainText('Something on our side is down');
+    await stars.nth(4).click();
+    await expect.poll(() => answers.length, { timeout: 10000 }).toBe(2);
+    expect(answers[1]).toBeLessThan(300);
+});
