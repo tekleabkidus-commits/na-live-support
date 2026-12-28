@@ -40,3 +40,10 @@
     Received:   4
     > 413 |         expect(reads[i + 5]! - reads[i]!, 'more than five reads in three seconds').toBeGreaterThan(
   2 failed
+
+=== the last step of the ended-session test: the question gets no answer. RED with the 5-second limit taken out
+  ✘  1 [chromium] › tests/Browser/inbox-realtime.spec.ts:575:1 › FR-10 / FR-29: another session of this person ends — a page that is still signed in goes on without a break; the page
+    Error: expect(locator).toBeVisible() failed
+    Error: element(s) not found
+    > 607 |     await expect(stays.getByTestId('reconnecting-pill')).toBeVisible({ timeout: 12_000 });
+  1 failed

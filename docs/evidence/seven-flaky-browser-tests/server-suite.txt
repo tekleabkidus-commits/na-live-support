@@ -1,8 +1,8 @@
-# Full server suite in the sandbox stack (pest --exclude-group=soak), on this branch
+# Full server suite in the sandbox (pest --exclude-group=soak), on this branch
   Tests:    17 failed, 14 skipped, 2457 passed (58572 assertions)
   Duration: 946.00s
 
-# The 17 that failed. The sandbox has no virus scanner, no zip extension and only a stand-in proxy.
+# The 17 that failed (the same 17 names fail on untouched origin/main in the same sandbox):
   ⨯ FS-02: storage outage → text unaffected, media held "attachment pen… 0.23s  
   ⨯ it one worker per tenant is enforced: a second lanes:work refuses…  20.49s  
   ⨯ AC-05 clean photo: scanned, EXIF-stripped (BR-06), stored tenant-pr… 0.09s  
@@ -21,22 +21,17 @@
   ⨯ it A-26 condition 2: resolution happens PER FETCH ATTEMPT — an expi… 0.18s  
   ⨯ it the pipeline fetches the intake through the egress proxy, scans…  0.17s  
 
-# The same files on the untouched origin/main image, same sandbox: the same 17 names
-  Tests:    17 failed, 53 passed (342 assertions)
-  ⨯ FS-02: storage outage → text unaffected, media held "attachment pen… 0.22s  
-  ⨯ it one worker per tenant is enforced: a second lanes:work refuses…  20.56s  
-  ⨯ AC-05 clean photo: scanned, EXIF-stripped (BR-06), stored tenant-pr… 0.10s  
-  ⨯ AC-05 EICAR: infected — event with signature, bytes never stored, a… 0.09s  
-  ⨯ AC-05 oversized (EC-02): the stream aborts MID-DOWNLOAD, item rejec… 0.14s  
-  ⨯ EC-11: clamd down → held in scanning; the third unavailable attempt… 0.10s  
-  ⨯ EC-11: the 15-minute hold cap quarantines even before three attempt… 0.10s  
-  ⨯ T-05: a clean voice note emits media.needs_transcript with its stor… 0.10s  
-  ⨯ SEC-03: a non-allowlisted host is refused BY THE PROXY; the allowli… 0.06s  
-  ⨯ it SEC-04: the full journey — request audited at the door, the job…  0.31s  
-  ⨯ it FS-05: a crash between build and put leaves NOTHING — no object,… 0.11s  
-  ⨯ other services → it finds the test virus with the real clamd         0.04s  
-  ⨯ it SEC-02/FR-05: a clean upload scans then stores (signed editing U… 0.55s  
-  ⨯ it FR-05: the widget media door serves ONLY public+published articl… 0.49s  
-  ⨯ it FR-13/A-26: a document rides the FULL chain — opaque ref persist… 0.22s  
-  ⨯ it A-26 condition 2: resolution happens PER FETCH ATTEMPT — an expi… 0.17s  
-  ⨯ it the pipeline fetches the intake through the egress proxy, scans…  0.19s  
+# All 17 were the sandbox. The same 8 files after the virus scanner was started and the stand-in proxy put right:
+  ⨯ it one worker per tenant is enforced: a second lanes:work refuses…  20.43s  
+  ⨯ it SEC-04: the full journey — request audited at the door, the job…  0.23s  
+  ⨯ it FS-05: a crash between build and put leaves NOTHING — no object,… 0.09s  
+  Tests:    3 failed, 67 passed (417 assertions)
+
+# The two export tests need PHP's zip extension, which the sandbox image lacks.
+# The worker-lock test looks at locks of the whole database server; with the sandbox's own lanes service stopped:
+  ✓ it serves every active tenant, picks up a NEW one without a restart… 9.09s  
+  ✓ it one worker per tenant is enforced: a second lanes:work refuses t… 0.92s  
+  ✓ it waits instead of dying while the database is not there yet, and…  2.34s  
+  ✓ it the stack starts it: compose.yaml runs lanes:supervise, keeps it… 0.03s  
+  ✓ it SS-04/ADR 0025: a worker killed in mid-send — the next worker n… 10.95s  
+  Tests:    5 passed (31 assertions)

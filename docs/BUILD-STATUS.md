@@ -637,10 +637,14 @@ was raised, no check was removed from the seven.
 
 **Proven.** 7 new browser tests and 4 new server tests. The browser tests and three of the server tests were run on the old code: all red. The seven,
 repeated under load without retries: the four inbox tests 6 of 6 rounds, the form builder 5 of 5, the two widget tests 3 of 3 on
-each of two screen sizes. `make gates` 17/17. Server suite 2,457 passed, 17 failed; the same 17 fail on untouched `main` in the
-same sandbox (no virus scanner, no zip extension, a stand-in proxy). Output: `docs/evidence/seven-flaky-browser-tests/`.
-**Not finished when this was written:** the full browser suite (520 tests) on this branch. The last step of the ended-session
-test (the question gets no answer) was added later and was not run on the old code.
+each of two screen sizes. `make gates` 17/17. The last step of the ended-session test (the question gets no answer) is red without its time limit.
+
+Full suites in the sandbox: browser 517 passed, 2 failed, 1 skipped (the 8-hour memory test, as on `main`); server 2,457 passed,
+17 failed. All 19 failures were the sandbox (no virus scanner, a stand-in proxy that was too strict, no zip extension, a second
+lanes service). With the first two put right and that service stopped, 17 of the 19 pass; the two export tests that need zip
+could only run in CI. GitHub's own checks (run 452): lint, unit and the complete server
+suite green; its browser stage was still running when this was written.
+Output: `docs/evidence/seven-flaky-browser-tests/`.
 **F-13b-6 is closed.**
 
 **Known limits**
