@@ -6,6 +6,12 @@ use App\Domain\Conversations\Outbound\LaneWorker;
 use App\Domain\Inbox\ReadModels\ViewZsets;
 use App\Domain\Sla\Policies\PolicyWriter;
 use App\Domain\Telegram\Bots\BotProvisioner;
+use App\Domain\Tickets\Reopen\ReopenTicket;
+use App\Domain\Tickets\Timers\TicketTimers;
+use App\Domain\Tickets\Timers\TicketTimerSweep;
+use App\Domain\Tickets\Transitions\TicketStatus;
+use App\Domain\Tickets\Transitions\TicketTransitionService;
+use App\Domain\Tickets\Transitions\TransitionContext;
 use App\Jobs\Conversations\EnqueueOutboundLane;
 use App\Jobs\Conversations\NormalizeInbound;
 use App\Jobs\Inbox\ListProjectorConsumer;
@@ -18,12 +24,15 @@ use App\Models\Tenant;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Providers\TelegramServiceProvider;
+use App\Support\Events\ConsumerRegistry;
+use App\Support\Events\EventPublisher;
 use App\Support\Events\OutboxRelay;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
 
 /*
@@ -82,7 +91,7 @@ function reconnectScene(string $token = '8144038606:FAKECREDrrrrrrrrrrrrrrrrrrrr
         'targets' => ['normal' => ['first_response_s' => 600, 'next_response_s' => 900, 'resolution_s' => 86400]],
     ], (string) Str::uuid7());
     $registered = app(BotProvisioner::class)->register($token, 'business');
-    $agent = grantPermissions(inboxScopedActor('All', 'Reconnect'), ['tickets.view', 'conversations.view', 'views.manage', 'tickets.reply', 'tickets.status.change', 'telegram.connections.manage'], 'Reconnect Role');
+    $agent = grantPermissions(inboxScopedActor('All', 'Reconnect'), ['tickets.view', 'conversations.view', 'views.manage', 'tickets.reply', 'tickets.status.change', 'tickets.reopen', 'telegram.connections.manage'], 'Reconnect Role');
 
     $scene = [
         'tenant' => $tenant, 'bot' => $registered['bot']->id, 'agent' => $agent,
@@ -197,10 +206,24 @@ function ticketMark(array $scene, ?Ticket $ticket = null): array
         'ticket' => DB::table('tickets')->where('id', $id)->value('channel_unreachable'),
         'list' => DB::table('ticket_list_items')->where('ticket_id', $id)->value('channel_unreachable'),
         'rescue' => in_array($id, app(ViewZsets::class)->allIds('rescue'), true),
-        'sla_paused' => DB::table('sla_instance_stages as s')->join('sla_instances as i', 'i.id', '=', 's.instance_id')
-            ->where('i.ticket_id', $id)->whereNull('s.cleared_at')
-            ->whereRaw('s.pauses @> \'[{"reason":"channel_unreachable","until":null}]\'::jsonb')->exists(),
+        'sla_paused' => slaPaused($id),
     ]);
+}
+
+/** Every running clock of the ticket says the same: paused with no timer, or running with one. */
+function slaPaused(string $ticketId): bool|string
+{
+    $clocks = DB::table('sla_instance_stages as s')->join('sla_instances as i', 'i.id', '=', 's.instance_id')
+        ->where('i.ticket_id', $ticketId)->whereNull('s.cleared_at')
+        ->selectRaw('s.id, s.stage, s.target_at, s.pauses @> \'[{"reason":"channel_unreachable","until":null}]\'::jsonb as paused')->get()
+        ->map(static fn (object $s): string => $s->stage.($s->paused ? ' paused' : ' running')
+            .(is_numeric(Redis::connection('durable')->command('zscore', ['sla_timers', $s->id])) && $s->target_at !== null ? ' +timer' : ' no-timer'));
+
+    return match (true) {
+        $clocks->isNotEmpty() && $clocks->every(static fn (string $c): bool => str_ends_with($c, ' paused no-timer')) => true,
+        $clocks->isNotEmpty() && $clocks->every(static fn (string $c): bool => str_ends_with($c, ' running +timer')) => false,
+        default => 'MIXED: '.$clocks->implode(', '),
+    };
 }
 
 const MARKED = ['ticket' => true, 'list' => true, 'rescue' => true, 'sla_paused' => true];
@@ -217,6 +240,13 @@ function accountDisconnects(array $scene, string $connection = 'conn-old'): void
 function ticketStatus(array $scene): string
 {
     return asTenant($scene['tenant'], static fn (): string => (string) DB::table('tickets')->where('id', $scene['ticket']->identifier())->value('status'));
+}
+
+function staffResolves(array $scene): void
+{
+    asTenant($scene['tenant'], fn () => app(TicketTransitionService::class)->transition(
+        Ticket::query()->findOrFail($scene['ticket']->identifier()), TicketStatus::Resolved, TransitionContext::staff($scene['agent'])));
+    followEvents($scene);
 }
 
 function threadOf(array $scene): array
@@ -372,11 +402,25 @@ it('N-01: two companies whose connections carry the SAME id — neither a messag
     accountUpdate($ours, 'conn-old');
     adminConfirms($ours, 'conn-old');
     followEvents($ours);
-    chatMessage($ours, 'conn-old', 81002);
-    followEvents($ours);
-
     expect(ticketMark($ours))->toBe(NOT_MARKED)
-        ->and(ticketMark($theirs))->toBe(MARKED);
+        ->and(ticketMark($theirs))->toBe(MARKED, 'our confirm removed their mark');
+
+    // Now a message. THEIR conn-new is active, OURS is not confirmed: only our own state may count.
+    accountDisconnects($ours);
+    accountUpdate($theirs, 'conn-new');
+    adminConfirms($theirs, 'conn-new');
+    asTenant($theirs['tenant'], fn () => DB::table('conversations')->where('id', $theirs['conversation']->identifier())->update(['business_connection_id' => 'conn-new']));
+    accountUpdate($ours, 'conn-new');
+    asTenant($ours['tenant'], fn () => NormalizeInbound::dispatch('telegram', $ours['bot'], ['bot' => $ours['bot'], 'update' => chatUpdate('conn-new', 81003), 'owner_phone' => false]));
+    followEvents($ours);
+    expect(ticketMark($ours))->toBe(MARKED, 'another company\'s active connection removed our mark');
+
+    adminConfirms($ours, 'conn-new');
+    asTenant($ours['tenant'], fn () => DB::table('tickets')->update(['channel_unreachable' => true])); // so it is the message that removes it
+    chatMessage($ours, 'conn-new', 81004);
+    followEvents($ours);
+    expect(ticketMark($ours))->toBe(NOT_MARKED)
+        ->and(ticketMark($theirs)['ticket'])->toBeTrue('our message removed their mark');
 });
 
 it('every ticket of the conversation follows, not only the open one: a linked-work ticket too', function (): void {
@@ -399,14 +443,7 @@ it('every ticket of the conversation follows, not only the open one: a linked-wo
 it('a ticket resolved while the line was down is not locked when the customer\'s message reopens it', function (): void {
     $scene = reconnectScene();
     accountDisconnects($scene);
-    asTenant($scene['tenant'], function () use ($scene): void {
-        app(App\Domain\Tickets\Transitions\TicketTransitionService::class)->transition(
-            Ticket::query()->findOrFail($scene['ticket']->identifier()),
-            App\Domain\Tickets\Transitions\TicketStatus::Resolved,
-            App\Domain\Tickets\Transitions\TransitionContext::staff($scene['agent']),
-        );
-    });
-    followEvents($scene);
+    staffResolves($scene);
     accountUpdate($scene, 'conn-new');
     adminConfirms($scene, 'conn-new');
 
@@ -440,8 +477,15 @@ it('Doc 12 FR-08: the SLA pause follows the mark — it starts at the disconnect
 
 it('the SLA stays paused while the reply window is closed, although the account is back — and runs again when the customer writes', function (): void {
     $scene = reconnectScene();
+    asTenant($scene['tenant'], fn () => DB::transaction(function () use ($scene): void {
+        DB::table('conversations')->where('id', $scene['conversation']->identifier())->update(['reply_window_state' => 'expired']);
+        app(EventPublisher::class)->publish('telegram.window.expired', [
+            'tenant_id' => $scene['tenant']->identifier(), 'conversation_id' => $scene['conversation']->identifier(), 'expires_at' => null,
+        ]);
+    }));
+    $expired = followEvents($scene);
+    expect(ticketMark($scene))->toBe([...NOT_MARKED, 'sla_paused' => true], 'fixture failed: the expired window did not pause');
     accountDisconnects($scene);
-    asTenant($scene['tenant'], fn () => DB::table('conversations')->where('id', $scene['conversation']->identifier())->update(['reply_window_state' => 'expired']));
 
     accountUpdate($scene, 'conn-old');
     adminConfirms($scene, 'conn-old');
@@ -451,6 +495,90 @@ it('the SLA stays paused while the reply window is closed, although the account 
     chatMessage($scene, 'conn-old', 81002);
     followEvents($scene);
     expect(ticketMark($scene))->toBe(NOT_MARKED);
+
+    foreach ($expired as $job) {
+        runJobAgain($scene, $job);
+    }
+    expect(ticketMark($scene))->toBe(NOT_MARKED, 'C-09: the old "expired" event, delivered again, stopped the clock');
+});
+
+it('a clock that starts while the ticket is marked is paused too: staff reopen it while the line is still down', function (): void {
+    $scene = reconnectScene();
+    accountDisconnects($scene);
+    staffResolves($scene);
+    asTenant($scene['tenant'], fn () => app(ReopenTicket::class)->reopenByStaff(Ticket::query()->findOrFail($scene['ticket']->identifier()), $scene['agent'], '[FIXTURE] not solved'));
+    // And a ticket that got the mark before its own first event was handled.
+    $late = reconnectTicket($scene, ['linked_work' => true, 'channel_unreachable' => true]);
+    followEvents($scene);
+    expect(ticketStatus($scene))->toBe('open')
+        ->and(ticketMark($scene))->toBe(MARKED)
+        ->and(ticketMark($scene, $late))->toBe(MARKED);
+});
+
+it('the list row is read after the SLA consumer wrote the new due time', function (string $event): void {
+    $order = array_flip(ConsumerRegistry::consumersFor($event));
+    expect($order[SlaLifecycleConsumer::class])->toBeLessThan($order[ListProjectorConsumer::class]);
+})->with(['telegram.connection.revoked', 'telegram.connection.active']);
+
+it('the SLA return survives a failure in the middle: the retry arms the timer again', function (): void {
+    $scene = reconnectScene();
+    accountDisconnects($scene);
+    accountUpdate($scene, 'conn-old');
+    adminConfirms($scene, 'conn-old');
+    asPlatformWorker(static fn (): int => app(OutboxRelay::class)->relayBatch());
+    $job = Queue::pushed(SlaLifecycleConsumer::class)->last();
+
+    $port = config('database.redis.durable.port');
+    $broken = static function (mixed $port): void {
+        config(['database.redis.durable.port' => $port]);
+        app()->forgetInstance('redis');
+        Redis::clearResolvedInstance('redis');
+    };
+    $broken(1);
+    try {
+        expect(fn () => runJobAgain($scene, $job))->toThrow(RedisException::class);
+    } finally {
+        $broken($port);
+    }
+
+    runJobAgain($scene, $job);
+    expect(ticketMark($scene)['sla_paused'])->toBeFalse();
+});
+
+it('C-09: a message from BEFORE the disconnect, handled late, does not end the pause: the time without a line is not lost', function (): void {
+    $scene = reconnectScene();
+    chatMessage($scene, 'conn-old', 81002);
+    $old = followEvents($scene);
+    DB::select('SELECT pg_sleep(1.1)'); // occurred_at is kept to the whole second
+    accountDisconnects($scene);
+    accountUpdate($scene, 'conn-old');
+    adminConfirms($scene, 'conn-old'); // the mark is gone, its event is not handled yet
+
+    foreach ($old as $job) {
+        runJobAgain($scene, $job);
+    }
+    expect(ticketMark($scene)['sla_paused'])->toBeTrue();
+    followEvents($scene);
+    expect(ticketMark($scene))->toBe(NOT_MARKED);
+});
+
+it('Doc 06 FR-07: a resolved ticket whose auto-close was held by the mark is closed after the line is back', function (): void {
+    $scene = reconnectScene();
+    accountDisconnects($scene);
+    staffResolves($scene);
+    asTenant($scene['tenant'], function () use ($scene): void {
+        DB::table('tickets')->where('id', $scene['ticket']->identifier())->update(['auto_close_at' => DB::raw("clock_timestamp() - interval '1 minute'")]);
+        app(TicketTimers::class)->add(app(TicketTimers::class)->member($scene['ticket']), 1);
+    });
+    $sweep = fn () => asPlatformWorker(static fn (): array => app(TicketTimerSweep::class)->sweep());
+    $sweep();
+    $sweep();
+    expect(ticketStatus($scene))->toBe('resolved', 'BR-07: never closed while the mark is on');
+
+    accountUpdate($scene, 'conn-old');
+    adminConfirms($scene, 'conn-old');
+    $sweep();
+    expect(ticketStatus($scene))->toBe('closed');
 });
 
 it('Doc 04 FR-11: a blocked customer\'s message is only stored — the mark stays until a message that counts', function (): void {

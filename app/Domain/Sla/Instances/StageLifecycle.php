@@ -62,7 +62,16 @@ final class StageLifecycle
         [$instance, $snapshot] = $context;
         $priorityRaw = DB::table('tickets')->where('id', $ticketId)->value('priority');
         $this->armStage((string) $instance->id, 'next_response', is_string($priorityRaw) ? $priorityRaw : 'normal', $snapshot['targets'], $occurredAt);
+        $this->holdIfUnreachable($ticketId, $occurredAt);
         $this->recomputeTicket($ticketId);
+    }
+
+    /** A clock that STARTS while the ticket is marked unreachable is paused from its start. */
+    public function holdIfUnreachable(string $ticketId, string $from): void
+    {
+        if (DB::table('tickets')->where('id', $ticketId)->value('channel_unreachable') === true) {
+            $this->pauseUnreachable($ticketId, $from);
+        }
     }
 
     /**
@@ -114,6 +123,7 @@ final class StageLifecycle
             // its clock from the reopen instant (a fresh live row; history stands).
             $priorityRaw = DB::table('tickets')->where('id', $ticketId)->value('priority');
             $this->armStage((string) $instance->id, 'resolution', is_string($priorityRaw) ? $priorityRaw : 'normal', $snapshot['targets'], $occurredAt);
+            $this->holdIfUnreachable($ticketId, $occurredAt);
         }
         $this->recomputeTicket($ticketId);
     }
@@ -158,9 +168,12 @@ final class StageLifecycle
         $this->recomputeTicket($ticketId);
     }
 
-    /** The reply window expired: nobody can answer (Doc 05 FR-22). */
+    /** The reply window expired: nobody can answer (Doc 05 FR-22). A late event is no news (C-09). */
     public function onWindowExpired(string $conversationId, string $occurredAt): void
     {
+        if (DB::table('conversations')->where('id', $conversationId)->value('reply_window_state') !== 'expired') {
+            return;
+        }
         $ticketId = DB::table('tickets')->where('conversation_id', $conversationId)
             ->whereIn('status', ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'])
             ->orderByDesc('created_at')->value('id');
@@ -212,6 +225,9 @@ final class StageLifecycle
     /**
      * Decided from the ROWS, not from the event: a late or repeated event (C-09) cannot restart
      * the clock of a ticket that is unreachable now. ANY ticket status, as the mark itself.
+     *
+     * Close and re-arm are ONE step: if re-arming fails, the pause must still be open for the
+     * retry to find — a closed pause without a timer would never warn or breach.
      */
     private function resumeReachable(string $column, string $value, string $until): void
     {
@@ -224,11 +240,13 @@ final class StageLifecycle
             ->whereExists(static fn (Builder $stage): Builder => $stage->from('sla_instance_stages as s')
                 ->whereColumn('s.instance_id', 'i.id')->whereNull('s.cleared_at')
                 ->whereRaw('s.pauses @> \'[{"reason":"channel_unreachable","until":null}]\'::jsonb'))
-            ->pluck('t.id', 'i.id');
+            ->pluck('i.ticket_id', 'i.id');
         /** @var string $ticketId */
         foreach ($paused as $instanceId => $ticketId) {
-            $this->closePause((string) $instanceId, 'channel_unreachable', $until);
-            $this->recomputeTicket($ticketId);
+            DB::transaction(function () use ($instanceId, $ticketId, $until): void {
+                $this->closePause((string) $instanceId, 'channel_unreachable', $until);
+                $this->recomputeTicket($ticketId);
+            });
         }
     }
 
@@ -286,10 +304,10 @@ final class StageLifecycle
             $pauses = json_decode($row->pauses, true, 8) ?: [];
             $changed = false;
             foreach ($pauses as $i => $pause) {
-                if ($pause['reason'] === $reason && $pause['until'] === null) {
-                    // A late event can be older than the pause: it ends where it began, never before
-                    // (the clock refuses an inverted interval).
-                    $pauses[$i]['until'] = new DateTimeImmutable($until) < new DateTimeImmutable($pause['from']) ? $pause['from'] : $until;
+                // An event older than the pause did not end it (C-09): the one that did comes later.
+                if ($pause['reason'] === $reason && $pause['until'] === null
+                    && new DateTimeImmutable($until) >= new DateTimeImmutable($pause['from'])) {
+                    $pauses[$i]['until'] = $until;
                     $changed = true;
                 }
             }

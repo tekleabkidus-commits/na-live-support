@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Telegram\Connections;
 
+use App\Domain\Tickets\Timers\TicketTimers;
 use App\Models\Conversation;
 use App\Models\Ticket;
 use Illuminate\Database\Eloquent\Builder;
@@ -25,6 +26,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class ChannelUnreachableWriter
 {
+    public function __construct(private readonly TicketTimers $timers) {}
+
     public function onRevoked(string $botId, string $connectionId): int
     {
         // The conversations on this connection.
@@ -53,13 +56,29 @@ final class ChannelUnreachableWriter
      * The connection is active again (an admin confirmed it, or a paused one resumed): the
      * tickets of its conversations can be answered. ANY status — a resolved ticket keeps its
      * mark, and a later customer message would reopen it locked.
+     *
+     * The mark also held a resolved ticket's auto-close (BR-07): the sweep dropped its timer and
+     * left the deadline in the column. Nothing else puts the timer back.
      */
     public function clear(string $connectionId): int
     {
-        return $this->unmark(Conversation::query()
+        $conversationIds = Conversation::query()
             ->where('channel', 'telegram')
             ->where('business_connection_id', $connectionId)
-            ->select('id'));
+            ->select('id');
+        $held = Ticket::query()->whereIn('conversation_id', $conversationIds)
+            ->where('channel_unreachable', true)->where('status', 'resolved')->whereNotNull('auto_close_at')
+            ->get();
+
+        $cleared = $this->unmark($conversationIds);
+
+        DB::afterCommit(function () use ($held): void {
+            foreach ($held as $ticket) {
+                $this->timers->add($this->timers->member($ticket), (int) $ticket->auto_close_at?->format('Uu'));
+            }
+        });
+
+        return $cleared;
     }
 
     /**

@@ -175,8 +175,9 @@ final class ConsumerRegistry
         'sla.breached' => [\App\Jobs\Automation\AutomationEventConsumer::class, ListProjectorConsumer::class],
         'telegram.window.reopened' => [ListProjectorConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class],
         // Doc 12 FR-08: the SLA consumer joins both — a disconnect pauses, the return resumes.
-        'telegram.connection.revoked' => [ListProjectorConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class],
-        'telegram.connection.active' => [ListProjectorConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class],
+        // It goes first: the list row reads the due time the SLA consumer writes.
+        'telegram.connection.revoked' => [\App\Jobs\Sla\SlaLifecycleConsumer::class, ListProjectorConsumer::class],
+        'telegram.connection.active' => [\App\Jobs\Sla\SlaLifecycleConsumer::class, ListProjectorConsumer::class],
 
         // Doc 08 FR-22/T-03 (S08 step 3): the customer merge family — the
         //    rollup consumer recomputes survivor (and restored, on unmerge);

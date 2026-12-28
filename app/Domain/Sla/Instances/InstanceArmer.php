@@ -85,6 +85,7 @@ final class InstanceArmer
                 'policy_id' => $policy->id,
             ]);
         });
+        $this->stages->holdIfUnreachable($ticket->id, $clockStart);
         $this->stages->recomputeTicket($ticket->id);
     }
 
