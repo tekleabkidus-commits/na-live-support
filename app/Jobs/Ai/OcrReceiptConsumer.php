@@ -39,6 +39,9 @@ final class OcrReceiptConsumer extends MediaHookConsumer
 
             $messages->updateMediaItem($message, $index, ['ocr_ref' => ['fields' => $decoded, 'provider' => $result['provider']]]);
         } catch (AllProvidersExhausted $outage) {
+            if ($outage->switchedOff) {
+                return; // ADR 0026: no AI on this platform — nothing to do, nothing failed
+            }
             throw $outage; // FS-03 via the queue's own retry/dead-letter path
         }
     }

@@ -148,11 +148,16 @@ final class NormalizeInbound implements ShouldQueue
                     'kind' => $message->kind,
                 ]);
 
-            $batchTail->recordArrival($message->conversation_id, $message->identifier());
+            // Only the customer's messages form a burst. A staff reply from the phone (Doc 05
+            // FR-11) must not take the tail: the customer message still waiting behind it would
+            // be dropped as "superseded" and nobody would handle it.
+            if ($message->author_type === 'customer') {
+                $batchTail->recordArrival($message->conversation_id, $message->identifier());
 
-            ConfirmBatchTail::dispatch($message->conversation_id, $message->identifier())
-                ->onQueue($registry->inboundFamily($this->channel))
-                ->delay(2);
+                ConfirmBatchTail::dispatch($message->conversation_id, $message->identifier())
+                    ->onQueue($registry->inboundFamily($this->channel))
+                    ->delay(2);
+            }
 
             // FR-10 step 5: one media job PER ITEM, on the isolated media family
             // (FS-03). Quarantined messages keep their placeholders unfetched —

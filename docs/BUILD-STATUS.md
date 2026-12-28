@@ -297,6 +297,42 @@ committed test.
   button, and the screen has no way to add a person to a team.
 - A person who opens a link they may not use, signed out, is still returned to that link after login and refused.
 
+## FIRST LIVE DAY — TWO BUGS FIXED (2026-12-28; Doc 05 FR-11/BR-03, Doc 09 §4.2, ADR 0026)
+
+**1. The owner wrote from the phone and the person got the robot's greeting and a ticket.** Such a message is stored as
+`direction=in, author_type=agent`. The pipeline looked at the direction only. Six places asked the wrong question; now only
+a message the **customer** wrote
+
+| does this | where | document |
+|---|---|---|
+| is classified, answered or handed over | `InboundClassification::run()` | Doc 09 §4.2 |
+| is part of the text the AI reads | `burstText()` | Doc 09 EC-01 |
+| takes the "last message" place. The owner's message used to hide a waiting customer message | `NormalizeInbound` | Doc 09 EC-01 |
+| reopens a finished ticket or opens the next one | `TicketReopenConsumer` | Doc 06 FR-08/FR-10/EC-09; owner ruling 2026-12-28 for a resolved ticket |
+| starts a "message received" rule (a rule can send an answer) | `AutomationEventConsumer` | Doc 12 FR-01 |
+| starts the "answer the customer" clock | `SlaLifecycleConsumer` | Doc 12 FR-09 |
+
+The owner's message still stands in the thread, with its photos. The AI disclosure sentence is unchanged (N-08).
+
+**2. With AI switched off, `ops:doctor` warned about failed jobs.** The ticket subject, the voice transcript and the receipt
+reading each failed three times. Now they end quietly when the platform has AI switched off (`EGRESS_OFF`). A provider that
+is on and does not answer, a wrong address, or a chain where only one provider is off still ends as a visible failed job.
+Checked and already quiet: classification, handoff summary, copilot panel, knowledge-base index, rule AI tasks, nightly and
+hourly supervisor. Not changed: the knowledge-base "write" and "translate" jobs. A person starts those, so a failure is news.
+
+**Proven by** `OwnerPhoneNoAutoAnswerTest` (12; real webhook, every registered consumer, AI off and AI on) and
+`AiSwitchedOffTest` (12; real queue worker). Old code: 12 of 12 and 3 of 12 red. With any one of the six guards removed, tests
+go red. Related suites: 748 tests, 2 skipped by their own rules, 8 red at first for sandbox reasons and green when run in the
+right shape. `make lint` exit 0, `make gates` 17/17. Output: `docs/evidence/owner-phone/`.
+
+**Found on the way, older than this work, NOT fixed here:**
+- **The reply clock never stops when an agent answers.** `SlaLifecycleConsumer::isPublicStaffMessage()` looks for the author
+  `staff`; the database only knows `agent` (Doc 12 FR-09).
+- **Every new ticket's routing ends with a false "engine error".** On a real worker `ticket.routed` is published outside a
+  transaction and refused. The ticket does reach its queue, but the event is lost and an alarm is recorded (Doc 11 FR-12).
+- **AI on: a customer's second message within five minutes can be ignored.** The "last message" mark of the first one is
+  still there (Doc 09 EC-01). It matters before AI is switched on.
+
 ## LAUNCH PREP — LARAVEL CLOUD (2026-12-27; ADR 0026–0032; Doc 18, partly; not a document close-out)
 
 Owner ruling: the pilot runs on Laravel Cloud, Telegram only, on Postgres 17, with a hosted search and a hosted

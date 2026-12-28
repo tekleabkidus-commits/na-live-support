@@ -1,0 +1,17 @@
+$ pest OwnerPhoneNoAutoAnswerTest
+{'tool': 'pest', 'result': 'passed', 'tests': 12, 'passed': 12, 'assertions': 85, 'duration_ms': 17750}
+$ pest AiSwitchedOffTest EgressGuardTest ReopenConsumerDrillTest ReopenAutoCloseTest
+{'tool': 'pest', 'result': 'passed', 'tests': 69, 'passed': 69, 'assertions': 261, 'duration_ms': 8853}
+
+$ 139 related test files, three isolated databases (reds are sandbox limits, see below)
+{'tests': 748, 'passed': 738, 'failed': 1, 'errors': 7, 'skipped': 2, 'assertions': 7963}
+ F | BroadcastFamilyTest.php | BroadcastFamilyTest::it_the_server_pushes_to_the_internal_Reverb_address__never_to_the_host_a_browser_dials | Expecting 'localhost' not to be 'localhost'.
+ F | LaneSupervisorTest.php | LaneSupervisorTest::it_serves_every_active_tenant__picks_up_a_NEW_one_without_a_restart__revives_a_dead_worker__drops_a_paused_tenant__and_stops_clean | never happened within 20s: the first tenant's reply is sent lanes:supervise: worker started for tenant 01a2bc05-7899-
+ F | Process.php | LaneSupervisorTest::it_waits_instead_of_dying_while_the_database_is_not_there_yet__and_still_stops_clean | The process has been signaled with signal "11".
+ F | SubjectTest.php | SubjectTest::FR_03__Doc_09_s_seam_writes_the_subject_and_marks_it_ai_authored | Call to undefined function creationFixture()
+ F | SubjectTest.php | SubjectTest::FR_03__the_AI_seam_never_overwrites_a_subject_that_already_exists | Call to undefined function creationFixture()
+ F | SubjectTest.php | SubjectTest::FR_03__a_staff_edit_needs_tickets_edit__and_the_source_label_follows_the_editor | Call to undefined function creationFixture()
+ F | SubjectTest.php | SubjectTest::FR_03__a_subject_may_be_absent_but_may_not_be_blanked_to_an_empty_string | Call to undefined function creationFixture()
+ F | SubjectTest.php | SubjectTest::EC_11__a_failed_generation_leaves_the_subject_NULL_—_no_sentinel__no_error_text__ticket_still_usable | Call to undefined function creationFixture()
+
+Run again in the right shape: SubjectTest with its sibling files 16 passed; LaneSupervisorTest 5 passed; BroadcastFamilyTest with REVERB_INTERNAL_HOST set, as .env.example has it, passed.
