@@ -544,6 +544,15 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
+## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
+
+`ClassifyPipelineTest` failed in one GitHub run on 1b7c781 and passed in the other. One message has two records in
+`ai_decisions`: the classification and the hand-over. Both carry the same `created_at` inside a test, and two cases took
+"the first" without naming which one. Both now ask for the classification and require exactly one. No product code changed.
+
+**Proven.** With the two records stored in the other order, the old test gives GitHub's error (2 failed) and the fixed test
+passes. Output: `docs/evidence/ai-test-order/`.
+
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
 **Power (R-D13-6):** BAT1 2026-10-20 at the close battery: BatteryStatus 1 (discharging), 73% — figures indicative; the wall-power timing legs' on-AC verdicts stand from the step-13 sitting (161/0) and D✓.
