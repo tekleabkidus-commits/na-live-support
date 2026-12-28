@@ -53,7 +53,9 @@ function workUntilDone(string $job, string $eventId): void
     $tenantId = app(App\Support\Tenancy\TenantContext::class)->tenantId();
     dispatch(new $job($eventId));
     expect(DB::table('jobs')->count())->toBe(1, 'nothing was queued — the test would prove nothing');
-    Artisan::call('queue:work', ['connection' => 'database', '--queue' => 'ai,ai-background', '--stop-when-empty' => true, '--sleep' => 0]);
+    // --memory: the worker runs inside the test process. A full run is over the default 128 MB, and
+    // the worker would then stop after the first attempt.
+    Artisan::call('queue:work', ['connection' => 'database', '--queue' => 'ai,ai-background', '--stop-when-empty' => true, '--sleep' => 0, '--memory' => 1024]);
     expect(DB::table('jobs')->count())->toBe(0);
     bindTenant($tenantId);
 }
