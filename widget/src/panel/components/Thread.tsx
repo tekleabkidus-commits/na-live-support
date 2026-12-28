@@ -172,7 +172,7 @@ const QueueCard: FunctionComponent = () => {
 const FOLD = 200;
 
 export const Thread: FunctionComponent<{
-    onStar: (token: string, score: number) => void;
+    onStar: (token: string, score: number) => Promise<boolean>;
     onShortcut: (label: string) => void;
     onLoadEarlier: () => void;
 }> = ({ onStar, onShortcut, onLoadEarlier }) => {
@@ -247,23 +247,26 @@ export const Thread: FunctionComponent<{
 // One score per token+value, including a press whose click is then cancelled
 // and a remount of the same star during that gesture. A different star still
 // sends (the 1 h edit window). Keyboard activation is click-only, so both
-// events share this guard.
+// events share this guard. A score the server did NOT take is forgotten again:
+// the customer's next press on that star must send it.
 const postedStars = new Set<string>();
 function postStar(
     token: string,
     score: number,
-    onStar: (token: string, score: number) => void,
+    onStar: (token: string, score: number) => Promise<boolean>,
 ): void {
     const key = token + '\0' + String(score);
     if (postedStars.has(key)) return;
     postedStars.add(key);
-    onStar(token, score);
+    void onStar(token, score).then((taken) => {
+        if (!taken) postedStars.delete(key);
+    });
 }
 
 /** D16/D17: the CSAT star row inline — a radiogroup; the thread simply carries on after it (BR-04). */
 export const StarRow: FunctionComponent<{
     token: string;
-    onStar: (token: string, score: number) => void;
+    onStar: (token: string, score: number) => Promise<boolean>;
 }> = ({ token, onStar }) => (
     <section class="nlw-queue" data-role="csat">
         <strong>{t('csat.question')}</strong>

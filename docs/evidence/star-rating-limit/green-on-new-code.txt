@@ -1,0 +1,11 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Security\WidgetThrottleSeparationTest
+  ✓ it SEC-05: a full minute of beacons from one address does not refus… 2.64s
+  ✓ it T-08: a full minute of star ratings from one address does not us… 1.14s
+  ✓ it SEC-05: the rating door is still limited — the 31st in one minut… 0.27s
+  ✓ it T-08: the beacon door is still limited — the 121st in one minute… 1.02s
+
+  Tests:    4 passed (8 assertions)
+  Duration: 5.14s
+

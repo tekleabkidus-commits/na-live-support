@@ -147,6 +147,30 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## AFTER LAUNCH PREP — A STAR RATING IS NOT LOST (2026-12-28; Doc 12 FR-25/SEC-05, Doc 13 T-08; not a document close-out)
+
+**The bug.** Star ratings (30 a minute) and the widget's "beacon" signals (120 a minute) used one shared counter per internet
+address, because Laravel counts every plain `throttle:N,1` route together. Opening the chat sends two signals. After 30 in
+one minute the next star rating was refused. The widget showed nothing, and pressing the same star again sent nothing.
+
+**Built**
+- Each route names its own counter (`routes/api.php`). Both limits keep their numbers.
+- A score the server did not take is forgotten by the widget, so the next press on that star sends it (`Thread.tsx`). A score
+  that was taken is still sent only once.
+
+**Proven** — `WidgetThrottleSeparationTest` (4): the two tests for the bug are red on the old code; the other two hold the two
+limits. The real star row in Chromium, old and new code, mouse and keyboard: the old one never sends again, the new one
+does. Security, Contract, Csat, Widget and Webchat tests: 396 passed, 7 skipped by their own rules. `make lint` exit 0,
+`make gates` 17/17. Output: `docs/evidence/star-rating-limit/`.
+
+**Not proven here**
+- The new browser test in `widget-csat.spec.ts` runs in CI only.
+- That this ends the unstable `widget-csat.spec.ts:7`. It fits what that test sees, but CI's recording could not be opened
+  from the sandbox. `widget-frames.spec.ts:126` is a different matter and still open.
+
+**Known limits**
+- More than 30 ratings in one minute from one address are still refused. The customer can press again; no message tells them.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced

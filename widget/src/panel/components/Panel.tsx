@@ -27,7 +27,7 @@ interface Props {
     onSend: (text: string, media?: { reference: string; mime: string }) => void;
     onTranscript: () => void;
     onTyping: () => void;
-    onStar: (token: string, score: number) => void;
+    onStar: (token: string, score: number) => Promise<boolean>;
     onLoadEarlier: () => void;
     onShortcut: (s: Shortcut) => void;
     onLanguage: (code: string) => void;

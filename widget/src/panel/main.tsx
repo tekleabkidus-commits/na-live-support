@@ -789,8 +789,10 @@ function PanelFrame(): preact.JSX.Element {
             onTranscript={() => void downloadTranscript()}
             onTyping={() => void api.typing()}
             onLoadEarlier={() => void loadEarlier(api)}
-            onStar={(token, score) => {
-                void api.csat(token, score).then(() => sync(api));
+            onStar={async (token, score) => {
+                const taken = await api.csat(token, score);
+                void sync(api);
+                return taken;
             }}
             onShortcut={onShortcut}
             onLanguage={(code) => void setLanguage(code)}

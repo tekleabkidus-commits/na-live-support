@@ -32,3 +32,37 @@ test('D16/D17: the star row arrives after resolve; a star scores; the visitor ke
         /new chat|chat has ended|start over/i,
     );
 });
+
+test('FR-25: a score the server refused is not lost — the next press on the same star sends it', async ({
+    page,
+}) => {
+    const answers: number[] = [];
+    page.on('response', (r) => {
+        if (r.url().includes('/api/widget/v1/csat')) answers.push(r.status());
+    });
+    // The server is busy ONCE. The answer waits until the first press is over, so press and answer never overlap.
+    await page.route(
+        '**/api/widget/v1/csat',
+        async (route) => {
+            await new Promise((done) => setTimeout(done, 500));
+            await route.fulfill({ status: 429, contentType: 'application/json', body: '{}' });
+        },
+        { times: 1 },
+    );
+    const { panel } = await openWidget(page);
+    await sendFromPanel(panel, 'csat: the first press is refused');
+    harness('handoff');
+    harness('agent-join');
+    harness('staff-reply', '--text=Glad it arrived');
+    harness('resolve');
+    const stars = panel.locator('[data-role=csat] [role=radio]');
+    await expect(stars).toHaveCount(5, { timeout: 20000 });
+    await stars.nth(3).click();
+    await expect.poll(() => answers, { timeout: 10000 }).toEqual([429]);
+    await stars.nth(3).click();
+    await expect.poll(() => answers, { timeout: 10000 }).toEqual([429, 200]);
+    // taken now: one more press on the same star sends nothing
+    await stars.nth(3).click();
+    await page.waitForTimeout(1000);
+    expect(answers).toEqual([429, 200]);
+});

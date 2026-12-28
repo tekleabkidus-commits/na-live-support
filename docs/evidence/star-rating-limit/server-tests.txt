@@ -1,0 +1,3 @@
+Security, Contract, Feature/Csat, Feature/Widget and Feature/Webchat on the new code
+  Tests:    7 skipped, 396 passed (7792 assertions)
+exit 0

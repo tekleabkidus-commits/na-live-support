@@ -508,7 +508,9 @@ Route::group([], function (): void {
         // SURVEY TOKEN is the credential (hash compare in the domain door), so
         // no visitor guard sits here — same trust shape as /session issuance;
         // throttled at the route on top of the in-door per-token counter.
-        Route::middleware(['tenant:widget_key', App\Http\Middleware\WidgetCors::class, 'tenant.state:inbound', 'throttle:30,1'])
+        // The third part NAMES the count: a plain `throttle:N,1` is counted per address
+        // for every such route together, and the beacons below used up the ratings' share.
+        Route::middleware(['tenant:widget_key', App\Http\Middleware\WidgetCors::class, 'tenant.state:inbound', 'throttle:30,1,widget-csat'])
             ->post('csat', [App\Http\Controllers\Widget\CsatController::class, 'store'])
             ->name('csat.widget.submit');
 
@@ -517,7 +519,7 @@ Route::group([], function (): void {
         // visitor guard — widget key + CORS + tenant state only, the /session
         // shape — and answers 204 to everything (NFR-06: a beacon never errors a
         // visitor). The widget key's own quota bounds it.
-        Route::middleware(['tenant:widget_key', App\Http\Middleware\WidgetCors::class, 'tenant.state:inbound', 'throttle:120,1'])
+        Route::middleware(['tenant:widget_key', App\Http\Middleware\WidgetCors::class, 'tenant.state:inbound', 'throttle:120,1,widget-beacon'])
             ->post('beacon', [App\Http\Controllers\Widget\WidgetBeaconController::class, 'store'])
             ->name('widget.beacon');
 

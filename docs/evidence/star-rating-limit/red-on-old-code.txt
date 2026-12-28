@@ -1,0 +1,50 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Security\WidgetThrottleSeparationTest
+  ⨯ it SEC-05: a full minute of beacons from one address does not refus… 2.85s
+  ⨯ it T-08: a full minute of star ratings from one address does not us… 1.10s
+  ✓ it SEC-05: the rating door is still limited — the 31st in one minut… 0.30s
+  ✓ it T-08: the beacon door is still limited — the 121st in one minute… 1.12s
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Security\WidgetThrottleSeparationTest > it SEC-05: a full m…
+  Failed asserting that 429 is identical to 404.
+
+  at tests/Security/WidgetThrottleSeparationTest.php:57
+     53▕ it('SEC-05: a full minute of beacons from one address does not refuse a star rating', function (): void {
+     54▕     $key = throttleScene();
+     55▕
+     56▕     expect(throttleProbes($key, 'beacon', 120))->toBe([204])
+  ➜  57▕         ->and(throttleProbe($key, 'csat'))->toBe(404);
+     58▕ });
+     59▕
+     60▕ it('T-08: a full minute of star ratings from one address does not use up the beacons', function (): void {
+     61▕     $key = throttleScene();
+
+  1   tests/Security/WidgetThrottleSeparationTest.php:57
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Security\WidgetThrottleSeparationTest > it T-08: a full min…
+  Failed asserting that two arrays are identical.
+   Array &0 [
+       0 => 204,
+  +    1 => 429,
+   ]
+
+
+  at tests/Security/WidgetThrottleSeparationTest.php:64
+     60▕ it('T-08: a full minute of star ratings from one address does not use up the beacons', function (): void {
+     61▕     $key = throttleScene();
+     62▕
+     63▕     expect(throttleProbes($key, 'csat', 30))->toBe([404])
+  ➜  64▕         ->and(throttleProbes($key, 'beacon', 120))->toBe([204]);
+     65▕ });
+     66▕
+     67▕ it('SEC-05: the rating door is still limited — the 31st in one minute is refused', function (): void {
+     68▕     $key = throttleScene();
+
+  1   tests/Security/WidgetThrottleSeparationTest.php:64
+
+
+  Tests:    2 failed, 2 passed (8 assertions)
+  Duration: 5.44s
+
