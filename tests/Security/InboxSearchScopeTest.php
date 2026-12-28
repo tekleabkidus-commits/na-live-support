@@ -263,3 +263,25 @@ it('RULING D4/SCOPE: an Own-scoped viewer\'s palette shows ONLY their own custom
         dropCustomersSearchIndex();
     }
 });
+
+it('T-04: indexing one more change is ONE task for the search server — an index that has its settings is not created and set again', function (): void {
+    [, , $ticket] = ticketFixture('open');
+    $ticketId = $ticket->identifier();
+    $search = app(SearchIndex::class);
+    app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($ticketId);
+
+    try {
+        indexTicketFor($ticketId);
+        $tasks = fn (): int => $search->client()->getTasks((new Meilisearch\Contracts\TasksQuery)->setIndexUids([$search->ticketsIndexName()]))->getTotal();
+        $before = $tasks();
+        expect($before)->toBeGreaterThan(1, 'the first one creates the index and its settings');
+
+        indexTicketFor($ticketId);
+
+        expect($tasks())->toBe($before + 1);
+        // The scope filters stand on these: without them a filtered search is an error, not a leak.
+        expect($search->client()->index($search->ticketsIndexName())->getFilterableAttributes())->toBe(['assignee_id', 'department_id']);
+    } finally {
+        dropTenantIndexes();
+    }
+});

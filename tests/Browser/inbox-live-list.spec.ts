@@ -203,3 +203,30 @@ test('EC-09: the active queue view is removed mid-shift → toast (role=status, 
         timeout: 8000,
     });
 });
+
+test('FR-12: a slow answer for the view that was left never shows its tickets under the new view', async ({
+    page,
+}) => {
+    await login(page);
+    await page.setViewportSize(V1440);
+    let release = (): void => undefined;
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    let delivered = false;
+    await page.route('**/inbox/list?view=my_open**', async (route) => {
+        const response = await route.fetch();
+        await slow;
+        await route.fulfill({ response });
+        delivered = true;
+    });
+    await page.goto('/inbox');
+    await dismissCoachMarks(page);
+    await page.locator('[data-view="unassigned"]').first().click();
+    await expect(page.locator('[data-ticket]', { hasText: 'Kidist Haile' })).toBeVisible();
+    const order = await page.evaluate(() => window.__inboxList.state().order);
+
+    release();
+    await expect.poll(() => delivered).toBe(true);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.__inboxList.state().order)).toEqual(order);
+    await expect(page.locator('[data-ticket]', { hasText: 'Kidist Haile' })).toBeVisible();
+});

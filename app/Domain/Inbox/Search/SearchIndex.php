@@ -7,6 +7,7 @@ namespace App\Domain\Inbox\Search;
 use App\Support\Tenancy\TenantContext;
 use Meilisearch\Client;
 use Meilisearch\Endpoints\Indexes;
+use Meilisearch\Exceptions\ApiException;
 
 /**
  * T-04's index layer — Meilisearch's FIRST real consumer (running substrate
@@ -49,38 +50,45 @@ final class SearchIndex
         return 't'.str_replace('-', '', $this->context->tenantId()).'_messages';
     }
 
-    /** Create-if-missing with the T-04 settings; idempotent (settings re-apply is a no-op update). */
     public function ensureTickets(): Indexes
     {
-        $client = $this->client();
-        $name = $this->ticketsIndexName();
-
-        $task = $client->createIndex($name, ['primaryKey' => 'id']);
-        $client->waitForTask($task['taskUid']);
-
-        $index = $client->index($name);
-        $settings = $index->updateSettings([
-            'filterableAttributes' => ['department_id', 'assignee_id'],
-            'searchableAttributes' => ['number', 'subject', 'tags', 'customer_display_name', 'customer_username', 'customer_phone'],
-        ]);
-        $client->waitForTask($settings['taskUid']);
-
-        return $index;
+        return $this->ensure(
+            $this->ticketsIndexName(),
+            ['number', 'subject', 'tags', 'customer_display_name', 'customer_username', 'customer_phone'],
+        );
     }
 
     public function ensureMessages(): Indexes
     {
+        return $this->ensure($this->messagesIndexName(), ['body']);
+    }
+
+    /**
+     * Create-if-missing with the T-04 settings. An index that has them already is only read:
+     * creating and setting it again are two server tasks to wait for, and IndexSearchDocuments
+     * comes through here for every ticket event — on the queue that also puts new tickets into
+     * the inbox lists, which then appeared seconds late.
+     *
+     * @param  list<string>  $searchable
+     */
+    private function ensure(string $name, array $searchable): Indexes
+    {
         $client = $this->client();
-        $name = $this->messagesIndexName();
-
-        $task = $client->createIndex($name, ['primaryKey' => 'id']);
-        $client->waitForTask($task['taskUid']);
-
         $index = $client->index($name);
-        $settings = $index->updateSettings([
-            'filterableAttributes' => ['department_id', 'assignee_id'],
-            'searchableAttributes' => ['body'],
-        ]);
+        $filterable = ['assignee_id', 'department_id']; // the server answers in this order
+
+        try {
+            if ($index->getFilterableAttributes() === $filterable && $index->getSearchableAttributes() === $searchable) {
+                return $index;
+            }
+        } catch (ApiException $e) {
+            if ($e->errorCode !== 'index_not_found') {
+                throw $e;
+            }
+            $client->waitForTask($client->createIndex($name, ['primaryKey' => 'id'])['taskUid']);
+        }
+
+        $settings = $index->updateSettings(['filterableAttributes' => $filterable, 'searchableAttributes' => $searchable]);
         $client->waitForTask($settings['taskUid']);
 
         return $index;
