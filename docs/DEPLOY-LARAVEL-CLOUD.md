@@ -67,8 +67,9 @@ Set a spending limit in Laravel Cloud: **Organization > Settings > Billing > Spe
 Use alerts only: the other choice switches the platform off when the limit is reached.
 
 Why 4 GiB for the worker: with no work at all, its 17 worker groups already used 1.6 GiB in our
-test, and the relay, the lanes and the scheduler about 0.15 GiB more. When it is busy, Horizon may
-double its workers (34), so we expect up to about 3.5 GiB; that was not measured. Each further company
+test, and the relay, the lanes and the scheduler about 0.15 GiB more. An 18th group (search, ADR 0034)
+adds about 0.1 GiB; it was added after that test. When it is busy, Horizon may
+double its workers (36), so we expect up to about 3.7 GiB; that was not measured. Each further company
 adds one small lane process (about 50 MB). The web size was not measured either;
 start with 2 GiB and look at the graph after a week.
 

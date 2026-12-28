@@ -118,6 +118,7 @@ return [
         'redis:audit' => 60,
         // ADR 0024: a live-screen push that waits is a stale screen.
         'redis:broadcasts' => 15,
+        'redis:search' => 300, // late search results, nothing else
     ],
 
     /*
@@ -475,6 +476,23 @@ return [
             'timeout' => 15,
             'nice' => 0,
         ],
+        // ADR 0034: writing to the search server (tickets, customers, articles). Each write waits
+        // for that server; on `automation` a burst of messages held new tickets out of the inbox
+        // lists for as long as it took to index them. ONE process: a second one could store an
+        // older copy of the same row last.
+        'search' => [
+            'connection' => 'redis',
+            'queue' => ['search'],
+            'balance' => 'auto',
+            'autoScalingStrategy' => 'time',
+            'maxProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 60,
+            'nice' => 10,
+        ],
     ],
 
     'environments' => [
@@ -494,6 +512,7 @@ return [
             'outbox-relay' => ['maxProcesses' => 2],
             'audit' => ['maxProcesses' => 2],
             'broadcasts' => ['maxProcesses' => 1],
+            'search' => ['maxProcesses' => 1],
         ],
 
         // Local runs every family with a single process each — the families
@@ -514,6 +533,7 @@ return [
             'outbox-relay' => ['maxProcesses' => 1],
             'audit' => ['maxProcesses' => 1],
             'broadcasts' => ['maxProcesses' => 1],
+            'search' => ['maxProcesses' => 1],
         ],
     ],
 
