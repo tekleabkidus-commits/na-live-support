@@ -151,6 +151,7 @@ it('guards every client the platform really uses there', function (): void {
     expect(fn () => app(MediaFetcher::class)->fetch('https://169.254.169.254/latest', 1024))->toThrow(RuntimeException::class, 'refused');
 
     // Live updates and storage refuse an address that is not theirs.
+    expect(Broadcast::connection('reverb'))->toBeInstanceOf(App\Support\Realtime\NamedConnectionBroadcaster::class); // and still name every connection (Doc 07 SEC-01)
     config(['services.reverb.internal_host' => 'other.laravel.cloud']);
     expect(fn () => Broadcast::connection('reverb')->broadcast(['x'], 'e'))->toThrow(Illuminate\Broadcasting\BroadcastException::class, 'refused');
     config(['filesystems.disks.media.endpoint' => 'https://evil.example', 'filesystems.disks.media.bucket' => 'b']);

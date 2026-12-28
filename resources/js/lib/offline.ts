@@ -7,8 +7,11 @@
 //
 //   jitter (0–10 s, EC-08) → GET /inbox/sync?cursor (T-07, the SINGLE path)
 //     → 429? honor Retry-After with backoff, try again (EC-08's shed)
+//     → 401/403/419, or sent to the login page? the person was signed out or may not be here: reload
 //     → anchor server clock (EC-07) · compare build_id (FR-30, passive)
-//     → overflow? full refetch of the active views : apply the event slice
+//     → listen again (liveFeed.ts), with the channels of the rights they have NOW
+//     → and only then refetch what is on screen: whatever happened before we were
+//       listening is in that answer, whatever happens after it arrives live
 //     → flush queued sends IN ORDER with their minted idempotency keys
 //       (SS-03: zero dupes — the key, not optimism, is the guarantee)
 //
@@ -18,9 +21,13 @@
 // mid-flush stops the flush where it stands; order is preserved for the next
 // attempt because nothing after the stall was attempted.
 //
-// Production sockets (Reverb) will call signalDrop()/signalUp() from their
-// connection callbacks — the same seam the browser events and the test hook
-// drive. The machine does not care who noticed the drop.
+// The live feed calls signalDrop()/catchUp() from its callbacks — the same seam
+// the browser events and the test hook drive. The machine does not care who
+// noticed the drop.
+//
+// When HTTP works but the WebSocket does not, the machine goes back to `online`:
+// nobody may be kept from answering a customer because live updates are off. The
+// amber pill stays (Workspace.vue) and poll() brings the news meanwhile.
 
 import { anchorServerNow } from './serverClock';
 import {
@@ -33,13 +40,40 @@ import {
 } from './sendQueue';
 import { useInboxConnection } from '../stores/inbox/connection';
 
+/** The parts of T-07's answer the page renders from. */
+export type SyncedState = {
+    views: { key: string; hash: string; count: number }[];
+    queues: { id: string; name: string; count: number }[];
+};
+
+/**
+ * The tickets and conversations a sync slice is about, or `null` for "assume everything".
+ * The ids live in each event's PAYLOAD (Doc 01 T-04's envelope) — reading them one level
+ * higher found nothing, ever, and the slice was silently ignored.
+ */
+export function idsInSlice(events: { payload?: Record<string, unknown> | null }[]): Set<string> {
+    const ids = new Set<string>();
+    for (const event of events) {
+        for (const [key, value] of Object.entries(event.payload ?? {})) {
+            if (/(^|_)(ticket|conversation)_id$/.test(key) && typeof value === 'string') {
+                ids.add(value);
+            }
+        }
+    }
+    return ids;
+}
+
 type MachineOptions = {
     buildId: string;
     xsrf: () => string;
-    /** Sync produced a bounded event slice — the tickets it names get refetched. */
-    onEvents: (ticketIds: string[]) => void;
-    /** Sync overflowed (T-07): abandon deltas, refetch the active view whole. */
-    onOverflow: () => void;
+    /** Every successful sync: the channel hashes and counts of the rights they have now. */
+    onSynced: (state: SyncedState) => void;
+    /** Start listening again; `false` = the WebSocket could not be reached. */
+    listen: () => Promise<boolean>;
+    /** Refetch what is on screen. `null` = everything, else only what these ids touch. */
+    onCaughtUp: (changed: Set<string> | null) => void;
+    /** The server no longer accepts this person here. */
+    onSignedOut: () => void;
     /** §13 / B12-A01 AC-09: offline transitions + flush outcomes are ANNOUNCED. */
     announce: (message: string) => void;
     /** A flushed send landed — the thread refreshes to show the real bubble. */
@@ -50,6 +84,8 @@ let options: MachineOptions | null = null;
 let jitterMaxMs = 10_000;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectAttempt = 0;
+// The page is being left (or reloaded): that goes wherever it was told to go.
+let leavingPage = false;
 
 function store(): ReturnType<typeof useInboxConnection> {
     return useInboxConnection();
@@ -59,6 +95,11 @@ export function initOfflineMachine(opts: MachineOptions): void {
     options = opts;
     window.addEventListener('offline', () => signalDrop('browser-offline'));
     window.addEventListener('online', () => signalUp());
+    window.addEventListener('beforeunload', () => {
+        leavingPage = true;
+        // Not every one of them ends the page: a file download, or "stay on this page".
+        setTimeout(() => (leavingPage = false), 10_000);
+    });
     // A previous session may have died with sends still queued (B12-A01
     // AC-07's reload case): mirror them, then flush if we are online.
     void refreshQueueMirror().then(() => {
@@ -73,7 +114,7 @@ export function setJitterMax(ms: number): void {
     jitterMaxMs = ms;
 }
 
-export function signalDrop(reason: string): void {
+export function signalDrop(reason: string, jitterMs: number = jitterMaxMs): void {
     const connection = store();
     if (connection.state !== 'online') {
         return;
@@ -85,7 +126,7 @@ export function signalDrop(reason: string): void {
         typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting';
     options?.announce(reason === 'browser-offline' ? 'offline' : 'reconnecting');
     if (connection.state === 'reconnecting') {
-        scheduleReconnect();
+        scheduleReconnect(jitterMs);
     }
 }
 
@@ -98,15 +139,88 @@ export function signalUp(): void {
     scheduleReconnect();
 }
 
-function scheduleReconnect(): void {
+function scheduleReconnect(jitterMs: number = jitterMaxMs): void {
     if (reconnectTimer !== null) {
         return;
     }
-    const jitter = Math.floor(Math.random() * (jitterMaxMs + 1));
+    const jitter = Math.floor(Math.random() * (Math.min(jitterMs, jitterMaxMs) + 1));
     reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
         void attemptReconnect();
     }, jitter);
+}
+
+function retryIn(ms: number): void {
+    reconnectAttempt += 1;
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        void attemptReconnect();
+    }, ms);
+}
+
+/** One T-07 round trip: its answer applied, or the milliseconds to wait before another. */
+async function sync(): Promise<{ changed: Set<string> | null } | { waitMs: number } | null> {
+    if (options === null) {
+        return null;
+    }
+    const connection = store();
+    const slower = Math.min(30_000, 2_000 * 2 ** Math.min(reconnectAttempt + 1, 4));
+    let response: Response;
+    try {
+        const cursor = connection.syncCursor;
+        response = await fetch(
+            '/inbox/sync' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''),
+            { headers: { Accept: 'application/json' } },
+        );
+    } catch {
+        // Still down — the browser online event or the next signalUp retries;
+        // hold a slow heartbeat so a silent recovery is still found.
+        return { waitMs: slower };
+    }
+
+    if (response.status === 429) {
+        // EC-08: the server is shedding a storm — honor it, with headroom.
+        const retryAfter = Number(response.headers.get('Retry-After') ?? '0');
+        const backoff = Math.min(30_000, 1_000 * 2 ** Math.min(reconnectAttempt + 1, 5));
+        return {
+            waitMs: Math.max(retryAfter * 1000, backoff) + Math.floor(Math.random() * 1_000),
+        };
+    }
+    // A page route sends a signed-out person to the login page: a redirect, not a 401.
+    if (response.redirected || [401, 403, 419].includes(response.status)) {
+        if (!leavingPage) {
+            options.onSignedOut();
+            return null;
+        }
+        return { waitMs: slower }; // still here then? ask again
+    }
+    if (!response.ok) {
+        return { waitMs: slower };
+    }
+
+    const body = (await response.json()) as Partial<SyncedState> & {
+        events: { payload?: Record<string, unknown> | null }[];
+        next_cursor: string | null;
+        start_cursor?: string | null;
+        overflow: boolean;
+        server_now: string;
+        build_id: string;
+    };
+
+    anchorServerNow(body.server_now);
+    connection.syncCursor = body.next_cursor ?? body.start_cursor ?? null;
+
+    // FR-30: skew is a PASSIVE toast — never a forced reload, never
+    // mid-composition interruption. The banner renders from this flag.
+    if (body.build_id !== options.buildId) {
+        connection.skewDetected = true;
+    }
+    if (body.views && body.queues) {
+        options.onSynced({ views: body.views, queues: body.queues });
+    }
+
+    // T-07: an overflow means "abandon deltas, refetch whole".
+    return { changed: body.overflow ? null : idsInSlice(body.events) };
 }
 
 async function attemptReconnect(): Promise<void> {
@@ -114,88 +228,62 @@ async function attemptReconnect(): Promise<void> {
     if (connection.state === 'online' || options === null) {
         return;
     }
-    let response: Response;
-    try {
-        const cursor = connection.syncCursor;
-        response = await fetch(
-            '/inbox/sync' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''),
-            {
-                headers: { Accept: 'application/json' },
-            },
-        );
-    } catch {
-        // Still down — the browser online event or the next signalUp retries;
-        // hold a slow heartbeat so a silent recovery is still found.
-        reconnectAttempt += 1;
-        reconnectTimer = setTimeout(
-            () => {
-                reconnectTimer = null;
-                void attemptReconnect();
-            },
-            Math.min(30_000, 2_000 * 2 ** Math.min(reconnectAttempt, 4)),
-        );
+    const answer = await sync();
+    if (answer === null) {
         return;
     }
-
-    if (response.status === 429) {
-        // EC-08: the server is shedding a storm — honor it, with headroom.
-        const retryAfter = Number(response.headers.get('Retry-After') ?? '0');
-        reconnectAttempt += 1;
-        const backoff =
-            Math.max(
-                retryAfter * 1000,
-                Math.min(30_000, 1_000 * 2 ** Math.min(reconnectAttempt, 5)),
-            ) + Math.floor(Math.random() * 1_000);
-        reconnectTimer = setTimeout(() => {
-            reconnectTimer = null;
-            void attemptReconnect();
-        }, backoff);
+    if ('waitMs' in answer) {
+        retryIn(answer.waitMs);
         return;
     }
-    if (!response.ok) {
-        reconnectAttempt += 1;
-        reconnectTimer = setTimeout(
-            () => {
-                reconnectTimer = null;
-                void attemptReconnect();
-            },
-            Math.min(30_000, 2_000 * 2 ** Math.min(reconnectAttempt, 4)),
-        );
+    await options.listen();
+    if (!navigator.onLine) {
+        connection.state = 'offline'; // gone again meanwhile; its return starts over
         return;
     }
-
     reconnectAttempt = 0;
-    const body = (await response.json()) as {
-        events: { ticket_id?: string | null }[];
-        next_cursor: string | null;
-        overflow: boolean;
-        server_now: string;
-        build_id: string;
-    };
-
-    anchorServerNow(body.server_now);
-    connection.syncCursor = body.next_cursor;
-
-    // FR-30: skew is a PASSIVE toast — never a forced reload, never
-    // mid-composition interruption. The banner renders from this flag.
-    if (body.build_id !== options.buildId) {
-        connection.skewDetected = true;
-    }
-
-    if (body.overflow) {
-        options.onOverflow();
-    } else {
-        const ids = body.events
-            .map((event) => event.ticket_id)
-            .filter((id): id is string => typeof id === 'string' && id !== '');
-        if (ids.length > 0) {
-            options.onEvents([...new Set(ids)]);
-        }
-    }
-
     connection.state = 'online';
+    // Everything, not only the slice: the slice stops at the server's watermark, some
+    // seconds ago (A-33), and the last seconds are the ones we were not listening.
+    options.onCaughtUp(null);
     options.announce('online');
     await flushQueue();
+}
+
+let catchingUp = false;
+
+/**
+ * The live feed is up, or back, while the page itself never left `online`. `everything`:
+ * refetch all that is on screen; otherwise only what the slice says has changed.
+ */
+export async function catchUp(everything = true): Promise<void> {
+    if (catchingUp || store().state !== 'online' || options === null) {
+        return; // one is on its way already, or attemptReconnect() does the same
+    }
+    catchingUp = true;
+    const answer = await sync();
+    if (answer !== null && 'waitMs' in answer) {
+        setTimeout(() => {
+            catchingUp = false;
+            void catchUp(everything);
+        }, answer.waitMs);
+        return;
+    }
+    catchingUp = false;
+    if (answer !== null) {
+        options.onCaughtUp(everything ? null : answer.changed);
+    }
+}
+
+/** Without a WebSocket: ask what changed, refetch only that. Quiet when it fails. */
+export async function poll(): Promise<void> {
+    if (store().state !== 'online') {
+        return;
+    }
+    const answer = await sync();
+    if (answer !== null && 'changed' in answer) {
+        options?.onCaughtUp(answer.changed);
+    }
 }
 
 /** FR-29: an offline send is QUEUED, visibly, with its key minted at queue time. */

@@ -8,6 +8,7 @@ use App\Domain\Org\OrgRefused;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
+use App\Support\Realtime\LiveConnections;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -26,6 +27,7 @@ final class DepartmentAccess
         private readonly TenantContext $context,
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly LiveConnections $connections,
     ) {}
 
     /** @return array{department_id: string, queue_id: string} */
@@ -52,6 +54,7 @@ final class DepartmentAccess
             // ONE audit action for the ONE act (A-50 obligation 3).
             $this->audit->record('org.department.access_granted', 'user', $userId, AuditActor::Staff, ['user_id' => $userId, 'department_id' => $departmentId, 'queue_id' => $queueId], actorId: $actorId);
             $this->events->publish('queue.membership_changed', ['tenant_id' => $tenantId, 'queue_id' => $queueId, 'user_id' => $userId, 'change' => 'added', 'via' => 'direct']);
+            $this->connections->rightsChanged([$userId]); // Doc 07 SEC-01
         });
 
         return ['department_id' => $departmentId, 'queue_id' => $queueId];
@@ -70,6 +73,7 @@ final class DepartmentAccess
             foreach ($queueIds as $queueId) {
                 $this->events->publish('queue.membership_changed', ['tenant_id' => $tenantId, 'queue_id' => $queueId, 'user_id' => $userId, 'change' => 'removed', 'via' => 'direct']);
             }
+            $this->connections->rightsChanged([$userId]); // Doc 07 SEC-01
         });
     }
 }

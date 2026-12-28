@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Support\Egress\EgressGuard;
+use App\Support\Realtime\NamedConnectionBroadcaster;
 use Aws\Handler\Guzzle\GuzzleHandler;
-use Illuminate\Broadcasting\Broadcasters\PusherBroadcaster;
 use Illuminate\Broadcasting\BroadcastManager;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Filesystem\FilesystemManager;
@@ -38,14 +38,15 @@ final class EgressServiceProvider extends ServiceProvider
         $this->callAfterResolving(BroadcastManager::class, function (BroadcastManager $broadcast): void {
             $guard = $this->app->make(EgressGuard::class);
 
-            if ($guard->enforced()) {
-                $broadcast->extend('reverb', function (Application $app, array $config) use ($broadcast, $guard): PusherBroadcaster {
+            $broadcast->extend('reverb', function (Application $app, array $config) use ($broadcast, $guard): NamedConnectionBroadcaster {
+                if ($guard->enforced()) {
                     $options = is_array($config['client_options'] ?? null) ? $config['client_options'] : [];
                     $config['client_options'] = ['handler' => $guard->stack('live')] + $options;
+                }
 
-                    return new PusherBroadcaster($broadcast->pusher($config));
-                });
-            }
+                // Every private connection carries its user's name, or no connection can be closed (Doc 07 SEC-01).
+                return new NamedConnectionBroadcaster($broadcast->pusher($config));
+            });
         });
 
         $this->callAfterResolving('filesystem', function (FilesystemManager $files): void {
