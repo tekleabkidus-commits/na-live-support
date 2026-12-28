@@ -1,0 +1,40 @@
+PHPUnit 12.5.30 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.4.29
+Configuration: /app/phpunit.xml
+
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+......................                                            22 / 22 (100%)
+   PASS  Tests\Feature\Telegram\ReconnectClearsUnreachableTest
+  ✓ it the reported bug: disconnect, reconnect under a NEW id, admin co… 2.27s  
+  ✓ it the live tickets of today: the conversation ALREADY has the new…  0.62s  
+  ✓ it the admin confirms the same connection again: the marks of THAT…  0.51s  
+  ✓ it a paused connection removes nothing; when it becomes active the…  0.60s  
+  ✓ it a message on a pending, paused or revoked connection never remov… 0.58s  
+  ✓ it a message on a pending, paused or revoked connection never remov… 0.59s  
+  ✓ it a message on a pending, paused or revoked connection never remov… 0.52s  
+  ✓ it a message typed on the owner's phone does not remove the mark; t… 0.69s  
+  ✓ it C-09: every event delivered twice changes nothing more, and an o… 0.90s  
+  ✓ it N-01: two companies whose connections carry the SAME id — neithe… 1.26s  
+  ✓ it every ticket of the conversation follows, not only the open one:… 0.73s  
+  ✓ it a ticket resolved while the line was down is not locked when the… 0.78s  
+  ✓ it Doc 12 FR-08: the SLA pause follows the mark — it starts at the…  0.64s  
+  ✓ it the SLA stays paused while the reply window is closed, although…  0.70s  
+  ✓ it a clock that starts while the ticket is marked is paused too: st… 0.66s  
+  ✓ it the list row is read after the SLA consumer wrote the new due ti… 0.06s  
+  ✓ it the list row is read after the SLA consumer wrote the new due ti… 0.05s  
+  ✓ it the SLA return survives a failure in the middle: the retry arms…  0.56s  
+  ✓ it C-09: a message from BEFORE the disconnect, handled late, does n… 1.76s  
+  ✓ it Doc 06 FR-07: a resolved ticket whose auto-close was held by the… 0.56s  
+  ✓ it Doc 04 FR-11: a blocked customer's message is only stored — the…  0.65s  
+  ✓ it a disconnect that is being saved at this moment is waited for: t… 0.80s  
+
+  Tests:    22 passed (270 assertions)
+  Duration: 16.58s
+
+
+
+Time: 00:16.526, Memory: 76.50 MB
+
+OK (22 tests, 270 assertions)

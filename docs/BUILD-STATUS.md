@@ -592,6 +592,35 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
+## FIRST LIVE DAY — AFTER A RECONNECT, OLD TICKETS CAN BE ANSWERED AGAIN (2026-12-28; Doc 05 FR-10, Doc 06 BR-07/EC-10, Doc 12 FR-08; not a document close-out)
+
+**The bug.** A disconnect marks the open tickets `channel_unreachable`. `ChannelUnreachableWriter::clear()` existed, but nothing
+called it. After a reconnect Telegram gives a new connection id; the conversation moves to it and the ticket kept its mark forever.
+
+**Now**
+- A customer's message on an ACTIVE connection removes the mark of the conversation's tickets, in the message's own transaction,
+  also when the conversation has the new id already. The state is read again there, under a lock.
+- An admin's confirm, or paused → active, removes the marks of that connection's tickets.
+- Pending, paused, revoked, and a message typed on the owner's phone remove nothing. No ticket status is touched.
+- The list and Rescue follow, for every ticket of the conversation.
+- **The SLA pause really follows the mark.** Until now a disconnect showed "SLA paused" and the clock ran on: the SLA consumer
+  did not listen to `telegram.connection.revoked/active`. It does now, and a clock that starts while the ticket is marked is
+  paused too. It runs again when the mark is gone AND the reply window is not expired.
+- A resolved ticket whose auto-close was held by the mark gets its timer back when its connection is active again.
+
+**Proven.** `ReconnectClearsUnreachableTest` (22): webhook, admin door, composer, lane, relay, queued jobs. Old code: all red. New
+code: all green. Each guard removed alone turns a test red. Output: `docs/evidence/reconnect-clears-mark/`.
+
+**Known limits**
+- After a reconnect under a NEW id, a ticket stays locked until its customer writes once. Telegram's new id reaches the
+  conversation only with that message.
+- A message to the bot itself (no connection) and a message of a blocked customer (Doc 04 FR-11) do not remove the mark.
+- If the queue is so late that a disconnect is handled after the reconnect, that time is not taken off the SLA.
+- A customer who moves to a second support account in the same instant the first one disconnects can keep the mark until the
+  next message.
+- The SLA time shown in the ticket list can be one event late after a customer's message (older than this fix; the order of
+  that event's consumers is pinned by `ReopenConsumerDrillTest`).
+
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
 **Power (R-D13-6):** BAT1 2026-10-20 at the close battery: BatteryStatus 1 (discharging), 73% — figures indicative; the wall-power timing legs' on-AC verdicts stand from the step-13 sitting (161/0) and D✓.

@@ -1,0 +1,825 @@
+PHPUnit 12.5.30 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.4.29
+Configuration: /app/phpunit.xml
+
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+FFFFFFFFFFFFFFFEEFFFFF                                            22 / 22 (100%)
+   FAIL  Tests\Feature\Telegram\ReconnectClearsUnreachableTest
+  ⨯ it the reported bug: disconnect, reconnect under a NEW id, admin co… 2.38s  
+  ⨯ it the live tickets of today: the conversation ALREADY has the new…  0.49s  
+  ⨯ it the admin confirms the same connection again: the marks of THAT…  0.44s  
+  ⨯ it a paused connection removes nothing; when it becomes active the…  0.41s  
+  ⨯ it a message on a pending, paused or revoked connection never remov… 0.47s  
+  ⨯ it a message on a pending, paused or revoked connection never remov… 0.49s  
+  ⨯ it a message on a pending, paused or revoked connection never remov… 0.45s  
+  ⨯ it a message typed on the owner's phone does not remove the mark; t… 0.52s  
+  ⨯ it C-09: every event delivered twice changes nothing more, and an o… 0.56s  
+  ⨯ it N-01: two companies whose connections carry the SAME id — neithe… 0.70s  
+  ⨯ it every ticket of the conversation follows, not only the open one:… 0.42s  
+  ⨯ it a ticket resolved while the line was down is not locked when the… 0.55s  
+  ⨯ it Doc 12 FR-08: the SLA pause follows the mark — it starts at the…  0.38s  
+  ⨯ it the SLA stays paused while the reply window is closed, although…  0.48s  
+  ⨯ it a clock that starts while the ticket is marked is paused too: st… 0.52s  
+  ⨯ it the list row is read after the SLA consumer wrote the new due ti… 0.04s  
+  ⨯ it the list row is read after the SLA consumer wrote the new due ti… 0.04s  
+  ⨯ it the SLA return survives a failure in the middle: the retry arms…  0.43s  
+  ⨯ it C-09: a message from BEFORE the disconnect, handled late, does n… 1.60s  
+  ⨯ it Doc 06 FR-07: a resolved ticket whose auto-close was held by the… 0.46s  
+  ⨯ it Doc 04 FR-11: a blocked customer's message is only stored — the…  0.44s  
+  ⨯ it a disconnect that is being saved at this moment is waited for: t… 0.44s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it the re…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    'ticket' => false,
+  -    'list' => false,
+  -    'rescue' => false,
+  +    'ticket' => true,
+  +    'list' => true,
+  +    'rescue' => true,
+       'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:275
+    271▕     expect(ticketMark($scene))->toMatchArray($blocked, 'the customer has not written on the new line: a reply would still leave on the dead one');
+    272▕ 
+    273▕     chatMessage($scene, 'conn-new', 81002);
+    274▕     followEvents($scene);
+  ➜ 275▕     expect(ticketMark($scene))->toBe(NOT_MARKED)
+    276▕         ->and(ticketStatus($scene))->toBe('open')
+    277▕         ->and($statusEvents())->toBe($before, 'Doc 06 EC-10: the mark changes no status');
+    278▕ 
+    279▕     $thread = threadOf($scene);
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:275
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it the li…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    'ticket' => false,
+  -    'list' => false,
+  -    'rescue' => false,
+  +    'ticket' => true,
+  +    'list' => true,
+  +    'rescue' => true,
+       'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:302
+    298▕ 
+    299▕     chatMessage($scene, 'conn-new', 81002);
+    300▕     followEvents($scene);
+    301▕ 
+  ➜ 302▕     expect(ticketMark($scene))->toBe(NOT_MARKED);
+    303▕ });
+    304▕ 
+    305▕ it('the admin confirms the same connection again: the marks of THAT connection go, another account\'s stay', function (): void {
+    306▕     $scene = reconnectScene();
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:302
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it the ad…   
+  SEC-04: nobody has confirmed the account yet
+Failed asserting that two arrays are identical.
+       'ticket' => true,
+       'list' => true,
+       'rescue' => true,
+  -    'sla_paused' => true,
+  +    'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:317
+    313▕     });
+    314▕ 
+    315▕     accountUpdate($scene, 'conn-old');
+    316▕     followEvents($scene);
+  ➜ 317▕     expect(ticketMark($scene))->toBe(MARKED, 'SEC-04: nobody has confirmed the account yet');
+    318▕ 
+    319▕     adminConfirms($scene, 'conn-old');
+    320▕     followEvents($scene);
+    321▕     expect(ticketMark($scene))->toBe(NOT_MARKED)
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:317
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it a paus…   
+  Failed asserting that two arrays are identical.
+       'ticket' => true,
+       'list' => true,
+       'rescue' => true,
+  -    'sla_paused' => true,
+  +    'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:332
+    328▕     accountDisconnects($scene);
+    329▕ 
+    330▕     accountUpdate($scene, 'conn-old', canReply: false);
+    331▕     followEvents($scene);
+  ➜ 332▕     expect(ticketMark($scene))->toBe(MARKED);
+    333▕ 
+    334▕     accountUpdate($scene, 'conn-old');
+    335▕     followEvents($scene);
+    336▕     expect(ticketMark($scene))->toBe(NOT_MARKED);
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:332
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it a mess…   
+  Failed asserting that two arrays are identical.
+       'ticket' => true,
+       'list' => true,
+       'rescue' => true,
+  -    'sla_paused' => true,
+  +    'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:350
+    346▕     asTenant($scene['tenant'], fn () => NormalizeInbound::dispatch('telegram', $scene['bot'], ['bot' => $scene['bot'], 'update' => chatUpdate('conn-new', 81003), 'owner_phone' => false]));
+    347▕     followEvents($scene);
+    348▕ 
+    349▕     expect(asTenant($scene['tenant'], fn (): bool => DB::table('messages')->where('external_message_id', '81003')->exists()))->toBeTrue('fixture failed: the late message was not stored')
+  ➜ 350▕         ->and(ticketMark($scene))->toBe(MARKED);
+    351▕ })->with(['pending', 'paused', 'revoked']);
+    352▕ 
+    353▕ it('a message typed on the owner\'s phone does not remove the mark; the customer\'s own message does', function (): void {
+    354▕     $scene = reconnectScene();
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:350
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it a mess…   
+  Failed asserting that two arrays are identical.
+       'ticket' => true,
+       'list' => true,
+       'rescue' => true,
+  -    'sla_paused' => true,
+  +    'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:350
+    346▕     asTenant($scene['tenant'], fn () => NormalizeInbound::dispatch('telegram', $scene['bot'], ['bot' => $scene['bot'], 'update' => chatUpdate('conn-new', 81003), 'owner_phone' => false]));
+    347▕     followEvents($scene);
+    348▕ 
+    349▕     expect(asTenant($scene['tenant'], fn (): bool => DB::table('messages')->where('external_message_id', '81003')->exists()))->toBeTrue('fixture failed: the late message was not stored')
+  ➜ 350▕         ->and(ticketMark($scene))->toBe(MARKED);
+    351▕ })->with(['pending', 'paused', 'revoked']);
+    352▕ 
+    353▕ it('a message typed on the owner\'s phone does not remove the mark; the customer\'s own message does', function (): void {
+    354▕     $scene = reconnectScene();
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:350
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it a mess…   
+  Failed asserting that two arrays are identical.
+       'ticket' => true,
+       'list' => true,
+       'rescue' => true,
+  -    'sla_paused' => true,
+  +    'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:350
+    346▕     asTenant($scene['tenant'], fn () => NormalizeInbound::dispatch('telegram', $scene['bot'], ['bot' => $scene['bot'], 'update' => chatUpdate('conn-new', 81003), 'owner_phone' => false]));
+    347▕     followEvents($scene);
+    348▕ 
+    349▕     expect(asTenant($scene['tenant'], fn (): bool => DB::table('messages')->where('external_message_id', '81003')->exists()))->toBeTrue('fixture failed: the late message was not stored')
+  ➜ 350▕         ->and(ticketMark($scene))->toBe(MARKED);
+    351▕ })->with(['pending', 'paused', 'revoked']);
+    352▕ 
+    353▕ it('a message typed on the owner\'s phone does not remove the mark; the customer\'s own message does', function (): void {
+    354▕     $scene = reconnectScene();
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:350
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it a mess…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    'ticket' => false,
+  -    'list' => false,
+  -    'rescue' => false,
+  +    'ticket' => true,
+  +    'list' => true,
+  +    'rescue' => true,
+       'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:366
+    362▕         ->and(ticketMark($scene))->toMatchArray(['ticket' => true, 'list' => true, 'rescue' => true]);
+    363▕ 
+    364▕     chatMessage($scene, 'conn-new', 81003);
+    365▕     followEvents($scene);
+  ➜ 366▕     expect(ticketMark($scene))->toBe(NOT_MARKED);
+    367▕ });
+    368▕ 
+    369▕ it('C-09: every event delivered twice changes nothing more, and an old one cannot undo a newer disconnect', function (): void {
+    370▕     $scene = reconnectScene();
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:366
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it C-09:…    
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    'ticket' => false,
+  -    'list' => false,
+  -    'rescue' => false,
+  +    'ticket' => true,
+  +    'list' => true,
+  +    'rescue' => true,
+       'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:386
+    382▕ 
+    383▕     foreach ([...$revoked, ...$back] as $job) {
+    384▕         runJobAgain($scene, $job);
+    385▕     }
+  ➜ 386▕     expect(ticketMark($scene))->toBe(NOT_MARKED)->and($pauses())->toBe($recorded);
+    387▕ 
+    388▕     accountDisconnects($scene, 'conn-new');
+    389▕     chatMessage($scene, 'conn-new', 81002);
+    390▕     foreach ($back as $job) {
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:386
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it N-01:…    
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    'ticket' => false,
+  -    'list' => false,
+  -    'rescue' => false,
+  +    'ticket' => true,
+  +    'list' => true,
+  +    'rescue' => true,
+       'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:405
+    401▕ 
+    402▕     accountUpdate($ours, 'conn-old');
+    403▕     adminConfirms($ours, 'conn-old');
+    404▕     followEvents($ours);
+  ➜ 405▕     expect(ticketMark($ours))->toBe(NOT_MARKED)
+    406▕         ->and(ticketMark($theirs))->toBe(MARKED, 'our confirm removed their mark');
+    407▕ 
+    408▕     // Now a message. THEIR conn-new is active, OURS is not confirmed: only our own state may count.
+    409▕     accountDisconnects($ours);
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:405
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it every…    
+  Failed asserting that two arrays are identical.
+       'ticket' => true,
+       'list' => true,
+       'rescue' => true,
+  -    'sla_paused' => true,
+  +    'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:431
+    427▕     $scene = reconnectScene();
+    428▕     $linked = reconnectTicket($scene, ['linked_work' => true]);
+    429▕     followEvents($scene);
+    430▕     accountDisconnects($scene);
+  ➜ 431▕     expect(ticketMark($scene, $linked))->toBe(MARKED);
+    432▕     accountUpdate($scene, 'conn-new');
+    433▕     adminConfirms($scene, 'conn-new');
+    434▕     followEvents($scene); // long before the customer writes: the connection event cannot help the rows
+    435▕
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:431
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it a tick…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    'ticket' => false,
+  -    'list' => false,
+  -    'rescue' => false,
+  +    'ticket' => true,
+  +    'list' => true,
+  +    'rescue' => true,
+       'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:454
+    450▕     chatMessage($scene, 'conn-new', 81002);
+    451▕     followEvents($scene);
+    452▕ 
+    453▕     expect(ticketStatus($scene))->toBe('open')
+  ➜ 454▕         ->and(ticketMark($scene))->toBe(NOT_MARKED);
+    455▕ });
+    456▕ 
+    457▕ it('Doc 12 FR-08: the SLA pause follows the mark — it starts at the disconnect, a confirm alone does not end it, the customer\'s message does', function (): void {
+    458▕     $scene = reconnectScene();
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:454
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it Doc 12…   
+  the agent is told "SLA paused" (Doc 06 BR-07) and the clock runs on
+Failed asserting that false is true.
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:463
+    459▕     $pauses = fn (): array => asTenant($scene['tenant'], static fn (): array => array_values(array_unique(DB::table('sla_instance_stages')
+    460▕         ->whereNull('cleared_at')->where('stage', 'first_response')->pluck('pauses')->all())));
+    461▕ 
+    462▕     accountDisconnects($scene);
+  ➜ 463▕     expect(ticketMark($scene)['sla_paused'])->toBeTrue('the agent is told "SLA paused" (Doc 06 BR-07) and the clock runs on');
+    464▕     $from = json_decode($pauses()[0], true)[0]['from'];
+    465▕ 
+    466▕     accountUpdate($scene, 'conn-new');
+    467▕     adminConfirms($scene, 'conn-new');
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:463
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it the SL…   
+  nobody can answer an expired window (Doc 05 FR-22)
+Failed asserting that two arrays are identical.
+   Array &0 [
+  -    'ticket' => false,
+  -    'list' => false,
+  -    'rescue' => false,
+  +    'ticket' => true,
+  +    'list' => true,
+  +    'rescue' => true,
+       'sla_paused' => true,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:493
+    489▕ 
+    490▕     accountUpdate($scene, 'conn-old');
+    491▕     adminConfirms($scene, 'conn-old');
+    492▕     followEvents($scene);
+  ➜ 493▕     expect(ticketMark($scene))->toBe([...NOT_MARKED, 'sla_paused' => true], 'nobody can answer an expired window (Doc 05 FR-22)');
+    494▕ 
+    495▕     chatMessage($scene, 'conn-old', 81002);
+    496▕     followEvents($scene);
+    497▕     expect(ticketMark($scene))->toBe(NOT_MARKED);
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:493
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it a cloc…   
+  Failed asserting that two arrays are identical.
+       'ticket' => true,
+       'list' => true,
+       'rescue' => true,
+  -    'sla_paused' => true,
+  +    'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:514
+    510▕     // And a ticket that got the mark before its own first event was handled.
+    511▕     $late = reconnectTicket($scene, ['linked_work' => true, 'channel_unreachable' => true]);
+    512▕     followEvents($scene);
+    513▕     expect(ticketStatus($scene))->toBe('open')
+  ➜ 514▕         ->and(ticketMark($scene))->toBe(MARKED)
+    515▕         ->and(ticketMark($scene, $late))->toBe(MARKED);
+    516▕ });
+    517▕ 
+    518▕ it('the list row is read after the SLA consumer wrote the new due time', function (string $event): void {
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:514
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachable…  ErrorException   
+  Undefined array key "App\Jobs\Sla\SlaLifecycleConsumer"
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:520
+    516▕ });
+    517▕ 
+    518▕ it('the list row is read after the SLA consumer wrote the new due time', function (string $event): void {
+    519▕     $order = array_flip(ConsumerRegistry::consumersFor($event));
+  ➜ 520▕     expect($order[SlaLifecycleConsumer::class])->toBeLessThan($order[ListProjectorConsumer::class]);
+    521▕ })->with(['telegram.connection.revoked', 'telegram.connection.active']);
+    522▕ 
+    523▕ it('the SLA return survives a failure in the middle: the retry arms the timer again', function (): void {
+    524▕     $scene = reconnectScene();
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachable…  ErrorException   
+  Undefined array key "App\Jobs\Sla\SlaLifecycleConsumer"
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:520
+    516▕ });
+    517▕ 
+    518▕ it('the list row is read after the SLA consumer wrote the new due time', function (string $event): void {
+    519▕     $order = array_flip(ConsumerRegistry::consumersFor($event));
+  ➜ 520▕     expect($order[SlaLifecycleConsumer::class])->toBeLessThan($order[ListProjectorConsumer::class]);
+    521▕ })->with(['telegram.connection.revoked', 'telegram.connection.active']);
+    522▕ 
+    523▕ it('the SLA return survives a failure in the middle: the retry arms the timer again', function (): void {
+    524▕     $scene = reconnectScene();
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it the SL…   
+  Exception "RedisException" not thrown.
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:539
+    535▕         Redis::clearResolvedInstance('redis');
+    536▕     };
+    537▕     $broken(1);
+    538▕     try {
+  ➜ 539▕         expect(fn () => runJobAgain($scene, $job))->toThrow(RedisException::class);
+    540▕     } finally {
+    541▕         $broken($port);
+    542▕     }
+    543▕
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:539
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it C-09:…    
+  Failed asserting that false is true.
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:560
+    556▕ 
+    557▕     foreach ($old as $job) {
+    558▕         runJobAgain($scene, $job);
+    559▕     }
+  ➜ 560▕     expect(ticketMark($scene)['sla_paused'])->toBeTrue();
+    561▕     followEvents($scene);
+    562▕     expect(ticketMark($scene))->toBe(NOT_MARKED);
+    563▕ });
+    564▕
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:560
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it Doc 06…   
+  Failed asserting that two strings are identical.
+  -'closed'
+  +'resolved'
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:581
+    577▕ 
+    578▕     accountUpdate($scene, 'conn-old');
+    579▕     adminConfirms($scene, 'conn-old');
+    580▕     $sweep();
+  ➜ 581▕     expect(ticketStatus($scene))->toBe('closed');
+    582▕ });
+    583▕ 
+    584▕ it('Doc 04 FR-11: a blocked customer\'s message is only stored — the mark stays until a message that counts', function (): void {
+    585▕     $scene = reconnectScene();
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:581
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it Doc 04…   
+  Failed asserting that two arrays are identical.
+       'ticket' => true,
+       'list' => true,
+       'rescue' => true,
+  -    'sla_paused' => true,
+  +    'sla_paused' => false,
+   ]
+  
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:594
+    590▕ 
+    591▕     $state('blocked');
+    592▕     chatMessage($scene, 'conn-new', 81002);
+    593▕     followEvents($scene);
+  ➜ 594▕     expect(ticketMark($scene))->toBe(MARKED);
+    595▕ 
+    596▕     $state('active');
+    597▕     chatMessage($scene, 'conn-new', 81003);
+    598▕     followEvents($scene);
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:594
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ReconnectClearsUnreachableTest > it a disc…   
+  Exception "Illuminate\Database\QueryException" not thrown.
+
+  at tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:614
+    610▕     try {
+    611▕         $other->table('telegram_business_connections')->where('tenant_id', $scene['tenant']->identifier())->where('connection_id', 'conn-new')->update(['state' => 'revoked']);
+    612▕         DB::statement("SET lock_timeout = '300ms'");
+    613▕         expect(fn () => asTenant($scene['tenant'], fn () => NormalizeInbound::dispatchSync('telegram', $scene['bot'], ['bot' => $scene['bot'], 'update' => chatUpdate('conn-new', 81002), 'owner_phone' => false])))
+  ➜ 614▕             ->toThrow(QueryException::class, 'lock timeout');
+    615▕     } finally {
+    616▕         $other->rollBack();
+    617▕         DB::statement('RESET lock_timeout');
+    618▕     }
+
+  1   tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:614
+
+
+  Tests:    22 failed (216 assertions)
+  Duration: 12.79s
+
+
+
+Time: 00:12.843, Memory: 76.50 MB
+
+There were 2 errors:
+
+1) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_the_list_row_is_read_after_the_SLA_consumer_wrote_the_new_due_time@('telegram.connection.revoked') with data ('telegram.connection.revoked')
+ErrorException: Undefined array key "App\Jobs\Sla\SlaLifecycleConsumer"
+
+/app/vendor/laravel/framework/src/Illuminate/Foundation/Bootstrap/HandleExceptions.php:263
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:520
+
+2) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_the_list_row_is_read_after_the_SLA_consumer_wrote_the_new_due_time@('telegram.connection.active') with data ('telegram.connection.active')
+ErrorException: Undefined array key "App\Jobs\Sla\SlaLifecycleConsumer"
+
+/app/vendor/laravel/framework/src/Illuminate/Foundation/Bootstrap/HandleExceptions.php:263
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:520
+
+--
+
+There were 20 failures:
+
+1) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_the_reported_bug__disconnect__reconnect_under_a_NEW_id__admin_confirms__customer_writes_—_the_agent_can_send_again
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &0 [
+-    'ticket' => false,
+-    'list' => false,
+-    'rescue' => false,
++    'ticket' => true,
++    'list' => true,
++    'rescue' => true,
+     'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:275
+
+2) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_the_live_tickets_of_today__the_conversation_ALREADY_has_the_new_id_and_the_ticket_is_still_marked_—_the_next_customer_message_removes_it
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &0 [
+-    'ticket' => false,
+-    'list' => false,
+-    'rescue' => false,
++    'ticket' => true,
++    'list' => true,
++    'rescue' => true,
+     'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:302
+
+3) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_the_admin_confirms_the_same_connection_again__the_marks_of_THAT_connection_go__another_account_s_stay
+SEC-04: nobody has confirmed the account yet
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+     'ticket' => true,
+     'list' => true,
+     'rescue' => true,
+-    'sla_paused' => true,
++    'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:317
+
+4) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_a_paused_connection_removes_nothing__when_it_becomes_active_the_marks_go
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+     'ticket' => true,
+     'list' => true,
+     'rescue' => true,
+-    'sla_paused' => true,
++    'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:332
+
+5) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_a_message_on_a_pending__paused_or_revoked_connection_never_removes_the_mark_—_not_even_when_the_state_changed_after_the_message_was_let_in@('pending') with data ('pending')
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+     'ticket' => true,
+     'list' => true,
+     'rescue' => true,
+-    'sla_paused' => true,
++    'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:350
+
+6) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_a_message_on_a_pending__paused_or_revoked_connection_never_removes_the_mark_—_not_even_when_the_state_changed_after_the_message_was_let_in@('paused') with data ('paused')
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+     'ticket' => true,
+     'list' => true,
+     'rescue' => true,
+-    'sla_paused' => true,
++    'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:350
+
+7) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_a_message_on_a_pending__paused_or_revoked_connection_never_removes_the_mark_—_not_even_when_the_state_changed_after_the_message_was_let_in@('revoked') with data ('revoked')
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+     'ticket' => true,
+     'list' => true,
+     'rescue' => true,
+-    'sla_paused' => true,
++    'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:350
+
+8) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_a_message_typed_on_the_owner_s_phone_does_not_remove_the_mark__the_customer_s_own_message_does
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &0 [
+-    'ticket' => false,
+-    'list' => false,
+-    'rescue' => false,
++    'ticket' => true,
++    'list' => true,
++    'rescue' => true,
+     'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:366
+
+9) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_C_09__every_event_delivered_twice_changes_nothing_more__and_an_old_one_cannot_undo_a_newer_disconnect
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &0 [
+-    'ticket' => false,
+-    'list' => false,
+-    'rescue' => false,
++    'ticket' => true,
++    'list' => true,
++    'rescue' => true,
+     'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:386
+
+10) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_N_01__two_companies_whose_connections_carry_the_SAME_id_—_neither_a_message_nor_a_confirm_touches_the_other_company_s_ticket
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &0 [
+-    'ticket' => false,
+-    'list' => false,
+-    'rescue' => false,
++    'ticket' => true,
++    'list' => true,
++    'rescue' => true,
+     'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:405
+
+11) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_every_ticket_of_the_conversation_follows__not_only_the_open_one__a_linked_work_ticket_too
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+     'ticket' => true,
+     'list' => true,
+     'rescue' => true,
+-    'sla_paused' => true,
++    'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:431
+
+12) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_a_ticket_resolved_while_the_line_was_down_is_not_locked_when_the_customer_s_message_reopens_it
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &0 [
+-    'ticket' => false,
+-    'list' => false,
+-    'rescue' => false,
++    'ticket' => true,
++    'list' => true,
++    'rescue' => true,
+     'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:454
+
+13) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_Doc_12_FR_08__the_SLA_pause_follows_the_mark_—_it_starts_at_the_disconnect__a_confirm_alone_does_not_end_it__the_customer_s_message_does
+the agent is told "SLA paused" (Doc 06 BR-07) and the clock runs on
+Failed asserting that false is true.
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:463
+
+14) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_the_SLA_stays_paused_while_the_reply_window_is_closed__although_the_account_is_back_—_and_runs_again_when_the_customer_writes
+nobody can answer an expired window (Doc 05 FR-22)
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+ Array &0 [
+-    'ticket' => false,
+-    'list' => false,
+-    'rescue' => false,
++    'ticket' => true,
++    'list' => true,
++    'rescue' => true,
+     'sla_paused' => true,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:493
+
+15) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_a_clock_that_starts_while_the_ticket_is_marked_is_paused_too__staff_reopen_it_while_the_line_is_still_down
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+     'ticket' => true,
+     'list' => true,
+     'rescue' => true,
+-    'sla_paused' => true,
++    'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:514
+
+16) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_the_SLA_return_survives_a_failure_in_the_middle__the_retry_arms_the_timer_again
+Exception "RedisException" not thrown.
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:539
+
+17) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_C_09__a_message_from_BEFORE_the_disconnect__handled_late__does_not_end_the_pause__the_time_without_a_line_is_not_lost
+Failed asserting that false is true.
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:560
+
+18) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_Doc_06_FR_07__a_resolved_ticket_whose_auto_close_was_held_by_the_mark_is_closed_after_the_line_is_back
+Failed asserting that two strings are identical.
+--- Expected
++++ Actual
+@@ @@
+-'closed'
++'resolved'
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:581
+
+19) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_Doc_04_FR_11__a_blocked_customer_s_message_is_only_stored_—_the_mark_stays_until_a_message_that_counts
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+     'ticket' => true,
+     'list' => true,
+     'rescue' => true,
+-    'sla_paused' => true,
++    'sla_paused' => false,
+ ]
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:594
+
+20) P\Tests\Feature\Telegram\ReconnectClearsUnreachableTest::__pest_evaluable_it_a_disconnect_that_is_being_saved_at_this_moment_is_waited_for__the_message_cannot_remove_its_mark
+Exception "Illuminate\Database\QueryException" not thrown.
+
+/app/tests/Feature/Telegram/ReconnectClearsUnreachableTest.php:614
+
+ERRORS!
+Tests: 22, Assertions: 216, Errors: 2, Failures: 20.
