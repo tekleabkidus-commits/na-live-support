@@ -116,14 +116,22 @@ export function setJitterMax(ms: number): void {
 
 export function signalDrop(reason: string, jitterMs: number = jitterMaxMs): void {
     const connection = store();
-    if (connection.state !== 'online') {
-        return;
-    }
     // navigator.onLine false = the browser KNOWS there is no network — the
     // full-offline screen posture; a socket drop with a live network is the
     // amber reconnecting posture. Both are read-only (FR-29).
-    connection.state =
-        typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting';
+    const next = typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting';
+    if (connection.state !== 'online') {
+        // Already down. The one thing left to learn: the network itself went while we were
+        // reconnecting — then say so, and wait for its return instead of asking in vain.
+        if (connection.state === 'reconnecting' && next === 'offline') {
+            if (reconnectTimer !== null) clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+            connection.state = 'offline';
+            options?.announce('offline');
+        }
+        return;
+    }
+    connection.state = next;
     options?.announce(reason === 'browser-offline' ? 'offline' : 'reconnecting');
     if (connection.state === 'reconnecting') {
         scheduleReconnect(jitterMs);
@@ -225,11 +233,12 @@ async function sync(): Promise<{ changed: Set<string> | null } | { waitMs: numbe
 
 async function attemptReconnect(): Promise<void> {
     const connection = store();
-    if (connection.state === 'online' || options === null) {
+    if (connection.state !== 'reconnecting' || options === null) {
         return;
     }
     const answer = await sync();
-    if (answer === null) {
+    // `offline` = the network went while we asked; its return starts over (signalUp).
+    if (answer === null || store().state === 'offline') {
         return;
     }
     if ('waitMs' in answer) {
@@ -352,6 +361,17 @@ export async function flushQueue(): Promise<void> {
                 break;
             }
             if (response.ok || response.status === 201) {
+                // FR-21: the reply is SENT but its "& Resolve" / "& Pending" was refused —
+                // the composer shows the same strip and retry as for a send that never waited.
+                const { transition } = (await response.json().catch(() => ({}))) as {
+                    transition?: { ok: boolean; to: string; detail?: string } | null;
+                };
+                if (transition && !transition.ok) {
+                    connection.refusedTransitions[send.conversationId] = {
+                        to: transition.to,
+                        detail: transition.detail ?? '',
+                    };
+                }
                 await removeSend(send.id);
                 connection.flushedCount += 1;
                 options.onFlushed(send.conversationId);

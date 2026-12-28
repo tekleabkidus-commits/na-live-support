@@ -221,3 +221,64 @@ test('FR-16 (sabotage #8\'s proof): the collision strip renders on a colleague-t
     await page.getByTestId('race-send').click();
     await expect(page.getByTestId('composer-input')).toHaveValue('');
 });
+
+type Offline = {
+    __inboxOffline: { drop: () => void; state: () => { state: string; queued: number } };
+    __inboxComposer: { colleagueReplied: (n: string) => void };
+};
+const offline = (page: Page) =>
+    page.evaluate(() => (window as unknown as Offline).__inboxOffline.state());
+
+/** The live connection drops, and stays away until the returned function is called. */
+async function reconnecting(page: Page): Promise<() => Promise<void>> {
+    await page.route('**/inbox/sync**', (route) => route.abort());
+    await page.evaluate(() => (window as unknown as Offline).__inboxOffline.drop());
+    await expect.poll(async () => (await offline(page)).state).toBe('reconnecting');
+    return () => page.unroute('**/inbox/sync**');
+}
+
+test('FR-16 + FR-29: "just replied — send anyway?" is asked also while the page is reconnecting — nothing goes into the queue unasked', async ({
+    page,
+}) => {
+    test.setTimeout(75_000); // the page's own retries: after 4, 8, 16 seconds
+    await openThread(page, 'Yonas Tesfaye');
+    const back = await reconnecting(page);
+
+    await page.getByTestId('composer-input').fill('racing while reconnecting');
+    await page.evaluate(() =>
+        (window as unknown as Offline).__inboxComposer.colleagueReplied('Sara Bekele'),
+    );
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('race-dialog')).toBeVisible();
+    expect((await offline(page)).queued).toBe(0);
+
+    await page.getByTestId('race-send').click();
+    await expect(page.getByTestId('queued-send-chip')).toHaveCount(1);
+    await expect(page.getByTestId('race-dialog')).toHaveCount(0);
+    await back();
+    await expect.poll(async () => (await offline(page)).queued, { timeout: 40_000 }).toBe(0);
+});
+
+test('FR-21 + FR-29: a queued "Send & Resolve" that the server half refuses — the reply is sent, and the rollback strip with its retry still comes', async ({
+    page,
+}) => {
+    test.setTimeout(75_000);
+    await openThread(page, 'Yonas Tesfaye');
+    // Waiting for the customer first: from there "resolve" is not allowed.
+    await page.getByTestId('composer-input').fill('Waiting for you.');
+    await page.getByTestId('split-toggle').click();
+    await page.getByTestId('send-pending').click();
+    await expect(page.getByTestId('composer-input')).toHaveValue('');
+
+    const back = await reconnecting(page);
+    await page.getByTestId('composer-input').fill('Resolving, from the queue.');
+    await page.getByTestId('split-toggle').click();
+    await page.getByTestId('send-resolve').click();
+    await expect(page.getByTestId('queued-send-chip')).toHaveCount(1);
+    await expect(page.getByTestId('transition-rollback')).toHaveCount(0); // not answered yet
+
+    await back();
+    await expect(page.getByTestId('transition-rollback')).toBeVisible({ timeout: 40_000 });
+    await expect(page.getByTestId('transition-retry')).toBeVisible();
+    await expect(page.getByTestId('queued-send-chip')).toHaveCount(0);
+});

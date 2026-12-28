@@ -332,3 +332,26 @@ test('BR-01: a queued send the server REFUSES on flush is reported visibly and n
     });
     await expect(page.locator(`text=refused send ${RUN}`)).toHaveCount(0);
 });
+
+test('FR-29: the network goes while the page is already reconnecting — it says OFFLINE within 2 s, and comes back by itself', async ({
+    page,
+    context,
+}) => {
+    await openThread(page, 'Yonas Tesfaye');
+    await page.route('**/inbox/sync**', (route) => route.abort()); // keeps it reconnecting
+    await page.evaluate(() => window.__inboxOffline.drop());
+    await expect(page.getByTestId('reconnecting-pill')).toBeVisible({ timeout: 2_000 });
+
+    await context.setOffline(true);
+    await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 2_000 });
+    await expect(page.getByTestId('reconnecting-pill')).toHaveCount(0);
+
+    await page.unroute('**/inbox/sync**');
+    await page.evaluate(() => window.__inboxOffline.setJitterMax(0));
+    await context.setOffline(false);
+    await expect
+        .poll(async () => (await page.evaluate(() => window.__inboxOffline.state())).state, {
+            timeout: 10_000,
+        })
+        .toBe('online');
+});
