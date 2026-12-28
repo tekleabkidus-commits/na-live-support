@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Events;
 
 use App\Jobs\Customers\RollupConsumer;
+use App\Jobs\Inbox\ConversationSignalConsumer;
 use App\Jobs\Inbox\ListProjectorConsumer;
 use App\Jobs\OutboxConsumer;
 use App\Jobs\Tickets\TicketReopenConsumer;
@@ -70,7 +71,7 @@ final class ConsumerRegistry
         'ai.killswitch.changed' => [ListProjectorConsumer::class],
         'ai.anomaly.detected' => [ListProjectorConsumer::class],
         'ai.digest.ready' => [ListProjectorConsumer::class],
-        'message.sent' => [ListProjectorConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class],
+        'message.sent' => [ListProjectorConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class, ConversationSignalConsumer::class],
         'note.mentioned' => [ListProjectorConsumer::class],
         // Doc 08 T-04 (S08 step 8): CustomerSearchIndexer rides the ticket
         //    events that change a customer's SCOPE arrays (assignee_ids /
@@ -79,7 +80,7 @@ final class ConsumerRegistry
         //    customer resolves from the ticket ROW (the RollupConsumer
         //    precedent), never the payload.
         // S09 step 11: Doc 06 FR-03's generation half — GenerateTicketSubject through SubjectWriter::generated() (Doc 06's own door).
-        'ticket.created' => [ListProjectorConsumer::class, RollupConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, \App\Jobs\Ai\GenerateTicketSubject::class, \App\Jobs\Routing\TicketCreatedRouter::class, \App\Jobs\Automation\AutomationEventConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class, \App\Jobs\Webchat\PreChatConsumer::class, \App\Jobs\Sms\Consumers\TicketCreatedSms::class],
+        'ticket.created' => [ListProjectorConsumer::class, RollupConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, \App\Jobs\Ai\GenerateTicketSubject::class, \App\Jobs\Routing\TicketCreatedRouter::class, \App\Jobs\Automation\AutomationEventConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class, \App\Jobs\Webchat\PreChatConsumer::class, \App\Jobs\Sms\Consumers\TicketCreatedSms::class, ConversationSignalConsumer::class],
         // Doc 11 (S11 step 5): the five FR-07 trigger routers (TicketCreated/Transferred/Unassigned,
         // AssigneeDeactivated, TicketReopened) join DELIBERATELY — durable, idempotent on event_id.
         // Doc 11 (S11 step 4): AssignmentStatsConsumer joins the four assignment-shaped ticket
@@ -100,10 +101,10 @@ final class ConsumerRegistry
         'ticket.waiting' => [\App\Jobs\Webchat\QueuePositionPush::class],
         'routing.starvation_boosted' => [\App\Jobs\Webchat\QueuePositionPush::class],
         // Doc 13 (S13 step 9b): a scan verdict wakes the visitor's thread — the cursor page is the record.
-        'media.stored' => [\App\Jobs\Webchat\MediaStatePush::class],
-        'media.infected' => [\App\Jobs\Webchat\MediaStatePush::class],
+        'media.stored' => [\App\Jobs\Webchat\MediaStatePush::class, ConversationSignalConsumer::class],
+        'media.infected' => [\App\Jobs\Webchat\MediaStatePush::class, ConversationSignalConsumer::class],
         'queue.temporary_grant.created' => [\App\Jobs\Routing\AvailabilityConsumer::class],
-        'ticket.status_changed' => [ListProjectorConsumer::class, RollupConsumer::class, \App\Jobs\Routing\AssignmentStatsConsumer::class, \App\Jobs\Routing\AvailabilityConsumer::class, \App\Jobs\Automation\AutomationEventConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class],
+        'ticket.status_changed' => [ListProjectorConsumer::class, RollupConsumer::class, \App\Jobs\Routing\AssignmentStatsConsumer::class, \App\Jobs\Routing\AvailabilityConsumer::class, \App\Jobs\Automation\AutomationEventConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class, ConversationSignalConsumer::class],
         // ── Doc 10 FR-13/T-04/T-05 (S10 step 6): the index-maintenance consumer of
         //    kb.article.published — chunk → sanitize (the one door) → embed changed
         //    chunks → ONE-statement generation swap → kb.retrieval.updated. Idempotent
@@ -122,13 +123,13 @@ final class ConsumerRegistry
         //    field definitions at provisioning — the KB seeder shape (fixture doc12.json; the
         //    ReopenConsumerDrillTest + OrganizationSeederTest pins move in THIS commit).
         'tenant.provisioned' => [\App\Jobs\Kb\KnowledgeBaseSeederConsumer::class, \App\Jobs\Fields\CustomerFieldSeederConsumer::class],
-        'ticket.assigned' => [ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, \App\Jobs\Routing\AssignmentStatsConsumer::class, \App\Jobs\Routing\TicketUnassignedRouter::class, \App\Jobs\Routing\AvailabilityConsumer::class, \App\Jobs\Webchat\QueuePositionPush::class, \App\Jobs\Sms\Consumers\TicketAssignedSms::class],
+        'ticket.assigned' => [ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, \App\Jobs\Routing\AssignmentStatsConsumer::class, \App\Jobs\Routing\TicketUnassignedRouter::class, \App\Jobs\Routing\AvailabilityConsumer::class, \App\Jobs\Webchat\QueuePositionPush::class, \App\Jobs\Sms\Consumers\TicketAssignedSms::class, ConversationSignalConsumer::class],
         'ticket.assignee_deactivated' => [ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, \App\Jobs\Routing\AssignmentStatsConsumer::class, \App\Jobs\Routing\AssigneeDeactivatedRouter::class],
         'ticket.priority_changed' => [ListProjectorConsumer::class, \App\Jobs\Automation\AutomationEventConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class],
         'ticket.subject_changed' => [ListProjectorConsumer::class],
         'ticket.tagged' => [ListProjectorConsumer::class],
         'ticket.untagged' => [ListProjectorConsumer::class],
-        'ticket.transferred' => [ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, \App\Jobs\Routing\AssignmentStatsConsumer::class, \App\Jobs\Routing\TicketTransferredRouter::class, \App\Jobs\Automation\AutomationEventConsumer::class],
+        'ticket.transferred' => [ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, \App\Jobs\Routing\AssignmentStatsConsumer::class, \App\Jobs\Routing\TicketTransferredRouter::class, \App\Jobs\Automation\AutomationEventConsumer::class, ConversationSignalConsumer::class],
         'ticket.escalated' => [ListProjectorConsumer::class],
         'ticket.deescalated' => [ListProjectorConsumer::class],
         'ticket.merged' => [ListProjectorConsumer::class],
@@ -211,6 +212,18 @@ final class ConsumerRegistry
         // consumer — the header indicator's feed (inherited row 5; A-22's
         // transition-only semantics consumed, never re-derived).
         'channel.health.changed' => [\App\Jobs\Inbox\HealthIndicatorConsumer::class, \App\Jobs\Webchat\ChannelHealthConsumer::class],
+
+        // Doc 04 FR-25 / Doc 07 FR-04: ConversationSignalConsumer tells the staff who have this
+        //    conversation open that it changed — ids only, notes included (N-04: staff channel
+        //    alone). It also joins message.sent, media.*, ticket.created, status_changed,
+        //    assigned and transferred above; message.received is pushed by NormalizeInbound.
+        'message.queued' => [ConversationSignalConsumer::class],
+        'message.delivered' => [ConversationSignalConsumer::class],
+        'message.failed' => [ConversationSignalConsumer::class],
+        'message.canceled' => [ConversationSignalConsumer::class],
+        'message.edited' => [ConversationSignalConsumer::class],
+        'message.deleted' => [ConversationSignalConsumer::class],
+        'note.added' => [ConversationSignalConsumer::class],
     ];
 
     /** @return list<class-string<OutboxConsumer>> */

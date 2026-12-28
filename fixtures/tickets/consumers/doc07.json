@@ -9,7 +9,8 @@
       "schema_version": 1,
       "reads": [
         "tenant_id",
-        "ticket_id"
+        "ticket_id",
+        "conversation_id"
       ]
     },
     {
@@ -49,7 +50,8 @@
       "schema_version": 1,
       "reads": [
         "tenant_id",
-        "ticket_id"
+        "ticket_id",
+        "conversation_id"
       ]
     },
     {
@@ -172,7 +174,8 @@
       "schema_version": 1,
       "reads": [
         "tenant_id",
-        "ticket_id"
+        "ticket_id",
+        "conversation_id"
       ]
     },
     {
@@ -199,7 +202,8 @@
       "schema_version": 1,
       "reads": [
         "tenant_id",
-        "ticket_id"
+        "ticket_id",
+        "conversation_id"
       ]
     },
     {
