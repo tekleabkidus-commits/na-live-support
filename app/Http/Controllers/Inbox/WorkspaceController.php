@@ -6,9 +6,8 @@ namespace App\Http\Controllers\Inbox;
 
 use App\Domain\Inbox\Health\ChannelHealthState;
 use App\Domain\Inbox\ReadModels\ProjectorStatus;
-use App\Domain\Inbox\ReadModels\ViewZsets;
-use App\Domain\Inbox\Realtime\ViewHash;
-use App\Domain\Inbox\Views\ViewVariants;
+use App\Domain\Inbox\Sync\SyncReader;
+use App\Domain\Inbox\Views\SystemViewRail;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Rbac\CapabilityMapProvider;
@@ -37,32 +36,12 @@ final class WorkspaceController extends Controller
     public function show(Request $request, ?array $initialThread = null): Response
     {
         $context = app(TenantContext::class);
-        $viewHash = app(ViewHash::class);
-        $variants = app(ViewVariants::class);
-        $zsets = app(ViewZsets::class);
         $health = app(ChannelHealthState::class);
         $projector = app(ProjectorStatus::class);
         $capabilities = app(CapabilityMapProvider::class);
 
         /** @var User $user */
         $user = $request->user();
-
-        $views = [];
-        foreach ([...ViewHash::PER_USER_VIEWS, ...ViewHash::SHARED_VIEWS] as $view) {
-            $zsetKey = $viewHash->zsetKeyForViewer($view, $user);
-            if (str_contains($zsetKey, ':scope:')) {
-                // A-30: a narrower viewer reads their lazy variant — ensure
-                // materializes it on first touch, then the projector patches it.
-                [$base, $signature] = explode(':scope:', $zsetKey, 2);
-                $zsetKey = $variants->ensure($base, $signature);
-            }
-
-            $views[] = [
-                'key' => $view,
-                'hash' => $viewHash->forViewer($view, $user),
-                'count' => $zsets->count($zsetKey),
-            ];
-        }
 
         /** @var list<object{id: string, name: string, owner_user_id: string, shared_to_type: string|null}> $saved */
         $saved = DB::table('inbox_saved_views')
@@ -98,7 +77,7 @@ final class WorkspaceController extends Controller
             'tAi' => array_merge((array) __('ai.ui'), ['notice' => (array) __('ai.copilot.notice')]),
             'aiBanner' => ['off' => app(\App\Domain\Ai\KillSwitch\KillSwitches::class)->bannerState()],
             'tenantName' => $tenantName,
-            'views' => $views,
+            'views' => app(SystemViewRail::class)->forViewer($user),
             'savedViews' => array_map(fn (object $row): array => [
                 'id' => $row->id,
                 'name' => $row->name,
@@ -113,6 +92,10 @@ final class WorkspaceController extends Controller
             ],
             'projectorStaleSeconds' => $projector->staleSeconds(),
             'tenantId' => $context->tenantId(),
+            // FR-04/FR-29: where the live connection is, told to the page when it runs — never
+            // built into the bundle — and where this page's first catch-up starts (T-07).
+            'realtime' => $this->realtime(),
+            'syncCursor' => app(SyncReader::class)->startCursor(),
             'buildId' => is_string($build = config('app.build_id')) ? $build : 'dev',
             // D3 (step 14, SS-04's bar + the advisor's precision): the legal
             // next states a UI renders come from the MATRIX AS DATA,
@@ -330,5 +313,23 @@ final class WorkspaceController extends Controller
         }
 
         return 'healthy';
+    }
+
+    /** @return array{key: string, host: string, port: int, scheme: string}|null null = no WebSocket server */
+    private function realtime(): ?array
+    {
+        $key = config('reverb.apps.apps.0.key');
+        $host = config('reverb.apps.apps.0.options.host');
+        $port = config('reverb.apps.apps.0.options.port');
+        if (config('broadcasting.default') !== 'reverb' || ! is_string($key) || $key === '' || ! is_string($host) || $host === '') {
+            return null;
+        }
+
+        return [
+            'key' => $key,
+            'host' => $host,
+            'port' => is_numeric($port) ? (int) $port : 443,
+            'scheme' => config('reverb.apps.apps.0.options.scheme') === 'http' ? 'http' : 'https',
+        ];
     }
 }

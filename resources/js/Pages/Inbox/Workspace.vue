@@ -64,6 +64,8 @@ import {
     serverClockOffsetMs,
     serverNow as serverNowMs,
 } from '../../lib/serverClock';
+import type { SocketAddress } from '../../lib/liveSocket';
+import { useLiveInbox } from '../../lib/liveInbox';
 import { leaderState, startLeaderElection } from '../../lib/tabLeader';
 import { useInboxConnection } from '../../stores/inbox/connection';
 import {
@@ -148,6 +150,9 @@ const props = defineProps<{
     awayIdleMinutes: number;
     bellUnread: number;
     initialThread: { conversation_id: string; ticket_id: string | null } | null;
+    // FR-04/FR-29: told by the server at run time, never built in.
+    realtime: SocketAddress | null;
+    syncCursor: string;
     features: { voice_recording: boolean };
     serverNow: string;
     userId: string;
@@ -192,6 +197,13 @@ function aiBannerText(): string {
 }
 prefsStore.hydrate(props.prefs as Parameters<typeof prefsStore.hydrate>[0]);
 const connection = useInboxConnection();
+// The server's answer of this page load; from here on the live feed and the catch-ups keep it.
+connection.$patch({
+    views: props.views.map((view) => ({ ...view })),
+    queues: props.queueViews,
+    syncCursor: props.syncCursor,
+    live: 'off',
+});
 
 // ── FR-29/FS-05 (step 13): the offline machine + the guarded session store ─
 // FS-05's schema tripwire: a stamp mismatch or unparseable session blob on
@@ -276,22 +288,16 @@ onMounted(() => {
     // FS-05's guard runs BEFORE anything reads the session stores in anger.
     guardSessionStores();
 
-    // FR-29: the machine — browser events now, Reverb's connection callbacks
-    // later, the test hook always, all through the same signal seam.
+    // FR-29: the machine — browser events, the live feed and the test hook, all
+    // through the same signal seam.
     initOfflineMachine({
         buildId: props.buildId,
         xsrf: workspaceXsrf,
-        onEvents: (ticketIds) => {
-            // Convergence by refetch (T-02's full-row-fetch idiom): the slice
-            // names what changed; the active surfaces refetch themselves.
-            void ticketIds;
-            connection.viewRefetchTick += 1;
-            connection.threadRefetchTick += 1;
-        },
-        onOverflow: () => {
-            connection.viewRefetchTick += 1;
-            connection.threadRefetchTick += 1;
-        },
+        // Convergence by refetch (T-02's full-row-fetch idiom) — lib/liveInbox.ts.
+        onSynced: live.onSynced,
+        listen: live.listen,
+        onCaughtUp: live.onCaughtUp,
+        onSignedOut: () => window.location.reload(),
         announce: announceOffline,
         onFlushed: (conversationId) => {
             if (activeThread.value === conversationId) {
@@ -301,8 +307,8 @@ onMounted(() => {
         },
     });
 
-    // The scripted seam (FR-29): what Reverb's connection callbacks will
-    // drive in production, the specs drive here — SAME machine entry points.
+    // The scripted seam (FR-29): what the live feed's callbacks drive in
+    // production, the specs drive here — SAME machine entry points.
     (window as unknown as Record<string, unknown>).__inboxOffline = {
         drop: () => signalDrop('socket-drop'),
         up: () => signalUp(),
@@ -409,6 +415,16 @@ const activeView = ref('my_open');
 // FR-15: the open thread — deep links arrive resolved (initialThread),
 // list rows open it in place.
 const activeThread = ref<string | null>(props.initialThread?.conversation_id ?? null);
+
+// FR-04/FR-29/T-02 (ADR 0033): the live feed — new messages, tickets, counts and rights.
+const live = useLiveInbox({
+    address: props.realtime,
+    tenantId: props.tenantId,
+    userId: props.userId,
+    xsrf: workspaceXsrf,
+    conversationId: activeThread,
+    openIds: () => [activeThread.value ?? '', ...panelTickets.value.map((ticket) => ticket.id)],
+});
 
 // S08 escalation #3 part 2: the LIVE badge + the panel's customer anchor.
 // The initial values come from the server render (the same CustomerTabBadge
@@ -1423,7 +1439,7 @@ function dismissCoach(): void {
             {{ offlineAnnouncement }}
         </p>
         <p
-            v-if="connection.state === 'reconnecting'"
+            v-if="connection.reconnecting"
             data-testid="reconnecting-pill"
             role="status"
             class="px-3 py-2 text-xs font-semibold"
@@ -1500,9 +1516,9 @@ function dismissCoach(): void {
         <!-- ═══ Desktop / tablet (≥768): the region row ═══ -->
         <div v-if="!isMobile" class="flex min-h-0 flex-1">
             <ViewsRail
-                :views="views"
+                :views="connection.views"
                 :saved-views="savedViews"
-                :queues="queueViews"
+                :queues="connection.queues"
                 :view-order="prefsStore.viewOrder"
                 :can-manage="can.views_manage"
                 :can-share="can.views_share"
@@ -1533,7 +1549,9 @@ function dismissCoach(): void {
                 <ListPane
                     :merge-allowed="can.tickets_merge"
                     :view="activeView"
-                    :unassigned-count="views.find((v) => v.key === 'unassigned')?.count ?? null"
+                    :unassigned-count="
+                        connection.views.find((v) => v.key === 'unassigned')?.count ?? null
+                    "
                     :mobile="false"
                     :user-id="userId"
                     :can="{
@@ -1640,6 +1658,7 @@ function dismissCoach(): void {
                     @split-selection="onSplitSelection"
                     @scope-lost="
                         () => {
+                            connection.lostConversation = activeThread;
                             panelTickets = [];
                             panelLoading = false;
                         }
@@ -1799,7 +1818,9 @@ function dismissCoach(): void {
                     <ListPane
                         :merge-allowed="can.tickets_merge"
                         :view="activeView"
-                        :unassigned-count="views.find((v) => v.key === 'unassigned')?.count ?? null"
+                        :unassigned-count="
+                            connection.views.find((v) => v.key === 'unassigned')?.count ?? null
+                        "
                         :mobile="true"
                         :user-id="userId"
                         :can="{
@@ -1857,9 +1878,9 @@ function dismissCoach(): void {
                         :style="{ background: 'var(--ds-panel-bg)' }"
                     >
                         <ViewsRail
-                            :views="views"
+                            :views="connection.views"
                             :saved-views="savedViews"
-                            :queues="queueViews"
+                            :queues="connection.queues"
                             :view-order="prefsStore.viewOrder"
                             :can-manage="can.views_manage"
                             :can-share="can.views_share"
@@ -1953,6 +1974,7 @@ function dismissCoach(): void {
                         @split-selection="onSplitSelection"
                         @scope-lost="
                             () => {
+                                connection.lostConversation = activeThread;
                                 panelTickets = [];
                                 panelLoading = false;
                             }

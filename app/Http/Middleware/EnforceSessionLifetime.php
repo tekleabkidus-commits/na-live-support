@@ -7,6 +7,7 @@ namespace App\Http\Middleware;
 use App\Models\User;
 use App\Support\Auth\Sessions\SessionLifetimePolicy;
 use App\Support\Auth\Sessions\SessionRegistry;
+use App\Support\Auth\Sessions\SessionRevoker;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Http\Request;
@@ -32,6 +33,7 @@ final class EnforceSessionLifetime
     public function __construct(
         private readonly SessionLifetimePolicy $policy,
         private readonly SessionRegistry $registry,
+        private readonly SessionRevoker $revoker,
     ) {}
 
     /**
@@ -53,6 +55,7 @@ final class EnforceSessionLifetime
 
         if ($this->policy->hasExpired($establishedAt, $lastActivityAt, $now)) {
             $this->registry->forget($user->tenantId(), $user->identifier(), $session->getId());
+            $this->revoker->closeSockets($user->tenantId(), $user->identifier()); // the live connection ends with it
 
             // forgetUser, NOT logout() — the same fix S6 applied to
             // VerifyTenantHint::discard, rediscovered here the moment this

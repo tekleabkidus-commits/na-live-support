@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Domain\Org\Restructure;
 
+use App\Domain\Org\Membership\EffectiveMembers;
 use App\Domain\Org\Structure\QueueWriter;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
 use App\Support\Rbac\CapabilityMapProvider;
+use App\Support\Realtime\LiveConnections;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 
@@ -39,6 +41,8 @@ final class DeleteDepartmentWizard
         private readonly CapabilityMapProvider $maps,
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly EffectiveMembers $members,
+        private readonly LiveConnections $connections,
     ) {}
 
     /** @return array<string, mixed> */
@@ -110,6 +114,11 @@ final class DeleteDepartmentWizard
 
         $deletedQueues = [];
         DB::transaction(function () use ($departmentId, $inv, $target, $moved, $replacementRg, $choices, $operator, &$deletedQueues): void {
+            /** @var list<string> $reached everyone whose reach this department was, read before the tombstones */
+            $reached = DB::table('user_departments')->where('department_id', $departmentId)->whereNull('ended_at')->pluck('user_id')->all();
+            foreach ($inv['queues'] as $q) {
+                $reached = [...$reached, ...array_column($this->members->members($q['id']), 'user_id')];
+            }
             foreach ($inv['queues'] as $q) {
                 DB::table('queues')->where('id', $q['id'])->update(['is_active' => false, 'is_rg' => false, 'deleted_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
                 $this->audit->record('org.queue.deleted', 'queue', $q['id'], AuditActor::Staff, ['queue_id' => $q['id'], 'moved_to_queue_id' => $target, 'moved_count' => $moved['moved'], 'via' => self::WIZARD], actorId: $operator->identifier());
@@ -125,6 +134,7 @@ final class DeleteDepartmentWizard
                 'rule_choices' => $choices['rules'] ?? [], 'bot_choices' => $choices['bots'] ?? [], 'sla_choices' => $choices['sla_policies'] ?? [],
             ], actorId: $operator->identifier());
             $this->events->publish('org.department.deleted', ['tenant_id' => $this->context->tenantId(), 'department_id' => $departmentId]);
+            $this->connections->rightsChanged($reached); // Doc 07 SEC-01
         });
 
         return $moved + ['deleted_department_id' => $departmentId, 'deleted_queue_ids' => $deletedQueues];

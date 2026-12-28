@@ -112,6 +112,7 @@ final class TicketListItems
     public static function patchFor(object $row): array
     {
         return [
+            'conversation_id' => $row->conversation_id, // a row that ENTERS live must open like any other
             'status' => $row->status,
             'priority' => $row->priority,
             'assignee_id' => $row->assignee_id,

@@ -139,7 +139,12 @@ test('a visitor principal from the CUSTOMER origin authenticates onto exactly it
                 ws.send(
                     JSON.stringify({
                         event: 'pusher:subscribe',
-                        data: { channel, auth: authBody?.auth },
+                        // The signature covers channel_data: it goes back exactly as received.
+                        data: {
+                            channel,
+                            auth: authBody?.auth,
+                            channel_data: authBody?.channel_data,
+                        },
                     }),
                 );
             });

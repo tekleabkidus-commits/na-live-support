@@ -5,6 +5,7 @@
  * FR-21). Every call is a plain fetch; a failed call answers null — the caller
  * decides what a labeled degrade looks like (§8, NFR-06).
  */
+import type { ChannelAuth } from './transport/reverb';
 import type { ConfigEnvelope, FormContract, HelpArticle, HelpTree, MessagesPage } from './types';
 
 export class WidgetApi {
@@ -57,14 +58,14 @@ export class WidgetApi {
     }
 
     /** Doc 02 FR-21: the visitor's OWN channels only — the door answers the Pusher auth signature or refuses. */
-    async broadcastAuth(socketId: string, channel: string): Promise<string | null> {
+    async broadcastAuth(socketId: string, channel: string): Promise<ChannelAuth | null> {
         const r = await this.call('POST', '/api/widget/v1/broadcasting/auth', {
             socket_id: socketId,
             channel_name: channel,
         });
         if (!r || !r.ok) return null;
-        const body = (await r.json()) as { auth?: string };
-        return typeof body.auth === 'string' ? body.auth : null;
+        const body = (await r.json()) as Partial<ChannelAuth>;
+        return typeof body.auth === 'string' ? (body as ChannelAuth) : null;
     }
 
     /** Doc 10 FR-18 — the five Help doors (public + published only; `unavailable: true` is the honest degrade). */

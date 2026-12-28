@@ -8,6 +8,7 @@ use App\Domain\Org\OrgRefused;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
+use App\Support\Realtime\LiveConnections;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +38,7 @@ final class QueueWriter
         private readonly TenantContext $context,
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly LiveConnections $connections,
     ) {}
 
     public function create(string $departmentId, string $name, string $actorId, string $strategy = 'round_robin'): string
@@ -196,6 +198,7 @@ final class QueueWriter
             }
             $this->audit->record('org.queue.member_added', 'queue', $queueId, AuditActor::Staff, ['queue_id' => $queueId, 'user_id' => $userId, 'via' => 'direct'], actorId: $actorId);
             $this->events->publish('queue.membership_changed', ['tenant_id' => $this->context->tenantId(), 'queue_id' => $queueId, 'user_id' => $userId, 'change' => 'added', 'via' => 'direct']);
+            $this->connections->rightsChanged([$userId]); // Doc 07 SEC-01
         });
     }
 
@@ -208,6 +211,7 @@ final class QueueWriter
                 ->update(['ended_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
             $this->audit->record('org.queue.member_removed', 'queue', $queueId, AuditActor::Staff, ['queue_id' => $queueId, 'user_id' => $userId, 'via' => 'direct'], actorId: $actorId);
             $this->events->publish('queue.membership_changed', ['tenant_id' => $this->context->tenantId(), 'queue_id' => $queueId, 'user_id' => $userId, 'change' => 'removed', 'via' => 'direct']);
+            $this->connections->rightsChanged([$userId]); // Doc 07 SEC-01
         });
     }
 
@@ -227,6 +231,7 @@ final class QueueWriter
                 $this->audit->record('org.queue.member_added', 'queue', $queueId, AuditActor::Staff, ['queue_id' => $queueId, 'user_id' => $userId, 'via' => 'team'], actorId: $actorId);
                 $this->events->publish('queue.membership_changed', ['tenant_id' => $this->context->tenantId(), 'queue_id' => $queueId, 'user_id' => $userId, 'change' => 'added', 'via' => 'team']);
             }
+            $this->connections->rightsChanged($members); // Doc 07 SEC-01
         });
     }
 
@@ -241,6 +246,7 @@ final class QueueWriter
                 $this->audit->record('org.queue.member_removed', 'queue', $queueId, AuditActor::Staff, ['queue_id' => $queueId, 'user_id' => $userId, 'via' => 'team'], actorId: $actorId);
                 $this->events->publish('queue.membership_changed', ['tenant_id' => $this->context->tenantId(), 'queue_id' => $queueId, 'user_id' => $userId, 'change' => 'removed', 'via' => 'team']);
             }
+            $this->connections->rightsChanged($members); // Doc 07 SEC-01
         });
     }
 

@@ -171,6 +171,54 @@ does. Security, Contract, Csat, Widget and Webchat tests: 396 passed, 7 skipped 
 **Known limits**
 - More than 30 ratings in one minute from one address are still refused. The customer can press again; no message tells them.
 
+## LAUNCH PREP — THE INBOX UPDATES BY ITSELF (2026-12-28; Doc 07 FR-04, FR-29, T-02, T-07, EC-08; ADR 0033; not a document close-out)
+
+Owner order: new messages, new tickets, counts, and status or owner changes must appear without a refresh; plus the
+three missing server parts and six extra points. No CI gate was changed.
+
+**Built — the page**
+- One live connection per person per browser, shared by all their tabs; the next tab takes over when it closes.
+- The open thread, the ticket list and all counts follow by themselves. The address and key arrive with the page.
+- After a lost connection: the "reconnecting" sign, a random delay up to 10 seconds, the sync endpoint, then live again.
+- Without the WebSocket server (but with network) the inbox stays usable and asks for news every 20 seconds.
+
+**Built — the server**
+- An ID-only signal for the open conversation, also for notes. A note signal has no road to a visitor channel (N-04).
+- Rights change → saved, rights cache cleared, connection closed, always in a queue: role, team, scope and queue
+  changes, a disabled user, an ended session. A refused close is repeated 5 times, logged, and then in `failed_jobs`.
+- A second protection: the page is told to check its rights, drops all channels and asks again.
+- The last count is sent once after the 2 seconds, with the server's own number.
+
+**Defects found on the way and fixed**
+- The catch-up code read the ids one level too high in the server's answer, so it never found any.
+- A disabled person's page did not understand that the server had sent it to the login page.
+- A row under the mouse pointer stayed on the screen after the right to see it was gone.
+
+**Defects of this work, found by CI and the review, and fixed**
+- When any session of a person ends (also a sixth sign-in), all their pages are told to check their rights. The page
+  then emptied the whole list, also when no right was lost: changes waiting for the 5-second batch were gone, and the
+  list changed under the mouse. Now it is emptied only when the rights to see tickets really changed.
+- An older answer of the server could undo a newer live change: a ticket that a colleague took came back.
+- A signed-out page reloaded itself on top of a page change that was already under way.
+
+**Proven** — `tests/Browser/inbox-realtime.spec.ts` (11, two browsers, real WebSocket server and workers),
+`tests/Integration/LiveConnectionSocketTest.php` (3, real server), `tests/Feature/Realtime/`,
+`tests/Feature/Inbox/HeldBackCountTest.php`.
+
+**Deferred by the owner until after launch**
+- "Colleague is typing" (Doc 07 FR-16). The server sends no such signal.
+
+**Not done here**
+- The question "a colleague just replied — send anyway?" (FR-16) is not connected. The colleague's reply itself does
+  appear in the thread by itself, so it can be seen before sending.
+- Sounds and desktop notifications for new messages (FR-27) are not connected to the live feed; the bell's
+  number changes only on a page load. "Who is looking at this ticket" is not shown.
+
+**Known limits**
+- While the mouse rests on the ticket list, new rows wait behind the button "List updated — resort". That is the
+  drawn behaviour (FR-11). The numbers change at once.
+- The other limits, and the one deviation from FR-29, are in ADR 0033.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
@@ -441,8 +489,44 @@ right shape. `make lint` exit 0, `make gates` 17/17. Output: `docs/evidence/owne
   `staff`; the database only knows `agent` (Doc 12 FR-09).
 - **Every new ticket's routing ends with a false "engine error".** On a real worker `ticket.routed` is published outside a
   transaction and refused. The ticket does reach its queue, but the event is lost and an alarm is recorded (Doc 11 FR-12).
-- **AI on: a customer's second message within five minutes can be ignored.** The "last message" mark of the first one is
-  still there (Doc 09 EC-01). It matters before AI is switched on.
+- ~~AI on: a customer's second message within five minutes can be ignored.~~ **Fixed**, see the next section.
+
+## ONE ANSWER PER BURST, NO MESSAGE LOST (2026-12-28; Doc 04 EC-01, Doc 09 FR-06/EC-01/§4.2)
+
+**What was wrong.** The "last message" mark of an earlier message stays readable for 300 s. A newer message was compared with
+that old mark and dropped: no decision, no answer, no responsible-gambling check. And nobody waited for the 2 s debounce, so
+in a real burst the first message was already answered on its own. Two more faults showed up in the tests: a text could be
+read by two classifications, and in a burst of more than ten messages the newest ones were never read.
+
+**Who waits.** Doc 04 EC-01: "single AI turn decision on the batch tail (Doc 09 consumes batch_tail=true hint set by a 2 s
+debounce)". Doc 09 FR-06: classify is "batched on" that hint. A hint can only be used after it is set, so the classification
+waits. No ruling was needed.
+
+**What it does now.**
+
+| rule | where |
+|---|---|
+| Every message's classification waits until the 2 s are over (the queue holds it 3 s because it counts whole seconds; the database clock has the last word, C-11) | `ClassifyInboundMessage` |
+| Customer messages that follow each other within 2 s are one burst. A message steps aside only for a stored, newer customer message | `CustomerBurst::isSuperseded()` |
+| The last message of the burst is classified with all texts of its burst, and only those | `CustomerBurst::text()` |
+| What the owner types on the phone takes no part (Doc 05 FR-11), and neither do quarantined messages (Doc 04 FR-11) | `CustomerBurst` |
+| A rule's `classify_refresh` during the wait does not count as the answer, and is not refused because the customer wrote more | `ClassifyInboundMessage`, `InboundClassification` |
+
+The verdict is read from the stored messages, no longer from the Redis mark (C-07: a cache is never the source of truth). The
+mark is still written, as Doc 04 EC-01 says, but nothing in the product reads it any more.
+
+**Proven by** `BurstTimingTest` (9; real queue worker, real seconds). Old code: 8 red; the ninth guards the new code only. New
+code: 9 green. With any one of the guards removed, a test goes red. Output: `docs/evidence/burst-timing/`.
+
+**To know:**
+- The first automatic answer comes about 3 s later than before, also with AI off (the greeting and the handover).
+- A customer who never pauses for 2 s is answered only after the pause. EC-01 names no upper limit.
+- The model reads only the burst, no longer everything from the last two minutes. The chatbot's answer still sees the
+  conversation (Doc 09 FR-08).
+- A newer message that is saved in the same instant in which the 2 s end can still be classified on its own, next to the
+  earlier one. Then there are two classifications. Nothing is lost.
+- A "message received" rule with a condition on the AI's intent or mood runs before the classification exists, so the condition
+  finds nothing (Doc 12 FR-02). That was a race before; with the wait it is certain.
 
 ## LAUNCH PREP — LARAVEL CLOUD (2026-12-27; ADR 0026–0032; Doc 18, partly; not a document close-out)
 

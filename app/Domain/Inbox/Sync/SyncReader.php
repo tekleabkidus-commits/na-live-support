@@ -56,6 +56,8 @@ final class SyncReader
 
     public const MAX_EVENTS = 5_000;
 
+    private const FIRST_ID = '00000000-0000-0000-0000-000000000000';
+
     /** Ticket/message-shaped events that scope-filter via their subject row. */
     private const SUBJECT_KEYS = ['ticket_id', 'source_ticket_id', 'origin_ticket_id', 'conversation_id'];
 
@@ -64,6 +66,19 @@ final class SyncReader
         private readonly int $watermarkSeconds = self::WATERMARK_SECONDS,
         private readonly int $maxEvents = self::MAX_EVENTS,
     ) {}
+
+    /**
+     * Where a page that is opening NOW begins to catch up: at the watermark, not at the
+     * beginning of history. Without it the first catch-up has no cursor, reads the whole
+     * log and overflows.
+     */
+    public function startCursor(): string
+    {
+        /** @var object{boundary: string} $clock */
+        $clock = DB::selectOne(sprintf("SELECT (clock_timestamp() - interval '%d seconds') AS boundary", $this->watermarkSeconds));
+
+        return $this->encode($clock->boundary, self::FIRST_ID);
+    }
 
     /**
      * @return array{events: list<array<string, mixed>>, next_cursor: string|null, overflow: bool, server_now: string}

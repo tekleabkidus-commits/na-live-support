@@ -191,3 +191,26 @@ it('the HTTP contract: v:1 envelope with server_now (EC-07\'s anchor, DB time) a
     }
     expect($status)->toBe(429, 'the reconnect-storm limiter never fired — EC-08\'s 429-on-connect contract is unenforced');
 });
+
+it('T-07: a page that opens now gets a cursor for now — its first catch-up brings only what happened after it, not the whole history', function (): void {
+    [$tenant] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    $viewer = inboxScopedActor('All', 'S07 Sync All');
+    commitFixtures();
+
+    try {
+        syncSeed($tenantId, '60 seconds', ['key' => 'before.opening']);
+        $cursor = syncReader(watermark: 30)->startCursor();
+        $after = syncSeed($tenantId, '20 seconds', ['key' => 'after.opening']);
+        bindTenant($tenantId);
+
+        $page = syncReader(watermark: 0)->since($cursor, $viewer);
+        expect(array_column($page['events'], 'id'))->toBe([$after])
+            ->and($page['next_cursor'])->not->toBeNull();
+
+        // Nothing new: the cursor stays usable instead of falling back to null (= all history).
+        expect(syncReader(watermark: 30)->since($cursor, $viewer)['next_cursor'])->toBe($cursor);
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+});

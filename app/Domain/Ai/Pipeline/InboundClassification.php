@@ -10,7 +10,7 @@ use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Providers\AllProvidersExhausted;
 use App\Domain\Ai\Quota\AiQuotaExhausted;
 use App\Domain\Ai\Rg\RgClassifier;
-use App\Domain\Conversations\Inbound\BatchTailHint;
+use App\Domain\Conversations\Inbound\CustomerBurst;
 use App\Domain\Conversations\Messages\LanguageDetector;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Uid\UuidV7;
@@ -19,8 +19,9 @@ use Symfony\Component\Uid\UuidV7;
  * FR-05/FR-06/FR-07 + EC-01: the per-inbound-message classification stage —
  * a SUBSCRIBER to message.received (Doc 04's FR-10 step-6 fan-out contract:
  * persistence FIRST, AI after — NFR-02's ordering is the architecture, not
- * a promise), debounced to the BATCH TAIL (Doc 04's hint: ten rapid
- * messages, ONE classification covering the burst).
+ * a promise), on the BATCH TAIL (Doc 04 EC-01, CustomerBurst: ten rapid
+ * messages, ONE classification covering the burst). The 2 s wait is the
+ * queued consumer's, ClassifyInboundMessage.
  *
  * Output: an ai_decisions row (the product's memory — Copilot context reads
  * it, FR-11's simulation replays it) carrying intent/confidence/rg_risk +
@@ -37,7 +38,7 @@ final class InboundClassification
         TPL;
 
     public function __construct(
-        private readonly BatchTailHint $batchTail,
+        private readonly CustomerBurst $bursts,
         private readonly LanguageDetector $language,
         private readonly AiOrchestrator $orchestrator,
         private readonly RgClassifier $rg,
@@ -49,7 +50,7 @@ final class InboundClassification
 
     /**
      * @return string|null the decision id, or null when this message is not
-     *                     the batch tail (a newer arrival owns the burst)
+     *                     the batch tail (a newer customer message carries it)
      */
     public function classify(string $messageId): ?string
     {
@@ -86,10 +87,10 @@ final class InboundClassification
             return null;
         }
 
-        // EC-01: only the confirmed batch tail classifies; superseded
-        // arrivals are silently covered by the newer tail's burst.
-        $tail = $this->batchTail->tailFor($message->conversation_id);
-        if ($tail !== null && $tail !== $messageId) {
+        // EC-01: a message steps aside only for a NEWER customer message, whose
+        // burst carries its text. A refresh (P-CLS) was asked for THIS message
+        // and answers nobody, so it has nothing to step aside for.
+        if ($executeRoute && $this->bursts->isSuperseded($messageId)) {
             return null;
         }
 
@@ -99,7 +100,7 @@ final class InboundClassification
             return null;
         }
 
-        $burst = $this->burstText($message->conversation_id);
+        $burst = $this->bursts->text($messageId);
         $language = $message->language !== null && $message->language !== ''
             ? $message->language
             : ($this->language->detect($message->body) ?? 'en');
@@ -221,28 +222,5 @@ final class InboundClassification
             'spam' => max(0.0, min(1.0, $number($decoded['spam'] ?? 0))),
             'rg_risk' => max(0.0, min(1.0, $number($decoded['rg_risk'] ?? 0))),
         ];
-    }
-
-    /** EC-01: the burst = the customer's recent texts, oldest first, one block (never the owner's, Doc 05 BR-03). */
-    private function burstText(string $conversationId): string
-    {
-        $rows = DB::table('messages')
-            ->where('conversation_id', $conversationId)
-            ->where('direction', 'in')
-            ->where('author_type', 'customer')
-            ->where('quarantined', false)
-            ->whereRaw("created_at > clock_timestamp() - interval '2 minutes'")
-            ->orderBy('created_at')
-            ->limit(10)
-            ->pluck('body');
-
-        $texts = [];
-        foreach ($rows as $body) {
-            if (is_string($body) && trim($body) !== '') {
-                $texts[] = $body;
-            }
-        }
-
-        return implode("\n", $texts);
     }
 }
