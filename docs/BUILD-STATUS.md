@@ -621,6 +621,34 @@ code: all green. Each guard removed alone turns a test red. Output: `docs/eviden
 - The SLA time shown in the ticket list can be one event late after a customer's message (older than this fix; the order of
   that event's consumers is pinned by `ReopenConsumerDrillTest`).
 
+## SEVEN UNSTABLE BROWSER TESTS — THE CAUSES, REPAIRED (2026-12-28; Doc 02 FR-10, Doc 07 FR-12/FR-16/FR-21/FR-29/T-01/T-04/T-07/SEC-01, Doc 12 FR-25/K05, Doc 13 T-08; ADR 0033 changed, ADR 0034; not a document close-out)
+
+**Six of the seven were real faults that users could meet. One was mostly a fault in the test.** No test was skipped, no time limit
+was raised, no check was removed from the seven.
+
+| Test | Real cause | Repair |
+|---|---|---|
+| "Send and resolve" · "a colleague just replied" · waiting message after a reload | From an agent's 6th sign-in on, the oldest session is ended. The signal about it is queued and also reached the page that had just signed in: 0.5–2.7 s after opening it went "reconnecting" | An ended session is announced as that. The page asks the server whether it is still signed in and goes on; the ended one stops |
+| — the same three, whenever a page really is reconnecting | "Send & Resolve": the refusal was dropped, so the agent never learned that the ticket was not resolved. "Just replied": the message was queued without asking. Reload: a lost network was never shown | All three now work the same while reconnecting |
+| Inbox without a live connection | New tickets enter the lists through a queue they shared with search indexing (432 ms per message, one worker). After a burst a ticket stayed invisible for more than 20 s | Search has its own queue (ADR 0034). Also: a late answer for one view could fill another view |
+| Star rating | Ratings and the widget's page-load reports were counted together per internet address. More than 30 in a minute refused the rating; the visitor saw nothing and could not press the same star again | Counted apart. A rating that did not arrive can be sent again |
+| Load earlier messages | Every live signal made the widget read the conversation: 14 times a second in a burst. That used up the visitor's own limit and the next press was refused in silence | At most one read a second. The button shows "Try again" after a refusal |
+| Form builder publish | The test read the OLD list of problems as the answer to "Fix it", and could end WITHOUT publishing, still green. It also closed the history before reading it (F-13b-6) | The window clears the old list and checks again. The test must now really publish, and checks the new version number |
+
+**Proven.** 7 new browser tests and 4 new server tests. The browser tests and three of the server tests were run on the old code: all red. The seven,
+repeated under load without retries: the four inbox tests 6 of 6 rounds, the form builder 5 of 5, the two widget tests 3 of 3 on
+each of two screen sizes. `make gates` 17/17. Server suite 2,457 passed, 17 failed; the same 17 fail on untouched `main` in the
+same sandbox (no virus scanner, no zip extension, a stand-in proxy). Output: `docs/evidence/seven-flaky-browser-tests/`.
+**Not finished when this was written:** the full browser suite (520 tests) on this branch. The last step of the ended-session
+test (the question gets no answer) was added later and was not run on the old code.
+**F-13b-6 is closed.**
+
+**Known limits**
+- The seven were reproduced and repaired on one machine. Only repeated CI runs can show that they stay stable there.
+- During a burst, search results arrive later than the lists (735 index jobs waited about 5 minutes in our test).
+- One more worker process, about 0.1 GiB.
+- Seen in CI and NOT looked at: the focus-trap test in `widget-acceptance.spec.ts` (runs 342, 377, 382, 425, 446).
+
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
 **Power (R-D13-6):** BAT1 2026-10-20 at the close battery: BatteryStatus 1 (discharging), 73% — figures indicative; the wall-power timing legs' on-AC verdicts stand from the step-13 sitting (161/0) and D✓.
