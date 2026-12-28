@@ -1251,12 +1251,9 @@ test.describe('B9-S11 — form builder', () => {
             '[data-testid="wf-publish-dialog"]',
         );
         await page.getByTestId('wf-fix-required-hidden').click();
-        await expect(dlg).toContainText(/Becomes|Publish blocked/);
-        if ((await page.getByTestId('wf-publish-confirm').count()) === 0) {
-            // other blocks stand — the dialog stays honest; back out
-            await dlg.getByRole('button', { name: 'Back to the builder' }).click();
-            return;
-        }
+        // Checked again after the fix: nothing blocks any more, and only then can it publish.
+        await expect(page.getByTestId('wf-publish-confirm')).toBeVisible();
+        await expect(page.getByTestId('wf-publish-blocks')).toHaveCount(0);
         await expect(dlg).toContainText('an immutable version');
         await expect(dlg).toContainText('Changed since');
         await expect(dlg).toContainText('0 blocks');
@@ -1264,11 +1261,21 @@ test.describe('B9-S11 — form builder', () => {
         await expect(page.getByTestId('wf-publish-usage')).toContainText(/In use by/);
         await expect(dlg).toContainText('Running Telegram flows finish on their current version');
         await shot(page, 'B9-S11-publish-build-1440-light', '[data-testid="wf-publish-dialog"]');
+        const version = /v?(\d+)/.exec(
+            (await page.getByTestId('wf-publish-confirm').textContent()) ?? '',
+        )![1]!;
+        const reloaded = page.waitForEvent('load'); // the page loads itself again with the new version
         await page.getByTestId('wf-publish-confirm').click();
-        await page.waitForLoadState('networkidle');
-        await expect(page.getByTestId('wf-form-live')).toContainText(/v\d+ published/);
-        await page.getByTestId('wf-history-toggle').click();
+        await reloaded;
+        await expect(page.getByTestId('wf-form-live')).toContainText(`v${version} published`);
+        // The history is open from the start; the button closes it and opens it again.
+        const toggle = page.getByTestId('wf-history-toggle');
         const history = page.getByTestId('wf-history');
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await toggle.click();
+        await expect(history).toHaveCount(0);
+        await toggle.click();
+        await expect(history.locator(`[data-version-row="${version}"]`)).toBeVisible();
         await expect(history.locator('[data-version-row]').first()).toContainText('published');
         await expect(history).toContainText('No version can be edited');
         await expect(history.locator('button, input, textarea')).toHaveCount(0);
