@@ -1506,6 +1506,8 @@ entries:
       EXECUTED (S23 step 5): the AC-01 fixture suite covers every FR-01 allowed update
       type to exact NormalizedInbound, incl. owner-phone attribution
       (OwnerPhoneAttributionTest) and deletion tombstones (InboundPipelineTest).
+      That an owner-phone message then wakes no automatic answer, classification, ticket,
+      rule or reply clock: OwnerPhoneNoAutoAnswerTest (2026-12-28).
       Swept to current truth at step 11 (advisor ruling 4).
   - ac_ref: "Doc05 AC-02"
     suite_path: tests/Feature/Telegram/DirectSurfaceTest.php

@@ -1,35 +1,37 @@
-The new tests on the OLD code (main ff53d62; only the test files are new).
+The new tests on the OLD code (app/ exactly as on main ff53d62).
 
 $ pest tests/Feature/Telegram/OwnerPhoneNoAutoAnswerTest.php
-{'result': 'failed', 'tests': 11, 'passed': 0, 'failed': 10, 'errors': 1, 'assertions': 38}
- - it_the_owner_writes_first__with_no_ticket__no_automatic_answer__no_classification__no_ticket_—_the_message_is_only_kept_in_the_thread with data set "dataset "AI off"" 
-      the person got an automatic answer because the OWNER wrote Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@ -Array &0 [] +Array &0 [ +    0 => stdClass Object #3212 ( +        'auth
- - it_the_owner_writes_first__with_no_ticket__no_automatic_answer__no_classification__no_ticket_—_the_message_is_only_kept_in_the_thread with data set "dataset "AI on"" 
-      the person got an automatic answer because the OWNER wrote Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@ -Array &0 [] +Array &0 [ +    0 => stdClass Object #4057 ( +        'auth
- - it_the_customer_writes_and_the_owner_answers_from_the_phone__the_customer_s_message_is_still_handled_once__and_the_owner_s_words_are_never_part_of_it with data set "dataset "AI off"" 
-      the owner's message hides the customer's waiting message Failed asserting that two strings are identical. --- Expected +++ Actual @@ @@ -'01a2bc08-30b4-711c-b39e-31613a33b8e7' +'01a2bc08-30c7-73a7-b085-e9b6db10
- - it_the_customer_writes_and_the_owner_answers_from_the_phone__the_customer_s_message_is_still_handled_once__and_the_owner_s_words_are_never_part_of_it with data set "dataset "AI on"" 
-      the owner's message hides the customer's waiting message Failed asserting that two strings are identical. --- Expected +++ Actual @@ @@ -'01a2bc08-310b-710d-9812-245391ff3130' +'01a2bc08-311a-70a6-bafc-396f12f8
- - it_the_owner_writes_and_then_the_customer_answers__the_customer_s_message_is_handled_as_usual__whatever_the_owner_wrote_before_it with data set "dataset "AI off"" 
-      Failed asserting that two strings are identical. --- Expected +++ Actual @@ @@ -'01a2bc08-350e-7359-83ca-9db5d3ac37f0' +'01a2bc08-315c-7219-8910-1a83b2c5d91f'
- - it_the_owner_writes_and_then_the_customer_answers__the_customer_s_message_is_handled_as_usual__whatever_the_owner_wrote_before_it with data set "dataset "AI on"" 
-      Failed asserting that two strings are identical. --- Expected +++ Actual @@ @@ -'01a2bc08-3a9e-73f9-b556-bf517331d1a1' +'01a2bc08-38c9-7162-9f93-67c477b614d1'
- - it_the_classify_only_door__Doc_12__refuses_an_owner_message_as_well 
-      Failed asserting that '01a2bc08-3cbb-77bc-9179-624dfda8e7f4' is null.
- - it_Doc_06_FR_08_EC_09__only_a_CUSTOMER_message_reopens_a_closed_ticket_or_opens_the_next_one with data set "('closed within the window', '')" 
-      the owner's phone message reopened or opened a ticket Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@  Array &0 [ -    '01a2bc08-3d00-72cd-be26-207f5aed8937' => 'closed', +    '01a
- - it_Doc_06_FR_08_EC_09__only_a_CUSTOMER_message_reopens_a_closed_ticket_or_opens_the_next_one with data set "('closed beyond the window', 'UPDATE tickets SET closed_at …id = ?')" 
-      the owner's phone message reopened or opened a ticket Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@  Array &0 [      '01a2bc08-4120-73f0-84b5-8260011042db' => 'closed', +    '01a
- - it_Doc_06_FR_08_EC_09__only_a_CUSTOMER_message_reopens_a_closed_ticket_or_opens_the_next_one with data set "('terminal spam', 'UPDATE tickets SET spam_marke…id = ?')" 
-      the owner's phone message reopened or opened a ticket Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@  Array &0 [      '01a2bc08-453d-70ad-b5a7-7ad8d984da9b' => 'spam', +    '01a2b
- - it_Doc_12_FR_01_FR_09__an_owner_message_fires_no__message_received__customer___rule_and_starts_no__answer_the_customer__clock__a_customer_message_does_both 
-      every provider in the chain failed or sits tripped (T-01 degraded mode)
+{'result': 'failed', 'tests': 12, 'passed': 0, 'failed': 11, 'errors': 1, 'assertions': 41}
+ - it_the_owner_writes_first__with_no_ticket__no_automatic_answer__no_classification__no_ticket_—_the_message_is_only_kept_in_the_thread with data set "dataset "AI off""
+     the person got an automatic answer because the OWNER wrote Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@ -Array &0 [] +Array &0 [ +    0 => stdClass Object #3
+ - it_the_owner_writes_first__with_no_ticket__no_automatic_answer__no_classification__no_ticket_—_the_message_is_only_kept_in_the_thread with data set "dataset "AI on""
+     the person got an automatic answer because the OWNER wrote Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@ -Array &0 [] +Array &0 [ +    0 => stdClass Object #4
+ - it_the_customer_writes_and_the_owner_answers_from_the_phone__the_customer_s_message_is_still_handled_once__and_the_owner_s_words_are_never_part_of_it with data set "dataset "AI off""
+     the owner's message hides the customer's waiting message Failed asserting that two strings are identical. --- Expected +++ Actual @@ @@ -'01a2bc0b-d568-72dc-a0e9-ef92c420f967' +'01a2bc0b-d57
+ - it_the_customer_writes_and_the_owner_answers_from_the_phone__the_customer_s_message_is_still_handled_once__and_the_owner_s_words_are_never_part_of_it with data set "dataset "AI on""
+     the owner's message hides the customer's waiting message Failed asserting that two strings are identical. --- Expected +++ Actual @@ @@ -'01a2bc0b-d5b8-735c-b88e-c7a381017ed6' +'01a2bc0b-d5c
+ - it_the_owner_writes_and_then_the_customer_answers__the_customer_s_message_is_handled_as_usual__whatever_the_owner_wrote_before_it with data set "dataset "AI off""
+     Failed asserting that two strings are identical. --- Expected +++ Actual @@ @@ -'01a2bc0b-d9b8-7055-b6f9-e100eee07c0f' +'01a2bc0b-d606-704f-b816-f49e8e261966'
+ - it_the_owner_writes_and_then_the_customer_answers__the_customer_s_message_is_handled_as_usual__whatever_the_owner_wrote_before_it with data set "dataset "AI on""
+     Failed asserting that two strings are identical. --- Expected +++ Actual @@ @@ -'01a2bc0b-df64-70d6-8886-21d13d237922' +'01a2bc0b-dd67-721f-a5d1-e58c04df8027'
+ - it_the_classify_only_door__Doc_12__refuses_an_owner_message_as_well
+     Failed asserting that '01a2bc0b-e173-7d4b-9a84-79cae1a40d47' is null.
+ - it_Doc_06_FR_08_FR_10_EC_09__only_a_CUSTOMER_message_reopens_a_finished_ticket_or_opens_the_next_one with data set "('resolved', '')"
+     the owner's phone message reopened or opened a ticket Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@  Array &0 [ -    '01a2bc0b-e1b4-7168-8795-a5e93e7711a0' =>
+ - it_Doc_06_FR_08_FR_10_EC_09__only_a_CUSTOMER_message_reopens_a_finished_ticket_or_opens_the_next_one with data set "('closed within the window', '')"
+     the owner's phone message reopened or opened a ticket Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@  Array &0 [ -    '01a2bc0b-e5c8-70b0-a583-807ac2396ebd' =>
+ - it_Doc_06_FR_08_FR_10_EC_09__only_a_CUSTOMER_message_reopens_a_finished_ticket_or_opens_the_next_one with data set "('closed beyond the window', 'UPDATE tickets SET closed_at …id = ?')"
+     the owner's phone message reopened or opened a ticket Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@  Array &0 [      '01a2bc0b-e9e2-7399-8ac7-934c236b3aae' =>
+ - it_Doc_06_FR_08_FR_10_EC_09__only_a_CUSTOMER_message_reopens_a_finished_ticket_or_opens_the_next_one with data set "('terminal spam', 'UPDATE tickets SET spam_marke…id = ?')"
+     the owner's phone message reopened or opened a ticket Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@  Array &0 [      '01a2bc0b-ee14-73ed-a43a-b7101148138f' =>
+ - it_Doc_12_FR_01_FR_09__an_owner_message_fires_no__message_received__customer___rule_and_starts_no__answer_the_customer__clock__a_customer_message_does_both
+     every provider in the chain failed or sits tripped (T-01 degraded mode)
 
 $ pest tests/Feature/Ai/AiSwitchedOffTest.php   (the 9 that pass prove that a REAL provider error is visible; they must stay green)
 {'result': 'failed', 'tests': 12, 'passed': 9, 'failed': 3, 'assertions': 81}
- - it_AI_switched_off__the_job_ends_quietly_—_no_failed_job__and_nothing_is_written with data set "dataset "the ticket subject"" 
-      Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@ -Array &0 [] +Array &0 [ +    0 => 'App\Support\Egress\EgressRefused: outgoing request to "api.addisassistant.com" refused: this fea
- - it_AI_switched_off__the_job_ends_quietly_—_no_failed_job__and_nothing_is_written with data set "dataset "the text of a voice message"" 
-      Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@ -Array &0 [] +Array &0 [ +    0 => 'App\Support\Egress\EgressRefused: outgoing request to "api.addisassistant.com" refused: this fea
- - it_AI_switched_off__the_job_ends_quietly_—_no_failed_job__and_nothing_is_written with data set "dataset "the reading of a receipt photo"" 
-      Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@ -Array &0 [] +Array &0 [ +    0 => 'App\Support\Egress\EgressRefused: outgoing request to "api.addisassistant.com" refused: this fea
+ - it_AI_switched_off__the_job_ends_quietly_—_no_failed_job__and_nothing_is_written with data set "dataset "the ticket subject""
+     Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@ -Array &0 [] +Array &0 [ +    0 => 'App\Support\Egress\EgressRefused: outgoing request to "api.addisassistant.co
+ - it_AI_switched_off__the_job_ends_quietly_—_no_failed_job__and_nothing_is_written with data set "dataset "the text of a voice message""
+     Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@ -Array &0 [] +Array &0 [ +    0 => 'App\Support\Egress\EgressRefused: outgoing request to "api.addisassistant.co
+ - it_AI_switched_off__the_job_ends_quietly_—_no_failed_job__and_nothing_is_written with data set "dataset "the reading of a receipt photo""
+     Failed asserting that two arrays are identical. --- Expected +++ Actual @@ @@ -Array &0 [] +Array &0 [ +    0 => 'App\Support\Egress\EgressRefused: outgoing request to "api.addisassistant.co
