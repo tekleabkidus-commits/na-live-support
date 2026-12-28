@@ -147,6 +147,52 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
+
+**The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
+`ticket.routed`, and the announcement was refused. The tests did not see it, because they all run inside a transaction.
+The new tests found more damage than the lost event:
+- a ticket that already had an agent was moved to the default queue;
+- a ticket waiting longer than the 30-minute limit could never be given to anyone;
+- with no default department, and also on a real engine error, the job failed and nothing was parked;
+- giving back the ticket of an agent who went offline failed halfway, and the "same agent" hold after a reopen had no timer.
+
+**Built**
+- `RoutingDecisionRecord::close()` saves the row and `ticket.routed` in one small transaction of its own. The assignment is
+  finished before it starts, so the FS-02 order stays. If the save fails, nothing is left and the ticket can still be parked.
+- The "waited too long" event and its audit entry are saved together (`RoutingPipeline`).
+- The rescue return is one act: ticket, note, event and audit, all or nothing (`SystemReturnViaDoc06`).
+
+**Callers checked** — `route()`: the five router jobs (created, transferred, unassigned, reopened, assignee deactivated),
+`QueueDispatcher`, `OrphanRescue`, the automation `AssignAction`, the widget harness and a dev seeder. `close()`: the
+pipeline, `SystemReturnViaDoc06`, `CourtesyHold`, and `Reassign` (already had a transaction).
+
+**Proven** — `RoutingOutsideTransactionTest` (10 tests, no surrounding transaction): 10 of 10 red on the old code, 10 green
+now. With any one part of the fix switched off, tests go red. Server suites: 2,301 tests, 10 skipped by their own rules. Three
+were red in the first run and green when run again: two went through this sandbox's own web proxy, and one compares login
+times and ran on a busy machine. `make lint` exit 0, `make gates` 17/17. Integration, Performance, soak and browser: CI only.
+Output: `docs/evidence/routing-outside-transaction/`.
+
+**The same fault in other places — found, NOT fixed here**
+
+| place | event | what happens on a real worker |
+|---|---|---|
+| `Jobs/Telegram/RouteTelegramUpdate.php:311` | `telegram.bot_blocked`, `telegram.bot_unblocked` | the job fails; nobody learns that the customer blocked the bot |
+| `Jobs/Telegram/WindowReopenConsumer.php:83` | `telegram.window.reopened` | the window opens, the event is lost, the agent is not told |
+| `Jobs/Tickets/TicketBulkJob.php:228` | `ticket.bulk_completed` | the tickets are changed, the event **and the audit entry** are lost |
+| `Jobs/Sms/BroadcastChunkJob.php:113` | `sms.broadcast.progress` | the broadcast stays on "sending" |
+| `Domain/Tickets/Followers/TicketFollowers.php:85` (web page) | `ticket.follower_removed` | read in the code, not run |
+| `Domain/Kb/Feedback/FeedbackWriter.php:59` (web page) | `kb.feedback.anomaly` | read in the code, not run |
+| `Domain/Telegram/Direct/CommandHandler.php:77` (not connected yet) | `telegram.handoff_requested` | read in the code, not run |
+
+The four jobs were each run outside a transaction and failed. No scheduled command has the fault any more; the rescue
+sweep had it and is fixed above.
+
+**Known limits (older than this work)**
+- If a worker dies between the assignment and the save, the ticket has its agent but no decision row.
+- If the save itself fails after an assignment, the ticket is still parked in the default queue.
+- Old false `routing.engine_error_parked` audit entries stay; the audit log cannot be changed (N-13).
+
 ## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
 
 Owner ruling: show the Telegram customer's name in the inbox list and in the open ticket; a name typed by staff

@@ -1,0 +1,17 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Feature\Routing\RoutingOutsideTransactionTest
+  ✓ it created, nobody online: one waiting row and ONE ticket.routed na… 1.66s
+  ✓ it assigned: one assigned row, ONE ticket.routed, the waiting set e… 0.22s
+  ✓ it starved (N-12): an availability event assigns a ticket past the…  0.22s
+  ✓ it FS-04, no department at all: a REAL engine error parks — one par… 0.12s
+  ✓ it FS-04, a strategy that throws: the ticket parks in the tenant de… 0.18s
+  ✓ it T-03: the row and its event commit or vanish TOGETHER — when the… 0.18s
+  ✓ it transferred: a second trigger routes the same way, and a redeliv… 0.20s
+  ✓ it FR-16a rescue return (routing.rescue.auto): the visit returns th… 0.21s
+  ✓ it a rescue return that fails half way leaves NOTHING behind: the a… 0.18s
+  ✓ it EC-08 courtesy hold: the reopened consumer writes the hold, its…  0.18s
+
+  Tests:    10 passed (84 assertions)
+  Duration: 3.40s
+
