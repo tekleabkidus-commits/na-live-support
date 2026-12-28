@@ -642,8 +642,10 @@ each of two screen sizes. `make gates` 17/17. The last step of the ended-session
 Full suites in the sandbox: browser 517 passed, 2 failed, 1 skipped (the 8-hour memory test, as on `main`); server 2,457 passed,
 17 failed. All 19 failures were the sandbox (no virus scanner, a stand-in proxy that was too strict, no zip extension, a second
 lanes service). With the first two put right and that service stopped, 17 of the 19 pass; the two export tests that need zip
-could only run in CI. GitHub's own checks (run 452): lint, unit and the complete server
-suite green; its browser stage was still running when this was written.
+could only run in CI. GitHub's own checks, same code twice: run 451 all green; run 452
+green except ONE of the 7 new tests (not of the seven), which failed once and passed on its retry: it could send its 40 messages
+before the page's live connection was up, so there were 0 signals to count. Rebuilt here by delaying that connection (same
+error), then repaired: the test waits for the connection. 8 of 8 under load.
 Output: `docs/evidence/seven-flaky-browser-tests/`.
 **F-13b-6 is closed.**
 

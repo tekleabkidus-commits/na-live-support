@@ -9,7 +9,7 @@
 import { expect, test } from '@playwright/test';
 import type { FrameLocator, Page } from '@playwright/test';
 import { CUSTOMER } from './support/harness';
-import { harness, openWidget, sendFromPanel } from './support/panel';
+import { harness, openWidget, panelHooks, sendFromPanel } from './support/panel';
 
 function panelFrame(page: Page) {
     const f = page.frames().find((x) => x.url().includes('frame=panel'));
@@ -403,6 +403,9 @@ test('row 20 · NFR-01: a burst of live signals costs a read a second, not one e
     const again = page.frameLocator('iframe#nlw-panel');
     await again.locator('#nlw-tab-messages').click();
     await expect(again.locator('[data-message][data-author=customer]')).toHaveCount(1);
+    // The messages are on the page before its live connection is: without this wait a quick server had
+    // sent the whole burst before anybody was listening (CI run 452: 0 signals).
+    await expect.poll(() => panelHooks(page).socketUp(), { timeout: 30_000 }).toBe(true);
     harness('seed-messages', '--value=40');
     await expect(again.locator('[data-message]').last()).toContainText('history line 040', {
         timeout: 60000,
