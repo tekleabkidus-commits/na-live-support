@@ -208,6 +208,11 @@ final class ConnectionLifecycle
             $this->unreachable->onRevoked($botId, $connectionId);
         }
 
+        if ($state === 'active') {
+            // The same connection works again: its tickets can be answered.
+            $this->unreachable->clear($connectionId);
+        }
+
         // Notify on paused|revoked (FR-09) — unless FS-04 damping folds it.
         if (in_array($state, ['paused', 'revoked'], true)) {
             $this->notifyOrDigest($connectionId, $state);

@@ -1,0 +1,89 @@
+One guard removed at a time; the new test file run after each. Every guard must turn a test red.
+The last one stays green on purpose: N-01 has two layers, and without this filter PostgreSQL RLS still blocks.
+
+### without: the connection must be active
+  ⨯ it a message on a pending, paused or revoked connection never remov… 0.54s  
+  ⨯ it a message on a pending, paused or revoked connection never remov… 0.60s  
+  ⨯ it a message on a pending, paused or revoked connection never remov… 0.51s  
+  ⨯ it N-01: two companies whose connections carry the SAME id — neithe… 1.09s  
+  Tests:    4 failed, 18 passed (266 assertions)
+### without: clear on confirm / resume
+  ⨯ it the admin confirms the same connection again: the marks of THAT…  0.47s  
+  ⨯ it a paused connection removes nothing; when it becomes active the…  0.48s  
+  ⨯ it N-01: two companies whose connections carry the SAME id — neithe… 0.70s  
+  ⨯ it the SLA stays paused while the reply window is closed, although…  0.47s  
+  ⨯ it the SLA return survives a failure in the middle: the retry arms…  0.49s  
+  ⨯ it C-09: a message from BEFORE the disconnect, handled late, does n… 1.66s  
+  ⨯ it Doc 06 FR-07: a resolved ticket whose auto-close was held by the… 0.55s  
+  Tests:    7 failed, 15 passed (253 assertions)
+### without: clear() limited to that connection
+  ⨯ it the reported bug: disconnect, reconnect under a NEW id, admin co… 2.19s  
+  ⨯ it the admin confirms the same connection again: the marks of THAT…  0.47s  
+  ⨯ it a message typed on the owner's phone does not remove the mark; t… 0.49s  
+  ⨯ it N-01: two companies whose connections carry the SAME id — neithe… 1.03s  
+  ⨯ it Doc 04 FR-11: a blocked customer's message is only stored — the…  0.46s  
+  ⨯ it a disconnect that is being saved at this moment is waited for: t… 0.44s  
+  Tests:    6 failed, 16 passed (244 assertions)
+### without: the SLA stays paused while marked
+  ⨯ it a message on a pending, paused or revoked connection never remov… 0.49s  
+  ⨯ it a message on a pending, paused or revoked connection never remov… 0.51s  
+  ⨯ it a message on a pending, paused or revoked connection never remov… 0.48s  
+  ⨯ it C-09: every event delivered twice changes nothing more, and an o… 0.67s  
+  ⨯ it N-01: two companies whose connections carry the SAME id — neithe… 0.87s  
+  ⨯ it Doc 04 FR-11: a blocked customer's message is only stored — the…  0.50s  
+  Tests:    6 failed, 16 passed (264 assertions)
+### without: the SLA pauses on a disconnect
+  ⨯ it the admin confirms the same connection again: the marks of THAT…  0.39s  
+  ⨯ it a paused connection removes nothing; when it becomes active the…  0.38s  
+  ⨯ it N-01: two companies whose connections carry the SAME id — neithe… 0.64s  
+  ⨯ it every ticket of the conversation follows, not only the open one:… 0.46s  
+  ⨯ it Doc 12 FR-08: the SLA pause follows the mark — it starts at the…  0.42s  
+  ⨯ it the SLA return survives a failure in the middle: the retry arms…  0.42s  
+  ⨯ it C-09: a message from BEFORE the disconnect, handled late, does n… 1.60s  
+  ⨯ it Doc 04 FR-11: a blocked customer's message is only stored — the…  0.44s  
+  Tests:    8 failed, 14 passed (239 assertions)
+### without: a clock started by a customer message is held
+  ⨯ it a message on a pending, paused or revoked connection never remov… 0.53s  
+  ⨯ it a message on a pending, paused or revoked connection never remov… 0.46s  
+  ⨯ it a message on a pending, paused or revoked connection never remov… 0.48s  
+  ⨯ it N-01: two companies whose connections carry the SAME id — neithe… 0.86s  
+  Tests:    4 failed, 18 passed (266 assertions)
+### without: a clock started by a new ticket is held
+  ⨯ it a clock that starts while the ticket is marked is paused too: st… 0.61s  
+  Tests:    1 failed, 21 passed (270 assertions)
+### without: close and re-arm are one step
+  ⨯ it the SLA return survives a failure in the middle: the retry arms…  0.57s  
+  Tests:    1 failed, 21 passed (270 assertions)
+### without: the auto-close timer is put back
+  ⨯ it Doc 06 FR-07: a resolved ticket whose auto-close was held by the… 0.50s  
+  Tests:    1 failed, 21 passed (270 assertions)
+### without: the shared lock on the connection
+  ⨯ it a disconnect that is being saved at this moment is waited for: t… 0.43s  
+  Tests:    1 failed, 21 passed (268 assertions)
+### without: only the customer's own message
+  ⨯ it a message typed on the owner's phone does not remove the mark; t… 0.48s  
+  Tests:    1 failed, 21 passed (264 assertions)
+### without: the list re-reads the other tickets
+  ⨯ it every ticket of the conversation follows, not only the open one:… 0.62s  
+  Tests:    1 failed, 21 passed (270 assertions)
+### without: the SLA stays paused while the window is expired
+  ⨯ it the SLA stays paused while the reply window is closed, although…  0.48s  
+  Tests:    1 failed, 21 passed (267 assertions)
+### without: the SLA resumes when the connection is active
+  ⨯ it the admin confirms the same connection again: the marks of THAT…  0.43s  
+  ⨯ it a paused connection removes nothing; when it becomes active the…  0.43s  
+  ⨯ it N-01: two companies whose connections carry the SAME id — neithe… 0.64s  
+  ⨯ it the SLA return survives a failure in the middle: the retry arms…  0.42s  
+  ⨯ it C-09: a message from BEFORE the disconnect, handled late, does n… 1.63s  
+  Tests:    5 failed, 17 passed (256 assertions)
+### without: a clock started by a reopen is held
+  ⨯ it a clock that starts while the ticket is marked is paused too: st… 0.51s  
+  Tests:    1 failed, 21 passed (269 assertions)
+### without: an old 'window expired' event is ignored
+  ⨯ it the SLA stays paused while the reply window is closed, although…  0.57s  
+  Tests:    1 failed, 21 passed (270 assertions)
+### without: an event older than the pause does not end it
+  ⨯ it C-09: a message from BEFORE the disconnect, handled late, does n… 1.64s  
+  Tests:    1 failed, 21 passed (268 assertions)
+### without: only our own company's connection counts
+  Tests:    22 passed (270 assertions)

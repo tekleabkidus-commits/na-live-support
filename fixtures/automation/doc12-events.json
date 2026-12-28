@@ -10,6 +10,24 @@
       "reads": [
         "tenant_id"
       ]
+    },
+    {
+      "event": "telegram.connection.revoked",
+      "consumer": "Doc12/SlaAutomation",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "connection_id"
+      ]
+    },
+    {
+      "event": "telegram.connection.active",
+      "consumer": "Doc12/SlaAutomation",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "connection_id"
+      ]
     }
   ]
 }

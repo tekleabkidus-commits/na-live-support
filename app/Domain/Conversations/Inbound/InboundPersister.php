@@ -43,6 +43,7 @@ final class InboundPersister
         private readonly MessageRepository $messages,
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly CustomerMessageHooks $customerMessageHooks,
     ) {}
 
     /** The repository, for the pipeline's FR-21 external-id lookup. */
@@ -106,6 +107,12 @@ final class InboundPersister
                 );
 
                 return $message;
+            }
+
+            // After the conversation row is locked (touchCustomerActivity) and before the event:
+            // its consumers read what the channel's hook wrote.
+            if ($author === null) {
+                $this->customerMessageHooks->run($channel, $conversation, $inbound);
             }
 
             $this->events->publish('message.received', [
