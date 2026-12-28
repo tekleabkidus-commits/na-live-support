@@ -108,7 +108,7 @@ final class AutomationAiTasks
         }
         $decisionId = $this->classification->classifyOnly($last->id);
         if ($decisionId === null) {
-            throw new DomainException('classify_refresh_refused: the provider or quota refused, or the message is not the batch tail — nothing refreshed');
+            throw new DomainException('classify_refresh_refused: the provider or quota refused — nothing refreshed');
         }
 
         return ['decision_id' => $decisionId, 'message_id' => $last->id];

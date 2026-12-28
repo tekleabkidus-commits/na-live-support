@@ -1,0 +1,86 @@
+The new code with ONE guard removed at a time: each time a test must go red.
+
+## the job no longer checks the database clock
+  ✓ it the reported bug, as reported: A is the confirmed tail, B is new… 3.59s  
+  ✓ it classification BEFORE the confirm: a second message, while the f… 5.37s  
+  ✓ it classification BEFORE the confirm, inside a burst: free workers…  4.07s  
+  ✓ it classification AFTER the confirm: busy workers reach three messa… 5.74s  
+  ✓ it a burst of twelve: one answer, and the model reads all twelve —…  2.24s  
+  ✓ it the owner's phone takes no part (Doc 05 FR-11): it drops no cust… 5.92s  
+  ⨯ it a worker whose clock runs ahead takes the job too early: it is p… 0.09s  
+  ✓ it a rule that refreshes the classification during the wait (Doc 12… 3.00s  
+  ✓ it a refresh is never refused because the customer wrote more: it w… 0.06s  
+  Tests:    1 failed, 8 passed (26 assertions)
+
+## the queue does not wait
+  ✓ it the reported bug, as reported: A is the confirmed tail, B is new… 3.70s  
+  ✓ it classification BEFORE the confirm: a second message, while the f… 6.15s  
+  ✓ it classification BEFORE the confirm, inside a burst: free workers…  3.99s  
+  ✓ it classification AFTER the confirm: busy workers reach three messa… 5.76s  
+  ✓ it a burst of twelve: one answer, and the model reads all twelve —…  3.24s  
+  ✓ it the owner's phone takes no part (Doc 05 FR-11): it drops no cust… 5.98s  
+  ⨯ it a worker whose clock runs ahead takes the job too early: it is p… 0.06s  
+  ✓ it a rule that refreshes the classification during the wait (Doc 12… 2.88s  
+  ✓ it a refresh is never refused because the customer wrote more: it w… 0.07s  
+  Tests:    1 failed, 8 passed (26 assertions)
+
+## no message ever steps aside
+  ✓ it the reported bug, as reported: A is the confirmed tail, B is new… 3.37s  
+  ✓ it classification BEFORE the confirm: a second message, while the f… 5.41s  
+  ⨯ it classification BEFORE the confirm, inside a burst: free workers…  3.97s  
+  ⨯ it classification AFTER the confirm: busy workers reach three messa… 5.74s  
+  ⨯ it a burst of twelve: one answer, and the model reads all twelve —…  2.50s  
+  ✓ it the owner's phone takes no part (Doc 05 FR-11): it drops no cust… 5.77s  
+  ⨯ it a worker whose clock runs ahead takes the job too early: it is p… 2.97s  
+  ✓ it a rule that refreshes the classification during the wait (Doc 12… 3.04s  
+  ✓ it a refresh is never refused because the customer wrote more: it w… 0.06s  
+  Tests:    4 failed, 5 passed (26 assertions)
+
+## the owner's phone counts as a newer message
+  ✓ it the reported bug, as reported: A is the confirmed tail, B is new… 3.42s  
+  ✓ it classification BEFORE the confirm: a second message, while the f… 5.68s  
+  ✓ it classification BEFORE the confirm, inside a burst: free workers…  3.95s  
+  ✓ it classification AFTER the confirm: busy workers reach three messa… 5.76s  
+  ✓ it a burst of twelve: one answer, and the model reads all twelve —…  2.33s  
+  ⨯ it the owner's phone takes no part (Doc 05 FR-11): it drops no cust… 5.87s  
+  ✓ it a worker whose clock runs ahead takes the job too early: it is p… 3.12s  
+  ✓ it a rule that refreshes the classification during the wait (Doc 12… 2.96s  
+  ✓ it a refresh is never refused because the customer wrote more: it w… 0.08s  
+  Tests:    1 failed, 8 passed (28 assertions)
+
+## the owner's text joins the burst
+  ✓ it the reported bug, as reported: A is the confirmed tail, B is new… 3.53s  
+  ✓ it classification BEFORE the confirm: a second message, while the f… 5.48s  
+  ✓ it classification BEFORE the confirm, inside a burst: free workers…  4.04s  
+  ✓ it classification AFTER the confirm: busy workers reach three messa… 5.75s  
+  ✓ it a burst of twelve: one answer, and the model reads all twelve —…  2.35s  
+  ⨯ it the owner's phone takes no part (Doc 05 FR-11): it drops no cust… 5.88s  
+  ✓ it a worker whose clock runs ahead takes the job too early: it is p… 3.08s  
+  ✓ it a rule that refreshes the classification during the wait (Doc 12… 2.94s  
+  ✓ it a refresh is never refused because the customer wrote more: it w… 0.06s  
+  Tests:    1 failed, 8 passed (28 assertions)
+
+## a refresh row counts as the answer
+  ✓ it the reported bug, as reported: A is the confirmed tail, B is new… 3.52s  
+  ✓ it classification BEFORE the confirm: a second message, while the f… 5.39s  
+  ✓ it classification BEFORE the confirm, inside a burst: free workers…  3.96s  
+  ✓ it classification AFTER the confirm: busy workers reach three messa… 5.77s  
+  ✓ it a burst of twelve: one answer, and the model reads all twelve —…  2.41s  
+  ✓ it the owner's phone takes no part (Doc 05 FR-11): it drops no cust… 5.81s  
+  ✓ it a worker whose clock runs ahead takes the job too early: it is p… 3.01s  
+  ⨯ it a rule that refreshes the classification during the wait (Doc 12… 3.03s  
+  ✓ it a refresh is never refused because the customer wrote more: it w… 0.07s  
+  Tests:    1 failed, 8 passed (31 assertions)
+
+## a refresh steps aside for a newer message
+  ✓ it the reported bug, as reported: A is the confirmed tail, B is new… 3.41s  
+  ✓ it classification BEFORE the confirm: a second message, while the f… 5.31s  
+  ✓ it classification BEFORE the confirm, inside a burst: free workers…  4.03s  
+  ✓ it classification AFTER the confirm: busy workers reach three messa… 5.74s  
+  ✓ it a burst of twelve: one answer, and the model reads all twelve —…  2.35s  
+  ✓ it the owner's phone takes no part (Doc 05 FR-11): it drops no cust… 5.89s  
+  ✓ it a worker whose clock runs ahead takes the job too early: it is p… 2.93s  
+  ✓ it a rule that refreshes the classification during the wait (Doc 12… 3.03s  
+  ⨯ it a refresh is never refused because the customer wrote more: it w… 0.05s  
+  Tests:    1 failed, 8 passed (30 assertions)
+
