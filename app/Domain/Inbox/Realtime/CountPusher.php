@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Inbox\Realtime;
 
 use App\Domain\Inbox\ReadModels\ViewZsets;
+use App\Jobs\Inbox\PushViewCount;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 
@@ -33,6 +34,8 @@ final class CountPusher
 
     private const DEBOUNCE_SECONDS = 2;
 
+    private const MARKER_SECONDS = 60;
+
     public function __construct(
         private readonly RedisFactory $redis,
         private readonly TenantContext $context,
@@ -52,13 +55,43 @@ final class CountPusher
         $acquired = $connection->command('set', [$throttleKey, '1', ['NX', 'EX' => self::DEBOUNCE_SECONDS]]);
 
         if ($acquired === false || $acquired === null) {
-            $connection->command('set', [$dirtyKey, '1', ['EX' => 60]]);
+            // T-03: the count of the LAST change must arrive too. One marker per view, so
+            // however many changes land in these two seconds, only the first queues a job.
+            /** @var mixed $first */
+            $first = $connection->command('set', [$dirtyKey, '1', ['NX', 'EX' => self::MARKER_SECONDS]]);
+            if ($first !== false && $first !== null) {
+                // Queue delays are whole seconds and round DOWN, hence the extra one: the
+                // job must never run while this throttle still stands.
+                dispatch((new PushViewCount($viewKey))->delay(self::DEBOUNCE_SECONDS + 1));
+            }
 
             return;
         }
 
         $connection->command('del', [$dirtyKey]);
+        $this->push($viewKey);
+    }
 
+    /** PushViewCount's half: the count that was held back, unless a newer push already carried it. */
+    public function pushHeldBack(string $viewKey): void
+    {
+        $throttleKey = sprintf('t:%s:viewcount:throttle:%s', $this->context->tenantId(), $viewKey);
+        $connection = $this->redis->connection(self::CONNECTION);
+
+        // The throttle standing again means a later change took the front door: it sent the
+        // current count, and whatever was held back after it has a job of its own.
+        if ((bool) $connection->command('exists', [$throttleKey])) {
+            return;
+        }
+        // The marker goes BEFORE the count is read: a change in between marks it again.
+        if ((int) $connection->command('del', [$throttleKey.':dirty']) === 0) {
+            return;
+        }
+        $this->push($viewKey);
+    }
+
+    private function push(string $viewKey): void
+    {
         $this->pusher->toViewKey($viewKey, 'inbox.view_count', [
             'type' => 'view_count',
             'view_key' => $viewKey,
