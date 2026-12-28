@@ -210,6 +210,8 @@ It never said "you are offline". The code ignored every "internet gone" message 
 old code, 3 green now, and red again with the matching part of the fix switched off. They check the banner within 2 seconds,
 the return to live, and one request and one message for the waiting reply, also after a reload.
 Not tested on its own: the second "is this still the newest attempt?" check, after the live connection is asked for.
+The four inbox test files around it: 26 of 26 green on a fresh database. The whole inbox group ran once, on a much-used
+database: 110 green, 7 red (explained in the evidence file, not caused by this fix). `make gates` 17/17, `make lint` exit 0.
 Output: `docs/evidence/offline-while-reconnecting/`.
 
 **The four unstable browser tests — what is known**
