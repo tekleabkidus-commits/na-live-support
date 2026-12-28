@@ -124,6 +124,7 @@ async function refreshQuietly(): Promise<void> {
 
 async function fetchPage(cursor: string | null): Promise<void> {
     loading.value = true;
+    const heard = connection.deltasHeard;
     try {
         const params = listParams();
         if (cursor) {
@@ -152,6 +153,8 @@ async function fetchPage(cursor: string | null): Promise<void> {
         } else {
             list.hydrate(props.view, body.rows, body.total, body.next_cursor, isPlain());
             requestAnimationFrame(restoreScroll); // after the rows paint
+            // Something changed while this answer was on its way: it may not know it yet.
+            if (heard !== connection.deltasHeard) void refreshQuietly();
         }
     } finally {
         loading.value = false;
@@ -255,7 +258,7 @@ watch(
 );
 
 watch(
-    () => connection.viewLiveTick,
+    () => [connection.viewLiveTick, list.askAgainTick],
     () => void refreshQuietly(),
 );
 

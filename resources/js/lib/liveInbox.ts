@@ -75,7 +75,10 @@ export function useLiveInbox(options: LiveInboxOptions): {
     let polling: ReturnType<typeof setInterval> | null = null;
     let settling: ReturnType<typeof setTimeout> | null = null;
     let opening = true;
+    // The page's buttons and saved views may show old rights…
     let rightsStale = false;
+    // …and these rights decide which TICKETS they see (the view hashes are made from them).
+    let scopeChanged = false;
     // A hidden tab does not fetch; it catches up when somebody looks at it.
     let missedList = false;
     let missedThread = false;
@@ -139,6 +142,7 @@ export function useLiveInbox(options: LiveInboxOptions): {
     }
 
     function onDelta(viewKey: string, delta: Delta): void {
+        connection.deltasHeard += 1;
         if (connection.queues.length > 0 && delta.op !== 'patch') refreshQueueCounts();
         if (viewKey === list.viewKey && list.plain) {
             if (list.applyLive(delta) === 'refetch') refreshList();
@@ -251,7 +255,7 @@ export function useLiveInbox(options: LiveInboxOptions): {
         },
         onSynced: (state) => {
             const before = connection.views.map((view) => view.hash).join();
-            rightsStale ||= before !== state.views.map((view) => view.hash).join();
+            scopeChanged ||= before !== state.views.map((view) => view.hash).join();
             connection.views = state.views;
             connection.queues = state.queues;
             for (const view of state.views) {
@@ -262,11 +266,14 @@ export function useLiveInbox(options: LiveInboxOptions): {
             }
         },
         onCaughtUp: (changed) => {
-            if (rightsStale) {
-                rightsStale = false;
-                reload(RIGHTS_PROPS);
+            if (rightsStale || scopeChanged) reload(RIGHTS_PROPS);
+            rightsStale = false;
+            if (scopeChanged) {
+                scopeChanged = false;
                 // SEC-01: gone at once, also from under the pointer. The quiet refresh would
-                // keep those rows until the pointer leaves the list (FR-11).
+                // keep those rows until the pointer leaves the list (FR-11). ONLY then: "check
+                // your rights" also comes when any session of this person ends, and somebody who
+                // lost nothing keeps their list, their place in it and what waits for the batch.
                 list.hydrate(list.viewKey, [], 0, null, list.plain);
                 connection.viewRefetchTick += 1;
             } else if (changed?.size !== 0) {

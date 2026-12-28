@@ -170,7 +170,14 @@ three missing server parts and six extra points. No CI gate was changed.
 - A disabled person's page did not understand that the server had sent it to the login page.
 - A row under the mouse pointer stayed on the screen after the right to see it was gone.
 
-**Proven** — `tests/Browser/inbox-realtime.spec.ts` (8, two browsers, real WebSocket server and workers),
+**Defects of this work, found by CI and the review, and fixed**
+- When any session of a person ends (also a sixth sign-in), all their pages are told to check their rights. The page
+  then emptied the whole list, also when no right was lost: changes waiting for the 5-second batch were gone, and the
+  list changed under the mouse. Now it is emptied only when the rights to see tickets really changed.
+- An older answer of the server could undo a newer live change: a ticket that a colleague took came back.
+- A signed-out page reloaded itself on top of a page change that was already under way.
+
+**Proven** — `tests/Browser/inbox-realtime.spec.ts` (11, two browsers, real WebSocket server and workers),
 `tests/Integration/LiveConnectionSocketTest.php` (3, real server), `tests/Feature/Realtime/`,
 `tests/Feature/Inbox/HeldBackCountTest.php`.
 

@@ -26,6 +26,9 @@ server parts with six extra points (2026-12-28).
      public settings channel sends the fixed word `visitor`);
    - the page also gets `access.changed` on the person's own channel, hangs up at once and asks for
      every channel again;
+   - that signal also comes when any session of the person ends, so it does not mean "a right was lost". The page
+     empties its list only when its channel names changed (they are made from the ticket rights); otherwise it
+     refreshes quietly, and changes that wait for the 5-second batch stay;
    - a refused close is tried 5 times in about 86 seconds, is logged, and ends in `failed_jobs`;
    - every minute `auth:close-ended-connections` cuts whoever has no session left.
 

@@ -84,6 +84,8 @@ let options: MachineOptions | null = null;
 let jitterMaxMs = 10_000;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectAttempt = 0;
+// The page is being left (or reloaded): that goes wherever it was told to go.
+let leavingPage = false;
 
 function store(): ReturnType<typeof useInboxConnection> {
     return useInboxConnection();
@@ -93,6 +95,11 @@ export function initOfflineMachine(opts: MachineOptions): void {
     options = opts;
     window.addEventListener('offline', () => signalDrop('browser-offline'));
     window.addEventListener('online', () => signalUp());
+    window.addEventListener('beforeunload', () => {
+        leavingPage = true;
+        // Not every one of them ends the page: a file download, or "stay on this page".
+        setTimeout(() => (leavingPage = false), 10_000);
+    });
     // A previous session may have died with sends still queued (B12-A01
     // AC-07's reload case): mirror them, then flush if we are online.
     void refreshQueueMirror().then(() => {
@@ -181,8 +188,11 @@ async function sync(): Promise<{ changed: Set<string> | null } | { waitMs: numbe
     }
     // A page route sends a signed-out person to the login page: a redirect, not a 401.
     if (response.redirected || [401, 403, 419].includes(response.status)) {
-        options.onSignedOut();
-        return null;
+        if (!leavingPage) {
+            options.onSignedOut();
+            return null;
+        }
+        return { waitMs: slower }; // still here then? ask again
     }
     if (!response.ok) {
         return { waitMs: slower };

@@ -50,8 +50,15 @@ export const useLiveList = defineStore('inbox-live-list', {
         plain: false,
         // The order of a list only the server can order (filters, sorts, queues, saved views).
         serverOrder: null as string[] | null,
-        // Counts applied deltas, so an answer that is older than one of them is recognised.
+        // Counts applied deltas; `changedAt` holds each row's last one, so an answer that is
+        // older than a live change is recognised, row by row, and does not undo it.
         changes: 0,
+        changedAt: {} as Record<string, number>,
+        // Rows whose move, entry or exit waits for the batch: nothing may drop that change.
+        waiting: {} as Record<string, boolean>,
+        // The server's answer disagreed about a waiting row: ask again once the batch landed.
+        doubted: false,
+        askAgainTick: 0,
         // FR-11 batching state
         pendingResort: false,
         pendingChanges: 0,
@@ -99,6 +106,9 @@ export const useLiveList = defineStore('inbox-live-list', {
             this.serverOrder = null;
             this.entering = {};
             this.leaving = {};
+            this.changedAt = {};
+            this.waiting = {};
+            this.doubted = false;
             this.rows = Object.fromEntries(rows.map((row) => [row.ticket_id, row]));
             this.order = rows.map((row) => row.ticket_id);
             this.total = total;
@@ -174,6 +184,10 @@ export const useLiveList = defineStore('inbox-live-list', {
         /**
          * The server's own answer for the loaded part of the list, laid over it without a
          * jump: fields change now, rows enter, leave and move with FR-11's batch.
+         *
+         * A live change NEWER than this answer wins (the question left before it happened).
+         * A change that still waits for its batch keeps its place until then, also against a
+         * newer answer: the row was promised to the reader, and it moves once, not twice.
          */
         reconcile(
             viewKey: string,
@@ -188,23 +202,37 @@ export const useLiveList = defineStore('inbox-live-list', {
             this.total = total;
             this.nextCursor = nextCursor;
             const ids = rows.map((row) => row.ticket_id);
+            const newer = (id: string): boolean => (this.changedAt[id] ?? 0) > asOf;
             for (const row of rows) {
-                if (!(row.ticket_id in this.rows)) {
-                    this.entering[row.ticket_id] = true;
+                const id = row.ticket_id;
+                const known = this.rows[id];
+                if (newer(id)) {
+                    continue;
                 }
-                delete this.leaving[row.ticket_id];
-                this.rows[row.ticket_id] = { ...this.rows[row.ticket_id], ...row };
+                if (known !== undefined && this.waiting[id]) {
+                    this.doubted ||= id in this.leaving || row.sort_key !== known.sort_key;
+                    this.rows[id] = { ...row, sort_key: known.sort_key };
+                    continue;
+                }
+                if (known === undefined) {
+                    this.entering[id] = true;
+                }
+                delete this.leaving[id];
+                this.rows[id] = row;
             }
-            // A delta that came in meanwhile knows better than this answer; it has asked again.
-            if (asOf === this.changes) {
-                for (const id of Object.keys(this.rows)) {
-                    if (!ids.includes(id)) {
-                        this.leaving[id] = true;
-                    }
+            for (const id of Object.keys(this.rows)) {
+                if (ids.includes(id) || newer(id)) {
+                    continue;
+                }
+                if (this.waiting[id]) {
+                    this.doubted ||= !(id in this.leaving);
+                } else {
+                    this.leaving[id] = true;
                 }
             }
             this.serverOrder = this.plain ? null : ids;
-            if (ids.join() !== this.order.join()) {
+            const settled = (id: string): boolean => !this.waiting[id] && !newer(id);
+            if (ids.filter(settled).join() !== this.order.filter(settled).join()) {
                 this.queueResort();
             }
         },
@@ -212,11 +240,13 @@ export const useLiveList = defineStore('inbox-live-list', {
         /** The T-02 consumer. Patches land IN PLACE now; ORDER waits for the batch. */
         applyDelta(delta: Delta): void {
             this.changes += 1;
+            this.changedAt[delta.id] = this.changes;
             const existing = this.rows[delta.id];
             if (delta.op === 'patch' && existing) {
                 Object.assign(existing, delta.patch ?? {});
                 if (typeof delta.sort_key === 'number') {
                     existing.sort_key = delta.sort_key;
+                    this.waiting[delta.id] = true;
                     this.queueResort(); // position may have changed — batched
                 }
                 return;
@@ -231,6 +261,7 @@ export const useLiveList = defineStore('inbox-live-list', {
                     ...(delta.patch ?? {}),
                 } as ListRow;
                 this.entering[delta.id] = true; // 300 ms highlight at insert
+                this.waiting[delta.id] = true;
                 this.queueResort();
                 return;
             }
@@ -239,6 +270,7 @@ export const useLiveList = defineStore('inbox-live-list', {
             // batch; the id stays selected (EC-02 — the tray shows it).
             if (this.rows[delta.id]) {
                 this.leaving[delta.id] = true;
+                this.waiting[delta.id] = true;
                 this.queueResort();
             }
         },
@@ -285,6 +317,11 @@ export const useLiveList = defineStore('inbox-live-list', {
                 return a < b ? -1 : 1; // the R-23 lexical tiebreak, mirrored
             });
             this.order = currentIds;
+            this.waiting = {};
+            if (this.doubted) {
+                this.doubted = false;
+                this.askAgainTick += 1;
+            }
             this.pendingResort = false;
             this.pendingChanges = 0;
             this.resortAffordance = false;

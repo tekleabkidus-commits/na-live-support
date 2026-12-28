@@ -517,3 +517,105 @@ test('FR-12: a disabled person is cut off at once, also while a nameless connect
     customersWrite([{ chat, text: `after they left ${chat}` }]);
     await expect(row(boss, `after they left ${chat}`)).toBeVisible(ARRIVES);
 });
+
+test('FR-11 / SEC-01: another session of the same person ends — the list under the mouse neither empties nor jumps, and a waiting ticket is not lost', async ({
+    browser,
+}) => {
+    const page = await signIn(browser, 'one');
+    const [here, waiting] = [newChat(), newChat()];
+    customersWrite([{ chat: here, text: `already here ${here}` }]);
+    await expect(row(page, `already here ${here}`)).toBeVisible(ARRIVES);
+
+    // The mouse rests on the list; a new ticket arrives and waits for the batch.
+    await page.getByTestId('ticket-list').hover();
+    const before = await railCount(page);
+    const order = await page.evaluate(() => window.__inboxList.state().order);
+    await page.evaluate(() => {
+        const seen = new Set<string>();
+        (window as unknown as { orders: Set<string> }).orders = seen;
+        setInterval(() => seen.add(window.__inboxList.state().order.join()), 20);
+    });
+    customersWrite([{ chat: waiting, text: `still waiting ${waiting}` }]);
+    await expect.poll(() => railCount(page), ARRIVES).toBe(before + 1);
+
+    // Every ended session (a sign-in too many, a sign-out on another computer) tells ALL pages
+    // of the person to check their rights. That signal is queued: on a busy server it arrives
+    // when the page is long open and listening.
+    inCompany(
+        COMPANY,
+        `app(App\\Support\\Realtime\\LiveConnections::class)->recheck($t, (string) App\\Models\\User::query()->where('email','${email('one')}')->value('id'));`,
+    );
+    await expect(page.getByTestId('reconnecting-pill')).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByTestId('reconnecting-pill')).toBeHidden({ timeout: 15_000 });
+    await page.waitForTimeout(1_500); // and the quiet refresh that follows
+    await expect(page.getByTestId('resort-affordance')).toBeVisible(ARRIVES);
+
+    // Nobody lost a right: not one frame showed another list than this.
+    expect(
+        await page.evaluate(() => [...(window as unknown as { orders: Set<string> }).orders]),
+    ).toEqual([order.join()]);
+    await page.getByTestId('inbox-topbar').hover();
+    await expect(row(page, `still waiting ${waiting}`)).toBeVisible();
+    await expect(row(page, `already here ${here}`)).toBeVisible();
+});
+
+test('T-02: an answer that is older than a live change does not undo it', async ({ browser }) => {
+    const [page, two] = [await signIn(browser, 'one'), await signIn(browser, 'two')];
+    const [talks, leaves] = [newChat(), newChat()];
+    customersWrite([
+        { chat: talks, text: `keeps talking ${talks}` },
+        { chat: leaves, text: `will leave ${leaves}` },
+    ]);
+    await expect(row(page, `keeps talking ${talks}`)).toBeVisible(ARRIVES);
+    const gone = row(page, `will leave ${leaves}`);
+    await expect(gone).toBeVisible(ARRIVES);
+    const ticketId = await gone.getAttribute('data-ticket');
+    await page.getByTestId('inbox-topbar').hover();
+
+    // The server answers a list request NOW; the answer reaches the page much later.
+    let release = (): void => undefined;
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    let held = false;
+    let delivered = false;
+    await page.route('**/inbox/list?**', async (route) => {
+        if (held) return route.continue();
+        held = true;
+        const response = await route.fetch();
+        await slow;
+        await route.fulfill({ response });
+        delivered = true;
+    });
+    customersWrite([{ chat: talks, text: `one more word ${talks}` }]);
+    await expect.poll(() => held, ARRIVES).toBe(true);
+    await page.waitForTimeout(500);
+
+    // Meanwhile a colleague takes the other ticket, and it leaves this list.
+    expect(await call(two, 'POST', `/inbox/t/${ticketId}/claim`)).toBe(200);
+    const leaving = page.locator(`[data-ticket="${ticketId}"]`);
+    await expect(leaving).toHaveCount(0, ARRIVES);
+
+    release();
+    await expect.poll(() => delivered).toBe(true);
+    await page.waitForTimeout(6_000); // longer than FR-11's batch
+    await expect(leaving).toHaveCount(0);
+});
+
+test('FR-29: a page that finds itself signed out does not interrupt a page change already under way', async ({
+    browser,
+}) => {
+    const page = await signIn(browser, 'one');
+    await page.context().clearCookies();
+    await page.route('**/login', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        await route.continue();
+    });
+
+    const answered = page.waitForResponse((response) => response.url().includes('/inbox/sync'));
+    await page.evaluate(() => {
+        window.__inboxOffline.setJitterMax(0);
+        setTimeout(() => window.__inboxOffline.drop(), 500);
+    });
+    const going = page.goto('/login'); // rejects when another navigation gets in its way
+    await Promise.all([going, answered]);
+    await expect(page.locator('#login-email')).toBeVisible();
+});

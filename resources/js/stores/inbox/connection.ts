@@ -43,6 +43,8 @@ export const useInboxConnection = defineStore('inbox-connection', {
         lostConversation: null as string | null,
         // "Something changed": the panes refetch QUIETLY — nothing jumps, nothing blanks.
         viewLiveTick: 0,
+        // List changes the live feed brought, for any view.
+        deltasHeard: 0,
         threadLiveTick: 0,
         // Refetch signals (T-02's full-row-fetch idiom, store-shaped): sync
         // and recovery bump these; the panes watch and refetch themselves.
