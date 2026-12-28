@@ -354,6 +354,39 @@ Laravel Cloud were not practised. The worker's memory was measured idle only (1.
 - A file held for good (scanner down for more than 15 minutes) is never scanned again; the customer sends it again.
 - With AI off, the first automatic answer still introduces itself as an AI (N-08), then hands over.
 
+## FIRST LIVE DAY — THE REPLY CLOCKS STOP WHEN AN AGENT ANSWERS (2026-12-28; Doc 12 FR-09, Doc 06 FR-24, Doc 07 FR-21; not a document close-out)
+
+**The bug.** `SlaLifecycleConsumer` looked for the author `staff`. `messages.author_type` can only hold `customer`, `agent`,
+`ai`, `system`. So no agent's reply ever stopped `first_response` or `next_response`, and answered tickets went on to
+"warning" and "breached".
+
+**Now**
+- An agent's public reply stops both clocks when the channel accepts it (`message.sent`). An internal note stops nothing.
+- "Send and resolve" counts too. The ticket is already resolved when the message leaves, and the consumer looked at open
+  tickets only, so both clocks would have stayed on.
+- The same event delivered twice does not stop the clock of a newer customer message (C-09). Limit: a clock start is kept
+  to the whole second, so a customer message less than a second after the reply cannot be told apart.
+- A message written before the ticket existed is not its first response (Doc 06 FR-24). This changes one automatic case:
+  the responsible-gambling template is written just before its ticket, so it no longer stops that ticket's `first_response`.
+
+**Why no test saw it.** `InstanceLifecycleTest` and `SlaProjectionTest` called `StageLifecycle::onStaffReply()` by hand; the
+second did so for a `system` message. No test sent a real `message.sent` through the consumer. `SlaProjectionTest` now does, and
+`StaffReplyStopsClockTest` (6) goes the whole way: composer door, lane, relay, queued job.
+
+**Proven.** Old code: 5 of the 6 new tests red, and the changed `SlaProjectionTest` case red. New code: all green. Each of the
+five conditions in the fix, removed alone, turns a test red. Output: `docs/evidence/reply-clock/`.
+
+**Open, for the owner.** Must a message the account owner types on the phone stop these clocks? Doc 05 FR-11/BR-03 makes it a
+manual reply by an `agent`; Doc 12 FR-09 says "staff public reply"; no line joins the two. Today it does
+not stop them. (Until pull request 10 is merged it even STARTS `next_response`, like a customer message.)
+
+**Found on the way, NOT fixed here**
+- **`tickets.first_response_at` is never filled in production.** Doc 06 FR-24 defines it, the database is ready for it, but nothing
+  in `app/` calls `recordPublicReply()`. FR-06's check in `ResolveTicket` (used by bulk resolve) reads it, so it refuses a ticket
+  that was answered unless a note is given. Doc 15's first-response figures need it as well.
+- **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
+  This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
+
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
 **Power (R-D13-6):** BAT1 2026-10-20 at the close battery: BatteryStatus 1 (discharging), 73% — figures indicative; the wall-power timing legs' on-AC verdicts stand from the step-13 sitting (161/0) and D✓.

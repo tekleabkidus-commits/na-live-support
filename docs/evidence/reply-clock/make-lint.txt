@@ -1,0 +1,14 @@
+./vendor/bin/pint --test
+  ──────────────────────────────────────────────────────────────────── Laravel  
+    PASS   ........................................................ 1774 files  
+./vendor/bin/phpstan analyse --memory-limit=1G
+Note: Using configuration file /app/phpstan.neon.
+ [OK] No errors                                                                 
+npx eslint resources/js tests/Browser widget/src
+(eslint: 47 warnings, 0 errors, all in files this change does not touch)
+npx vue-tsc --noEmit
+npx tsc --noEmit -p widget/tsconfig.json
+real	1m46.876s
+user	0m0.142s
+sys	0m0.111s
+exit 0

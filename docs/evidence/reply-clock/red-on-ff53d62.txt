@@ -1,0 +1,76 @@
+$ pest StaffReplyStopsClockTest SlaProjectionTest   (these tests, app/ as on ff53d62)
+   FAIL  Tests\Feature\Sla\StaffReplyStopsClockTest
+  ⨯ it an agent's public reply stops first_response and next_response,…  1.62s
+  ⨯ it an internal note stops nothing — not by its own event, and not e… 0.21s
+  ⨯ it "send and resolve": the ticket is already resolved when the repl… 0.20s
+  ⨯ it C-09: the same message.sent delivered again does not stop the cl… 0.18s
+  ✓ it Doc 06 FR-24: a message written before the ticket existed is not… 0.16s
+  ⨯ it Doc 06 FR-24: a message written before the ticket existed is not… 0.16s
+   FAIL  Tests\Feature\Inbox\SlaProjectionTest
+  ✓ it P-CHIP: warned/breached project from TRUTH — the row carries Chi… 0.64s
+  ⨯ it P-CHIP: the CLEAR — a staff reply clears first_response in truth… 0.64s
+  ✓ it P-CHIP: a ticket WITHOUT an SLA instance keeps its row's sla col… 0.06s
+  ──────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Sla\StaffReplyStopsClockTest > it an agent's public…
+  the agent answered and the reply clocks still run (Doc 12 FR-09)
+Failed asserting that two arrays are identical.
+   Array &0 [
+  -    0 => 'resolution',
+  +    0 => 'first_response',
+  +    1 => 'next_response',
+  +    2 => 'resolution',
+   ]
+  at tests/Feature/Sla/StaffReplyStopsClockTest.php:148
+  1   tests/Feature/Sla/StaffReplyStopsClockTest.php:148
+  ──────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Sla\StaffReplyStopsClockTest > it an internal note…
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    0 => 'resolution',
+  +    0 => 'first_response',
+  +    1 => 'next_response',
+  +    2 => 'resolution',
+   ]
+  at tests/Feature/Sla/StaffReplyStopsClockTest.php:173
+  1   tests/Feature/Sla/StaffReplyStopsClockTest.php:173
+  ──────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Sla\StaffReplyStopsClockTest > it "send and resolve…
+  a clock left running on a resolved ticket raises a false breach later
+Failed asserting that two arrays are identical.
+  -Array &0 []
+  +Array &0 [
+  +    0 => 'first_response',
+  +    1 => 'next_response',
+  +]
+  at tests/Feature/Sla/StaffReplyStopsClockTest.php:187
+  1   tests/Feature/Sla/StaffReplyStopsClockTest.php:187
+  ──────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Sla\StaffReplyStopsClockTest > it C-09: the same me…
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    0 => 'resolution',
+  +    0 => 'first_response',
+  +    1 => 'next_response',
+  +    2 => 'resolution',
+   ]
+  at tests/Feature/Sla/StaffReplyStopsClockTest.php:199
+  1   tests/Feature/Sla/StaffReplyStopsClockTest.php:199
+  ──────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Sla\StaffReplyStopsClockTest > it Doc 06 FR-24: a m…
+  FR-24 excludes pre-ticket messages
+Failed asserting that two arrays are identical.
+   Array &0 [
+  -    0 => 'first_response',
+  -    1 => 'resolution',
+  +    0 => 'resolution',
+   ]
+  at tests/Feature/Sla/StaffReplyStopsClockTest.php:242
+  1   tests/Feature/Sla/StaffReplyStopsClockTest.php:242
+  ──────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\Inbox\SlaProjectionTest > it P-CHIP: the CLEAR — a…
+  first_response cleared in truth but the row kept its warned state
+Failed asserting that 'warned' is null.
+  at tests/Feature/Inbox/SlaProjectionTest.php:90
+  1   tests/Feature/Inbox/SlaProjectionTest.php:90
+  Tests:    6 failed, 3 passed (30 assertions)
+  Duration: 3.93s
