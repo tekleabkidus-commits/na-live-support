@@ -195,6 +195,46 @@ three missing server parts and six extra points. No CI gate was changed.
   drawn behaviour (FR-11). The numbers change at once.
 - The other limits, and the one deviation from FR-29, are in ADR 0033.
 
+## AFTER LAUNCH PREP — THE OFFLINE BANNER ALSO APPEARS WHILE THE PAGE IS RECONNECTING (2026-12-28; Doc 07 FR-29, AC-07, EC-08; not a document close-out)
+
+**The bug.** When the live connection was lost first and the internet a moment later, the page kept saying "reconnecting".
+It never said "you are offline". The code ignored every "internet gone" message unless the page was fully online.
+
+**Built** — `resources/js/lib/offline.ts`
+- "Internet gone" now always leads to the offline banner, also from "reconnecting".
+- The planned next attempt is cancelled then. Before, the page could wait for that old moment after the internet was back.
+- An attempt that was still waiting for an answer when the internet went away decides nothing any more.
+- If the server said "not before N seconds" (EC-08), the page keeps to it, also when the internet goes and comes back.
+
+**Proven** — three new tests in `tests/Browser/inbox-offline.spec.ts` (real WebSocket server and workers): 3 of 3 red on the
+old code, 3 green now, and red again with the matching part of the fix switched off. They check the banner within 2 seconds,
+the return to live, and one request and one message for the waiting reply, also after a reload.
+Not tested on its own: the second "is this still the newest attempt?" check, after the live connection is asked for.
+Output: `docs/evidence/offline-while-reconnecting/`.
+
+**The four unstable browser tests — what is known**
+
+Staff may have 5 sessions. All tests sign in as the same agent, so from the sixth sign-in on the server ends the oldest
+session and tells that person's pages to check their rights. A fresh page is then "reconnecting" for up to some seconds,
+starting 1 to 3 seconds after it opened. A test that acts in that moment fails.
+
+| test | cause | status |
+|---|---|---|
+| `inbox-store-recovery.spec.ts:170` | the bug above | fixed; old code 5 of 5 red with the message at a fixed moment, new code 5 of 5 green |
+| `inbox-offline.spec.ts:107` | the bug above | fixed; old code 3 of 3 red the same way, new code 5 of 5 green |
+| `inbox-composer.spec.ts:113` | another fault: see 1 below | **not fixed**; 3 of 3 red the same way, and once by itself |
+| `inbox-composer.spec.ts:186` | another fault: see 2 below | **not fixed**; 3 of 3 red the same way |
+| `inbox-realtime.spec.ts:328` | another cause: see 3 below | **not fixed**; reproduced 2 of 2 with a short random delay |
+
+1. "Send & resolve" while reconnecting: the reply waits and is sent later. If the server then refuses "resolve", nobody is
+   told. The normal way shows a strip with "try again" (FR-21).
+2. A reply while reconnecting skips the question "a colleague just replied — send anyway?" (FR-16).
+3. No WebSocket at all: if the page's first question comes before the worker has listed the new ticket, the next question
+   is 20 seconds later, plus the 5-second batch. The test waits 20 seconds. The page does what ADR 0033 says.
+
+Not proven: that each red CI run had exactly this cause. The CI recordings could not be opened from here; the error texts are
+the same.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced

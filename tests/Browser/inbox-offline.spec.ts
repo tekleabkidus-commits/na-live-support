@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { expect, Page, test } from '@playwright/test';
+import { expect, Page, test, type WebSocketRoute } from '@playwright/test';
 import { dismissCoachMarks } from './support/coach';
 
 /*
@@ -331,4 +331,161 @@ test('BR-01: a queued send the server REFUSES on flush is reported visibly and n
         timeout: 10_000,
     });
     await expect(page.locator(`text=refused send ${RUN}`)).toHaveCount(0);
+});
+
+/** Page state as the machine sees it. */
+const machine = (page: Page) => page.evaluate(() => window.__inboxOffline.state());
+
+/** Every reply this page tries to post, with the key that makes it a single one. */
+function repliesOf(page: Page): { body: string; key: string }[] {
+    const posted: { body: string; key: string }[] = [];
+    page.on('request', (request) => {
+        if (request.method() !== 'POST' || !/\/inbox\/thread\/[^/]+\/reply$/.test(request.url())) {
+            return;
+        }
+        const sent = request.postDataJSON() as { body: string; idempotency_key: string };
+        posted.push({ body: sent.body, key: sent.idempotency_key });
+    });
+    return posted;
+}
+
+// So long that the page's own next attempt never comes during the test: it STAYS reconnecting.
+const NOT_IN_THIS_TEST_MS = 1_000_000_000;
+
+test('FR-29: the internet goes away while the page is ALREADY reconnecting — the offline banner within 2 s, the page comes back live by itself, and the waiting reply is sent once', async ({
+    page,
+    context,
+}) => {
+    // The real WebSocket, with a hand on the plug.
+    const sockets: WebSocketRoute[] = [];
+    await page.routeWebSocket(/\/app\//, (socket) => {
+        socket.connectToServer();
+        sockets.push(socket);
+    });
+    const posted = repliesOf(page);
+    await openThread(page, 'Yonas Tesfaye');
+    const listening = () => page.evaluate(() => window.__inboxLive()?.status);
+    await expect.poll(listening, { timeout: 15_000 }).toBe('up');
+    await expect.poll(async () => (await machine(page)).state, { timeout: 20_000 }).toBe('online');
+
+    // Only the live connection is lost: amber pill, the page plans its next attempt.
+    await page.evaluate((ms) => window.__inboxOffline.setJitterMax(ms), NOT_IN_THIS_TEST_MS);
+    await sockets.at(-1)?.close();
+    await expect(page.getByTestId('reconnecting-pill')).toBeVisible({ timeout: 2_000 });
+    expect((await machine(page)).state).toBe('reconnecting');
+
+    // THEN the internet itself.
+    const cutAt = Date.now();
+    await context.setOffline(true);
+    await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 2_000 });
+    expect(Date.now() - cutAt).toBeLessThan(2_000);
+    await expect(page.getByTestId('reconnecting-pill')).toHaveCount(0);
+
+    const reply = `offline after reconnecting ${RUN}`;
+    await page.getByTestId('composer-input').fill(reply);
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('queued-send-chip')).toHaveCount(1);
+    expect(posted).toEqual([]);
+
+    // The internet is back: at once, not at the moment that was planned before the cut.
+    await page.evaluate(() => window.__inboxOffline.setJitterMax(0));
+    await context.setOffline(false);
+    await expect.poll(async () => (await machine(page)).state, { timeout: 15_000 }).toBe('online');
+    await expect(page.getByTestId('offline-banner')).toHaveCount(0);
+    await expect(page.getByTestId('reconnecting-pill')).toHaveCount(0);
+    await expect.poll(listening, { timeout: 15_000 }).toBe('up');
+
+    // Sent ONCE: one request, one bubble — and one after a reload, from the server's own list.
+    await expect(page.getByTestId('queued-send-chip')).toHaveCount(0);
+    const bubble = page.locator('[data-message]', { hasText: reply });
+    await expect(bubble).toHaveCount(1, { timeout: 10_000 });
+    expect(posted.map((sent) => sent.body)).toEqual([reply]);
+    const after = await machine(page);
+    expect([after.flushed, after.queued, after.lost, after.failures]).toEqual([1, 0, 0, []]);
+    await page.reload();
+    await page
+        .locator('[data-ticket]', { hasText: 'Yonas Tesfaye' })
+        .locator('[data-role="row-open"]')
+        .click();
+    await expect(bubble).toHaveCount(1);
+});
+
+test('FR-29: the internet goes away in the MIDDLE of a reconnect attempt and returns — the old attempt decides nothing any more, one new attempt brings the page back, the reply is sent once', async ({
+    page,
+    context,
+}) => {
+    const posted = repliesOf(page);
+    await openThread(page, 'Yonas Tesfaye');
+    await expect.poll(async () => (await machine(page)).state, { timeout: 20_000 }).toBe('online');
+    await page.evaluate(() => window.__inboxOffline.setJitterMax(0));
+
+    // The first question gets its answer only when this test says so.
+    let answerLate: () => void = () => undefined;
+    const late = new Promise<void>((resolve) => (answerLate = resolve));
+    let asked = 0;
+    await page.route('**/inbox/sync**', async (route) => {
+        asked += 1;
+        if (asked === 1) {
+            await late;
+            await route.fulfill({ status: 500, body: '' });
+            return;
+        }
+        await route.continue();
+    });
+
+    await page.evaluate(() => window.__inboxOffline.drop());
+    await expect.poll(() => asked).toBe(1);
+    await context.setOffline(true);
+    await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 2_000 });
+    const reply = `offline mid attempt ${RUN}`;
+    await page.getByTestId('composer-input').fill(reply);
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('queued-send-chip')).toHaveCount(1);
+
+    // The late answer of the old attempt must not touch the offline page, nor plan another
+    // attempt of its own (it would come after 4 s) next to the one that the return starts.
+    answerLate();
+    await page.waitForTimeout(5_000);
+    await expect(page.getByTestId('offline-banner')).toBeVisible();
+    expect(asked).toBe(1);
+
+    await context.setOffline(false);
+    await expect.poll(async () => (await machine(page)).state, { timeout: 15_000 }).toBe('online');
+    await expect(page.locator('[data-message]', { hasText: reply })).toHaveCount(1, {
+        timeout: 10_000,
+    });
+    expect(posted.map((sent) => sent.body)).toEqual([reply]);
+    expect((await machine(page)).queued).toBe(0);
+});
+
+test('EC-08: a server that said "not before 6 seconds" is not asked earlier because the internet went away and came back', async ({
+    page,
+    context,
+}) => {
+    await openThread(page, 'Yonas Tesfaye');
+    await expect.poll(async () => (await machine(page)).state, { timeout: 20_000 }).toBe('online');
+    await page.evaluate(() => window.__inboxOffline.setJitterMax(0));
+
+    const asked: number[] = [];
+    await page.route('**/inbox/sync**', async (route) => {
+        asked.push(Date.now());
+        if (asked.length > 1) {
+            await route.continue();
+            return;
+        }
+        await route.fulfill({
+            status: 429,
+            headers: { 'Retry-After': '6' },
+            contentType: 'application/json',
+            body: JSON.stringify({ code: 'rate_limited' }),
+        });
+    });
+    await page.evaluate(() => window.__inboxOffline.drop());
+    await expect.poll(() => asked.length).toBe(1);
+
+    await context.setOffline(true);
+    await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 2_000 });
+    await context.setOffline(false);
+    await expect.poll(async () => (await machine(page)).state, { timeout: 20_000 }).toBe('online');
+    expect((asked[1] ?? 0) - (asked[0] ?? 0)).toBeGreaterThanOrEqual(5_900);
 });

@@ -1,0 +1,184 @@
+WHAT KNOCKS A FRESH PAGE INTO "RECONNECTING"
+One person signs in 8 times (new browser each time), old sessions removed first. Limit: 5 sessions.
+From login 6 on the server ends the oldest session and tells the person's pages to check their rights.
+
+login 1 | 0.18 page=online | 0.28 socket open
+login 2 | 0.15 page=online | 0.22 socket open
+login 3 | 0.17 page=online | 0.25 socket open
+login 4 | 0.14 page=online | 0.23 socket open
+login 5 | 0.16 page=online | 0.24 socket open
+login 6 | 0.15 page=online | 0.24 socket open | 2.49 SERVER: ACCESS.CHANGED | 2.49 socket closed | 2.52 page=reconnecting | 3.13 socket open | 3.34 page=online
+login 7 | 0.17 page=online | 0.28 socket open | 0.85 SERVER: ACCESS.CHANGED | 0.85 socket closed | 0.88 page=reconnecting
+login 8 | 0.15 page=online | 0.24 socket open | 2.29 SERVER: ACCESS.CHANGED | 2.29 socket closed | 2.31 page=reconnecting
+
+THE CI TESTS WITH THAT MESSAGE ARRIVING AT ONE FIXED MOMENT
+Copies of the specs, test bodies unchanged. Only openThread() differs: it holds the queue worker during
+the login and releases it when the thread is open, so the server's real message arrives right then.
+
+--- OLD page code: inbox-store-recovery.spec.ts:170 -> 5 of 5 red, the CI error (offline-banner not found)
+--- OLD page code: inbox-offline.spec.ts:107 (repeated 3 times)
+## OLD code: golden
+FORCED: reconnecting
+  ✘  1 [chromium] › forced/inbox-offline.spec.ts:114:5 › AC-07
+FORCED: reconnecting
+  ✘  2 [chromium] › forced/inbox-offline.spec.ts:114:5 › AC-07
+FORCED: reconnecting
+  ✘  3 [chromium] › forced/inbox-offline.spec.ts:114:5 › AC-07
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('offline-banner')
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('offline-banner')
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('offline-banner')
+    Error: element(s) not found
+  3 failed
+--- NEW page code: both, 5 times each
+FORCED: reconnecting
+  ✓   1 [chromium] › forced/inbox-offline.spec.ts:114:5 › AC-0
+FORCED: reconnecting
+  ✓   2 [chromium] › forced/inbox-store-recovery.spec.ts:177:5 �
+FORCED: reconnecting
+  ✓   3 [chromium] › forced/inbox-offline.spec.ts:114:5 › AC-0
+FORCED: reconnecting
+  ✓   4 [chromium] › forced/inbox-store-recovery.spec.ts:177:5 �
+FORCED: reconnecting
+  ✓   5 [chromium] › forced/inbox-offline.spec.ts:114:5 › AC-0
+FORCED: reconnecting
+  ✓   6 [chromium] › forced/inbox-store-recovery.spec.ts:177:5 �
+FORCED: reconnecting
+  ✓   7 [chromium] › forced/inbox-offline.spec.ts:114:5 › AC-0
+FORCED: reconnecting
+  ✓   8 [chromium] › forced/inbox-store-recovery.spec.ts:177:5 �
+FORCED: reconnecting
+  ✓   9 [chromium] › forced/inbox-offline.spec.ts:114:5 › AC-0
+FORCED: reconnecting
+  ✓  10 [chromium] › forced/inbox-store-recovery.spec.ts:177:5 �
+  10 passed (1.1m)
+
+--- OLD page code: inbox-composer.spec.ts:113 and :186, 3 times each
+FORCED: reconnecting
+  ✘  1 [chromium] › forced/inbox-composer.spec.ts:120:5 › FR-1
+FORCED: reconnecting
+  ✘  2 [chromium] › forced/inbox-composer.spec.ts:193:5 › FR-1
+FORCED: reconnecting
+  ✘  3 [chromium] › forced/inbox-composer.spec.ts:120:5 › FR-1
+FORCED: reconnecting
+  ✘  4 [chromium] › forced/inbox-composer.spec.ts:193:5 › FR-1
+FORCED: reconnecting
+  ✘  5 [chromium] › forced/inbox-composer.spec.ts:120:5 › FR-1
+FORCED: reconnecting
+  ✘  6 [chromium] › forced/inbox-composer.spec.ts:193:5 › FR-1
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('transition-rollback')
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('race-dialog')
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('transition-rollback')
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('race-dialog')
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('transition-rollback')
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('race-dialog')
+    Error: element(s) not found
+  6 failed
+
+--- NEW page code: the same (this fix does not change them)
+FORCED: reconnecting
+  ✘  1 [chromium] › forced/inbox-composer.spec.ts:120:5 › FR-1
+FORCED: reconnecting
+  ✘  2 [chromium] › forced/inbox-composer.spec.ts:193:5 › FR-1
+FORCED: reconnecting
+  ✘  3 [chromium] › forced/inbox-composer.spec.ts:120:5 › FR-1
+FORCED: reconnecting
+  ✘  4 [chromium] › forced/inbox-composer.spec.ts:193:5 › FR-1
+FORCED: reconnecting
+  ✘  5 [chromium] › forced/inbox-composer.spec.ts:120:5 › FR-1
+FORCED: reconnecting
+  ✘  6 [chromium] › forced/inbox-composer.spec.ts:193:5 › FR-1
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('transition-rollback')
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('race-dialog')
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('transition-rollback')
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('race-dialog')
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('transition-rollback')
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('race-dialog')
+    Error: element(s) not found
+  6 failed
+
+INBOX-COMPOSER:113 FAILING BY ITSELF, WITHOUT FORCING (new page code; Playwright's picture of the page)
+
+# Error details
+
+```
+Error: expect(locator).toBeVisible() failed
+
+Locator: getByTestId('transition-rollback')
+Expected: visible
+Timeout: 5000ms
+Error: element(s) not found
+
+Call log:
+  - Expect "toBeVisible" with timeout 5000ms
+  - waiting for getByTestId('transition-rollback')
+
+```
+
+```yaml
+- link "Skip to ticket list":
+  - /url: "#inbox-list"
+- link "Skip to conversation":
+  - /url: "#inbox-thread"
+- link "Skip to ticket context":
+  - /url: "#inbox-context"
+- banner:
+  - text: Fixture Operator A
+  - button "Search": Search tickets, customers, messages
+  - button "+ New ticket"
+  - 'button "Channel health: A channel is degraded"': A channel is degraded
+  - button "Notifications": 🔔 3
+  - 'button "Agent status: Offline"': Offline
+  - button "Profile menu": ☰
+- status: All queued replies were sent.
+- navigation "Views":
+  - button "Collapse views rail" [expanded]
+
+INBOX-REALTIME:328 WITH A SHORT RANDOM DELAY (Math.random = 0.01, server untouched)
+'HAS-IT' also matches tickets of earlier runs; the new one is missing until the 20-second question.
+TIMELINE short-delay
+   1.9 list my_open 200 rows=0
+   1.9 CLICKED VIEW
+   2.0 list unassigned 200 rows=3 HAS-IT
+   2.1 sync  200 events=0 overflow=false
+   2.1 list unassigned 200 rows=3 HAS-IT
+   21.9 sync  200 events=8 overflow=false
+  ✘  1 [chromium] › rt/rt.spec.ts:209:5 › T-07: with
+    TimeoutError: locator.click: Timeout 20000ms exceeded.
+      238 |     } finally { console.log('TIMELINE ' + (V ?? 'normal') + '\n   ' + line.join('\n   ')); }
+TIMELINE short-delay
+   1.9 list my_open 200 rows=0
+   1.9 CLICKED VIEW
+   2.0 list unassigned 200 rows=4 HAS-IT
+   2.0 sync  200 events=0 overflow=false
+   2.1 list unassigned 200 rows=4 HAS-IT
+   21.9 sync  200 events=8 overflow=false
+  ✘  1 [chromium] › rt/rt.spec.ts:209:5 › T-07: with
+    TimeoutError: locator.click: Timeout 20000ms exceeded.
+      238 |     } finally { console.log('TIMELINE ' + (V ?? 'normal') + '\n   ' + line.join('\n   ')); }

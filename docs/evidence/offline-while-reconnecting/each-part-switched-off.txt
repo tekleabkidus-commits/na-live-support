@@ -1,0 +1,25 @@
+One part of the fix switched off at a time, then the complete fix.
+
+### leftover timer not cleared
+  ✘  1 [chromium] › tests/Browser/inbox-offline.spec.ts:355:1 › FR-29: the internet goes away while the page is ALREADY reco
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "online"
+    Received: "reconnecting"
+  1 failed
+### old attempt still counts
+  ✘  1 [chromium] › tests/Browser/inbox-offline.spec.ts:413:1 › FR-29: the internet goes away in the MIDDLE of a reconnect a
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 1
+    Received: 2
+  1 failed
+### server's 'not before' forgotten
+  ✘  1 [chromium] › tests/Browser/inbox-offline.spec.ts:461:1 › EC-08: a server that said "not before 6 seconds" is not aske
+    Error: expect(received).toBeGreaterThanOrEqual(expected)
+    Expected: >= 5900
+    Received:    137
+  1 failed
+### complete fix
+  ✓  1 [chromium] › tests/Browser/inbox-offline.spec.ts:355:1 › FR-29: the internet goes away while the page is ALREADY reco
+  ✓  2 [chromium] › tests/Browser/inbox-offline.spec.ts:413:1 › FR-29: the internet goes away in the MIDDLE of a reconnect a
+  ✓  3 [chromium] › tests/Browser/inbox-offline.spec.ts:461:1 › EC-08: a server that said "not before 6 seconds" is not aske
+  3 passed (23.5s)

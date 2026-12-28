@@ -1,0 +1,89 @@
+The three new tests on the OLD page code (main 54b6151).
+
+
+Running 3 tests using 1 worker
+
+  ✘  1 [chromium] › tests/Browser/inbox-offline.spec.ts:356:1 › FR-29: the internet goes away while the page is ALREADY reconnecting — the offline banner within 2 s, the page comes back live by itself, and the waiting reply is sent once (6.8s)
+  ✘  2 [chromium] › tests/Browser/inbox-offline.spec.ts:414:1 › FR-29: the internet goes away in the MIDDLE of a reconnect attempt and returns — the old attempt decides nothing any more, one new attempt brings the page back, the reply is sent once (4.4s)
+  ✘  3 [chromium] › tests/Browser/inbox-offline.spec.ts:461:1 › EC-08: a server that said "not before 6 seconds" is not asked earlier because the internet went away and came back (4.1s)
+
+
+  1) [chromium] › tests/Browser/inbox-offline.spec.ts:356:1 › FR-29: the internet goes away while the page is ALREADY reconnecting — the offline banner within 2 s, the page comes back live by itself, and the waiting reply is sent once 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByTestId('offline-banner')
+    Expected: visible
+    Timeout: 2000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" with timeout 2000ms
+      - waiting for getByTestId('offline-banner')
+
+
+      379 |     const cutAt = Date.now();
+      380 |     await context.setOffline(true);
+    > 381 |     await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 2_000 });
+          |                                                      ^
+      382 |     expect(Date.now() - cutAt).toBeLessThan(2_000);
+      383 |     await expect(page.getByTestId('reconnecting-pill')).toHaveCount(0);
+      384 |
+        at /home/user/na-live-support/tests/Browser/inbox-offline.spec.ts:381:54
+
+    Error Context: results/inbox-offline-FR-29-the-in-86bf6--waiting-reply-is-sent-once-chromium/error-context.md
+
+  2) [chromium] › tests/Browser/inbox-offline.spec.ts:414:1 › FR-29: the internet goes away in the MIDDLE of a reconnect attempt and returns — the old attempt decides nothing any more, one new attempt brings the page back, the reply is sent once 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByTestId('offline-banner')
+    Expected: visible
+    Timeout: 2000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" with timeout 2000ms
+      - waiting for getByTestId('offline-banner')
+
+
+      438 |     await expect.poll(() => asked).toBe(1);
+      439 |     await context.setOffline(true);
+    > 440 |     await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 2_000 });
+          |                                                      ^
+      441 |     const reply = `offline mid attempt ${RUN}`;
+      442 |     await page.getByTestId('composer-input').fill(reply);
+      443 |     await page.getByTestId('composer-send').click();
+        at /home/user/na-live-support/tests/Browser/inbox-offline.spec.ts:440:54
+
+    Error Context: results/inbox-offline-FR-29-the-in-db397-back-the-reply-is-sent-once-chromium/error-context.md
+
+  3) [chromium] › tests/Browser/inbox-offline.spec.ts:461:1 › EC-08: a server that said "not before 6 seconds" is not asked earlier because the internet went away and came back 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByTestId('offline-banner')
+    Expected: visible
+    Timeout: 2000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" with timeout 2000ms
+      - waiting for getByTestId('offline-banner')
+
+
+      485 |
+      486 |     await context.setOffline(true);
+    > 487 |     await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 2_000 });
+          |                                                      ^
+      488 |     await context.setOffline(false);
+      489 |     await expect.poll(async () => (await machine(page)).state, { timeout: 20_000 }).toBe('online');
+      490 |     expect((asked[1] ?? 0) - (asked[0] ?? 0)).toBeGreaterThanOrEqual(5_900);
+        at /home/user/na-live-support/tests/Browser/inbox-offline.spec.ts:487:54
+
+    Error Context: results/inbox-offline-EC-08-a-serv-0d7e5-net-went-away-and-came-back-chromium/error-context.md
+
+  3 failed
+    [chromium] › tests/Browser/inbox-offline.spec.ts:356:1 › FR-29: the internet goes away while the page is ALREADY reconnecting — the offline banner within 2 s, the page comes back live by itself, and the waiting reply is sent once 
+    [chromium] › tests/Browser/inbox-offline.spec.ts:414:1 › FR-29: the internet goes away in the MIDDLE of a reconnect attempt and returns — the old attempt decides nothing any more, one new attempt brings the page back, the reply is sent once 
+    [chromium] › tests/Browser/inbox-offline.spec.ts:461:1 › EC-08: a server that said "not before 6 seconds" is not asked earlier because the internet went away and came back 
