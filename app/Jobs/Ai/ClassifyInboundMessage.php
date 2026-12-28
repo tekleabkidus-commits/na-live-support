@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs\Ai;
 
 use App\Domain\Ai\Pipeline\InboundClassification;
+use App\Domain\Conversations\Inbound\CustomerBurst;
 use App\Jobs\OutboxConsumer;
 use Illuminate\Support\Facades\DB;
 
@@ -14,11 +15,16 @@ use Illuminate\Support\Facades\DB;
  * message.received, ai queue (a customer may be waiting on the turn this
  * classification routes).
  *
+ * THIS JOB DOES THE WAITING of Doc 04 EC-01's 2 s debounce: every message's
+ * job is held back until nothing newer can join its burst, and only then asks
+ * who speaks for the burst. Asked at once, the first half of every burst would
+ * be answered on its own.
+ *
  * IDEMPOTENT ON event_id (C-09) two ways: a redelivery re-reads the event
  * and finds its message already carries a decision for this event's
- * message (the message_id-keyed existence check below), and the batch-tail
- * debounce makes a duplicate of a superseded arrival a no-op by
- * construction.
+ * message (the message_id-keyed existence check below), and a superseded
+ * message stays superseded however often it is asked (CustomerBurst reads
+ * stored rows only).
  */
 final class ClassifyInboundMessage extends OutboxConsumer
 {
@@ -37,12 +43,22 @@ final class ClassifyInboundMessage extends OutboxConsumer
         }
 
         // C-09: a redelivered event whose message already produced a
-        // classification decision changes nothing.
+        // classification decision changes nothing. A rule's refresh row (P-CLS)
+        // is not that decision: it executed no route, so it answered nobody.
         $already = DB::table('ai_decisions')
             ->where('message_id', $messageId)
             ->where('task', 'classify_message')
+            ->whereNull('request_payload->refresh')
             ->exists();
         if ($already) {
+            return;
+        }
+
+        // C-11: the queue's delay runs on the servers' clocks; the database's decides.
+        $early = app(CustomerBurst::class)->secondsUntilFinal($messageId);
+        if ($early > 0 && $this->job !== null) {
+            $this->release($early + 1);
+
             return;
         }
 
@@ -52,5 +68,11 @@ final class ClassifyInboundMessage extends OutboxConsumer
     protected function queueFamily(): string
     {
         return 'ai';
+    }
+
+    /** One more than the debounce: the queue counts whole seconds, so its "2" can be barely over 1. */
+    protected function delaySeconds(): int
+    {
+        return CustomerBurst::DEBOUNCE_SECONDS + 1;
     }
 }

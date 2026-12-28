@@ -14,10 +14,11 @@ use Illuminate\Foundation\Queue\Queueable;
  * non-quarantined inbound, it confirms the batch-tail hint only if nothing newer
  * arrived for the conversation in the meantime. Ten messages in a burst dispatch
  * ten of these; exactly one — the last — still matches the candidate and sets the
- * hint Doc 09's turn decision reads.
+ * hint. Doc 09's turn decision does its own waiting (ClassifyInboundMessage) and does not
+ * depend on this job.
  *
- * tries = 1: a lost confirm costs one extra AI turn decision (Doc 09 debounces on
- * its own side too); retrying a stale confirm could only set an OUTDATED hint.
+ * tries = 1: a lost confirm costs nothing; retrying a stale one could only set an
+ * OUTDATED hint.
  */
 final class ConfirmBatchTail implements ShouldQueue
 {
