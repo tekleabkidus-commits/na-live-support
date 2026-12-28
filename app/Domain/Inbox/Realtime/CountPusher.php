@@ -84,7 +84,7 @@ final class CountPusher
             return;
         }
         // The marker goes BEFORE the count is read: a change in between marks it again.
-        if ((int) $connection->command('del', [$throttleKey.':dirty']) === 0) {
+        if (! (bool) $connection->command('del', [$throttleKey.':dirty'])) {
             return;
         }
         $this->push($viewKey);
