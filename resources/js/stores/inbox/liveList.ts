@@ -30,7 +30,7 @@ export type ListRow = Record<string, unknown> & {
     has_draft?: boolean;
 };
 
-type Delta = {
+export type Delta = {
     op: 'add' | 'remove' | 'patch';
     id: string;
     sort_key?: number;
@@ -46,6 +46,12 @@ export const useLiveList = defineStore('inbox-live-list', {
         order: [] as string[],
         total: 0,
         nextCursor: null as string | null,
+        // TRUE = the server's own order, unfiltered: T-02 deltas describe exactly this list.
+        plain: false,
+        // The order of a list only the server can order (filters, sorts, queues, saved views).
+        serverOrder: null as string[] | null,
+        // Counts applied deltas, so an answer that is older than one of them is recognised.
+        changes: 0,
         // FR-11 batching state
         pendingResort: false,
         pendingChanges: 0,
@@ -81,8 +87,18 @@ export const useLiveList = defineStore('inbox-live-list', {
     },
 
     actions: {
-        hydrate(viewKey: string, rows: ListRow[], total: number, nextCursor: string | null): void {
+        hydrate(
+            viewKey: string,
+            rows: ListRow[],
+            total: number,
+            nextCursor: string | null,
+            plain = false,
+        ): void {
             this.viewKey = viewKey;
+            this.plain = plain;
+            this.serverOrder = null;
+            this.entering = {};
+            this.leaving = {};
             this.rows = Object.fromEntries(rows.map((row) => [row.ticket_id, row]));
             this.order = rows.map((row) => row.ticket_id);
             this.total = total;
@@ -111,8 +127,91 @@ export const useLiveList = defineStore('inbox-live-list', {
             this.nextCursor = nextCursor;
         },
 
+        /**
+         * A delta from the live feed. `refetch` = it cannot say everything about the row
+         * (the reader's own unread count, or a row we never had — T-02's "full-row fetch
+         * on cache miss"), so the page asks the server too.
+         */
+        applyLive(delta: Delta): 'applied' | 'refetch' {
+            const existing = this.rows[delta.id];
+            if (delta.op === 'remove') {
+                this.applyDelta(delta);
+                return 'applied';
+            }
+            if (existing) {
+                const activity = delta.patch?.last_activity_at;
+                const news = activity !== undefined && activity !== existing.last_activity_at;
+                delete this.leaving[delta.id];
+                this.applyDelta({ ...delta, op: 'patch' });
+                return news ? 'refetch' : 'applied';
+            }
+            if (typeof delta.patch?.conversation_id !== 'string') {
+                return 'refetch'; // not enough to draw a row that opens
+            }
+            if (this.reaches(delta.sort_key ?? 0)) {
+                this.applyDelta({ ...delta, op: 'add' });
+            }
+            return 'refetch';
+        },
+
+        /** Does this position fall inside the part of the list that is loaded? */
+        reaches(sortKey: number): boolean {
+            const last = this.rows[this.order[this.order.length - 1] ?? ''];
+            if (this.nextCursor === null || last === undefined) {
+                return true;
+            }
+            const end = Number(last.sort_key ?? 0);
+            return this.descendingViews().includes(this.viewKey) ? sortKey >= end : sortKey <= end;
+        },
+
+        /** T-03: a count is only ever the server's. */
+        onServerCount(viewKey: string, count: number): void {
+            if (viewKey === this.viewKey && this.plain) {
+                this.total = count;
+            }
+        },
+
+        /**
+         * The server's own answer for the loaded part of the list, laid over it without a
+         * jump: fields change now, rows enter, leave and move with FR-11's batch.
+         */
+        reconcile(
+            viewKey: string,
+            rows: ListRow[],
+            total: number,
+            nextCursor: string | null,
+            asOf: number,
+        ): void {
+            if (viewKey !== this.viewKey) {
+                return;
+            }
+            this.total = total;
+            this.nextCursor = nextCursor;
+            const ids = rows.map((row) => row.ticket_id);
+            for (const row of rows) {
+                if (!(row.ticket_id in this.rows)) {
+                    this.entering[row.ticket_id] = true;
+                }
+                delete this.leaving[row.ticket_id];
+                this.rows[row.ticket_id] = { ...this.rows[row.ticket_id], ...row };
+            }
+            // A delta that came in meanwhile knows better than this answer; it has asked again.
+            if (asOf === this.changes) {
+                for (const id of Object.keys(this.rows)) {
+                    if (!ids.includes(id)) {
+                        this.leaving[id] = true;
+                    }
+                }
+            }
+            this.serverOrder = this.plain ? null : ids;
+            if (ids.join() !== this.order.join()) {
+                this.queueResort();
+            }
+        },
+
         /** The T-02 consumer. Patches land IN PLACE now; ORDER waits for the batch. */
         applyDelta(delta: Delta): void {
+            this.changes += 1;
             const existing = this.rows[delta.id];
             if (delta.op === 'patch' && existing) {
                 Object.assign(existing, delta.patch ?? {});
@@ -125,12 +224,12 @@ export const useLiveList = defineStore('inbox-live-list', {
 
             if (delta.op === 'add') {
                 this.rows[delta.id] = {
+                    ...existing,
                     ticket_id: delta.id,
                     conversation_id: String((delta.patch ?? {}).conversation_id ?? ''),
                     sort_key: delta.sort_key,
                     ...(delta.patch ?? {}),
                 } as ListRow;
-                this.total += 1;
                 this.entering[delta.id] = true; // 300 ms highlight at insert
                 this.queueResort();
                 return;
@@ -140,7 +239,6 @@ export const useLiveList = defineStore('inbox-live-list', {
             // batch; the id stays selected (EC-02 — the tray shows it).
             if (this.rows[delta.id]) {
                 this.leaving[delta.id] = true;
-                this.total = Math.max(0, this.total - 1);
                 this.queueResort();
             }
         },
@@ -174,7 +272,11 @@ export const useLiveList = defineStore('inbox-live-list', {
             }
             const currentIds = Object.keys(this.rows);
             const descending = this.descendingViews().includes(this.viewKey);
+            const place = new Map((this.serverOrder ?? []).map((id, index) => [id, index]));
             currentIds.sort((a, b) => {
+                if (this.serverOrder !== null) {
+                    return (place.get(a) ?? Infinity) < (place.get(b) ?? Infinity) ? -1 : 1;
+                }
                 const scoreA = Number(this.rows[a]?.sort_key ?? 0);
                 const scoreB = Number(this.rows[b]?.sort_key ?? 0);
                 if (scoreA !== scoreB) {

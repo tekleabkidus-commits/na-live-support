@@ -151,21 +151,84 @@ watch(
     () => void load(),
 );
 
-async function load(anchor?: string): Promise<void> {
+// T-02/T-07: something changed in this conversation — a live signal, or a catch-up. One
+// request at a time; whatever happens during it is answered by one more.
+let refreshing = false;
+let refreshAgain = false;
+watch(
+    () => connection.threadLiveTick,
+    async () => {
+        refreshAgain = true;
+        if (refreshing) return;
+        refreshing = true;
+        try {
+            while (refreshAgain) {
+                refreshAgain = false;
+                await refreshQuietly();
+            }
+        } finally {
+            refreshing = false;
+        }
+    },
+);
+
+/** The same messages stay under the reader's eyes; whoever is at the end stays at the end. */
+async function refreshQuietly(): Promise<void> {
+    const el = scroller.value;
+    const atEnd = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    const top = el?.getBoundingClientRect().top ?? 0;
+    const held = [...(el?.querySelectorAll<HTMLElement>('[data-message]') ?? [])].find(
+        (bubble) => bubble.getBoundingClientRect().bottom > top,
+    );
+    const heldAt = held?.getBoundingClientRect().top ?? 0;
+    const newest = messages.value[messages.value.length - 1]?.id;
+
+    await load(undefined, true, anchoredAt).catch(() => undefined);
+    await nextTick();
+
+    const now = held?.dataset.message
+        ? scroller.value?.querySelector(`[data-message="${held.dataset.message}"]`)
+        : null;
+    if (atEnd) jumpLatest();
+    else if (now && scroller.value) {
+        scroller.value.scrollTop += now.getBoundingClientRect().top - heldAt;
+    }
+    const seen = atEnd && document.visibilityState === 'visible';
+    if (seen && messages.value[messages.value.length - 1]?.id !== newest) {
+        void markRead(); // it arrived in front of the reader
+    }
+}
+
+// Two answers can overtake each other: an older question never replaces a newer answer.
+let asked = 0;
+let answered = 0;
+// Doc 04 EC-08: the message a search hit or a reply jump opened the thread at.
+let anchoredAt: string | null = null;
+
+/** `keep`: the newest messages, unless this one is not among them — then the window around it. */
+async function load(anchor?: string, quiet = false, keep: string | null = null): Promise<void> {
+    const question = ++asked;
     const params = anchor ? `?anchor=${anchor}` : '';
     const response = await fetch(`/inbox/thread/${props.conversationId}${params}`, {
         headers: { Accept: 'application/json' },
     });
+    if (question < answered) {
+        return;
+    }
     if (!response.ok) {
         if (response.status === 404) {
+            // SEC-01: it is not theirs any more, so it does not stay on their screen.
+            messages.value = [];
+            tickets.value = [];
+            packets.value = [];
+            customerName.value = '';
             loadState.value = 'scope-lost';
             emit('scope-lost');
-        } else {
+        } else if (!quiet) {
             loadState.value = 'error';
         }
         return;
     }
-    loadState.value = 'ready';
     const body = (await response.json()) as {
         messages: Msg[];
         tickets: Ticket[];
@@ -174,11 +237,22 @@ async function load(anchor?: string): Promise<void> {
         prev_cursor: string | null;
         conversation: { channel: string };
     };
+    if (question < answered) {
+        return;
+    }
+    if (keep !== null && !body.messages.some((message) => message.id === keep)) {
+        return load(keep, quiet);
+    }
+    answered = question;
+    anchoredAt = anchor ?? null;
+    loadState.value = 'ready';
     messages.value = body.messages;
     tickets.value = body.tickets;
     emit('tickets', body.tickets);
     packets.value = body.handoff_packets;
-    lastReadAt.value = body.last_read_at;
+    if (!quiet) {
+        lastReadAt.value = body.last_read_at; // FR-15: the divider stays where this visit began
+    }
     prevCursor.value = body.prev_cursor;
     channel.value = body.conversation.channel;
     const conversationMeta = body.conversation as unknown as {
@@ -392,6 +466,15 @@ function jumpLatest(): void {
     }
 }
 
+/** From a search hit the newest messages may not be loaded at all. */
+async function goToLatest(): Promise<void> {
+    if (anchoredAt !== null) {
+        await load();
+        await nextTick();
+    }
+    jumpLatest();
+}
+
 function jumpFirstUnread(): void {
     scroller.value
         ?.querySelector('[data-role="first-unread"]')
@@ -513,7 +596,7 @@ onMounted(async () => {
                 data-testid="jump-latest"
                 class="rounded border px-2 py-0.5 text-xs"
                 :style="{ borderColor: 'var(--ds-border-soft)', color: 'var(--ds-text-secondary)' }"
-                @click="jumpLatest"
+                @click="() => void goToLatest()"
             >
                 {{ t.jump_latest }}
             </button>
@@ -720,7 +803,7 @@ onMounted(async () => {
             @open-rescue="emit('open-rescue')"
         />
         <ComposerPane
-            v-if="!composerReplaced"
+            v-if="!composerReplaced && loadState !== 'scope-lost'"
             ref="composerRef"
             :conversation-id="conversationId"
             :channel="channel"

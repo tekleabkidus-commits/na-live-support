@@ -72,24 +72,62 @@ const announcement = ref('');
 const lastSelectedId = ref<string | null>(null);
 const scroller = ref<HTMLElement | null>(null);
 
+function listParams(): URLSearchParams {
+    // FR-06 (step 12): a 'saved:{id}' key renders the saved view through
+    // the same door — the ?saved= branch ListController shipped at step 9.
+    const params = props.view.startsWith('saved:')
+        ? new URLSearchParams({ saved: props.view.slice(6) })
+        : new URLSearchParams({ view: props.view });
+    // FR-24: the bar's filters compose WITHIN the view (the server ANDs).
+    if (activeFilters.value) {
+        params.set('filters', JSON.stringify(activeFilters.value));
+    }
+    if (currentSort.value) {
+        params.set('sort', currentSort.value);
+    }
+    return params;
+}
+
+type ListPage = { rows: ListRow[]; next_cursor: string | null; total: number };
+
+/** T-02: deltas describe a system view in the server's own order — nothing else. */
+function isPlain(): boolean {
+    return !props.view.includes(':') && !currentSort.value && activeFilters.value === null;
+}
+
+/**
+ * Something changed on the server: lay its answer over the loaded rows. No spinner, no
+ * scroll, no error card — a failed one leaves the list as it was, and the next one heals it.
+ */
+async function refreshQuietly(): Promise<void> {
+    if (list.viewKey !== props.view || loadError.value) {
+        await fetchPage(null);
+        return;
+    }
+    const params = listParams();
+    const asked = params.toString();
+    params.set('limit', String(Math.min(100, Math.max(50, list.order.length))));
+    const asOf = list.changes;
+    const response = await fetch('/inbox/list?' + params.toString(), {
+        headers: { Accept: 'application/json' },
+    }).catch(() => null);
+    if (response?.status === 404 && props.view.startsWith('queue:')) {
+        list.removedViewToast = true; // EC-09
+        return;
+    }
+    if (!response?.ok) return;
+    const page = (await response.json()) as ListPage;
+    // Another view, filter or sort meanwhile: this answer is about a list nobody sees.
+    if (listParams().toString() !== asked) return;
+    list.reconcile(props.view, page.rows, page.total, page.next_cursor, asOf);
+}
+
 async function fetchPage(cursor: string | null): Promise<void> {
     loading.value = true;
     try {
-        const sort = currentSort.value;
-        // FR-06 (step 12): a 'saved:{id}' key renders the saved view through
-        // the same door — the ?saved= branch ListController shipped at step 9.
-        const params = props.view.startsWith('saved:')
-            ? new URLSearchParams({ saved: props.view.slice(6) })
-            : new URLSearchParams({ view: props.view });
-        // FR-24: the bar's filters compose WITHIN the view (the server ANDs).
-        if (activeFilters.value) {
-            params.set('filters', JSON.stringify(activeFilters.value));
-        }
+        const params = listParams();
         if (cursor) {
             params.set('cursor', cursor);
-        }
-        if (sort) {
-            params.set('sort', sort);
         }
         const response = await fetch('/inbox/list?' + params.toString(), {
             headers: { Accept: 'application/json' },
@@ -108,15 +146,11 @@ async function fetchPage(cursor: string | null): Promise<void> {
             return;
         }
         loadError.value = false;
-        const body = (await response.json()) as {
-            rows: ListRow[];
-            next_cursor: string | null;
-            total: number;
-        };
+        const body = (await response.json()) as ListPage;
         if (cursor) {
             list.appendPage(body.rows, body.next_cursor);
         } else {
-            list.hydrate(props.view, body.rows, body.total, body.next_cursor);
+            list.hydrate(props.view, body.rows, body.total, body.next_cursor, isPlain());
             requestAnimationFrame(restoreScroll); // after the rows paint
         }
     } finally {
@@ -218,6 +252,11 @@ watch(
 watch(
     () => connection.viewRefetchTick,
     () => void fetchPage(null),
+);
+
+watch(
+    () => connection.viewLiveTick,
+    () => void refreshQuietly(),
 );
 
 // EC-09: the current view vanished — toast + fall back to My Open.
