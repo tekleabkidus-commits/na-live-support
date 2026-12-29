@@ -2,6 +2,7 @@ Each line: one part of the code changed on purpose, then the 20 tests of BodyIdD
 
 before: no door looks the row up first                     18 failed, 2 passed
 ticket transfer does not look                              4 failed, 16 passed
+ticket transfer does not look at the queue                 1 failed, 19 passed
 rule transfer does not look                                1 failed, 19 passed
 rule transfer does not look at the queue                   1 failed, 19 passed
 ticket split does not look                                 4 failed, 16 passed

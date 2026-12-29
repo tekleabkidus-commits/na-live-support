@@ -203,6 +203,7 @@ it('a group job and a rule that already name such an id leave the ticket where i
     foreach ([(string) Str::uuid7(), $other['queue']] as $id) {
         $ticket = Ticket::query()->findOrFail($own['ticket']);
         expect(fn () => app(TransferTicket::class)->transferBySystem($ticket, $own['department'], 'rule:fixture', $id))->toThrow(TransitionRefused::class, 'unknown queue');
+        expect(fn () => app(TransferTicket::class)->transfer($ticket, $own['department'], $actor, $id))->toThrow(TransitionRefused::class, 'unknown queue');
         expect($place())->toEqual($before);
     }
     $next = (string) Str::uuid7();

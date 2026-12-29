@@ -71,7 +71,7 @@ final class TransferTicket
         if (trim($departmentId) === '') {
             throw new DomainException('a transfer names a destination department (FR-22).');
         }
-        $this->assertKnown($departmentId);
+        $this->assertKnown($departmentId, $queueId);
 
         if (! $this->destinationInScope($actor, $ticket, $departmentId)) {
             throw new TransitionRefused(
