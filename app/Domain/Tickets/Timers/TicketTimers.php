@@ -29,6 +29,12 @@ use Illuminate\Support\Facades\Redis;
  * until rebuild. Between a harmless extra and a silent missing, the extra wins (the
  * same duplicate-over-loss choice the outbox relay documents).
  *
+ * REMOVAL WAITS FOR THE COMMIT, by the same rule: a candidate taken out for an exit that is then
+ * rolled back would be that silent missing. So `cancelAutoClose()` clears the column in the
+ * transaction and takes the member out only after the commit — a crash in between leaves a stale
+ * member, which the sweep drops. It takes out only the member it saw: a ticket resolved again in
+ * the meantime has a new deadline, and its new candidate stays.
+ *
  * SCORES ARE INTEGER MICROSECONDS since the epoch — the R-23 family principle. A
  * 1-minute sweep does not need that resolution today; the principle exists so no
  * future consumer of these scores inherits a second-grain coin flip.
@@ -98,7 +104,22 @@ final class TicketTimers
             [$ticket->identifier()],
         );
 
-        $this->remove($this->member($ticket));
+        $member = $this->member($ticket);
+        $seen = Redis::connection(self::CONNECTION)->command('zscore', [self::ZSET, $member]);
+
+        if (is_numeric($seen)) {
+            DB::afterCommit(fn () => $this->removeUnlessRearmed($member, (int) $seen));
+        }
+    }
+
+    /** One atomic step: a re-arm between the look and the removal can never be lost. */
+    private function removeUnlessRearmed(string $member, int $seenMicroseconds): void
+    {
+        Redis::connection(self::CONNECTION)->command('eval', [
+            "if tonumber(redis.call('zscore', KEYS[1], ARGV[1]) or '-1') == tonumber(ARGV[2]) then return redis.call('zrem', KEYS[1], ARGV[1]) end return 0",
+            [self::ZSET, $member, (string) $seenMicroseconds],
+            1,
+        ]);
     }
 
     /**

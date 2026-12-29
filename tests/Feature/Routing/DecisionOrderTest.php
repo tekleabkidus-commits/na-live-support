@@ -65,6 +65,7 @@ it('AC-01: FR-08\'s order holds for the fixture case', function (array $case) {
     $inputs = [
         'explicit_department_id' => isset($case['explicit_department']) ? $scene['depts'][$case['explicit_department']] : null,
         'connection_id' => isset($case['connection_tag']) ? 'fixture-conn-'.$case['connection_tag'] : null,
+        'explicit_queue_id' => isset($case['explicit_queue']) ? $scene['queues'][$case['explicit_queue']] : null,
     ];
 
     $result = app(RoutingPipeline::class)->route($ticket, 'created', $inputs);

@@ -67,7 +67,11 @@ const rgRequired = computed(() => {
         { required?: boolean } | undefined;
     return choice?.required === true;
 });
-const needsTarget = computed(() => (inv.value?.tickets.open ?? 0) > 0);
+// The server's own answer: closed tickets need a new home too, so the open count is not enough.
+const needsTarget = computed(() => {
+    const choice = inv.value?.choices?.target_queue_id as { required?: boolean } | undefined;
+    return choice?.required === true;
+});
 const step2Ready = computed(
     () =>
         (!needsTarget.value || targetQueueId.value !== '') &&
@@ -762,7 +766,11 @@ onUnmounted(() => {
                                 "
                                 data-testid="wizard-progress-chip"
                                 >{{
-                                    progress?.state === 'done' ? t.chip_done : t.chip_moving
+                                    progress?.state === 'done'
+                                        ? t.chip_done
+                                        : progress?.state.startsWith('stopped_')
+                                          ? t.chip_stopped
+                                          : t.chip_moving
                                 }}</span
                             >
                             <span class="min-w-0 flex-1 text-[12.5px]">{{
@@ -775,10 +783,7 @@ onUnmounted(() => {
                             >
                         </div>
                         <p
-                            v-if="
-                                progress?.state === 'stopped_operator_gone' ||
-                                progress?.state === 'stopped_permission_lost'
-                            "
+                            v-if="progress?.state.startsWith('stopped_')"
                             class="m-0 rounded-lg border p-2.5 text-[11.5px] leading-relaxed"
                             :style="{
                                 background: 'var(--ds-danger-bg)',
@@ -790,7 +795,9 @@ onUnmounted(() => {
                             {{
                                 progress.state === 'stopped_operator_gone'
                                     ? t.stopped_operator_gone
-                                    : t.stopped_permission_lost
+                                    : progress.state === 'stopped_permission_lost'
+                                      ? t.stopped_permission_lost
+                                      : t.stopped_other
                             }}
                         </p>
                     </div>

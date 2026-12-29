@@ -195,7 +195,7 @@ it('ONE code and ONE sentence for both kinds of "not moved" — kept for the RG 
 
     // Case B: an ordinary ticket that has a queue; the RG check fails.
     $b = rgParkTicket(rgFlag: false);
-    app(App\Domain\Tickets\Placement\PlaceInQueue::class)->place($b, $s['paymentsQueue'], null, 'fixture');
+    app(App\Domain\Tickets\Placement\PlaceInQueue::class)->place($b, $s['paymentsQueue'], null, 'fixture', App\Domain\Tickets\Guards\Move::RoutingRun);
     rgParkBreakRgCheck();
     $stepB = followUpErrorStep(app(RoutingPipeline::class)->route($b->fresh() ?? $b, 'availability', ['explicit_department_id' => $s['payments']])['record_id']);
 

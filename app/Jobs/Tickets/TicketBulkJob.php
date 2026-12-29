@@ -11,6 +11,9 @@ use App\Domain\Tickets\Assignment\AlreadyClaimed;
 use App\Domain\Tickets\Assignment\AssigneeOutOfScope;
 use App\Domain\Tickets\Assignment\AssignTicket;
 use App\Domain\Tickets\Creation\SequenceContention;
+use App\Domain\Tickets\Guards\Move;
+use App\Domain\Tickets\Guards\MoveGuard;
+use App\Domain\Tickets\Guards\TicketNotActionable;
 use App\Domain\Tickets\Priority\ChangePriority;
 use App\Domain\Tickets\Resolution\ResolveTicket;
 use App\Domain\Tickets\Spam\SpamTicket;
@@ -23,6 +26,7 @@ use App\Domain\Tickets\Transitions\TicketTransitionService;
 use App\Domain\Tickets\Transitions\TransitionContext;
 use App\Domain\Tickets\Transitions\TransitionNotPermitted;
 use App\Domain\Tickets\Transitions\TransitionRefused;
+use App\Domain\Tickets\Transitions\TransitionResult;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
@@ -107,6 +111,7 @@ final class TicketBulkJob implements ShouldQueue
         RealtimePusher $realtime,
         EventPublisher $events,
         AuditLogger $audit,
+        MoveGuard $guard,
         TicketScope $scope,
         RgFinality $finality,
         CapabilityMapProvider $verdicts,
@@ -164,12 +169,15 @@ final class TicketBulkJob implements ShouldQueue
                 // THE LIVE CHECK IS INSIDE EACH CALL (SEC-04/EC-12) — see the class
                 // docblock. This match holds routing only, never judgement.
                 match ($job->action) {
-                    'assign' => $this->unlessRg($ticket, $finality, fn (): Ticket => $assign->assign($ticket, $this->userParam($params, 'assignee_id'), $actor)),
-                    'transfer' => $this->unlessRg($ticket, $finality, fn (): Ticket => $transfer->transfer($ticket, $this->stringParam($params, 'department_id'), $actor)),
+                    // Doc 11 BR-02: a group action names its OWN move — the single reassign's exception does not reach it.
+                    // The door asks the guard before it writes; unlessRg() stays as the second look after the move.
+                    'assign' => $this->unlessRg($ticket, $finality, fn (): Ticket => $assign->assign($ticket, $this->userParam($params, 'assignee_id'), $actor, move: Move::BulkAssign)),
+                    'transfer' => $this->unlessRg($ticket, $finality, fn (): Ticket => $transfer->transfer($ticket, $this->stringParam($params, 'department_id'), $actor, move: Move::BulkTransfer)),
                     'tag' => $tags->add($ticket, $this->listParam($params, 'tags'), $actor),
                     'priority' => $priority->change($ticket, $this->stringParam($params, 'priority'), $actor),
-                    'resolve' => $resolve->resolve($ticket, $actor, isset($params['note']) && is_string($params['note']) ? $params['note'] : null),
-                    'close' => $transitions->transition($ticket, TicketStatus::Closed, TransitionContext::staff($actor)),
+                    // Doc 11 BR-02 (interim ruling): the guard decides whether a group action may end this ticket.
+                    'resolve' => $this->guardAnswersLast($guard, $ticket, $actor, fn (): TransitionResult => $resolve->resolve($ticket, $actor, isset($params['note']) && is_string($params['note']) ? $params['note'] : null)),
+                    'close' => $this->guardAnswersLast($guard, $ticket, $actor, fn (): TransitionResult => $transitions->transition($ticket, TicketStatus::Closed, TransitionContext::staff($actor))),
                     'spam' => $spam->mark($ticket, $actor, $this->stringParam($params, 'reason')),
                     default => throw new InvalidArgumentException(sprintf('unknown bulk action "%s"', $job->action)),
                 };
@@ -269,6 +277,32 @@ final class TicketBulkJob implements ShouldQueue
                 ],
                 actorId: $job->requested_by,
             );
+        });
+    }
+
+    /**
+     * The guard is asked before anything is written and answers LAST: the act's own refusals (permission,
+     * "is this status change allowed") come first and read the same for every ticket (Doc 08 BR-03). A guard
+     * refusal undoes the act — one transaction.
+     *
+     * @param  Closure(): TransitionResult  $end
+     */
+    private function guardAnswersLast(MoveGuard $guard, Ticket $ticket, User $actor, Closure $end): TransitionResult
+    {
+        $refusal = null;
+        try {
+            $guard->permit($ticket, Move::BulkEnd, $actor);
+        } catch (TicketNotActionable $refused) {
+            $refusal = $refused;
+        }
+
+        return DB::transaction(function () use ($end, $refusal): TransitionResult {
+            $result = $end();
+            if ($refusal !== null && $result->changed) {   // a same-state call ends nothing (Doc 06 EC-07): nothing to refuse
+                throw $refusal;
+            }
+
+            return $result;
         });
     }
 

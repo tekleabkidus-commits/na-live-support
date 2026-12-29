@@ -100,6 +100,50 @@ person" mark on the list row.
 **Limits:** after a short fault up to 3 tickets per run stay parked until a person or a ticket event moves them; they
 are visible in their queue and in Unassigned. The accepted limits of the pass-over design are in ADR 0036.
 
+## LAUNCH PREP — ONE GUARD BEHIND EVERY DOOR THAT MOVES A TICKET (2026-12-29; CLAUDE.md N-11, Doc 11 BR-02/FR-08 step 2/SEC-06/FR-18, Doc 06 FR-15/FR-16/FR-20/FR-22/FR-25, Doc 12 FR-03, Doc 08 BR-03; ADR 0038; not a document close-out)
+
+**What it does.** Doc 11 BR-02: responsible-gambling (RG) routing is final; the one exception is an individual manual
+reassign by RG-permitted staff, audited. A ticket's queue, department and holder are written by several operations.
+Now each of them names its act (`Move`) and asks ONE guard (`MoveGuard`, bound to `RgGuard`) before it writes; the one
+queue writer (`PlaceInQueue`) asks too.
+
+- Doors that ask: transfer (staff and rule), assign to another person, supervisor reassign, group assign / transfer /
+  resolve / close, merge, spam (single and group), claim and "a reply is a claim", the two delete wizards and their
+  chunked mover, the routing run and the engine-error park.
+- A refusal names no reason (Doc 08 BR-03): `409 operation_refused` with one sentence (en + am) at the HTTP doors, the
+  same body for every case; `operation_refused` per item in a group action; `failed` for a rule action. A ticket
+  outside the person's scope stays a 404.
+- A group action names its own moves, so the single reassign's exception does not reach it.
+- A refused claim never loses the reply it came with.
+- Delete wizards: every ticket lying in a deleted RG queue goes to the replacement RG queue and nowhere else,
+  whatever department it carries; a ticket of a deleted department that lies in an RG queue which is not deleted
+  keeps its queue and gets only the new department (if it loses its holder it waits again in that RG queue, at the
+  place its own waiting time gives it); the wizard always ends for the person (a stopped state and one
+  general sentence, en + am).
+- The guard answers last: a door's own refusals (permission, status) read the same for every ticket.
+- A rule action that sets the status to spam asks the guard, as the staff door does.
+- An auto-close timer (Doc 06 FR-07) leaves the candidate list only after the commit, and only if it is still the same
+  timer; an act that is undone keeps it.
+- An RG intake that meets no active `is_rg` queue is written down: record step, audit row `routing.rg_queue_missing`,
+  one error log line with a fixed code.
+- `tests/Security/MoveGuardSweepTest.php` reads the source: every writer of a ticket's holder, department or merge
+  target is on a short list, and every guarded door contains the guard call.
+- Three rulings are **interim** (merge, spam, group resolve/close): each is one condition in `RgGuard`.
+  Further cases are decided separately (owner questions 24 to 26, 28).
+
+**Proven (run in this session, on the state joined with main 8297ee17).** Each guard test was seen red first, with the
+guard switched to "permits everything" (55 failed, 77 passed) or against the code before the repair (the list is in the
+pull request text). Every test that GitHub's Stage 3 command runs (`pest --exclude-group=soak`): **3,128 passed, 14
+skipped, 0 failed** = 3,142 run, 3,142 listed; `pest --list-tests` shows 3,145 with the 3 soak tests. To save time the
+run was split into four parts at the same time, each with its own Postgres and Redis, and the timing tests alone after
+them; the parts were checked against the full list, each test exactly once. PHPStan (max): no errors. Pint: clean.
+Gates: **17 of 17** (15 in the container; the two bundle gates on the host after a build). No gate file changed.
+
+**Browser:** `restructure-wizard.spec.ts` was run here against the local stack: 5 passed.
+**Not run here:** the rest of the browser battery and the 3 soak tests.
+
+**Not built here:** a database-level check (ADR 0039 reserved, its own later change).
+
 ## TELEGRAM-ONLY MVP LAUNCH — THE FIVE LAUNCH FIXES (2026-12-27)
 
 **Owner ruling:** go live with Telegram only. Docs 15–17 are paused. The full browser battery and

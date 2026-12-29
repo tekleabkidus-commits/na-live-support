@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Tickets\Placement;
 
+use App\Domain\Tickets\Guards\Move;
+use App\Domain\Tickets\Guards\MoveGuard;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Support\Events\EventPublisher;
@@ -19,16 +21,22 @@ use Illuminate\Support\Facades\DB;
  * either column (R-19a). PlaceInQueueOneDoorTest is the static sweep with a positive
  * control: no other file under app/ writes queue_id.
  *
+ * N-11 / Doc 11 BR-02: every placement names its Move and passes the bound MoveGuard first.
+ *
  * actor null = routing (system); a User = a staff queue change (Doc 06 FR-22's queue
  * half, called by TransferTicket when a transfer names a queue).
  */
 final class PlaceInQueue
 {
-    public function __construct(private readonly EventPublisher $events) {}
+    public function __construct(private readonly EventPublisher $events, private readonly MoveGuard $guard) {}
 
-    public function place(Ticket $ticket, string $queueId, ?User $actor, string $reason): Ticket
+    /** @throws \App\Domain\Tickets\Guards\TicketNotActionable when the bound guard refuses the move (N-11) */
+    public function place(Ticket $ticket, string $queueId, ?User $actor, string $reason, Move $move): Ticket
     {
-        return DB::transaction(function () use ($ticket, $queueId, $actor, $reason): Ticket {
+        return DB::transaction(function () use ($ticket, $queueId, $actor, $reason, $move): Ticket {
+            // N-11: the one queue_id writer asks the one guard, every time, whoever calls.
+            $this->guard->permit($ticket, $move, $actor, $queueId);
+
             Ticket::query()->whereKey($ticket->identifier())->update([
                 'queue_id' => $queueId,
                 'updated_at' => DB::raw('clock_timestamp()'),
