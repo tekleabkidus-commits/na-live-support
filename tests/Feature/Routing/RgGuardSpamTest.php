@@ -70,3 +70,33 @@ it('spam in a GROUP action: the held ticket fails as its own item with the neutr
         ->and(whereItSits($held)['queue_id'])->toBe($s['rg'])
         ->and(whereItSits($ordinary)['status'])->toBe('spam');
 });
+
+it('rule action set_status = spam: a held ticket is not marked — the action ends failed with the neutral reason; an ordinary ticket is marked; a step the status does not allow reads the same for both', function (string $how) {
+    $s = rgDoorScene();
+    $held = heldTicket($s, $how);
+    $ordinary = ordinaryTicket($s);
+    $before = whereItSits($held);
+    $action = ['type' => 'set_status', 'status' => 'spam'];
+
+    $forHeld = runChain(automationActionScene($s['tenant'], $held, [$action]), [$action]);
+    $forOrdinary = runChain(automationActionScene($s['tenant'], $ordinary, [$action]), [$action]);
+
+    expect($forHeld[0]['outcome'])->toBe('failed')
+        ->and($forHeld[0]['reason'])->toBe('operation_refused')
+        ->and(json_encode($forHeld[0]))->not->toMatch('/\brg\b|responsible|gambl|gaming|flag|queue/i')
+        ->and(whereItSits($held))->toBe($before)
+        ->and($forOrdinary[0]['outcome'])->toBe('ok')
+        ->and(whereItSits($ordinary)['status'])->toBe('spam');
+
+    // From a resolved ticket "spam" is not a legal step: the same answer for both kinds.
+    $worker = guardActor(SPAM_RG_STAFF, 'Spam Rule Worker');
+    $resolvedHeld = heldTicket($s, $how);
+    $resolvedOrdinary = ordinaryTicket($s);
+    foreach ([$resolvedHeld, $resolvedOrdinary] as $ticket) {
+        app(App\Domain\Tickets\Transitions\TicketTransitionService::class)->transition($ticket, App\Domain\Tickets\Transitions\TicketStatus::Open, App\Domain\Tickets\Transitions\TransitionContext::staff($worker));
+        app(App\Domain\Tickets\Resolution\ResolveTicket::class)->resolve($ticket->fresh(), $worker, 'answered in the conversation');
+    }
+    $a = runChain(automationActionScene($s['tenant'], $resolvedHeld->fresh(), [$action]), [$action]);
+    $b = runChain(automationActionScene($s['tenant'], $resolvedOrdinary->fresh(), [$action]), [$action]);
+    expect($a[0]['outcome'])->toBe('failed')->and($a[0]['reason'])->toBe($b[0]['reason']);
+})->with(['in the RG queue, customer flagged' => 'flagged', 'in the RG queue, put there by hand' => 'by_hand', 'customer flagged, ticket already outside the queue' => 'outside']);
