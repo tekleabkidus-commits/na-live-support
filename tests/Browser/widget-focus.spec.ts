@@ -193,6 +193,19 @@ test('§13: a closed panel takes no keys — nothing typed after Esc is written 
     await expect(panel.locator('textarea')).toHaveValue('');
 });
 
+test('§13: closed with the launcher itself, the launcher keeps focus', async ({ page }) => {
+    await page.goto(hostPage('host.html'));
+    await panelMounted(page);
+    const launcher = page.frameLocator('iframe#nlw-launcher').locator('button').first();
+    await openByHost(page);
+    await expect(launcher).toHaveAttribute('data-open', 'true');
+    await launcher.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('iframe#nlw-panel')).toHaveAttribute('aria-hidden', 'true');
+    await page.waitForTimeout(500); // the frames' messages have run
+    await expect(launcher).toBeFocused();
+});
+
 test('EC-05/N-17: a page field keeps the keyboard while the closed panel loads', async ({
     page,
 }) => {

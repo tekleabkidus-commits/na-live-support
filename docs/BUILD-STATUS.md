@@ -546,8 +546,8 @@ committed test.
 - After a sent message or a reply, focus stays in the text field. The Designer's preview leaves the keyboard in the editor.
 - The dialog shows the widget's own keyboard ring (`--ds-focus-ring`), after keyboard use only.
 
-**Proven:** `tests/Browser/widget-focus.spec.ts` (10 tests, two screen sizes) and one step in `designer-widgets.spec.ts`. They are red
-with `main`'s widget code or with their part taken out. All widget and Designer browser tests on the final code: 175 passed, no retries.
+**Proven:** `tests/Browser/widget-focus.spec.ts` (11 tests, two screen sizes) and one step in `designer-widgets.spec.ts`. They are red
+with `main`'s widget code or with their part taken out. All widget and Designer browser tests on the final code: 177 passed, no retries.
 The old focus-trap test in `widget-acceptance.spec.ts`, seen red by chance in CI, is unchanged.
 `widget-panel.spec.ts` B05 and the lightbox test in `widget-composer.spec.ts` now send Esc as a real key press: the dialog can take
 focus itself now, and Playwright's `press()` would focus it first. The two "open the panel" helpers wait until focus is inside.

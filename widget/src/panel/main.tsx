@@ -604,7 +604,8 @@ function openPanel(): void {
 function closePanel(): void {
     opening = false;
     open.value = false;
-    (document.activeElement as HTMLElement | null)?.blur(); // the frame is gone from view: no key may land in it
+    // The panel frame is gone from view: no key may land in it. The launcher stays in view and keeps its focus.
+    if (frameKind.value === 'panel') (document.activeElement as HTMLElement | null)?.blur();
     post('size', { open: false, sheet: false });
     post('event', { name: 'close' });
 }
