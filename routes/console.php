@@ -117,3 +117,8 @@ Schedule::command('sms:missing-dlr-rate')->hourly()->withoutOverlapping();
 
 // ADR 0026: the scheduler's sign of life for `ops:doctor` (it runs on another machine there).
 Schedule::call(static fn () => App\Support\Operations\Heartbeat::beat(App\Support\Operations\Heartbeat::SCHEDULER))->everyMinute()->name('platform:heartbeat');
+
+// Doc 18 NFR-03: `ops:doctor` every minute, with an email when a problem starts and when it ends.
+// LAST on purpose: it asks outside services, and everything above has run before it waits for them.
+// The lock ends by itself after five minutes: a deploy that kills a run must not silence the next ones.
+Schedule::command('ops:doctor --scheduled')->everyMinute()->withoutOverlapping(5);

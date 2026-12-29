@@ -23,6 +23,8 @@ use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 /** Can the platform really USE each service it rents? (ADR 0026.) Test data is removed again. */
 final class ServiceChecks
 {
+    public const SCANNER = 'virus scanner';
+
     public function __construct(private readonly EgressGuard $egress) {}
 
     /** @return list<Check> */
@@ -35,7 +37,7 @@ final class ServiceChecks
             new Check('live updates (WebSockets)', $this->live(...), 'The WebSocket service cannot be reached, or it refused the key. Check that it is attached, then deploy again.'),
             new Check('search', $this->search(...), 'The search service cannot be reached. Check MEILISEARCH_HOST.'),
             new Check('file storage', $this->storage(...), 'Files cannot be saved. Check that a private bucket with the disk name "media" is attached, then deploy again.'),
-            new Check('virus scanner', $this->scanner(...), 'The scanner did not answer. New photos and files stay on hold until it does.'),
+            new Check(self::SCANNER, $this->scanner(...), 'The scanner did not answer. New photos and files stay on hold until it does.'),
             new Check('email', $this->mail(...), 'The mail server refused the login or cannot be reached. Check the MAIL_ settings.'),
         ];
     }

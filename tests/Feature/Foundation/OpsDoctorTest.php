@@ -183,6 +183,9 @@ describe('other services', function (): void {
     });
 
     it('saves, reads and deletes a real file, and refuses the server\'s own disk', function (): void {
+        // The stack's scheduler runs the same check every minute: look only at our own file.
+        config(['filesystems.disks.media.root' => 'fixture-'.Str::random(12)]);
+        Illuminate\Support\Facades\Storage::forgetDisk('media');
         expect(diagnose(ServiceChecks::class, 'file storage')[0])->toBe('OK')
             ->and(Illuminate\Support\Facades\Storage::disk('media')->allFiles('platform-doctor'))->toBe([]);
         config(['filesystems.disks.media.driver' => 'local']);

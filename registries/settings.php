@@ -105,6 +105,18 @@ return [
         'owning_doc' => 'Doc01',
     ],
 
+    [
+        // Doc 18 NFR-03: who gets the emails of the scheduled `ops:doctor`. One value for the
+        // whole platform, so it is read from OPS_ALERT_EMAIL (AlertMail), never from a
+        // company's row. The default stays EMPTY here: every company can read the defaults.
+        'key' => 'ops.alert_email',
+        'type' => 'string',
+        'default' => '',
+        'validation' => 'nullable|string|email|max:254',
+        'tenant_editable' => false,
+        'owning_doc' => 'Doc18',
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Operator-editable (tenant_editable: true)

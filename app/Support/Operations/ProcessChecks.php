@@ -25,8 +25,12 @@ final class ProcessChecks
         Heartbeat::SCHEDULER => [180, 'Timers and clean-up do not run without it. Turn on the scheduler on one cluster only.'],
     ];
 
-    /** @return list<Check> */
-    public function all(): array
+    /**
+     * Without these nothing moves at all: what `/health/platform` asks (PlatformHealth).
+     *
+     * @return list<Check>
+     */
+    public function vital(): array
     {
         $checks = [new Check('workers (Horizon)', $this->horizon(...), 'Could not ask Horizon. Check the "queue cache" line above.')];
 
@@ -34,9 +38,14 @@ final class ProcessChecks
             $checks[] = new Check($name, static fn (): string => self::alive($name, $limit, $todo), 'Could not read its sign of life. Check the "queue cache" line above.');
         }
 
+        return [...$checks, new Check('waiting events', $this->outbox(...), 'Could not count them. Check the database lines above.')];
+    }
+
+    /** @return list<Check> */
+    public function all(): array
+    {
         return [
-            ...$checks,
-            new Check('waiting events', $this->outbox(...), 'Could not count them. Check the database lines above.'),
+            ...$this->vital(),
             new Check('waiting jobs', $this->backlog(...), 'Could not count them. Check the "queue cache" line above.'),
             new Check('failed jobs', $this->failedJobs(...), 'Could not count them. Check the database lines above.'),
         ];
