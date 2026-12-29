@@ -47,6 +47,15 @@ use Illuminate\Http\Request;
  * requires confirm_reopen — without it the door answers 409
  * reopen_confirmation_required (the dialog's shape); with it the ticket
  * reopens through the SOLE writer FIRST, then the reply sends.
+ *
+ * A REPEATED SEND (Doc 07 FR-29, Doc 04 T-03; owner rulings 2026-12-29). The page
+ * sends again under the SAME key when it never got the answer. The message did
+ * arrive, so the repeat is answered with it — 201, `replayed: true` — and NOTHING
+ * else happens: no reopen question, no reopen, no second status change, no draft
+ * clear, no claim. `transition` then tells the truth about the ticket NOW; when it
+ * is not in the status the first attempt asked for, the page shows its strip with
+ * the retry button and the agent decides. A key belongs to ONE exact text by ONE
+ * author: any other use is refused (422 idempotency_key_reused), nothing sent.
  */
 final class ComposerController extends Controller
 {
@@ -84,11 +93,28 @@ final class ComposerController extends Controller
             return $this->notFound();
         }
 
+        $key = $input['idempotency_key'] ?? null;
+        $then = $input['then'] ?? null;
+
+        // FR-29: a key the server already knows is answered BEFORE anything can
+        // refuse or change — the message is in the thread whatever happened since.
+        $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
+        if ($known !== null) {
+            return $this->replayedReply($conversation, $user, $known, $input['body'], $then);
+        }
+
         $ticket = $this->openOrLatestTicket($conversationId);
 
         // Doc 06 EC-08: a reply on a RESOLVED ticket prompts; confirmed →
         // the resolved→open door (the sole writer) BEFORE the send.
         if ($ticket !== null && $ticket->getAttribute('status') === 'resolved') {
+            // The first attempt of THIS send may have landed, and resolved the
+            // ticket, between the lookup above and the ticket read: look once more
+            // before asking a question about (or reopening for) the agent's own reply.
+            $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
+            if ($known !== null) {
+                return $this->replayedReply($conversation, $user, $known, $input['body'], $then);
+            }
             if (($input['confirm_reopen'] ?? false) !== true) {
                 return ProblemDetails::response(ErrorCode::ReopenConfirmationRequired, 409, 'the ticket is resolved — confirm to reopen and send');
             }
@@ -111,9 +137,16 @@ final class ComposerController extends Controller
             : [];
 
         try {
-            $message = $this->compose->compose($conversation, 'agent', $user->identifier(), 'text', $input['body'], $input['idempotency_key'] ?? null, $channelMeta);
+            $composed = $this->compose->composeOnce($conversation, 'agent', $user->identifier(), 'text', $input['body'], $key, $channelMeta);
         } catch (DomainException $e) {
             return ProblemDetails::response(ErrorCode::ConversationBlocked, 422, $e->getMessage());
+        }
+        $message = $composed->message;
+
+        // Two requests with one key at the same moment: this one waited for the
+        // other and found its row. It is a repeat like any other.
+        if (! $composed->created) {
+            return $this->replayedReply($conversation, $user, $message, $input['body'], $then);
         }
 
         // FR-22: a successful send clears the sender's draft (tombstone).
@@ -159,7 +192,62 @@ final class ComposerController extends Controller
             'transition' => $transition,
             // BR-01: the claim that rode this reply is visible, not implied.
             'implicit_claim' => $implicitClaim,
+            'replayed' => false,
         ], 201);
+    }
+
+    /**
+     * The answer to a send whose key the server already knows (FR-29): the stored
+     * message, and nothing written. Refused when the key was used by another author
+     * or for another text — "sent" would be a lie about the text the page holds.
+     */
+    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, ?string $then): JsonResponse
+    {
+        if ($known->getAttribute('author_id') !== $user->identifier() || ! $this->compose->carriesText($conversation, $known, $body)) {
+            return ProblemDetails::response(ErrorCode::IdempotencyKeyReused, 422, (string) __(ErrorCode::IdempotencyKeyReused->titleI18nKey()));
+        }
+
+        return new JsonResponse([
+            'message_id' => $known->identifier(),
+            'delivery_state' => $known->getAttribute('delivery_state'),
+            'transition' => $this->transitionTruth($conversation->identifier(), $then),
+            'implicit_claim' => false,
+            'replayed' => true,
+        ], 201);
+    }
+
+    /**
+     * What a repeated send reports about its status half: the truth about the
+     * ticket NOW. Nothing is run — the first attempt ran it, or a colleague or the
+     * customer has moved the ticket since, and overriding that is the agent's call
+     * (the strip's retry button), never the server's.
+     *
+     * @return array{ok: bool, to: string, code?: string, detail?: string, current?: string}|null
+     */
+    private function transitionTruth(string $conversationId, ?string $then): ?array
+    {
+        $ticket = $then === null ? null : $this->openOrLatestTicket($conversationId);
+        if ($then === null || $ticket === null) {
+            return null;
+        }
+
+        $to = $then === 'resolve' ? TicketStatus::Resolved : TicketStatus::PendingCustomer;
+        $current = (string) $ticket->getAttribute('status');
+        $reached = $then === 'resolve'
+            ? in_array($current, [TicketStatus::Resolved->value, TicketStatus::Closed->value], true)
+            : $current === TicketStatus::PendingCustomer->value;
+
+        if ($reached) {
+            return ['ok' => true, 'to' => $to->value];
+        }
+
+        return [
+            'ok' => false,
+            'to' => $to->value,
+            'code' => ErrorCode::TransitionNotApplied->value,
+            'detail' => (string) __('inbox.composer.transition_not_applied', ['state' => (string) __('tickets.status.'.$current)]),
+            'current' => $current,
+        ];
     }
 
     /**

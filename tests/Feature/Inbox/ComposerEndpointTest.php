@@ -290,3 +290,197 @@ it('A-37 (the D8 guard ruling), BOTH DIRECTIONS EXECUTED: a same-state transitio
     $this->withoutExceptionHandling()->actingAs($actor, 'staff')
         ->postJson('https://localhost/_test/a37-undeclared');
 });
+
+/*
+|--------------------------------------------------------------------------
+| A REPEATED send (Doc 07 FR-29, Doc 04 T-03; owner rulings 2026-12-29).
+| The page sends again under the SAME key when it never got the answer.
+| The message did arrive: the repeat is answered with it and changes nothing.
+|--------------------------------------------------------------------------
+*/
+
+/** Posts to a composer door as the given staff user. */
+function composerPost(Tests\TestCase $test, App\Models\User $actor, App\Models\Conversation $conversation, string $door, array $payload): Illuminate\Testing\TestResponse
+{
+    return $test->actingAs($actor, 'staff')->postJson('https://localhost/inbox/thread/'.$conversation->identifier().'/'.$door, $payload);
+}
+
+/** @return array{messages: int, outbox: int, audit: int} */
+function composerWrites(App\Models\Tenant $tenant, string $auditAction = 'ticket.status_changed'): array
+{
+    $counts = ['messages' => 0, 'outbox' => 0, 'audit' => 0];
+    asTenant($tenant, function () use (&$counts, $auditAction): void {
+        $counts = [
+            'messages' => (int) DB::table('messages')->count(),
+            'outbox' => (int) DB::table('outbox')->count(),
+            'audit' => (int) DB::table('audit_log')->where('action_key', $auditAction)->count(),
+        ];
+    });
+
+    return $counts;
+}
+
+it('FR-29: a repeated Send & Resolve under the same key is answered 201 with the FIRST message and changes nothing — no reopen question, no second row, no second event, the ticket stays resolved', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $payload = ['body' => 'Done.', 'idempotency_key' => 'fixture-key-r1', 'then' => 'resolve'];
+
+    $first = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $first->assertStatus(201);
+    expect($first->json('replayed'))->toBeFalse();
+    $before = composerWrites($tenant);
+
+    $again = composerPost($this, $actor, $conversation, 'reply', $payload);
+
+    $again->assertStatus(201);
+    expect($again->json('message_id'))->toBe($first->json('message_id'))
+        ->and($again->json('replayed'))->toBeTrue()
+        ->and($again->json('transition'))->toBe(['ok' => true, 'to' => 'resolved'])
+        ->and($again->json('implicit_claim'))->toBeFalse()
+        ->and(composerWrites($tenant))->toBe($before, 'the repeat wrote something');
+    asTenant($tenant, function () use ($ticket, $first): void {
+        $row = DB::table('tickets')->where('id', $ticket->identifier())->first(['status', 'reopened_count']);
+        expect($row?->status)->toBe('resolved')
+            ->and((int) $row?->reopened_count)->toBe(0)
+            ->and(DB::table('messages')->where('client_idempotency_key', 'fixture-key-r1')->count())->toBe(1)
+            ->and(DB::table('outbox')->where('name', 'message.queued')->where('payload->message_id', $first->json('message_id'))->count())->toBe(1)
+            ->and(DB::table('outbox')->where('name', 'ticket.reopened')->count())->toBe(0);
+    });
+});
+
+it('FR-29: a repeated reply that carries confirm_reopen does NOT reopen the ticket its first attempt resolved', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $payload = ['body' => 'Done.', 'idempotency_key' => 'fixture-key-r2', 'then' => 'resolve'];
+
+    $first = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $first->assertStatus(201);
+    $before = composerWrites($tenant);
+
+    // What a page does after it was (wrongly) asked "reopen and send?" for its own reply.
+    $again = composerPost($this, $actor, $conversation, 'reply', $payload + ['confirm_reopen' => true]);
+
+    $again->assertStatus(201);
+    expect($again->json('message_id'))->toBe($first->json('message_id'))
+        ->and($again->json('replayed'))->toBeTrue()
+        ->and(composerWrites($tenant))->toBe($before, 'the repeat reopened or resolved the ticket again');
+    asTenant($tenant, function () use ($ticket): void {
+        $row = DB::table('tickets')->where('id', $ticket->identifier())->first(['status', 'reopened_count']);
+        expect($row?->status)->toBe('resolved')
+            ->and((int) $row?->reopened_count)->toBe(0)
+            ->and(DB::table('outbox')->where('name', 'ticket.reopened')->count())->toBe(0);
+    });
+});
+
+it('FR-21: a repeated reply never runs the status change again — it says, translated, that the ticket is not in the requested status', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $payload = ['body' => 'Need your account number.', 'idempotency_key' => 'fixture-key-r3', 'then' => 'pending_customer'];
+
+    composerPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
+    // The ticket moves on: back to open (the customer wrote, or a colleague changed it).
+    composerPost($this, $actor, $conversation, 'transition', ['to' => 'open'])->assertOk();
+    $before = composerWrites($tenant);
+
+    $again = composerPost($this, $actor, $conversation, 'reply', $payload);
+
+    $again->assertStatus(201);
+    expect($again->json('replayed'))->toBeTrue()
+        ->and($again->json('transition.ok'))->toBeFalse()
+        ->and($again->json('transition.to'))->toBe('pending_customer')
+        ->and($again->json('transition.code'))->toBe('transition_not_applied')
+        ->and($again->json('transition.current'))->toBe('open')
+        ->and($again->json('transition.detail'))->toBe(__('inbox.composer.transition_not_applied', ['state' => __('tickets.status.open')]))
+        ->and(composerWrites($tenant))->toBe($before, 'the repeat changed the ticket');
+    asTenant($tenant, function () use ($ticket): void {
+        expect(DB::table('tickets')->where('id', $ticket->identifier())->value('status'))->toBe('open');
+    });
+});
+
+it('FR-22: a repeated reply writes nothing — a newer draft survives it', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $payload = ['body' => 'First answer.', 'idempotency_key' => 'fixture-key-r4'];
+
+    composerPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
+    $this->actingAs($actor, 'staff')->patchJson(
+        'https://localhost/inbox/thread/'.$conversation->identifier().'/draft',
+        ['body' => 'the next thought, half typed'],
+    )->assertOk();
+    $outbox = composerWrites($tenant)['outbox'];
+
+    $again = composerPost($this, $actor, $conversation, 'reply', $payload);
+
+    $again->assertStatus(201);
+    expect($again->json('replayed'))->toBeTrue()
+        ->and(composerWrites($tenant)['outbox'])->toBe($outbox);
+    asTenant($tenant, function () use ($actor, $conversation): void {
+        $draft = DB::table('message_drafts')->where('user_id', $actor->identifier())->where('conversation_id', $conversation->identifier())->first(['body', 'cleared_at']);
+        expect($draft?->cleared_at)->toBeNull('the repeat cleared a draft that was written after the send')
+            ->and($draft?->body)->toBe('the next thought, half typed');
+    });
+});
+
+it('BR-02: a repeated reply is answered even after the conversation was blocked; a NEW reply there is still refused', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $payload = ['body' => 'Sent before the block.', 'idempotency_key' => 'fixture-key-r5'];
+
+    $first = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $first->assertStatus(201);
+    asTenant($tenant, fn () => app(App\Domain\Conversations\Storage\ConversationRepository::class)->block($conversation->refresh()));
+    $before = composerWrites($tenant)['messages'];
+
+    $again = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $new = composerPost($this, $actor, $conversation, 'reply', ['body' => 'A new one.', 'idempotency_key' => 'fixture-key-r5b']);
+
+    $again->assertStatus(201);
+    expect($again->json('message_id'))->toBe($first->json('message_id'))
+        ->and($again->json('replayed'))->toBeTrue();
+    $new->assertStatus(422);
+    expect($new->json('code'))->toBe('conversation_blocked')
+        ->and(composerWrites($tenant)['messages'])->toBe($before);
+});
+
+it('T-03: a known key with a DIFFERENT text is refused 422 idempotency_key_reused — never answered with the old message, never a second row', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+
+    composerPost($this, $actor, $conversation, 'reply', ['body' => 'First text', 'idempotency_key' => 'fixture-key-r6'])->assertStatus(201);
+    $before = composerWrites($tenant);
+
+    $changed = composerPost($this, $actor, $conversation, 'reply', ['body' => 'Changed text', 'idempotency_key' => 'fixture-key-r6']);
+
+    $changed->assertStatus(422);
+    expect($changed->json('code'))->toBe('idempotency_key_reused')
+        ->and(composerWrites($tenant))->toBe($before);
+    asTenant($tenant, function () use ($conversation): void {
+        expect(DB::table('messages')->where('conversation_id', $conversation->identifier())->where('direction', 'out')->pluck('body')->all())->toBe(['First text']);
+    });
+});
+
+it('T-03: a key that belongs to a colleague\'s message is refused 422 idempotency_key_reused — nothing is written under the second name', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $other = inboxScopedActor('All', 'S31 Other');
+    grantPermissions($other, ['tickets.view', 'conversations.view', 'tickets.reply', 'tickets.note'], 'S31 Other Role');
+    $payload = ['body' => 'Same text', 'idempotency_key' => 'fixture-key-r7'];
+
+    composerPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
+    $before = composerWrites($tenant);
+
+    $theirs = composerPost($this, $other, $conversation, 'reply', $payload);
+
+    $theirs->assertStatus(422);
+    expect($theirs->json('code'))->toBe('idempotency_key_reused')
+        ->and(composerWrites($tenant))->toBe($before);
+    asTenant($tenant, function () use ($conversation, $actor): void {
+        expect(DB::table('messages')->where('conversation_id', $conversation->identifier())->where('direction', 'out')->pluck('author_id')->all())->toBe([$actor->identifier()]);
+    });
+});
+
+it('Doc 06 EC-08 is unchanged for a NEW send: a new key on a resolved ticket still gets the question', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+
+    composerPost($this, $actor, $conversation, 'reply', ['body' => 'Done.', 'idempotency_key' => 'fixture-key-r8', 'then' => 'resolve'])->assertStatus(201);
+    $before = composerWrites($tenant)['messages'];
+
+    $new = composerPost($this, $actor, $conversation, 'reply', ['body' => 'One more thing', 'idempotency_key' => 'fixture-key-r8b']);
+
+    $new->assertStatus(409);
+    expect($new->json('code'))->toBe('reopen_confirmation_required')
+        ->and(composerWrites($tenant)['messages'])->toBe($before);
+});
