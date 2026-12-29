@@ -142,7 +142,7 @@ it('A-31 scope golden: a scope-excluded ticket\'s event NEVER reaches the narrow
     }
 });
 
-it('Doc 08 BR-03: catch-up tells nobody without customers.rg_flag.view that a customer is flagged — not by an event with no ticket, and not by one inside their own scope; a holder still gets all of them', function (): void {
+it('Doc 08 BR-03: the flag events, and events that give the flag as their reason, reach only holders of customers.rg_flag.view — also inside a person\'s own scope; a holder still gets all of them', function (): void {
     [$tenant] = ticketFixture('open');
     $tenantId = $tenant->identifier();
     $own = inboxScopedActor('Own', 'Sync RG Own');
@@ -203,6 +203,44 @@ it('the safe default: an event with no ticket or conversation that nobody listed
         ];
 
         expect(array_column(asTenant($tenant, fn (): array => syncReader()->since(null, $viewer))['events'], 'id'))->toBe($listed);
+    } finally {
+        asPlatformWorker(fn () => DB::connection('pgsql_platform')->table('events')->where('tenant_id', $tenantId)->delete());
+    }
+});
+
+it('A-31: an event that names two tickets is sent only when the person may see both — a merge or split never tells of the hidden one', function (): void {
+    [$tenant] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    $own = inboxScopedActor('Own', 'Sync Two Own');
+    $all = inboxScopedActor('All', 'Sync Two All');
+
+    $listed = function (string $key, ?string $assignee) use ($tenantId): string {
+        [$ticket] = inboxTicketRow($tenantId, anotherConversation($tenantId, $key), 'open', ['assignee_id' => $assignee]);
+        app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($ticket->identifier());
+
+        return $ticket->identifier();
+    };
+    $mine = $listed('sync-two-mine', $own->identifier());
+    $alsoMine = $listed('sync-two-also', $own->identifier());
+    $hidden = $listed('sync-two-hidden', null);
+    commitFixtures();
+
+    try {
+        $withHidden = [
+            syncSeed($tenantId, '30 seconds', ['source_ticket_id' => $mine, 'target_ticket_id' => $hidden], 'ticket.merged'),
+            syncSeed($tenantId, '29 seconds', ['source_ticket_id' => $hidden, 'target_ticket_id' => $mine], 'ticket.merged'),
+            syncSeed($tenantId, '28 seconds', ['source_ticket_id' => $mine, 'target_ticket_id' => $hidden], 'ticket.unmerged'),
+            syncSeed($tenantId, '27 seconds', ['origin_ticket_id' => $mine, 'new_ticket_id' => $hidden], 'ticket.split'),
+        ];
+        $bothMine = [
+            syncSeed($tenantId, '26 seconds', ['source_ticket_id' => $mine, 'target_ticket_id' => $alsoMine], 'ticket.merged'),
+            syncSeed($tenantId, '25 seconds', ['origin_ticket_id' => $mine, 'new_ticket_id' => $alsoMine], 'ticket.split'),
+        ];
+
+        $ids = fn (App\Models\User $viewer): array => array_column(asTenant($tenant, fn (): array => syncReader()->since(null, $viewer))['events'], 'id');
+        expect(array_values(array_intersect($ids($own), $withHidden)))->toBe([], 'the id of a ticket outside the scope reached the page')
+            ->and(array_values(array_intersect($ids($own), $bothMine)))->toBe($bothMine)
+            ->and(array_values(array_intersect($ids($all), [...$withHidden, ...$bothMine])))->toBe([...$withHidden, ...$bothMine]);
     } finally {
         asPlatformWorker(fn () => DB::connection('pgsql_platform')->table('events')->where('tenant_id', $tenantId)->delete());
     }
