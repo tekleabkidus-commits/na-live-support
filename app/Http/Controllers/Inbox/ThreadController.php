@@ -204,11 +204,14 @@ final class ThreadController extends Controller
                 // url (Doc 04 T-04: the signed link is minted there, at the
                 // click). Anything else gets NO url — SEC-04 as an absence.
                 if (is_array($data['media'])) {
-                    foreach ($data['media'] as $index => $item) {
+                    $media = [];
+                    foreach (array_values($data['media']) as $index => $item) {
                         if (is_array($item) && ($item['scan_status'] ?? null) === 'clean' && is_string($item['storage_key'] ?? null)) {
-                            $data['media'][$index]['url'] = sprintf('/inbox/media/%s/%d', $row->id, $index);
+                            $item['url'] = sprintf('/inbox/media/%s/%d', is_string($row->id ?? null) ? $row->id : '', $index);
                         }
+                        $media[] = $item;
                     }
+                    $data['media'] = $media;
                 }
                 // Tombstones ship EMPTY (Doc 04 §8: presence, never content).
                 if ($row->deleted_at !== null) {
