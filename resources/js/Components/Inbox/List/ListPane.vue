@@ -204,6 +204,8 @@ function onToggleSelect(id: string, shiftKey: boolean): void {
 }
 
 async function selectAllInView(): Promise<void> {
+    // Every change of the selection makes a new array, so the same three mean: nothing changed.
+    const asked = [props.view, activeFilters.value, list.selected];
     const xsrf = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
     const response = await fetch('/inbox/selections', {
         method: 'POST',
@@ -220,6 +222,9 @@ async function selectAllInView(): Promise<void> {
             count: number;
             open_windows: number;
         };
+        if ([props.view, activeFilters.value, list.selected].some((now, i) => now !== asked[i])) {
+            return; // a late answer: the person has moved on
+        }
         list.selectionToken = body; // the SERVER count is the shown truth
         list.selected = [...list.order];
     }

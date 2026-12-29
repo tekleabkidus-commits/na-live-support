@@ -338,3 +338,39 @@ test('C15 failures + retry, then C16 over the 50 line: close refuses per item wi
     await expect(page.getByTestId('bulk-progress-tally')).toContainText(`✕ ${minted} failed`);
     await page.getByTestId('bulk-progress-close').click();
 });
+
+test('FR-13/EC-02: after "select all", a ticket that is taken out with Deselect is not touched — the run takes only the tickets that are still marked', async ({
+    page,
+}) => {
+    await openUnassigned(page);
+    const out = headRow(0);
+
+    await selectRow(page, out.id);
+    await page.getByTestId('select-all-in-view').click();
+    const count = page.getByTestId('bulk-count');
+    await expect(count).not.toHaveText('1 selected');
+
+    // The ticket leaves the list on this page only: on the server it is still in the view.
+    await page.evaluate((id) => {
+        window.__inboxList.applyDelta({ op: 'remove', id });
+        window.__inboxList.flush();
+    }, out.id);
+    await page.locator(`[data-tray-id="${out.id}"]`).click();
+    await expect(page.getByTestId('drift-tray')).toHaveCount(0);
+    const marked = await page.evaluate(() => window.__inboxList.state().selected.length);
+    expect(marked).toBeGreaterThan(1);
+    await expect(count).toHaveText(`${marked} selected`);
+
+    // Close: every open ticket refuses, so the drawer names each ticket the run took.
+    await page.getByTestId('bulk-close').click();
+    if (marked > 50) {
+        await page.getByTestId('bulk-confirm-phrase').fill(`close ${marked}`);
+    }
+    await page.getByTestId('bulk-confirm-go').click();
+    await expect(page.getByTestId('bulk-progress-done')).toHaveText(`${marked} of ${marked} done`, {
+        timeout: 120_000,
+    });
+    await expect(page.locator(`[data-failed-number="${headRow(1).number}"]`)).toHaveCount(1);
+    await expect(page.locator(`[data-failed-number="${out.number}"]`)).toHaveCount(0);
+    await page.getByTestId('bulk-progress-close').click();
+});
