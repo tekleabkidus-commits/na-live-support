@@ -472,6 +472,10 @@ queued by an earlier version are still sent. If `APP_KEY` changes, waiting mails
 mail: red with the old mail classes, green with the new ones. Output: `docs/evidence/mails-wait-encrypted/`.
 **Not proven:** a real mail provider; the tests stop at the mail that is handed over.
 
+**Also: a sign-in test that failed by chance.** `LockoutTest` (Doc 02 SEC-05, limit per address) drew its address from a range other
+tests sign in from, so part of the limit could already be used. It now has a range of its own; its checks are unchanged. Forced with
+one earlier sign-in from the same address: red before, green after. That this happened in the red run of `main` is likely, not seen.
+
 ## LAUNCH PREP — FIRST PAGE AFTER LOGIN, AND "REMOVE FROM TEAM" (2026-12-27; Doc 02 FR-11, Doc 11 FR-02; not a document close-out)
 
 Owner ruling: after login a person lands on the inbox when they may open it, otherwise on the first page they may
