@@ -19,7 +19,7 @@ use Illuminate\Support\Str;
 */
 
 /** @return array{0: App\Models\Tenant, 1: string, 2: App\Models\Conversation} one company, one open ticket, projected into the list */
-function doorScene(): array
+function staffMediaScene(): array
 {
     [$tenant, $conversation, $ticket] = ticketFixture('open');
     $tenantId = $tenant->identifier();
@@ -33,7 +33,7 @@ function doorScene(): array
 }
 
 /** A message carrying media items in the Doc 04 jsonb shape. */
-function doorMessage(string $tenantId, string $conversationId, array $items, array $attributes = []): string
+function staffMediaMessage(string $tenantId, string $conversationId, array $items, array $attributes = []): string
 {
     $id = (string) Str::uuid7();
     DB::table('messages')->insert(array_merge([
@@ -51,7 +51,7 @@ function doorMessage(string $tenantId, string $conversationId, array $items, arr
 }
 
 /** @return array<string, mixed> the problem body without its per-response trace id */
-function doorBody(Illuminate\Testing\TestResponse $response): array
+function staffMediaBody(Illuminate\Testing\TestResponse $response): array
 {
     /** @var array<string, mixed> $body */
     $body = json_decode((string) $response->getContent(), true, 8, JSON_THROW_ON_ERROR);
@@ -61,11 +61,11 @@ function doorBody(Illuminate\Testing\TestResponse $response): array
 }
 
 it('the thread answer gives every CLEAN stored item a url that names the staff door — and gives none to a pending or infected item', function (): void {
-    [$tenant, $tenantId, $conversation] = doorScene();
+    [$tenant, $tenantId, $conversation] = staffMediaScene();
     activateTenant($tenant);
     $actor = inboxScopedActor('All', 'Media Door Thread');
 
-    $messageId = doorMessage($tenantId, $conversation->identifier(), [
+    $messageId = staffMediaMessage($tenantId, $conversation->identifier(), [
         ['kind' => 'photo', 'storage_key' => 't/'.$tenantId.'/door/a.jpg', 'scan_status' => 'clean'],
         ['kind' => 'file', 'storage_key' => null, 'scan_status' => 'pending'],
         ['kind' => 'video', 'storage_key' => null, 'scan_status' => 'infected'],
@@ -87,13 +87,13 @@ it('the thread answer gives every CLEAN stored item a url that names the staff d
 });
 
 it('a CLEAN item opens: the door answers a redirect to a fresh signed link for that file, and the answer is never cached', function (): void {
-    [$tenant, $tenantId, $conversation] = doorScene();
+    [$tenant, $tenantId, $conversation] = staffMediaScene();
     activateTenant($tenant);
     $actor = inboxScopedActor('All', 'Media Door Opener');
 
     $key = 't/'.$tenantId.'/door/clean-1.jpg';
     Storage::disk((string) config('media.disk'))->put($key, 'fixture-bytes');
-    $messageId = doorMessage($tenantId, $conversation->identifier(), [
+    $messageId = staffMediaMessage($tenantId, $conversation->identifier(), [
         ['kind' => 'photo', 'storage_key' => $key, 'scan_status' => 'clean'],
     ]);
 
@@ -105,27 +105,27 @@ it('a CLEAN item opens: the door answers a redirect to a fresh signed link for t
 });
 
 it('SEC-04: pending, infected, a deleted message, a quarantined message and a missing index all answer the SAME 404 as a message that does not exist', function (): void {
-    [$tenant, $tenantId, $conversation] = doorScene();
+    [$tenant, $tenantId, $conversation] = staffMediaScene();
     activateTenant($tenant);
     $actor = inboxScopedActor('All', 'Media Door Refusals');
     $conversationId = $conversation->identifier();
     $clean = ['kind' => 'photo', 'storage_key' => 't/'.$tenantId.'/door/ok.jpg', 'scan_status' => 'clean'];
 
-    $mixed = doorMessage($tenantId, $conversationId, [
+    $mixed = staffMediaMessage($tenantId, $conversationId, [
         ['kind' => 'photo', 'storage_key' => null, 'scan_status' => 'pending'],
         // An infected item never has a key in real data; one is planted here
         // so the refusal is proven to come from the SCAN RESULT, not from the
         // missing key.
         ['kind' => 'photo', 'storage_key' => 't/'.$tenantId.'/door/bad.jpg', 'scan_status' => 'infected'],
     ]);
-    $deleted = doorMessage($tenantId, $conversationId, [$clean]);
+    $deleted = staffMediaMessage($tenantId, $conversationId, [$clean]);
     DB::table('messages')->where('id', $deleted)->update(['deleted_at' => DB::raw('clock_timestamp()')]);
-    $quarantined = doorMessage($tenantId, $conversationId, [$clean], ['quarantined' => true]);
-    $live = doorMessage($tenantId, $conversationId, [$clean]);
+    $quarantined = staffMediaMessage($tenantId, $conversationId, [$clean], ['quarantined' => true]);
+    $live = staffMediaMessage($tenantId, $conversationId, [$clean]);
 
     $missing = $this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/media/'.Str::uuid7().'/0');
     $missing->assertStatus(404);
-    $pattern = doorBody($missing);
+    $pattern = staffMediaBody($missing);
 
     foreach ([
         'pending' => "{$mixed}/0",
@@ -136,7 +136,7 @@ it('SEC-04: pending, infected, a deleted message, a quarantined message and a mi
     ] as $case => $path) {
         $response = $this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/media/'.$path);
         expect($response->getStatusCode())->toBe(404, "{$case} did not answer 404")
-            ->and(doorBody($response))->toBe($pattern, "{$case} is distinguishable from a missing message");
+            ->and(staffMediaBody($response))->toBe($pattern, "{$case} is distinguishable from a missing message");
     }
 
     // The positive control: the live clean item on the same scene DOES open,
@@ -145,9 +145,9 @@ it('SEC-04: pending, infected, a deleted message, a quarantined message and a mi
 });
 
 it('scope (Doc 03): an agent whose scope does not cover the conversation gets the SAME 404 as for a missing message (EC-01/C-10)', function (): void {
-    [$tenant, $tenantId, $conversation] = doorScene();
+    [$tenant, $tenantId, $conversation] = staffMediaScene();
     activateTenant($tenant);
-    $messageId = doorMessage($tenantId, $conversation->identifier(), [
+    $messageId = staffMediaMessage($tenantId, $conversation->identifier(), [
         ['kind' => 'photo', 'storage_key' => 't/'.$tenantId.'/door/scoped.jpg', 'scan_status' => 'clean'],
     ]);
 
@@ -162,18 +162,18 @@ it('scope (Doc 03): an agent whose scope does not cover the conversation gets th
 
     $missing->assertStatus(404);
     $outOfScope->assertStatus(404);
-    expect(doorBody($outOfScope))->toBe(doorBody($missing));
+    expect(staffMediaBody($outOfScope))->toBe(staffMediaBody($missing));
 });
 
 it('C-10: a file of ANOTHER company answers 404, never 403 and never a link', function (): void {
     // Company B owns the file.
-    [$tenantB, $tenantBId, $conversationB] = doorScene();
-    $foreign = doorMessage($tenantBId, $conversationB->identifier(), [
+    [$tenantB, $tenantBId, $conversationB] = staffMediaScene();
+    $foreign = staffMediaMessage($tenantBId, $conversationB->identifier(), [
         ['kind' => 'photo', 'storage_key' => 't/'.$tenantBId.'/door/foreign.jpg', 'scan_status' => 'clean'],
     ]);
 
     // Company A's agent, with the widest scope A can give.
-    [$tenantA] = doorScene();
+    [$tenantA] = staffMediaScene();
     activateTenant($tenantA);
     $actor = inboxScopedActor('All', 'Media Door Neighbour');
 
@@ -184,9 +184,9 @@ it('C-10: a file of ANOTHER company answers 404, never 403 and never a link', fu
 });
 
 it('permission (Doc 03): without conversations.view the door is refused before it looks at anything', function (): void {
-    [$tenant, $tenantId, $conversation] = doorScene();
+    [$tenant, $tenantId, $conversation] = staffMediaScene();
     activateTenant($tenant);
-    $messageId = doorMessage($tenantId, $conversation->identifier(), [
+    $messageId = staffMediaMessage($tenantId, $conversation->identifier(), [
         ['kind' => 'photo', 'storage_key' => 't/'.$tenantId.'/door/perm.jpg', 'scan_status' => 'clean'],
     ]);
 
