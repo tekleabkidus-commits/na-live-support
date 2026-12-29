@@ -1,6 +1,3 @@
-bash ci/run-gates.sh
-Running 17 gates (registries/gates.yaml order):
------------------------------------------------------------------
   registry-check            PASS
   string-lint               PASS
   no-channel-conditionals   PASS
@@ -9,8 +6,8 @@ Running 17 gates (registries/gates.yaml order):
   audit-coverage            PASS
   traceability              PASS
   isolation-suite           PASS
-         WARN  Tests\Isolation\OctaneConnectionLifecycleTest
-         WARN  Tests\Isolation\OutboxChaosTest
+        [30;43;1m WARN [39;49;22m[39m Tests\Isolation\OctaneConnectionLifecycleTest[39m
+        [30;43;1m WARN [39;49;22m[39m Tests\Isolation\OutboxChaosTest[39m
   log-scrubber              PASS
   event-catalog             PASS
   gate-skip-guard           PASS

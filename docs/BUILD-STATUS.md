@@ -659,8 +659,8 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 **Proven.** `InboundRepairTest` (40), `ConnectionAlertsTest` (22), `telegram-connection-alerts.spec.ts` (8, real browser, watch
 command → outbox → relay → bell). Old code: 41 of the first 46 red; the other five hold on the old code for another reason (it
 has no banner, and the edit fault hid the delete fault). The review points: 18 red before their repair, all green after it. Each main guard removed alone turns a test red.
-Whole server suite before the review repairs: 2526 passed, 0 failed, 13 skipped (none of the skips is from this job); with them: still
-running when this was written. `make gates` with them: 17 of 17.
+Whole server suite with the review repairs, before the last merge of main: 2545 passed, 0 failed, 13 skipped (none of the skips is
+from this job). After that merge: the Telegram, conversation and inbox tests (490 passed) and five browser files. `make gates` with them: 17 of 17.
 Output: `docs/evidence/telegram-inbound/`.
 
 **Known limits**
@@ -678,6 +678,7 @@ Output: `docs/evidence/telegram-inbound/`.
 - The banner of a disconnected account stays until the account is connected again or its bot is archived.
 - An open inbox learns a change within half a minute, if the person is Online or is using the page. An unused page does not ask,
   so that it is still signed out (Doc 02 FR-11).
+  For the same reason a second, unused tab that saw Away learns of Online in the other tab only when it is used or shown again.
 
 ## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
 
