@@ -3446,9 +3446,8 @@ type it into that session himself. If the owner disagrees, this entry and the co
 
 **The question.** Doc 02 FR-11 sets an idle timeout (`auth.session.idle_minutes`, default 480) and does not say what
 "idle" means for a page that talks to the server by itself. The inbox does that all day: a heartbeat every 30 seconds, a
-status read, the sync poll, the socket authorisation, and list and thread reads after a live event. Every signed-in
-request moved the idle clock, so an open and forgotten inbox was never idle. Only the absolute limit
-(`auth.session.absolute_hours`, default 72) ended it.
+status read, the sync poll, the socket authorisation, and list and thread reads after a live event. Do those requests
+count as activity?
 
 **The ruling.** Only a request caused by a PERSON's action counts as activity. Requests the page makes by itself do
 **not** move the idle clock: the heartbeat, the status read, the sync poll, `/broadcasting/auth`, and list or thread
@@ -3463,8 +3462,6 @@ timer caused. The devices screen's "last active" follows the same rule.
 **Accepted with the ruling.** A client that leaves the header out only keeps its own session alive, as before this
 ruling. It gains nothing a person could not get by clicking, so the header is not protected.
 
-**Known limits.** `GET /inbox/status` is treated as a background route for every caller. Event-caused requests that are
-not marked still count as activity: the rights reload after a permission change, and context-panel reads that follow a
-thread refresh. They need a live event to happen, so a quiet forgotten inbox is still signed out at the idle limit; an
-inbox that keeps receiving such events can stay signed in longer, up to the absolute limit.
-
+**Known limits.** `GET /inbox/status` is treated as a background route for every caller. Requests that follow a live
+event and are not marked (the rights reload after a permission change, context-panel reads after a thread refresh) count
+as activity.
