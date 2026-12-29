@@ -35,10 +35,27 @@ A stop, a crash or a refusing queue before step 3 leaves the row in the backlog.
 next pass does all three steps again. ADR 0011's sentence "a dispatch failure does not
 un-relay the row" is withdrawn; everything else in ADR 0011 stands.
 
-**Repeats (C-09).** If some consumers were queued before the refusal, the repeat queues
-ALL of the row's consumers again, also those. A consumer can so run twice for one
-event. That is accepted: every consumer in the map is idempotent on `event_id` (the
-ADR 0011 contract). Zero times is the case nothing could repair.
+**Repeats (C-09).** A consumer can be queued twice for one event. Within one relay
+process this is rare: the relay remembers which consumers of a refused row the queue
+already took and does not queue those again. After a restart of the relay (the memory
+is gone) the repeat queues ALL of the row's consumers again. That is accepted: zero
+times is the case nothing could repair, and the map's contract is that a consumer is
+idempotent on `event_id` (ADR 0011).
+
+That contract is not kept equally well everywhere, and this ADR does not claim it is.
+Reviewed for this change: the block cascade (`BlockingCascadeConsumer`) was made safe
+for two copies at the same moment. Two consumers decide from the CURRENT state and can
+decide differently when a copy arrives long after the first: `TicketReopenConsumer`
+and the retarget step of `SlaLifecycleConsumer`. They are listed in BUILD-STATUS.
+
+**One relay at a time.** A pass runs under a database lock. A second `outbox:relay`
+that starts while one is at work does nothing in that pass, so two relays never queue
+the same row twice.
+
+**A refused company rests.** After a refusal the rows of that company are not read
+again for 1 second, then 2, 5, 15, 30, and at most 60 seconds (the relay's own memory;
+a restart begins at 1 second). `relay_attempts` stops counting at 32,767, the largest
+number its column holds; the relay goes on.
 
 **Order.** The relay reads rows in UUIDv7 order and so queues consumers in that order.
 That is kept: while a row is refused, the LATER rows of the same company are not
@@ -50,7 +67,9 @@ A row whose event cannot be written — a poisoned row — holds nobody, as befo
 
 **Visible.** Each refusal writes an error log line with the outbox id, the event, the
 consumer and the attempt number, and adds one to `outbox.relay_attempts`. The row
-stays unrelayed, so the relay's lag grows: `ops:doctor`'s "event relay" line shows it.
+stays unrelayed, so `ops:doctor`'s line "waiting events" shows it ("N event(s) are
+stuck, the oldest for X seconds"). The line "event relay" does NOT: the relay process
+is alive and stays green there.
 
 **Stopping.** `outbox:relay` catches SIGTERM/SIGINT, finishes the row it is on and
 ends with 0. A row cut in the middle would be safe (it is done again) but would queue
@@ -58,7 +77,7 @@ its consumers twice for nothing.
 
 ## Consequences
 - A queue outage now delays consumers instead of losing them. While it lasts, the
-  backlog grows and each pass retries its oldest rows once a second.
+  backlog grows and each company's oldest row is tried again after its rest.
 - A consumer that can NEVER be queued (not a queue outage — a broken class) holds its
   company's later events until it is repaired. That is loud by design: before, it was
   silent loss.

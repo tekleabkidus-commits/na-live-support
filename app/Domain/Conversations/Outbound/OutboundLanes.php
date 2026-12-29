@@ -61,7 +61,8 @@ final class OutboundLanes
 
         foreach ($this->entries($conversationId) as $entry) {
             if (strcmp($entry, $messageId) > 0) {
-                $placed = (int) $connection->command('linsert', [$this->laneKey($conversationId), 'before', $entry, $messageId]) > 0;
+                $length = $connection->command('linsert', [$this->laneKey($conversationId), 'before', $entry, $messageId]);
+                $placed = is_int($length) && $length > 0;
 
                 break;
             }
