@@ -292,6 +292,16 @@ php artisan ops:doctor --mail-to=you@yourcompany.com
 Expected in the beginning: `WARNING Telegram: No bot is connected yet`. If the queue cache gives a
 `WARNING` about saving every change to disk, read ADR 0028; the pilot can run with it.
 
+### Switch on the repair for messages without a ticket
+
+A customer message whose background job was lost gets its ticket from a repair that runs every minute.
+It is **off** after a deploy, so that it cannot open tickets for old chats before you have looked.
+
+1. In the console run `php artisan conversations:ticketless-sweep --dry-run`. It changes nothing and
+   prints, for each company, how many customer messages of the last 24 hours have no ticket and no answer.
+2. If the number is what you expect (on a new system: 0), add the setting `TICKETLESS_SWEEP_SCHEDULED=true`
+   and deploy again. If it is large, ask before you switch it on: each of those chats gets a ticket.
+
 ## 7. Start the first company
 
 ```

@@ -324,10 +324,18 @@ test('D5/D6/D1: the drawn empties offer the act (Assign to me claims through the
     await page.getByTestId('panel-status-open').click();
 
     // Restore the scene: hand the claim back (the seeder would heal it).
+    // The direct write bypasses the relay, so NO event tells the list about it: the
+    // list row is recomputed here, as the D9 scene does. Without this the row is right
+    // only when the last event above happens to be projected AFTER this write; when it
+    // is projected before, 4802 keeps its assignee in the list and the next spec cannot
+    // find it under Unassigned.
     artisan(
         'tinker',
         '--execute',
-        'DB::connection("pgsql_platform")->table("tickets")->where("number", 4802)->update(["assignee_id" => null]); echo "restored";',
+        '$t = DB::connection("pgsql_platform")->table("tickets")->where("number", 4802)->first(["id","tenant_id"]); ' +
+            'DB::connection("pgsql_platform")->table("tickets")->where("number", 4802)->update(["assignee_id" => null]); ' +
+            'app(App\\Support\\Tenancy\\TenantContext::class)->bind($t->tenant_id, App\\Support\\Tenancy\\ResolutionSource::Console); app(App\\Support\\Tenancy\\RlsSession::class)->set($t->tenant_id); app(App\\Domain\\Inbox\\ReadModels\\ListProjector::class)->recomputeTicket($t->id); ' +
+            'echo "restored";',
     );
 });
 

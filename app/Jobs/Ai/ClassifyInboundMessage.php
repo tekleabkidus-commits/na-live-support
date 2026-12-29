@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Jobs\Ai;
 
 use App\Domain\Ai\Pipeline\InboundClassification;
+use App\Domain\Ai\Pipeline\TicketlessSweep;
 use App\Domain\Conversations\Inbound\CustomerBurst;
+use App\Domain\Conversations\Inbound\MessageTurnLock;
 use App\Jobs\OutboxConsumer;
 use Illuminate\Support\Facades\DB;
 
@@ -28,6 +30,14 @@ use Illuminate\Support\Facades\DB;
  */
 final class ClassifyInboundMessage extends OutboxConsumer
 {
+    private const BUSY_RETRY_SECONDS = 10;
+
+    /**
+     * Set by TicketlessSweep only: this copy is a second try for a message that had no
+     * ticket and no answer a moment ago. It looks again before it acts.
+     */
+    public bool $onlyIfStillWaiting = false;
+
     public function handle(InboundClassification $classification): void
     {
         /** @var object{name: string, payload: string}|null $event */
@@ -42,18 +52,6 @@ final class ClassifyInboundMessage extends OutboxConsumer
             return;
         }
 
-        // C-09: a redelivered event whose message already produced a
-        // classification decision changes nothing. A rule's refresh row (P-CLS)
-        // is not that decision: it executed no route, so it answered nobody.
-        $already = DB::table('ai_decisions')
-            ->where('message_id', $messageId)
-            ->where('task', 'classify_message')
-            ->whereNull('request_payload->refresh')
-            ->exists();
-        if ($already) {
-            return;
-        }
-
         // C-11: the queue's delay runs on the servers' clocks; the database's decides.
         $early = app(CustomerBurst::class)->secondsUntilFinal($messageId);
         if ($early > 0 && $this->job !== null) {
@@ -62,7 +60,27 @@ final class ClassifyInboundMessage extends OutboxConsumer
             return;
         }
 
-        $classification->classify($messageId);
+        // One worker at a time per message: "is it decided?" and "decide it" are one step.
+        $ran = MessageTurnLock::run($messageId, function () use ($classification, $messageId): void {
+            // C-09: a redelivered event whose message already produced a
+            // classification decision changes nothing. A rule's refresh row (P-CLS)
+            // is not that decision: it executed no route, so it answered nobody.
+            $already = DB::table('ai_decisions')
+                ->where('message_id', $messageId)
+                ->where('task', 'classify_message')
+                ->whereNull('request_payload->refresh')
+                ->exists();
+
+            if (! $already && (! $this->onlyIfStillWaiting || TicketlessSweep::stillWaits($messageId))) {
+                $classification->classify($messageId);
+            }
+        });
+
+        // Another copy is at work on this message. Look again when it is done; it will
+        // have decided, and this one then changes nothing.
+        if (! $ran && $this->job !== null) {
+            $this->release(self::BUSY_RETRY_SECONDS);
+        }
     }
 
     protected function queueFamily(): string

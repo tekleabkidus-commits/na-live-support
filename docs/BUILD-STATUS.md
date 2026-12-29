@@ -741,6 +741,82 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
+## FIRST LIVE DAY — THREE PLACES WHERE WORK STOPPED AND NOBODY WAS TOLD (2026-12-29; Doc 01 outbox/C-06/C-09, Doc 04 T-03/FS-02/FR-15, Doc 06 FR-03; ADR 0037; not a document close-out)
+
+**Why.** The live "durable" Redis does not keep its data on disk. When it loses data or refuses a job, three things stopped
+in the middle and stayed stopped.
+
+**1. An event was marked "sent on" before its jobs were in the queue.** **Now** (ADR 0037, amends ADR 0011): write the
+event → queue every consumer → only then mark the row. A refused row stays and is tried again; the error log carries the
+attempt number. Later events of the same company wait behind it; other companies go on. After a refusal the company rests
+(1, 2, 5, 15, 30, then 60 seconds). Each try queues all consumers of the row again (accepted, C-09); the relay keeps no
+memory of what the queue took, because a queue cache can come back empty. After a refusal the relay opens new connections
+to the queue cache, so it recovers by itself when the cache is back (proven with the real process and a real Redis that is
+stopped and started). One relay works at a time (a database lock); a relay that is locked out for more than 30 seconds
+warns and gives no heartbeat. The attempt counter stops at 32,767 instead of breaking the relay. `outbox:relay` finishes the row
+in hand when told to stop and ends with exit code 0. `ops:doctor` shows a refused row in the line **"waiting events"**
+(the line "event relay" stays green: the process is alive).
+One assertion in `tests/Isolation/OutboxChaosTest.php` changed: old `expect($second)->toBe(0);`, new
+`expect($second)->toBe(1);` plus "the row is now marked". The "one event, not two" assertion is unchanged.
+
+**2. A customer message stayed without a ticket.** **Now** `conversations:ticketless-sweep`: the newest customer message,
+older than 60 seconds and younger than 24 hours, in an active chat with NO ticket and NO answer, goes through the normal
+door again. "Answer" means the AI, an agent in the inbox, or the account owner on the phone. If the first decision already
+said "hand over" and the ticket is missing, `ResumeHandoff` runs that same decision again with its own key. Both jobs look
+again under a database lock right before they act. A decided responsible-gambling hand-over is carried out also after an
+answer, with the fixed template and no generated text (N-10, N-11). A message rests after each try (10 minutes, then
+double) and is tried at most 6 times a day; one warning line says how many were sent.
+**The every-minute run is OFF after a deploy** (`TICKETLESS_SWEEP_SCHEDULED`, config `ai.ticketless_sweep.scheduled`; a
+config switch and not a tenant setting, because it switches a platform process for all companies). First run
+`conversations:ticketless-sweep --dry-run` by hand, look at the number, then switch it on: `docs/DEPLOY-LARAVEL-CLOUD.md`,
+step 6. `--limit` (default 50) is per company per run, oldest first. A run with nothing to do costs one read for the list
+of companies and one read per company with a recent customer message.
+
+**3. A reply stayed "Queued" for ever.** **Now** `lanes:work` runs `LaneRepair` at start and every 60 seconds: a reply
+that is `queued`, or `failed_retryable` with its waiting time over and attempts left, older than 2 minutes and not in its
+lane, goes back to its place in the lane. Never out of order (FR-15): a lost reply is not sent after a newer reply of the
+same chat has gone, or after the account owner answered from the phone; it is marked failed (reason `overtaken`) so that a person sees it and can send it again. A newer reply
+does not go back before an older one that waits for its retry. A lane that lost its index entry is found again. Pressing
+Send again for a reply that is still `queued` puts it (and its later parts) back. Nothing is sent twice (T-03). The lane
+also asks the customer-level guard, so a reply that waited is not sent to a customer who was blocked in the meantime.
+
+**Also.** The block cascade for a customer runs one copy at a time (two copies could leave a chat blocked after the
+unblock). `QueueWaitVariable` gives the "long wait" phrase when the fast cache is away. `outbox:relay` treats database
+code 57P01 as "not ready".
+
+**Proven.** Red on the old code, green on the new; real output in `docs/evidence/silent-stops/` (files 1 to 4) and
+`docs/evidence/silent-stops/review/`. Tests: `tests/Isolation/OutboxQueueRefusalTest.php` (12),
+`tests/Feature/Conversations/LaneRepairTest.php` (14), `tests/Feature/Conversations/TicketlessSweepTest.php` (17),
+`tests/Feature/Routing/QueueWaitCacheFaultTest.php` (1), one new case each in `BlockingCascadeTest` and `SplitTextLaneTest`.
+Fourteen guards of the sweep and its jobs were removed one at a time; each time a test turned red
+(`review/J-each-guard-removed-alone.txt`). That is those fourteen, not a claim that every line has a test. Not red: the 57P01 test passes on the old code too (Laravel reconnects by
+itself), so that change is for sameness only.
+Full suite on the final code with main `1cfef09` merged in (`pest --exclude-group=soak`): 2547 passed, 13 skipped,
+0 failed. (The run before the second review had one failure, `tests/Feature/Ai/SimulationParityTest.php` "AC-03 (the
+two-halves form)"; it passes alone and passed in this run. It reads "the first" of a message's decision records without an
+order, the same weakness as the chance failure in the next section; this change does not touch it.) PHPStan: no errors.
+Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
+
+**KNOWN LIMITS — found, NOT fixed here**
+- **A lost `TicketReopenConsumer` job.** A customer writes into a chat that has an old (solved) ticket; if the queue loses
+  the reopen job after accepting it, the ticket stays solved. The sweep looks only at chats with no ticket.
+- **`TicketReopenConsumer` and the retarget step of `SlaLifecycleConsumer` decide from the current state.** A copy of an
+  event that arrives long after the first can decide differently (for example reopen a ticket that was solved in between).
+  A repair by comparing times does not work as it stands: the solve time is the real clock, a message's time is the start
+  of its transaction. It needs its own decision.
+- **A reply untouched for more than 24 hours and in no lane stays "Queued".** `LaneRepair` does not send it, so that a
+  customer does not get a very old answer. Nothing marks it failed.
+- **A job the queue accepted and then lost** is repaired only for the first ticket and the reply lane.
+- **An AI answer that crashed half-way** (decision says "chatbot answers", no reply was written) is not resumed.
+- A consumer that can never be queued holds back all later events of its company; "waiting events" in `ops:doctor` and the
+  error log show it, a person must act.
+- The reason `overtaken` has no text of its own on the screen yet; the reply shows as failed.
+- The relay's rest lives in the process; a restarted relay begins at 1 second again.
+- In `LaneRepair`, "a newer reply waits behind an older one that waits for its retry" is proven only with given times in a
+  test; with real ages the older row is usually too fresh to be looked at.
+- `ops:doctor` shows replies that stay "Queued" only once its check "replies queued over 5 minutes" is in (a separate change).
+- No test kills the relay process between "queued" and "marked".
+
 ## FIRST LIVE DAY — A CUSTOMER'S TELEGRAM MESSAGE IS NOT LOST ON THE WAY IN (2026-12-29; Doc 05 FR-07…FR-12, EC-03, SEC-04, FS-04; Doc 04 FR-08, FR-21, FS-05; not a document close-out)
 
 **Now**
