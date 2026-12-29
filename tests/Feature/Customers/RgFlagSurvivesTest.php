@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Customers\Identity\UnlinkIdentity;
 use App\Domain\Customers\Merge\CustomerMerge;
+use App\Domain\Customers\Merge\UnmergeCustomer;
 use App\Domain\Customers\Rg\RgFlagRepository;
 use App\Domain\Customers\Rg\RgFlagService;
 use App\Models\User;
@@ -226,4 +227,179 @@ it('unlink: the new profile has the flag of the profile the identity came from, 
     expect($row->reason)->toBe('fixture: asked for a limit')
         ->and(json_decode((string) $row->excerpt_ref, true))->toEqual(['via' => 'unlink', 'from_customer_id' => $flagged, 'from_history_id' => $original])
         ->and(DB::table('audit_log')->where('action_key', 'customer.rg_flag.set')->where('entity_id', $moved['new_customer_id'])->count())->toBe(1);
+});
+
+function rgUndo(string $snapshotId, string $actor): void
+{
+    app(UnmergeCustomer::class)->undo($snapshotId, 'fixture: two people after all', $actor);
+}
+
+it('undo: a flag from before the merge is on the restored profile again, and the survivor keeps the one it got', function (): void {
+    [$survivor, $merged, $actor] = rgPair();
+    rgSet($merged);
+
+    rgUndo(rgMerge($survivor, $merged, $actor), $actor);
+
+    expect(rgIsSet($merged))->toBeTrue()->and(rgIsSet($survivor))->toBeTrue();
+});
+
+it('undo: a flag the survivor has at that moment goes to the restored profile too, whether it is older or newer than the merge', function (string $when): void {
+    [$survivor, $merged, $actor] = rgPair();
+    if ($when === 'before the merge') {
+        rgSet($survivor);
+    }
+    $snapshot = rgMerge($survivor, $merged, $actor);
+    if ($when === 'after the merge') {
+        rgSet($survivor);
+    }
+
+    rgUndo($snapshot, $actor);
+
+    expect(rgIsSet($survivor))->toBeTrue()
+        ->and(rgIsSet($merged))->toBeTrue('the restored profile has no flag');
+})->with(['before the merge', 'after the merge']);
+
+it('undo: a flag that was cleared after the merge does not come back on either profile, and the history says who cleared it', function (string $flagged): void {
+    [$survivor, $merged, $actor] = rgPair();
+    rgSet($flagged === 'survivor' ? $survivor : $merged);
+    $snapshot = rgMerge($survivor, $merged, $actor);
+    $reviewer = User::factory()->create()->identifier();
+    $clear = app(RgFlagService::class)->clear($survivor, 'fixture: reviewed, no risk', $reviewer);
+
+    rgUndo($snapshot, $actor);
+
+    expect(rgIsSet($survivor))->toBeFalse()->and(rgIsSet($merged))->toBeFalse('the cleared flag came back');
+
+    if ($flagged === 'merged') {
+        $last = DB::table('rg_flag_history')->where('customer_id', $merged)->orderByDesc('created_at')->first();
+        expect($last->action)->toBe('cleared')
+            ->and($last->actor_id)->toBe($reviewer)
+            ->and($last->reason)->toBe('fixture: reviewed, no risk')
+            ->and(json_decode((string) $last->excerpt_ref, true))->toEqual(['via' => 'merge', 'from_customer_id' => $survivor, 'from_history_id' => $clear])
+            ->and(DB::table('audit_log')->where('action_key', 'customer.rg_flag.cleared')->where('entity_id', $merged)->value('actor_id'))->toBe($reviewer);
+    }
+})->with(['survivor', 'merged']);
+
+it('undo: a flag that was cleared and then set again after the merge is on both profiles', function (): void {
+    [$survivor, $merged, $actor] = rgPair();
+    rgSet($merged);
+    $snapshot = rgMerge($survivor, $merged, $actor);
+    app(RgFlagService::class)->clear($survivor, 'fixture: reviewed, no risk', $actor);
+    rgSet($survivor, 'fixture: new signs');
+
+    rgUndo($snapshot, $actor);
+
+    expect(rgIsSet($survivor))->toBeTrue()->and(rgIsSet($merged))->toBeTrue();
+});
+
+it('a merge that was cut off in the middle links nothing: the histories stay apart and a clear stays on its own profile', function (): void {
+    [$survivor, $merged, $actor] = rgPair();
+    rgSet($survivor);
+    rgSet($merged);
+    $snapshot = rgMerge($survivor, $merged, $actor);
+    // What a killed process leaves: the snapshot is open, the merged profile is not a tombstone.
+    DB::table('customers')->where('id', $merged)->update(['merged_into_id' => null]);
+
+    app(RgFlagService::class)->clear($survivor, 'fixture: reviewed, no risk', $actor);
+    expect(app(RgFlagRepository::class)->history($survivor))->toHaveCount(2);
+    rgUndo($snapshot, $actor);
+
+    expect(rgIsSet($survivor))->toBeFalse()->and(rgIsSet($merged))->toBeTrue();
+});
+
+it('undo: a clear from BEFORE the merge takes nothing away from the restored profile', function (): void {
+    [$survivor, $merged, $actor] = rgPair();
+    rgSet($survivor);
+    app(RgFlagService::class)->clear($survivor, 'fixture: reviewed, no risk', $actor);
+    rgSet($merged);
+    $snapshot = rgMerge($survivor, $merged, $actor);
+    // A merge from before this rule: the survivor never got the flag.
+    DB::table('customers')->where('id', $survivor)->update(['rg_flag' => false]);
+
+    rgUndo($snapshot, $actor);
+
+    expect(rgIsSet($merged))->toBeTrue();
+});
+
+it('undo of a chain: a clear on the outermost survivor reaches every restored profile', function (): void {
+    [$middle, $inner, $actor] = rgPair();
+    $outer = enforcedCustomer((string) DB::table('customers')->where('id', $middle)->value('tenant_id'), '2026-04-01 10:00:00+00');
+    rgSet($inner);
+    $first = rgMerge($middle, $inner, $actor);
+    $second = rgMerge($outer, $middle, $actor);
+    expect(rgIsSet($outer))->toBeTrue()
+        ->and(app(RgFlagRepository::class)->history($outer))->toHaveCount(3);
+    app(RgFlagService::class)->clear($outer, 'fixture: reviewed, no risk', $actor);
+
+    rgUndo($second, $actor);
+    rgUndo($first, $actor);
+
+    expect(rgIsSet($outer))->toBeFalse()->and(rgIsSet($middle))->toBeFalse()->and(rgIsSet($inner))->toBeFalse();
+});
+
+it('undo: when it fails, nothing is undone — so it can be tried again and the flag is not lost', function (): void {
+    [$survivor, $merged, $actor] = rgPair();
+    $snapshot = rgMerge($survivor, $merged, $actor);
+    rgSet($survivor);
+
+    expect(fn () => rgUndo($snapshot, 'not-a-person-id'))->toThrow(Illuminate\Database\QueryException::class);
+    expect(DB::table('customer_merge_snapshots')->where('id', $snapshot)->value('undone_at'))->toBeNull();
+
+    rgUndo($snapshot, $actor);
+    expect(rgIsSet($merged))->toBeTrue();
+});
+
+/**
+ * Every answer a person gets on the way through merge, undo and unlink; ids and times made equal.
+ *
+ * @param  'none'|'survivor'|'merged'  $flagged
+ * @return array<string, array{status: int, body: string}>
+ */
+function rgAnswers(string $flagged): array
+{
+    $tenant = createTenant();
+    activateTenant($tenant);
+    $tenantId = $tenant->identifier();
+    $survivor = enforcedCustomer($tenantId, '2026-05-01 10:00:00+00');
+    $merged = enforcedCustomer($tenantId, '2026-06-01 10:00:00+00');
+    DB::table('customers')->where('id', $survivor)->update(['display_name' => 'Fixture One']);
+    DB::table('customers')->where('id', $merged)->update(['display_name' => 'Fixture Two']);
+    $identity = rgIdentity($merged);
+    match ($flagged) {
+        'survivor' => rgSet($survivor),
+        'merged' => rgSet($merged),
+        'none' => null,
+    };
+    $viewer = grantPermissions(User::factory()->create(), ['customers.view', 'customers.merge', 'customers.identity.unlink'], 'Fixture Merger');
+
+    $base = 'https://localhost/api/staff/customers/';
+    $answers = [];
+    $ask = function (string $name, string $method, string $path, array $body = []) use (&$answers, $viewer, $base, $tenant): array {
+        $response = test()->actingAs($viewer, 'staff')->json($method, $base.$path, $body);
+        bindTenant($tenant);
+        $text = (string) preg_replace(['/[0-9a-f]{8}-[0-9a-f-]{27}/', '/\d{4}-\d\d-\d\d[ T][\d:.]+(\+\d\d(:?\d\d)?|Z)?/'], ['<id>', '<time>'], (string) $response->getContent());
+        $answers[$name] = ['status' => $response->getStatusCode(), 'body' => $text];
+
+        return (array) $response->json();
+    };
+
+    $ask('merge preview', 'POST', $survivor.'/merge-preview', ['merged_id' => $merged]);
+    $snapshot = $ask('merge', 'POST', $survivor.'/merge', ['merged_id' => $merged, 'reason' => 'fixture: same player', 'confirm' => 'MERGE'])['snapshot_id'];
+    $ask('undo preview', 'GET', $survivor.'/unmerge/'.$snapshot);
+    $ask('undo', 'POST', $survivor.'/unmerge/'.$snapshot, ['reason' => 'fixture: two people']);
+    $ask('unlink preview', 'GET', $merged.'/identities/'.$identity.'/unlink-preview');
+    $ask('unlink', 'POST', $merged.'/identities/'.$identity.'/unlink', ['reason' => 'fixture: shared account', 'confirm' => 'UNLINK']);
+
+    return $answers;
+}
+
+it('BR-03: without customers.rg_flag.view every answer of merge, undo and unlink is the same with and without a flag', function (): void {
+    $plain = rgAnswers('none');
+    expect(array_column($plain, 'status'))->toBe([200, 201, 200, 200, 200, 200]);
+
+    foreach (['survivor', 'merged'] as $flagged) {
+        $answers = rgAnswers($flagged);
+        expect($answers)->toBe($plain);
+        expect(implode(' ', array_column($answers, 'body')))->not->toContain('rg_');
+    }
 });

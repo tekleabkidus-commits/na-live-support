@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Customers\Merge;
 
+use App\Domain\Customers\Rg\RgFlagService;
 use App\Domain\Customers\Rollups\CustomerRollups;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -33,6 +34,7 @@ final class UnmergeCustomer
         private readonly CustomerRollups $rollups,
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly RgFlagService $rg,
     ) {}
 
     /**
@@ -96,10 +98,15 @@ final class UnmergeCustomer
         }
 
         // ONE restoration machinery (the snapshot lists are the single
-        // authority); attribution is OURS — staff, with the reason.
-        $this->merge->restore($snapshotId);
+        // authority); attribution is OURS — staff, with the reason. One transaction: a crash never
+        // leaves an undone merge without its flags, because undone_at would refuse the second try.
+        DB::transaction(function () use ($snapshot, $snapshotId, $reason, $actorId): void {
+            $this->merge->restore($snapshotId);
 
-        DB::transaction(function () use ($snapshot, $reason, $actorId): void {
+            // The survivor is flagged at this moment: the restored profile is too. A clear reached both
+            // when it was made (RgFlagService::clear), so nothing old comes back here.
+            $this->rg->carry($snapshot->survivor_id, $snapshot->merged_id, $actorId, 'unmerge');
+
             $this->events->publish('customer.unmerged', [
                 'tenant_id' => $this->context->tenantId(),
                 'survivor_id' => $snapshot->survivor_id,
