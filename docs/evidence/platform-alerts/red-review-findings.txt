@@ -1,0 +1,13 @@
+Faults an adversarial review found in the first version of this branch: tests first, red.
+
+  ⨯ it waiting replies: with dataset "lost two days ago, and nobody can… 0.07s
+  ⨯ it waiting replies: with dataset "a newer reply of this chat was se… 0.06s
+  ⨯ it waiting replies: with dataset "the customer has just opened an o… 0.06s
+  ⨯ it waiting replies: with dataset "to be tried again, but nobody did… 0.05s
+  ⨯ it messages without a ticket: with dataset "a message of yesterday,… 0.06s
+  ⨯ it messages without a ticket: with dataset "AI answered, and was sw… 0.06s
+  ⨯ it Telegram account: with dataset "somebody we never said yes to, w… 0.06s
+  ⨯ it never calls a fault solved because it became old, and tells the…  0.18s
+  ⨯ it remembers nothing as told when the email only goes into the log   0.20s
+  ⨯ it tells about the scanner a minute later when the email could not…  0.18s
+  Tests:    10 failed, 72 passed (211 assertions)

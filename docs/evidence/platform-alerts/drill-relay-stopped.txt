@@ -1,0 +1,45 @@
+Drill on the full Docker stack: the event relay is stopped and started again.
+
+all runs: ok (200)
+exit 0
+relay stopped
+80 s later: bad (503)
+exit 0
+exit 0
+relay started
+22 s later: ok (200)
+exit 0
+exit 0
+
+Emails in the mailbox of the stack, oldest first:
+--- Na Live Support: a problem started / Na Live Support፦ ችግር ተፈጥሯል
+These parts have a problem now. You get one more email when it is over.
+እነዚህ ክፍሎች አሁን ችግር አለባቸው። ችግሩ ሲፈታ አንድ ተጨማሪ ኢሜይል ይደርስዎታል።
+
+- main settings: APP_ENV must be "production"; APP_DEBUG must be "false".
+- Telegram: Telegram does not know where to send messages. Set TELEGRAM_WEBHOOK_BASE to the https:// address of this platform.
+
+To see everything: php artisan ops:doctor
+ሁሉንም ለማየት፦ php artisan ops:doctor
+
+
+--- Na Live Support: a problem started / Na Live Support፦ ችግር ተፈጥሯል
+These parts have a problem now. You get one more email when it is over.
+እነዚህ ክፍሎች አሁን ችግር አለባቸው። ችግሩ ሲፈታ አንድ ተጨማሪ ኢሜይል ይደርስዎታል።
+
+- event relay: It stopped about 92 seconds ago. Nothing moves from one step to the next without it. Start exactly one process: php artisan outbox:relay
+
+To see everything: php artisan ops:doctor
+ሁሉንም ለማየት፦ php artisan ops:doctor
+
+
+--- Na Live Support: the problem is over / Na Live Support፦ ችግሩ ተፈትቷል
+These problems are over.
+እነዚህ ችግሮች ተፈትተዋል።
+
+- event relay: running (last sign of life 7 seconds ago)
+
+To see everything: php artisan ops:doctor
+ሁሉንም ለማየት፦ php artisan ops:doctor
+
+

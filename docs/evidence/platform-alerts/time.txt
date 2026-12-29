@@ -1,0 +1,7 @@
+One scheduled 'ops:doctor' run on the full Docker stack, as its scheduler logged it: 472 ms. By hand: 0.7 s with starting the command.
+The counting queries on a throwaway database: 20 companies, 40,000 chats, 600,200 messages in 30 days. Three runs each, milliseconds.
+
+WAITING_REPLIES 34 12 11
+NO_TICKET with AI on 97 97 93
+NO_TICKET with AI off 107 90 99
+WAITING_TICKETS 5 2 2

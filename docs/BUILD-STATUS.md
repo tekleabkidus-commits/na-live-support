@@ -546,7 +546,7 @@ Laravel Cloud were not practised. The worker's memory was measured idle only (1.
 | AC-01 gate inventory | PARTIAL — 17 gates; no gate changed |
 | AC-02 parity with staging | NOT IMPLEMENTED — no staging copy |
 | AC-03 deploy and rollback | NOT IMPLEMENTED — described in the guide, not drilled |
-| AC-04 alerts and dashboards | NOT IMPLEMENTED — `ops:doctor` is run by hand and raises no alert |
+| AC-04 alerts and dashboards | PARTIAL — one email when a problem starts and one when it ends, and `/health/platform` for an outside checker (see SOMEBODY IS TOLD WHEN THE SYSTEM STOPS). No on-call rota, no dashboards, no SLO alerts |
 | AC-05 backup and restore | NOT IMPLEMENTED — 7 days of database history by the platform; no drill; no file backup |
 | AC-06 network | PARTIAL — address list proven in the app (`EgressGuardTest`), weaker than the proxy (ADR 0030) |
 | AC-07 load | NOT IMPLEMENTED |
@@ -620,6 +620,37 @@ code: all green. Each guard removed alone turns a test red. Output: `docs/eviden
   next message.
 - The SLA time shown in the ticket list can be one event late after a customer's message (older than this fix; the order of
   that event's consumers is pinned by `ReopenConsumerDrillTest`).
+
+## SOMEBODY IS TOLD WHEN THE SYSTEM STOPS (2026-12-29; ADR 0026, Doc 18 FR-04/FR-18/FR-19, NFR-03; not a document close-out)
+
+**The gap.** `ops:doctor` knew what was broken, but only when somebody ran it.
+
+**Now** (owner rulings 2026-12-29).
+
+| What | How |
+|---|---|
+| An email when a `PROBLEM` starts and one when it ends | The scheduler runs `ops:doctor --scheduled` every minute (NFR-03: at most 2 minutes). Address: `ops.alert_email`, from `OPS_ALERT_EMAIL`; empty = no email and a `WARNING`. The paid scanner is tested once an hour. English and Amharic |
+| An address for an outside checker | `/health/platform`: `ok`, or `bad` with 503. Workers, event relay, send lines, scheduler, stuck events, replies that wait more than 5 minutes. Never a reason, never data. Nothing is `bad` in the first 2 minutes after a start |
+| New lines in `ops:doctor` | `waiting replies`, `messages without a ticket`, `parked messages`, `Telegram account …` (each a `PROBLEM`), `waiting tickets` with nobody Online (a `WARNING`, no email) |
+
+**After a cache restart.** Open problems are remembered in both caches. When both are empty, a problem that is still there is told
+again, and nothing is called solved.
+
+**Proven.** `OpsAlertsTest`, `OpsDoctorMessageLinesTest`, `PlatformHealthTest`: red on the old code, green now. Output:
+`docs/evidence/platform-alerts/`. On the full Docker stack the event relay was stopped and started again: the address said `bad` and then
+`ok`, and two emails came, one at the start and one at the end. One scheduled run took 0.47 s there; the three new counting
+queries took at most 0.11 s each with 600,000 messages.
+
+**Not proven, and known limits**
+- The time of one run on the live system, with real internet between the services, was not measured.
+- No email was sent through the live mail service. When the mail service stops, only somebody who runs
+  `ops:doctor` sees it.
+- **When the fast cache, the scheduler or the whole worker machine stops, no email comes:** Laravel's scheduler starts nothing without
+  the fast cache (tried here). `/health/platform` says `bad` after 3 minutes, so the outside checker is needed, not optional.
+- After 24 hours a lost reply or a chat without a ticket becomes a `WARNING`. No "solved" email is sent for it, and the next one is told again.
+- A Telegram account that never allowed the bot to answer, and that nobody confirmed, has no line: a stranger can make one.
+- One line speaks for all companies: while it is open, a second company with the same fault gives no second email.
+- The Amharic text of the email needs a check by a native speaker.
 
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
