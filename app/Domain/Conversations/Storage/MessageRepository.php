@@ -149,8 +149,27 @@ final class MessageRepository
         }
 
         DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
-            'idem:'.$conversation->getAttribute('tenant_id').':'.$conversation->identifier().':'.$key,
+            sprintf('idem:%s:%s:%s', $this->tenantOf($conversation), $conversation->identifier(), $key),
         ]);
+    }
+
+    private function tenantOf(Conversation $conversation): string
+    {
+        $tenantId = $conversation->getAttribute('tenant_id');
+
+        return is_string($tenantId) ? $tenantId : throw new \LogicException('a conversation without a tenant cannot hold an idempotency key.');
+    }
+
+    /** The internal NOTE saved under this key (Doc 07 FR-29: a note is a send too). Never a customer-facing row. */
+    public function findNoteByIdempotencyKey(Conversation $conversation, string $key): ?Message
+    {
+        return Message::query()
+            ->where('conversation_id', $conversation->identifier())
+            ->where('kind', 'note')
+            ->where('client_idempotency_key', $key)
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->first();
     }
 
     /**

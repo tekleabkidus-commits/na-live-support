@@ -484,3 +484,178 @@ it('Doc 06 EC-08 is unchanged for a NEW send: a new key on a resolved ticket sti
     expect($new->json('code'))->toBe('reopen_confirmation_required')
         ->and(composerWrites($tenant)['messages'])->toBe($before);
 });
+
+/*
+|--------------------------------------------------------------------------
+| NOTES carry the key too (owner ruling C: "a note is a send"), the door
+| refuses a waiting send of ANOTHER person (ruling I-4), and a changed
+| text under a new key is told whether the earlier text arrived (ruling D).
+|--------------------------------------------------------------------------
+*/
+
+/** @return array{0: App\Models\Tenant, 1: App\Models\Conversation, 2: App\Models\User, 3: App\Models\User} */
+function composerPair(): array
+{
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $other = inboxScopedActor('All', 'S31 Other');
+    grantPermissions($other, ['tickets.view', 'conversations.view', 'tickets.reply', 'tickets.note'], 'S31 Other Role');
+
+    return [$tenant, $conversation, $actor, $other];
+}
+
+it('FR-29 for notes: a note posted twice under one key is ONE note — same id, one note.added, one audit row, one mention, no outbound event; the repeat passes the audit declaration as a documented no-op', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    asTenant($tenant, fn () => App\Models\User::factory()->create(['tenant_id' => $tenantId, 'name' => 'fixture.lead']));
+    $payload = ['body' => 'Please look, @fixture.lead', 'idempotency_key' => 'fixture-note-key-1'];
+
+    $first = composerPost($this, $actor, $conversation, 'note', $payload);
+    $first->assertStatus(201);
+    // In the testing environment a 2xx on this route WITHOUT its audit row and without
+    // the no-op declaration is a 500 (DeclareAuditAction): the 201 is the proof.
+    $again = composerPost($this, $actor, $conversation, 'note', $payload);
+    $again->assertStatus(201);
+
+    expect($again->json('message_id'))->toBe($first->json('message_id'))
+        ->and($first->json('replayed'))->toBeFalse()
+        ->and($again->json('replayed'))->toBeTrue();
+    asTenant($tenant, function () use ($conversation, $first): void {
+        $rows = DB::table('messages')->where('conversation_id', $conversation->identifier())->where('kind', 'note')->get(['id', 'client_idempotency_key', 'direction', 'is_internal', 'delivery_state']);
+        expect($rows)->toHaveCount(1)
+            ->and($rows[0]->client_idempotency_key)->toBe('fixture-note-key-1')
+            ->and($rows[0]->direction)->toBe('in')
+            ->and((bool) $rows[0]->is_internal)->toBeTrue()
+            ->and($rows[0]->delivery_state)->toBeNull()
+            ->and(DB::table('outbox')->where('name', 'note.added')->count())->toBe(1)
+            ->and(DB::table('outbox')->where('name', 'note.mentioned')->count())->toBe(1)
+            ->and(DB::table('audit_log')->where('action_key', 'conversation.note_added')->count())->toBe(1)
+            ->and(DB::table('outbox')->where('name', 'message.queued')->where('payload->message_id', $first->json('message_id'))->count())->toBe(0);
+    });
+});
+
+it('T-03 for notes: a note key with a different text or a different author is refused 422 idempotency_key_reused; a note key never answers the reply door', function (): void {
+    [$tenant, $conversation, $actor, $other] = composerPair();
+
+    $note = composerPost($this, $actor, $conversation, 'note', ['body' => 'internal one', 'idempotency_key' => 'fixture-note-key-2']);
+    $note->assertStatus(201);
+
+    $changed = composerPost($this, $actor, $conversation, 'note', ['body' => 'internal changed', 'idempotency_key' => 'fixture-note-key-2']);
+    $theirs = composerPost($this, $other, $conversation, 'note', ['body' => 'internal one', 'idempotency_key' => 'fixture-note-key-2']);
+
+    $changed->assertStatus(422);
+    $theirs->assertStatus(422);
+    expect($changed->json('code'))->toBe('idempotency_key_reused')
+        ->and($theirs->json('code'))->toBe('idempotency_key_reused');
+    asTenant($tenant, function () use ($conversation): void {
+        expect(DB::table('messages')->where('conversation_id', $conversation->identifier())->where('kind', 'note')->count())->toBe(1);
+    });
+
+    // The same key at the REPLY door is a new public message — a note is never its answer.
+    $reply = composerPost($this, $actor, $conversation, 'reply', ['body' => 'internal one', 'idempotency_key' => 'fixture-note-key-2']);
+    $reply->assertStatus(201);
+    expect($reply->json('replayed'))->toBeFalse()
+        ->and($reply->json('message_id'))->not->toBe($note->json('message_id'));
+    asTenant($tenant, function () use ($reply): void {
+        $row = DB::table('messages')->where('id', $reply->json('message_id'))->first(['direction', 'kind']);
+        expect($row?->direction)->toBe('out')->and($row?->kind)->toBe('text');
+    });
+});
+
+it('a note without a key behaves as before — two posts are two notes, each audited', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+
+    $one = composerPost($this, $actor, $conversation, 'note', ['body' => 'the same words']);
+    $two = composerPost($this, $actor, $conversation, 'note', ['body' => 'the same words']);
+
+    $one->assertStatus(201);
+    $two->assertStatus(201);
+    expect($two->json('message_id'))->not->toBe($one->json('message_id'));
+    asTenant($tenant, function (): void {
+        expect(DB::table('audit_log')->where('action_key', 'conversation.note_added')->count())->toBe(2);
+    });
+});
+
+it('SEC-03: the reply door refuses a waiting send that ANOTHER person queued — 409 queued_send_owner_mismatch, nothing written, and the same answer for a conversation that does not exist', function (): void {
+    [$tenant, $conversation, $actor, $other] = composerPair();
+    $before = composerWrites($tenant);
+    $payload = ['body' => 'Queued earlier', 'idempotency_key' => 'fixture-key-o1', 'queued_by' => $other->identifier(), 'then' => 'resolve'];
+
+    $refused = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $unknown = $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/thread/'.Illuminate\Support\Str::uuid7().'/reply', $payload);
+
+    $refused->assertStatus(409);
+    $unknown->assertStatus(409);
+    expect($refused->json('code'))->toBe('queued_send_owner_mismatch')
+        ->and($unknown->json('code'))->toBe('queued_send_owner_mismatch')
+        ->and(composerWrites($tenant))->toBe($before);
+});
+
+it('SEC-03: the note door refuses a waiting note that ANOTHER person queued — 409 queued_send_owner_mismatch, nothing written', function (): void {
+    [$tenant, $conversation, $actor, $other] = composerPair();
+    $before = composerWrites($tenant, 'conversation.note_added');
+
+    $refused = composerPost($this, $actor, $conversation, 'note', ['body' => 'Queued note', 'idempotency_key' => 'fixture-key-o2', 'queued_by' => $other->identifier()]);
+
+    $refused->assertStatus(409);
+    expect($refused->json('code'))->toBe('queued_send_owner_mismatch')
+        ->and(composerWrites($tenant, 'conversation.note_added'))->toBe($before);
+});
+
+it('SEC-03 and N-02: queued_by equal to the signed-in person, or absent, sends as before; a tenant id in the body is never read', function (): void {
+    $foreign = createTenant()->identifier();
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+
+    $mine = composerPost($this, $actor, $conversation, 'reply', ['body' => 'one', 'queued_by' => $actor->identifier()]);
+    $plain = composerPost($this, $actor, $conversation, 'reply', ['body' => 'two']);
+    $smuggled = composerPost($this, $actor, $conversation, 'reply', ['body' => 'three', 'tenant_id' => $foreign]);
+
+    $mine->assertStatus(201);
+    $plain->assertStatus(201);
+    $smuggled->assertStatus(201);
+    $ids = [$mine->json('message_id'), $plain->json('message_id'), $smuggled->json('message_id')];
+    asTenant($tenant, function () use ($ids, $tenantId): void {
+        expect(DB::table('messages')->whereIn('id', $ids)->pluck('tenant_id')->all())->toBe([$tenantId, $tenantId, $tenantId]);
+    });
+});
+
+it('FR-29: a changed text under a NEW key is a new message, and the answer says whether the earlier text arrived', function (): void {
+    [$tenant, $conversation, $actor, $other] = composerPair();
+
+    $first = composerPost($this, $actor, $conversation, 'reply', ['body' => 'First text', 'idempotency_key' => 'fixture-key-s1']);
+    $first->assertStatus(201);
+    $changedPayload = ['body' => 'Changed text', 'idempotency_key' => 'fixture-key-s2', 'supersedes' => 'fixture-key-s1'];
+    $changed = composerPost($this, $actor, $conversation, 'reply', $changedPayload);
+    $unknown = composerPost($this, $actor, $conversation, 'reply', ['body' => 'Third', 'idempotency_key' => 'fixture-key-s3', 'supersedes' => 'fixture-unknown-key']);
+    composerPost($this, $other, $conversation, 'reply', ['body' => 'Theirs', 'idempotency_key' => 'fixture-key-s4'])->assertStatus(201);
+    $colleague = composerPost($this, $actor, $conversation, 'reply', ['body' => 'Fourth', 'idempotency_key' => 'fixture-key-s5', 'supersedes' => 'fixture-key-s4']);
+    $repeat = composerPost($this, $actor, $conversation, 'reply', $changedPayload);
+
+    $arrived = ['key' => 'fixture-key-s1', 'arrived' => true, 'message_id' => $first->json('message_id')];
+    $changed->assertStatus(201);
+    expect($first->json())->toHaveKey('superseded')
+        ->and($first->json('superseded'))->toBeNull()
+        ->and($changed->json('replayed'))->toBeFalse()
+        ->and($changed->json('message_id'))->not->toBe($first->json('message_id'))
+        ->and($changed->json('superseded'))->toBe($arrived)
+        ->and($unknown->json('superseded'))->toBe(['key' => 'fixture-unknown-key', 'arrived' => false, 'message_id' => null])
+        // A colleague's key tells nothing.
+        ->and($colleague->json('superseded'))->toBe(['key' => 'fixture-key-s4', 'arrived' => false, 'message_id' => null])
+        ->and($repeat->json('replayed'))->toBeTrue()
+        ->and($repeat->json('superseded'))->toBe($arrived);
+});
+
+it('FR-29 for notes: a changed note under a new key is a new note and the answer says the first one arrived; a reply key tells the note door nothing', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+
+    $first = composerPost($this, $actor, $conversation, 'note', ['body' => 'First note', 'idempotency_key' => 'fixture-note-s1']);
+    $first->assertStatus(201);
+    $changed = composerPost($this, $actor, $conversation, 'note', ['body' => 'Changed note', 'idempotency_key' => 'fixture-note-s2', 'supersedes' => 'fixture-note-s1']);
+    composerPost($this, $actor, $conversation, 'reply', ['body' => 'A reply', 'idempotency_key' => 'fixture-reply-s3'])->assertStatus(201);
+    $crossed = composerPost($this, $actor, $conversation, 'note', ['body' => 'Third note', 'idempotency_key' => 'fixture-note-s4', 'supersedes' => 'fixture-reply-s3']);
+
+    $changed->assertStatus(201);
+    expect($first->json())->toHaveKey('superseded')
+        ->and($first->json('superseded'))->toBeNull()
+        ->and($changed->json('message_id'))->not->toBe($first->json('message_id'))
+        ->and($changed->json('superseded'))->toBe(['key' => 'fixture-note-s1', 'arrived' => true, 'message_id' => $first->json('message_id')])
+        ->and($crossed->json('superseded'))->toBe(['key' => 'fixture-reply-s3', 'arrived' => false, 'message_id' => null]);
+});

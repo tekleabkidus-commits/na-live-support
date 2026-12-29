@@ -76,10 +76,16 @@ final class ComposerController extends Controller
 
     public function reply(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string, idempotency_key?: string, then?: string, confirm_reopen?: bool, ai_artifact_id?: string} $input */
+        /** @var array{body: string, idempotency_key?: string, queued_by?: string, supersedes?: string, then?: string, confirm_reopen?: bool, ai_artifact_id?: string} $input */
         $input = $request->validate([
             'body' => ['required', 'string', 'max:16384'],
             'idempotency_key' => ['sometimes', 'string', 'max:64'],
+            // Who put this send into the browser's waiting list — a user id, only ever
+            // COMPARED with the signed-in person. Never a tenant (N-02).
+            'queued_by' => ['sometimes', 'string', 'max:64'],
+            // The key of the text this one replaces, when the page never learned
+            // whether that one arrived (answered in `superseded`).
+            'supersedes' => ['sometimes', 'string', 'max:64'],
             'then' => ['sometimes', 'string', 'in:resolve,pending_customer'],
             'confirm_reopen' => ['sometimes', 'boolean'],
             // Doc 09 FR-15/FR-16 (countersigned packet): the Copilot artifact this body came from.
@@ -88,6 +94,9 @@ final class ComposerController extends Controller
 
         /** @var User $user */
         $user = $request->user();
+        if ($this->queuedByAnother($user, $input['queued_by'] ?? null)) {
+            return $this->ownerMismatch();
+        }
         $conversation = $this->resolveScoped($user, $conversationId);
         if ($conversation === null) {
             return $this->notFound();
@@ -95,12 +104,13 @@ final class ComposerController extends Controller
 
         $key = $input['idempotency_key'] ?? null;
         $then = $input['then'] ?? null;
+        $supersedes = $input['supersedes'] ?? null;
 
         // FR-29: a key the server already knows is answered BEFORE anything can
         // refuse or change — the message is in the thread whatever happened since.
         $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
         if ($known !== null) {
-            return $this->replayedReply($conversation, $user, $known, $input['body'], $then);
+            return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $supersedes);
         }
 
         $ticket = $this->openOrLatestTicket($conversationId);
@@ -113,7 +123,7 @@ final class ComposerController extends Controller
             // before asking a question about (or reopening for) the agent's own reply.
             $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
             if ($known !== null) {
-                return $this->replayedReply($conversation, $user, $known, $input['body'], $then);
+                return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $supersedes);
             }
             if (($input['confirm_reopen'] ?? false) !== true) {
                 return ProblemDetails::response(ErrorCode::ReopenConfirmationRequired, 409, 'the ticket is resolved — confirm to reopen and send');
@@ -146,7 +156,7 @@ final class ComposerController extends Controller
         // Two requests with one key at the same moment: this one waited for the
         // other and found its row. It is a repeat like any other.
         if (! $composed->created) {
-            return $this->replayedReply($conversation, $user, $message, $input['body'], $then);
+            return $this->replayedReply($conversation, $user, $message, $input['body'], $then, $supersedes);
         }
 
         // FR-22: a successful send clears the sender's draft (tombstone).
@@ -193,6 +203,7 @@ final class ComposerController extends Controller
             // BR-01: the claim that rode this reply is visible, not implied.
             'implicit_claim' => $implicitClaim,
             'replayed' => false,
+            'superseded' => $this->superseded($conversation, $user, $supersedes, false),
         ], 201);
     }
 
@@ -201,7 +212,7 @@ final class ComposerController extends Controller
      * message, and nothing written. Refused when the key was used by another author
      * or for another text — "sent" would be a lie about the text the page holds.
      */
-    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, ?string $then): JsonResponse
+    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, ?string $then, ?string $supersedes): JsonResponse
     {
         if ($known->getAttribute('author_id') !== $user->identifier() || ! $this->compose->carriesText($conversation, $known, $body)) {
             return ProblemDetails::response(ErrorCode::IdempotencyKeyReused, 422, (string) __(ErrorCode::IdempotencyKeyReused->titleI18nKey()));
@@ -213,7 +224,46 @@ final class ComposerController extends Controller
             'transition' => $this->transitionTruth($conversation->identifier(), $then),
             'implicit_claim' => false,
             'replayed' => true,
+            'superseded' => $this->superseded($conversation, $user, $supersedes, false),
         ], 201);
+    }
+
+    /**
+     * SEC-03 (owner ruling 2026-12-29): a waiting send says who queued it. When that is
+     * not the signed-in person — another person signed in on the same browser — the
+     * door refuses before it looks at anything else, so nothing leaves under the wrong
+     * name and the answer says nothing about the conversation.
+     */
+    private function queuedByAnother(User $user, ?string $queuedBy): bool
+    {
+        return $queuedBy !== null && $queuedBy !== $user->identifier();
+    }
+
+    private function ownerMismatch(): JsonResponse
+    {
+        return ProblemDetails::response(ErrorCode::QueuedSendOwnerMismatch, 409, (string) __(ErrorCode::QueuedSendOwnerMismatch->titleI18nKey()));
+    }
+
+    /**
+     * Did the EARLIER text arrive? The page asks when the agent changed a text whose
+     * first send was never answered: the changed text is a new message, and the agent
+     * must be told when the customer (or the note list) now holds both. Only a message
+     * of the same door, in this conversation, by the signed-in person counts.
+     *
+     * @return array{key: string, arrived: bool, message_id: string|null}|null
+     */
+    private function superseded(Conversation $conversation, User $user, ?string $key, bool $note): ?array
+    {
+        if ($key === null) {
+            return null;
+        }
+
+        $earlier = $note
+            ? $this->messages->findNoteByIdempotencyKey($conversation, $key)
+            : $this->messages->findByIdempotencyKey($conversation, $key);
+        $arrived = $earlier !== null && $earlier->getAttribute('author_id') === $user->identifier();
+
+        return ['key' => $key, 'arrived' => $arrived, 'message_id' => $arrived ? $earlier->identifier() : null];
     }
 
     /**
@@ -232,7 +282,7 @@ final class ComposerController extends Controller
         }
 
         $to = $then === 'resolve' ? TicketStatus::Resolved : TicketStatus::PendingCustomer;
-        $current = (string) $ticket->getAttribute('status');
+        $current = $ticket->status()->value;
         $reached = $then === 'resolve'
             ? in_array($current, [TicketStatus::Resolved->value, TicketStatus::Closed->value], true)
             : $current === TicketStatus::PendingCustomer->value;
@@ -275,22 +325,57 @@ final class ComposerController extends Controller
         return new JsonResponse(['message_id' => $message->identifier(), 'delivery_state' => $message->delivery_state], 202);
     }
 
-    /** The NOTE door — no adapter path exists beyond it (N-04, structural). */
+    /**
+     * The NOTE door — no adapter path exists beyond it (N-04, structural).
+     *
+     * A note is a send too (Doc 07 FR-29, owner ruling 2026-12-29): with a key, a
+     * repeated note is answered with the first one and writes nothing — the declared
+     * audit action has nothing to record, which is the documented no-op (A-37).
+     */
     public function note(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string} $input */
-        $input = $request->validate(['body' => ['required', 'string', 'max:16384']]);
+        /** @var array{body: string, idempotency_key?: string, queued_by?: string, supersedes?: string} $input */
+        $input = $request->validate([
+            'body' => ['required', 'string', 'max:16384'],
+            'idempotency_key' => ['sometimes', 'string', 'max:64'],
+            'queued_by' => ['sometimes', 'string', 'max:64'],
+            'supersedes' => ['sometimes', 'string', 'max:64'],
+        ]);
 
         /** @var User $user */
         $user = $request->user();
+        if ($this->queuedByAnother($user, $input['queued_by'] ?? null)) {
+            return $this->ownerMismatch();
+        }
         $conversation = $this->resolveScoped($user, $conversationId);
         if ($conversation === null) {
             return $this->notFound();
         }
 
-        $note = $this->notes->addNote($conversation, $user, $input['body']);
+        $key = $input['idempotency_key'] ?? null;
+        $superseded = fn (): ?array => $this->superseded($conversation, $user, $input['supersedes'] ?? null, true);
 
-        return new JsonResponse(['message_id' => $note->identifier()], 201);
+        if ($key === null) {
+            $note = $this->notes->addNote($conversation, $user, $input['body']);
+
+            return new JsonResponse(['message_id' => $note->identifier(), 'replayed' => false, 'superseded' => $superseded()], 201);
+        }
+
+        $result = $this->notes->addNoteOnce($conversation, $user, $input['body'], $key);
+        if ($result->created) {
+            return new JsonResponse(['message_id' => $result->note->identifier(), 'replayed' => false, 'superseded' => $superseded()], 201);
+        }
+
+        // The key is known. It answers only its own author and its own text.
+        $known = $result->note;
+        $sameText = $known->getAttribute('edited_at') !== null || $known->getAttribute('deleted_at') !== null || $known->body === $input['body'];
+        if ($known->getAttribute('author_id') !== $user->identifier() || ! $sameText) {
+            return ProblemDetails::response(ErrorCode::IdempotencyKeyReused, 422, (string) __(ErrorCode::IdempotencyKeyReused->titleI18nKey()));
+        }
+
+        $request->attributes->set('audit.noop', true); // A-37: nothing written, nothing to audit
+
+        return new JsonResponse(['message_id' => $known->identifier(), 'replayed' => true, 'superseded' => $superseded()], 201);
     }
 
     /**

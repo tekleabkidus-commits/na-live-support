@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Domain\Conversations\Notes\NotesWriter;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
+use App\Domain\Conversations\Storage\MessageRepository;
+use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -80,6 +83,47 @@ it('two sessions composing under ONE key: the second WAITS for the first and is 
         expect($again->identifier())->toBe($first->identifier())
             ->and($platform->table('messages')->where('tenant_id', $tenantId)->where('client_idempotency_key', 'fixture-race-key')->count())->toBe(1)
             ->and($platform->table('outbox')->where('tenant_id', $tenantId)->where('name', 'message.queued')->count())->toBe(1);
+    } finally {
+        idempotencyRaceCleanup($tenantId);
+    }
+});
+
+it('two sessions saving a note under ONE key: the second WAITS while the first holds the key — never a second note (Doc 07 FR-29)', function (): void {
+    [$tenantId, $conversation, $holder] = idempotencyRaceScene();
+    $platform = DB::connection('pgsql_platform');
+
+    try {
+        $author = User::factory()->create(['tenant_id' => $tenantId]);
+        commitFixtures();
+
+        // Session one holds the key (a note save that has not committed yet).
+        $holder->beginTransaction();
+        DB::setDefaultConnection('pgsql_holder');
+        app(MessageRepository::class)->lockIdempotencyKey($conversation, 'fixture-note-race');
+        DB::setDefaultConnection('pgsql');
+
+        DB::connection('pgsql')->statement("SET lock_timeout = '300ms'");
+        $waited = null;
+        try {
+            app(NotesWriter::class)->addNoteOnce($conversation, $author, 'internal', 'fixture-note-race');
+        } catch (QueryException $e) {
+            $waited = $e;
+        }
+
+        expect($waited)->not->toBeNull('the second note save did not wait for the first')
+            ->and($waited?->getCode())->toBe('55P03')
+            ->and($platform->table('messages')->where('tenant_id', $tenantId)->where('kind', 'note')->count())->toBe(0);
+
+        $holder->rollBack();
+        DB::connection('pgsql')->statement("SET lock_timeout = '5s'");
+        bindTenant($tenantId);
+        $one = app(NotesWriter::class)->addNoteOnce($conversation, $author, 'internal', 'fixture-note-race');
+        $two = app(NotesWriter::class)->addNoteOnce($conversation, $author, 'internal', 'fixture-note-race');
+
+        expect($one->created)->toBeTrue()
+            ->and($two->created)->toBeFalse()
+            ->and($two->note->identifier())->toBe($one->note->identifier())
+            ->and($platform->table('messages')->where('tenant_id', $tenantId)->where('kind', 'note')->count())->toBe(1);
     } finally {
         idempotencyRaceCleanup($tenantId);
     }
