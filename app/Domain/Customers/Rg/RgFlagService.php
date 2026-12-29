@@ -35,6 +35,10 @@ use Symfony\Component\Uid\UuidV7;
  * noop — this service just says so honestly via its return.
  *
  * SEC-02: both directions audited with reasons (high-visibility; Doc 17).
+ *
+ * A flag belongs to the person, so carry() gives it to the profile the person's data goes to (merge,
+ * unlink, undo of a merge). Only clear() takes it away, and then from every profile merged into this
+ * one as well (ruling 2026-12-29, docs/ANSWERS-FROM-DOC-AUTHOR.md).
  */
 final class RgFlagService
 {
@@ -61,6 +65,8 @@ final class RgFlagService
         }
 
         return DB::transaction(function () use ($customerId, $reason, $source, $actorId, $excerptRef): string {
+            $customerId = $this->lockLive($customerId)->id;
+
             $history = $this->appendHistory($customerId, 'set', $source, $actorId, $reason, $excerptRef);
 
             // The byte-copy discipline: the current-state stamp IS the
@@ -84,7 +90,8 @@ final class RgFlagService
                 'customer',
                 $customerId,
                 $source === 'ai' ? AuditActor::System : AuditActor::Staff,
-                ['reason' => $reason, 'source' => $source],
+                ['reason' => $reason, 'source' => $source]
+                    + ($source === 'staff' && $excerptRef !== null ? ['carried' => $excerptRef] : []),
                 actorId: $actorId,
             );
 
@@ -99,38 +106,129 @@ final class RgFlagService
             throw new InvalidArgumentException('an RG flag clear requires a reason (FR-15)');
         }
 
-        $currentlySet = (bool) DB::table('customers')->where('id', $customerId)->value('rg_flag');
-        if (! $currentlySet) {
+        return DB::transaction(function () use ($customerId, $reason, $actorId): ?string {
+            if (! $this->lock($customerId)->rg_flag) {
+                return null;
+            }
+
+            // The decision is about the person: it also covers the flags of the profiles merged into this
+            // one, so none of them comes back when a merge is undone.
+            /** @var list<object{id: string}> $merged */
+            $merged = DB::select(
+                'WITH RECURSIVE below AS (
+                     SELECT id, rg_flag FROM customers WHERE merged_into_id = ?
+                     UNION
+                     SELECT c.id, c.rg_flag FROM customers c JOIN below b ON c.merged_into_id = b.id
+                 )
+                 SELECT id FROM below WHERE rg_flag ORDER BY id',
+                [$customerId],
+            );
+            $historyId = $this->writeClear($customerId, $reason, $actorId);
+            foreach ($merged as $profile) {
+                $this->writeClear($profile->id, $reason, $actorId, ['via' => 'merge', 'from_customer_id' => $customerId, 'from_history_id' => $historyId]);
+            }
+
+            return $historyId;
+        });
+    }
+
+    /** @param array<string, mixed>|null $carried */
+    private function writeClear(string $customerId, string $reason, string $actorId, ?array $carried = null): string
+    {
+        $history = $this->appendHistory($customerId, 'cleared', 'staff', $actorId, $reason, $carried);
+
+        DB::table('customers')->where('id', $customerId)->update([
+            'rg_flag' => false,
+            'rg_flag_set_by' => null,
+            'rg_flag_set_at' => null,
+            'rg_flag_reason' => null,
+        ]);
+
+        $this->events->publish('customer.rg_flag.cleared', [
+            'tenant_id' => $this->context->tenantId(),
+            'customer_id' => $customerId,
+            'history_id' => $history->id,
+        ]);
+
+        $this->audit->record(
+            'customer.rg_flag.cleared',
+            'customer',
+            $customerId,
+            AuditActor::Staff,
+            ['reason' => $reason] + ($carried !== null ? ['carried' => $carried] : []),
+            actorId: $actorId,
+        );
+
+        return $history->id;
+    }
+
+    /**
+     * Give $toId the flag $fromId has. It never clears, and a profile that is flagged already stays as it
+     * is. The new history row keeps the original reason and names the original row; its author is the
+     * person whose act moved the data.
+     *
+     * Call it inside the transaction that moves the data: both profiles stay locked until that commits.
+     *
+     * @param  string|null  $setAfter  only a flag that was set after this moment
+     * @return string|null the history row id; null = nothing to carry
+     */
+    public function carry(string $fromId, string $toId, string $actorId, string $via, ?string $setAfter = null): ?string
+    {
+        $from = $this->lock($fromId);
+        if (! $from->rg_flag || $this->lock($toId)->rg_flag) {
             return null;
         }
 
-        return DB::transaction(function () use ($customerId, $reason, $actorId): string {
-            $history = $this->appendHistory($customerId, 'cleared', 'staff', $actorId, $reason, null);
+        /** @var object{id: string, reason: string}|null $origin */
+        $origin = DB::table('rg_flag_history')->where('customer_id', $from->id)->where('action', 'set')
+            ->when($setAfter !== null, static fn ($q) => $q->where('created_at', '>', $setAfter))
+            ->orderByDesc('created_at')->orderByDesc('id')
+            ->first(['id', 'reason']);
+        if ($setAfter !== null && $origin === null) {
+            return null;
+        }
 
-            DB::table('customers')->where('id', $customerId)->update([
-                'rg_flag' => false,
-                'rg_flag_set_by' => null,
-                'rg_flag_set_at' => null,
-                'rg_flag_reason' => null,
-            ]);
+        return $this->set($toId, $origin->reason ?? $from->rg_flag_reason ?? $via, 'staff', $actorId, [
+            'via' => $via,
+            'from_customer_id' => $from->id,
+            'from_history_id' => $origin?->id,
+        ]);
+    }
 
-            $this->events->publish('customer.rg_flag.cleared', [
-                'tenant_id' => $this->context->tenantId(),
-                'customer_id' => $customerId,
-                'history_id' => $history->id,
-            ]);
+    /**
+     * Merged away in the meantime (a page still open, a merge that just finished)? The person is the
+     * survivor now. The way there is read without locks: clear() and an undo lock the survivor first and
+     * the merged profile after it, so holding the merged one while waiting would block both.
+     *
+     * @return object{id: string, rg_flag: bool, rg_flag_reason: ?string, merged_into_id: ?string}
+     */
+    private function lockLive(string $customerId): object
+    {
+        $seen = [];
+        do {
+            while (! isset($seen[$customerId]) && is_string($next = DB::table('customers')->where('id', $customerId)->value('merged_into_id'))) {
+                $seen[$customerId] = true;
+                $customerId = $next;
+            }
+            $row = $this->lock($customerId);
+        } while ($row->merged_into_id !== null && ! isset($seen[$row->id])); // merged since we read it
 
-            $this->audit->record(
-                'customer.rg_flag.cleared',
-                'customer',
-                $customerId,
-                AuditActor::Staff,
-                ['reason' => $reason],
-                actorId: $actorId,
-            );
+        return $row;
+    }
 
-            return $history->id;
-        });
+    /**
+     * NO KEY UPDATE, not UPDATE: a history row that is being written holds a key-share lock on its
+     * customer, and the stronger lock would wait for it while it waits for us.
+     *
+     * @return object{id: string, rg_flag: bool, rg_flag_reason: ?string, merged_into_id: ?string}
+     */
+    private function lock(string $customerId): object
+    {
+        /** @var object{id: string, rg_flag: bool, rg_flag_reason: ?string, merged_into_id: ?string} $row */
+        $row = DB::table('customers')->where('id', $customerId)->lock('for no key update')
+            ->sole(['id', 'rg_flag', 'rg_flag_reason', 'merged_into_id']);
+
+        return $row;
     }
 
     /** @param array<string, mixed>|null $excerptRef
