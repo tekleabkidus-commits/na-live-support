@@ -242,6 +242,13 @@ three missing server parts and six extra points. No CI gate was changed.
 `tests/Integration/LiveConnectionSocketTest.php` (3, real server), `tests/Feature/Realtime/`,
 `tests/Feature/Inbox/HeldBackCountTest.php`.
 
+**A test that failed by chance — repaired (2026-12-29, test only)** — `LiveConnectionSocketTest` stored the sign-ins of
+its people where only the test looks. The running stack's own every-minute check (`auth:close-ended-connections`) did not
+find them, so it cut them when a minute changed during the test. The same test also cut every real browser on the stack.
+Now it runs that check as the stack does, and it also proves that a person without a sign-in is cut. With three real
+browsers signed in it ran five times, four of them across a minute change: all green, no browser cut
+(`docs/evidence/live-connection-test/`). The app itself had no fault here, and no app code was changed.
+
 **Deferred by the owner until after launch**
 - "Colleague is typing" (Doc 07 FR-16). The server sends no such signal.
 

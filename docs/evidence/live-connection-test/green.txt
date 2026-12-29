@@ -1,0 +1,12 @@
+The whole file, new helper.
+Command: ./vendor/bin/pest tests/Integration/LiveConnectionSocketTest.php
+
+
+   PASS  Tests\Integration\LiveConnectionSocketTest
+  ✓ it cuts exactly the right person, with staff and a website visitor… 11.70s
+  ✓ it a website visitor on the public settings channel, as the widget…  2.13s
+  ✓ it with a nameless connection in the way: the refusal is seen, trie… 5.25s
+
+  Tests:    3 passed (33 assertions)
+  Duration: 19.13s
+
