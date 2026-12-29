@@ -9,6 +9,9 @@ use App\Support\Tenancy\RunsWithinTenant;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Meilisearch\Contracts\DocumentsQuery;
+use RuntimeException;
 
 /**
  * The event-driven indexer's WORKER (T-04, S07 step 6): dispatched by the
@@ -20,7 +23,8 @@ use Illuminate\Support\Facades\DB;
  *
  * Documents carry the SCOPE KEYS the proxy filters on (department_id,
  * assignee_id) — copied from the same canonical row the lists read, so
- * search visibility and list visibility cannot drift.
+ * search visibility and list visibility cannot drift. When the ticket changed,
+ * the documents of its earlier messages get the new scope keys as well.
  *
  * TENANCY VIA RunsWithinTenant, NOT the TenantAware middleware — a
  * DELIBERATE choice with a found defect behind it: BindTenantContextToJob
@@ -37,6 +41,9 @@ use Illuminate\Support\Facades\DB;
 final class IndexSearchDocuments implements ShouldQueue
 {
     use Queueable, RunsWithinTenant;
+
+    /** Documents brought up to date in one step. */
+    private const BATCH = 1000;
 
     public int $tries = 3;
 
@@ -110,6 +117,49 @@ final class IndexSearchDocuments implements ShouldQueue
                 ]]);
                 $client->waitForTask($task['taskUid']);
             }
+        }
+
+        $this->refreshMessages($search, $row->assignee_id, $row->department_id);
+    }
+
+    /**
+     * Gives every message document of this ticket that still has another assignee or department
+     * the present ones. It asks for what differs, so it does not matter which event changed the
+     * ticket, a second run finds nothing to do (C-09), and it touches this ticket only.
+     */
+    private function refreshMessages(SearchIndex $search, ?string $assigneeId, ?string $departmentId): void
+    {
+        $client = $search->client();
+        $messages = $search->ensureMessages();
+        $differs = static fn (string $field, ?string $now): string => $now === null
+            ? "({$field} EXISTS AND {$field} IS NOT NULL)"
+            : "{$field} != '{$now}'";
+        $outdated = (new DocumentsQuery)
+            ->setFilter([sprintf("ticket_id = '%s' AND (%s OR %s)", $this->ticketId, $differs('assignee_id', $assigneeId), $differs('department_id', $departmentId))])
+            ->setFields(['id'])
+            ->setLimit(self::BATCH);
+
+        $before = [];
+        while (true) {
+            /** @var list<array{id: string}> $documents */
+            $documents = $messages->getDocuments($outdated)->getResults();
+            $ids = array_column($documents, 'id');
+            if ($ids === []) {
+                return;
+            }
+            if (array_intersect($ids, $before) !== []) {
+                // The server did not take the last step. Stop here: the queue tries again later.
+                Log::error('inbox.search.refresh_failed', ['ticket_id' => $this->ticketId]);
+
+                throw new RuntimeException("The message documents of ticket {$this->ticketId} could not be brought up to date.");
+            }
+
+            /** @var array{taskUid: int} $task */
+            $task = $messages->updateDocuments(array_map(static fn (string $id): array => [
+                'id' => $id, 'assignee_id' => $assigneeId, 'department_id' => $departmentId,
+            ], $ids));
+            $client->waitForTask($task['taskUid']);
+            $before = $ids;
         }
     }
 }

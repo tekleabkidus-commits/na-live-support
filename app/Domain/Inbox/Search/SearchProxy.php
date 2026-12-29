@@ -6,6 +6,7 @@ namespace App\Domain\Inbox\Search;
 
 use App\Domain\Customers\Search\CustomerSearch;
 use App\Domain\Inbox\Realtime\ViewHash;
+use App\Domain\Tickets\Storage\TicketScope;
 use App\Models\User;
 use App\Support\Rbac\CapabilityMapProvider;
 use Meilisearch\Exceptions\ApiException;
@@ -26,6 +27,11 @@ use Throwable;
  *   team/dept:{ids}   department_id IN [ids]
  *   none         the EMPTY result set, fail-closed (NFR-04's posture)
  *
+ * The index follows the tickets a moment later, so its answer is checked once
+ * more against the tickets table (TicketScope, the rule every ticket door
+ * uses): a hit is shown only when its ticket is in the viewer's scope now, and
+ * a hit without a ticket is not shown. A page can then hold fewer than 20 hits.
+ *
  * FS-03: Meilisearch down → {unavailable: true} inline — the palette's
  * Actions/Views sections keep working client-side; nothing throws to the
  * agent; the indexer's queued jobs retry/dead-letter and catch up.
@@ -37,6 +43,7 @@ final class SearchProxy
         private readonly ViewHash $hashes,
         private readonly CustomerSearch $customerSearch,
         private readonly CapabilityMapProvider $verdicts,
+        private readonly TicketScope $ticketScope,
     ) {}
 
     /**
@@ -91,18 +98,32 @@ final class SearchProxy
             // blackout of the other section).
             $tickets = $this->sectionSearch($client, $this->index->ticketsIndexName(), $query, $filter);
             $messages = $this->sectionSearch($client, $this->index->messagesIndexName(), $query, $filter);
+            $visible = $this->ticketScope->visibleIds($viewer, array_values(array_unique(array_filter(
+                [...array_column($tickets['hits'], 'id'), ...array_column($messages['hits'], 'ticket_id')],
+                is_string(...),
+            ))));
         } catch (Throwable) {
-            // FS-03: down, timeout — the palette degrades to "search
+            // FS-03: down, timeout, or the check itself failed — the palette degrades to "search
             // unavailable" inline; never a 500.
             return ['unavailable' => true, 'tickets' => [], 'messages' => [], 'customers' => []];
         }
 
         return [
             'unavailable' => false,
-            'tickets' => $tickets['hits'],
-            'messages' => $messages['hits'],
+            'tickets' => self::only($tickets['hits'], 'id', $visible),
+            'messages' => self::only($messages['hits'], 'ticket_id', $visible),
             'customers' => $customers,
         ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $hits
+     * @param  list<string>  $visible
+     * @return list<array<string, mixed>>
+     */
+    private static function only(array $hits, string $key, array $visible): array
+    {
+        return array_values(array_filter($hits, static fn (array $hit): bool => in_array($hit[$key] ?? null, $visible, true)));
     }
 
     /**
