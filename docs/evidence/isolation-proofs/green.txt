@@ -1,0 +1,270 @@
+tests/Isolation, the whole folder, on main 20e1b503 joined with this branch. 2 skipped: they say why in the test.
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Isolation\AiGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app role denied set per table and privilege…  1.36s
+  ✓ it ADR 0003: app holds no DELETE on any Doc 09 table                 0.03s
+  ✓ it N-01: every Doc 09 table is FORCED row-level security with the t… 0.03s
+  ✓ it the messages lesson: EVERY ai_decisions partition carries its ow… 0.03s
+  ✓ it AiDecisionPartitions: the window is idempotent and a created mon… 0.06s
+  ✓ it flag 2 (countersigned): no ON CONFLICT statement ever targets ai… 0.07s
+
+   PASS  Tests\Isolation\AutomationGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app denied set per automation table and priv… 0.14s
+  ✓ it N-01: every automation table is FORCED RLS with tenant_isolation… 0.03s
+  ✓ it FR-18 physics (countersign obligation 1): a field key/type/entit… 0.04s
+  ✓ it R-20 control (countersign obligation 4): the activation stamp fi… 0.03s
+  ✓ it RIDER 5 physics (step 13): a destination url, a delivery payload… 0.04s
+
+   PASS  Tests\Isolation\ConcurrentProvisioningTest
+  ✓ it provisions a tenant through every step and ends active exactly o… 0.10s
+  ✓ it is idempotent when run twice sequentially (EC-05 retry case)      0.09s
+  ✓ it is idempotent when the job is dispatched twice (double-click / q… 0.09s
+  ✓ it refuses to run a job that carries no tenant context (FR-03f)      0.03s
+  ✓ it runs a FAILED step again on retry, so a tenant cannot stay stuck… 0.10s
+  ✓ it halts cleanly between steps when the tenant is suspended mid-fli… 0.11s
+  ✓ it lets exactly one of two concurrent workers claim a step (AC-05)   0.10s
+
+   PASS  Tests\Isolation\CrossTenantAccessTest
+  ✓ it discovers every tenant-scoped table from the schema rather than…  0.04s
+  ✓ it returns zero rows for direct SQL against another tenant, on ever… 0.20s
+  ✓ it refuses to write a row stamped with another tenant, on every wri… 0.04s
+  ✓ it returns 404 rather than 403 for another tenant's row (SEC-06)     0.05s
+
+   PASS  Tests\Isolation\CrossTenantDoorsTest
+  ✓ it answers an id of another company like an id that does not exist,… 0.15s
+  ✓ it answers an id of another company like an id that does not exist,… 0.13s
+  ✓ it answers an id of another company like an id that does not exist,… 0.15s
+  ✓ it answers an id of another company like an id that does not exist,… 0.14s
+  ✓ it answers an id of another company like an id that does not exist,… 0.14s
+  ✓ it answers an id of another company like an id that does not exist,… 0.12s
+  ✓ it answers an id of another company like an id that does not exist,… 0.12s
+  ✓ it leaves a ticket of another company out of a bulk request, like o… 0.13s
+  ✓ it refuses a bulk request with only a ticket of another company, li… 0.15s
+
+   PASS  Tests\Isolation\CustomerGrantPhysicsTest
+  ✓ it R-19b: the app-denied column set of every Doc 08 table matches t… 0.07s
+  ✓ it rg_flag_history is INSERT-ONLY for app — no UPDATE or DELETE at…  0.03s
+  ✓ it DELETE is revoked for app on every customer table, the S20 pair…  0.03s
+  ✓ it the three ordering timestamps carry the clock_timestamp() defaul… 0.04s
+  ✓ it every Doc 08 table has FORCED row-level security with the tenant… 0.04s
+  ✓ it type/value/source and customers.created_source are NOT NULL afte… 0.04s
+  ✓ it the (tenant, type, value) unique index exists on customer_identi… 0.03s
+  ✓ it ADDITION 8: the arbiter is the ONLY non-PK unique index on custo… 0.04s
+  ✓ it THE GRANT DELTA'S REPLACEMENT CONTROL (step-6 countersign): cust… 0.05s
+
+   PASS  Tests\Isolation\ForgedTenantIdFuzzTest
+  ✓ it ignores forged tenant_id in body, query and header across 500 re… 1.07s
+  ✓ it resolves the same tenant with and without a forged tenant_id      0.04s
+
+   PASS  Tests\Isolation\GrantPhysicsTest
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.04s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.04s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role UPDATE on audit_log (N-13: append-only by gr… 0.03s
+  ✓ it refuses an app UPDATE and DELETE on an audit_log row of its own…  0.04s
+  ✓ it denies the app role TRUNCATE on audit_log and tickets (N-05, N-1… 0.03s
+  ✓ it denies the app role TRUNCATE on audit_log and tickets (N-05, N-1… 0.03s
+  ✓ it denies the app role SELECT on the tenant_keys hash column (SEC-0… 0.03s
+  ✓ it ships no timestamp column without a timezone (NFR-08/C-03: every… 0.04s
+  ✓ it keeps after_commit TRUE on the durable queue connection (C-06/EC… 0.03s
+  ✓ it stores no recovery code in a readable form (SEC-03/BR-02/Q6: has… 0.04s
+  ✓ it keeps every credential column out of reach of a plaintext read (… 0.05s
+  ✓ it denies the app role INSERT and UPDATE on messages.created_at, an… 0.04s
+  ✓ it denies the app role INSERT and UPDATE on messages.created_at, an… 0.04s
+  ✓ it keeps the platform role able to write historical rows (retention… 0.03s
+
+   PASS  Tests\Isolation\InboxGrantPhysicsTest
+  ✓ it R-19b: the app-denied column set of every Doc 07 table matches t… 0.09s
+  ✓ it nothing Doc 07 stores is app-deletable — DELETE denied on all se… 0.03s
+  ✓ it every Doc 07 table carries FORCED row-level security with the te… 0.03s
+  ✓ it the db-time defaults are clock_timestamp(), never now() — pg_att… 0.03s
+  ✓ it row 9 discharged (C2): events is append-only for app — INSERT de… 0.04s
+
+   PASS  Tests\Isolation\KbGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app role denied set per table and privilege…  0.08s
+  ✓ it AC-07/T-06 physics: kb_article_versions and kb_slug_history carr… 0.04s
+  ✓ it ADR 0003 / STOP-A condition 5: app holds no DELETE on any Doc 10… 0.04s
+  ✓ it N-01: every Doc 10 table and both kb_chunks partitions are FORCE… 0.04s
+  ✓ it STOP-B: kb_chunks is LIST-partitioned by audience into exactly p… 0.03s
+  ✓ it STOP-A condition 3 + FLAG B: the ONLY non-PK unique on kb_chunks… 0.03s
+  ✓ it FLAG-2 / FLAG B static sweep: no ON CONFLICT or upsert() in app/… 0.08s
+
+   WARN  Tests\Isolation\OctaneConnectionLifecycleTest
+  ✓ it leaves app.tenant_id unset on a fresh connection                  0.03s
+  ✓ it clears the variable when the context is cleared, so a reused con… 0.03s
+  ✓ it makes an unscoped query fail loudly rather than return rows once… 0.03s
+  - it re-applies the variable when a bound connection is re-establishe… 0.03s
+  ✓ it does not touch the database from the connection hook when no ten… 0.03s
+
+   WARN  Tests\Isolation\OutboxChaosTest
+  ✓ it never publishes an event for a write that rolled back (T-03)      0.03s
+  - it refuses to publish outside a transaction (T-03) → The test harne… 0.02s
+  ✓ it delivers a committed event even though the relay crashed before…  0.09s
+  ✓ it produces one event, not two, when a crashed relay re-processes t… 0.10s
+  ✓ it relays in UUIDv7 order, which is causal order without a wall clo… 0.12s
+  ✓ it reports lag from the OLDEST unrelayed row, so a stuck row is vis… 0.09s
+
+   PASS  Tests\Isolation\OutboxQueueRefusalTest
+  ✓ it does not mark a row relayed when the queue refused its consumer,… 0.11s
+  ✓ it queues ALL consumers again when only a later one was refused — a… 0.11s
+  ✓ it holds the later events of the SAME company behind a refused row,… 0.12s
+  ✓ it finishes the row it is on when told to stop, and leaves the rest… 0.10s
+  ✓ it outbox:relay stops clean on SIGTERM instead of being killed in t… 0.23s
+  ✓ it outbox:relay stays alive when the database ends its connection (… 3.26s
+  ✓ it keeps working when a row was refused more often than its counter… 0.11s
+  ✓ it lets a refused company rest longer each time, and queues ALL con… 0.11s
+  ✓ it does nothing while another relay is at work — two relays never q… 0.11s
+  ✓ it says for how long another session has held the relay lock, so a…  0.03s
+  ✓ it outbox:relay gives no sign of life and warns while another sessi… 0.02s
+  ✓ it outbox:relay recovers BY ITSELF after the queue cache was away:…  3.77s
+
+   PASS  Tests\Isolation\PartitionWriteRightsTest
+  ✓ it finds partitioned tables to walk — an empty catalogue would make… 0.04s
+  ✓ it on the migrated database: no partition holds a write right for t… 0.04s
+  ✓ it a month that a maker creates holds no write right its parent lac… 0.06s
+  ✓ it a month that a maker creates holds no write right its parent lac… 0.09s
+  ✓ it a month that a maker creates holds no write right its parent lac… 0.07s
+  ✓ it refuses a real write into a partition by its name, as the applic… 0.08s
+  ✓ it a partitioned table nobody has heard of yet is walked too: its f… 0.06s
+
+   PASS  Tests\Isolation\PreTenantLookupTest
+  ✓ it resolves the same email in TWO tenants with no tenant bound (Q1:… 0.25s
+  ✓ it is the ONLY pre-tenant path: a direct read of users with no tena… 0.25s
+  ✓ it grants no lasting cross-tenant visibility after it is used        0.23s
+  ✓ it matches an exact address only — it cannot be walked to enumerate… 0.25s
+  ✓ it returns no 2FA secret and no recovery material to the login path  0.23s
+  ✓ it resolves a bearer token with no tenant bound, and refuses a dire… 0.23s
+  ✓ it reports a revoked, expired or disabled-owner token as such rathe… 0.25s
+  ✓ it answers an unknown token with zero rows, indistinguishable from…  0.23s
+  ✓ it keeps both doors owned by the NOLOGIN key_resolver role (ADR 000… 0.03s
+
+   PASS  Tests\Isolation\RlsCoverageTest
+  ✓ it finds every existing events partition enabled, forced, and polic… 0.03s
+  ✓ it protects partitions the MAINTENANCE COMMAND creates, not only th… 0.05s
+
+   PASS  Tests\Isolation\RoutingGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app role denied set per table and privilege…  0.09s
+  ✓ it FR-17/BR-06 physics: routing_decisions carries NO app UPDATE gra… 0.04s
+  ✓ it ADR 0003 / FLAG C: app holds no DELETE on departments, teams, qu… 0.03s
+  ✓ it N-01: every Doc 11 table is FORCED row-level security with the t… 0.03s
+  ✓ it FR-03 physics: is_rg is at most one per tenant (partial unique),… 0.04s
+  ✓ it FLAG F / FLAG G: the two stamping triggers exist as PLAIN plpgsq… 0.03s
+
+   PASS  Tests\Isolation\SequenceAllocatorTest
+  ✓ it allocates 1, 2, 3 … per (tenant, name), and tenants never share…  0.04s
+  ✓ it rolls the counter back with the owning transaction, so the seque… 0.03s
+  ✓ it allocates in a single atomic statement — no app-side read exists… 0.03s
+  ✓ it refuses to allocate outside a transaction (C-01: the owning tran… 0.09s
+  ✓ it throws MissingTenantContext when no tenant is bound               0.03s
+  ✓ it serialises two concurrent allocators on the row lock: no duplica… 1.10s
+
+   PASS  Tests\Isolation\SlaGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app denied set per SLA/hours/CSAT table and…  0.10s
+  ✓ it N-01 + the delete split: FORCED RLS with tenant_isolation everyw… 0.03s
+  ✓ it BR-03 physics (countersign obligation 1): an UPDATE against a RE… 0.04s
+  ✓ it R-20 control (countersign obligation 4, RIDER 1): warned/breache… 0.04s
+  ✓ it SEC-05 physics (countersign obligation 1): a second response for… 0.03s
+
+   PASS  Tests\Isolation\SmsGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app denied set per SMS table and privilege i… 0.10s
+  ✓ it N-01 / N-05: every SMS table is FORCED RLS with tenant_isolation… 0.03s
+  ✓ it condition 3 (SEC-01 / C-13): a plaintext or token-shaped credent… 0.04s
+  ✓ it immutable by grant: a version body UPDATE, a gateway driver / is… 0.04s
+  ✓ it the CHECKs bite: a staff opt-out without a reason, a restoration… 0.03s
+  ✓ it the clock facts are the database's: sent_at / delivered_at / ter… 0.04s
+
+   PASS  Tests\Isolation\SuspendedTenantMatrixTest
+  ✓ it behaves exactly per FR-05 on every entry surface, in every tenan… 0.17s
+  ✓ it shows a non-dismissable banner key when a surface is refused for… 0.04s
+  ✓ it revokes every key when a tenant is archived (FR-05)               0.04s
+
+   PASS  Tests\Isolation\TelegramGrantPhysicsTest
+  ✓ it R-19b: the app role cannot NAME any DB-time column on a Doc 05 t… 0.08s
+  ✓ it FR-04: bots and menus are archived, never dropped — DELETE denie… 0.03s
+  ✓ it SEC-02 posture: menu versions are INSERT-only for the app — no U… 0.05s
+  ✓ it FR-26: acquisitions are WRITE-ONCE for the app — no UPDATE, no D… 0.04s
+  ✓ it NFR-04: the transition trigger exists, is BEFORE UPDATE, and its… 0.03s
+  ✓ it every Doc 05 table carries FORCED row-level security with the te… 0.03s
+
+   PASS  Tests\Isolation\TenantBindingSurfacesTest
+  ✓ it binds the console to exactly the tenant named by --tenant (T-05)  0.04s
+  ✓ it refuses a console run with no --tenant BEFORE any model is touch… 0.04s
+  ✓ it gives an unknown --tenant the same TenantNotResolved as every ot… 0.03s
+  ✓ it resumes a stuck provisioning via tenant:provision-retry, idempot… 0.09s
+  ✓ it authorizes a socket channel from the USER record and binds both…  0.04s
+  ✓ it refuses a channel addressed to another tenant, identically to on… 0.05s
+  ✓ it refuses sockets for a suspended tenant — realtime is a staff sur… 0.04s
+
+   PASS  Tests\Isolation\TenantScopeTest
+  ✓ it filters reads to the bound tenant                                 0.03s
+  ✓ it auto-fills tenant_id on create from the context, never from the…  0.03s
+  ✓ it throws when a tenant-scoped model is read with no bound context   0.03s
+  ✓ it throws when a tenant-scoped model is created with no bound conte… 0.03s
+  ✓ it throws when a model loaded under one tenant is saved under anoth… 0.03s
+  ✓ it scopes the tenants table to the bound tenant so one tenant canno… 0.03s
+  ✓ it refuses to rebind a context that is already bound                 0.03s
+  ✓ it refuses a platform operation while a tenant is bound (SEC-02)     0.03s
+
+   PASS  Tests\Isolation\TenantTableProtectionTest
+  ✓ it protects every table and partition that has a tenant_id           0.07s
+  ✓ it names each kind of missing protection, on scratch tables          0.05s
+  ✓ it runs the application as a role that row-level security applies t… 0.03s
+
+   PASS  Tests\Isolation\TicketGrantPhysicsTest
+  ✓ it denies the app role DELETE on every Doc 06 table except ticket_f… 0.03s
+  ✓ it denies the app role DELETE on every Doc 06 table except ticket_f… 0.03s
+  ✓ it denies the app role DELETE on every Doc 06 table except ticket_f… 0.03s
+  ✓ it denies the app role DELETE on every Doc 06 table except ticket_f… 0.03s
+  ✓ it denies the app role DELETE on every Doc 06 table except ticket_f… 0.03s
+  ✓ it denies the app role DELETE on every Doc 06 table except ticket_f… 0.03s
+  ✓ it keeps DELETE on ticket_followers as the one deliberate exception… 0.03s
+  ✓ it denies the app role UPDATE entirely on the immutable stores (SEC… 0.03s
+  ✓ it denies the app role UPDATE entirely on the immutable stores (SEC… 0.03s
+  ✓ it denies the app role INSERT and UPDATE on exactly the tickets DB-… 0.04s
+  ✓ it denies the app role INSERT and UPDATE on exactly the tickets DB-… 0.04s
+  ✓ it fills every DB-time column from clock_timestamp() and never from… 0.04s
+  ✓ it denies the app role INSERT on exactly ticket_merge_snapshots.cre… 0.03s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.03s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.04s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.03s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.03s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.03s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.03s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.03s
+  ✓ it refuses an app insert that NAMES created_at, and an app update t… 0.04s
+  ✓ it refuses an app DELETE behaviourally, not only in the catalog (BR… 0.03s
+
+   PASS  Tests\Isolation\TicketNumberingConcurrencyTest
+  ✓ it gives 100 concurrent creates 100 unique numbers, with zero dupli… 0.66s
+  ✓ it answers a contention spike with backpressure and NEVER a duplica… 2.10s
+  ✓ it lets a rolled-back create take its number with it — gaps are acc… 0.11s
+
+   PASS  Tests\Isolation\TicketOpenFamilyInvariantTest
+  ✓ T-02: every open-family pair on one conversation is refused by the…  0.07s
+  ✓ FR-10: resolved, closed and spam are NOT open-family — they coexist… 0.03s
+  ✓ FR-21: linked_work rows are exempt from the index — the one sanctio… 0.03s
+  ✓ AC-02: the direct-SQL bypass fails on the index even for the RLS-by… 0.08s
+
+   PASS  Tests\Isolation\TwoLayerIndependenceTest
+  ✓ it contains cross-tenant reads with the Eloquent scope REMOVED (RLS… 0.04s
+  ✓ it contains cross-tenant reads with RLS PERMITTING the other tenant… 0.03s
+
+   PASS  Tests\Isolation\WidgetGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app denied set per widget table and privileg… 0.07s
+  ✓ it N-01: every widget tenant table is FORCED RLS with tenant_isolat… 0.03s
+  ✓ it FR-20 / Doc 02 physics: a config-version UPDATE and a widgets ke… 0.07s
+
+  Tests:    2 skipped, 202 passed (3544 assertions)
+  Duration: 25.47s
+
