@@ -14,6 +14,7 @@ export async function openWidget(page: Page): Promise<{ panel: FrameLocator; key
     const panel = page.frameLocator('iframe#nlw-panel');
     await expect(panel.locator('[role=dialog]')).toHaveCount(1);
     await expect(panel.locator('.nlw-greeting')).toBeVisible();
+    await expect(panel.locator('[role=dialog] :focus')).toHaveCount(1); // opening moves focus inside (§13): the last step of it
     return { panel, key };
 }
 

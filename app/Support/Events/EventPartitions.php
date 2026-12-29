@@ -206,6 +206,10 @@ final class EventPartitions
                 SQL,
             $partition,
         ));
+        // The parent decides what the application role may write; a partition
+        // carries no write right of its own (PartitionWriteRightsTest walks every
+        // partition in the catalogue for this).
+        DB::connection(self::CONNECTION)->statement(sprintf('REVOKE INSERT, UPDATE, DELETE ON %s FROM app', $partition));
     }
 
     private function monthOf(string $partitionName): ?CarbonImmutable

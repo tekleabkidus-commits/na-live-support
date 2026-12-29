@@ -1,0 +1,36 @@
+LaneSupervisorTest, 'one worker per tenant', while another session holds a lane lock
+
+=== BEFORE
+no other lock
+  Tests:    1 passed (5 assertions)
+  ✓ it one worker per tenant is enforced: a second lanes:work refuses t… 1.85s  
+
+a lock held in another database
+  Tests:    1 failed (3 assertions)
+  never happened within 20s: a killed worker releases its lock
+  ⨯ it one worker per tenant is enforced: a second lanes:work refuses…  21.41s  
+  (the lock was held until after the test)
+
+a lock of another tenant in the test's own database
+  Tests:    1 failed (3 assertions)
+  never happened within 20s: a killed worker releases its lock
+  ⨯ it one worker per tenant is enforced: a second lanes:work refuses…  21.52s  
+  (the lock was held until after the test)
+
+=== AFTER
+no other lock
+  Tests:    1 passed (5 assertions)
+  ✓ it one worker per tenant is enforced: a second lanes:work refuses t… 2.09s  
+
+a lock held in another database
+  Tests:    1 passed (5 assertions)
+  ✓ it one worker per tenant is enforced: a second lanes:work refuses t… 1.88s  
+  (the lock was held until after the test)
+
+a lock of another tenant in the test's own database
+  Tests:    1 passed (5 assertions)
+  ✓ it one worker per tenant is enforced: a second lanes:work refuses t… 2.08s  
+  (the lock was held until after the test)
+
+=== AFTER, the whole file, with the running stack's own lanes service
+  Tests:    5 passed (31 assertions)

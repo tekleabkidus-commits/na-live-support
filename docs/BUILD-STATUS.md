@@ -53,6 +53,53 @@ build tools. No gate file changed. Output: `docs/evidence/rg-park-finality/`.
 **Not run here:** the embeddings sidecar (its model host is not reachable from this sandbox; the stack ran without
 that profile, as CI does), the browser battery, `tests/Performance`, the soak. CI runs its own set on the pull request.
 
+## FOLLOW-UP — ENGINE-ERROR PARKING: NEVER LOOPING, TRUE SENTENCES (2026-12-29; Doc 11 FS-04, CLAUDE.md N-11, Doc 08 BR-03; ADR 0036 follow-up; not a document close-out)
+
+**Built** (review points on the parking repair above)
+- `QueueDispatcher`: a ticket parked with an error is passed over and the dispatcher goes on to the next one. One
+  failing ticket no longer keeps the head of a queue. It stays in the waiting set, in its place, so it is on the
+  queue's screen and in its count. Every step starts at the head again; at most 500 members are looked at per step;
+  a run stops after 3 errors in a row (a ticket served in between sets the count back).
+- `RoutingPipeline::park()`: asks for the default queue only when it needs it; after the record is saved it makes the
+  ticket a member of the waiting set of the queue it lies in (at the end, if it was in none); a deleted queue no
+  longer counts as the ticket's queue.
+- Three true record sentences, English and Amharic: parked in the default queue (`routing.record.engine_error`),
+  not moved to the default queue (`engine_error_held`), could not be placed and stays where it was
+  (`engine_error_unplaced`). None names a reason (Doc 08 BR-03); the stored text carries no ADR number.
+- The words "the team is alerted" are removed from these sentences: an engine error writes the error record, the
+  audit row and the error log; nothing sends an alert today.
+- `App\Domain\Routing\Record\ParkedWithError`: the queryable parked state (`isParked`, `among`, `streak`).
+- Rulings recorded (docs/ANSWERS-FROM-DOC-AUTHOR.md; ADR 0036, three follow-ups with the constants and the measured cost).
+- `park()` never parks a ticket that has an assignee: it is not moved and is in no waiting set; the record ends
+  `assigned` (this run's own assignment was saved) or `manual` (the assignee was there before), with the sentence
+  `routing.record.engine_error_has_holder`. With no live default department nothing is called "parked in the default".
+
+**Changed existing texts and tests:** the sentence `routing.record.engine_error` (lang en/am and
+`fixtures/i18n/r14-queue-doc11.json`); one test title in `tests/Feature/Routing/RgParkFinalityTest.php`;
+`RoutingI18nParityTest` lists the new keys (`engine_error_held`, `engine_error_unplaced`, `engine_error_has_holder`).
+New sentence, English and Amharic: `engine_error_has_holder`.
+
+**Proven** — `RgParkFollowUpTest` (new) with `RgParkFinalityTest`, `DispatcherTest`, `RoutingI18nParityTest` and
+`tests/Security/NoPollingLoopTest.php` (untouched): 52 passed (1,198 assertions). Among them: the queue page door for
+a member and a non-member; each place where a ticket leaves a waiting set; a ticket that comes to the front of the
+set during a run; and faults that hit every ticket (only the audit store fails, 6 tickets; one agent's capacity
+cannot be read beside a healthy agent, 20 tickets): nothing is lost — every ticket is with an agent or in its set;
+a ticket parked during the fault stays parked and visible. Two fixture agents cannot hold 20 tickets, so the tests
+say "with an agent or in its set", not "served". Red first: the tests were run against the code before each change,
+or with the one part switched off, and failed there. One honest gap: the dispatcher's own removal after an
+`assigned`/`manual` run cannot fail alone, because its stale check drops the same member on the next step.
+Full server suite on this branch with main 58fa18d merged in: 2,623 passed, 13 skipped, 0 failed.
+`pest --list-tests`: 2,639. PHPStan: no errors. Pint: clean on tracked files. Gates: 17 of 17 (15 in the app
+container, the two bundle-size gates on the host). Measured: the pass-over read with 100 parked tickets at the
+head: median 1.7 ms, p95 2.4 ms; with 500 (the bound): median 7.2 ms, p95 8.2 ms.
+
+**Not run here:** the browser battery, `tests/Performance`, the soak. CI runs its own set on the pull request.
+
+**Not done:** trying a parked ticket again by itself (its own later change); an alert for an engine error; a "needs a
+person" mark on the list row.
+**Limits:** after a short fault up to 3 tickets per run stay parked until a person or a ticket event moves them; they
+are visible in their queue and in Unassigned. The accepted limits of the pass-over design are in ADR 0036.
+
 ## TELEGRAM-ONLY MVP LAUNCH — THE FIVE LAUNCH FIXES (2026-12-27)
 
 **Owner ruling:** go live with Telegram only. Docs 15–17 are paused. The full browser battery and
@@ -208,6 +255,43 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
+
+**Built**
+- **Catch-up after a lost connection (`GET /inbox/sync`):** an event without a ticket or conversation is sent to
+  everybody only when it is on a short list in `SyncReader` (channel health, Telegram connection state, a changed
+  setting). A new kind that nobody listed is not sent. An event that names two tickets (merge, undo of a merge, split)
+  is sent only when both are in the person's scope. The events of the gambling-help flag, and those that give it as
+  their reason, go only to a person with `customers.rg_flag.view`, asked fresh each time. A flag event names a customer
+  and no ticket; it is sent only when that customer is in the person's customer scope.
+- **Group actions (`POST /inbox/bulk`, "Retry the ones that failed", and "select all"):** each ticket passes the same
+  scope check as a single action, when the person clicks and again when the item runs, for all seven actions. A ticket
+  outside the scope is treated like one that does not exist: it is left out and the others are done; when nothing is
+  left, the answer is a refusal. The progress list shows no number for a ticket that is outside the scope by now.
+  The progress box shows how many tickets were left out, also after a retry, and it ends when nothing is left to do.
+- **"Select all":** the browser sends the name of a list and the filters in use; the server works out the rest for that
+  person. It now also works in "My open", "Mentions" and "Following", where it always answered "empty" before, and it
+  takes only what the filter bar shows. In a queue list it still answers "empty", as before.
+- **Gambling-help queue:** group "assign" and group "transfer" never take a ticket out of it, for anybody. A group
+  assign or transfer makes the same checks in the same order for every ticket, and a person without
+  `customers.rg_flag.view` reads one and the same reason on every ticket that was refused.
+  One ticket at a time, by a permitted person, stays possible (Doc 11 BR-02).
+- **Macros:** team and company macros need `macros.shared.manage`, to make one and to change one. A personal macro is
+  read, previewed and changed only by its owner. The sample tickets and the preview keep to the person's own scope.
+  The number on the workflow start page counts the same macros as the page behind it.
+
+**Proven** — `tests/Feature/Tickets/BulkScopeTest.php`, new tests in `tests/Feature/Inbox/SyncGoldenTest.php` and
+`tests/Feature/Workflow/ScreensTest.php`, one each in `tests/Browser/inbox-filter-bar.spec.ts` and `inbox-bulk.spec.ts`. The test of every repair was red on the old
+code. Deliberate breaks of the new code turned a test red. In the review two places had no test (the scope filter of
+"select all", the record of a refused shared macro); both have one now, and breaking them turns it red.
+
+**For the reader of the code** — a ticket that leaves the scope between the click and the run shows "Moved out of your
+scope while this was running" in the progress list; for assign and transfer only to a person with
+`customers.rg_flag.view`.
+
+**Open** — three new Amharic sentences need a native reader (`reason_group_not_changed`, `left_out`, `nothing_changed`
+in `lang/am/inbox.php`).
+
 ## LAUNCH PREP — THE INBOX UPDATES BY ITSELF (2026-12-28; Doc 07 FR-04, FR-29, T-02, T-07, EC-08; ADR 0033; not a document close-out)
 
 Owner order: new messages, new tickets, counts, and status or owner changes must appear without a refresh; plus the
@@ -274,6 +358,19 @@ answer; no news was lost. **Now** each question has a number and an answer older
 until the page is online before it cuts the connection; its check is unchanged. Output: `docs/evidence/older-sync-answer/`.
 **Not proven:** that this order caused the red GitHub runs. Their clock values fit it, but their logs hold no request times.
 
+## LAUNCH PREP — "DESELECT" AFTER "SELECT ALL" (2026-12-29; Doc 07 FR-13, EC-02, T-05; not a document close-out)
+
+**Built** — a ticket that is taken out with "Deselect" after "select all" is no longer part of the group action: the action
+goes to the tickets that are still marked on the page, and the bar shows that number. An answer to "select all" that comes
+after the person has changed the list, the filter or the selection is thrown away. The target of a group action is fixed
+when the action begins: the palette, the confirm box and the run use only that. Escape closes the confirm box and leaves
+the marks as they are.
+
+**Proven** — four new tests in `tests/Browser/inbox-bulk.spec.ts`, four in `tests/Browser/inbox-selection.spec.ts`. All eight
+were red on the old code, and each part of the check that is taken out turns its test red.
+
+**For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
@@ -319,6 +416,13 @@ sweep had it and is fixed above.
 - If a worker dies between the assignment and the save, the ticket has its agent but no decision row.
 - If the save itself fails after an assignment, the ticket is still parked in the default queue.
 - Old false `routing.engine_error_parked` audit entries stay; the audit log cannot be changed (N-13).
+
+## LAUNCH PREP — THE LANES TEST SEES ONLY ITS OWN LOCK (2026-12-29; test only; ADR 0024)
+
+`LaneSupervisorTest`, "one worker per tenant", asked whether any lane lock exists on the database server. A running stack beside the
+tests holds such locks too. The check now asks for its own tenant's lock in its own database. What it proves is unchanged.
+**Proven:** red before and green after, with a lock held in another database and with another tenant's lock in the same one.
+Output: `docs/evidence/lane-lock-check/`.
 
 ## LAUNCH PREP — FIVE MORE TESTS THAT FAILED BY CHANCE (2026-12-29; test only; Doc 03 §13, Doc 07 EC-08/FR-11, Doc 09 FS-01/AC-03)
 
@@ -533,6 +637,14 @@ mail: red with the old mail classes, green with the new ones. Output: `docs/evid
 tests sign in from, so part of the limit could already be used. It now has a range of its own; its checks are unchanged. Forced with
 one earlier sign-in from the same address: red before, green after. That this happened in the red run of `main` is likely, not seen.
 
+## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
+
+In the conversation, a reply the system is still trying to send says "Retrying…" and has no button. A reply that failed for good says
+"Failed" and keeps "Send again". The words are the ones `messaging.php` already had, now also as `inbox.thread.state_retrying`.
+**Proven:** a new test in `tests/Browser/inbox-thread.spec.ts`, red on the old code; it reads what a screen reader says and what the
+eye sees. The state is put into the server's answer: a stored one would be sent by the lanes. Amharic: the key only, not the screen.
+Output: `docs/evidence/retrying-label/`.
+
 ## LAUNCH PREP — FIRST PAGE AFTER LOGIN, AND "REMOVE FROM TEAM" (2026-12-27; Doc 02 FR-11, Doc 11 FR-02; not a document close-out)
 
 Owner ruling: after login a person lands on the inbox when they may open it, otherwise on the first page they may
@@ -562,6 +674,27 @@ committed test.
 - The remove button is drawn only beside a member with a "no access" warning (J04/J06). Other members have no remove
   button, and the screen has no way to add a person to a team.
 - A person who opens a link they may not use, signed out, is still returned to that link after login and refused.
+
+## LAUNCH PREP — THE KEYBOARD AND THE CHAT WINDOW (2026-12-29; Doc 13 §13, EC-05; CLAUDE.md N-17; not a document close-out)
+
+**What the widget does now**
+- Focus enters the panel only when the panel opens, and not while the visitor is in a field of the page around it.
+- Focus stays in the open dialog when its content is replaced or a button is disabled. Tab and Shift+Tab go on from that place.
+- Esc closes the panel wherever focus is in its frame. A closed panel takes no keys.
+- After a sent message or a reply, focus stays in the text field. The Designer's preview leaves the keyboard in the editor.
+- The dialog shows the widget's own keyboard ring (`--ds-focus-ring`), after keyboard use only.
+
+**Proven:** `tests/Browser/widget-focus.spec.ts` (11 tests, two screen sizes) and one step in `designer-widgets.spec.ts`. They are red
+with `main`'s widget code or with their part taken out. All widget and Designer browser tests on the final code: 177 passed, no retries.
+The old focus-trap test in `widget-acceptance.spec.ts`, seen red by chance in CI, is unchanged.
+`widget-panel.spec.ts` B05 and the lightbox test in `widget-composer.spec.ts` now send Esc as a real key press: the dialog can take
+focus itself now, and Playwright's `press()` would focus it first. The two "open the panel" helpers wait until focus is inside.
+
+**Corrected:** frame register row 67 (L07 "focus trapped + returned") said PROVEN. Trapped is proven; returned to the launcher after
+Esc is **not built**. The row is PARTIAL now (register: 68 PROVEN, 5 PARTIAL, 1 BUILT, 1 NOT BUILT), row 4 names only what is tested.
+
+**Not done:** focus return to the launcher (its own small change later). Only Chromium was used; no screen reader.
+Output: `docs/evidence/widget-focus/`.
 
 ## FIRST LIVE DAY — TWO BUGS FIXED (2026-12-28; Doc 05 FR-11/BR-03, Doc 09 §4.2, ADR 0026)
 
@@ -722,6 +855,43 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
   that was answered unless a note is given. Doc 15's first-response figures need it as well.
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
+
+## FIRST LIVE DAY — A PARTITION HOLDS NO WRITE RIGHT THAT ITS PARENT LACKS (2026-12-29; CLAUDE.md N-01, Doc 01 C-12; not a document close-out)
+
+**Now**
+- **One rule, read from the catalogue, never from a list of names:** a partition holds no write right for the
+  application role, at table or at column level, that its parent table lacks. The parent is where a table's rights are
+  decided (which columns may be inserted, which updated, no delete).
+- **Migration** `2026_12_29_000200_partition_write_rights_follow_parent`: walks every partition of every partitioned
+  table (`pg_inherits`) and, where a partition's rights differ upwards from its parent's, takes INSERT, UPDATE and DELETE
+  from the application role there. Nothing is given back: every write of the application names the parent, and
+  PostgreSQL then checks the parent's rights alone. `kb_chunks`' two partitions hold exactly their parent's column
+  rights (on purpose, `KbGrantPhysicsTest`) and are left as they are. Reading is not touched (row-level security).
+  `down()` does nothing. No table, column or row changes (C-12).
+- **The three makers** (`EventPartitions`, `MessagePartitions`, `AiDecisionPartitions`) do the same for each month they
+  create.
+
+**Proven** (`tests/Isolation/PartitionWriteRightsTest.php`, 7 tests; red before the repair, 6 of 7):
+- every partition of every partitioned table in the catalogue, table and column level: nothing beyond the parent;
+- the same after each of the three makers has made new months (a fixed month in 2031, removed again); each maker's line
+  taken out alone turns its case red;
+- real statements as the application role on every partition by name (insert, update, delete): refused with
+  "insufficient privilege";
+- a partitioned table made inside the test is walked too and its partition is reported, at table level and at column
+  level alone.
+
+**Which numbers are from which state** (honest): the full suite (GitHub Stage 3's command, every folder, run alone) ran
+on this branch on main `4b6e72ca`: 2838 run against 2838 listed; 2825 passed, 13 skipped, 0 failed. After joining main
+`e6c1bf33` (no file of this change is touched by it): all of `tests/Isolation` with the partition, retention and
+knowledge-base tests, 202 passed, 2 skipped, 0 failed; `make gates` 17 of 17 (run alone); PHPStan no errors;
+`pest --list-tests` 2869. The full suite on the joined state was started after the push; its numbers are in the pull
+request.
+
+**KNOWN LIMITS**
+- The rule is about the application role (`app`). The platform role's rights are not changed.
+- A partition made by hand outside the three makers gets the creating role's default rights; the test then turns red, it
+  does not repair. `tests/Feature/Conversations/RetentionTest.php` has such a helper for one test and removes its
+  partition again.
 
 ## FIRST LIVE DAY — THREE PLACES WHERE WORK STOPPED AND NOBODY WAS TOLD (2026-12-29; Doc 01 outbox/C-06/C-09, Doc 04 T-03/FS-02/FR-15, Doc 06 FR-03; ADR 0037; not a document close-out)
 
@@ -995,6 +1165,7 @@ Output: `docs/evidence/seven-flaky-browser-tests/`.
 |---|---|
 | An email when a `PROBLEM` starts and one when it ends | The scheduler runs `ops:doctor --scheduled` every minute. Address: `ops.alert_email`, from `OPS_ALERT_EMAIL` (set it before a deployment, or deploy again after it); empty = no email and a `WARNING`. The paid scanner is tested once an hour |
 | No service can hold the emails back | Each look has a time limit, and a run as a whole (30 seconds; it is ended after 90). What is wrong on our side is told before anything outside is asked; when our own side was slow already (10 seconds), one email at the end tells everything |
+| The alarm does not stand in a line | It is the first command of the scheduler, and it runs beside the others. The check that every program makes at its start (Doc 03 FS-03) waits 3 seconds at most for the database; it still runs in every program and still writes its warning |
 | Few false and few repeated emails | An outside service that fails is asked once more, 2 seconds later. A problem starts at one number and is over at a lower one. What is over is told once, at the end of a run. The same lost replies, or chats without a ticket, are told again when they are at least twice as many and five more. After 4 emails in an hour, more changes of the same parts come in one email when the hour is over; any other part is still told at once. The numbers: `config/operations.php` |
 | The check now also writes | One row in an empty table of the framework, always taken back; `/health/platform` too, at most every 15 seconds for one web worker |
 | An address for an outside checker | `/health/platform`: `ok`, or `bad` with 503. Only "does the platform move now": database, both caches, workers, event relay, send lines, scheduler. Never a reason, never data; 60 times a minute for one address. Nothing is `bad` in the first 2 minutes after a start, where the machine tells when it started |
@@ -1004,24 +1175,28 @@ Output: `docs/evidence/seven-flaky-browser-tests/`.
 again, and nothing is called solved. An email that the mail server took without an answer counts as perhaps sent: the summary an hour
 later, at the latest, says how things are.
 
-**Proven.** `OpsAlertsTest`, `OpsDoctorMessageLinesTest`, `PlatformHealthTest`, `OpsDoctorTest`: red on the old code, green now. Each of 37
+**Proven.** `OpsAlertsTest`, `OpsDoctorMessageLinesTest`, `PlatformHealthTest`, `OpsDoctorTest`: red on the old code, green now. Each of 41
 rules was broken once on purpose, and a test noticed it. Output: `docs/evidence/platform-alerts/`. On the full Docker stack the event relay
 was stopped and started again: the address said `bad` and then `ok`, and two emails came. A normal scheduled run took 0.3 s there; with a
-file storage that never answers 12 s, with a database that never answers 64 s, and then one email at the start and one at
-the end. The whole server suite: 2,753 passed, 0 failed, 13 skipped by their own rules.
+file storage that never answers 12 s, with a database that never answers 36 s, and then one email at the start and one at
+the end. The whole server suite after the last change (`pest --exclude-group=soak`): 2,854 passed, 0 failed, 13 skipped by their own rules.
 `make gates` 17/17.
 
 **OPEN, for the owner to decide: Doc 18 NFR-03 (an alert within 1 minute from its condition) is NOT met.** The check runs every minute, but:
 - the event relay and the send lines: 1 to 2 minutes (92 seconds in the first drill), because 60 seconds without a sign of life count as stopped;
 - the virus scanner: up to 1 hour, because each look costs money;
-- a database that takes the connection and never answers: 1 minute for the run alone, and the other commands of the scheduler wait for it
-  first, so it can be several minutes more (read in the code, not measured). The outside checker sees that sooner;
+- a database that takes the connection and never answers: 69 seconds in the drill (one run takes about 36 seconds, and the next run can be
+  almost a minute away). `docs/evidence/platform-alerts/drill-frozen-database.txt`;
 - other lines wait longer on purpose (a reply 5 minutes).
 
 **Not proven, and known limits**
 - **Later list:** (1) when the queue cache takes the call and never answers, the first email can come only after 6 to 9 minutes (found in the
   lead's review); time limits for that cache are a repair of their own. (2) Messages that Telegram cannot deliver are a `WARNING` until 100
   wait. Better: a fresh error and waiting messages in three looks one after the other = a `PROBLEM`. Before the first real player.
+- **A full disk of the database** is noticed on the first run after it fills, not surely on every run; an email "the problem is over" can then
+  be wrong. A database that can be read and not changed is noticed on every run.
+- While the database does not answer, the other timers wait for it one after the other, and the line `scheduler` becomes a `PROBLEM` too. That is
+  true: the timers do not run then. How commands in the background behave on Laravel Cloud is looked at after the deployment (guide, chapter 8).
 - The write of each run costs the database about 110 KB of its own log (about 160 MB a day). The space is freed again every minute.
 - The time of one run on the live system, with real internet between the services, was not measured.
 - No email was sent through the live mail service. When the mail service stops, only somebody who runs `ops:doctor` sees it.

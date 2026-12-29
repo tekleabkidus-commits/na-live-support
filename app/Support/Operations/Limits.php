@@ -18,7 +18,7 @@ use PDO;
  * it as a process of its own, so nothing here changes how the platform itself waits for a
  * service. The file storage, the search and the login at the mail server are limited where they
  * are asked (ServiceChecks). The start of every artisan process reads the database before any
- * command runs (CatalogBootCheck); these limits begin after it.
+ * command runs; that check has a short limit of its own (CatalogBootCheck).
  */
 final class Limits
 {

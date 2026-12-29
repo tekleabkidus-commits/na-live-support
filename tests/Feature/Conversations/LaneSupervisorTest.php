@@ -167,7 +167,11 @@ it('serves every active tenant, picks up a NEW one without a restart, revives a 
 it('one worker per tenant is enforced: a second lanes:work refuses to start, and a killed one leaves nothing locked', function (): void {
     [$tenant] = laneTenant(8144039003, '8144039003:FAKECREDcccccccccccccccccccccccccccc');
     $env = ['TELEGRAM_API_BASE' => 'http://mock-telegram:8081'];
-    $held = static fn (): bool => DB::connection('pgsql_platform')->table('pg_locks')->where('locktype', 'advisory')->where('classid', 0x6C616E65)->exists();
+    // This tenant's lock in this database only: pg_locks shows the locks of every database on the server.
+    $held = static fn (): bool => DB::connection('pgsql_platform')->table('pg_locks')->where('locktype', 'advisory')->where('classid', 0x6C616E65)
+        ->whereRaw('database = (SELECT oid FROM pg_database WHERE datname = current_database())')
+        ->whereRaw('objid = hashtext(?)::oid', [$tenant->identifier()])
+        ->exists();
     $first = startLaneProcess(['lanes:work', '--tenant='.$tenant->identifier()], $env);
 
     try {

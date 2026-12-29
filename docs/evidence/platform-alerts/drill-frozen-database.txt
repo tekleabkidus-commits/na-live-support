@@ -1,0 +1,52 @@
+A database that takes the connection and never answers (docker pause), on the full Docker stack, with the real scheduler.
+The address is a synthetic one; the emails went to the local mail catcher.
+
+before:
+FROZEN 2026-12-29T17:04:30
+ended processes that stay in the list: 0
+ANSWERS AGAIN 17:08:00
+17:05:39 Na Live Support: a problem started / Na Live Support፦ ችግር ተፈጥሯል
+17:07:39 Na Live Support: a problem started / Na Live Support፦ ችግር ተፈጥሯል
+17:08:02 Na Live Support: the problem is over / Na Live Support፦ ችግሩ ተፈትቷል
+
+The scheduler's own log in that time:
+  2026-12-29 17:03:01 Running ['artisan' automation:schedule-sweep]  332.92ms DONE
+  2026-12-29 17:03:02 Running ['artisan' sla:timers-sweep] ..... 343.04ms DONE
+  2026-12-29 17:03:02 Running ['artisan' telegram:connection-watch]  341.35ms DONE
+  2026-12-29 17:03:02 Running ['artisan' sms:circuit-probe] .... 382.91ms DONE
+  2026-12-29 17:03:03 Running ['artisan' sms:release-held] ..... 386.08ms DONE
+  2026-12-29 17:03:03 Running ['artisan' sms:sweep-expired] .... 310.17ms DONE
+  2026-12-29 17:03:03 Running ['artisan' sms:sweep-queued-ttl] . 284.44ms DONE
+  2026-12-29 17:04:00 Running ['artisan' ops:doctor --scheduled] in background  5.00ms DONE
+  2026-12-29 17:04:00 Running ['artisan' auth:close-ended-connections]  357.77ms DONE
+  2026-12-29 17:04:00 Running ['artisan' tickets:timers-sweep] . 342.91ms DONE
+  2026-12-29 17:04:01 Running ['artisan' routing:expiry-sweep] . 390.99ms DONE
+  2026-12-29 17:04:01 Running ['artisan' routing:rescue-sweep] . 376.60ms DONE
+  2026-12-29 17:04:01 Running ['artisan' automation:schedule-sweep]  497.99ms DONE
+  2026-12-29 17:04:02 Running ['artisan' sla:timers-sweep] ..... 288.92ms DONE
+  2026-12-29 17:04:02 Running ['artisan' telegram:connection-watch]  263.96ms DONE
+  2026-12-29 17:04:02 Running ['artisan' sms:circuit-probe] .... 288.85ms DONE
+  2026-12-29 17:04:03 Running ['artisan' sms:release-held] ..... 253.06ms DONE
+  2026-12-29 17:04:03 Running ['artisan' sms:sweep-expired] .... 306.06ms DONE
+  2026-12-29 17:04:03 Running ['artisan' sms:sweep-queued-ttl] . 299.31ms DONE
+  2026-12-29 17:05:03 Running ['artisan' ops:doctor --scheduled] in background  4.29ms DONE
+  2026-12-29 17:05:03 Running ['artisan' auth:close-ended-connections]  3s DONE
+  2026-12-29 17:05:06 Running ['artisan' tickets:timers-sweep] ....... 3s DONE
+  2026-12-29 17:05:09 Running ['artisan' routing:expiry-sweep] ...... 33s DONE
+  2026-12-29 17:05:43 Running ['artisan' routing:rescue-sweep]   2026-12-29 17:06:03 Running ['artisan' ops:doctor --sch
+  2026-12-29 17:06:03 Running ['artisan' auth:close-ended-connections]  3s DONE
+  2026-12-29 17:06:06 Running ['artisan' tickets:timers-sweep] ....... 3s DONE
+  2026-12-29 17:06:09 Running ['artisan' routing:expiry-sweep] ...... 33s DONE
+  2026-12-29 17:06:16 Running ['artisan' automation:schedule-sweep] ...... 33s DONE
+  2026-12-29 17:06:43 Running ['artisan' routing:rescue-sweep] . 33s DONE
+  2026-12-29 17:06:49 Running ['artisan' sla:timers-sweep]   2026-12-29 17:07:03 Running ['artisan' ops:doctor --schedul
+  2026-12-29 17:07:03 Running ['artisan' auth:close-ended-connections]  3s DONE
+  2026-12-29 17:07:06 Running ['artisan' tickets:timers-sweep] ....... 3s DONE
+  2026-12-29 17:07:10 Running ['artisan' routing:expiry-sweep] ...... 33s DONE
+  2026-12-29 17:07:16 Running ['artisan' automation:schedule-sweep] .......... 33s DONE
+  2026-12-29 17:07:23 Running ['artisan' csat:expiry-sweep] ...... 33s DONE
+  2026-12-29 17:07:43 Running ['artisan' routing:rescue-sweep] . 33s DONE
+  2026-12-29 17:07:49 Running ['artisan' sla:timers-sweep] ......... 33s DONE
+  2026-12-29 17:07:56 Running ['artisan' telegram:window-sweep] ...... 3s DONE
+  2026-12-29 17:08:00 Running ['artisan' telegram:health-poll] .......... 10s DONE
+  2026-12-29 17:08:00 Running ['artisan' telegram:connection-watch] ...... 17s DONE
