@@ -76,6 +76,10 @@ final class RgGuard implements MoveGuard
             return $this->rgCheckNegativeOnReroute();
         }
 
+        if ($move === Move::Restructure && $inRgQueue && ! $leavesRgQueue) {
+            return true;   // the ticket keeps its is_rg queue and gets only a new department: nothing leaves the queue
+        }
+
         // A restructure move between two ordinary queues takes nothing from the RG team: there the queue row alone decides.
         $held = $inRgQueue || ($move !== Move::Restructure && $this->isRgCase($ticket) && $this->intake->rgQueue() !== null);
         if (! $held) {

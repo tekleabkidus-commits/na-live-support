@@ -52,9 +52,11 @@ final class ChunkedMover
      * @param  callable(int $chunk, int $total): void|null  $betweenChunks  the isolation drill's hook
      * @param  ?string  $rgReplacementQueueId  N-11 / FR-01: when the deleted structure holds the is_rg queue, the tickets that sit
      *                                         in it go to THIS queue (the wizard-validated replacement) and nowhere else
+     * @param  ?string  $deletedDepartmentId  the delete-department wizard names its department: a ticket of it that lies in an
+     *                                        is_rg queue of ANOTHER department keeps that queue and gets only the new department
      * @return array{moved: int, chunks: int}
      */
-    public function move(string $wizard, string $targetId, \Illuminate\Database\Query\Builder $tickets, string $targetQueueId, User $actor, string $requiredPermission, ?callable $betweenChunks = null, ?string $rgReplacementQueueId = null): array
+    public function move(string $wizard, string $targetId, \Illuminate\Database\Query\Builder $tickets, string $targetQueueId, User $actor, string $requiredPermission, ?callable $betweenChunks = null, ?string $rgReplacementQueueId = null, ?string $deletedDepartmentId = null): array
     {
         /** @var object{id: string, department_id: string}|null $target */
         $target = DB::table('queues')->where('id', $targetQueueId)->whereNull('deleted_at')->where('is_active', true)->first(['id', 'department_id']);
@@ -88,7 +90,7 @@ final class ChunkedMover
 
                 break;
             }
-            $movedInChunk = DB::transaction(function () use ($ids, $ordinaryTarget, $replacement, $actor): int {
+            $movedInChunk = DB::transaction(function () use ($ids, $ordinaryTarget, $replacement, $actor, $deletedDepartmentId): int {
                 $n = 0;
                 foreach ($ids as $id) {
                     $ticket = Ticket::query()->find($id);
@@ -97,11 +99,27 @@ final class ChunkedMover
                     }
                     $from = $ticket->getAttribute('queue_id');
                     $from = is_string($from) ? $from : null;
-                    // N-11: a ticket that sits in the is_rg queue goes to the replacement is_rg queue — the one system case the guard allows.
-                    $special = $replacement !== null && $from !== null && (bool) DB::table('queues')->where('id', $from)->value('is_rg');
+                    /** @var object{is_rg: bool, department_id: string}|null $fromQueue */
+                    $fromQueue = $from === null ? null : DB::table('queues')->where('id', $from)->first(['is_rg', 'department_id']);
+                    $inRgQueue = $fromQueue !== null && (bool) $fromQueue->is_rg;
+                    if ($inRgQueue && $deletedDepartmentId !== null && $fromQueue->department_id !== $deletedDepartmentId) {
+                        // N-11: the ticket lies in an is_rg queue that is NOT deleted — it keeps its queue and gets only the new department.
+                        $hadHolder = $ticket->assignee_id !== null;
+                        $kept = $this->transfer->transfer($ticket, $ordinaryTarget->department_id, $actor, $from, Move::Restructure);
+                        if ($hadHolder && $kept->assignee_id === null && in_array((string) $kept->status, ReferenceInventory::OPEN_FAMILY, true)) {
+                            $this->waiting->keepOrAddLast($from, $id);   // Doc 06 FR-15 took the holder away: it waits again in ITS queue
+                        }
+                        $n++;
+
+                        continue;
+                    }
+                    // N-11: a ticket that lies in the deleted is_rg queue goes to the replacement is_rg queue — the one system case the guard allows.
+                    $special = $replacement !== null && $inRgQueue;
                     $target = $special ? $replacement : $ordinaryTarget;
                     $move = $special ? Move::QueueReplacement : Move::Restructure;
-                    $fresh = $ticket->department_id !== $target->department_id
+                    // A ticket of ANOTHER department that lies in the deleted is_rg queue keeps its department: only its queue is replaced.
+                    $takesDepartment = $deletedDepartmentId === null || $ticket->department_id === $deletedDepartmentId;
+                    $fresh = $takesDepartment && $ticket->department_id !== $target->department_id
                         ? $this->transfer->transfer($ticket, $target->department_id, $actor, $target->id, $move)   // Doc 06 FR-22: department + queue in one act
                         : $this->place->place($ticket, $target->id, $actor, 'restructure', $move);
                     // EC-06: the mirror migrates with the row.

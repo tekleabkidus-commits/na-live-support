@@ -58,6 +58,11 @@ final class RestructureJob implements ShouldQueue
             } catch (RestructureRefused $e) {
                 $mover->progress($this->wizard, $this->targetId, 0, 0, 0, 'stopped_'.$e->refusalCode);
                 Log::warning('restructure stopped', ['wizard' => $this->wizard, 'target_id' => $this->targetId, 'refusal_code' => $e->refusalCode, 'metric' => 'org.restructure.stopped']);
+            } catch (\DomainException $e) {
+                // The wizard always ends for the person: any other refusal from a door inside the move is a stop too.
+                // One neutral state; the reason goes to the log as a class name only.
+                $mover->progress($this->wizard, $this->targetId, 0, 0, 0, 'stopped_refused');
+                Log::warning('restructure stopped', ['wizard' => $this->wizard, 'target_id' => $this->targetId, 'refusal_code' => 'refused', 'exception' => $e::class, 'metric' => 'org.restructure.stopped']);
             }
         });
     }

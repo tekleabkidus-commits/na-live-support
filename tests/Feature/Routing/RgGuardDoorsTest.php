@@ -356,29 +356,6 @@ it('delete-department wizard: tickets in the department\'s RG queue go to the re
         ->and((bool) DB::table('queues')->where('id', $s['depositsQueue'])->value('is_rg'))->toBeTrue();
 });
 
-it('delete-department wizard: refused while a ticket of the department sits in the RG queue of ANOTHER department — nothing is moved', function () {
-    $s = rgDoorScene();
-    $operator = grantAllPermissions(ticketActor([]));
-    $held = heldTicket($s, 'flagged');   // department Payments, queue = the RG queue of the RG department
-    $before = whereItSits($held);
-    $confirm = app(ReferenceInventory::class)->confirmationFor(app(ReferenceInventory::class)->ticketsOfDepartment($s['payments']));
-
-    $refusal = null;
-    try {
-        app(DeleteDepartmentWizard::class)->execute($s['payments'], ['target_queue_id' => $s['depositsQueue']], $confirm, $operator);
-    } catch (RestructureRefused $e) {
-        $refusal = $e;
-    }
-    // The code and the text name no queue (Doc 08 BR-03); the screen has the sentence in both languages.
-    expect($refusal?->refusalCode)->toBe('open_tickets_must_finish_first')
-        ->and(preg_match('/\\brg\\b|gambl/i', (string) $refusal?->getMessage()))->toBe(0);
-    foreach (['en', 'am'] as $locale) {
-        expect(trans('org.wizard.stopped_open_tickets_must_finish_first', [], $locale))->not->toBe('org.wizard.stopped_open_tickets_must_finish_first');
-    }
-    expect(whereItSits($held))->toBe($before)
-        ->and(DB::table('departments')->where('id', $s['payments'])->value('deleted_at'))->toBeNull();
-});
-
 // ── 8. Split (Doc 06 FR-21): no change — routing forces the queue ─────────────
 
 it('split: the new ticket of a flagged customer is routed into the RG queue whatever department the splitter chose', function () {

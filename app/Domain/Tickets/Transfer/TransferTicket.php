@@ -116,7 +116,7 @@ final class TransferTicket
             Ticket::query()->whereKey($ticket->identifier())->update($update);
             $ticket->refresh();
 
-            if ($queueId !== null) {
+            if ($queueId !== null && $queueId !== $ticket->getAttribute('queue_id')) {   // the same queue: nothing to place
                 $this->placement->place($ticket, $queueId, $actor, 'transfer', $move);
             }
 

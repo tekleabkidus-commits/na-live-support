@@ -95,14 +95,6 @@ final class DeleteDepartmentWizard
                 throw new RestructureRefused('replacement_rg_required', 'this department holds the RG queue — a replacement RG target queue in another department is required (FR-01)');
             }
         }
-        // N-11 / BR-02 (the choice that moves nothing): tickets of this department that sit in the
-        // is_rg queue of ANOTHER department would be pulled out of it by this move — refuse until they are finished.
-        $heldElsewhere = (clone $this->inventory->ticketsOfDepartment($departmentId))
-            ->whereIn('queue_id', DB::table('queues')->where('is_rg', true)->where('department_id', '!=', $departmentId)->select('id'))->count();
-        if ($heldElsewhere > 0) {
-            // The code and the text name no queue: the operator may not know why (Doc 08 BR-03).
-            throw new RestructureRefused('open_tickets_must_finish_first', 'this department still has open tickets that must be finished first');
-        }
         foreach ($inv['rules'] as $rule) {
             $ok = false;
             foreach ((array) ($choices['rules'] ?? []) as $c) {
@@ -117,7 +109,7 @@ final class DeleteDepartmentWizard
 
         $moved = ['moved' => 0, 'chunks' => 0];
         if ($target !== null) {   // a target with nothing to move is a no-op move (the counts were checked above)
-            $moved = $this->mover->move(self::WIZARD, $departmentId, $this->inventory->ticketsOfDepartment($departmentId), $target, $operator, 'org.departments.manage', $betweenChunks, $inv['target']['holds_rg_queue'] ? $replacementRg : null);
+            $moved = $this->mover->move(self::WIZARD, $departmentId, $this->inventory->ticketsOfDepartment($departmentId), $target, $operator, 'org.departments.manage', $betweenChunks, $inv['target']['holds_rg_queue'] ? $replacementRg : null, $departmentId);
         }
 
         $deletedQueues = [];
