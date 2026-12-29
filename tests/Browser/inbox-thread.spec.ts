@@ -170,6 +170,82 @@ test('B12-S01: the lightbox — clean photo opens WITH description + download; t
     await page.getByTestId('lightbox-close').click();
 });
 
+test('repair (Doc 04 T-04/SEC-04): a stored CLEAN file has an open button; the viewer links to the staff door, and the door answers a fresh signed link — the thread answer carries no storage key', async ({
+    page,
+}) => {
+    const threadAnswer = page.waitForResponse(
+        (r) => /\/inbox\/thread\/[0-9a-f-]{36}$/.test(new URL(r.url()).pathname) && r.ok(),
+    );
+    await openThreadFixture(page);
+    expect(await (await threadAnswer).text(), 'the thread answer names a storage key').not.toMatch(
+        /storage_key|fixture-door/,
+    );
+
+    const attachment = page.locator('[data-role="media-attachment"][data-kind="document"]').first();
+    await expect(attachment).toBeVisible();
+    await attachment.click();
+    await expect(page.getByTestId('media-lightbox')).toBeVisible();
+
+    const download = page.getByTestId('lightbox-download');
+    await expect(download).toBeVisible();
+    const downloadHref = await download.getAttribute('href');
+    expect(downloadHref, 'the viewer must link to the staff door').toMatch(
+        /^\/inbox\/media\/[0-9a-f-]{36}\/0\?download=1$/,
+    );
+    const href = (downloadHref ?? '').replace('?download=1', '');
+
+    // The door, asked with the agent's own session: a redirect to a signed
+    // link for the stored file, and never cached.
+    const door = await page.request.get(href ?? '', { maxRedirects: 0 });
+    expect(door.status()).toBe(302);
+    expect(door.headers()['location']).toContain('fixture-door/0.pdf');
+    expect(door.headers()['cache-control']).toContain('no-store');
+
+    // A message that does not exist answers the plain 404.
+    const missing = await page.request.get('/inbox/media/01900000-0000-7000-8000-00000000dead/0', {
+        maxRedirects: 0,
+    });
+    expect(missing.status()).toBe(404);
+});
+
+test('review A/H: Download SAVES the file under a real name and the inbox tab stays — the raw file never replaces the inbox (media lives on another host)', async ({
+    page,
+}) => {
+    await openThreadFixture(page);
+    await page.locator('[data-role="media-attachment"][data-kind="document"]').first().click();
+    const link = page.getByTestId('lightbox-download');
+    await expect(link).toBeVisible();
+    await expect(link, 'a new tab is not how a file is saved').not.toHaveAttribute(
+        'target',
+        '_blank',
+    );
+
+    const [saved] = await Promise.all([page.waitForEvent('download'), link.click()]);
+    expect(saved.suggestedFilename()).toMatch(/^document-[0-9a-f]{8}-1\.pdf$/);
+    expect(new URL(saved.url()).host, 'the file comes from the media host').not.toBe(
+        new URL(page.url()).host,
+    );
+
+    // The inbox is still the inbox: same tab, same page, the viewer still open.
+    expect(new URL(page.url()).pathname).toMatch(/^\/inbox/);
+    await expect(page.getByTestId('media-lightbox')).toBeVisible();
+    await expect(page.getByTestId('inbox-workspace')).toBeVisible();
+    expect(page.context().pages()).toHaveLength(1);
+});
+
+test('review G: a file the browser cannot play says so AND keeps its Download', async ({
+    page,
+}) => {
+    await openThreadFixture(page);
+    await page.locator('[data-role="media-attachment"][data-kind="video"]').first().click();
+    await expect(page.getByTestId('lightbox-failed')).toBeVisible();
+    await expect(page.getByTestId('lightbox-download')).toBeVisible();
+    await expect(page.getByTestId('lightbox-download')).toHaveAttribute(
+        'href',
+        /^\/inbox\/media\/[0-9a-f-]{36}\/0\?download=1$/,
+    );
+});
+
 test('B12-S02: the edited marker opens preserved history for the capability holder (Super Admin fixture); revisions render oldest truth', async ({
     page,
 }) => {
