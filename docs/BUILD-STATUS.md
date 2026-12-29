@@ -874,6 +874,22 @@ Laravel Cloud were not practised. The worker's memory was measured idle only (1.
 - A file held for good (scanner down for more than 15 minutes) is never scanned again; the customer sends it again.
 - With AI off, the first automatic answer still introduces itself as an AI (N-08), then hands over.
 
+## LAUNCH PREP — THE TEST REGISTER SAYS WHAT EACH TEST PROVES (2026-12-29; register and documents only; Doc 19 FR-02, CLAUDE.md §2)
+
+`registries/traceability.yaml` was read again against the tests, row by row. No test and no product code changed.
+
+- **18 rows** go from `covered` to `partial`. Each now says what is covered, and what is recorded as not yet covered.
+- **2 new rows:** Doc 01 SEC-06 (an id of another company answers like an id that does not exist) and Doc 06 BR-01 (tickets
+  are never deleted), both `partial`.
+- **Four rows stay `covered`** with a note (Doc 01 AC-02 and T-05, Doc 02 SEC-08, Doc 14 AC-05). Doc 01 AC-01 names four more tests.
+- **Doc 14 AC-07** no longer names a measured difference. The drill measures first-try timing; the reserve is proven in
+  `TokenBucketTest`; the broadcast load of the drill is recorded as not yet representative.
+- **Doc 17 has no row yet.** Its first row would ask for all ten of its criteria, and the document is not started. What exists
+  today: the application cannot change or delete an audit entry (`tests/Isolation/GrantPhysicsTest.php`). The hash chain of
+  AC-03 is not built.
+
+Four rows are looked at again after open work is merged: Doc 07 AC-04 and AC-09, Doc 11 AC-01, and a row for CLAUDE.md N-11.
+
 ## FIRST LIVE DAY — THE REPLY CLOCKS STOP WHEN AN AGENT ANSWERS (2026-12-28; Doc 12 FR-09, Doc 06 FR-24, Doc 07 FR-21; not a document close-out)
 
 **The bug.** `SlaLifecycleConsumer` looked for the author `staff`. `messages.author_type` can only hold `customer`, `agent`,
