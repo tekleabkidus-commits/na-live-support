@@ -35,6 +35,7 @@ const cooldownLeft = ref(0);
 const announcement = ref('');
 let refreshTimer: number | null = null;
 let cooldownTimer: number | null = null;
+let closed = false; // the tab belongs to one chat: once that chat is left, it asks no more
 
 function fill(template: string | undefined, vars: Record<string, string>): string {
     let out = template ?? '';
@@ -145,7 +146,7 @@ async function loadPanel(): Promise<void> {
         panel.value = next;
         failed.value = false;
         staleAt.value = null;
-        if (next.summary_state === 'refreshing' && refreshTimer === null) {
+        if (next.summary_state === 'refreshing' && refreshTimer === null && !closed) {
             refreshTimer = window.setTimeout(() => {
                 refreshTimer = null;
                 void loadPanel();
@@ -188,7 +189,7 @@ async function run(): Promise<void> {
         if (next.state === 'cooldown') {
             // A06: the previous draft stays; Regenerate counts down in place.
             card.value = previous && previous.state !== 'pending' ? previous : null;
-            startCooldown(next.retry_after_seconds ?? 5);
+            if (!closed) startCooldown(next.retry_after_seconds ?? 5);
             announcement.value = props.t.state_cooldown ?? '';
         } else {
             card.value = next;
@@ -293,6 +294,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+    closed = true;
     if (refreshTimer !== null) window.clearTimeout(refreshTimer);
     if (cooldownTimer !== null) window.clearInterval(cooldownTimer);
 });

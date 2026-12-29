@@ -177,13 +177,13 @@ const tAiFlat = computed<Record<string, string>>(() => {
     return out;
 });
 const threadPaneRef = ref<InstanceType<typeof ThreadPane> | null>(null);
-function insertAiIntoComposer(
-    text: string,
-    kind: string,
-    artifactId: string,
-    mode: 'reply' | 'note' = 'reply',
-): void {
-    threadPaneRef.value?.insertAi(text, kind, artifactId, mode);
+/** The Copilot tab's way into the reply box — of ITS chat: an answer that comes late goes nowhere. */
+function insertAiInto(conversationId: string | null) {
+    return (text: string, kind: string, artifactId: string): void => {
+        if (conversationId === activeThread.value) {
+            threadPaneRef.value?.insertAi(text, kind, artifactId, 'reply');
+        }
+    };
 }
 const aiOff = computed(() => props.aiBanner?.off ?? []);
 function aiBannerText(): string {
@@ -350,8 +350,7 @@ function livePrefs(): NotifierPrefs {
 // through the FR-15 deep-link door otherwise.
 function onBellThread(payload: { ticketId: string; conversationId: string | null }): void {
     if (payload.conversationId) {
-        activeThread.value = payload.conversationId;
-        mobileScreen.value = 'thread';
+        openChat(payload.conversationId, payload.ticketId);
         return;
     }
     window.location.assign('/inbox/t/' + payload.ticketId);
@@ -418,8 +417,35 @@ const drawerOpen = ref(false);
 const activeView = ref('my_open');
 
 // FR-15: the open thread — deep links arrive resolved (initialThread),
-// list rows open it in place.
-const activeThread = ref<string | null>(props.initialThread?.conversation_id ?? null);
+// list rows open it in place. Only openChat() writes this, so the chat, the ticket it was
+// opened by, the message it is anchored at and the lit row always change together.
+const openedChat = ref<{
+    conversationId: string;
+    ticketId: string | null;
+    messageId: string | null;
+} | null>(
+    props.initialThread
+        ? {
+              conversationId: props.initialThread.conversation_id,
+              ticketId: props.initialThread.ticket_id ?? null,
+              messageId: null,
+          }
+        : null,
+);
+const activeThread = computed(() => openedChat.value?.conversationId ?? null);
+const activeAnchor = computed(() => openedChat.value?.messageId ?? null);
+
+/** EVERY way to open a chat: a row, the keyboard, the bell, the search, the merged banner. */
+function openChat(
+    conversationId: string,
+    ticketId: string | null = null,
+    messageId: string | null = null,
+): void {
+    openedChat.value = { conversationId, ticketId, messageId };
+    // US-01/D1: the keys act on the lit row. An older light would keep them on another chat.
+    list.activeId = ticketId !== null && ticketId in list.rows ? ticketId : null;
+    mobileScreen.value = 'thread';
+}
 
 // FR-04/FR-29/T-02 (ADR 0033): the live feed — new messages, tickets, counts and rights.
 const live = useLiveInbox({
@@ -467,20 +493,21 @@ watch(activeThread, () => {
     void lookUpCustomer();
 });
 void lookUpCustomer(); // the first chat keeps the dot the server rendered for it
+const customerPanelRef = ref<InstanceType<typeof CustomerPanel> | null>(null);
+const customerTab = ref<'profile' | 'notes' | 'files'>('profile'); // stays chosen from customer to customer
+/** Saved for this customer. By then another chat may be open: of somebody else, or of the same person. */
+function customerSaved(customerId: string, change: { display_name?: string | null }): void {
+    const name = change.display_name;
+    if (panelCustomerId.value === customerId) {
+        customerPanelRef.value?.take(change);
+        if (typeof name === 'string') threadPaneRef.value?.rename(name.trim());
+    }
+    // A thread that was asked for before the save may still bring the old name: ask once more.
+    if (typeof name === 'string') connection.threadLiveTick += 1;
+}
 
-const activeAnchor = ref<string | null>(null);
-const activeTicketMeta = ref<{ number: number | string } | null>(null);
-
-function openThread(payload: {
-    ticketId: string;
-    conversationId: string;
-    number?: number | string | null;
-}): void {
-    activeAnchor.value = null;
-    activeTicketMeta.value = payload.number != null ? { number: payload.number } : null;
-    activeThread.value = payload.conversationId;
-    activeTicketId.value = payload.ticketId;
-    mobileScreen.value = 'thread';
+function openThread(payload: { ticketId: string; conversationId: string }): void {
+    openChat(payload.conversationId, payload.ticketId);
 }
 
 // FR-23: ⌘K / Ctrl-K opens the palette — since step 13 it rides the ONE
@@ -498,20 +525,14 @@ function onPaletteView(key: string): void {
     activeView.value = key.includes('-') ? 'saved:' + key : key;
     paletteOpen.value = false;
 }
-function onPaletteThread(conversationId: string): void {
-    activeAnchor.value = null;
-    activeTicketMeta.value = null;
-    activeThread.value = conversationId;
-    mobileScreen.value = 'thread';
+function onPaletteThread(conversationId: string, ticketId: string): void {
+    openChat(conversationId, ticketId);
     paletteOpen.value = false;
 }
 
 // FR-25: a message hit opens ANCHORED + highlighted.
 function onPaletteMessage(payload: { conversationId: string; messageId: string }): void {
-    activeAnchor.value = payload.messageId;
-    activeTicketMeta.value = null;
-    activeThread.value = payload.conversationId;
-    mobileScreen.value = 'thread';
+    openChat(payload.conversationId, null, payload.messageId);
     paletteOpen.value = false;
 }
 
@@ -656,6 +677,12 @@ const panelTicket = computed(() => {
     const live = rows.filter((row) => PANEL_LIVE.includes(String(row.status ?? '')));
     return ((live.length > 0 ? live[live.length - 1] : rows[rows.length - 1]) ?? null) as never;
 });
+const panelTicketId = computed(() => (panelTicket.value as PanelTicketRow | null)?.id ?? null);
+// ⌘K names the ticket its action works on; while the thread loads, none is named.
+const activeTicketMeta = computed(() => {
+    const ticket = panelTicket.value as PanelTicketRow | null;
+    return ticket === null ? null : { number: ticket.number };
+});
 // FS-01 (step 14): the staleness banner's live state — seeded by the page
 // prop, refreshed by every 30 s heartbeat. The banner needs BOTH staleness
 // past the threshold AND pending work (a quiet stack is not an outage).
@@ -745,8 +772,9 @@ function onPanelChanged(): void {
 const actionToast = ref('');
 
 // The map's ticket actions target the ACTIVE LIST ROW when one is lit,
-// else the open thread's ticket (Gmail's semantics, US-01's shift).
-const activeTicketId = ref<string | null>(props.initialThread?.ticket_id ?? null);
+// else the open thread's ticket (Gmail's semantics, US-01's shift): the one the panel shows,
+// and until the thread is loaded the one it was opened by.
+const activeTicketId = computed(() => panelTicketId.value ?? openedChat.value?.ticketId ?? null);
 // D1 (advisor ruling 2026-08-13): a lit id whose row has LEFT the view is
 // not "lit" — the store clears it on refetch/flush, and these resolvers
 // fall back to the open thread rather than dereferencing a ghost. The old
@@ -792,6 +820,14 @@ const palette = ref<{
     currentTags: string[];
 }>({ kind: null, items: [], currentTags: [] });
 
+// What the open palette works on. It is fixed when the palette opens (as the bulk one's target is):
+// a row that leaves the list, or another chat, does not change it any more.
+type ActionTarget = { ticketId: string | null; conversationId: string | null };
+let actionTarget: ActionTarget = { ticketId: null, conversationId: null };
+function targetNow(): ActionTarget {
+    return { ticketId: currentTicketId(), conversationId: currentConversationId() };
+}
+
 // The list always belongs to the LATEST search, whatever order the answers arrive in: a new
 // search empties it at once, and an answer to any older search (or to a palette closed since)
 // is dropped. Row and bulk palettes both come through here.
@@ -825,6 +861,7 @@ function closeActionPalette(): void {
 
 async function openAssignPalette(): Promise<void> {
     if (!props.can.tickets_assign || !requireTarget(currentTicketId())) return;
+    actionTarget = targetNow();
     palette.value = { kind: 'assign', items: [], currentTags: [] };
     await searchAssignees('');
 }
@@ -839,6 +876,7 @@ function searchAssignees(q: string): Promise<void> {
 
 function openPriorityPalette(): void {
     if (!props.can.tickets_priority_change || !requireTarget(currentTicketId())) return;
+    actionTarget = targetNow();
     palette.value = {
         kind: 'priority',
         currentTags: [],
@@ -851,7 +889,8 @@ function openPriorityPalette(): void {
 
 async function openTagPalette(): Promise<void> {
     if (!props.can.tickets_tags_manage || !requireTarget(currentTicketId())) return;
-    const id = currentTicketId();
+    actionTarget = targetNow();
+    const id = actionTarget.ticketId;
     const row = id ? list.rows[id] : null;
     palette.value = {
         kind: 'tags',
@@ -870,6 +909,7 @@ function searchTags(q: string): Promise<void> {
 
 function openSnoozePalette(): void {
     if (!props.can.tickets_status_change || !requireTarget(currentConversationId())) return;
+    actionTarget = targetNow();
     palette.value = {
         kind: 'snooze',
         currentTags: [],
@@ -885,8 +925,7 @@ function openSnoozePalette(): void {
 
 async function onPalettePick(id: string): Promise<void> {
     const kind = palette.value.kind;
-    const ticketId = currentTicketId();
-    const conversationId = currentConversationId();
+    const { ticketId, conversationId } = actionTarget;
     // Unit D: a bulk-armed palette routes its pick into the bulk flow —
     // the SAME picker component, a different door (no second implementation).
     if (paletteBulk.value && (kind === 'assign' || kind === 'priority' || kind === 'tags')) {
@@ -962,7 +1001,7 @@ async function onPalettePick(id: string): Promise<void> {
 }
 
 async function onPaletteRemoveTag(tag: string): Promise<void> {
-    const ticketId = currentTicketId();
+    const { ticketId } = actionTarget;
     if (!ticketId) return;
     palette.value.currentTags = palette.value.currentTags.filter((current) => current !== tag);
     const result = await runCommand({
@@ -1231,12 +1270,7 @@ onMounted(() => {
             const id = list.activeId;
             const row = id ? list.rows[id] : null;
             if (id && row) {
-                activeTicketId.value = id;
-                openThread({
-                    ticketId: id,
-                    conversationId: String(row.conversation_id),
-                    number: (row.number ?? null) as number | string | null,
-                });
+                openChat(String(row.conversation_id), id);
             }
         },
         selectActive: () => {
@@ -1742,6 +1776,7 @@ function dismissCoach(): void {
                 <ContextPanel :badges="liveBadges" :t="{ tabs: t.tabs, shell: t.shell }">
                     <template #ticket>
                         <TicketPanel
+                            :key="panelTicketId ?? ''"
                             :ticket="panelTicket"
                             :conversation-id="activeThread"
                             :can="can"
@@ -1755,28 +1790,29 @@ function dismissCoach(): void {
                             @open-operation="openOperation"
                             @open-split="onOpenSplit"
                             @open-unmerge="onOpenUnmerge"
-                            @open-survivor="(cid) => (activeThread = cid)"
+                            @open-survivor="(cid) => openChat(cid)"
                         />
                     </template>
                     <template #customer>
                         <CustomerPanel
+                            ref="customerPanelRef"
                             :key="panelCustomerId ?? ''"
+                            v-model:tab="customerTab"
                             :customer-id="panelCustomerId"
                             :lookup="customerLookup"
                             :t="tCustomers"
+                            :saved="customerSaved"
                             @look-up-again="lookUpCustomer"
-                            @renamed="(name) => threadPaneRef?.rename(name)"
                         />
                     </template>
                     <!-- S09 step 12 (countersigned packet): the Copilot slot — only with the Doc 09 props; the slot's own text otherwise. -->
                     <template v-if="tAi && can.ai_copilot_use" #copilot>
                         <CopilotTab
+                            :key="activeThread ?? ''"
                             :conversation-id="activeThread"
                             :can-insert="can.ai_copilot_insert === true"
                             :t="tAiFlat"
-                            :insert="
-                                (text, kind, id) => insertAiIntoComposer(text, kind, id, 'reply')
-                            "
+                            :insert="insertAiInto(activeThread)"
                         />
                     </template>
                 </ContextPanel>
@@ -1792,6 +1828,7 @@ function dismissCoach(): void {
                 <ContextPanel :badges="liveBadges" :t="{ tabs: t.tabs, shell: t.shell }">
                     <template #ticket>
                         <TicketPanel
+                            :key="panelTicketId ?? ''"
                             :ticket="panelTicket"
                             :conversation-id="activeThread"
                             :can="can"
@@ -1805,28 +1842,29 @@ function dismissCoach(): void {
                             @open-operation="openOperation"
                             @open-split="onOpenSplit"
                             @open-unmerge="onOpenUnmerge"
-                            @open-survivor="(cid) => (activeThread = cid)"
+                            @open-survivor="(cid) => openChat(cid)"
                         />
                     </template>
                     <template #customer>
                         <CustomerPanel
+                            ref="customerPanelRef"
                             :key="panelCustomerId ?? ''"
+                            v-model:tab="customerTab"
                             :customer-id="panelCustomerId"
                             :lookup="customerLookup"
                             :t="tCustomers"
+                            :saved="customerSaved"
                             @look-up-again="lookUpCustomer"
-                            @renamed="(name) => threadPaneRef?.rename(name)"
                         />
                     </template>
                     <!-- S09 step 12 (countersigned packet): the Copilot slot — only with the Doc 09 props; the slot's own text otherwise. -->
                     <template v-if="tAi && can.ai_copilot_use" #copilot>
                         <CopilotTab
+                            :key="activeThread ?? ''"
                             :conversation-id="activeThread"
                             :can-insert="can.ai_copilot_insert === true"
                             :t="tAiFlat"
-                            :insert="
-                                (text, kind, id) => insertAiIntoComposer(text, kind, id, 'reply')
-                            "
+                            :insert="insertAiInto(activeThread)"
                         />
                     </template>
                 </ContextPanel>
@@ -2079,6 +2117,7 @@ function dismissCoach(): void {
                         <ContextPanel :badges="liveBadges" :t="{ tabs: t.tabs, shell: t.shell }">
                             <template #ticket>
                                 <TicketPanel
+                                    :key="panelTicketId ?? ''"
                                     :ticket="panelTicket"
                                     :conversation-id="activeThread"
                                     :can="can"
@@ -2092,28 +2131,28 @@ function dismissCoach(): void {
                                     @open-operation="openOperation"
                                     @open-split="onOpenSplit"
                                     @open-unmerge="onOpenUnmerge"
-                                    @open-survivor="(cid) => (activeThread = cid)"
+                                    @open-survivor="(cid) => openChat(cid)"
                                 />
                             </template>
                             <template #customer>
                                 <CustomerPanel
+                                    ref="customerPanelRef"
                                     :key="panelCustomerId ?? ''"
+                                    v-model:tab="customerTab"
                                     :customer-id="panelCustomerId"
                                     :lookup="customerLookup"
                                     :t="tCustomers"
+                                    :saved="customerSaved"
                                     @look-up-again="lookUpCustomer"
-                                    @renamed="(name) => threadPaneRef?.rename(name)"
                                 />
                             </template>
                             <template v-if="tAi && can.ai_copilot_use" #copilot>
                                 <CopilotTab
+                                    :key="activeThread ?? ''"
                                     :conversation-id="activeThread"
                                     :can-insert="can.ai_copilot_insert === true"
                                     :t="tAiFlat"
-                                    :insert="
-                                        (text, kind, id) =>
-                                            insertAiIntoComposer(text, kind, id, 'reply')
-                                    "
+                                    :insert="insertAiInto(activeThread)"
                                 />
                             </template>
                         </ContextPanel>

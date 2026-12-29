@@ -371,6 +371,22 @@ were red on the old code, and each part of the check that is taken out turns its
 
 **For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.
 
+## LAUNCH PREP — THE INBOX ACTS ON THE OPEN CHAT (2026-12-29; Doc 07 US-01, FR-23, FR-31; Doc 08 FR-21; Doc 09 FR-14)
+
+- Every way of opening a chat (a row, J/K with O, the bell, a search hit, the banner of a merged ticket) goes through
+  one function in `Workspace.vue`. The keys I, P, T, S and E work on the chat that is open. A row lit by J/K and not
+  opened stays their target (US-01; the ruling of 2026-08-13 is unchanged).
+- The window of P, T, A and S keeps the ticket it was opened for until the choice is made. Ctrl+K names the ticket of
+  the open chat, and offers no "Resolve" while that chat is loading.
+- The ticket panel starts new for every ticket and the Copilot tab for every chat; an answer that comes late for the
+  chat before is not used.
+- The Customer tab keeps the chosen inner tab (Notes, Files) from customer to customer, and a name whose save ends
+  after a switch is shown wherever that customer is open.
+
+**Proven** — `inbox-acts-on-open-chat.spec.ts` (12; 11 red on the page before, the twelfth holds US-01) and four more
+in `inbox-customer-switch.spec.ts` (3 red on the page before, the fourth holds "another customer's chat is untouched").
+In these tests the action doors and the Copilot doors answer from the test; the server was not changed.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced

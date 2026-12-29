@@ -248,6 +248,96 @@ test('a name typed for one player is never offered for the next one', async ({ p
     await expect(page.getByTestId('edit-display_name')).toHaveCount(0);
 });
 
+test('the chosen inner tab stays chosen for the next customer', async ({ page }) => {
+    await startAt(page, SELAM);
+    await page.getByTestId('tab-files').click();
+    await switchTo(page, ABEL);
+    await expect(personName(page)).toHaveText(ABEL_NAME);
+    await expect(page.getByTestId('tab-files')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('files-section')).toBeVisible();
+
+    await page.getByTestId('tab-notes').click();
+    await switchTo(page, SELAM);
+    await expect(personName(page)).toHaveText(SELAM_NAME);
+    await expect(page.getByTestId('tab-notes')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('notes-section')).toBeVisible();
+});
+
+test.describe('a name whose save ends after a switch', () => {
+    const NEW_NAME = 'Selam Renamed';
+    test.afterEach(() => {
+        artisan('db:seed', '--class=Database\\Seeders\\CustomerBrowserSeeder', '--force');
+    });
+
+    /** Types the new name in Selam's panel; its save waits on the way to the server. */
+    async function saveOnItsWay(page: Page) {
+        const save = await hold(
+            page,
+            new RegExp(`/api/staff/customers/${scene(SELAM).customer}/profile$`),
+        );
+        await startAt(page, SELAM);
+        await expect(personName(page)).toHaveText(SELAM_NAME);
+        await personName(page).click();
+        await page.getByTestId('edit-display_name').fill(NEW_NAME);
+        await page.keyboard.press('Enter');
+        await save.asked;
+
+        return save;
+    }
+
+    test('back in the same chat: the panel and the head of the chat take the new name', async ({
+        page,
+    }) => {
+        const save = await saveOnItsWay(page);
+        await switchTo(page, ABEL);
+        await expect(personName(page)).toHaveText(ABEL_NAME);
+        await switchTo(page, SELAM);
+        await expect(personName(page)).toHaveText(SELAM_NAME);
+
+        save.release();
+        await expect(personName(page)).toHaveText(NEW_NAME);
+        await expect(page.getByTestId('thread-customer-name')).toHaveText(NEW_NAME);
+    });
+
+    test('in another chat of the same customer, with the older answer still on its way', async ({
+        page,
+    }) => {
+        // The page is told that the other chat belongs to the same customer.
+        await page.route(lookUpOf(ABEL), (route) =>
+            route.fulfill({ json: { customer: false, customer_id: scene(SELAM).customer } }),
+        );
+        const save = await saveOnItsWay(page);
+        // The panel's answer is read before the save and arrives after it.
+        let read = (): void => undefined;
+        let deliver = (): void => undefined;
+        const isRead = new Promise<void>((resolve) => (read = resolve));
+        const delivered = new Promise<void>((resolve) => (deliver = resolve));
+        await page.route(`**/customers/${scene(SELAM).customer}/panel`, async (route) => {
+            const response = await route.fetch();
+            read();
+            await delivered;
+            await route.fulfill({ response });
+        });
+        await switchTo(page, ABEL);
+        await isRead;
+        save.release();
+        await (await save.answered).finished();
+        deliver();
+        await expect(personName(page)).toHaveText(NEW_NAME);
+    });
+
+    test('in the chat of another customer nothing changes', async ({ page }) => {
+        const save = await saveOnItsWay(page);
+        await switchTo(page, ABEL);
+        await expect(personName(page)).toHaveText(ABEL_NAME);
+        save.release();
+        await (await save.answered).finished();
+        await page.waitForTimeout(300); // the page has drawn whatever it does with the answer
+        await expect(personName(page)).toHaveText(ABEL_NAME);
+        await expect(page.getByTestId('thread-customer-name')).toHaveText(ABEL_NAME);
+    });
+});
+
 for (const [where, width, open] of [
     ['drawer', 1100, 'context-drawer-toggle'],
     ['sheet', 375, 'mobile-context-trigger'],
