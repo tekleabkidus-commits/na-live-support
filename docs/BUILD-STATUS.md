@@ -982,7 +982,8 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 
 **Numbers** (joined with main `8c593088`): full suite (GitHub Stage 3's command, every folder, run alone): 3044 run against
 3044 listed; 3031 passed, 13 skipped, 0 failed. `make gates` (alone): 17 of 17. PHPStan: no errors. Pint: pass. Then joined with
-main `66ffa99f`: @@JOIN@@
+main `66ffa99f`: isolation and integration 283 passed, 4 skipped; routing, org, tickets, SMS, RBAC and security 992 passed, 8 skipped;
+0 failed; gates 17 of 17; PHPStan no errors. No full run of our own on this last state.
 
 **KNOWN LIMITS**
 - A query made while the database is away fails; it is not repeated.
