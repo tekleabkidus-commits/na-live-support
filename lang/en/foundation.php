@@ -76,6 +76,9 @@ return [
         'reopen_confirmation_required' => 'The ticket is resolved — confirm to reopen and send',
         'transition_rejected' => 'The status change was refused',
         'conversation_blocked' => 'This conversation cannot receive replies',
+        'queued_send_owner_mismatch' => 'This waiting message belongs to another person and was not sent',
+        'idempotency_key_reused' => 'This send was already used for a different message — nothing was sent',
+        'transition_not_applied' => 'The status change was not applied',
         'already_claimed' => 'Someone claimed this ticket first',
     ],
 

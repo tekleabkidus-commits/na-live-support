@@ -155,6 +155,14 @@ enum ErrorCode: string
     case TransitionRejected = 'transition_rejected';
     case ConversationBlocked = 'conversation_blocked';
 
+    // The reply path (Doc 07 FR-29, Doc 04 T-03; owner rulings 2026-12-29).
+    /** A waiting send states who queued it; another signed-in person's is refused. */
+    case QueuedSendOwnerMismatch = 'queued_send_owner_mismatch';
+    /** A key belongs to ONE exact text by ONE author; any other use is refused, nothing sent. */
+    case IdempotencyKeyReused = 'idempotency_key_reused';
+    /** Inside a repeated answer: the ticket is not in the status the first attempt asked for. */
+    case TransitionNotApplied = 'transition_not_applied';
+
     // S07 step 13 — Doc 06 FR-16's claim race surfaces over HTTP: the loser
     // DECIDES on this code (renders "claimed by {name}"), so it is enum-stable.
     case AlreadyClaimed = 'already_claimed';

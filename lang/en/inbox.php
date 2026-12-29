@@ -272,6 +272,7 @@ return [
         'sent' => 'Sent',
         'transition_failed' => 'Reply sent — the status change was refused: :detail',
         'transition_retry' => 'Retry status change',
+        'transition_not_applied' => 'the ticket is now :state',
         'closing_strip' => 'Reply window closes in :time',
         'expired_title' => 'The reply window has expired',
         'expired_hint' => 'Only the customer can reopen this conversation by writing again.',

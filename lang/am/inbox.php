@@ -266,6 +266,7 @@ return [
         'sent' => 'ተልኳል',
         'transition_failed' => 'መልሱ ተልኳል — የሁኔታ ለውጡ ተከልክሏል፦ :detail',
         'transition_retry' => 'የሁኔታ ለውጥ እንደገና ሞክር',
+        'transition_not_applied' => 'ቲኬቱ አሁን ያለበት ሁኔታ፦ :state',
         'closing_strip' => 'የመልስ መስኮቱ በ:time ውስጥ ይዘጋል',
         'expired_title' => 'የመልስ መስኮቱ አብቅቷል',
         'expired_hint' => 'ደንበኛው እንደገና በመጻፍ ብቻ ውይይቱን መክፈት ይችላል።',
