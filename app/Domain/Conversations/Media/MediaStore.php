@@ -57,8 +57,13 @@ final class MediaStore
 
     /**
      * A fresh signed URL (TTL 10 min, T-04) — for CLEAN items only (SEC-04).
+     *
+     * `$downloadName` signs the link so the store answers it as an ATTACHMENT
+     * with that file name (Doc 04 SEC-01's attachment disposition): the
+     * browser saves the file instead of opening raw customer bytes in a tab.
+     * Null = unchanged, for the viewer's own <img>/<audio>/<video>.
      */
-    public function signedUrl(string $storageKey, string $scanStatus): string
+    public function signedUrl(string $storageKey, string $scanStatus, ?string $downloadName = null): string
     {
         if ($scanStatus !== 'clean') {
             throw new DomainException(sprintf(
@@ -78,6 +83,9 @@ final class MediaStore
         return $this->filesystems->disk($this->disk)->temporaryUrl(
             $storageKey,
             CarbonImmutable::now('UTC')->addSeconds($this->signedUrlTtlSeconds),
+            $downloadName === null ? [] : [
+                'ResponseContentDisposition' => sprintf('attachment; filename="%s"', preg_replace('/[^A-Za-z0-9._-]/', '_', $downloadName)),
+            ],
         );
     }
 }

@@ -152,13 +152,19 @@ final class StatusNotificationsController extends Controller
                     ->exists();
         }
 
+        // The REAL status rides the answer (repair, FR-28): a page that slept
+        // past the 90 s window was set Away server-side and gets no more
+        // tickets — the dot must say so. Read AFTER the beat: a row nobody
+        // materialized yet is still truthfully online; a row already away
+        // stays away (a heartbeat never brings an agent back by itself —
+        // the page offers "Go online").
         return new JsonResponse([
             'ok' => true,
             'projector_stale_seconds' => $stale,
             'projector_pending' => $pending,
             // Doc 05 FR-09/SEC-04: an inbox left open all day must still turn red.
             'connection_alerts' => app(ConnectionAlerts::class)->forBanner(),
-        ]);
+        ] + $this->withAttributionName($this->status->current($user->identifier())));
     }
 
     /** Doc 03 supervision.agent_status.force — audited, attributed. */
