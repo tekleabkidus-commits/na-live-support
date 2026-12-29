@@ -245,6 +245,9 @@ test('B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE 
     await expect(page.getByTestId('customer-rg-banner')).toHaveRole('note');
 
     // E03: absence, not redaction — same thread, the viewer without the key.
+    // Leave the inbox first: without its cookies the open page goes to the sign-in page by itself, at the
+    // same moment as login() does, and the browser refuses one of the two (CI run 459).
+    await page.goto('about:blank');
     await page.context().clearCookies();
     await login(page, NO_RG_VIEWER);
     await page.goto(`/inbox/c/${conv('chat-s08-dawit')}`);

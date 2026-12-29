@@ -75,6 +75,14 @@ const infected = (): boolean => props.media.scan_status === 'infected';
                 @error="failed = true"
             ></video>
 
+            <audio
+                v-else-if="(media.kind === 'voice' || media.kind === 'audio') && !failed"
+                data-testid="lightbox-audio"
+                :src="media.url"
+                controls
+                @error="failed = true"
+            ></audio>
+
             <p v-if="failed" data-testid="lightbox-failed" class="text-sm text-white">
                 {{ t.media_failed }}
             </p>
@@ -88,11 +96,16 @@ const infected = (): boolean => props.media.scan_status === 'infected';
                 {{ media.alt_text }}
             </p>
 
+            <!-- Download asks the door for an ATTACHMENT link (file name, saved by
+                 the browser): the inbox tab never navigates to the raw file. It
+                 stays when the browser cannot show or play the file — that is
+                 when the agent needs it most. -->
             <a
-                v-if="!failed && media.url"
+                v-if="media.url"
                 data-testid="lightbox-download"
-                :href="media.url"
+                :href="media.url + '?download=1'"
                 download
+                rel="noreferrer"
                 class="mt-3 rounded border border-white/40 px-2 py-1 text-xs text-white"
             >
                 {{ t.lightbox_download }}
