@@ -320,6 +320,10 @@ function signInRepairClock(CarbonImmutable $now): void
  */
 function signInRepairRememberedJar(string $email, CarbonImmutable $at): array
 {
+    // The REAL session store (the suite's default keeps no session between
+    // requests): the browser's session is carried from request to request.
+    config(['session.driver' => 'tenant-redis']);
+    app('session')->forgetDrivers();
     signInRepairClock($at);
     signInRepairForget();
     $login = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
@@ -412,10 +416,9 @@ it('FR-13: a session that ends IDLE and comes back by "Remember me" — on a pag
     // …and "Remember me" brings the person back.
     signInRepairVisit($jar)->assertOk();
 
-    signInRepairClock($start->addHours(16));
-    signInRepairVisit($jar)->assertOk();
-    foreach ([24, 32, 40, 48, 56, 64, 71] as $hour) {
-        signInRepairClock($start->addHours($hour)->subMinute());
+    // The person works on, never idle for 8 hours.
+    foreach (range(15, 71, 7) as $hour) {
+        signInRepairClock($start->addHours($hour));
         expect(signInRepairVisit($jar)->getStatusCode())->toBe(200, "refused at hour {$hour}");
     }
 

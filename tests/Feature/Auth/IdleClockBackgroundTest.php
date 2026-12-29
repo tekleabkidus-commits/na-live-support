@@ -142,3 +142,17 @@ it('a session with NO activity mark gets one even from a background request — 
 
     expect(session()->get(SessionLifetimePolicy::LAST_ACTIVITY_AT))->toBe($now->toIso8601String());
 });
+
+it('CONTROL: setting the status by hand IS a person\'s action — it moves the idle clock', function (): void {
+    [, $user] = idleClockUser('idle-sets@fixture.example');
+    $start = CarbonImmutable::parse('2026-12-29T08:00:00Z');
+
+    CarbonImmutable::setTestNow($action = $start->addMinutes(100));
+    idleClockForget();
+    test()->actingAs($user, 'staff')->withSession([
+        SessionLifetimePolicy::ESTABLISHED_AT => $start->toIso8601String(),
+        SessionLifetimePolicy::LAST_ACTIVITY_AT => $start->toIso8601String(),
+    ])->postJson('https://localhost/inbox/status', ['status' => 'away'])->assertSuccessful();
+
+    expect(session()->get(SessionLifetimePolicy::LAST_ACTIVITY_AT))->toBe($action->toIso8601String());
+});
