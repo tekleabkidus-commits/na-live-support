@@ -270,13 +270,48 @@ test files gave **53 passed (407 assertions)**; browser — 9 new and 3 adapted 
 for the second review: 7 failed, then 7 passed. Outputs: `after-lead-review-server.txt`, `after-lead-review-browser.txt`,
 `after-second-review-browser.txt`, `final-state.txt`.
 
+**Third round: after the lead session's second review (2026-12-29, same pull request) — the bar was "nowhere worse than before this pull request"**
+
+The lead session reviewed the repairs again and compared them with the code on main. The exact rules of this
+change (one key per text, a draft cleared only when it belongs to the sent text) had edges that main's blunt rules
+(one key per reply box, every draft cleared at every send) did not have. Each edge that was worse than main got a
+test that failed first, then the smallest repair. The larger rebuild of the waiting reply is **not** in this pull
+request; **known limits of the waiting reply are recorded and belong to the planned rebuild**.
+
+| Point | What was wrong | Repair | Proven by |
+|---|---|---|---|
+| 1 | A reply with a blank at its end got a second key when it was sent again after a lost answer (the server stores it without the blank) | The key belongs to the text as the server stores it. The page carries the framework's list of characters that are taken off the ends (`resources/js/lib/sendSeries.ts`); a Pest test measures the framework and fails when the two lists differ | browser R-1a, R-1b; `tests/Unit/Inbox/ServerTrimListTest.php` (also shown red with one entry removed) |
+| 2 | A send that failed after the agent had left and come back to the same text was put on the waiting list although the text stood in the reply box again | When the box of that conversation shows the text (as it was, or typed on), nothing is put on the waiting list; the box keeps the text under its key and says "Not sent" (and asks Doc 06 EC-08's question itself when that was the answer) | browser R-2a, R-2b |
+| 3 | The line "Not sent — … Your text is still here" was shown also when the box no longer held the text | The two lines no longer say where the text is; the two "your first text" lines say "may" (en + am) | wording only |
+| 4 | The saved beginning of a reply came back as a draft when the save of the whole text had not arrived | `DraftStore::clearSent` clears a draft that is the sent text, the beginning of it, or the earlier state the page names; the page names the last draft the server answered for when its newer save failed | Pest "FR-20 (review 4)"; browser R-4a, R-4b |
+| 5 | Adding a note (also a Copilot summary inserted as a note) deleted the draft of a reply the agent had begun | A note names no earlier draft; the note door clears only a draft that is the note's own text or its beginning | Pest "N-04 (review 5)"; browser R-5a, R-5b |
+| 6 | A note that could not be saved was written as the customer-reply draft when the agent had switched to Reply meanwhile (N-04) | After a send, only a reply that still stands in the reply box is saved as a draft | browser R-6 |
+| 7 | A repeated reply left the draft of its own text behind | The repeat clears the draft of its own text, as the first answer would have; a newer text keeps its draft (ruling H, clarified in the answers file) | Pest "FR-20 (review 7)" |
+| 8 | A newer text written while Doc 06 EC-08's question was open lost its saved draft when the question was answered "send" | The confirmed send names only the earlier draft of the reply the question is about | browser R-8a (through the waiting list), R-8b (directly) |
+| 9 | A waiting note that went out emptied a reply box that held the same words | A box lets go of text of its own kind only; the reply keeps its words, and its draft is saved again | browser R-9 |
+| 10 | A reply typed and sent at once was lost when the page was reloaded or closed while the send was still on its way and never arrived | The page saves that text as the draft when it goes; sent again from the same tab it is the same send | browser R-10 |
+| — | Five guards of this change had no test of their own | tests only | browser P-1 to P-5 |
+
+Also in this round: the join with main's outbound lanes (`ComposeOutbound` keeps main's `OutboundLanes`; a known
+message is pushed onto its lane again through one method, `pushAgain`), and one seam for tests
+(`window.__inboxComposer.insertAi`, the Copilot insert door as the panel calls it).
+
+Red then green for this round (local; outputs in `third-round-server.txt`, `third-round-browser-red.txt`,
+`third-round-final.txt`):
+- Server: 3 new tests failed on the earlier code, then the composer, draft and note files gave **50 passed (415 assertions)**.
+- Browser: 18 new tests. 13 were red first: 11 failed on the earlier code (`f19ae1f`); R-8b was green there, failed after the repair of point 6 (shown) and passed with point 8; R-10 failed on the joined head. The 5 guard tests passed from the start (they pin what was already right). After the repairs: **97 passed, 0 failed** for `inbox-waiting-sends.spec.ts` + `inbox-offline.spec.ts` + `inbox-composer.spec.ts` (79 before this round + 18); `ai-copilot.spec.ts` + `inbox-store-recovery.spec.ts` 6 passed (one join of main earlier). The other browser files were not run here; GitHub's Stage 4 runs them.
+- `pest --list-tests` on the final state (main `4d86e17` inside): **2967 listed**, exit 0. The reply-path server files on the final state (`tests/Feature/Inbox`, `tests/Feature/Conversations`, `tests/Unit`, note isolation, reply codes): **425 passed (5302 assertions)**.
+- `pest --exclude-group=soak` (GitHub Stage 3's command) was run on this machine one join earlier (commit `518df1e`, 2905 listed there): **2902 run — 2878 passed, 13 skipped, 11 failed**. All 11 are this machine's: 10 need the live-connection server, the TLS chain or the SMS sidecar, which do not run here; 1 (`LaneSupervisorTest`) collides with the lane worker that runs here for the browser tests and gives **5 passed** alone with that worker stopped. **Not repeated on the final state** (after the second join of main and the last page-only commit); GitHub's Stage 3 runs all of it in the full stack.
+- `make gates` (alone, final state): **17 passed, 0 failed, 0 skipped**. Pint PASS, PHPStan "No errors", ESLint 0 errors, vue-tsc clean.
+- R-10 holds the send inside the page: a request held by the test tool is dropped together with the page, and with it the save the page makes while it goes.
+
 **Three status rows corrected (they said DONE and were not, or over-claimed):** Doc 07 SEC-03 → PARTIAL; Doc 04 FR-20 → PARTIAL (no 2 s local draft save exists); Doc 07 FR-29 and R-04 → the "idempotent sends" claim dated and bounded (also the Doc 04 T-03 row and the SESSION-07 step 13 text).
 
 **Not done / not proven / open — read this before relying on it:**
 - **Ruling I(1), sign-out, is NOT live end to end.** This change provides `clearOfflineStore(ownerUserId)` (deletes every kept text of the person, and a late answer cannot bring one back) and `signOutWarning(ownerUserId, t)` (the count and the translated sentence "N replies are waiting and will be deleted."). The sign-out control is built by another session and must call both, in the order warning → show it → clear → sign out. Until then nothing deletes the kept texts at sign-out; rulings I(2)–I(4) hold without it. That the two functions work on a page WITHOUT the inbox is read in the code, not proven by a test: no such page calls them yet.
-- **Open question for the owner:** an older inbox test requires the short technical code of a refusal (for example `forbidden`) to stay visible; the review asked for no machine code. Built: the sentence in words, and the code after it in brackets. To be decided: keep the code, or remove it.
+- The short technical code of a refusal (for example `forbidden`) stays visible in brackets after the sentence in words. Accepted as built by the advisor session under the owner's delegation (2026-12-29); the owner may change it.
 - A text the agent continues BELOW a reply that is still on its way: if the agent leaves and that reply then goes out through the waiting list, the saved draft still begins with the sent part. The agent sees it in the box; nothing is sent by itself.
-- If the save of a half-written draft fails AND the full text is then sent, an older saved state can stay as the draft. The page clears it a moment after the send; only a page that is closed in that moment leaves it.
+- **Known limits of the waiting reply are recorded and belong to the planned rebuild** (its own pull request, after this one).
 - **Fault 1 is not built** (second pull request). "A colleague is typing" is not built, by ruling.
 - Provisional choices, NOT ruled by the owner in this session (the advisor session relayed them as "accepted for the pilot as built"): (a) waiting rows stored by the page from before this repair have no owner — they are never sent, they are counted, deleted and reported ("N queued replies could not be recovered"); (b) a DIRECT press of Send that gets a server error keeps the text in the reply box, says "Not sent", and is not put into the waiting list (unless the agent has left that box meanwhile); (c) one stopped send stops the person's whole waiting list for up to 10 minutes (order kept); (d) time the browser was offline or asleep counts towards the 10 minutes; (e) sign-out deletes only the rows of the person who signs out — hidden rows of a person who never returns stay on the device, unreadable to others through the page.
 - Two requests with one key at the same moment: the one that waits for the lock can, for a moment, show "the status change was refused" although the first one did resolve the ticket (the retry button then succeeds as a no-op). Low; not repaired.

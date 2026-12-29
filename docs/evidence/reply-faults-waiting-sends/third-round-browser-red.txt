@@ -1,0 +1,333 @@
+== BROWSER, red on the earlier code (f19ae1f page and server; only the test hook added): review 2, 4, 5, 6
+
+Running 7 tests using 1 worker
+
+  ✘  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2535:1 › Doc 04 FR-20 (review 4): the saved beginning of a reply does not come back when the save of the whole text never arrived (5.7s)
+  ✘  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2560:1 › Doc 04 FR-20 (review 4): a draft whose replacement was never stored is still the one the sent reply clears (5.7s)
+  ✘  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2584:1 › N-04 (review 5): a reply the agent had begun keeps its draft when ANOTHER text is added as an internal note (4.4s)
+  ✘  4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2611:1 › N-04 (review 5): a Copilot text inserted as a note and added does not delete the reply the agent had begun (4.4s)
+  ✘  5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2648:1 › N-04 (review 6): an internal note that could not be saved is never written as a customer-reply draft — also when the agent has switched to Reply meanwhile (4.6s)
+  ✘  6 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2683:5 › Doc 04 T-03 (review 2): a send that fails after the agent left and came back to the same text is not ALSO put on the waiting list (the text as it was) (9.8s)
+  ✘  7 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2683:5 › Doc 04 T-03 (review 2): a send that fails after the agent left and came back to the same text is not ALSO put on the waiting list (the agent typed on) (9.5s)
+
+
+  1) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2535:1 › Doc 04 FR-20 (review 4): the saved beginning of a reply does not come back when the save of the whole text never arrived 
+
+    Error: expect(received).toBeNull()
+
+    Received: "Your deposit my90zvpd"
+
+      2551 |
+      2552 |     // The whole text is with the customer: its beginning is not a draft any more.
+    > 2553 |     expect(await savedDraft(page, conversation)).toBeNull();
+           |                                                  ^
+      2554 |     await leaveTo(page, OTHER_THREAD);
+      2555 |     await openRow(page, THREAD);
+      2556 |     await expect(input).toHaveValue('');
+        at /home/user/na-live-support/tests/Browser/inbox-waiting-sends.spec.ts:2553:50
+
+
+  2) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2560:1 › Doc 04 FR-20 (review 4): a draft whose replacement was never stored is still the one the sent reply clears 
+
+    Error: expect(received).toBeNull()
+
+    Received: "Hello my910kuj"
+
+      2578 |
+      2579 |     // What the agent replaced before sending is not waiting in the reply box.
+    > 2580 |     expect(await savedDraft(page, conversation)).toBeNull();
+           |                                                  ^
+      2581 | });
+      2582 |
+      2583 | // R-5a
+        at /home/user/na-live-support/tests/Browser/inbox-waiting-sends.spec.ts:2580:50
+
+
+  3) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2584:1 › N-04 (review 5): a reply the agent had begun keeps its draft when ANOTHER text is added as an internal note 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "Dear customer, your case my910tp1"
+    Received: null
+
+      2599 |
+      2600 |     // The begun reply is still saved, and is there when the agent comes back.
+    > 2601 |     expect(await savedDraft(page, conversation)).toBe(begun);
+           |                                                  ^
+      2602 |     await page.getByTestId('mode-reply').click();
+      2603 |     await leaveTo(page, OTHER_THREAD);
+      2604 |     await openRow(page, THREAD);
+        at /home/user/na-live-support/tests/Browser/inbox-waiting-sends.spec.ts:2601:50
+
+
+  4) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2611:1 › N-04 (review 5): a Copilot text inserted as a note and added does not delete the reply the agent had begun 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "Dear customer, about my91117d"
+    Received: null
+
+      2636 |     await expect(page.getByTestId('composer-send')).toBeEnabled();
+      2637 |
+    > 2638 |     expect(await savedDraft(page, conversation)).toBe(begun);
+           |                                                  ^
+      2639 |     await page.getByTestId('mode-reply').click();
+      2640 |     await leaveTo(page, OTHER_THREAD);
+      2641 |     await openRow(page, THREAD);
+        at /home/user/na-live-support/tests/Browser/inbox-waiting-sends.spec.ts:2638:50
+
+
+  5) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2648:1 › N-04 (review 6): an internal note that could not be saved is never written as a customer-reply draft — also when the agent has switched to Reply meanwhile 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 3
+
+    - Array []
+    + Array [
+    +   "INTERNAL do not refund my9118ls",
+    + ]
+
+      2675 |     // Longer than the page's own save delay: nothing of the note went to the draft door.
+      2676 |     await page.waitForTimeout(1_500);
+    > 2677 |     expect(drafts.filter((body) => body !== null && body.includes(note))).toEqual([]);
+           |                                                                           ^
+      2678 |     expect(await savedDraft(page, conversation)).toBeNull();
+      2679 | });
+      2680 |
+        at /home/user/na-live-support/tests/Browser/inbox-waiting-sends.spec.ts:2677:75
+
+
+  6) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2683:5 › Doc 04 T-03 (review 2): a send that fails after the agent left and came back to the same text is not ALSO put on the waiting list (the text as it was) 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByTestId('send-failed-line')
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" with timeout 5000ms
+      - waiting for getByTestId('send-failed-line')
+
+
+      2713 |         // waiting list does not take a second copy of it.
+      2714 |         await problem(flying[0] as Route, 503, 'server_error');
+    > 2715 |         await expect(page.getByTestId('send-failed-line')).toBeVisible();
+           |                                                            ^
+      2716 |         expect(await stored(page)).toEqual([]);
+      2717 |         await expect(input).toHaveValue(typedOn ? longer : reply);
+      2718 |
+        at /home/user/na-live-support/tests/Browser/inbox-waiting-sends.spec.ts:2715:60
+
+
+  7) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2683:5 › Doc 04 T-03 (review 2): a send that fails after the agent left and came back to the same text is not ALSO put on the waiting list (the agent typed on) 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByTestId('send-failed-line')
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" with timeout 5000ms
+      - waiting for getByTestId('send-failed-line')
+
+
+      2713 |         // waiting list does not take a second copy of it.
+      2714 |         await problem(flying[0] as Route, 503, 'server_error');
+    > 2715 |         await expect(page.getByTestId('send-failed-line')).toBeVisible();
+           |                                                            ^
+      2716 |         expect(await stored(page)).toEqual([]);
+      2717 |         await expect(input).toHaveValue(typedOn ? longer : reply);
+      2718 |
+        at /home/user/na-live-support/tests/Browser/inbox-waiting-sends.spec.ts:2715:60
+
+
+  7 failed
+    [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2535:1 › Doc 04 FR-20 (review 4): the saved beginning of a reply does not come back when the save of the whole text never arrived 
+    [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2560:1 › Doc 04 FR-20 (review 4): a draft whose replacement was never stored is still the one the sent reply clears 
+    [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2584:1 › N-04 (review 5): a reply the agent had begun keeps its draft when ANOTHER text is added as an internal note 
+    [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2611:1 › N-04 (review 5): a Copilot text inserted as a note and added does not delete the reply the agent had begun 
+    [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2648:1 › N-04 (review 6): an internal note that could not be saved is never written as a customer-reply draft — also when the agent has switched to Reply meanwhile 
+    [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2683:5 › Doc 04 T-03 (review 2): a send that fails after the agent left and came back to the same text is not ALSO put on the waiting list (the text as it was) 
+    [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2683:5 › Doc 04 T-03 (review 2): a send that fails after the agent left and came back to the same text is not ALSO put on the waiting list (the agent typed on) 
+exit=1
+
+== BROWSER, red on f19ae1f: review 8 (through the waiting list), the same-words case, review 1. Review 8 'directly' is green there and red after the repair of 6 (next block)
+
+Running 5 tests using 1 worker
+
+  ✘  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2745:5 › Doc 06 EC-08 (review 8): a newer text written under the reopen question keeps its draft when the question is answered "send" (through the waiting list) (6.9s)
+  ✓  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2745:5 › Doc 06 EC-08 (review 8): a newer text written under the reopen question keeps its draft when the question is answered "send" (directly) (8.2s)
+  ✘  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2798:1 › N-04 (review, ninth place): a waiting NOTE that goes out does not empty a REPLY box that holds the same words, and that reply keeps its draft (9.3s)
+  ✘  4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2826:5 › Doc 04 T-03 (review 1): a reply that ends in a space is the SAME send when it is sent again after a lost answer (the agent leaves and comes back) (5.2s)
+  ✘  5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2826:5 › Doc 04 T-03 (review 1): a reply that ends in a space is the SAME send when it is sent again after a lost answer (in the same box) (4.4s)
+
+
+  1) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2745:5 › Doc 06 EC-08 (review 8): a newer text written under the reopen question keeps its draft when the question is answered "send" (through the waiting list) 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "the next thought my91ang2 through the waiting list"
+    Received: null
+
+      2786 |         await expect(input).toHaveValue(newer);
+      2787 |         await page.waitForTimeout(1_200); // longer than the page's own save delay
+    > 2788 |         expect(await savedDraft(page, conversation)).toBe(newer);
+           |                                                      ^
+      2789 |         await leaveTo(page, OTHER_THREAD);
+      2790 |         await openRow(page, THREAD);
+      2791 |         await expect(input).toHaveValue(newer);
+        at /home/user/na-live-support/tests/Browser/inbox-waiting-sends.spec.ts:2788:54
+
+
+  2) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2798:1 › N-04 (review, ninth place): a waiting NOTE that goes out does not empty a REPLY box that holds the same words, and that reply keeps its draft 
+
+    Error: expect(locator).toHaveValue(expected) failed
+
+    Locator:  getByTestId('composer-input')
+    Expected: "Refund approved my91bc7k"
+    Received: ""
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveValue" with timeout 5000ms
+      - waiting for getByTestId('composer-input')
+        14 × locator resolved to <textarea rows="3" data-testid="composer-input" aria-label="Reply to Yonas Tesfaye…" placeholder="Reply to Yonas Tesfaye…" class="w-full resize-y bg-transparent text-sm outline-none"></textarea>
+           - unexpected value ""
+
+
+      2816 |
+      2817 |     // The note is added. The reply is still in its box, and still saved.
+    > 2818 |     await expect(input).toHaveValue(words);
+           |                         ^
+      2819 |     await expect.poll(() => savedDraft(page, conversation)).toBe(words);
+      2820 |     await input.fill('');
+      2821 |     await noDraftLeft(page, conversation);
+        at /home/user/na-live-support/tests/Browser/inbox-waiting-sends.spec.ts:2818:25
+
+
+  3) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2826:5 › Doc 04 T-03 (review 1): a reply that ends in a space is the SAME send when it is sent again after a lost answer (the agent leaves and comes back) 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "26bf40f6-3fda-46a8-b6c3-b2ea7d2a55c9"
+    Received: "88013ee2-d157-4b00-bde7-cd26301a56df"
+
+      2867 |         const tried = sent.filter((one) => one.body.trim() === stored);
+      2868 |         expect(tried).toHaveLength(2);
+    > 2869 |         expect(tried[1]?.key).toBe(tried[0]?.key);
+           |                               ^
+      2870 |         await noDraftLeft(page, conversation);
+      2871 |     });
+      2872 | }
+        at /home/user/na-live-support/tests/Browser/inbox-waiting-sends.spec.ts:2869:31
+
+
+  4) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2826:5 › Doc 04 T-03 (review 1): a reply that ends in a space is the SAME send when it is sent again after a lost answer (in the same box) 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "667d73d6-ae61-4f8e-9c63-b5011647f039"
+    Received: "14d7f8d9-5e81-43ea-a383-ba24739c162f"
+
+      2867 |         const tried = sent.filter((one) => one.body.trim() === stored);
+      2868 |         expect(tried).toHaveLength(2);
+    > 2869 |         expect(tried[1]?.key).toBe(tried[0]?.key);
+           |                               ^
+      2870 |         await noDraftLeft(page, conversation);
+      2871 |     });
+      2872 | }
+        at /home/user/na-live-support/tests/Browser/inbox-waiting-sends.spec.ts:2869:31
+
+
+  4 failed
+    [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2745:5 › Doc 06 EC-08 (review 8): a newer text written under the reopen question keeps its draft when the question is answered "send" (through the waiting list) 
+    [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2798:1 › N-04 (review, ninth place): a waiting NOTE that goes out does not empty a REPLY box that holds the same words, and that reply keeps its draft 
+    [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2826:5 › Doc 04 T-03 (review 1): a reply that ends in a space is the SAME send when it is sent again after a lost answer (the agent leaves and comes back) 
+    [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2826:5 › Doc 04 T-03 (review 1): a reply that ends in a space is the SAME send when it is sent again after a lost answer (in the same box) 
+  1 passed (1.3m)
+exit=1
+
+== BROWSER, review 8 'directly' red on commit 2e7b959; the five guard tests green (tests only)
+
+Running 6 tests using 1 worker
+
+  ✘  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2745:5 › Doc 06 EC-08 (review 8): a newer text written under the reopen question keeps its draft when the question is answered "send" (directly) (6.9s)
+  ✓  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2877:1 › N-04: a reply draft saved in another tab does not overwrite a note that is being written here (6.0s)
+  ✓  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2900:1 › Doc 04 FR-20: a reply that waited to be sent takes the draft it replaced with it — named on the waiting list too (4.2s)
+  ✓  4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2922:1 › Doc 04 FR-20: a reply sent at once after typing, and refused for now by the server, is saved as a draft — once (5.1s)
+  ✓  5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2949:1 › Doc 07 BR-01: "put the text back" pressed while a send is on its way waits for that send, then puts the text back once (3.7s)
+  ✓  6 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2990:1 › Doc 07 BR-01: "put the text back" pressed twice, one press after the other, puts the text back once (3.0s)
+
+
+  1) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2745:5 › Doc 06 EC-08 (review 8): a newer text written under the reopen question keeps its draft when the question is answered "send" (directly) 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "the next thought my91cqw0 directly"
+    Received: null
+
+      2786 |         await expect(input).toHaveValue(newer);
+      2787 |         await page.waitForTimeout(1_200); // longer than the page's own save delay
+    > 2788 |         expect(await savedDraft(page, conversation)).toBe(newer);
+           |                                                      ^
+      2789 |         await leaveTo(page, OTHER_THREAD);
+      2790 |         await openRow(page, THREAD);
+      2791 |         await expect(input).toHaveValue(newer);
+        at /home/user/na-live-support/tests/Browser/inbox-waiting-sends.spec.ts:2788:54
+
+
+  1 failed
+    [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2745:5 › Doc 06 EC-08 (review 8): a newer text written under the reopen question keeps its draft when the question is answered "send" (directly) 
+  5 passed (58.0s)
+exit=1
+
+== BROWSER, reload while a send is on its way: red on commit 518df1e
+
+Running 1 test using 1 worker
+
+  ✘  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2875:1 › Doc 04 FR-20 (review): a reply that was typed and sent at once is not lost when the page is reloaded while the send is still on its way — and sent again it is the same send (7.9s)
+
+
+  1) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2875:1 › Doc 04 FR-20 (review): a reply that was typed and sent at once is not lost when the page is reloaded while the send is still on its way — and sent again it is the same send 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "typed, sent at once, then the page was reloaded my93gkue"
+    Received: null
+
+    Call Log:
+    - Timeout 5000ms exceeded while waiting on the predicate
+
+      2905 |     await reload(page);
+      2906 |     // The text was saved as the draft when the page went: it is in the box again.
+    > 2907 |     await expect.poll(() => savedDraft(page, conversation)).toBe(reply);
+           |                                                             ^
+      2908 |     await openRow(page, THREAD);
+      2909 |     await expect(input).toHaveValue(reply);
+      2910 |
+        at /home/user/na-live-support/tests/Browser/inbox-waiting-sends.spec.ts:2907:61
+
+
+  1 failed
+    [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2875:1 › Doc 04 FR-20 (review): a reply that was typed and sent at once is not lost when the page is reloaded while the send is still on its way — and sent again it is the same send 
+exit=1
+
+== the same test after the change, six times in a row
+
+Running 6 tests using 1 worker
+
+  ✓  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2875:1 › Doc 04 FR-20 (review): a reply that was typed and sent at once is not lost when the page is reloaded while the send is still on its way — and sent again it is the same send (4.2s)
+  ✓  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2875:1 › Doc 04 FR-20 (review): a reply that was typed and sent at once is not lost when the page is reloaded while the send is still on its way — and sent again it is the same send (4.0s)
+  ✓  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2875:1 › Doc 04 FR-20 (review): a reply that was typed and sent at once is not lost when the page is reloaded while the send is still on its way — and sent again it is the same send (4.0s)
+  ✓  4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2875:1 › Doc 04 FR-20 (review): a reply that was typed and sent at once is not lost when the page is reloaded while the send is still on its way — and sent again it is the same send (3.9s)
+  ✓  5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2875:1 › Doc 04 FR-20 (review): a reply that was typed and sent at once is not lost when the page is reloaded while the send is still on its way — and sent again it is the same send (3.9s)
+  ✓  6 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2875:1 › Doc 04 FR-20 (review): a reply that was typed and sent at once is not lost when the page is reloaded while the send is still on its way — and sent again it is the same send (3.8s)
+
+  6 passed (54.7s)
+exit=0
