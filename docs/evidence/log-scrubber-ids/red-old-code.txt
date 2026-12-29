@@ -1,0 +1,108 @@
+PHPUnit 12.5.30 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.4.7
+Configuration: /app/phpunit.xml
+
+.....FFF...                                                       11 / 11 (100%)
+   FAIL  Tests\Security\LogScrubberTest
+  ✓ it SEC-08: every configured channel carries SecurityLogTap — null a… 1.32s  
+  ✓ it scrubs secret-shaped keys on the rendered sink and passes benign… 0.02s  
+  ✓ it scrubs the webhook auth headers in nested access-log shapes (ste… 0.02s  
+  ✓ it never scrubs identifier suffixes — token_id and key_id stay trac… 0.02s  
+  ✓ it SEC-08/C-14: every rendered record carries trace_id and tenant_i… 0.04s  
+  ⨯ it SEC-08/C-14: a trace_id whose digits look like a phone number st… 0.03s  
+  ⨯ it SEC-08/C-14: a trace_id whose digits look like a phone number st… 0.02s  
+  ⨯ it SEC-08/C-14: a trace_id whose digits look like a phone number st… 0.03s  
+  ✓ it SEC-08: only a value that is an ID and nothing else is left alon… 0.02s  
+  ✓ it a real refused request logs WITH a trace_id and WITHOUT the pres… 0.06s  
+  ✓ it AC-08: seeded credentials from every real flow are absent from t… 4.27s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Security\LogScrubberTest > it SEC-08/C-14: a trace_id whose…   
+  Expected: [2026-12-29 09:27:09] testing.INFO: planted trace probe {"detail":"call [scrubbed] today","request_ref":"01890000-0000-7000-8000-a[scrubbed]f"} {"tenant_id":"01a2c11f-ff4e-7105-a0b8-437c5feb22a5","trace_id":"01890000-0000-7000-8000-a[scrubbed]f"}\n
+  
+
+  To contain: "trace_id":"01890000-0000-7000-8000-a0912345678f"
+
+  at tests/Security/LogScrubberTest.php:163
+    159▕     Log::info('planted trace probe', ['detail' => 'call '.$phoneShaped[0].' today', 'request_ref' => $traceId]);
+    160▕ 
+    161▕     $content = (string) file_get_contents($path);
+    162▕     expect($content)->toContain('planted trace probe')
+  ➜ 163▕         ->toContain('"trace_id":"'.$traceId.'"')
+    164▕         ->toContain('"request_ref":"'.$traceId.'"')
+    165▕         ->toContain('"detail":"call '.ScrubSecrets::REDACTED.' today"');
+    166▕ })->with([
+    167▕     'inside the last group' => ['01890000-0000-7000-8000-a0912345678f'],
+
+  1   tests/Security/LogScrubberTest.php:163
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Security\LogScrubberTest > it SEC-08/C-14: a trace_id whose…   
+  Expected: [2026-12-29 09:27:09] testing.INFO: planted trace probe {"detail":"call [scrubbed] today","request_ref":"01890000-0000-7000-8a[scrubbed]abcd"} {"tenant_id":"01a2c11f-ff69-73a9-975e-6f9d597ad593","trace_id":"01890000-0000-7000-8a[scrubbed]abcd"}\n
+  
+
+  To contain: "trace_id":"01890000-0000-7000-8a09-12345678abcd"
+
+  at tests/Security/LogScrubberTest.php:163
+    159▕     Log::info('planted trace probe', ['detail' => 'call '.$phoneShaped[0].' today', 'request_ref' => $traceId]);
+    160▕ 
+    161▕     $content = (string) file_get_contents($path);
+    162▕     expect($content)->toContain('planted trace probe')
+  ➜ 163▕         ->toContain('"trace_id":"'.$traceId.'"')
+    164▕         ->toContain('"request_ref":"'.$traceId.'"')
+    165▕         ->toContain('"detail":"call '.ScrubSecrets::REDACTED.' today"');
+    166▕ })->with([
+    167▕     'inside the last group' => ['01890000-0000-7000-8000-a0912345678f'],
+
+  1   tests/Security/LogScrubberTest.php:163
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Security\LogScrubberTest > it SEC-08/C-14: a trace_id whose…   
+  Expected: [2026-12-29 09:27:09] testing.INFO: planted trace probe {"detail":"call [scrubbed] today","request_ref":"01890000-0000-7000-8000-A[scrubbed]F"} {"tenant_id":"01a2c11f-ff82-706d-9e36-4407e28304f9","trace_id":"01890000-0000-7000-8000-A[scrubbed]F"}\n
+  
+
+  To contain: "trace_id":"01890000-0000-7000-8000-A0712345678F"
+
+  at tests/Security/LogScrubberTest.php:163
+    159▕     Log::info('planted trace probe', ['detail' => 'call '.$phoneShaped[0].' today', 'request_ref' => $traceId]);
+    160▕ 
+    161▕     $content = (string) file_get_contents($path);
+    162▕     expect($content)->toContain('planted trace probe')
+  ➜ 163▕         ->toContain('"trace_id":"'.$traceId.'"')
+    164▕         ->toContain('"request_ref":"'.$traceId.'"')
+    165▕         ->toContain('"detail":"call '.ScrubSecrets::REDACTED.' today"');
+    166▕ })->with([
+    167▕     'inside the last group' => ['01890000-0000-7000-8000-a0912345678f'],
+
+  1   tests/Security/LogScrubberTest.php:163
+
+
+  Tests:    3 failed, 8 passed (133 assertions)
+  Duration: 5.90s
+
+
+
+Time: 00:05.870, Memory: 77.50 MB
+
+There were 3 failures:
+
+1) P\Tests\Security\LogScrubberTest::__pest_evaluable_it_SEC_08_C_14__a_trace__id_whose_digits_look_like_a_phone_number_still_reaches_the_log_whole@dataset "inside the last group" with data ('01890000-0000-7000-8000-a0912345678f')
+Failed asserting that '[2026-12-29 09:27:09] testing.INFO: planted trace probe {"detail":"call [scrubbed] today","request_ref":"01890000-0000-7000-8000-a[scrubbed]f"} {"tenant_id":"01a2c11f-ff4e-7105-a0b8-437c5feb22a5","trace_id":"01890000-0000-7000-8000-a[scrubbed]f"}\n
+' [ASCII](length: 247) contains ""trace_id":"01890000-0000-7000-8000-a0912345678f"" [ASCII](length: 49).
+
+/app/tests/Security/LogScrubberTest.php:163
+
+2) P\Tests\Security\LogScrubberTest::__pest_evaluable_it_SEC_08_C_14__a_trace__id_whose_digits_look_like_a_phone_number_still_reaches_the_log_whole@dataset "across two groups" with data ('01890000-0000-7000-8a09-12345678abcd')
+Failed asserting that '[2026-12-29 09:27:09] testing.INFO: planted trace probe {"detail":"call [scrubbed] today","request_ref":"01890000-0000-7000-8a[scrubbed]abcd"} {"tenant_id":"01a2c11f-ff69-73a9-975e-6f9d597ad593","trace_id":"01890000-0000-7000-8a[scrubbed]abcd"}\n
+' [ASCII](length: 245) contains ""trace_id":"01890000-0000-7000-8a09-12345678abcd"" [ASCII](length: 49).
+
+/app/tests/Security/LogScrubberTest.php:163
+
+3) P\Tests\Security\LogScrubberTest::__pest_evaluable_it_SEC_08_C_14__a_trace__id_whose_digits_look_like_a_phone_number_still_reaches_the_log_whole@dataset "in capitals" with data ('01890000-0000-7000-8000-A0712345678F')
+Failed asserting that '[2026-12-29 09:27:09] testing.INFO: planted trace probe {"detail":"call [scrubbed] today","request_ref":"01890000-0000-7000-8000-A[scrubbed]F"} {"tenant_id":"01a2c11f-ff82-706d-9e36-4407e28304f9","trace_id":"01890000-0000-7000-8000-A[scrubbed]F"}\n
+' [ASCII](length: 247) contains ""trace_id":"01890000-0000-7000-8000-A0712345678F"" [ASCII](length: 49).
+
+/app/tests/Security/LogScrubberTest.php:163
+
+FAILURES!
+Tests: 11, Assertions: 133, Failures: 3.

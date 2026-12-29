@@ -19,6 +19,16 @@ const status = ref(props.initial.status);
 const setByName = ref<string | null>(props.initial.set_by_name);
 const menu = ref(false);
 const countdown = ref<number | null>(null); // seconds left, null = no toast
+// Repair (FR-28): the server set this agent to something other than Online
+// while the page still believed Online (a slept tab loses its heartbeat and
+// is set Away after ~90 s; a supervisor can force a status). The page says
+// so and offers the way back — it never flips itself back silently.
+const droppedNotice = ref(false);
+// "Go online" did not reach the server: the notice stays and says so.
+const goOnlineFailed = ref(false);
+// Counts the agent's own status choices. An answer that was asked BEFORE the
+// newest choice is about the past and must not overwrite it.
+let choices = 0;
 
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -48,13 +58,33 @@ async function post(path: string, body?: Record<string, unknown>): Promise<Respo
     });
 }
 
-async function setStatus(next: 'online' | 'away' | 'offline', reason = 'manual'): Promise<void> {
+async function setStatus(
+    next: 'online' | 'away' | 'offline',
+    reason = 'manual',
+    fromNotice = false,
+): Promise<boolean> {
     menu.value = false;
-    const response = await post('/inbox/status', { status: next, reason });
-    if (!response.ok) return;
+    goOnlineFailed.value = false;
+    // Chosen from the menu: the agent decided, the notice has done its job.
+    // Chosen from the notice's own button: it stays until the server agrees.
+    if (!fromNotice) droppedNotice.value = false;
+    const choice = ++choices;
+    const response = await post('/inbox/status', { status: next, reason }).catch(() => null);
+    if (!response?.ok) {
+        if (fromNotice && choice === choices) goOnlineFailed.value = true;
+        return false;
+    }
     const body = (await response.json()) as { status: string; set_by_name: string | null };
+    if (choice !== choices) return true; // a newer choice is already on its way
     status.value = body.status;
     setByName.value = body.set_by_name;
+    if (body.status === 'online') droppedNotice.value = false;
+    return true;
+}
+
+function dismissNotice(): void {
+    droppedNotice.value = false;
+    goOnlineFailed.value = false;
 }
 
 function resetIdle(): void {
@@ -89,24 +119,71 @@ function cancelCountdown(): void {
     resetIdle();
 }
 
+type StatusAnswer = {
+    projector_stale_seconds?: number | null;
+    projector_pending?: boolean;
+    status?: string;
+    reason?: string | null;
+    set_by_name?: string | null;
+};
+
+// The server's answer is the truth about routing. The page takes it over —
+// unless the agent chose a status after the question was asked.
+function takeTruth(body: StatusAnswer, askedAtChoice: number): void {
+    if (askedAtChoice !== choices) return;
+    if (typeof body.status !== 'string' || body.status === status.value) return;
+    const wasOnline = status.value === 'online';
+    status.value = body.status;
+    setByName.value = body.set_by_name ?? null;
+    if (body.status === 'online') {
+        dismissNotice(); // set Online elsewhere (another tab): nothing to warn about
+        return;
+    }
+    stopCountdown();
+    // The notice is for a status the agent did NOT choose: the heartbeat was
+    // lost, or a supervisor set it. Their own "Set Away" (menu, command
+    // palette, another tab) only moves the dot.
+    droppedNotice.value =
+        wasOnline && (body.reason === 'heartbeat_lost' || (body.set_by_name ?? null) !== null);
+}
+
+// Every 30 s, and the moment the tab is seen again.
+//  - Believing Online: one heartbeat; its answer confirms or corrects.
+//  - Believing anything else: NO heartbeat (it must not hold a status the
+//    agent left), only a read of the true status — so a tab learns that the
+//    agent went Online in another tab, and beats again from then on.
+async function beat(): Promise<void> {
+    const asked = choices;
+    if (status.value !== 'online') {
+        const response = await fetch('/inbox/status', {
+            headers: { Accept: 'application/json' },
+        }).catch(() => null);
+        if (!response?.ok) return;
+        const body = (await response.json().catch(() => null)) as StatusAnswer | null;
+        if (body !== null) takeTruth(body, asked);
+        return;
+    }
+    const response = await post('/inbox/status/heartbeat').catch(() => null);
+    if (!response?.ok) return;
+    const body = (await response.json().catch(() => null)) as StatusAnswer | null;
+    if (body !== null) {
+        takeTruth(body, asked);
+        emit('staleness', {
+            stale: body.projector_stale_seconds ?? null,
+            pending: body.projector_pending ?? false,
+        });
+    }
+}
+
+function onVisible(): void {
+    if (document.visibilityState === 'visible') void beat();
+}
+
 onMounted(() => {
-    heartbeatTimer = setInterval(() => {
-        if (status.value === 'online') {
-            void post('/inbox/status/heartbeat').then(async (response) => {
-                if (!response.ok) return;
-                const body = (await response.json().catch(() => null)) as {
-                    projector_stale_seconds?: number | null;
-                    projector_pending?: boolean;
-                } | null;
-                if (body !== null) {
-                    emit('staleness', {
-                        stale: body.projector_stale_seconds ?? null,
-                        pending: body.projector_pending ?? false,
-                    });
-                }
-            });
-        }
-    }, 30_000);
+    heartbeatTimer = setInterval(() => void beat(), 30_000);
+    // A hidden tab's timers are throttled — that is how the heartbeat gets
+    // lost. Beat the moment the agent comes back, so the dot is true at once.
+    document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('mousemove', resetIdle, { passive: true });
     window.addEventListener('keydown', resetIdle, { passive: true });
     resetIdle();
@@ -115,6 +192,7 @@ onMounted(() => {
     // triggers the countdown deterministically instead of idling minutes.
     (window as unknown as Record<string, unknown>).__inboxStatus = {
         startCountdown,
+        beat,
         current: () => ({
             status: status.value,
             setByName: setByName.value,
@@ -134,6 +212,7 @@ onBeforeUnmount(() => {
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     if (idleTimer) clearTimeout(idleTimer);
     stopCountdown();
+    document.removeEventListener('visibilitychange', onVisible);
     window.removeEventListener('mousemove', resetIdle);
     window.removeEventListener('keydown', resetIdle);
 });
@@ -195,6 +274,48 @@ const label = computed(() => props.t['status_' + status.value] ?? status.value);
                 @click="setStatus(option as 'online' | 'away' | 'offline')"
             >
                 {{ t['status_' + option] }}
+            </button>
+        </div>
+
+        <!-- Repair (FR-28): the server says this agent is NOT online any
+             more — said plainly, with the one-tap way back. Under the top
+             bar, never over the composer's Send; it can be closed. -->
+        <div
+            v-if="droppedNotice && status !== 'online' && countdown === null"
+            data-testid="status-dropped-notice"
+            role="status"
+            class="fixed inset-x-3 top-14 z-50 mx-auto flex w-fit max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-4 py-3 shadow-xl"
+            :style="{ background: 'var(--ds-panel-bg)', borderColor: 'var(--ds-border)' }"
+        >
+            <span class="text-[12.5px]" :style="{ color: 'var(--ds-text-primary)' }">{{
+                (t.dropped_notice ?? '').replace(':status', label)
+            }}</span>
+            <span
+                v-if="goOnlineFailed"
+                data-testid="status-go-online-failed"
+                role="alert"
+                class="text-[12.5px] font-semibold"
+                :style="{ color: 'var(--ds-danger-strong)' }"
+                >{{ t.go_online_failed }}</span
+            >
+            <button
+                type="button"
+                data-testid="status-go-online"
+                class="rounded-md border px-2.5 py-1 text-[12px] font-semibold"
+                :style="{ borderColor: 'var(--ds-border)', color: 'var(--ds-text-primary)' }"
+                @click="setStatus('online', 'manual', true)"
+            >
+                {{ t.go_online }}
+            </button>
+            <button
+                type="button"
+                data-testid="status-dropped-dismiss"
+                class="rounded-md px-2 py-1 text-[12px]"
+                :style="{ color: 'var(--ds-text-muted)' }"
+                :aria-label="t.dismiss_notice"
+                @click="dismissNotice"
+            >
+                ✕
             </button>
         </div>
 

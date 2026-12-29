@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Support\Logging\ScrubSecrets;
 use App\Support\Logging\SecurityLogTap;
+use App\Support\Secrets\LiveSecretValues;
+use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Log;
 
@@ -145,6 +147,53 @@ it('SEC-08/C-14: every rendered record carries trace_id and tenant_id', function
     expect(sinkContains($path, 'trace probe'))->toBeTrue();
     expect(sinkContains($path, $traceId))->toBeTrue('the record shipped without the bound correlation id (SEC-08 clause 1)');
     expect(sinkContains($path, (string) $tenant->getKey()))->toBeTrue('the record shipped without tenant_id (C-14)');
+});
+
+it('SEC-08/C-14: a trace_id whose digits look like a phone number still reaches the log whole', function (string $traceId): void {
+    $path = scrubSinkFile();
+    $tenant = createTenant();
+    app(TenantContext::class)->bind((string) $tenant->getKey(), ResolutionSource::StaffSession, $traceId);
+
+    // The same digits, not as an ID: the line below proves the phone rule was awake for them.
+    preg_match('/0[79](?:-?\d){8}/', $traceId, $phoneShaped);
+    Log::info('planted trace probe', ['detail' => 'call '.$phoneShaped[0].' today', 'request_ref' => $traceId]);
+
+    $content = (string) file_get_contents($path);
+    expect($content)->toContain('planted trace probe')
+        ->toContain('"trace_id":"'.$traceId.'"')
+        ->toContain('"request_ref":"'.$traceId.'"')
+        ->toContain('"detail":"call '.ScrubSecrets::REDACTED.' today"');
+})->with([
+    'inside the last group' => ['01890000-0000-7000-8000-a0912345678f'],
+    'across two groups' => ['01890000-0000-7000-8a09-12345678abcd'],
+    'in capitals' => ['01890000-0000-7000-8000-A0712345678F'],
+]);
+
+it('SEC-08: only a value that is an ID and nothing else is left alone', function (): void {
+    $path = scrubSinkFile();
+    $id = '01890000-0000-7000-8000-a0912345678f';
+    $secret = '01890000-0000-7000-8000-a0712345678e';
+    LiveSecretValues::register($secret);
+
+    try {
+        Log::info('whole value probe', [
+            'phone_inside_text' => 'my number is 0900001234, ref '.$id,
+            'phone_alone' => '+251-900001234',
+            'id_then_phone' => $id.' 0900004321',
+            'id_with_newline' => $id."\n",
+            // A credential stays a credential, also when its format is a UUID.
+            'access_token' => $id,
+            'innocent' => $secret,
+        ]);
+    } finally {
+        LiveSecretValues::clear();
+    }
+
+    $content = (string) file_get_contents($path);
+    expect($content)->toContain('whole value probe');
+    foreach (['0900001234', '900001234', '0900004321', '0912345678', $secret, '0712345678'] as $value) {
+        expect(str_contains($content, $value))->toBeFalse("{$value} reached the rendered sink");
+    }
 });
 
 it('a real refused request logs WITH a trace_id and WITHOUT the presented secret', function (): void {

@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Inbox;
 use App\Domain\Inbox\ReadModels\ListReadModel;
 use App\Domain\Inbox\ReadModels\ReadMarkers;
 use App\Domain\Inbox\ReadModels\SystemViews;
+use App\Domain\Inbox\ReadModels\ViewRecovery;
 use App\Domain\Inbox\ReadModels\ViewZsets;
 use App\Domain\Inbox\Realtime\ViewHash;
 use App\Domain\Inbox\Views\SavedViewFilters;
@@ -106,6 +107,9 @@ final class ListController extends Controller
             /** @var array<string, mixed> $savedFilters */
             $savedFilters = json_decode($saved->filters, true, 16, JSON_THROW_ON_ERROR);
             $zsetKey = $this->viewHash->savedZsetKeyForViewer($savedId, $user);
+            // FS-02 on the read: the base saved set (and its projector
+            // registration) comes back from the database if the cache lost it.
+            app(ViewRecovery::class)->ensureSaved($savedId, $savedFilters);
             $zsetKey = $this->ensureVariant($zsetKey, $savedFilters);
         } elseif (is_string($view) && str_starts_with($view, 'queue:')) {
             // Doc 07 FR-05 queue views (S11 step 11a): membership = the queue's WAITING set in the
@@ -115,6 +119,9 @@ final class ListController extends Controller
         } else {
             $savedFilters = null;
             $zsetKey = $this->viewHash->zsetKeyForViewer((string) $view, $user);
+            // FS-02 on the read: a lost (or partly re-filled) set is rebuilt
+            // from the database before the total and the page are taken.
+            app(ViewRecovery::class)->ensureSystem($zsetKey, (string) $view);
             $zsetKey = $this->ensureVariant($zsetKey, null);
         }
 

@@ -1,0 +1,119 @@
+TWO TESTS THAT WERE STILL UNSTABLE AFTER PULL REQUEST 23 (2026-12-29). No retries anywhere below.
+
+# 1. widget-frames.spec.ts:379 (GitHub run 458: 0 signals, twice)
+# Forced: sending to the widget is held back for 9 s, and the server sends the visitor a queue position signal.
+## the test as it was on main: red
+DIAG 20:32.153 seeded, signals 0
+DIAG 20:32.478 queue signal sent on 2e62c1.queue
+  ✘  1 [widget] › tests/Browser/widget-zz-old.spec.ts:33:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — a
+    Error: no burst: this would prove nothing
+    Received:   0
+  1 failed
+## the repaired test, same delay: green
+DIAG 21:32.584 seeded, signals 0
+DIAG 21:32.911 queue signal sent
+DIAG 21:33.739 LINE 040 SHOWN, signals 0
+DIAG 21:41.852 sending released
+DIAG 21:49.610 END signals 40 reads 6
+  ✓  1 [widget] › tests/Browser/widget-zz-new.spec.ts:33:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — a
+  1 passed (42.7s)
+## the repaired test, normal speed, both screen sizes
+  ✓  1 [widget] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — 
+  ✓  2 [widget] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — 
+  ✓  3 [widget-375] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each 
+  ✓  4 [widget-375] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each 
+  4 passed (3.0m)
+
+# 2. customers-panel.spec.ts:234 (GitHub run 459)
+## the test as it was, with a log of every page change (seconds.milliseconds)
+## red only when the page's own reload (/inbox/sync, then /inbox/c/...) starts just before the test opens /login
+DIAG 32.536 TEST opens /login
+DIAG 33.267 cookies cleared
+DIAG 33.641 TEST opens /login
+DIAG 33.646 request /inbox/sync 
+DIAG 33.646 PAGE CHANGE /inbox/c/01a2c10c-6328-7168-bb6b-39b2b20b2892 
+DIAG 33.646 PAGE CHANGE /login (redirect)
+DIAG 33.648 PAGE CHANGE /login 
+  ✘  1 [chromium] › tests/Browser/zz-cp.spec.ts:235:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE — no dot, no
+DIAG 39.824 TEST opens /login
+DIAG 40.633 cookies cleared
+DIAG 40.971 TEST opens /login
+DIAG 40.976 PAGE CHANGE /login 
+DIAG 41.390 PAGE CHANGE / 
+DIAG 41.401 PAGE CHANGE /inbox (redirect)
+DIAG 41.435 PAGE CHANGE /inbox/c/01a2c10c-6328-7168-bb6b-39b2b20b2892 
+  ✓  2 [chromium] › tests/Browser/zz-cp.spec.ts:235:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE — no dot, no
+DIAG 49.725 TEST opens /login
+DIAG 50.521 cookies cleared
+DIAG 50.864 TEST opens /login
+DIAG 50.871 PAGE CHANGE /login 
+DIAG 51.303 PAGE CHANGE / 
+DIAG 51.313 PAGE CHANGE /inbox (redirect)
+DIAG 51.350 PAGE CHANGE /inbox/c/01a2c10c-6328-7168-bb6b-39b2b20b2892 
+  ✓  3 [chromium] › tests/Browser/zz-cp.spec.ts:235:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE — no dot, no
+DIAG 57.576 TEST opens /login
+DIAG 58.320 cookies cleared
+DIAG 58.680 TEST opens /login
+DIAG 58.686 PAGE CHANGE /login 
+DIAG 59.094 PAGE CHANGE / 
+DIAG 59.104 PAGE CHANGE /inbox (redirect)
+DIAG 59.137 PAGE CHANGE /inbox/c/01a2c10c-6328-7168-bb6b-39b2b20b2892 
+  ✓  4 [chromium] › tests/Browser/zz-cp.spec.ts:235:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE — no dot, no
+DIAG 05.286 TEST opens /login
+DIAG 06.016 cookies cleared
+DIAG 06.362 TEST opens /login
+DIAG 06.365 request /inbox/sync 
+DIAG 06.367 PAGE CHANGE /inbox/c/01a2c10c-6328-7168-bb6b-39b2b20b2892 
+DIAG 06.367 PAGE CHANGE /login (redirect)
+DIAG 06.368 PAGE CHANGE /login 
+  ✘  5 [chromium] › tests/Browser/zz-cp.spec.ts:235:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE — no dot, no
+DIAG 12.345 TEST opens /login
+DIAG 13.275 cookies cleared
+DIAG 13.720 TEST opens /login
+DIAG 13.731 PAGE CHANGE /login 
+DIAG 14.125 PAGE CHANGE / 
+DIAG 14.134 PAGE CHANGE /inbox (redirect)
+DIAG 14.168 PAGE CHANGE /inbox/c/01a2c10c-6328-7168-bb6b-39b2b20b2892 
+  ✓  6 [chromium] › tests/Browser/zz-cp.spec.ts:235:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE — no dot, no
+DIAG 20.226 TEST opens /login
+DIAG 20.989 cookies cleared
+DIAG 21.322 TEST opens /login
+DIAG 21.327 PAGE CHANGE /login 
+DIAG 21.704 PAGE CHANGE / 
+DIAG 21.714 PAGE CHANGE /inbox (redirect)
+DIAG 21.750 PAGE CHANGE /inbox/c/01a2c10c-6328-7168-bb6b-39b2b20b2892 
+  ✓  7 [chromium] › tests/Browser/zz-cp.spec.ts:235:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE — no dot, no
+DIAG 28.052 TEST opens /login
+DIAG 28.780 cookies cleared
+DIAG 29.152 TEST opens /login
+DIAG 29.157 request /inbox/sync 
+DIAG 29.157 PAGE CHANGE /inbox/c/01a2c10c-6328-7168-bb6b-39b2b20b2892 
+DIAG 29.157 PAGE CHANGE /login (redirect)
+DIAG 29.159 PAGE CHANGE /login 
+  ✘  8 [chromium] › tests/Browser/zz-cp.spec.ts:235:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE — no dot, no
+    Error: page.goto: Navigation to "https://localhost/login" is interrupted by another navigation to "https://localhost/login"
+      72 |     console.log('DIAG', new Date().toISOString().slice(17, 23), 'TEST opens /login');
+    Error: page.goto: Navigation to "https://localhost/login" is interrupted by another navigation to "https://localhost/login"
+      72 |     console.log('DIAG', new Date().toISOString().slice(17, 23), 'TEST opens /login');
+    Error: page.goto: Navigation to "https://localhost/login" is interrupted by another navigation to "https://localhost/login"
+      72 |     console.log('DIAG', new Date().toISOString().slice(17, 23), 'TEST opens /login');
+  3 failed
+  5 passed (1.1m)
+## the repaired test
+  ✓   1 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓   2 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓   3 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓   4 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓   5 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓   6 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓   7 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓   8 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓   9 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓  10 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓  11 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓  12 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓  13 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓  14 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓  15 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  ✓  16 [chromium] › tests/Browser/customers-panel.spec.ts:234:1 › B4-S05 E01/E03: the RG banner + tab dot for the PERMITTED viewer; ABSENCE —
+  16 passed (2.1m)
