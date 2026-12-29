@@ -40,13 +40,49 @@ export function noteSessionAnswer(response: Response | null | undefined): boolea
 export const BACKGROUND_REQUEST: Readonly<Record<string, string>> = { 'X-Background-Request': '1' };
 
 /**
- * Ask the server, without counting as activity, whether this page is still
- * signed in — used when the live connection was cut, which is what the server
- * does to a session it has just ended (idle limit, forced sign-out).
+ * The same ruling for every request nobody marked by hand: when the person
+ * has not touched the page for a while, whatever the page asks, it asks by
+ * itself — a side panel that reloads after a live event, a poll, a retry. A
+ * click, a key, typed text or scrolling is the person; a request that follows
+ * it within this time is theirs.
  */
-export async function checkStillSignedIn(): Promise<void> {
-    const response = await fetch('/inbox/status', {
-        headers: { Accept: 'application/json', ...BACKGROUND_REQUEST },
-    }).catch(() => null);
-    noteSessionAnswer(response);
+const QUIET_AFTER_MS = 10_000;
+const INPUTS = ['pointerdown', 'keydown', 'input', 'wheel', 'touchmove'] as const;
+let lastInputAt = 0;
+let marking = false;
+
+/** True while a request can still be the result of what the person just did. */
+export function personActedLately(): boolean {
+    return Date.now() - lastInputAt <= QUIET_AFTER_MS;
+}
+
+/** Installs the mark on this page's own-origin requests. Safe to call more than once. */
+export function markRequestsNobodyCaused(): void {
+    if (marking || typeof window === 'undefined') return;
+    marking = true;
+    lastInputAt = Date.now(); // opening the page was the person's action
+    for (const type of INPUTS) {
+        window.addEventListener(type, () => (lastInputAt = Date.now()), {
+            capture: true,
+            passive: true,
+        });
+    }
+
+    const plain = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        if (personActedLately()) return plain(input, init);
+        const url = input instanceof Request ? input.url : String(input);
+        let ours = false;
+        try {
+            ours = new URL(url, window.location.origin).origin === window.location.origin;
+        } catch {
+            ours = false;
+        }
+        if (!ours) return plain(input, init);
+        const headers = new Headers(
+            init?.headers ?? (input instanceof Request ? input.headers : undefined),
+        );
+        for (const [name, value] of Object.entries(BACKGROUND_REQUEST)) headers.set(name, value);
+        return plain(input, { ...init, headers });
+    };
 }

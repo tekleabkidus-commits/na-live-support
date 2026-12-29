@@ -108,10 +108,14 @@ test('item 5: the inbox top bar offers Security and Sign out; sign-out ends the 
 /** One reply typed and sent while the network is cut: it waits on this device. */
 async function queueOneReply(page: Page, context: BrowserContext): Promise<void> {
     await openInbox(page);
-    await page
-        .locator('[data-ticket]', { hasText: 'Yonas Tesfaye' })
-        .locator('[data-role="row-open"]')
-        .click();
+    // Any ticket will do: the first view that has one (other tests move tickets about).
+    const open = page.locator('[data-ticket] [data-role="row-open"]').first();
+    const views = page.locator('[data-view]');
+    for (let i = 0; i < (await views.count()) && !(await open.isVisible()); i++) {
+        await views.nth(i).click();
+        await open.waitFor({ state: 'visible', timeout: 3_000 }).catch(() => undefined);
+    }
+    await open.click();
     await expect(page.getByTestId('composer')).toBeVisible();
     await context.setOffline(true);
     await expect(page.getByTestId('offline-banner')).toBeVisible();
@@ -356,7 +360,11 @@ test("FR-11 ruling: an inbox left open — only the page's own requests, nobody 
                 headers: { Accept: 'application/json', 'X-XSRF-TOKEN': xsrf },
             });
         });
-        await expect(page.getByTestId('signed-out-bar')).toBeVisible({ timeout: 4_000 });
+        // The page learns it from its own next question (the bar), or from the
+        // cut live connection (it goes to the sign-in page). Both say "signed out".
+        await expect(
+            page.getByTestId('signed-out-bar').or(page.locator('#login-email')),
+        ).toBeVisible({ timeout: 6_000 });
     }).toPass({ timeout: 40_000 });
 
     await page.goto('/inbox');

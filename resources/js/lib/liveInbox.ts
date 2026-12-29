@@ -13,7 +13,7 @@ import { useLiveList, type Delta } from '../stores/inbox/liveList';
 import { LiveFeed } from './liveFeed';
 import type { SocketAddress } from './liveSocket';
 import { catchUp, poll, signalDrop, type SyncedState } from './offline';
-import { checkStillSignedIn, signedOut } from './sessionState';
+import { BACKGROUND_REQUEST, markRequestsNobodyCaused, signedOut } from './sessionState';
 
 type LiveInboxOptions = {
     /** null = this installation has no WebSocket server; the page asks regularly instead. */
@@ -77,6 +77,7 @@ export function useLiveInbox(options: LiveInboxOptions): {
     let settling: ReturnType<typeof setTimeout> | null = null;
     let opening = true;
     // The page's buttons and saved views may show old rights…
+    markRequestsNobodyCaused(); // Doc 02 FR-11: what the page asks by itself is not activity
     let rightsStale = false;
     // …and these rights decide which TICKETS they see (the view hashes are made from them).
     let scopeChanged = false;
@@ -161,6 +162,8 @@ export function useLiveInbox(options: LiveInboxOptions): {
         router.reload({
             only,
             showProgress: false,
+            // A live event asked for this, not the person: not activity (Doc 02 FR-11).
+            headers: { ...BACKGROUND_REQUEST },
             // The page's own address may be a ticket they may no longer open (EC-01).
             onHttpException: () => {
                 window.location.assign('/inbox');
@@ -194,9 +197,6 @@ export function useLiveInbox(options: LiveInboxOptions): {
             onDown: (why) => {
                 connection.live = 'down';
                 rightsStale ||= why === 'access';
-                // The server cuts the connection of a session it has ended: ask, so
-                // the page can say "You are signed out" instead of only "reconnecting".
-                void checkStillSignedIn();
                 if (why === 'access') signalDrop('access', ACCESS_JITTER_MS);
                 else signalDrop('socket-lost');
             },
@@ -244,7 +244,6 @@ export function useLiveInbox(options: LiveInboxOptions): {
     onMounted(() => {
         start();
         polling = setInterval(() => {
-            if (signedOut.value) return; // nothing to ask: the answer would be "sign in"
             if (connection.live !== 'up' && connection.live !== 'connecting' && !document.hidden) {
                 void poll();
             }
