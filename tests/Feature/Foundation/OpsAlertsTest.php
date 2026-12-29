@@ -521,6 +521,42 @@ it('tells it again when the same fault has become much bigger: ', function (stri
     ['messages without a ticket', fn (PlatformScene $scene) => $scene->customerWrites($scene->chat(), 10)],
 ]);
 
+it('tells the next fault after most of the last one went away by itself', function (): void {
+    PlatformScene::play(function (PlatformScene $scene): void {
+        $lost = array_map(static fn (): string => $scene->reply($scene->chat(), 6), range(1, 12));
+        alertRun();
+        expect(alertMails('waiting replies'))->toBe(['started']);
+
+        // Eleven go out after all. One is lost, so the line stays open for a day.
+        PlatformScene::db()->table('messages')->whereIn('id', array_slice($lost, 1))->update(['delivery_state' => 'sent', 'updated_at' => PlatformScene::ago(6)]);
+        alertRun();
+        expect(alertMails('waiting replies'))->toBe(['started']);
+
+        array_map(static fn (): string => $scene->reply($scene->chat(), 6), range(1, 6)); // 7 now: fewer than 12, but a new fault
+        alertRun();
+        expect(alertMails('waiting replies'))->toBe(['started', 'started']);
+    });
+});
+
+it('tells the first number after a time when nobody could count', function (): void {
+    $port = config('database.connections.pgsql_platform.port');
+    config(['database.connections.pgsql_platform.port' => 1]);
+    DB::purge('pgsql_platform');
+    alertRun();
+    config(['database.connections.pgsql_platform.port' => $port]);
+    DB::purge('pgsql_platform');
+    expect(alertMails('waiting replies'))->toBe(['started']);
+
+    PlatformScene::play(function (PlatformScene $scene): void {
+        $scene->reply($scene->chat(), 6);
+        alertRun();
+        expect(alertMails('waiting replies'))->toBe(['started', 'started'])
+            ->and(collect(alertTexts())->last(fn (array $mail): bool => str_contains($mail['text'], 'waiting replies'))['text'])->toContain('1 reply(s) to customers');
+        alertRun();
+        expect(alertMails('waiting replies'))->toBe(['started', 'started']);
+    });
+});
+
 it('says what it had no time for, and calls none of it solved', function (): void {
     alertBreak();
     alertRun();

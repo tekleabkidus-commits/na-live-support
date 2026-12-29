@@ -69,6 +69,8 @@ function scannerThatSays(ScanVerdict ...$verdicts): void
 
 describe('database', function (): void {
     it('really saves something to the database, takes it back, and makes the file grow', function (): void {
+        // Space that a clean-up of Postgres has freed would be used again, and then nothing grows.
+        DB::connection('pgsql_migrator')->statement('TRUNCATE cache');
         $size = static fn (): int => (int) DB::scalar("SELECT pg_total_relation_size('cache')");
         $before = $size();
         expect(diagnose(DatabaseChecks::class, 'saving to the database'))->toBe(['OK', 'works'])
@@ -86,6 +88,7 @@ describe('database', function (): void {
     it('says it when the disk of the database is full', function (): void {
         // The real thing needs a small disk of its own (tried by hand). Here a table of the same name stands in front, and Postgres raises the same error code.
         DB::connection('pgsql_migrator')->unprepared(<<<'SQL'
+            DROP SCHEMA IF EXISTS fixture_full CASCADE;
             CREATE SCHEMA fixture_full;
             CREATE TABLE fixture_full.cache (LIKE public.cache);
             CREATE FUNCTION fixture_full.full() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'full' USING ERRCODE = '53100'; END $$;

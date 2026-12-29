@@ -52,6 +52,12 @@ final class Alerts
             }
         }
 
+        // Most of it went away by itself: the next fault is measured from here, not from the old number.
+        $fewer = array_filter(array_intersect_key($marks, $known, array_flip($counts)), static fn (int $now, string $name): bool => $now <= intdiv($known[$name], 2), ARRAY_FILTER_USE_BOTH);
+        if ($fewer !== []) {
+            $this->known->open($fewer);
+        }
+
         // Forgotten without a word: "solved" would be wrong, and the next fault must be told.
         $forgotten = array_values(array_intersect(array_keys($known), $old));
         if ($forgotten !== []) {
@@ -90,11 +96,11 @@ final class Alerts
     /**
      * Is there something new to say about a problem that was told already? A newer single thing; or,
      * where things are only counted, at least twice as many and five more: one lost reply must not
-     * hide a real fault for a day, and each further one is no news.
+     * hide a real fault for a day, and each further one is no news. Told with 0: nobody could count.
      */
     private static function isNews(int $now, int $told, bool $isCount): bool
     {
-        return $isCount ? $now >= max(2 * $told, $told + 5) : $now > $told;
+        return $isCount && $told > 0 ? $now >= max(2 * $told, $told + 5) : $now > $told;
     }
 
     /**
