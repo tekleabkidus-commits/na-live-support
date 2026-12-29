@@ -7,7 +7,8 @@ namespace App\Support\Operations;
 use Throwable;
 
 /**
- * One word for an outside uptime checker: does the platform work right now? (Doc 18 FR-04/FR-19.)
+ * One word for an outside uptime checker: is the platform moving now? (Doc 18 FR-04/FR-19.)
+ * A single lost message is told by email (MessageChecks) and never turns this word (owner ruling).
  *
  * It is public, so it says nothing else, and asking often must cost nothing: each web worker
  * keeps its last answer for a moment. In the worker's own memory, not in a cache — the caches
@@ -20,7 +21,7 @@ final class PlatformHealth
     /** @var array{0: float, 1: bool}|null monotonic seconds, answer */
     private static ?array $last = null;
 
-    public function __construct(private readonly ProcessChecks $processes, private readonly MessageChecks $messages, private readonly Uptime $uptime) {}
+    public function __construct(private readonly ProcessChecks $processes, private readonly Uptime $uptime) {}
 
     public function ok(): bool
     {
@@ -49,7 +50,7 @@ final class PlatformHealth
 
     private function examine(): bool
     {
-        foreach ([...$this->processes->vital(), $this->messages->waitingReplies()] as $check) {
+        foreach ($this->processes->moving() as $check) {
             try {
                 ($check->probe)();
             } catch (Finding $finding) {

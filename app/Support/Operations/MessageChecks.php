@@ -30,26 +30,30 @@ final class MessageChecks
      * (LaneWorker::waitBehind, 10 minutes). This one may wait behind it or be lost, and the rows
      * cannot tell which, so for these minutes nothing is said: no problem and no "solved".
      *
+     * `late` is a reply that waits longer than the first number of `started_over.replies`; the
+     * others wait longer than the second one, so nothing is over yet.
+     *
      * Only what stood in front of a reply can hold it: a newer one that was sent proves that the
      * lane went past it. A retry comes after two minutes at most, so one that nobody took up for
      * five is lost like a queued one.
      */
     private const WAITING_REPLIES = <<<'SQL'
         WITH waiting AS MATERIALIZED (
-            SELECT t.id AS tenant_id, q.*, greatest(q.created_at, q.updated_at) AS since
+            SELECT t.id AS tenant_id, q.*, greatest(q.created_at, q.updated_at) AS since,
+                   greatest(q.created_at, q.updated_at, t.state_changed_at) < now() - make_interval(mins => :late) AS late
               FROM tenants t
              CROSS JOIN LATERAL (
                 SELECT m.conversation_id, m.created_at, m.updated_at,
                        m.channel_meta->'split'->>'id' AS split_id, (m.channel_meta->'split'->>'index')::int AS split_index
                   FROM messages m
                  WHERE m.tenant_id = t.id AND m.direction = 'out' AND m.delivery_state IN ('queued', 'failed_retryable')
-                   AND m.created_at > now() - interval '35 days' AND m.created_at < now() - interval '5 minutes'
+                   AND m.created_at > now() - interval '35 days' AND m.created_at < now() - make_interval(mins => :soon)
                 OFFSET 0
              ) q
              WHERE t.state = 'active'
-               AND greatest(q.created_at, q.updated_at, t.state_changed_at) < now() - interval '5 minutes'
+               AND greatest(q.created_at, q.updated_at, t.state_changed_at) < now() - make_interval(mins => :soon_again)
         ), judged AS (
-        SELECT w.since, w.since > now() - interval '24 hours' AS recent, EXISTS (
+        SELECT w.since, w.late, w.since > now() - interval '24 hours' AS recent, EXISTS (
                 SELECT 1 FROM messages p
                  WHERE p.tenant_id = w.tenant_id AND p.conversation_id = w.conversation_id
                    AND p.created_at > now() - interval '35 days' AND p.created_at <= w.since
@@ -66,10 +70,11 @@ final class MessageChecks
                    AND e.direction = 'out' AND e.channel_meta->'split'->>'id' = w.split_id
                    AND (e.channel_meta->'split'->>'index')::int < w.split_index
                    AND e.delivery_state NOT IN ('sent', 'delivered')))
-        SELECT count(*) AS waiting,
-               count(*) FILTER (WHERE recent AND NOT held) AS recent,
-               count(*) FILTER (WHERE recent AND held) AS held,
-               coalesce(extract(epoch FROM now() - min(since) FILTER (WHERE recent AND NOT held)) / 60, 0)::int AS minutes
+        SELECT count(*) FILTER (WHERE late) AS waiting,
+               count(*) FILTER (WHERE late AND recent AND NOT held) AS recent,
+               count(*) FILTER (WHERE late AND recent AND held) AS held,
+               count(*) FILTER (WHERE NOT late) AS soon,
+               coalesce(extract(epoch FROM now() - min(since) FILTER (WHERE late AND recent AND NOT held)) / 60, 0)::int AS minutes
           FROM judged
         SQL;
 
@@ -163,26 +168,20 @@ final class MessageChecks
         ];
     }
 
-    /**
-     * For the outside checker: is a reply waiting that somebody can still do something about?
-     */
-    public function waitingReplies(): Check
-    {
-        return new Check('waiting replies', $this->replies(...), '');
-    }
-
     /** A lost reply cannot be cleared by anybody: after a day it must not hide the next fault. */
     private function replies(): string
     {
-        $row = $this->read('counts replies that wait', self::WAITING_REPLIES)[0] ?? [];
+        [$late, $soon] = Limits::startedOver('replies');
+        $row = $this->read('counts replies that wait', self::WAITING_REPLIES, ['late' => $late, 'soon' => $soon, 'soon_again' => $soon])[0] ?? [];
         $recent = self::number($row['recent'] ?? null);
         $waiting = self::number($row['waiting'] ?? null);
 
         return match (true) {
             $recent > 0 => throw Finding::problem("{$recent} reply(s) to customers are not sent, the oldest for ".self::number($row['minutes'] ?? null).' minutes. Look at the line "message lanes" and at the worker\'s log. A reply that stays here is lost: the agent must write it again.'),
             self::number($row['held'] ?? null) > 0 => throw Finding::unclear('A reply waits, and another one of the same chat is being tried now. Look again in some minutes.'),
+            self::number($row['soon'] ?? null) > 0 => throw Finding::unclear("A reply waits for more than {$soon} minutes. Look again in some minutes."),
             $waiting > 0 => throw Finding::old("{$waiting} reply(s) of the last weeks were lost and never sent. None of the last 24 hours."),
-            default => 'none waits longer than 5 minutes',
+            default => "none waits longer than {$soon} minutes",
         };
     }
 
@@ -222,13 +221,19 @@ final class MessageChecks
             : throw Finding::warning('Tickets wait in a queue where nobody is Online: '.self::perCompany($empty, 'waiting').'.');
     }
 
+    /**
+     * A message that nobody can read may stay here for ever: nobody may delete it (Doc 04 FS-05).
+     * So it calls for one day, and each newer one is told again although the line is open already.
+     */
     private function parked(): string
     {
         $rows = $this->read('counts parked messages', <<<'SQL'
-            SELECT t.name AS company, p.parked
+            SELECT t.name AS company, p.parked, p.recent, p.mark, to_char(p.newest AT TIME ZONE t.timezone_name, 'DD.MM. HH24:MI') AS newest
               FROM tenants t
              CROSS JOIN LATERAL (
-                SELECT count(*) AS parked FROM message_dead_letters d WHERE d.tenant_id = t.id AND d.status = 'parked'
+                SELECT count(*) AS parked, max(d.created_at) AS newest, (extract(epoch FROM max(d.created_at)) * 1000000)::bigint AS mark,
+                       count(*) FILTER (WHERE d.created_at > now() - interval '24 hours') AS recent
+                  FROM message_dead_letters d WHERE d.tenant_id = t.id AND d.status = 'parked'
              ) p
              WHERE t.state = 'active' AND p.parked > 0
              ORDER BY t.name
@@ -236,12 +241,16 @@ final class MessageChecks
         if ($rows === []) {
             return 'none';
         }
+        $places = implode(', ', array_map(static fn (array $row): string => self::text($row['company'] ?? null).' ('.self::number($row['parked'] ?? null).', the newest '.self::text($row['newest'] ?? null).')', $rows));
+        $todo = 'In that company, open '.url('/conversations/dead-letters').' and press Re-drive.';
 
-        throw Finding::problem('Customer messages could not be read and wait for a person: '.self::perCompany($rows, 'parked').'. In that company, open '.url('/conversations/dead-letters').' and press Re-drive.');
+        throw array_sum(array_map(static fn (array $row): int => self::number($row['recent'] ?? null), $rows)) > 0
+            ? Finding::problem("Customer messages could not be read and wait for a person: {$places}. {$todo}", mark: max(array_map(static fn (array $row): int => self::number($row['mark'] ?? null), $rows)))
+            : Finding::old("Customer messages could not be read, none of them in the last 24 hours: {$places}. {$todo}");
     }
 
     /**
-     * @param  array<string, bool>  $values
+     * @param  array<string, mixed>  $values
      * @return list<array<string, mixed>>
      */
     private function read(string $what, string $sql, array $values = []): array

@@ -22,22 +22,27 @@ final class QuietPlatform
 
     public static function start(): void
     {
-        config(['database.redis.durable.database' => self::DATABASE, 'database.redis.volatile.database' => self::DATABASE]);
-        self::reconnect();
+        self::use();
         foreach (['durable', 'volatile'] as $store) {
             Redis::connection($store)->command('flushdb');
         }
-        self::runningFor(3600);
-
-        app()->instance(MasterSupervisorRepository::class, \Mockery::mock(MasterSupervisorRepository::class, ['all' => [(object) ['name' => 'fixture']]]));
-        $supervisors = array_map(static fn (string $name): object => (object) ['name' => 'fixture:'.$name], array_keys(config()->array('horizon.defaults')));
-        app()->instance(SupervisorRepository::class, \Mockery::mock(SupervisorRepository::class, ['all' => $supervisors]));
-
         Heartbeat::reset();
         foreach ([Heartbeat::RELAY, Heartbeat::LANES, Heartbeat::SCHEDULER] as $name) {
             Heartbeat::beat($name);
         }
         PlatformHealth::reset();
+    }
+
+    /** The platform that start() made, from another process. */
+    public static function use(): void
+    {
+        config(['database.redis.durable.database' => self::DATABASE, 'database.redis.volatile.database' => self::DATABASE]);
+        self::reconnect();
+        self::runningFor(3600);
+
+        app()->instance(MasterSupervisorRepository::class, \Mockery::mock(MasterSupervisorRepository::class, ['all' => [(object) ['name' => 'fixture']]]));
+        $supervisors = array_map(static fn (string $name): object => (object) ['name' => 'fixture:'.$name], array_keys(config()->array('horizon.defaults')));
+        app()->instance(SupervisorRepository::class, \Mockery::mock(SupervisorRepository::class, ['all' => $supervisors]));
     }
 
     /** After a change of the Redis settings. */

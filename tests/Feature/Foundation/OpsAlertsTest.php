@@ -4,12 +4,22 @@ declare(strict_types=1);
 
 use App\Domain\Conversations\Media\MediaScanner;
 use App\Domain\Conversations\Media\ScanVerdict;
+use App\Domain\Telegram\Api\TelegramApi;
+use App\Domain\Telegram\Api\TelegramApiError;
+use App\Domain\Telegram\Api\TelegramTransportError;
 use App\Support\Operations\AlertMail;
+use App\Support\Operations\Limits;
 use App\Support\Settings\SettingsRegistry;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Sleep;
+use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mailer\Transport\AbstractTransport;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\Process;
 use Tests\Support\PlatformScene;
 use Tests\Support\QuietPlatform;
@@ -21,20 +31,24 @@ use Tests\Support\QuietPlatform;
 
 const ALERT_FIXTURE_ADDRESS = 'fixture-owner@example.et';
 
+const SHORT_WAITS = ['operations.limits.connect' => 1, 'operations.limits.answer' => 1, 'operations.limits.whole_run' => 8];
+
 beforeEach(function (): void {
     QuietPlatform::start();
-    config(['operations.alert_email' => ALERT_FIXTURE_ADDRESS, 'mail.default' => 'array']);
+    Sleep::fake();
+    // A development stack has problems of its own. Only the test about it looks at the emails of an hour.
+    config(['operations.alert_email' => ALERT_FIXTURE_ADDRESS, 'mail.default' => 'array', 'operations.emails_per_hour' => 100]);
     app('mail.manager')->purge('array');
     $this->scanner = new class implements MediaScanner
     {
         public int $scans = 0;
 
-        /** @var list<ScanVerdict> what it says to the harmless file and to the test virus */
+        /** @var list<ScanVerdict> what it says, in turn: to the harmless file, to the test virus */
         public array $says = [ScanVerdict::Clean, ScanVerdict::Infected];
 
         public function scan($stream): array
         {
-            return ['verdict' => $this->says[$this->scans++ % 2], 'signature' => null];
+            return ['verdict' => $this->says[$this->scans++ % count($this->says)], 'signature' => null];
         }
 
         public function maxBytes(): ?int
@@ -55,19 +69,86 @@ function alertRun(): void
     expect(Artisan::call('ops:doctor', ['--scheduled' => true]))->toBe(0);
 }
 
-/** @return list<string> "started" or "solved" for each email that names the line, in order */
+/** @return list<string> "started", "solved" or "summary" for each email that names the line, in order */
 function alertMails(string $line = 'visitor addresses'): array
 {
     $kinds = [];
-    foreach (app('mail.manager')->mailer('array')->getSymfonyTransport()->messages() as $sent) {
-        $mail = $sent->getOriginalMessage();
-        expect($mail->getTo()[0]->getAddress())->toBe(ALERT_FIXTURE_ADDRESS);
-        if (str_contains((string) $mail->getTextBody(), "- {$line}: ")) {
-            $kinds[] = str_contains((string) $mail->getSubject(), __('operations.alert.started_subject', ['app' => config('app.name')], 'en')) ? 'started' : 'solved';
+    foreach (alertTexts() as $sent) {
+        if (str_contains($sent['text'], "- {$line}: ")) {
+            foreach (['started', 'solved', 'summary'] as $kind) {
+                if (str_contains($sent['subject'], __("operations.alert.{$kind}_subject", ['app' => config('app.name')], 'en'))) {
+                    $kinds[] = $kind;
+                }
+            }
         }
     }
 
     return $kinds;
+}
+
+/** @return list<array{subject: string, text: string}> every email, in order */
+function alertTexts(): array
+{
+    $texts = [];
+    foreach (app('mail.manager')->mailer('array')->getSymfonyTransport()->messages() as $sent) {
+        $mail = $sent->getOriginalMessage();
+        expect($mail->getTo()[0]->getAddress())->toBe(ALERT_FIXTURE_ADDRESS);
+        $texts[] = ['subject' => (string) $mail->getSubject(), 'text' => (string) $mail->getTextBody()];
+    }
+
+    return $texts;
+}
+
+/** Break and repair the line so many times: two changes each. */
+function alertFlap(int $times): void
+{
+    foreach (range(1, $times) as $time) {
+        alertBreak();
+        alertRun();
+        alertBreak(false);
+        alertRun();
+    }
+}
+
+/** A Telegram that answers with these codes in turn, and then always with the last one. */
+function alertTelegram(array $codes): TelegramApi
+{
+    config(['telegram.webhook_base' => 'https://support.fixture.example']);
+
+    return app()->instance(TelegramApi::class, new class($codes) implements TelegramApi
+    {
+        public int $calls = 0;
+
+        /** @param list<int> $codes */
+        public function __construct(private readonly array $codes) {}
+
+        public function call(string $botToken, string $method, array $params = []): array
+        {
+            $code = $this->codes[min($this->calls++, count($this->codes) - 1)];
+
+            return $code === 200 ? ['url' => 'https://support.fixture.example/fixture', 'pending_update_count' => 0]
+                : throw TelegramApiError::fromResponse($method, $code, ['ok' => false, 'error_code' => $code, 'description' => 'fixture']);
+        }
+
+        public function fileUrl(string $botToken, string $filePath): string
+        {
+            return '';
+        }
+    });
+}
+
+function alertBot(PlatformScene $scene): string
+{
+    return $scene->add('telegram_bots', ['telegram_bot_id' => random_int(1, 2_000_000_000), 'username' => 'fixture_alert_bot', 'display_name' => 'Fixture', 'bot_token' => encrypt('fixture-token', false)]);
+}
+
+/** The hour of the emails is over. */
+function alertHourPasses(): void
+{
+    foreach (['durable', 'volatile'] as $store) {
+        expect(Redis::connection($store)->command('ttl', ['platform:alerts:emails']))->toBeGreaterThan(3500)->toBeLessThanOrEqual(3600);
+        Redis::connection($store)->command('del', ['platform:alerts:emails', 'platform:alerts:told:visitor addresses']);
+    }
 }
 
 it('sends one email when a problem starts and one when it ends, not one each run', function (): void {
@@ -95,7 +176,7 @@ it('writes in English and Amharic, with the sentence of the check', function ():
     alertBreak();
     alertRun();
 
-    $mail = app('mail.manager')->mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage();
+    $mail = app('mail.manager')->mailer('array')->getSymfonyTransport()->messages()->first()->getOriginalMessage();
     foreach (['en', 'am'] as $locale) {
         expect($mail->getSubject())->toContain(__('operations.alert.started_subject', ['app' => config('app.name')], $locale))
             ->and($mail->getTextBody())->toContain(__('operations.alert.started_intro', [], $locale));
@@ -244,7 +325,8 @@ it('asks the paid scanner once an hour, and says nothing about it in between', f
     expect($looked)->toBeGreaterThan(0)->and($this->scanner->scans)->toBe($looked)
         ->and(alertMails('virus scanner'))->toBe(['started']);
 
-    // An hour later it works again.
+    // An hour later it works again. The hour is the lifetime of the answer in the cache.
+    expect(cache()->getStore()->connection()->command('ttl', [cache()->getStore()->getPrefix().'platform:alerts:scanner']))->toBeGreaterThan(3500)->toBeLessThanOrEqual(3600);
     $this->scanner->says = [ScanVerdict::Clean, ScanVerdict::Infected];
     $this->scanner->scans = 0;
     cache()->forget('platform:alerts:scanner');
@@ -272,6 +354,295 @@ it('closes the line of something that is gone, but not when it could not look', 
     alertRun();
     expect(alertMails('Telegram bot @fixture_gone_bot'))->toBe(['solved'])->and(alertMails('Telegram bots'))->toBe(['started', 'solved'])
         ->and(app('mail.manager')->mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage()->getTextBody())->toContain('- Telegram bots: can be read again');
+});
+
+/** Runs the scheduled command in its own process (tests/Support/doctor-in-trouble.php). */
+function alertProcess(array $config, string $trouble = '', int $patience = 45): Process
+{
+    $run = new Process([PHP_BINARY, 'tests/Support/doctor-in-trouble.php', json_encode($config + ['operations.alert_email' => ALERT_FIXTURE_ADDRESS, 'mail.default' => 'array', 'trustedproxy.proxies' => '*'], JSON_THROW_ON_ERROR), $trouble], base_path(), timeout: $patience);
+    try {
+        $run->run();
+    } catch (ProcessSignaledException) {
+        // The caller asks for it.
+    }
+
+    return $run;
+}
+
+it('still tells everything when a service takes the call and never answers: ', function (string $line, Closure $settings): void {
+    $silent = stream_socket_server('tcp://127.0.0.1:0'); // the kernel takes the call, nobody ever answers
+    $run = alertProcess($settings((int) substr((string) strrchr(stream_socket_get_name($silent, false), ':'), 1)));
+
+    expect($run->getExitCode())->toBe(0, $run->getOutput().$run->getErrorOutput());
+    $mails = json_decode($run->getOutput(), true);
+    // What was wrong on our side did not wait for that service.
+    expect($mails[0])->toContain('- visitor addresses: ')
+        ->and(implode("\n", $mails))->toContain("- {$line}: ");
+    fclose($silent);
+})->with([
+    // With the real numbers of config/operations.php; the others with short ones, to save time.
+    'file storage' => ['file storage', fn (int $port): array => ['filesystems.disks.media.endpoint' => "http://127.0.0.1:{$port}"]],
+    'search' => ['search', fn (int $port): array => SHORT_WAITS + ['services.meilisearch.host' => "http://127.0.0.1:{$port}"]],
+    'WebSockets' => ['live updates (WebSockets)', fn (int $port): array => SHORT_WAITS + ['broadcasting.default' => 'reverb', 'broadcasting.connections.reverb.options' => ['host' => '127.0.0.1', 'port' => $port, 'scheme' => 'http', 'useTLS' => false]]],
+    'mail server' => ['email', fn (int $port): array => SHORT_WAITS + ['mail.default' => 'array', 'mail.mailers.array' => ['transport' => 'array'], 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => $port]],
+    'fast cache' => ['fast cache', fn (int $port): array => SHORT_WAITS + ['database.redis.volatile.host' => '127.0.0.1', 'database.redis.volatile.port' => $port]],
+    'queue cache' => ['queue cache', fn (int $port): array => SHORT_WAITS + ['database.redis.durable.host' => '127.0.0.1', 'database.redis.durable.port' => $port]],
+    'virus scanner' => ['virus scanner', fn (int $port): array => SHORT_WAITS + ['operations.limits.scanner' => 1, 'media.scanner' => 'clamd', 'media.clamd.host' => '127.0.0.1', 'media.clamd.port' => $port]],
+    'database' => ['company separation', fn (int $port): array => SHORT_WAITS + ['database.connections.pgsql.host' => '127.0.0.1', 'database.connections.pgsql.port' => $port, 'database.connections.pgsql_platform.host' => '127.0.0.1', 'database.connections.pgsql_platform.port' => $port, 'database.connections.pgsql_migrator.host' => '127.0.0.1', 'database.connections.pgsql_migrator.port' => $port]],
+]);
+
+it('does not wait for a query that is locked out', function (): void {
+    $lock = DB::connection('pgsql_migrator');
+    $lock->beginTransaction();
+    try {
+        $lock->statement('LOCK TABLE message_dead_letters IN ACCESS EXCLUSIVE MODE');
+        $run = alertProcess(SHORT_WAITS + ['operations.limits.database' => 1], patience: 30);
+    } finally {
+        $lock->rollBack();
+    }
+    expect($run->getExitCode())->toBe(0, $run->getOutput().$run->getErrorOutput())
+        ->and(json_decode($run->getOutput(), true)[0])->toContain('- visitor addresses: ')->toContain('- parked messages: ');
+});
+
+it('does not wait long for Telegram', function (): void {
+    $silent = stream_socket_server('tcp://127.0.0.1:0');
+    app(TelegramApi::class); // the platform has made its own already, with its own longer waits
+    config(['operations.limits.connect' => 1, 'operations.limits.answer' => 1, 'telegram.api_base' => 'http://telegram.fixture.example', 'telegram.egress_proxy' => 'http://'.stream_socket_get_name($silent, false)]);
+    app(Limits::class)->apply();
+
+    $from = hrtime(true);
+    expect(fn () => app(TelegramApi::class)->call('fixture-token', 'getWebhookInfo'))->toThrow(TelegramTransportError::class)
+        ->and((hrtime(true) - $from) / 1e9)->toBeGreaterThan(0.9)->toBeLessThan(4.0);
+    fclose($silent);
+});
+
+it('is stopped by the operating system when nothing else helps, and the next run tells where', function (): void {
+    alertBreak();
+    $run = alertProcess(['operations.limits.kill' => 5, 'operations.ask_again_after' => 0], 'hang', patience: 20);
+    expect($run->hasBeenSignaled())->toBeTrue()->and($run->getTermSignal())->toBe(SIGALRM)
+        ->and(Redis::connection('durable')->command('hkeys', ['platform:alerts:open']))->toContain('visitor addresses'); // told before it hung
+
+    alertRun();
+    expect(alertMails('virus scanner'))->toBe(['started'])->and($this->scanner->scans)->toBe(0)
+        ->and(collect(alertTexts())->pluck('text')->implode("\n"))->toContain('- virus scanner: It did not answer, and the look at it had to be stopped');
+
+    // An hour later it is asked again.
+    cache()->forget('platform:alerts:scanner');
+    alertRun();
+    expect($this->scanner->scans)->toBe(2)->and(alertMails('virus scanner'))->toBe(['started', 'solved']);
+});
+
+it('does not blame a service when a deploy stopped the run', function (): void {
+    alertProcess(['operations.limits.kill' => 5, 'operations.ask_again_after' => 0], 'hang', patience: 20);
+    expect(Redis::connection('durable')->command('get', ['platform:alerts:looking']))->toBe('virus scanner')
+        ->and(Redis::connection('durable')->command('ttl', ['platform:alerts:looking']))->toBeGreaterThan(150)->toBeLessThan(5 * 60 - 30);
+    QuietPlatform::runningFor(30.0);
+    alertRun();
+    QuietPlatform::runningFor(130.0);
+    alertRun();
+    expect(alertMails('virus scanner'))->toBe([])->and($this->scanner->scans)->toBe(2);
+});
+
+it('says what it had no time for, and calls none of it solved', function (): void {
+    alertBreak();
+    alertRun();
+    alertBreak(false);
+    config(['operations.limits.whole_run' => 0]);
+    alertRun();
+    expect(alertMails())->toBe(['started'])->and(alertMails('time for all lines'))->toBe(['started'])
+        ->and(collect(alertTexts())->last()['text'])->toContain('visitor addresses');
+
+    config(['operations.limits.whole_run' => 30]);
+    alertRun();
+    expect(alertMails())->toBe(['started', 'solved'])->and(alertMails('time for all lines'))->toBe(['started', 'solved']);
+});
+
+it('asks a service that failed once more in the same run', function (): void {
+    $this->scanner->says = [ScanVerdict::Unavailable, ScanVerdict::Clean, ScanVerdict::Infected];
+    alertRun();
+    expect(alertMails('virus scanner'))->toBe([])->and($this->scanner->scans)->toBe(3);
+    // The other two are always wrong on a development stack: the email and the live updates.
+    Sleep::assertSlept(static fn (Carbon\CarbonInterval $pause): bool => (int) $pause->totalSeconds === 2, times: 3);
+
+    // Not in a run by hand: that one shows what it sees.
+    $this->scanner->scans = 0;
+    Artisan::call('ops:doctor');
+    expect(Artisan::output())->toContain('PROBLEM  virus scanner: ')->and($this->scanner->scans)->toBe(1);
+});
+
+it('asks Telegram once more too, and tells it when both answers were bad', function (array $codes, array $mails): void {
+    $telegram = alertTelegram($codes);
+    PlatformScene::play(function (PlatformScene $scene): void {
+        alertBot($scene);
+        alertRun();
+    });
+    expect(alertMails('Telegram bot @fixture_alert_bot'))->toBe($mails)->and($telegram->calls)->toBe(2);
+})->with([
+    'one bad answer' => [[502, 200], []],
+    'two bad answers' => [[502], ['started']],
+]);
+
+it('calls a phone solved only when somebody has confirmed it again, and says when that is forgotten', function (): void {
+    alertTelegram([200]);
+    PlatformScene::play(function (PlatformScene $scene): void {
+        $phone = ['bot_id' => alertBot($scene), 'account_user_id' => 900001234, 'account_name' => 'Fixture Phone', 'user_chat_id' => 900001234];
+        $scene->add('telegram_business_connections', $phone + ['connection_id' => 'fixture-1', 'state' => 'revoked', 'confirmed_at' => PlatformScene::ago(3000), 'last_state_changed_at' => PlatformScene::ago(20)]);
+        $now = static function (string $id, array $values): array {
+            PlatformScene::db()->table('telegram_business_connections')->where('id', $id)->update($values);
+            alertRun();
+
+            return alertMails('Telegram account ...1234 of @fixture_alert_bot');
+        };
+        alertRun();
+        $again = $scene->add('telegram_business_connections', $phone + ['connection_id' => 'fixture-2', 'state' => 'pending', 'last_state_changed_at' => PlatformScene::ago(1)]);
+
+        expect($now($again, ['state' => 'pending']))->toBe(['started'])
+            ->and($now($again, ['last_state_changed_at' => PlatformScene::ago(11)]))->toBe(['started', 'started'])
+            ->and(collect(alertTexts())->last()['text'])->toContain('until somebody confirms it')
+            ->and($now($again, ['state' => 'active', 'confirmed_at' => PlatformScene::ago(0)]))->toBe(['started', 'started', 'solved']);
+    });
+});
+
+it('does not send an email every minute when the mail server takes it and gives no answer', function (): void {
+    $server = new class extends AbstractTransport
+    {
+        public int $taken = 0;
+
+        public function __toString(): string
+        {
+            return 'fixture';
+        }
+
+        protected function doSend(SentMessage $message): void
+        {
+            $this->taken++;
+            $slow = new TransportException('Connection timed out.');
+            $slow->appendDebug("> DATA\r\n< 354 go ahead\r\n");
+            throw $slow;
+        }
+    };
+    Mail::extend('fixture-slow', static fn (): AbstractTransport => $server);
+    config(['mail.default' => 'slow', 'mail.mailers.slow' => ['transport' => 'fixture-slow']]);
+    alertBreak();
+    alertRun();
+    alertRun();
+    expect($server->taken)->toBe(2); // what is on our side, and in the second run what was found outside
+    alertRun();
+    expect($server->taken)->toBe(2);
+
+    // Nobody was told for sure, so it is sent again later.
+    foreach (['durable', 'volatile'] as $store) {
+        Redis::connection($store)->command('del', ['platform:alerts:maybe:visitor addresses']);
+    }
+    config(['mail.default' => 'array']);
+    alertRun();
+    expect(alertMails())->toBe(['started']);
+});
+
+it('does not believe a cache that kept old news', function (): void {
+    alertBreak();
+    alertRun();
+
+    // One cache is away while the problem ends.
+    $address = config('database.redis.durable.host');
+    config(['database.redis.durable.host' => '127.0.0.1', 'database.redis.durable.port' => 1]);
+    QuietPlatform::reconnect();
+    alertBreak(false);
+    alertRun();
+    expect(alertMails())->toBe(['started', 'solved']);
+
+    // It comes back and still knows the problem as open. The same problem starts again.
+    config(['database.redis.durable.host' => $address, 'database.redis.durable.port' => 6379]);
+    QuietPlatform::reconnect();
+    alertBreak();
+    alertRun();
+    expect(alertMails())->toBe(['started', 'solved', 'started']);
+});
+
+it('forgets what it held back about a part that is gone', function (): void {
+    alertRun();
+    foreach (['durable', 'volatile'] as $store) {
+        Redis::connection($store)->command('hset', ['platform:alerts:held', 'Telegram bot @fixture_gone', '1']);
+        Redis::connection($store)->command('del', ['platform:alerts:emails']);
+    }
+    // First seen at the end of a run, like everything that is outside.
+    $this->scanner->says = [ScanVerdict::Unavailable];
+    cache()->forget('platform:alerts:scanner');
+    alertRun();
+    expect(alertMails('virus scanner'))->toBe(['started'])
+        ->and(Redis::connection('durable')->command('hgetall', ['platform:alerts:held']))->toBe([]);
+});
+
+it('sends four emails in an hour about something that goes on and off, and then one about all of it', function (): void {
+    alertRun(); // what is always wrong on a development stack
+    $before = count(alertTexts());
+    foreach (['durable', 'volatile'] as $store) {
+        Redis::connection($store)->command('del', ['platform:alerts:emails']);
+    }
+    config(['operations.emails_per_hour' => (require config_path('operations.php'))['emails_per_hour']]);
+    $mails = static fn (): array => array_slice(alertTexts(), $before);
+
+    alertFlap(5);
+    expect($mails())->toHaveCount(4)->and(alertMails())->toBe(['started', 'solved', 'started', 'solved']);
+    foreach (['en', 'am'] as $locale) {
+        $last = __('operations.alert.last_of_hour', [], $locale);
+        expect($mails()[3]['text'])->toContain($last)->and($mails()[2]['text'])->not->toContain($last);
+    }
+
+    // Something else breaks in that hour: it is told at once.
+    config(['session.secure' => null, 'logging.channels.stack.channels' => ['bare'], 'logging.channels.bare' => ['driver' => 'errorlog'], 'logging.default' => 'stack']);
+    alertRun();
+    expect(alertMails('log cleaner'))->toBe(['started'])->and($mails())->toHaveCount(5);
+
+    alertHourPasses();
+    alertRun();
+    expect($mails())->toHaveCount(6)->and(alertMails())->toBe(['started', 'solved', 'started', 'solved', 'summary'])
+        ->and($mails()[5]['text'])->toContain(__('operations.alert.summary_over', [], 'en'))->toContain(__('operations.alert.summary_next', [], 'en'))->toContain(__('operations.alert.summary_next', [], 'am'))->not->toContain(__('operations.alert.summary_broken', [], 'en'));
+
+    // It never stops: one email an hour from now on, with how it is at that moment.
+    alertFlap(3);
+    expect($mails())->toHaveCount(6);
+    alertBreak();
+    alertRun();
+    alertHourPasses();
+    alertRun();
+    expect($mails())->toHaveCount(7)->and($mails()[6]['text'])->toContain(__('operations.alert.summary_broken', [], 'am'));
+
+    // Then it is quiet for an hour, and the next change is told at once again.
+    alertHourPasses();
+    alertBreak(false);
+    alertRun();
+    expect($mails())->toHaveCount(8)->and(alertMails())->toBe(['started', 'solved', 'started', 'solved', 'summary', 'summary', 'solved']);
+});
+
+it('tells about a newer parked message although an older one is still there, and never calls the old one solved', function (): void {
+    PlatformScene::play(function (PlatformScene $scene): void {
+        $park = fn (int $minutesAgo): string => $scene->add('message_dead_letters', ['channel' => 'telegram', 'channel_ref_id' => 'bot-1', 'payload' => '{}', 'error_class' => 'X', 'error_message' => 'x', 'attempts' => 3, 'status' => 'parked', 'created_at' => PlatformScene::ago($minutesAgo)]);
+        $old = $park(60);
+        alertRun();
+        alertRun();
+        expect(alertMails('parked messages'))->toBe(['started']);
+        $new = $park(5);
+        alertRun();
+        alertRun();
+        expect(alertMails('parked messages'))->toBe(['started', 'started']);
+
+        PlatformScene::db()->table('message_dead_letters')->whereIn('id', [$old, $new])->update(['created_at' => PlatformScene::ago(1500)]);
+        alertRun();
+        expect(alertMails('parked messages'))->toBe(['started', 'started']);
+    });
+});
+
+it('writes what Telegram said in Amharic too, and promises no email that will not come', function (): void {
+    config(['telegram.webhook_base' => 'https://support.fixture.example']);
+    alertTelegram([429]);
+    PlatformScene::play(function (PlatformScene $scene): void {
+        alertBot($scene);
+        alertRun();
+    });
+    $text = collect(alertTexts())->pluck('text')->first(static fn (string $text): bool => str_contains($text, '- Telegram bot @fixture_alert_bot: '));
+    expect($text)->toContain('did not answer correctly')->toContain('ቴሌግራም በትክክል አልመለሰም')->not->toContain('BotFather')
+        ->toContain('nobody repairs within 24 hours')->toContain('በ24 ሰዓት ውስጥ ላልተስተካከለ')->toContain('ዝርዝር በእንግሊዝኛ ነው');
 });
 
 it('sends nothing without an address, and tells it when there is one', function (): void {

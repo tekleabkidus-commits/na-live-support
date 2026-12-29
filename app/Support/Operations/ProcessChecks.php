@@ -8,6 +8,7 @@ use App\Support\Tenancy\PlatformActor;
 use App\Support\Tenancy\PlatformConnection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
 
@@ -15,8 +16,6 @@ use Laravel\Horizon\Contracts\SupervisorRepository;
 final class ProcessChecks
 {
     private const BACKLOG_WARN = 100;
-
-    private const BACKLOG_PROBLEM = 1000;
 
     /** name → [seconds without a sign of life, what to do] */
     private const HEARTBEATS = [
@@ -26,11 +25,26 @@ final class ProcessChecks
     ];
 
     /**
-     * Without these nothing moves at all: what `/health/platform` asks (PlatformHealth).
+     * Is the platform moving now? What `/health/platform` asks (PlatformHealth), so nothing that
+     * waits for a person belongs here: one lost message must not say "bad" for a day.
      *
      * @return list<Check>
      */
-    public function vital(): array
+    public function moving(): array
+    {
+        return [
+            new Check('fast cache', static fn (): string => is_string($pong = Redis::connection('volatile')->command('ping')) ? $pong : 'answers', ''),
+            ...$this->running(),
+            new Check('events move', $this->eventsMove(...), ''),
+        ];
+    }
+
+    /**
+     * Without these nothing moves at all.
+     *
+     * @return list<Check>
+     */
+    private function running(): array
     {
         $checks = [new Check('workers (Horizon)', $this->horizon(...), 'Could not ask Horizon. Check the "queue cache" line above.')];
 
@@ -38,14 +52,15 @@ final class ProcessChecks
             $checks[] = new Check($name, static fn (): string => self::alive($name, $limit, $todo), 'Could not read its sign of life. Check the "queue cache" line above.');
         }
 
-        return [...$checks, new Check('waiting events', $this->outbox(...), 'Could not count them. Check the database lines above.')];
+        return $checks;
     }
 
     /** @return list<Check> */
     public function all(): array
     {
         return [
-            ...$this->vital(),
+            ...$this->running(),
+            new Check('waiting events', $this->outbox(...), 'Could not count them. Check the database lines above.'),
             new Check('waiting jobs', $this->backlog(...), 'Could not count them. Check the "queue cache" line above.'),
             new Check('failed jobs', $this->failedJobs(...), 'Could not count them. Check the database lines above.'),
         ];
@@ -97,11 +112,36 @@ final class ProcessChecks
         $waiting = is_numeric($row['waiting'] ?? null) ? (int) $row['waiting'] : 0;
         $oldest = is_numeric($row['oldest'] ?? null) ? (int) $row['oldest'] : 0;
 
-        if ($waiting > 0 && $oldest > 60) {
+        [$started, $over] = Limits::startedOver('events');
+        if ($waiting > 0 && $oldest > $started) {
             throw Finding::problem("{$waiting} event(s) are stuck, the oldest for {$oldest} seconds. The event relay is stopped or too slow.");
+        }
+        if ($waiting > 0 && $oldest > $over) {
+            throw Finding::unclear("{$waiting} event(s) wait, the oldest for {$oldest} seconds. Look again in a minute.");
         }
 
         return "{$waiting} waiting";
+    }
+
+    /**
+     * The relay takes events in the order of their ids, and goes past one that it cannot read
+     * (OutboxRelay::relayOne). So only an event with nothing relayed after it means a standstill,
+     * also when it is the only one: nobody can tell that from a relay that fails at everything.
+     */
+    private function eventsMove(): string
+    {
+        $stands = PlatformConnection::run(
+            PlatformActor::PlatformConsole,
+            'Doc 18 FR-04: /health/platform asks if events move',
+            static fn (): mixed => DB::connection(PlatformConnection::NAME)->scalar(<<<'SQL'
+                SELECT EXISTS (
+                    SELECT 1 FROM outbox w
+                     WHERE w.relayed_at IS NULL AND w.occurred_at < clock_timestamp() - make_interval(secs => ?)
+                       AND NOT EXISTS (SELECT 1 FROM outbox r WHERE r.id > w.id AND r.relayed_at IS NOT NULL))
+                SQL, [Limits::startedOver('events')[0]]),
+        );
+
+        return $stands === true ? throw Finding::problem('Events are stuck.') : 'yes';
     }
 
     private function backlog(): string
@@ -125,8 +165,12 @@ final class ProcessChecks
             }
         }
 
-        if ($worst >= self::BACKLOG_PROBLEM) {
+        [$started, $over] = Limits::startedOver('jobs');
+        if ($worst >= $started) {
             throw Finding::problem('Work is piling up: '.implode(', ', $long).'. The workers are stopped or too slow.');
+        }
+        if ($worst >= $over) {
+            throw Finding::unclear('Very long lines: '.implode(', ', $long).'. Look again in a minute.');
         }
         if ($long !== []) {
             throw Finding::warning('Long lines: '.implode(', ', $long).'. Look again in a few minutes.');

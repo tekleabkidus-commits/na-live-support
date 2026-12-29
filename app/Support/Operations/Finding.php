@@ -9,15 +9,27 @@ use RuntimeException;
 /** A sentence written for the owner. Only these messages are ever printed by `ops:doctor`. */
 final class Finding extends RuntimeException
 {
-    private function __construct(string $message, public readonly bool $isProblem, public readonly bool $isOld = false, public readonly bool $isUnclear = false)
-    {
+    private function __construct(
+        string $message,
+        public readonly bool $isProblem,
+        public readonly bool $isOld = false,
+        public readonly bool $isUnclear = false,
+        public readonly int $mark = 0,
+        public readonly ?string $amharic = null,
+    ) {
         parent::__construct($message);
     }
 
-    /** Something does not work, or is not safe. */
-    public static function problem(string $message): self
+    /**
+     * Something does not work, or is not safe.
+     *
+     * @param  int  $mark  the time of the newest single thing it is about: a higher one is told
+     *                     again, although the problem is open already
+     * @param  string|null  $amharic  the same sentence, for the email
+     */
+    public static function problem(string $message, int $mark = 0, ?string $amharic = null): self
     {
-        return new self($message, true);
+        return new self($message, true, mark: $mark, amharic: $amharic);
     }
 
     /** Worth knowing; the platform still works. */

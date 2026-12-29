@@ -55,44 +55,47 @@ it('says "bad" with 503 when this process gives no sign of life: ', function (st
     expectHealth('bad');
 })->with([[Heartbeat::RELAY, 60], [Heartbeat::LANES, 60], [Heartbeat::SCHEDULER, 180]]);
 
-it('says "bad" when an event waits too long', function (): void {
+/** An event in the outbox, some minutes old. */
+function waitingEvent(PlatformScene $scene, int $minutesAgo, bool $relayed = false): void
+{
+    PlatformScene::db()->table('outbox')->insert([
+        'id' => (string) Str::uuid7(), 'tenant_id' => $scene->tenantId, 'event_id' => (string) Str::uuid7(), 'name' => 'fixture.health', 'schema_version' => 1,
+        'payload' => '{}', 'correlation_id' => (string) Str::uuid7(), 'occurred_at' => PlatformScene::ago($minutesAgo), 'relayed_at' => $relayed ? PlatformScene::ago(0) : null,
+        'relay_attempts' => 3,
+    ]);
+    usleep(2000); // the ids are in order from one millisecond to the next
+}
+
+it('says "bad" when no event moves, but not because of one that nobody can read', function (): void {
     PlatformScene::play(function (PlatformScene $scene): void {
+        waitingEvent($scene, 0);
         expectHealth('ok');
-        PlatformScene::db()->table('outbox')->insert([
-            'id' => (string) Str::uuid7(), 'tenant_id' => $scene->tenantId, 'event_id' => (string) Str::uuid7(), 'name' => 'fixture.health', 'schema_version' => 1,
-            'payload' => '{}', 'correlation_id' => (string) Str::uuid7(), 'occurred_at' => PlatformScene::ago(2),
-        ]);
+        waitingEvent($scene, 2);
+        expectHealth('bad');
+        // The relay goes past it: the platform moves.
+        waitingEvent($scene, 1, relayed: true);
+        expectHealth('ok');
+        waitingEvent($scene, 2);
         expectHealth('bad');
     });
 });
 
-it('says "bad" when a reply waits too long, but not for ever because of one lost reply', function (): void {
+it('leaves out what waits for a person: a lost reply, a Telegram account and parked messages', function (): void {
     PlatformScene::play(function (PlatformScene $scene): void {
-        $chat = $scene->chat();
-        $scene->reply($chat, 4);
-        expectHealth('ok');
-        $scene->reply($scene->chat(), 1500);
-        expectHealth('ok');
         $scene->reply($scene->chat(), 6);
-        expectHealth('bad');
-    });
-});
-
-it('leaves out what the outside checker is not for: a Telegram account and parked messages', function (): void {
-    PlatformScene::play(function (PlatformScene $scene): void {
         $bot = $scene->add('telegram_bots', ['telegram_bot_id' => random_int(1, 2_000_000_000), 'username' => 'fixture_health_bot', 'display_name' => 'Fixture', 'bot_token' => 'fixture']);
-        $scene->add('telegram_business_connections', ['bot_id' => $bot, 'connection_id' => 'fixture-health', 'account_user_id' => 900001234, 'account_name' => 'Fixture', 'user_chat_id' => 900001234, 'state' => 'paused']);
+        $scene->add('telegram_business_connections', ['bot_id' => $bot, 'connection_id' => 'fixture-health', 'account_user_id' => 900001234, 'account_name' => 'Fixture', 'user_chat_id' => 900001234, 'state' => 'paused', 'confirmed_at' => PlatformScene::ago(60)]);
         $scene->add('message_dead_letters', ['channel' => 'telegram', 'channel_ref_id' => 'bot-1', 'payload' => '{}', 'error_class' => 'X', 'error_message' => 'x', 'attempts' => 3, 'status' => 'parked']);
         expectHealth('ok');
     });
 });
 
-it('says "bad", and not why, when the database or the queue cache is away', function (string $what): void {
+it('says "bad", and not why, when the database or one of the two caches is away', function (string $what): void {
     if ($what === 'database') {
         config(['database.connections.pgsql_platform.host' => '127.0.0.1', 'database.connections.pgsql_platform.port' => 1]);
         DB::purge('pgsql_platform');
     } else {
-        config(['database.redis.durable.host' => '127.0.0.1', 'database.redis.durable.port' => 1]);
+        config(["database.redis.{$what}.host" => '127.0.0.1', "database.redis.{$what}.port" => 1]);
         QuietPlatform::reconnect();
     }
     try {
@@ -100,7 +103,7 @@ it('says "bad", and not why, when the database or the queue cache is away', func
     } finally {
         DB::purge('pgsql_platform');
     }
-})->with(['database', 'queue cache']);
+})->with(['database', 'durable', 'volatile']);
 
 it('does not say "bad" in the first two minutes after a start', function (): void {
     app()->instance(MasterSupervisorRepository::class, Mockery::mock(MasterSupervisorRepository::class, ['all' => []]));
@@ -123,6 +126,26 @@ it('keeps its answer for a moment, so asking often costs nothing', function (): 
         expect(PlatformScene::db()->getQueryLog())->toBe([]);
         PlatformScene::db()->disableQueryLog();
     });
+});
+
+it('answers one address 60 times a minute, and another one still', function (): void {
+    foreach (range(1, 60) as $time) {
+        askHealth(again: false)->assertOk();
+    }
+    $answer = askHealth(again: false);
+    expect([$answer->getStatusCode(), $answer->getContent()])->toBe([429, '']);
+    test()->withServerVariables(['REMOTE_ADDR' => '192.0.2.7'])->get('/health/platform')->assertOk();
+});
+
+it('leaves its own reason in the log when it reads across companies', function (): void {
+    $reasons = [];
+    Illuminate\Support\Facades\Log::listen(function (Illuminate\Log\Events\MessageLogged $line) use (&$reasons): void {
+        if ($line->message === 'platform_admin connection opened') {
+            $reasons[] = $line->context['reason'];
+        }
+    });
+    expectHealth('ok');
+    expect($reasons)->toBe(['Doc 18 FR-04: /health/platform asks if events move']);
 });
 
 it('reads the age of the machine from the kernel', function (): void {

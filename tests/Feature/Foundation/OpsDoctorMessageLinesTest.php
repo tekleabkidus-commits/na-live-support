@@ -96,7 +96,7 @@ it('ops:doctor tells all five faults, and never who the customer is or what was 
         $chat = $scene->chat(['display_name' => 'Fixture Private Name']);
         $scene->reply($chat, 6, with: ['body' => 'fixture private words']);
         $scene->customerWrites($chat, 6, ['body' => 'fixture private words']);
-        $scene->add('message_dead_letters', ['channel' => 'telegram', 'channel_ref_id' => 'bot-1', 'payload' => '{"text":"fixture private words"}', 'error_class' => 'X', 'error_message' => 'fixture private words', 'attempts' => 3, 'status' => 'parked']);
+        $scene->add('message_dead_letters', ['channel' => 'telegram', 'channel_ref_id' => 'bot-1', 'payload' => '{"text":"fixture private words"}', 'error_class' => 'X', 'error_message' => 'fixture private words', 'attempts' => 3, 'status' => 'parked', 'created_at' => PlatformScene::ago(6)]);
         $scene->ticket($scene->chat(), with: ['queue_id' => $scene->queue()]);
         [$bot, $username] = telegramBot($scene);
         phone($scene, $bot, 'paused');
@@ -105,7 +105,7 @@ it('ops:doctor tells all five faults, and never who the customer is or what was 
         $screen = Artisan::output();
         expect($screen)->toContain('PROBLEM  waiting replies: 1 reply(s) to customers are not sent, the oldest for 6 minutes.')
             ->toContain("PROBLEM  messages without a ticket: Customers wrote more than 5 minutes ago and nobody has a ticket for it. Chats: {$scene->company} (1).")
-            ->toContain("PROBLEM  parked messages: Customer messages could not be read and wait for a person: {$scene->company} (1).")
+            ->toMatch("/PROBLEM  parked messages: Customer messages could not be read and wait for a person: {$scene->company} \\(1, the newest \\d\\d\\.\\d\\d\\. \\d\\d:\\d\\d\\)\\./")
             ->toContain("WARNING  waiting tickets: Tickets wait in a queue where nobody is Online: {$scene->company}, Payments (1).")
             ->toContain("PROBLEM  Telegram account ...1234 of @{$username}: It is paused")
             ->not->toContain('Private Name')->not->toContain('private words')->not->toContain('900001234');
@@ -129,7 +129,7 @@ it('is content when all is well, and changes nothing by looking', function (): v
         foreach (['waiting replies', 'messages without a ticket', 'parked messages', 'waiting tickets'] as $line) {
             expect(messageLine($line)[0])->toBe('OK', $line);
         }
-        expect(telegramAccountLines($username))->toBe(["Telegram account ...1234 of @{$username}" => ['OK', 'connected, or just being connected']]);
+        expect(telegramAccountLines($username))->toBe(["Telegram account ...1234 of @{$username}" => ['OK', 'connected']]);
 
         // The browser went silent. AgentStatus::current() would write "away" here.
         QuietPlatform::start();
@@ -146,7 +146,12 @@ it('waiting replies: ', function (string $expected, Closure $play): void {
     });
 })->with([
     'queued for 6 minutes' => ['PROBLEM', fn (PlatformScene $s, string $chat) => $s->reply($chat, 6)],
-    'queued for 4 minutes' => ['OK', fn (PlatformScene $s, string $chat) => $s->reply($chat, 4)],
+    'queued for 4 minutes: not late yet, and nothing is over either' => ['UNCLEAR', fn (PlatformScene $s, string $chat) => $s->reply($chat, 4)],
+    'queued for 2 minutes' => ['OK', fn (PlatformScene $s, string $chat) => $s->reply($chat, 2)],
+    'one lost two days ago, and one that waits for 4 minutes' => ['UNCLEAR', function (PlatformScene $s, string $chat): void {
+        $s->reply($chat, 2800);
+        $s->reply($s->chat(), 4);
+    }],
     'lost two days ago, and nobody can clear it' => ['WARNING', fn (PlatformScene $s, string $chat) => $s->reply($chat, 2800)],
     'one lost two days ago, and a new one' => ['PROBLEM', function (PlatformScene $s, string $chat): void {
         $s->reply($chat, 2800);
@@ -287,19 +292,44 @@ it('messages without a ticket: ', function (string $expected, bool $ai, Closure 
     }],
 ]);
 
-it('parked messages: ', function (string $expected, string $status, bool $stopped): void {
-    PlatformScene::play(function (PlatformScene $scene) use ($expected, $status, $stopped): void {
-        $scene->add('message_dead_letters', ['channel' => 'telegram', 'channel_ref_id' => 'bot-1', 'payload' => '{}', 'error_class' => 'X', 'error_message' => 'x', 'attempts' => 3, 'status' => $status]);
-        if ($stopped) {
-            $scene->become('suspended');
-        }
+/** A message that nobody could read. */
+function parkedMessage(PlatformScene $scene, int $minutesAgo = 0, string $status = 'parked'): void
+{
+    $scene->add('message_dead_letters', ['channel' => 'telegram', 'channel_ref_id' => 'bot-1', 'payload' => '{}', 'error_class' => 'X', 'error_message' => 'x', 'attempts' => 3, 'status' => $status, 'created_at' => PlatformScene::ago($minutesAgo)]);
+}
+
+it('parked messages: ', function (string $expected, Closure $play): void {
+    PlatformScene::play(function (PlatformScene $scene) use ($expected, $play): void {
+        $play($scene);
         expect(messageLine('parked messages')[0])->toBe($expected);
     });
 })->with([
-    'one waits for a person' => ['PROBLEM', 'parked', false],
-    'it was driven again' => ['OK', 'redriven', false],
-    'a company that is stopped' => ['OK', 'parked', true],
+    'one waits for a person' => ['PROBLEM', fn (PlatformScene $s) => parkedMessage($s)],
+    'it was driven again' => ['OK', fn (PlatformScene $s) => parkedMessage($s, status: 'redriven')],
+    'a company that is stopped' => ['OK', function (PlatformScene $s): void {
+        parkedMessage($s);
+        $s->become('suspended');
+    }],
+    'one that nobody can read, for 25 hours' => ['WARNING', fn (PlatformScene $s) => parkedMessage($s, 1500)],
+    'an old one, and one of today' => ['PROBLEM', function (PlatformScene $s): void {
+        parkedMessage($s, 1500);
+        parkedMessage($s, 60);
+    }],
+    'an old one here, and one of today in another company' => ['PROBLEM', function (PlatformScene $s): void {
+        parkedMessage($s, 1500);
+        parkedMessage(PlatformScene::company(), 60);
+    }],
 ]);
+
+it('says how many messages are parked, and when the newest came, on the clock of that company', function (): void {
+    PlatformScene::play(function (PlatformScene $scene): void {
+        PlatformScene::db()->table('tenants')->where('id', $scene->tenantId)->update(['timezone_name' => 'Africa/Addis_Ababa']);
+        parkedMessage($scene, 1500);
+        parkedMessage($scene, 60);
+        $newest = PlatformScene::db()->scalar("SELECT to_char((now() - interval '1 hour') AT TIME ZONE 'Africa/Addis_Ababa', 'DD.MM. HH24:MI')");
+        expect(messageLine('parked messages')[1])->toContain("{$scene->company} (2, the newest {$newest})");
+    });
+});
 
 it('waiting tickets: ', function (string $expected, Closure $play): void {
     PlatformScene::play(function (PlatformScene $scene) use ($expected, $play): void {
@@ -359,9 +389,24 @@ it('Telegram account: ', function (?string $expected, Closure $play): void {
 })->with([
     'active' => ['OK', fn (PlatformScene $s, string $bot) => phone($s, $bot, 'active')],
     'paused' => ['PROBLEM', fn (PlatformScene $s, string $bot) => phone($s, $bot, 'paused', minutesAgo: 1)],
-    'waits 11 minutes for a yes' => ['PROBLEM', fn (PlatformScene $s, string $bot) => phone($s, $bot, 'pending', minutesAgo: 11)],
-    'waits 9 minutes for a yes' => ['OK', fn (PlatformScene $s, string $bot) => phone($s, $bot, 'pending', minutesAgo: 9)],
-    'disconnected' => ['PROBLEM', fn (PlatformScene $s, string $bot) => phone($s, $bot, 'revoked')],
+    'connected again, and waits 11 minutes for a yes' => ['PROBLEM', function (PlatformScene $s, string $bot): void {
+        phone($s, $bot, 'revoked', minutesAgo: 3000);
+        phone($s, $bot, 'pending', minutesAgo: 11);
+    }],
+    'connected again, and waits 9 minutes for a yes' => ['UNCLEAR', function (PlatformScene $s, string $bot): void {
+        phone($s, $bot, 'revoked', minutesAgo: 3000);
+        phone($s, $bot, 'pending', minutesAgo: 9);
+    }],
+    'connected again, but does not allow answers' => ['PROBLEM', function (PlatformScene $s, string $bot): void {
+        phone($s, $bot, 'revoked', minutesAgo: 3000);
+        phone($s, $bot, 'paused', minutesAgo: 1, with: ['confirmed_at' => null]);
+    }],
+    'disconnected for 23 hours' => ['PROBLEM', fn (PlatformScene $s, string $bot) => phone($s, $bot, 'revoked', minutesAgo: 1380)],
+    'disconnected for 25 hours, perhaps on purpose' => ['WARNING', fn (PlatformScene $s, string $bot) => phone($s, $bot, 'revoked', minutesAgo: 1500)],
+    'disconnected today, and once before' => ['PROBLEM', function (PlatformScene $s, string $bot): void {
+        phone($s, $bot, 'revoked', minutesAgo: 60);
+        phone($s, $bot, 'revoked', minutesAgo: 3000);
+    }],
     'disconnected and connected again' => ['OK', function (PlatformScene $s, string $bot): void {
         phone($s, $bot, 'revoked');
         phone($s, $bot, 'active');
@@ -371,6 +416,7 @@ it('Telegram account: ', function (?string $expected, Closure $play): void {
         [$archived] = telegramBot($s, 'archived');
         phone($s, $archived, 'active');
     }],
+    'a stranger who waits for a yes' => [null, fn (PlatformScene $s, string $bot) => phone($s, $bot, 'pending', minutesAgo: 600)],
     'somebody we never said yes to' => [null, fn (PlatformScene $s, string $bot) => phone($s, $bot, 'revoked', with: ['confirmed_at' => null])],
     'somebody we never said yes to, who does not allow answers' => [null, fn (PlatformScene $s, string $bot) => phone($s, $bot, 'paused', with: ['confirmed_at' => null])],
     'a bot no longer in use' => [null, function (PlatformScene $s, string $bot): void {

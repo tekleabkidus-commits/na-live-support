@@ -6,19 +6,20 @@ namespace App\Support\Operations;
 
 use App\Domain\Conversations\Media\MediaScanner;
 use App\Domain\Conversations\Media\ScanVerdict;
-use App\Domain\Inbox\Search\SearchIndex;
 use App\Support\Egress\EgressGuard;
 use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Broadcasting\Broadcasters\PusherBroadcaster;
-use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Meilisearch\Client;
 use Meilisearch\Exceptions\ApiException;
 use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
+use Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream;
 
 /** Can the platform really USE each service it rents? (ADR 0026.) Test data is removed again. */
 final class ServiceChecks
@@ -30,10 +31,27 @@ final class ServiceChecks
     /** @return list<Check> */
     public function all(): array
     {
+        return [...$this->caches(), ...$this->outside()];
+    }
+
+    /** @return list<Check> */
+    public function caches(): array
+    {
         return [
             new Check('fast cache', fn (): string => $this->redis('volatile', 'allkeys-lru', false), 'It cannot be reached, or it refused the password. Check the REDIS_VOLATILE_ settings.'),
             new Check('queue cache', fn (): string => $this->redis('durable', 'noeviction', true), 'It cannot be reached, or it refused the password. Check the REDIS_DURABLE_ settings.'),
             new Check('two separate caches', $this->separateCaches(...), 'Could not compare them. Check the two lines above.'),
+        ];
+    }
+
+    /**
+     * On the internet, so each can be slow, or fail for a moment.
+     *
+     * @return list<Check>
+     */
+    public function outside(): array
+    {
+        return [
             new Check('live updates (WebSockets)', $this->live(...), 'The WebSocket service cannot be reached, or it refused the key. Check that it is attached, then deploy again.'),
             new Check('search', $this->search(...), 'The search service cannot be reached. Check MEILISEARCH_HOST.'),
             new Check('file storage', $this->storage(...), 'Files cannot be saved. Check that a private bucket with the disk name "media" is attached, then deploy again.'),
@@ -109,7 +127,8 @@ final class ServiceChecks
     private function search(): string
     {
         try {
-            $client = app(SearchIndex::class)->client();
+            // SearchIndex::client() has no time limit where the Docker proxy checks the addresses.
+            $client = new Client(config()->string('services.meilisearch.host'), config()->string('services.meilisearch.key'), $this->egress->client(self::waits(), 'search'));
             // An answer that needs the key, unlike /health.
             $client->getIndexes();
         } catch (ApiException $e) {
@@ -123,11 +142,13 @@ final class ServiceChecks
 
     private function storage(): string
     {
-        if (config('filesystems.disks.media.driver') !== 's3') {
+        $settings = config()->array('filesystems.disks.'.config()->string('media.disk'));
+        if (($settings['driver'] ?? null) !== 's3') {
             throw Finding::problem('Files would be saved on the server itself and lost at the next deploy. Attach a private bucket with the disk name "media".');
         }
 
-        $disk = Storage::disk(config()->string('media.disk'));
+        // The platform's own bucket and login, only with less patience.
+        $disk = Storage::build(['http' => self::waits(), 'retries' => 0] + $settings);
         $path = 'platform-doctor/'.Str::random(20).'.txt';
         $disk->put($path, 'doctor');
 
@@ -135,7 +156,9 @@ final class ServiceChecks
             if ($disk->get($path) !== 'doctor') {
                 throw Finding::problem('A test file was saved but could not be read back.');
             }
-            $this->links($disk, $path);
+            if (laravel_cloud() && $disk instanceof FilesystemAdapter) { // Docker's public address is a harness host that only a browser can reach
+                $this->links($disk, $path);
+            }
         } finally {
             $disk->delete($path);
         }
@@ -143,14 +166,10 @@ final class ServiceChecks
         return 'saves, reads and deletes; files open only with a signed link';
     }
 
-    private function links(Filesystem $disk, string $path): void
+    private function links(FilesystemAdapter $disk, string $path): void
     {
-        // Docker's public address is a harness host that only a browser can reach.
-        if (! laravel_cloud()) {
-            return;
-        }
-        $link = Storage::disk(config()->string('media.disk'))->temporaryUrl($path, Carbon::now()->addMinute());
-        $client = $this->egress->client(['timeout' => 10, 'http_errors' => false], 'storage');
+        $link = $disk->temporaryUrl($path, Carbon::now()->addMinute());
+        $client = $this->egress->client(['http_errors' => false] + self::waits(), 'storage');
 
         try {
             if ($client->get($link)->getStatusCode() !== 200) {
@@ -162,6 +181,12 @@ final class ServiceChecks
         } catch (GuzzleException) {
             throw Finding::problem('Signed links do not work, so staff cannot open photos.');
         }
+    }
+
+    /** @return array{connect_timeout: int, timeout: int} */
+    private static function waits(): array
+    {
+        return ['connect_timeout' => Limits::seconds('connect'), 'timeout' => Limits::seconds('answer')];
     }
 
     private function scanner(): string
@@ -213,8 +238,16 @@ final class ServiceChecks
 
         $transport = Mail::mailer()->getSymfonyTransport();
         if ($transport instanceof SmtpTransport) {
-            $transport->start();
-            $transport->stop();
+            $stream = $transport->getStream();
+            if ($stream instanceof SocketStream) {
+                $stream->setTimeout(Limits::seconds('answer')); // sending an email may take longer
+            }
+            try {
+                $transport->start();
+                $transport->stop();
+            } finally {
+                Mail::purge(); // the next email gets its own waiting time again
+            }
         }
 
         return 'the mail server accepts our login (to send a real test: php artisan ops:doctor --mail-to=you@example.com)';

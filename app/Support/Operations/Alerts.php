@@ -6,11 +6,18 @@ namespace App\Support\Operations;
 
 use Closure;
 use Illuminate\Support\Facades\Log;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
 
-/** One email when a problem starts and one when it ends, however often `ops:doctor` runs (Doc 18 NFR-03). */
+/**
+ * One email when a problem starts and one when it ends, however often `ops:doctor` runs
+ * (Doc 18 NFR-03), and only a few in one hour when something goes on and off all the time.
+ */
 final class Alerts
 {
+    /** An email could not be sent: the rest of this run does not wait for the mail server again. */
+    private bool $mailFailed = false;
+
     public function __construct(private readonly OpenProblems $known, private readonly AlertMail $mail) {}
 
     /**
@@ -19,8 +26,10 @@ final class Alerts
      * @param  list<string>  $old  what is not repaired, but no longer calls for help
      * @param  list<string>|null  $notSeen  checks left out of this run, so nothing is known about
      *                                      them; null when it is not known what was missed
+     * @param  array<string, int>  $marks  Finding::$mark of a problem that has one
+     * @param  bool  $halfWay  the run goes on after this: only what is new now, no summary yet
      */
-    public function report(array $problems, array $fine, array $old, ?array $notSeen): void
+    public function report(array $problems, array $fine, array $old, ?array $notSeen, array $marks = [], bool $halfWay = false): void
     {
         $address = $this->mail->address();
         if ($address === null) {
@@ -28,9 +37,9 @@ final class Alerts
         }
 
         $known = $this->known->all();
-        $started = array_diff_key($problems, array_flip($known));
+        $started = array_filter($problems, static fn (string $name): bool => ($marks[$name] ?? 0) > ($known[$name] ?? -1), ARRAY_FILTER_USE_KEY);
         $solved = [];
-        foreach ($known as $name) {
+        foreach (array_keys($known) as $name) {
             if (isset($problems[$name]) || in_array($name, $old, true)) {
                 continue;
             }
@@ -42,32 +51,123 @@ final class Alerts
         }
 
         // Forgotten without a word: "solved" would be wrong, and the next fault must be told.
-        $forgotten = array_values(array_intersect($known, $old));
+        $forgotten = array_values(array_intersect(array_keys($known), $old));
         if ($forgotten !== []) {
             $this->known->close($forgotten);
         }
 
-        // Remembered only after it was sent: what could not be sent is tried again in a minute.
-        if ($started !== []) {
-            $this->attempt(function () use ($address, $started): void {
-                $this->mail->started($address, $started);
-                $this->known->open(array_keys($started));
-            });
+        $limit = config()->integer('operations.emails_per_hour');
+        $held = $this->known->held();
+        if ($halfWay) {
+            // These come in the summary, at the end of the run when everything was looked at.
+            [$started, $solved] = [array_diff_key($started, array_flip($held)), array_diff_key($solved, array_flip($held))];
+        } elseif ($held !== []) {
+            // Gone, or only old by now: there is nothing left to say about these.
+            $silent = array_values(array_filter($held, static fn (string $name): bool => ! isset($problems[$name]) && ! isset($fine[$name])
+                && (in_array($name, $old, true) || ($notSeen !== null && ! in_array($name, $notSeen, true)))));
+            $this->known->release($silent);
+            // What was not looked at in this run stays held.
+            $held = array_keys(array_intersect_key($problems + $fine, array_flip($held)));
+            if ($held !== [] && $this->known->emails() < $limit) {
+                $this->summary($address, $held, $started, $solved, $problems, $fine, $marks, $limit);
+
+                return;
+            }
         }
-        if ($solved !== []) {
-            $this->attempt(function () use ($address, $solved): void {
-                $this->mail->solved($address, $solved);
-                $this->known->close(array_keys($solved));
+
+        $this->tell($started, $limit, function (array $lines, bool $isLast) use ($address, $marks): void {
+            $this->mail->started($address, $lines, $isLast);
+            $this->known->open(self::marksOf($lines, $marks));
+        });
+        $this->tell($solved, $limit, function (array $lines, bool $isLast) use ($address): void {
+            $this->mail->solved($address, $lines, $isLast);
+            $this->known->close(array_keys($lines));
+        });
+    }
+
+    /**
+     * What was in no email of the last hour is always told at once. The rest waits when the hour is full.
+     *
+     * @param  array<string, string>  $lines
+     * @param  Closure(array<string, string>, bool): void  $send  remembers only after it was sent:
+     *                                                            what could not be sent is tried again in a minute
+     */
+    private function tell(array $lines, int $limit, Closure $send): void
+    {
+        $lines = array_diff_key($lines, array_flip($this->known->waiting(array_keys($lines))));
+        $sent = $this->known->emails();
+        if ($lines !== [] && $sent >= $limit) {
+            $again = $this->known->toldLately(array_keys($lines));
+            $this->known->hold($again);
+            $lines = array_diff_key($lines, array_flip($again));
+        }
+        if ($lines !== []) {
+            $this->attempt(array_keys($lines), function () use ($lines, $send, $sent, $limit): void {
+                $send($lines, $sent + 1 >= $limit);
+                $this->known->emailSent(array_keys($lines));
             });
         }
     }
 
-    /** @param Closure(): void $work */
-    private function attempt(Closure $work): void
+    /**
+     * The hour is over: one email with how things are NOW. The next hour starts full, so
+     * something that never stops going on and off sends one email an hour.
+     *
+     * @param  list<string>  $held
+     * @param  array<string, string>  $started
+     * @param  array<string, string>  $solved
+     * @param  array<string, string>  $problems
+     * @param  array<string, string>  $fine
+     * @param  array<string, int>  $marks
+     */
+    private function summary(string $address, array $held, array $started, array $solved, array $problems, array $fine, array $marks, int $limit): void
     {
+        $again = array_flip($held);
+        $broken = $started + array_intersect_key($problems, $again);
+        $over = $solved + array_intersect_key($fine, $again);
+
+        $names = [...array_keys($broken), ...array_keys($over)];
+        if ($this->known->waiting($names) !== []) {
+            return;
+        }
+
+        $this->attempt($names, function () use ($address, $held, $names, $broken, $over, $marks, $limit): void {
+            $this->mail->summary($address, $broken, $over);
+            $this->known->open(self::marksOf($broken, $marks));
+            $this->known->close(array_keys($over));
+            $this->known->emailSent($names);
+            $this->known->startQuietHour($limit);
+            $this->known->release($held);
+        });
+    }
+
+    /**
+     * @param  array<string, string>  $lines
+     * @param  array<string, int>  $marks
+     * @return array<string, int>
+     */
+    private static function marksOf(array $lines, array $marks): array
+    {
+        return array_intersect_key($marks, $lines) + array_fill_keys(array_keys($lines), 0);
+    }
+
+    /**
+     * @param  list<string>  $names  what the email is about
+     * @param  Closure(): void  $work
+     */
+    private function attempt(array $names, Closure $work): void
+    {
+        if ($this->mailFailed) {
+            return;
+        }
         try {
             $work();
         } catch (Throwable $e) {
+            $this->mailFailed = true;
+            if ($e instanceof TransportExceptionInterface && str_contains($e->getDebug(), '< 354')) {
+                // The server had the whole email and gave no answer: it has perhaps delivered it.
+                $this->known->maybeTold($names);
+            }
             // Only the class: the message of a mail error can hold the address and the login (C-13).
             Log::error('ops:doctor could not send its email', ['error' => $e::class]);
         }
