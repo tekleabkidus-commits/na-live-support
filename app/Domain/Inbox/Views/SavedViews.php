@@ -201,6 +201,20 @@ final class SavedViews
         $connection->command('expire', [$this->indexKey(), self::TTL_SECONDS]);
     }
 
+    /**
+     * Does the definition match any ticket right now? One cheap EXISTS — the
+     * read path's way to tell "honestly empty" from "evicted".
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    public function hasRows(array $filters): bool
+    {
+        $query = DB::table('ticket_list_items as li');
+        SavedViewFilters::sql($query, $filters);
+
+        return $query->exists();
+    }
+
     /** @return object{id: string, owner_user_id: string, filters: string} */
     private function ownedView(User $actor, string $viewId): object
     {

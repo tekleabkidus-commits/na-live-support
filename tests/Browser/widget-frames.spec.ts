@@ -412,8 +412,12 @@ test('row 20 · NFR-01: a burst of live signals costs a read a second, not one e
     await expect(again.locator('[data-message]').last()).toContainText('history line 040', {
         timeout: 60000,
     });
+    // The page can show the last message before the signals of the burst arrive: the queue position has a
+    // signal of its own, and the read it causes brings everything (CI run 458: 0 signals after 3 seconds).
+    await expect
+        .poll(() => frames, { message: 'no burst: this would prove nothing', timeout: 60_000 })
+        .toBeGreaterThan(20);
     await page.waitForTimeout(3000); // what is still on its way
-    expect(frames, 'no burst: this would prove nothing').toBeGreaterThan(20);
     reads.sort((a, b) => a - b);
     for (let i = 0; i + 5 < reads.length; i++)
         expect(reads[i + 5]! - reads[i]!, 'more than five reads in three seconds').toBeGreaterThan(

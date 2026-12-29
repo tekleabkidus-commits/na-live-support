@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Inbox\Views;
 
+use App\Domain\Inbox\ReadModels\ViewRecovery;
 use App\Domain\Inbox\ReadModels\ViewZsets;
 use App\Domain\Inbox\Realtime\ViewHash;
 use App\Models\User;
@@ -20,6 +21,7 @@ final class SystemViewRail
         private readonly ViewHash $hashes,
         private readonly ViewVariants $variants,
         private readonly ViewZsets $zsets,
+        private readonly ViewRecovery $recovery,
     ) {}
 
     /** @return list<array{key: string, hash: string, count: int}> */
@@ -33,6 +35,10 @@ final class SystemViewRail
                 // materializes it on first touch, then the projector patches it.
                 [$base, $signature] = explode(':scope:', $zsetKey, 2);
                 $zsetKey = $this->variants->ensure($base, $signature);
+            } else {
+                // FS-02 on the read: a count is never taken from a set the
+                // cache lost — it is rebuilt from the database first.
+                $this->recovery->ensureSystem($zsetKey, $view);
             }
 
             $views[] = [
