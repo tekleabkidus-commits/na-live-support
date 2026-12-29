@@ -117,6 +117,16 @@ final class ScrubSecrets implements ProcessorInterface
     ];
 
     /**
+     * OWNER RULING 2026-12-29 (C-14): a value that is, as a whole, an ID in the standard
+     * UUID format is left alone by the patterns above. About 1 random ID in 1,600 has ten
+     * digits in a row that read as a local phone number, and its log line then lost its
+     * trace_id. The allowlist below cannot say this: it sees only the matched digits, not the
+     * value around them. The WHOLE value or nothing: a phone number next to an ID is still
+     * removed. Keys that name a secret and values known to be secret are redacted before this.
+     */
+    private const WHOLE_UUID = '/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/i';
+
+    /**
      * Explicit allowlist consulted BEFORE value-pattern redaction: a match
      * survives only if one of these patterns accepts the WHOLE matched
      * string. Ships EMPTY — nothing benign is known to wear the shapes
@@ -190,6 +200,10 @@ final class ScrubSecrets implements ProcessorInterface
             if (str_contains($value, $live)) {
                 $value = str_replace($live, self::REDACTED, $value);
             }
+        }
+
+        if (preg_match(self::WHOLE_UUID, $value) === 1) {
+            return $value;
         }
 
         $allowlist = $this->valueAllowlist();
