@@ -155,6 +155,10 @@ body {
 .nlw-icon:hover {
     background: var(--ds-row-hover);
 }
+.nlw-panel:focus-visible {
+    outline: 3px solid var(--ds-focus-ring);
+    outline-offset: -3px; /* inside: the frame ends at the panel's edge */
+}
 .nlw-icon:focus-visible,
 .nlw-tab:focus-visible,
 .nlw-btn:focus-visible,

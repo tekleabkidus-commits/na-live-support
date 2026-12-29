@@ -1,0 +1,14 @@
+Not committed as a test, because it is red: "Doc 13 §13: Esc returns focus to the launcher"
+Open with the launcher by keyboard, press Esc, expect focus on the launcher. Run with this branch's code:
+
+  ✘  1 [widget] › tests/Browser/widget-zl.spec.ts:3:1 › Doc 13 §13: Esc returns focus to the launcher (966ms)
+  ✘  2 [widget-375] › tests/Browser/widget-zl.spec.ts:3:1 › Doc 13 §13: Esc returns focus to the launcher (875ms)
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "nlw-launcher"
+    Received: "nlw-panel"
+    > 12 |     expect(await page.evaluate(() => document.activeElement?.id)).toBe('nlw-launcher');
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "nlw-launcher"
+    Received: "nlw-panel"
+    > 12 |     expect(await page.evaluate(() => document.activeElement?.id)).toBe('nlw-launcher');
+  2 failed

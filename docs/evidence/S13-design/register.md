@@ -7,7 +7,7 @@ One row per frame of B3-S01…S10 as enumerated in `docs/SESSION-13-APPROVED-PLA
 | 1 | S01 · B01 launcher closed 375 light | PROVEN | step 7 geometry (hostile-host bounding box + footprint audit) · step 8a render · step 13 the loader-drawn launcher paints the same 56 px bubble before the core (`widget-loader.spec` NFR-01 legs) |
 | 2 | S01 · B02 unread + nudge | PROVEN | `widget-panel.spec` B01/B02 (label names the state; the count a NUMBER) · nudge once per session, none under reduced motion (8a) |
 | 3 | S01 · B03 dark closed + mid-morph | PROVEN | axe both themes (`widget-theme.spec`, 8b); the 150 ms morph is the core launcher's — the loader-drawn static launcher swaps glyphs without transition until the core takes over (stated, step 13) |
-| 4 | S01 · B06 sheet 375 persona header + tab bar | PROVEN | `widget-panel.spec` (dialog, focus trapped, Esc → launcher; full sheet < 480 on widget-375) |
+| 4 | S01 · B06 sheet 375 persona header + tab bar | PROVEN | `widget-panel.spec` (dialog, focus trapped, Esc closes the panel; full sheet < 480 on widget-375). Focus return to the launcher: row 67 |
 | 5 | S01 · B07 dark agent header + overflow | PROVEN | `widget-panel.spec` B07 (sound · both languages · transcript · privacy = six items since step 12; pinned at the Batch C checkpoint) |
 | 6 | S01 · B09 Messages-only | PROVEN | step 10 `propagation-live-01` — a publish takes the tab bar away in place and the next brings it back |
 | 7 | S01 · 1440 light floating | PROVEN | `widget-panel.spec` B05 (380×640; minimize present on widget, absent on widget-375) |
@@ -70,7 +70,7 @@ One row per frame of B3-S01…S10 as enumerated in `docs/SESSION-13-APPROVED-PLA
 | 64 | S10 · L05 switcher + resolution list | PROVEN | `widget-panel.spec` B07 (the switch, real Ethiopic); the incomplete-language gate at the Designer (J04) |
 | 65 | S10 · L06 RTL mirror | PROVEN | `widget-frames.spec` row 65 (step 13b) — the RTL PLACEHOLDER (no RTL locale ships; the test flips the panel document's `dir`): the visitor's own bubble and the header control cross to the other side, nothing overflows, no horizontal scroll — the stylesheet is logical throughout (C-15; 10 logical properties, 0 physical) |
 | 66 | S10 · L03 auto theme two systems | PROVEN | `widget-theme.spec` |
-| 67 | S10 · L07 focus trapped + returned | PROVEN | `widget-panel.spec` + `widget-acceptance.spec` (S11's six) |
+| 67 | S10 · L07 focus trapped + returned | PARTIAL | trapped: `widget-panel.spec` + `widget-acceptance.spec` (S11's six) + `widget-focus.spec`. Returned to the launcher after Esc: NOT BUILT (corrected 2026-12-29; `docs/evidence/widget-focus/focus-return-to-the-launcher-not-built.txt`) |
 | 68 | S10 · L08 thread polite log | PROVEN | `widget-thread.spec` + the six (the log announces the staff reply) |
 | 69 | S10 · L09 queue on change | PROVEN | the announcement `widget-queue.spec`; the NEGATIVE `widget-frames.spec` row 69 (step 13b): a push (a ticket queued behind) and a sync (a staff reply) carrying the SAME number announce nothing — one "You are number N in line" in the log. Found and fixed at cause on the first run: the panel keyed the announcement on position AND band, so a band flip with the number unchanged re-read the same sentence (`main.tsx`, the key is the number alone) |
 | 70 | S10 · L10 star row radiogroup | PROVEN | `widget-csat.spec` |
