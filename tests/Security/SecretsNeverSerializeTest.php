@@ -164,7 +164,7 @@ it('C-13/SEC-02: a mail with a secret link waits encrypted, and is still sent', 
     expect($sent)->toHaveCount(1)
         ->and($sent[0]->getEnvelope()->getRecipients()[0]->getAddress())->toBe('person@fixture.example')
         ->and(html_entity_decode((string) $sent[0]->getOriginalMessage()->getHtmlBody()))->toContain(MAILED_LINK)
-        ->and(DB::table('jobs')->count())->toBe(0);
+        ->and(DB::table('jobs')->where('queue', 'mail')->count())->toBe(0); // other tests may leave jobs of their own
 })->with('mails with a secret link');
 
 it('C-13/SEC-02: the same mail stays encrypted when it fails for good', function (Closure $mail): void {
