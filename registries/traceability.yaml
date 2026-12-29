@@ -2625,7 +2625,10 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
+    gap: >-
+      the test checks the normal way only; a send that fails while offline, and the queued
+      sends of FR-22, are not checked.
     justification: >-
       FLIPPED AT THE S13 CLOSE-OUT: the conformance half — the unmodified suite green on the real WebchatAdapter with ZERO core edits (S13 step 1; the capability lie captured RED first) — and the truthful delivery-glyph DOM half — tests/Browser/widget-thread.spec.ts (the visitor's own bubble shows ✓✓ only once the server's page carries it; sabotage (h) red). CI verdict of record: run 33990000043 on f72da6d, Stage 4 429 passed.
   - ac_ref: "Doc13 AC-02"
@@ -2725,7 +2728,7 @@ entries:
       the dark axe run covers Home and an empty Messages tab, not every widget screen;
       the order in which the language is resolved is not tested.
     justification: >-
-      S13: axe (wcag2a/aa) clean light + dark on every widget screen and on the Designer, both widget projects (widget-theme.spec.ts L03 both ways; the panel/designer specs' axe legs); the language chain proven at the switcher (widget-panel.spec.ts B07: Amharic re-renders in real Ethiopic without a remount) and the Designer's completeness gate (designer-widgets.spec.ts J04); text zoom 200 % (widget-acceptance.spec.ts). PARTIAL, stated: the planned widget-i18n.spec.ts was never written — setLanguage() from the host has no executed browser leg; NVDA/VoiceOver are [OA].
+      S13: axe (wcag2a/aa) clean light + dark on Home and an empty Messages tab and on the Designer, both widget projects (widget-theme.spec.ts L03 both ways; the panel/designer specs' axe legs); the language chain proven at the switcher (widget-panel.spec.ts B07: Amharic re-renders in real Ethiopic without a remount) and the Designer's completeness gate (designer-widgets.spec.ts J04); text zoom 200 % (widget-acceptance.spec.ts). PARTIAL, stated: the planned widget-i18n.spec.ts was never written — setLanguage() from the host has no executed browser leg; NVDA/VoiceOver are [OA].
   - ac_ref: "Doc14 AC-01"
     suite_path: tests/Unit/Sms/GuardTruthTableTest.php
     type: automated
