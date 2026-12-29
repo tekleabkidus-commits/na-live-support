@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Inbox\Sync\SyncReader;
+use App\Support\BuildId;
 use App\Support\Rbac\Scopes\ScopeSets;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -170,7 +171,7 @@ it('the HTTP contract: v:1 envelope with server_now (EC-07\'s anchor, DB time) a
     $response = $this->actingAs($viewer, 'staff')->getJson('https://localhost/inbox/sync');
     $response->assertOk();
     expect($response->json('v'))->toBe(1)
-        ->and($response->json('build_id'))->toBe('dev')
+        ->and($response->json('build_id'))->toBe(app(BuildId::class)->current())
         ->and($response->json('server_now'))->not->toBeNull()
         ->and($response->json('overflow'))->toBeFalse();
 

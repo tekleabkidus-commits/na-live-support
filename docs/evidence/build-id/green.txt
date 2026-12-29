@@ -1,0 +1,81 @@
+Final code
+
+== browser
+  ✓   1 [chromium] › tests/Browser/inbox-live-list.spec.ts:76:1 › AC-03 + B12-A01 AC-04: a rescore delta patches IN PLACE at once, but with the pointer inside the list the ORDER holds past the 5 s batch — the affordance offers, the click resorts (7.2s)
+  ✓   2 [chromium] › tests/Browser/inbox-live-list.spec.ts:124:1 › FR-11: an entering row waits for the batch (pointer OUTSIDE → applies on its own), lands IN POSITION with the entering highlight; a leaving row fades and is gone after the batch (6.7s)
+  ✓   3 [chromium] › tests/Browser/inbox-live-list.spec.ts:170:1 › reduced motion: the enter/leave keyframes are suppressed (§13/B12-A01) — the DATA state still flows, nothing animates (1.2s)
+  ✓   4 [chromium] › tests/Browser/inbox-live-list.spec.ts:190:1 › EC-09: the active queue view is removed mid-shift → toast (role=status, never an error), then the pane falls back to My Open (4.1s)
+  ✓   5 [chromium] › tests/Browser/inbox-live-list.spec.ts:207:1 › FR-12: a slow answer for the view that was left never shows its tickets under the new view (1.8s)
+  ✓   6 [chromium] › tests/Browser/inbox-offline.spec.ts:107:1 › AC-07 THE OFFLINE GOLDEN: a network cut during composition — banner ≤2 s, sends queue as visible chips, reconnect flushes IN ORDER with idempotency keys (zero dupes), the draft in progress survives, stores converge (1.9s)
+  ✓   7 [chromium] › tests/Browser/inbox-offline.spec.ts:174:1 › FR-29: a SOCKET drop with live network shows the amber reconnecting pill within 2 s and recovers by itself through the sync path (1.3s)
+  ✓   8 [chromium] › tests/Browser/inbox-offline.spec.ts:188:1 › EC-08: 429-on-connect is HONORED — the client backs off instead of hammering, and lands when the server stops shedding (21.2s)
+  ✓   9 [chromium] › tests/Browser/inbox-offline.spec.ts:232:1 › FR-30: a build-id mismatch on sync shows the PASSIVE refresh banner — composition is never interrupted, nothing reloads on its own (1.5s)
+  ✓  10 [chromium] › tests/Browser/inbox-offline.spec.ts:270:5 › FR-30: the connection never drops and new page files are live — the 30-second question of a person who is Online brings the refresh banner, typed text stays (1.4s)
+  ✓  11 [chromium] › tests/Browser/inbox-offline.spec.ts:270:5 › FR-30: the connection never drops and new page files are live — the 30-second question of a person who is Away brings the refresh banner, typed text stays (1.3s)
+  ✓  12 [chromium] › tests/Browser/inbox-offline.spec.ts:309:1 › EC-07: relative times anchor to the SERVER clock — a sync answering 2 minutes ahead moves the client offset, not the client clock (1.4s)
+  ✓  13 [chromium] › tests/Browser/inbox-offline.spec.ts:342:1 › BR-01: a queued send the server REFUSES on flush is reported visibly and never blocks the sends behind it — rolled back in the open, not silently dropped (1.7s)
+  ✓  14 [chromium] › tests/Browser/inbox-offline.spec.ts:389:1 › FR-29: the network goes while the page is already reconnecting — it says OFFLINE within 2 s, and comes back by itself (1.7s)
+  ✓  15 [chromium] › tests/Browser/inbox-offline.spec.ts:431:1 › FR-29: the internet goes away while the page is ALREADY reconnecting — the offline banner within 2 s, the page comes back live by itself, and the waiting reply is sent once (2.4s)
+  ✓  16 [chromium] › tests/Browser/inbox-offline.spec.ts:489:1 › FR-29: the internet goes away in the MIDDLE of a reconnect attempt and returns — the old attempt decides nothing any more, one new attempt brings the page back, the reply is sent once (6.9s)
+  ✓  17 [chromium] › tests/Browser/inbox-offline.spec.ts:542:1 › EC-08: a server that said "not before 6 seconds" is not asked earlier because the internet went away and came back (9.2s)
+  ✓  18 [chromium] › tests/Browser/inbox-offline.spec.ts:584:1 › EC-07 / T-07 / FR-30: an answer that is older than one already applied changes nothing — not the clock, the place in the news, the counts or the build notice (2.2s)
+  ✓  19 [chromium] › tests/Browser/inbox-status.spec.ts:101:1 › FR-28: the menu sets Away then Online through the real door — the label round-trips server truth (1.3s)
+  ✓  20 [chromium] › tests/Browser/inbox-status.spec.ts:115:1 › BR-06: the away countdown toast is CANCELABLE — it counts down, cancel keeps the agent online and the toast leaves (3.3s)
+  ✓  21 [chromium] › tests/Browser/inbox-status.spec.ts:141:1 › FR-28: a supervisor FORCE renders with attribution — "set by …" appears on the control (1.7s)
+  ✓  22 [chromium] › tests/Browser/inbox-status.spec.ts:177:1 › repair (FR-28): after the server set the agent Away for a lost heartbeat, the next heartbeat makes the dot TRUE and offers "Go online" — one tap brings the agent back (1.7s)
+  ✓  23 [chromium] › tests/Browser/inbox-status.spec.ts:202:1 › review B: two inbox tabs — a tab that saw Away learns that the agent went Online in the other tab, and sends heartbeats again (1.8s)
+  ✓  24 [chromium] › tests/Browser/inbox-status.spec.ts:241:1 › review C: the "not online" notice can be closed and never covers Send; the agent's own Set Away from the command palette shows no notice (2.1s)
+  ✓  25 [chromium] › tests/Browser/inbox-status.spec.ts:292:1 › review D: when "Go online" does not reach the server the notice STAYS and says so; the next try works (1.9s)
+  ✓  26 [chromium] › tests/Browser/inbox-status.spec.ts:318:1 › review E: a heartbeat answer that was asked BEFORE the agent chose Away does not put them back Online (1.4s)
+  26 passed (1.8m)
+
+== server
+   PASS  Tests\Feature\Inbox\BuildIdTest
+  ✓ it changes exactly when the built page files change                  1.49s
+  ✓ it takes APP_BUILD_ID when it is set, and says "dev" when nothing w… 0.03s
+  ✓ it gives the page, the sync and both status answers the same id      0.36s
+   PASS  Tests\Feature\Inbox\SyncGoldenTest
+  ✓ it B-4 ordering: events replay in (occurred_at, id) with UUIDv7 as…  0.07s
+  ✓ it B-4 watermark + long-transaction no-miss: a laggard stamped INSI… 0.07s
+  ✓ it A-31 scope golden: a scope-excluded ticket's event NEVER reaches… 0.74s
+  ✓ it T-07 overflow: past the bound the response INSTRUCTS a full refe… 0.08s
+  ✓ it the HTTP contract: v:1 envelope with server_now (EC-07's anchor,… 0.62s
+  ✓ it T-07: a page that opens now gets a cursor for now — its first ca… 0.13s
+   PASS  Tests\Feature\Inbox\StatusNotificationsTest
+  ✓ it FR-28: set-own transitions write the row + publish agent.status_… 0.06s
+  ✓ it FR-28 heartbeat physics: online with a live TTL key stays online… 0.07s
+  ✓ it FR-28 force door: supervision.agent_status.force flips ANOTHER a… 0.13s
+  ✓ it R-26 AMENDMENT fifth+sixth siblings, refusals EXECUTED: a view-o… 0.12s
+  ✓ it FR-26: the bell lists the viewer's rows newest-first with the un… 0.10s
+  ✓ it repair (FR-28): the heartbeat answer carries the REAL status — a… 0.10s
+   PASS  Tests\Feature\Telegram\ConnectionAlertsTest
+  ✓ it FR-09: a paused and a disconnected connection each ring the bell… 0.09s
+  ✓ it FS-04: a connection that keeps switching rings once more as "uns… 0.13s
+  ✓ it SEC-04: a connection waiting for confirmation longer than 10 min… 0.18s
+  ✓ it SEC-04: a paused connection nobody confirmed gets the 10-minute…  0.17s
+  ✓ it the check runs every minute                                       0.03s
+  ✓ it the red banner shows every connection that does not work, to eve… 0.22s
+  ✓ it SEC-04: an account nobody ever accepted is not shown to the staf… 0.20s
+  ✓ it SEC-04: an account nobody ever accepted is not shown to the staf… 0.20s
+  ✓ it SEC-04/EC-01: a read-only account nobody accepted can be rejecte… 0.13s
+  ✓ it SEC-04: our own account that comes back and waits stays red, and… 0.23s
+  ✓ it SEC-04: our own account that comes back and waits stays red, and… 0.23s
+  ✓ it SEC-04: the confirm gate shows our own account first, whoever ca… 0.11s
+  ✓ it SEC-04: the confirm gate shows our own account first, whoever ca… 0.10s
+  ✓ it FR-09: no bell says "disconnected" or "paused" about an account…  0.08s
+  ✓ it the banner ends when the same account is connected again, or its… 0.20s
+  ✓ it an account nobody accepted, and that is gone, is nobody's proble… 0.12s
+  ✓ it a new connection that waits is shown even if we never heard that… 0.11s
+  ✓ it an account that moved to another bot of the company is not "disc… 0.12s
+  ✓ it SEC-04: an account that was disconnected and comes back under it… 0.18s
+  ✓ it an open inbox of somebody who is not online, or may only read, l… 0.11s
+  ✓ it C-08: the banner names the account and speaks the language of th… 0.13s
+  ✓ it an inbox that is already open learns it from its half-minute sig… 0.12s
+   PASS  Tests\Feature\Inbox\QueueViewsTest
+  ✓ it STOP-H: the workspace payload carries REAL queue views per effec… 0.28s
+  ✓ it FR-05/FR-08 step 3: the queue view LIST serves the waiting set i… 0.32s
+  Tests:    39 passed (199 assertions)
+
+== nothing faked: an open page, a line added to the built manifest on the server, the page's own timer (run once, not a committed test)
+banner after 18 s, questions to /inbox/sync in between: 0
+  1 passed (31.7s)

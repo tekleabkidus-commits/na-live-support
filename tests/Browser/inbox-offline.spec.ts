@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { expect, Page, test, type WebSocketRoute } from '@playwright/test';
+import { expect, Page, test, type Route, type WebSocketRoute } from '@playwright/test';
 import { dismissCoachMarks } from './support/coach';
 
 /*
@@ -263,10 +263,54 @@ test('FR-30: a build-id mismatch on sync shows the PASSIVE refresh banner — co
     expect(page.url()).toContain('/inbox');
 });
 
+for (const [who, choice] of [
+    ['Online', 'online'],
+    ['Away', 'away'],
+] as const) {
+    test(`FR-30: the connection never drops and new page files are live — the 30-second question of a person who is ${who} brings the refresh banner, typed text stays`, async ({
+        page,
+    }) => {
+        await openThread(page, 'Yonas Tesfaye');
+        await page.getByTestId('agent-status').click();
+        await page.locator(`[data-status-option="${choice}"]`).click();
+        await expect(page.getByTestId('agent-status')).toContainText(who);
+        await expect
+            .poll(async () => (await machine(page)).state, { timeout: 15_000 })
+            .toBe('online');
+        await page.getByTestId('composer-input').fill('typed before the new version');
+
+        let asked = 0;
+        const answer = async (route: Route): Promise<void> => {
+            const response = await route.fetch();
+            const body = (await response.json()) as { build_id?: string };
+            asked += 1;
+            await route.fulfill({ response, json: { ...body, build_id: 'a-newer-build' } });
+        };
+        await page.route('**/inbox/status', answer);
+        await page.route('**/inbox/status/heartbeat', answer);
+        await expect(page.getByTestId('skew-banner')).toHaveCount(0);
+
+        // The function the page's own 30-second timer calls.
+        await page.evaluate(async () =>
+            (
+                window as unknown as { __inboxStatus: { beat(): Promise<void> } }
+            ).__inboxStatus.beat(),
+        );
+        expect(asked).toBeGreaterThan(0);
+        await expect(page.getByTestId('skew-banner')).toBeVisible();
+        await expect(page.getByTestId('skew-refresh')).toBeVisible();
+        await expect(page.getByTestId('composer-input')).toHaveValue(
+            'typed before the new version',
+        );
+        expect((await machine(page)).state).toBe('online');
+    });
+}
+
 test('EC-07: relative times anchor to the SERVER clock — a sync answering 2 minutes ahead moves the client offset, not the client clock', async ({
     page,
 }) => {
     await openThread(page, 'Yonas Tesfaye');
+    const ownBuild = await page.locator('[data-build-id]').getAttribute('data-build-id');
     await page.evaluate(() => window.__inboxOffline.setJitterMax(0));
 
     await page.route('**/inbox/sync**', async (route) => {
@@ -279,7 +323,7 @@ test('EC-07: relative times anchor to the SERVER clock — a sync answering 2 mi
                 next_cursor: null,
                 overflow: false,
                 server_now: new Date(Date.now() + 120_000).toISOString(),
-                build_id: 'dev',
+                build_id: ownBuild,
             }),
         });
     });
