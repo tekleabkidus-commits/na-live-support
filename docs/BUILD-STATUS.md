@@ -993,9 +993,9 @@ list of runs. The review found it. Since then such a sentence names each removal
 
 **Not red on this machine, kept as guards:** four tests "every later answer still belongs to its own question" (a
 script, a pipeline and a transaction with a script, a scan that give up on a slow server while no new client can be
-built) and "a connection that was given NO read time limit". The client library of this image (phpredis 6.4.0) closes a
-socket itself after a time limit, so they pass before and after here. The Horizon "works again by itself" test was
-never red either.
+built) and "a connection that was given NO read time limit": red on phpredis 6.3.0 (lead's review), green on 6.4.0
+before the change because the library closes the socket. 6.4.0 is the version of this image (now named in
+`docker/app/Dockerfile`) and of live. The Horizon "works again by itself" test was never red either.
 
 **Which numbers are from which state** (honest): everything on this branch joined with main `77353269`, head of the
 code commits. Full suite (GitHub Stage 3's command, every folder, run alone): 2899 run against 2899 listed; 2886 passed,

@@ -69,9 +69,19 @@ Each of these rules was taken out alone and a named test turned red; the list wi
 outputs is in `docs/evidence/redis-client-renews/6-each-rule-removed-alone.txt`. Four
 more tests ("every later answer still belongs to its own question": a script, a pipeline
 and a transaction with a script, a scan, each giving up on a slow server while no new
-client can be built) pass before and after on the client library of this image
-(phpredis 6.4.0), which closes a socket itself after a time limit. They are kept for a
-library version that does not.
+client can be built): red on phpredis 6.3.0 (lead's review), green on 6.4.0 before the
+change because the library closes the socket. 6.4.0 is the version of this image and of
+live (read on 2026-12-29). `docker/app/Dockerfile` names it, so a rebuild cannot change
+the library the tests ran on without a decision; the rule itself does not count on the
+library.
+
+The servers: the tests ran against Redis 7.4 (the compose stack); live runs Valkey 9.0
+(answers as Redis 7.2). The tests and the class use only `PING`, `GET`, `SET`, `INCR`,
+`DEL`, `EVAL`, `SCAN`, `WATCH`/`MULTI`/`EXEC`, `LLEN` and `INFO commandstats`; none of
+them is a Redis-only answer.
+
+`schedule:run`'s own locks (`withoutOverlapping`) are not part of this decision; pull
+request 51 changes them in `routes/console.php`. This ADR does not touch that file.
 
 What rule 2's `PING` is for, exactly: phpredis itself opens a new connection when it
 SEES that the old one was closed and the server is back. It cannot see a connection that

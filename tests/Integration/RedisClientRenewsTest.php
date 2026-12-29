@@ -742,6 +742,10 @@ function answersOfAnotherKey(Connection $connection, array $keys): array
 const READS_ONE_KEY = "return redis.call('get', KEYS[1])";
 
 it('after a call gave up waiting and no new client could be built, every later answer still belongs to its own question: ten keys of two companies', function (string $how): void {
+    // WHAT THIS PROVES WHERE: red on phpredis 6.3.0 (lead's review), green on 6.4.0 before the
+    // change because the library closes the socket itself after a time limit. On 6.4.0 (this
+    // image, and live) it is therefore no proof of the rule; it is kept for a library version
+    // that leaves the socket open. The proof on 6.4.0 is the two tests after it.
     onSlowRedis(1.0, function ($connection, string $switch, Closure $now) use ($how): void {
         $keys = twoCompaniesKeys($connection);
         $first = array_key_first($keys);
@@ -939,6 +943,8 @@ it('no PING goes out inside a running pipeline or transaction, however long the 
 })->with(['pipeline', 'transaction']);
 
 it('a connection that was given NO read time limit works after the PING as before it', function (): void {
+    // WHAT THIS PROVES WHERE: green on phpredis 6.4.0 before and after the change, so no
+    // proof here; the failure was seen on 6.3.0 (lead's review). Kept as a guard.
     // config/database.php never hands out zero; a connection built by other code might.
     onSlowRedis(0.0, function ($connection, string $switch, Closure $now): void {
         $key = 'renew-probe:'.bin2hex(random_bytes(6));

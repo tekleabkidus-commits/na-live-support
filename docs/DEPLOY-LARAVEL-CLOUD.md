@@ -374,6 +374,9 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
   memory. Good: the line stays flat. Not good: it goes up hour after hour; then ended runs of the alarm stay behind. Tell the developer. Where a
   command can be run on that machine, `grep -l "^State:.Z" /proc/[0-9]*/status | wc -l` must say 0, or a small number that does not grow.
 - Run `php artisan ops:doctor` by hand always after a deploy, and when you want to read the warnings.
+- After a deploy, compare the versions with the image the tests ran on: `php -r 'echo PHP_VERSION, " ", phpversion("redis");'`
+  should say PHP 8.4 and phpredis 6.4.0 (`docker/app/Dockerfile`). If the host has moved to another version, tell the
+  developers before the next change to the cache code.
 - **A new version:** press **Deploy**. Customers do not notice it. The deploy runs the table updates.
 - **Logs** are kept for 7 days on the Growth plan.
 
