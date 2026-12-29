@@ -1,0 +1,70 @@
+# 0035 — The outbox relay marks a row only after its consumers are queued
+
+## Status
+Accepted — owner ruling through the advisor session, 2026-12-29. Amends ADR 0011.
+Adds no dependency. Changes no event, payload or consumer.
+
+## Context
+ADR 0011 gave the relay a dispatch map and this order: append the event to `events`
+and mark the outbox row relayed (one transaction), THEN queue the mapped consumers.
+A queue error was logged and swallowed: "a dispatch failure … does not un-relay the
+row", "recover by replay from events".
+
+Two things in that were not true in the product:
+
+- no replay command exists, so "recover by replay" meant "never";
+- the live queue cache (`redis-durable` on Laravel Cloud) does not keep its data on
+  disk and can be away. When it refused a push, the row was already marked: the event
+  was in `events`, and its consumers were never queued — a customer message without a
+  ticket, a list that never moved, with no row anywhere that said so.
+
+It was also the opposite of what the relay's own comment claims (AC-04: "this relay
+chooses DUPLICATE, deliberately and permanently"), and of Doc 01 T-03's order: "reads
+batches, pushes to the event queues, marks relayed".
+
+## Decision
+Per row, three steps that can each be repeated:
+
+1. append the event to `events`, committed on its own. A repeat is refused by the
+   primary key `(id, occurred_at)` (A-33: both are copied from the outbox row), and
+   the relay reads that refusal as "already written";
+2. queue every mapped consumer;
+3. mark the row relayed.
+
+A stop, a crash or a refusing queue before step 3 leaves the row in the backlog. The
+next pass does all three steps again. ADR 0011's sentence "a dispatch failure does not
+un-relay the row" is withdrawn; everything else in ADR 0011 stands.
+
+**Repeats (C-09).** If some consumers were queued before the refusal, the repeat queues
+ALL of the row's consumers again, also those. A consumer can so run twice for one
+event. That is accepted: every consumer in the map is idempotent on `event_id` (the
+ADR 0011 contract). Zero times is the case nothing could repair.
+
+**Order.** The relay reads rows in UUIDv7 order and so queues consumers in that order.
+That is kept: while a row is refused, the LATER rows of the same company are not
+relayed — in that pass and in every next one — so no consumer is queued for a later
+event of a company before an earlier one. Other companies go on, and the batch is
+filled with their rows, so one company's stuck row cannot use up every batch.
+(Unchanged and still not promised: the order in which the queue workers RUN the jobs.
+A row whose event cannot be written — a poisoned row — holds nobody, as before.)
+
+**Visible.** Each refusal writes an error log line with the outbox id, the event, the
+consumer and the attempt number, and adds one to `outbox.relay_attempts`. The row
+stays unrelayed, so the relay's lag grows: `ops:doctor`'s "event relay" line shows it.
+
+**Stopping.** `outbox:relay` catches SIGTERM/SIGINT, finishes the row it is on and
+ends with 0. A row cut in the middle would be safe (it is done again) but would queue
+its consumers twice for nothing.
+
+## Consequences
+- A queue outage now delays consumers instead of losing them. While it lasts, the
+  backlog grows and each pass retries its oldest rows once a second.
+- A consumer that can NEVER be queued (not a queue outage — a broken class) holds its
+  company's later events until it is repaired. That is loud by design: before, it was
+  silent loss.
+- `OutboxChaosTest` "one event, not two": the second pass over a row whose event is
+  already written now FINISHES the row. It used to fail on the primary key and leave
+  the row unrelayed for ever; the one-event assertion is unchanged.
+- Not covered here: a job the queue ACCEPTED and then lost (a restart of the queue
+  cache). The row is marked by then. The two sweeps of the same change (customer
+  message without a ticket; reply in no lane) repair the two cases that hurt most.

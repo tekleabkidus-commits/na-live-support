@@ -6,6 +6,7 @@ namespace App\Support\Events;
 
 use App\Support\Tenancy\PlatformActor;
 use App\Support\Tenancy\PlatformConnection;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -41,6 +42,10 @@ use Throwable;
  * so the backlog IS the cursor. A relay that crashes and restarts, or two relays running
  * during a deploy, both converge without coordination — there is no watermark to corrupt.
  *
+ * QUEUED BEFORE MARKED (ADR 0035, amending ADR 0011): a row is marked relayed only after
+ * every one of its consumers was accepted by the queue. A queue that refuses leaves the row
+ * in the backlog, so the next pass tries it again — the DUPLICATE side, as chosen above.
+ *
  * Runs as a PLATFORM operation, because the backlog spans every tenant and a single-tenant
  * relay would need one worker per tenant. Each event is then re-published INTO its own
  * tenant's context, so a consumer sees exactly the isolation a request would.
@@ -75,28 +80,77 @@ final class OutboxRelay
 
     /**
      * Relay one batch. Returns the number of rows relayed.
+     *
+     * ORDER (ADR 0035). Rows go in UUIDv7 order. When the queue refuses a row, the LATER
+     * rows of that company wait behind it in this pass and in every next one, so no
+     * consumer is queued for a later event before an earlier one of the same company.
+     * Other companies go on: the batch is filled up with their rows, so one company's
+     * stuck row cannot fill every batch and stop the rest.
+     *
+     * A row whose event row cannot be WRITTEN (a poisoned row) holds nobody, as before:
+     * "a single poisoned row must not stop the backlog".
+     *
+     * @param  (callable(): bool)|null  $shouldStop  asked BETWEEN rows; true = finish here
+     *                                               (a row that was started is always finished)
      */
-    public function relayBatch(int $limit = self::BATCH_SIZE): int
+    public function relayBatch(int $limit = self::BATCH_SIZE, ?callable $shouldStop = null): int
     {
         return PlatformConnection::run(
             PlatformActor::RetentionJob,
             'outbox relay',
-            function () use ($limit): int {
-                /** @var \Illuminate\Support\Collection<int, OutboxRow> $rows */
-                $rows = DB::connection(PlatformConnection::NAME)
-                    ->table('outbox')
-                    ->whereNull('relayed_at')
-                    // UUIDv7 ordering is real ordering (C-01/C-11), so this is causal
-                    // order without a wall clock (EC-08).
-                    ->orderBy('id')
-                    ->limit($limit)
-                    ->get();
-
+            function () use ($limit, $shouldStop): int {
                 $relayed = 0;
+                $visited = 0;
+                $afterId = null;
+                /** @var array<string, true> $held companies with a row the queue refused */
+                $held = [];
 
-                foreach ($rows as $row) {
-                    if ($this->relayOne($row)) {
-                        $relayed++;
+                while ($visited < $limit) {
+                    /** @var \Illuminate\Support\Collection<int, OutboxRow> $rows */
+                    $rows = DB::connection(PlatformConnection::NAME)
+                        ->table('outbox')
+                        ->whereNull('relayed_at')
+                        ->when($afterId !== null, static fn ($query) => $query->where('id', '>', $afterId))
+                        ->when($held !== [], static fn ($query) => $query->whereNotIn('tenant_id', array_keys($held)))
+                        // UUIDv7 ordering is real ordering (C-01/C-11), so this is causal
+                        // order without a wall clock (EC-08).
+                        ->orderBy('id')
+                        ->limit($limit - $visited)
+                        ->get();
+
+                    if ($rows->isEmpty()) {
+                        break;
+                    }
+
+                    $skipped = 0;
+
+                    foreach ($rows as $row) {
+                        if ($shouldStop !== null && $shouldStop()) {
+                            return $relayed;
+                        }
+
+                        $afterId = $row->id;
+
+                        if (isset($held[$row->tenant_id])) {
+                            $skipped++;
+
+                            continue;
+                        }
+
+                        $visited++;
+                        $outcome = $this->relayOne($row);
+
+                        if ($outcome === self::RELAYED) {
+                            $relayed++;
+                        } elseif ($outcome === self::QUEUE_REFUSED) {
+                            $held[$row->tenant_id] = true;
+                        }
+                    }
+
+                    // Nothing was held back in this read, so nothing is left to read in
+                    // the place of a held row.
+                    if ($skipped === 0) {
+                        break;
                     }
                 }
 
@@ -105,111 +159,127 @@ final class OutboxRelay
         );
     }
 
+    private const RELAYED = 'relayed';
+
+    private const POISONED = 'poisoned';
+
+    private const QUEUE_REFUSED = 'queue_refused';
+
     /**
-     * Relay a single row: append to `events` and mark it relayed, atomically.
+     * Relay a single row, in three steps that each can be repeated (ADR 0035):
      *
-     * THE ORDER OF THESE TWO STATEMENTS DOES NOT MATTER, and it is worth saying so
-     * explicitly because an earlier version of this comment claimed the opposite. They are
-     * in ONE transaction, so they commit together or not at all — swapping them changes
-     * nothing, which was confirmed by swapping them and watching every test still pass.
-     * A comment asserting a significance that does not exist is worse than no comment: the
-     * next person preserves the order carefully and learns the wrong lesson about why.
+     *   1. append the event to `events` — a repeat writes nothing: the primary key
+     *      (id, occurred_at) is the event's own, copied byte-identically (A-33), so the
+     *      database refuses the second copy (C-09 as database physics) and the relay
+     *      reads that refusal as "already written";
+     *   2. queue every mapped durable consumer (ADR 0011's dispatch map);
+     *   3. mark the row relayed.
      *
-     * What DOES matter is that they share a transaction. Split them and a crash between
-     * leaves the reporting log and the relay bookkeeping disagreeing — either an event with
-     * no record that it was relayed (re-appended forever, caught here only by the primary
-     * key) or a row marked relayed with no event (silent loss).
+     * A stop, a crash or a refusing queue anywhere before step 3 leaves the row in the
+     * backlog, and the next pass does all three again. That can queue a consumer twice —
+     * also the ones that WERE accepted before the refusal — and never zero times. Twice
+     * is what C-09 exists for (every consumer is idempotent on event_id); zero times was
+     * the fault: the row was marked first, the queue error was only logged, and nothing
+     * ever queued the consumer again.
      *
-     * The QUEUE push now exists (ADR 0011): after this transaction commits, the dispatch
-     * map fans the event out to its DURABLE consumers — once per row, at relay time, with
-     * the queue providing durability from that point. A crash between the commit and the
-     * dispatch means a consumer never ran while the event is durable in `events`; that is
-     * the loss window the ADR names, recoverable by replay from the events log, and it is
-     * logged loudly below rather than absorbed.
-     */
-    /**
+     * Step 1 commits BEFORE step 2 on purpose: a consumer re-reads its event row, and a
+     * worker can take the job at once.
+     *
      * @param  OutboxRow  $row
+     * @return self::RELAYED|self::POISONED|self::QUEUE_REFUSED
      */
-    private function relayOne(object $row): bool
+    private function relayOne(object $row): string
     {
         $connection = DB::connection(PlatformConnection::NAME);
         $id = $row->id;
 
         try {
-            $connection->transaction(function () use ($connection, $row, $id): void {
-                $connection->table('events')->insert([
-                    // The EVENT's id, not the outbox row's — consumers are idempotent on
-                    // this, so it must survive a re-publish unchanged (C-09).
-                    'id' => $row->event_id,
-                    'tenant_id' => $row->tenant_id,
-                    'name' => $row->name,
-                    'schema_version' => $row->schema_version,
-                    'payload' => $row->payload,
-                    'correlation_id' => $row->correlation_id,
-                    'causation_id' => $row->causation_id,
-                    // Packet #3 (amendment 6): envelope metadata copies byte-identically,
-                    // like every other envelope field — the relay knows nothing about keys.
-                    'metadata' => $row->metadata,
-                    // THE COPY IS THE CONTRACT (A-33, ruled at the S07 step-1 checkpoint;
-                    // BUILD-STATUS row 9 corrected there): this value is outbox.occurred_at —
-                    // DB time at publish (the outbox default now()), copied byte-identically so
-                    // a re-driven row re-produces the SAME composite key and the events PK
-                    // (id, occurred_at) refuses the duplicate — C-09 as DATABASE PHYSICS.
-                    // Supplying anything else here (a fresh clock, an app value) is sabotage
-                    // #21: the A-33 byte-identical proof in EventsOccurredAtTreatmentTest goes
-                    // red. Ordered reads over events get their guarantee from the T-07
-                    // watermark + UUIDv7 within-stamp tiebreak (A-33 B-4), not from this stamp
-                    // being relay-time.
-                    'occurred_at' => $row->occurred_at,
-                ]);
-
-                $connection->table('outbox')
-                    ->where('id', $id)
-                    ->update([
-                        'relayed_at' => $connection->raw('now()'),
-                        'relay_attempts' => $connection->raw('relay_attempts + 1'),
-                    ]);
-            });
+            $connection->table('events')->insert([
+                // The EVENT's id, not the outbox row's — consumers are idempotent on
+                // this, so it must survive a re-publish unchanged (C-09).
+                'id' => $row->event_id,
+                'tenant_id' => $row->tenant_id,
+                'name' => $row->name,
+                'schema_version' => $row->schema_version,
+                'payload' => $row->payload,
+                'correlation_id' => $row->correlation_id,
+                'causation_id' => $row->causation_id,
+                // Packet #3 (amendment 6): envelope metadata copies byte-identically,
+                // like every other envelope field — the relay knows nothing about keys.
+                'metadata' => $row->metadata,
+                // THE COPY IS THE CONTRACT (A-33, ruled at the S07 step-1 checkpoint;
+                // BUILD-STATUS row 9 corrected there): this value is outbox.occurred_at —
+                // DB time at publish (the outbox default now()), copied byte-identically so
+                // a re-driven row re-produces the SAME composite key and the events PK
+                // (id, occurred_at) refuses the duplicate — C-09 as DATABASE PHYSICS.
+                // Supplying anything else here (a fresh clock, an app value) is sabotage
+                // #21: the A-33 byte-identical proof in EventsOccurredAtTreatmentTest goes
+                // red. Ordered reads over events get their guarantee from the T-07
+                // watermark + UUIDv7 within-stamp tiebreak (A-33 B-4), not from this stamp
+                // being relay-time.
+                'occurred_at' => $row->occurred_at,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            // The event row is there already: an earlier pass wrote it and did not reach
+            // the mark (a stop, a crash, a refusing queue). The primary key refused the
+            // second copy — that refusal IS the proof, so the row goes on to its consumers.
         } catch (Throwable $e) {
             // A single poisoned row must not stop the backlog. Counted so a row that fails
             // forever becomes visible rather than silently retried at every pass.
-            $connection->table('outbox')
-                ->where('id', $id)
-                ->update(['relay_attempts' => $connection->raw('relay_attempts + 1')]);
+            $this->countAttempt($id);
 
             Log::error('outbox relay failed for one row', [
                 'outbox_id' => $id,
                 'event_name' => $row->name,
+                'attempt' => $row->relay_attempts + 1,
                 'exception' => $e::class,
                 'message' => $e->getMessage(),
             ]);
 
-            return false;
+            return self::POISONED;
         }
 
-        $this->dispatchConsumers($row);
+        if (! $this->dispatchConsumers($row)) {
+            $this->countAttempt($id);
 
-        return true;
+            return self::QUEUE_REFUSED;
+        }
+
+        $connection->table('outbox')
+            ->where('id', $id)
+            ->update([
+                'relayed_at' => $connection->raw('now()'),
+                'relay_attempts' => $connection->raw('relay_attempts + 1'),
+            ]);
+
+        return self::RELAYED;
+    }
+
+    private function countAttempt(string $outboxId): void
+    {
+        $connection = DB::connection(PlatformConnection::NAME);
+
+        $connection->table('outbox')
+            ->where('id', $outboxId)
+            ->update(['relay_attempts' => $connection->raw('relay_attempts + 1')]);
     }
 
     /**
-     * ADR 0011: queue every mapped durable consumer for a row that just relayed.
+     * ADR 0011: queue every mapped durable consumer for a row. The consumer is handed
+     * the event id ONLY and re-reads the row under its own tenant context; tenant and
+     * correlation are stamped from the outbox row so C-14's thread runs unbroken from
+     * the originating request into the consumer.
      *
-     * AFTER the transaction, deliberately: a dispatch failure must not un-relay the
-     * row (the ADR's rule — relaying gained no new failure mode). The consumer is
-     * handed the event id ONLY and re-reads the row under its own tenant context;
-     * tenant and correlation are stamped from the outbox row so C-14's thread runs
-     * unbroken from the originating request into the consumer.
-     *
-     * A dispatch that THROWS (queue unreachable) is logged as an error and swallowed:
-     * the row stays relayed, the event stays durable in `events`, and recovery is
-     * replay from there — the same posture as a poisoned row, visible rather than
-     * blocking. Failures AFTER a successful push (the consumer crashing) are not this
-     * method's problem: tries ×3 and the dead-letter machinery own those (FS-02).
+     * A dispatch that THROWS (queue unreachable) stops here and answers false: the row
+     * is not marked, and the whole list is queued again on the next pass (ADR 0035).
+     * Logged as an error every time, with the attempt number, so a row that is refused
+     * again and again is seen. Failures AFTER a successful push (the consumer crashing)
+     * are not this method's problem: tries ×3 and the dead-letter machinery own those
+     * (FS-02).
      *
      * @param  OutboxRow  $row
      */
-    private function dispatchConsumers(object $row): void
+    private function dispatchConsumers(object $row): bool
     {
         foreach (ConsumerRegistry::consumersFor($row->name) as $consumerClass) {
             try {
@@ -219,15 +289,21 @@ final class OutboxRelay
 
                 dispatch($job);
             } catch (Throwable $e) {
-                Log::error('outbox consumer dispatch failed after relay (ADR 0011) — recover by replay from events', [
+                Log::error('outbox consumer could not be queued — the row stays in the backlog and is tried again (ADR 0035)', [
+                    'outbox_id' => $row->id,
                     'event_id' => $row->event_id,
                     'event_name' => $row->name,
                     'consumer' => $consumerClass,
+                    'attempt' => $row->relay_attempts + 1,
                     'exception' => $e::class,
                     'message' => $e->getMessage(),
                 ]);
+
+                return false;
             }
         }
+
+        return true;
     }
 
     /**

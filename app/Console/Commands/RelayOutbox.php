@@ -44,6 +44,11 @@ use Illuminate\Database\QueryException;
  * boot alike. Every OTHER failure still crashes loudly: a genuinely broken
  * relay must die where FS-01 can see it, and the restart policy remains
  * the second layer, not the first.
+ *
+ * STOPPING FINISHES THE ROW (ADR 0035). SIGTERM (a deploy) lands between rows, never
+ * inside one: the row the relay is on gets its event, its consumers and its mark, then
+ * the process ends with 0. A row that was cut in the middle would still be safe — it is
+ * done again on the next start — but it would queue its consumers twice for nothing.
  */
 final class RelayOutbox extends Command
 {
@@ -61,10 +66,23 @@ final class RelayOutbox extends Command
         $once = (bool) $this->option('once');
 
         $waitingAnnounced = false;
+        $stopping = false;
+        $this->trap([SIGTERM, SIGINT], static function () use (&$stopping): void {
+            $stopping = true;
+        });
+        $shouldStop = static function () use (&$stopping): bool {
+            return $stopping;
+        };
 
         do {
+            if ($stopping) {
+                $this->info('outbox:relay: stopped.');
+
+                return self::SUCCESS;
+            }
+
             try {
-                $relayed = $relay->relayBatch($batch);
+                $relayed = $relay->relayBatch($batch, $shouldStop);
             } catch (QueryException $e) {
                 // The SQLSTATE lives in errorInfo[0]; getCode() is only the
                 // SQLSTATE for post-connection errors — a CONNECTION failure
