@@ -1,0 +1,42 @@
+Real runs of `ops:doctor --scheduled` on the full Docker stack (only PROBLEM lines are shown).
+The first two lines of each run are normal on a development stack.
+
+== normal run
+PROBLEM  main settings: APP_ENV must be "production"; APP_DEBUG must be "false".
+PROBLEM  Telegram: Telegram does not know where to send messages. Set TELEGRAM_WEBHOOK_BASE to the https:// address of this platform.
+Result: 2 problem(s), 0 warning(s). Start with the first PROBLEM.
+exit 0, 0.33 s
+== the same again
+PROBLEM  main settings: APP_ENV must be "production"; APP_DEBUG must be "false".
+PROBLEM  Telegram: Telegram does not know where to send messages. Set TELEGRAM_WEBHOOK_BASE to the https:// address of this platform.
+Result: 2 problem(s), 0 warning(s). Start with the first PROBLEM.
+exit 0, 0.33 s
+== file storage takes the call and never answers
+PROBLEM  main settings: APP_ENV must be "production"; APP_DEBUG must be "false".
+PROBLEM  Telegram: Telegram does not know where to send messages. Set TELEGRAM_WEBHOOK_BASE to the https:// address of this platform.
+PROBLEM  file storage: Files cannot be saved. Check that a private bucket with the disk name "media" is attached, then deploy again. [UnableToWriteFile]
+Result: 3 problem(s), 0 warning(s). Start with the first PROBLEM.
+exit 0, 12.40 s
+== file storage works again
+PROBLEM  main settings: APP_ENV must be "production"; APP_DEBUG must be "false".
+PROBLEM  Telegram: Telegram does not know where to send messages. Set TELEGRAM_WEBHOOK_BASE to the https:// address of this platform.
+Result: 2 problem(s), 0 warning(s). Start with the first PROBLEM.
+exit 0, 0.37 s
+== database takes the call and never answers
+PROBLEM  main settings: APP_ENV must be "production"; APP_DEBUG must be "false".
+PROBLEM  pilot limits: Could not read them. Check the database lines above. [QueryException]
+PROBLEM  database: The database cannot be reached, or it refused the login. Check DB_HOST, DB_DATABASE, DB_APP_USERNAME and DB_APP_PASSWORD. If the logins do not exist yet, run: php artisan db:provision-roles [QueryException]
+PROBLEM  database logins: One of the three database logins does not work. Run: php artisan db:provision-roles [QueryException]
+PROBLEM  company separation: Could not read the row security settings. Check the database lines above. [QueryException]
+PROBLEM  database updates: The tables are missing. Run: php artisan migrate --force --database=pgsql_migrator [QueryException]
+PROBLEM  stored secrets: Could not read the stored secrets. Check the database lines above. [QueryException]
+PROBLEM  waiting events: Could not count them. Check the database lines above. [QueryException]
+PROBLEM  failed jobs: Could not count them. Check the database lines above. [QueryException]
+PROBLEM  waiting replies: Could not count them. Check the database lines above. [QueryException]
+PROBLEM  messages without a ticket: Could not count them. Check the database lines above. [QueryException]
+PROBLEM  Telegram bots: Could not read the bots. Check the database lines above. [QueryException]
+PROBLEM  time for all lines: It took more than 30 seconds, so these were not looked at: parked messages, waiting tickets, Telegram, live updates (WebSockets), search, file storage, email. Usual cause: a service that does not answer. Look at the other lines.
+Result: 13 problem(s), 0 warning(s). Start with the first PROBLEM.
+exit 0, 63.36 s
+
+The emails in the test mailbox: the storage started and ended (one each); the database: two emails, what is on our side first.

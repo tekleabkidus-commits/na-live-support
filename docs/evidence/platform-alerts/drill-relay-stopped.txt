@@ -1,45 +1,14 @@
-Drill on the full Docker stack: the event relay is stopped and started again.
+Drill on the full Docker stack with the finished code: the event relay is stopped and started again.
+The command was started by hand every 30 seconds, not by the scheduler. Times in UTC.
 
-all runs: ok (200)
-exit 0
-relay stopped
-80 s later: bad (503)
-exit 0
-exit 0
-relay started
-22 s later: ok (200)
-exit 0
-exit 0
+12:44:18 before: 200 ok
+12:44:23 event relay stopped
+12:45:21 +58 s the address says: 503 bad
+12:46:08 event relay started
+12:46:24 +16 s the address says: 200 ok
+The emails (UTC, subject, lines):
+12:44:18 Na Live Support: a problem started | main settings, Telegram
+12:45:26 Na Live Support: a problem started | event relay
+12:46:50 Na Live Support: the problem is over | event relay
 
-Emails in the mailbox of the stack, oldest first:
---- Na Live Support: a problem started / Na Live Support፦ ችግር ተፈጥሯል
-These parts have a problem now. You get one more email when it is over.
-እነዚህ ክፍሎች አሁን ችግር አለባቸው። ችግሩ ሲፈታ አንድ ተጨማሪ ኢሜይል ይደርስዎታል።
-
-- main settings: APP_ENV must be "production"; APP_DEBUG must be "false".
-- Telegram: Telegram does not know where to send messages. Set TELEGRAM_WEBHOOK_BASE to the https:// address of this platform.
-
-To see everything: php artisan ops:doctor
-ሁሉንም ለማየት፦ php artisan ops:doctor
-
-
---- Na Live Support: a problem started / Na Live Support፦ ችግር ተፈጥሯል
-These parts have a problem now. You get one more email when it is over.
-እነዚህ ክፍሎች አሁን ችግር አለባቸው። ችግሩ ሲፈታ አንድ ተጨማሪ ኢሜይል ይደርስዎታል።
-
-- event relay: It stopped about 92 seconds ago. Nothing moves from one step to the next without it. Start exactly one process: php artisan outbox:relay
-
-To see everything: php artisan ops:doctor
-ሁሉንም ለማየት፦ php artisan ops:doctor
-
-
---- Na Live Support: the problem is over / Na Live Support፦ ችግሩ ተፈትቷል
-These problems are over.
-እነዚህ ችግሮች ተፈትተዋል።
-
-- event relay: running (last sign of life 7 seconds ago)
-
-To see everything: php artisan ops:doctor
-ሁሉንም ለማየት፦ php artisan ops:doctor
-
-
+In the first version of this work the scheduler ran it: the email came 92 seconds after the stop.

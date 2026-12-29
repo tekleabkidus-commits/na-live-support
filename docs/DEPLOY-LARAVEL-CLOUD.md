@@ -339,10 +339,13 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
 
 - **You get an email when something stops,** and one when it works again. The scheduler runs `ops:doctor` every minute
   and writes to `OPS_ALERT_EMAIL` for each `PROBLEM`, not for a `WARNING`. When the setting is empty, nobody is told.
+  A message, a chat or a disconnected phone that nobody repairs within 24 hours becomes a `WARNING`, without a second email. When the
+  same parts go on and off all the time, you get four emails and then one an hour about all of it.
 - **Ask from outside too.** When the scheduler or the fast cache stops, no email can come. So give this address to an
   outside uptime checker (every minute, alarm on any answer that is not 200):
   `https://support.yourcompany.com/health/platform`. It answers only `ok`, or `bad` with code 503, when the workers, the
-  event relay, the send lines or the scheduler stopped, or when events or replies wait too long. Then run `ops:doctor`.
+  event relay, the send lines, the scheduler, the database or a cache stopped, or when no event moves. Then run
+  `ops:doctor`. It answers one address 60 times a minute at most (then code 429).
   Do **not** use this address as the health check of Laravel Cloud (step 3): it would restart a web server that is fine.
 - Run `php artisan ops:doctor` by hand always after a deploy, and when you want to read the warnings.
 - **A new version:** press **Deploy**. Customers do not notice it. The deploy runs the table updates.

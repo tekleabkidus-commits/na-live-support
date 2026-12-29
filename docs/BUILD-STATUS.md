@@ -731,32 +731,40 @@ Output: `docs/evidence/seven-flaky-browser-tests/`.
 
 | What | How |
 |---|---|
-| An email when a `PROBLEM` starts and one when it ends | The scheduler runs `ops:doctor --scheduled` every minute. Address: `ops.alert_email`, from `OPS_ALERT_EMAIL`; empty = no email and a `WARNING`. The paid scanner is tested once an hour. English and Amharic |
-| An address for an outside checker | `/health/platform`: `ok`, or `bad` with 503. Workers, event relay, send lines, scheduler, stuck events, replies that wait more than 5 minutes. Never a reason, never data. Nothing is `bad` in the first 2 minutes after a start |
+| An email when a `PROBLEM` starts and one when it ends | The scheduler runs `ops:doctor --scheduled` every minute. Address: `ops.alert_email`, from `OPS_ALERT_EMAIL`; empty = no email and a `WARNING`. The paid scanner is tested once an hour |
+| No service can hold the emails back | Each look has a time limit, and a run as a whole (30 seconds; it is ended after 90). What is wrong on our side is told before anything outside is asked |
+| Few false and few repeated emails | An outside service that fails is asked once more, 2 seconds later. A problem starts at one number and is over at a lower one. After 4 emails in an hour, more changes of the same parts come in one email when the hour is over; any other part is still told at once. The numbers: `config/operations.php` |
+| An address for an outside checker | `/health/platform`: `ok`, or `bad` with 503. Only "does the platform move now": database, both caches, workers, event relay, send lines, scheduler. Never a reason, never data; 60 times a minute for one address. Nothing is `bad` in the first 2 minutes after a start |
 | New lines in `ops:doctor` | `waiting replies`, `messages without a ticket`, `parked messages`, `Telegram account …` (each a `PROBLEM`), `waiting tickets` with nobody Online (a `WARNING`, no email) |
 
 **After a cache restart.** Open problems are remembered in both caches. When both are empty, a problem that is still there is told
-again, and nothing is called solved.
+again, and nothing is called solved. An email that the mail server took without an answer counts as perhaps sent: the summary an hour
+later, at the latest, says how things are.
 
-**Proven.** `OpsAlertsTest`, `OpsDoctorMessageLinesTest`, `PlatformHealthTest`: red on the old code, green now. Output:
-`docs/evidence/platform-alerts/`. On the full Docker stack the event relay was stopped and started again: the address said `bad` and then
-`ok`, and two emails came, one at the start and one at the end. One scheduled run took 0.47 s there; the three new counting
-queries took at most 0.11 s each with 600,000 messages. `make gates` 17/17. The whole server suite: 2,566
-passed, 0 failed, 13 skipped by their own rules (before main 69235fe and the last repair came in; after them, the 139 tests of this work
-and of the scheduler). Two independent readings of the code found faults in the first versions; each repaired one has a test that was red.
+**Proven.** `OpsAlertsTest`, `OpsDoctorMessageLinesTest`, `PlatformHealthTest`, `OpsDoctorTest`: red on the old code, green now. Each of 21
+rules was broken once on purpose, and a test noticed it. Output: `docs/evidence/platform-alerts/`. On the full Docker stack the event relay
+was stopped and started again: the address said `bad` and then `ok`, and two emails came. A normal scheduled run took 0.3 s there; with a
+file storage that never answers 12 s, with a database that never answers 63 s. The whole server suite: 2,646 passed, 0
+failed, 13 skipped by their own rules.
+`make gates` 17/17.
+
+**OPEN, for the owner to decide: Doc 18 NFR-03 (an alert within 1 minute from its condition) is NOT met.** The check runs every minute, but:
+- the event relay and the send lines: 1 to 2 minutes (92 seconds in the first drill), because 60 seconds without a sign of life count as stopped;
+- the virus scanner: up to 1 hour, because each look costs money;
+- a database that takes the connection and never answers: 1 minute for the run alone, and the other commands of the scheduler wait for it
+  first, so it can be several minutes more (read in the code, not measured). The outside checker sees that sooner;
+- other lines wait longer on purpose (a reply 5 minutes).
 
 **Not proven, and known limits**
 - The time of one run on the live system, with real internet between the services, was not measured.
-- **NFR-03 (an alert within 1 minute from its condition)** is kept because the check runs every minute. But the condition itself takes
-  time: a relay or send line counts as stopped after 60 seconds without a sign of life. So from the stop to the email it is 1 to 2 minutes
-  (92 seconds in the drill). Other lines wait longer on purpose.
-- No email was sent through the live mail service. When the mail service stops, only somebody who runs
-  `ops:doctor` sees it.
+- No email was sent through the live mail service. When the mail service stops, only somebody who runs `ops:doctor` sees it.
 - **When the fast cache, the scheduler or the whole worker machine stops, no email comes:** Laravel's scheduler starts nothing without
   the fast cache (tried here). `/health/platform` says `bad` after 3 minutes, so the outside checker is needed, not optional.
-- After 24 hours a lost reply or a chat without a ticket becomes a `WARNING`. No "solved" email is sent for it, and the next one is told again.
-- A Telegram account that never allowed the bot to answer, and that nobody confirmed, has no line: a stranger can make one.
-- One line speaks for all companies: while it is open, a second company with the same fault gives no second email.
+- After 24 hours a lost reply, a chat without a ticket, a parked message or a disconnected phone becomes a `WARNING`. No "solved" email is
+  sent for it, and the email says so. Nothing in our data shows if a phone was disconnected on purpose; that is why it stops after a day.
+- A Telegram account that nobody ever confirmed has no line: anybody can connect a public bot to a phone of their own.
+- One line speaks for all companies: while it is open, a second company with the same fault gives no second email (a newer parked message does).
+- **The details in the emails are in English only,** and the Amharic part says so. Only the sentences about Telegram errors are in both.
 - The Amharic text of the email needs a check by a native speaker.
 
 ## FIRST LIVE DAY — THE LOG CLEANER KEEPS THE TRACE NUMBER (2026-12-29; CLAUDE.md C-14, Doc 02 SEC-08; not a document close-out)
