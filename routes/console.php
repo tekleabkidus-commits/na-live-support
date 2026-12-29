@@ -18,6 +18,18 @@ use Illuminate\Support\Facades\Schedule;
 | the DEFAULT partition. The monitor's non-zero exit is the alert channel until
 | Doc 18 wires real alerting.
 |
+| withoutOverlapping always names its minutes. Without a number the lock of a run that was killed
+| lives for a day, and that command stands still so long. Two runs at once then become possible:
+|   auth:close-ended-connections  closing a connection twice changes nothing that is stored
+|   tickets:timers-sweep          row lock; the status is read again under it
+|   routing:expiry-sweep          row lock on "not ended yet"
+|   telegram:connection-watch     row lock, and one fixed event key for one wait
+|   csat:expiry-sweep             updates only what is not expired; an event only if a row changed
+|   inbox:consistency-check       repairs towards the database's truth
+|   customers:consistency-check   writes counted numbers, never adds to them
+|   sms:missing-dlr-rate          the same end state
+| The other nine would do harm, so they run alone (App\Support\Operations\RunsAlone).
+|
 */
 
 Schedule::command('partitions:maintain')->monthlyOn(1, '02:00')->timezone('UTC');
@@ -37,34 +49,34 @@ Schedule::command('tokens:prune')->dailyAt('03:00')->timezone('UTC');
 Schedule::command('rbac:expire-overrides')->everyFifteenMinutes();
 
 // Doc 02 FR-11 / Doc 07 SEC-01: a session that ran out by itself ends its live connection too.
-Schedule::command('auth:close-ended-connections')->everyMinute()->withoutOverlapping();
+Schedule::command('auth:close-ended-connections')->everyMinute()->withoutOverlapping(5);
 
 // Doc 06 T-03: the 1-minute auto-close sweep. withoutOverlapping because a slow
 // pass stacking behind itself would double-visit candidates; each visit is
 // individually safe (in-transaction re-check), so overlap costs noise, not
 // correctness — but noise every minute forever is still noise.
-Schedule::command('tickets:timers-sweep')->everyMinute()->withoutOverlapping();
+Schedule::command('tickets:timers-sweep')->everyMinute()->withoutOverlapping(5);
 
 // Doc 11 T-07: the 1-minute temporary-membership expiry sweep — a deadline-ZSET timer
 // (the Doc 06 shape above), NOT a queue poll; NoPollingLoopTest's allowlist names it.
 // Cleanup only: the resolver's DB-time check is the security (FS-05).
-Schedule::command('routing:expiry-sweep')->everyMinute()->withoutOverlapping();
+Schedule::command('routing:expiry-sweep')->everyMinute()->withoutOverlapping(5);
 
 // Doc 11 FR-16a / EC-08 (P-C3 amendment): the deadline sweep for heartbeat-lost rescue flags and
 // reopen courtesy holds — a timer, not a poll; allowlisted by the filed amendment.
-Schedule::command('routing:rescue-sweep')->everyMinute()->withoutOverlapping();
+Schedule::command('routing:rescue-sweep')->everyMinute()->withoutOverlapping(5);
 
 // Doc 12 FR-01: the schedule-trigger sweep (min interval 5 min is the WRITER's
 // floor; the sweep's 1-minute cadence is resolution, not rate). Late-not-early.
-Schedule::command('automation:schedule-sweep')->everyMinute()->withoutOverlapping();
+Schedule::command('automation:schedule-sweep')->everyMinute()->withoutOverlapping(5);
 
 // Doc 12 FR-10/NFR-02: the SLA warn/breach sweep — next-fire-at candidates
 // re-verified against row truth + the clock library (the T-03 posture).
-Schedule::command('sla:timers-sweep')->everyMinute()->withoutOverlapping();
+Schedule::command('sla:timers-sweep')->everyMinute()->withoutOverlapping(5);
 
 // Doc 12 EC-11: unanswered surveys past their materialized window expire and
 // emit csat.expired (five-minute resolution is generous against a 72 h window).
-Schedule::command('csat:expiry-sweep')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('csat:expiry-sweep')->everyFiveMinutes()->withoutOverlapping(10);
 
 // Doc 12 FR-06: execution-log retention (90 d) — platform role, app holds no DELETE.
 Schedule::command('automation:executions-prune')->dailyAt('03:20')->timezone('UTC');
@@ -80,25 +92,25 @@ Schedule::command('tickets:invariant-audit')->dailyAt('02:30');
 
 // Doc 05 FR-22: the reply-window sweep's 5-minute drift bound (event-driven
 // updates bypass the cadence). Step-8 gap closed at step 11 — see BUILD-STATUS.
-Schedule::command('telegram:window-sweep')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('telegram:window-sweep')->everyFiveMinutes()->withoutOverlapping(10);
 
 // Doc 05 FR-29/FS-02: getWebhookInfo poll + silent-broken detection, 5-minute
 // cadence per the document; event-driven health rides Doc 04's tracker.
-Schedule::command('telegram:health-poll')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('telegram:health-poll')->everyFiveMinutes()->withoutOverlapping(10);
 
 // Doc 05 SEC-04: "alert after 10 min" — every minute, so the bell is at most a minute late.
-Schedule::command('telegram:connection-watch')->everyMinute()->withoutOverlapping();
+Schedule::command('telegram:connection-watch')->everyMinute()->withoutOverlapping(5);
 
 // Doc 07 NFR-07/SS-04 (S07 step 15): the read-model consistency checker —
 // every view ZSET compared against its direct scoped query, hourly, with
 // drift ALERTING through the command's own non-zero exit + error log (the
 // SS-04 "week with zero drift alerts" measurement runs on exactly this).
-Schedule::command('inbox:consistency-check')->hourly()->withoutOverlapping();
+Schedule::command('inbox:consistency-check')->hourly()->withoutOverlapping(55);
 
 // Doc 08 NFR-05: the WEEKLY rollup checker (drift ≤ 0; non-decay drift
 // alerts; contacts_30d_count window decay heals silently — the command's
 // docblock carries the reasoning).
-Schedule::command('customers:consistency-check')->weekly()->withoutOverlapping();
+Schedule::command('customers:consistency-check')->weekly()->withoutOverlapping(720);
 Schedule::command('ai:partitions-maintain')->monthlyOn(1, '02:10')->timezone('UTC'); // Doc 09 (SCHEMA AMENDMENT 3): the ai_decisions window
 Schedule::job(new App\Jobs\Ai\ReduceAiDecisionPayloads)->dailyAt('03:10')->timezone('UTC'); // Doc 09 SEC-06: the 30-day payload reduction (privacy by schedule)
 Schedule::command('ai:embed-ticket-summaries')->dailyAt('02:40')->timezone('UTC');
@@ -108,15 +120,15 @@ Schedule::command('ai:supervisor-daily')->dailyAt('04:10')->timezone('UTC'); // 
 
 // Doc 14 FR-09 / NFR-05 (S14 step 4): the circuit-breaker probe — open circuits past their cooldown
 // (DB time from circuit_opened_at) go half_open and are probed; a deadline sweep, not a poll.
-Schedule::command('sms:circuit-probe')->everyMinute()->withoutOverlapping();
+Schedule::command('sms:circuit-probe')->everyMinute()->withoutOverlapping(5);
 // Doc 14 FR-16 half (S14 step 5; A-65): the held-release sweep — DueSet
 // candidates re-verified against the row + the live setting; held, never dropped.
-Schedule::command('sms:release-held')->everyMinute()->withoutOverlapping();
+Schedule::command('sms:release-held')->everyMinute()->withoutOverlapping(5);
 // Doc 14 step 7 (A-65's other two kinds): the honest terminals — expiry and the queued TTL.
-Schedule::command('sms:sweep-expired')->everyMinute()->withoutOverlapping();
-Schedule::command('sms:sweep-queued-ttl')->everyMinute()->withoutOverlapping();
+Schedule::command('sms:sweep-expired')->everyMinute()->withoutOverlapping(5);
+Schedule::command('sms:sweep-queued-ttl')->everyMinute()->withoutOverlapping(5);
 // FR-09's quiet half: the hourly missing-DLR-rate health signal.
-Schedule::command('sms:missing-dlr-rate')->hourly()->withoutOverlapping();
+Schedule::command('sms:missing-dlr-rate')->hourly()->withoutOverlapping(55);
 
 // Doc 09 FR-07 / Doc 06 FR-11: a customer message whose "ai" job was lost has no ticket and
 // nobody is told. Every minute such a message (60 s old, no ticket, no decision) goes through

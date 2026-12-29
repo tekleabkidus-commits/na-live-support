@@ -10,6 +10,7 @@ use App\Domain\Sms\State\SmsDeliveryState;
 use App\Domain\Sms\State\SmsDeliveryStateMachine;
 use App\Jobs\Sms\SendSmsJob;
 use App\Models\SmsMessage;
+use App\Support\Operations\RunsAlone;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\RunsWithinTenant;
 use App\Support\Timers\DueSet;
@@ -32,6 +33,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class ReleaseHeldSms extends Command
 {
+    use RunsAlone;
     use RunsWithinTenant;
 
     protected $signature = 'sms:release-held {--now= : microseconds; defaults to the wall clock}';

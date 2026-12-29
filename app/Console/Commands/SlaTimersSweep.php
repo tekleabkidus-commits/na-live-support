@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Domain\Sla\Timers\SlaTimerSweep;
+use App\Support\Operations\RunsAlone;
 use Illuminate\Console\Command;
 
 /**
@@ -13,6 +14,8 @@ use Illuminate\Console\Command;
  */
 final class SlaTimersSweep extends Command
 {
+    use RunsAlone;
+
     protected $signature = 'sla:timers-sweep {--limit=200 : due candidates per pass} {--rebuild : restore candidates from row truth (FS-02)}';
 
     protected $description = 'Sweep due SLA warning/breach timers (Doc 12 FR-10/T-04)';

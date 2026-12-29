@@ -1,0 +1,347 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Domain\Automation\Rules\RuleWriter;
+use App\Domain\Inbox\Status\AgentStatus;
+use App\Domain\Org\Seeding\OrganizationSeeder;
+use App\Domain\Routing\Rescue\HeartbeatRescue;
+use App\Domain\Routing\Rescue\RescueTimers;
+use App\Domain\Sla\Instances\StageLifecycle;
+use App\Domain\Sms\Gateways\FixtureGatewaySeeder;
+use App\Domain\Sms\Pipeline\EnqueueSms;
+use App\Domain\Sms\Pipeline\SendRequest;
+use App\Domain\Telegram\Window\WindowTracker;
+use App\Domain\Tickets\Assignment\AssignTicket;
+use App\Domain\Tickets\Creation\CreateTicket;
+use App\Domain\Tickets\Creation\NewTicket;
+use App\Domain\Tickets\Creation\TicketSource;
+use App\Models\Ticket;
+use App\Support\Settings\SettingsRepository;
+use App\Support\Timers\DueSet;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Symfony\Component\Process\Process;
+
+require_once __DIR__.'/../Feature/Sms/PipelineSupport.php';
+
+/*
+|--------------------------------------------------------------------------
+| A scheduled command that two runs would spoil runs alone
+|--------------------------------------------------------------------------
+|
+| First line: every entry of routes/console.php that refuses to overlap names how long its
+| lock may live. Second line, for nine commands: a database lock that ends with its process.
+| The first run stops here in the middle of its work, and the second one is a real process.
+|
+*/
+
+const RUN_ALONE = [
+    'automation:schedule-sweep', 'routing:rescue-sweep', 'sla:timers-sweep', 'sms:circuit-probe', 'sms:release-held',
+    'sms:sweep-expired', 'sms:sweep-queued-ttl', 'telegram:health-poll', 'telegram:window-sweep',
+];
+
+/** The command as the scheduler or a person starts it: a process of its own. */
+function anotherRun(string $command): Process
+{
+    $run = new Process([PHP_BINARY, 'artisan', ...explode(' ', $command)], base_path(), [
+        'APP_ENV' => 'local', 'QUEUE_CONNECTION' => 'sync', 'TELEGRAM_API_BASE' => 'http://mock-telegram:8081', 'LOG_CHANNEL' => 'stderr',
+    ], timeout: 60);
+    $run->run();
+
+    return $run;
+}
+
+/**
+ * Run a command, stop it right after its first query that matches, start a second run beside it,
+ * wait for that one, then let the first go on.
+ */
+function twoAtOnce(string $command, string $query, ?Closure $then = null, ?Closure $before = null): void
+{
+    commitFixtures();
+    $second = null;
+    DB::listen(static function ($event) use ($command, $query, $then, $before, &$second): void {
+        if ($second === null && preg_match($query, $event->sql) === 1) {
+            $second = '';
+            $before?->__invoke();
+            $run = anotherRun($command);
+            $second = $run->getOutput().$run->getErrorOutput();
+            expect($run->getExitCode())->toBe(0, $second);
+            $then?->__invoke();
+        }
+    });
+
+    [$exit, $output] = asPlatformWorker(static fn (): array => [Artisan::call($command), Artisan::output()]);
+    expect($exit)->toBe(0, $output)
+        ->and($second)->not->toBeNull('the first run was never stopped in the middle');
+}
+
+function outboxCount(string $tenantId, string $name): int
+{
+    return DB::connection('pgsql_platform')->table('outbox')->where('tenant_id', $tenantId)->where('name', $name)->count();
+}
+
+/** One SMS in this state, and its timer due. Returns the tenant. */
+function smsDueFor(string $timer, string $state): string
+{
+    $scene = smsPipeScene();
+    $settings = app(SettingsRepository::class);
+    $settings->set('sms.hold_all_sends', $state === 'held');
+    $queue = Queue::getFacadeRoot();
+    Queue::fake();
+    $made = DB::transaction(static fn () => app(EnqueueSms::class)->enqueue(new SendRequest(
+        App\Domain\Sms\Catalog\SendableEvent::TicketResolved, $scene['ticket']->customer_id, $scene['ticket']->identifier(),
+    )));
+    $id = (string) $made->smsMessageId;
+    if ($state === 'sent') {
+        smsPipeRunJob($id);
+    }
+    $settings->set('sms.hold_all_sends', false);
+    Queue::swap($queue); // the real queue again: here it does the job at once
+    $tenant = $scene['tenant']->identifier();
+    app(DueSet::class)->schedule($timer, DueSet::member($tenant, $id), 1);
+
+    return $tenant;
+}
+
+/** A Telegram account with one chat whose reply window ends after this time. @return array{tenant: string, bot: string, conversation: string} */
+function windowEndingIn(string $time): array
+{
+    $tenant = activateTenant(createTenant())->identifier();
+    [, $conversation] = conversationFixture();
+    $number = random_int(8_144_100_000, 8_144_999_999);
+    $bot = App\Models\TelegramBot::query()->create([
+        'telegram_bot_id' => $number, 'username' => 'fixture_alone_bot_'.$number, 'display_name' => 'Fixture Alone Bot',
+        'bot_token' => $number.':FAKECREDssssssssssssssssssssssssssss', 'mode' => 'business',
+    ]);
+    $id = $conversation->identifier();
+    DB::statement("UPDATE conversations SET channel = 'telegram', channel_ref_id = ?, reply_window_expires_at = clock_timestamp() + ?::interval, reply_window_state = 'open' WHERE id = ?", [$bot->id, $time, $id]);
+    app(WindowTracker::class)->index($id, (string) DB::table('conversations')->where('id', $id)->value('reply_window_expires_at'));
+
+    return ['tenant' => $tenant, 'bot' => (string) $bot->id, 'conversation' => $id];
+}
+
+it('every scheduled entry that refuses to overlap names how long its lock may live', function (): void {
+    $seen = 0;
+    foreach (app(Schedule::class)->events() as $event) {
+        if (! $event->withoutOverlapping) {
+            continue;
+        }
+        $seen++;
+        [$minute, $hour] = explode(' ', $event->expression);
+        $most = match (true) {
+            $hour === '*' && str_contains($minute, '*') => 10, // every minute, every few minutes
+            $hour === '*' => 59, // hourly: the next run is never blocked
+            default => 1439, // 1440 is what Laravel takes when nobody names a number
+        };
+        expect($event->expiresAt)->toBeLessThanOrEqual($most, (string) $event->command);
+    }
+    expect($seen)->toBeGreaterThanOrEqual(19);
+});
+
+it('one SMS goes out once, also when a second run releases it at the same time', function (): void {
+    $tenant = smsDueFor('sms_hold_release', 'held');
+    Http::delete('http://mock-sms:8082/_recorded');
+    try {
+        twoAtOnce('sms:release-held', '/^select \* from "sms_messages"/');
+
+        expect(Http::get('http://mock-sms:8082/_recorded')->json('sends'))->toHaveCount(1)
+            ->and(outboxCount($tenant, 'sms.queued'))->toBe(1);
+    } finally {
+        cleanupTenants([$tenant]);
+    }
+});
+
+it('an SMS ends once', function (string $command, string $timer, string $state, string $event): void {
+    $tenant = smsDueFor($timer, $state);
+    try {
+        // The database stamps the hour of an SMS itself, so the clock of the run is three days ahead.
+        twoAtOnce($command.' --now='.(int) ((microtime(true) + 3 * 86400) * 1_000_000), '/^select \* from "sms_messages"/');
+
+        expect(outboxCount($tenant, $event))->toBe(1);
+    } finally {
+        cleanupTenants([$tenant]);
+    }
+})->with([
+    'expired' => ['sms:sweep-expired', 'sms_expiry', 'sent', 'sms.expired'],
+    'never sent' => ['sms:sweep-queued-ttl', 'sms_queued_ttl', 'queued', 'sms.failed'],
+]);
+
+it('a ticket that went back to the queue is not taken from its new agent', function (): void {
+    $tenant = activateTenant(createTenant())->identifier();
+    app(OrganizationSeeder::class)->seed();
+    app(SettingsRepository::class)->set('routing.rescue.auto', true);
+    $department = (string) DB::table('departments')->where('slug', 'payments')->value('id');
+    [$lost, $new, $admin] = array_map(
+        static fn (string $name) => ticketActor(['tickets.view', 'tickets.assign', 'tickets.assign_self', 'tickets.status.change'], $name),
+        ['Fixture Lost Agent', 'Fixture New Agent', 'Fixture Alone Admin'],
+    );
+    [, $conversation] = conversationFixture();
+    $ticket = app(CreateTicket::class)->create(new NewTicket($conversation, TicketSource::Agent, departmentId: $department));
+    app(AssignTicket::class)->assign($ticket->fresh(), $lost, $admin);
+    app(AgentStatus::class)->set($lost, 'away');
+    app(RescueTimers::class)->arm($tenant, HeartbeatRescue::KIND, $lost->identifier(), 1);
+
+    try {
+        twoAtOnce('routing:rescue-sweep', '/^select \* from "tickets" where "assignee_id"/', function () use ($ticket, $new, $admin): void {
+            $now = Ticket::query()->findOrFail($ticket->identifier());
+            if ($now->assignee_id === null) { // the second run gave it back: somebody else gets it
+                app(AssignTicket::class)->assign($now, $new, $admin);
+            }
+        });
+
+        $platform = DB::connection('pgsql_platform');
+        $given = $platform->table('outbox')->where('tenant_id', $tenant)->where('name', 'ticket.assigned')
+            ->whereRaw("payload->>'new_assignee_id' = ?", [$new->identifier()])->exists();
+        expect($platform->table('tickets')->where('id', $ticket->identifier())->value('assignee_id'))->toBe($given ? $new->identifier() : null)
+            ->and(outboxCount($tenant, 'rescue.auto_returned'))->toBe(1);
+    } finally {
+        cleanupTenants([$tenant]);
+    }
+});
+
+it('a rule of the clock fires once', function (): void {
+    $tenant = activateTenant(createTenant())->identifier();
+    $author = grantAllPermissions(ticketActor([]));
+    $writer = app(RuleWriter::class);
+    $made = $writer->create(['name' => 'Nightly', 'trigger' => 'schedule', 'schedule_cron' => '0 2 * * *', 'conditions' => ['all' => []], 'actions' => [['type' => 'add_note', 'body' => 'tick']], 'cooldown_seconds' => 0], $author);
+    $writer->activate($made['rule_id'], $made['revision_id'], $author);
+    DB::table('automation_rules')->where('id', $made['rule_id'])->update(['schedule_next_run_at' => DB::raw("clock_timestamp() - interval '1 minute'")]);
+
+    try {
+        twoAtOnce('automation:schedule-sweep', '/FROM automation_rules\s+WHERE trigger = \'schedule\' AND active/');
+
+        expect(DB::connection('pgsql_platform')->table('automation_rule_executions')->where('rule_id', $made['rule_id'])->count())->toBe(1);
+    } finally {
+        $platform = DB::connection('pgsql_platform');
+        $platform->table('automation_rules')->where('tenant_id', $tenant)->update(['active_revision_id' => null]);
+        foreach (['automation_rule_executions', 'automation_rule_revisions', 'automation_rules'] as $table) {
+            $platform->table($table)->where('tenant_id', $tenant)->delete();
+        }
+        cleanupTenants([$tenant]);
+    }
+});
+
+it('a clock that ran out is told once', function (): void {
+    [$tenant, $ticket, $instance] = timerScene(60);
+    commitFixtures();
+    DB::connection('pgsql_platform')->table('sla_instance_stages')->where('instance_id', $instance->id)->where('stage', 'first_response')
+        ->update(['clock_start_at' => DB::raw("clock_timestamp() - interval '10 minutes'")]);
+    app(StageLifecycle::class)->recomputeTicket($ticket->identifier());
+
+    try {
+        twoAtOnce('sla:timers-sweep', '/^select \* from "sla_instance_stages" where "id"/');
+
+        expect(outboxCount($tenant->identifier(), 'sla.warned'))->toBe(1)
+            ->and(outboxCount($tenant->identifier(), 'sla.breached'))->toBe(1);
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+});
+
+it('a reply window that ended stays ended', function (): void {
+    $scene = windowEndingIn('3 seconds');
+    try {
+        // The first run looked at the clock before the end, the second one after it.
+        twoAtOnce('telegram:window-sweep', '/^select "channel", "channel_ref_id", "reply_window_expires_at"/', before: static fn () => DB::select('SELECT pg_sleep(3)'));
+        anotherRun('telegram:window-sweep');
+        $row = DB::connection('pgsql_platform')->table('conversations')->where('id', $scene['conversation'])->value('reply_window_state');
+
+        expect($row)->toBe('expired')
+            ->and(outboxCount($scene['tenant'], 'telegram.window.expired'))->toBe(1);
+    } finally {
+        cleanupTenants([$scene['tenant']]);
+    }
+});
+
+it('the health of a Telegram account changes once', function (): void {
+    $scene = windowEndingIn('1 day');
+    DB::table('telegram_bots')->where('id', $scene['bot'])->update(['health_status' => 'down']);
+    try {
+        twoAtOnce('telegram:health-poll', '/^select "health_status" from "telegram_bots"/');
+
+        expect(outboxCount($scene['tenant'], 'channel.health.changed'))->toBe(1);
+    } finally {
+        cleanupTenants([$scene['tenant']]);
+    }
+});
+
+it('an SMS gateway is asked once and changes once', function (): void {
+    $tenant = activateTenant(createTenant());
+    bindTenant($tenant);
+    $gateway = app(FixtureGatewaySeeder::class)->seed('00000000-0000-7000-8000-0000000000aa')['geezsms'];
+    commitFixtures();
+    // The database stamps the hour of a change itself; a new row may bring its own.
+    $platform = DB::connection('pgsql_platform');
+    $platform->table('sms_gateways')->insert([
+        'id' => (string) Illuminate\Support\Str::uuid7(), 'name' => 'Fixture Alone Gateway', 'circuit_state' => 'open', 'health' => 'down',
+        'circuit_opened_at' => DB::raw("clock_timestamp() - interval '5 minutes'"),
+    ] + (array) $platform->table('sms_gateways')->where('id', $gateway->identifier())->first());
+    try {
+        twoAtOnce('sms:circuit-probe', '/^select \* from "sms_gateways" where "circuit_state"/');
+
+        expect($platform->table('audit_log')->where('tenant_id', $tenant->identifier())->where('action_key', 'sms.gateway.circuit_changed')->count())->toBe(1);
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+});
+
+it('a second run ends at once, without an error, and says why', function (string $command): void {
+    DB::connection('pgsql_platform')->selectOne('SELECT pg_advisory_lock(?, hashtext(?))', [0x73776570, $command]);
+    try {
+        $run = anotherRun($command);
+
+        expect($run->getExitCode())->toBe(0)
+            ->and($run->getOutput())->toContain($command.' is already running')
+            ->and($run->getErrorOutput())->toContain('scheduled command: already running')->toContain('"command":"'.$command.'"');
+    } finally {
+        DB::connection('pgsql_platform')->selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [0x73776570, $command]);
+    }
+    expect(anotherRun($command)->getOutput())->not->toContain('already running');
+})->with(RUN_ALONE);
+
+it('after a hard kill the next run starts at once', function (): void {
+    $holder = new Process([PHP_BINARY, 'tests/Support/hold-a-sweep.php'], base_path(), timeout: 60);
+    $holder->start();
+    $holder->waitUntil(static fn (string $type, string $said): bool => str_contains($said, 'working'));
+    expect(anotherRun('sms:release-held')->getOutput())->toContain('already running');
+
+    $holder->signal(SIGKILL);
+    $holder->wait();
+
+    expect(anotherRun('sms:release-held')->getOutput())->not->toContain('already running')->toContain('released 0');
+});
+
+it('shows the error of the work, and gives the lock back', function (bool $broken): void {
+    $command = new class($broken) extends Illuminate\Console\Command
+    {
+        use App\Support\Operations\RunsAlone;
+
+        protected $signature = 'fixture:alone';
+
+        public function __construct(private readonly bool $broken)
+        {
+            parent::__construct();
+        }
+
+        public function handle(): int
+        {
+            // Broken: the work leaves its transaction as the error left it, and nothing more can be asked in it.
+            return $this->broken ? (int) DB::statement('SELECT 1/0') : throw new RuntimeException('division by zero');
+        }
+    };
+    $command->setLaravel(app());
+    $run = static fn () => $command->run(new Symfony\Component\Console\Input\ArrayInput([]), new Symfony\Component\Console\Output\BufferedOutput);
+
+    expect($run)->toThrow('division by zero');
+
+    if ($broken) { // here the lock ends with the process; this process goes on, so by hand
+        DB::connection('pgsql')->rollBack(0);
+        DB::connection('pgsql')->selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [0x73776570, 'fixture:alone']);
+    }
+    // Another session of this database can take it (pg_locks would show every database of the server).
+    expect(DB::connection('pgsql_platform')->scalar('SELECT pg_try_advisory_xact_lock(?, hashtext(?))', [0x73776570, 'fixture:alone']))->toBeTrue();
+})->with(['a plain error' => [false], 'a broken transaction' => [true]]);
