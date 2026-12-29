@@ -16,6 +16,7 @@ use App\Support\Events\OutboxRelay;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\TransactionCommitting;
 use Illuminate\Database\Events\TransactionRolledBack;
+use Illuminate\Database\QueryException;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -91,7 +92,7 @@ function endScene(object $s): void
     cleanupTenants([$s->tenant]);
 }
 
-/** @return array{id?: string, chat?: string, error?: string} */
+/** @return array{id?: string, chat?: string, error?: string, waited?: ?bool} */
 function itsAnswer(Process $process): array
 {
     $process->wait();
@@ -100,11 +101,12 @@ function itsAnswer(Process $process): array
     return (array) json_decode((string) end($lines), true) + ($process->isSuccessful() ? [] : ['error' => $process->getErrorOutput()]);
 }
 
-/** Until another session waits for a lock (true), or two seconds have passed (false). */
+/** Until another session waits for this one (true), or two seconds have passed (false). */
 function somebodyWaits(): bool
 {
+    $session = DB::scalar('SELECT pg_backend_pid()');
     for ($i = 0; $i < 150; $i++) {
-        if ((bool) DB::connection('pgsql_platform')->scalar('SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted)')) {
+        if ((bool) DB::connection('pgsql_platform')->scalar('SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE ? = ANY (pg_blocking_pids(pid)))', [$session])) {
             return true;
         }
         usleep(10_000);
@@ -234,6 +236,48 @@ it('when the connection ends just before the COMMIT, nothing is saved and it say
     }
 });
 
+it('a merge that is saved stays a success when Redis cannot take the progress messages', function (): void {
+    $s = oneMergeScene();
+    try {
+        config(['queue.connections.gone' => ['connection' => 'gone'] + config('queue.connections.redis'), 'queue.default' => 'gone',
+            'database.redis.gone' => ['host' => '127.0.0.1', 'port' => 1] + config('database.redis.default')]);
+
+        expect(fn () => Queue::connection('gone')->size())->toThrow(RedisException::class);
+        expect(oneMerge($s))->toBeString()->and(seenFromOutside($s)['snapshots'])->toBe(1)
+            ->and((int) DB::table('customers')->where('id', $s->a)->value('tickets_count'))->toBe(1);
+    } finally {
+        endScene($s);
+    }
+});
+
+it('an error of the data itself is not answered with "try again"', function (): void {
+    $s = oneMergeScene();
+    try {
+        $before = seenFromOutside($s);
+        expect(fn () => oneMerge($s, fn (string $chunk) => $chunk === 'tickets' ? DB::select("SELECT 'x'::uuid") : null))->toThrow(QueryException::class, 'invalid input syntax');
+        expect(seenFromOutside($s))->toBe($before);
+    } finally {
+        endScene($s);
+    }
+});
+
+it('somebody who holds a ticket and then asks for its chat is not disturbed: the merge gives way, and can be done afterwards', function (): void {
+    $s = oneMergeScene();
+    try {
+        $other = inAnotherProcess($s, 'ticket then chat', ['ticket' => $s->ticket, 'chat' => $s->chat, 'stand_after_sql' => 'update "tickets"', 'until' => 'somebody waits']);
+        $other->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'standing'));
+        $before = seenFromOutside($s);
+
+        expect(fn () => oneMerge($s))->toThrow(MergeNotDone::class);
+        expect(itsAnswer($other))->toBe(['id' => '1', 'waited' => true])
+            ->and(seenFromOutside($s)['tickets'])->toBe($before['tickets']);
+        oneMerge($s);
+        expect(seenFromOutside($s)['snapshots'])->toBe(1);
+    } finally {
+        endScene($s);
+    }
+});
+
 it('a merge that is saved stays a success when only the counters cannot be computed right after it', function (): void {
     $s = oneMergeScene();
     try {
@@ -269,7 +313,7 @@ it('the merge has time limits of its own, and the connection has its former ones
         };
         $end === 'fails' ? expect($run)->toThrow(RuntimeException::class, 'chaos') : $run();
 
-        expect($during)->toBe(['lock_timeout' => '2s', 'statement_timeout' => '5s', 'transaction_timeout' => '5s'])
+        expect($during)->toBe(['lock_timeout' => '500ms', 'statement_timeout' => '5s', 'transaction_timeout' => '5s'])
             ->and(sessionLimits())->toBe($before);
     } finally {
         endScene($s);
@@ -374,7 +418,7 @@ it('a new ticket at the same moment, from another process, ends on the survivor 
         }
         $answer = itsAnswer($other);
 
-        expect($answer)->toHaveKey('id')
+        expect($answer)->toHaveKey('id')->toHaveKey('waited', $first === 'the ticket' ? true : null)
             ->and(seenFromOutside($s)['tickets'])->toBe(collect([$s->ticket => $s->a, $answer['id'] => $s->a])->sortKeys()->all());
     } finally {
         endScene($s);
@@ -438,10 +482,11 @@ it('the relay sends the events of a merge that became visible late, although new
                 return;
             }
             // The merge has written its events and has not saved them. Somebody else saves a newer one now.
-            $newer = '';
-            expect(itsAnswer(inAnotherProcess($s, 'message', ['user' => 'user-new', 'bot' => 'fixture_bot'])))->toHaveKey('id');
+            $newer = (string) new UuidV7;
+            $outbox()->insert(['id' => $newer, 'tenant_id' => $s->tenant, 'event_id' => (string) new UuidV7, 'name' => 'customer.updated',
+                'payload' => json_encode(['tenant_id' => $s->tenant, 'customer_id' => $s->a]), 'occurred_at' => now()]);
             relayAll($s->tenant);
-            $newer = (string) $outbox()->where('name', 'message.received')->sole(['id'])->id;
+            bindTenant($s->tenant); // the relay works for no company in particular
         });
         oneMerge($s);
 
@@ -515,7 +560,7 @@ it('a first message in another bot at the moment of a merge opens its chat on th
         $answer = itsAnswer($other);
 
         $seen = seenFromOutside($s);
-        expect($answer)->toHaveKey('id')
+        expect($answer)->toHaveKey('id')->toHaveKey('waited', $first === 'the message' ? true : null)
             ->and($seen['chats'])->toBe(collect([$s->chat => $s->a, $answer['chat'] => $s->a])->sortKeys()->all())
             ->and($seen['profiles'])->toHaveCount(2)
             ->and(DB::connection('pgsql_platform')->table('messages')->where('conversation_id', $answer['chat'])->count())->toBe(1);
@@ -533,9 +578,29 @@ it('two first messages of one person in two bots do not wait for each other, and
         expect($two)->toHaveKey('id')->and($one->isRunning())->toBeTrue('the second message waited for the first');
 
         expect(itsAnswer(inAnotherProcess($s, 'flag', ['customer' => $s->b, 'actor' => $s->actor])))->toHaveKey('id')
-            ->and(itsAnswer($one))->toHaveKey('id')
+            ->and(itsAnswer($one))->toHaveKey('id')->toHaveKey('waited', true)
             ->and(seenFromOutside($s)['chats'])->toHaveCount(3)
             ->and(DB::table('customers')->where('id', $s->b)->value('rg_flag'))->toBeTrue();
+    } finally {
+        endScene($s);
+    }
+});
+
+it('a note or a ticket that only points at the chat or the profile does not wait for the merge', function (): void {
+    $s = oneMergeScene();
+    try {
+        $seen = [];
+        oneMerge($s, function (string $chunk) use ($s, &$seen): void {
+            if ($chunk === 'conversations') {
+                DB::connection('pgsql_platform')->transaction(function ($look) use ($s, &$seen): void {
+                    $look->statement("SET LOCAL lock_timeout = '300ms'");
+                    foreach (['conversations' => $s->chat, 'customers' => $s->b, 'tickets' => $s->ticket] as $table => $id) {
+                        $seen[] = $look->table($table)->where('id', $id)->lock('for key share')->value('id'); // what a foreign key does
+                    }
+                });
+            }
+        });
+        expect($seen)->toBe([$s->chat, $s->b, $s->ticket]);
     } finally {
         endScene($s);
     }
@@ -549,7 +614,7 @@ it('routing of a ticket at the moment of a merge ends well, and the ticket belon
         oneMerge($s, function (string $chunk) use ($s, &$other): void {
             if ($chunk === 'tickets') {
                 $other = inAnotherProcess($s, 'route', ['ticket' => $s->ticket]);
-                somebodyWaits();
+                expect(somebodyWaits())->toBeTrue('routing did not meet the merge');
             }
         });
 

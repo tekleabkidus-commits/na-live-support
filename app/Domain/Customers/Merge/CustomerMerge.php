@@ -11,29 +11,28 @@ use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantContext;
+use Illuminate\Database\DetectsLostConnections;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use PDOException;
 use Symfony\Component\Uid\UuidV7;
-use Throwable;
 
 /**
  * FR-11/FR-12's merge, ONE DATABASE TRANSACTION (ADR 0044), so the pair is NEVER left half-merged
  * (FS-02): everybody else sees the two profiles as they were, or merged. Whatever goes wrong on the way
  * — an error, a killed process, a lost connection — the database takes all of it back by itself.
  *
- * THE ORDER OF THE LOCKS, the same in InboundPersister: the two profiles first, then the chats, then the
- * tickets; and THEN the plan, so that nothing arrives between the plan and the move. The profiles are
- * locked FOR NO KEY UPDATE: a new ticket holds its chat while its foreign key looks at the profile, and the
- * stronger FOR UPDATE would make the two wait for each other.
+ * THE ORDER OF THE LOCKS: the two profiles, then the chats, then the tickets, and THEN the plan.
+ * InboundPersister locks the profile before the chat too. FOR NO KEY UPDATE everywhere: a new ticket or
+ * message looks at the profile or the chat through its foreign key, and the stronger FOR UPDATE would make
+ * the two wait for each other.
  *
  * The SNAPSHOT holds the full re-pointing map (every conversation/ticket/note/identity id, the field diff
  * with chosen values, the survivor's pre-merge values, the merged row whole, the linked_work flags):
  * AC-03's byte-identical undo is only reachable if this payload is exhaustive. undone_at is the one
  * app-updatable column (the countersigned grant); only the undo sets it.
  *
- * The steps still run in batches of 500 and still report their progress (user.{requester}, Doc 04's one
- * door), but the messages leave after the COMMIT, all together.
+ * The steps still run in batches of 500; their progress messages leave after the COMMIT, all together.
  *
  * FR-12's linked_work flags are applied at FINALIZE through a COLUMN write +
  * NotesWriter::addSystemNote (Doc 06's public system-note door) — linked_work
@@ -51,7 +50,11 @@ use Throwable;
  */
 final class CustomerMerge
 {
+    use DetectsLostConnections;
+
     private const CHUNK = 500;
+
+    private const STEPS = ['conversations', 'tickets', 'notes_files', 'customer_identities'];
 
     /** A deadlock (40P01) is tried again; three times in all. */
     private const TRIES = 3;
@@ -106,17 +109,27 @@ final class CustomerMerge
             // Before the COMMIT nothing is saved. The answer to the COMMIT itself can be lost although it is
             // saved: then the snapshot's row tells.
             if (! $atCommit || ! $this->isSaved($snapshotId, $survivorId, $mergedId, $e)) {
-                throw new MergeNotDone($e);
+                throw $this->canPass($e) ? new MergeNotDone($e) : $e;
             }
         }
 
-        try {
-            $this->rollups->recompute($survivorId);
-        } catch (Throwable $e) {
-            report($e); // the merge IS saved; RollupConsumer computes the counters again from customer.merged
+        // The merge IS saved: from here on nothing turns it into an error. RollupConsumer computes the
+        // counters again from customer.merged.
+        rescue(fn () => $this->rollups->recompute($survivorId));
+        foreach (self::STEPS as $step) { // NFR-02's progress: over user.{requester}, Doc 04's one door
+            rescue(fn () => $this->realtime->toUser($actorId, 'customer.merge.progress', ['chunk' => $step]));
         }
 
         return $snapshotId;
+    }
+
+    /** An error that another try can cure (a lock, a limit, a deadlock, a restart, a lost connection), not one of the data. */
+    private function canPass(PDOException $e): bool
+    {
+        $state = (string) $e->getCode();
+
+        return $state === '25P04' || in_array(substr($state, 0, 2), ['08', '40', '53', '55', '57'], true)
+            || $this->causedByLostConnection($e);
     }
 
     /** When the database cannot be asked, nobody knows, and the first error goes on as it is. */
@@ -157,7 +170,13 @@ final class CustomerMerge
     {
         $this->limit();
         DB::select('SELECT id FROM customers WHERE id IN (?, ?) ORDER BY id FOR NO KEY UPDATE', [$survivorId, $mergedId]);
-        DB::select('SELECT id FROM conversations WHERE customer_id = ? ORDER BY id FOR UPDATE', [$mergedId]);
+        DB::select('SELECT id FROM conversations WHERE customer_id = ? ORDER BY id FOR NO KEY UPDATE', [$mergedId]);
+        // Some acts change a ticket first and then its chat. Then the merge gives way: it waits for a ticket
+        // less than the second after which PostgreSQL looks for a deadlock and ends one of the two.
+        if (DB::transactionLevel() === 1) {
+            DB::statement("SET LOCAL lock_timeout = '500ms'");
+        }
+        DB::select('SELECT id FROM tickets WHERE customer_id = ? ORDER BY id FOR NO KEY UPDATE', [$mergedId]);
 
         $plan = $this->planner->build($survivorId, $mergedId);
         [$survivorId, $mergedId] = [$plan['survivor']->id, $plan['merged']->id];
@@ -209,8 +228,8 @@ final class CustomerMerge
             'expires_at' => DB::raw("clock_timestamp() + interval '30 days'"),
         ]);
 
-        $this->repoint('conversations', $plan['conversations'], $survivorId, $actorId, $onChunk);
-        $this->repoint('tickets', $plan['tickets'], $survivorId, $actorId, $onChunk);
+        $this->repoint('conversations', $plan['conversations'], $survivorId, $onChunk);
+        $this->repoint('tickets', $plan['tickets'], $survivorId, $onChunk);
         if ($unpinOnMove !== null) {
             DB::table('customer_notes')->where('id', $unpinOnMove)->update(['pinned' => false, 'updated_at' => now()]);
         }
@@ -219,8 +238,8 @@ final class CustomerMerge
         }
         // Files ride their conversations (media hangs off messages) — the conversations step already
         // carried them (T-03's "files/notes" slot, stated).
-        $this->stepDone('notes_files', $actorId, $onChunk);
-        $this->repoint('customer_identities', $plan['identities'], $survivorId, $actorId, $onChunk);
+        $this->stepDone('notes_files', $onChunk);
+        $this->repoint('customer_identities', $plan['identities'], $survivorId, $onChunk);
 
         $this->finalize($snapshotId, $survivorId, $mergedId, $plan, $applied, $reason, $actorId);
     }
@@ -261,19 +280,21 @@ final class CustomerMerge
         return $snapshot;
     }
 
-    /** @param list<string> $ids */
-    private function repoint(string $table, array $ids, string $survivorId, string $actorId, ?callable $onChunk): void
+    /**
+     * @param  'conversations'|'tickets'|'customer_identities'  $table
+     * @param  list<string>  $ids
+     */
+    private function repoint(string $table, array $ids, string $survivorId, ?callable $onChunk): void
     {
         foreach (array_chunk($ids, self::CHUNK) as $batch) {
             DB::table($table)->whereIn('id', $batch)->update(['customer_id' => $survivorId]);
         }
-        $this->stepDone($table, $actorId, $onChunk);
+        $this->stepDone($table, $onChunk);
     }
 
-    private function stepDone(string $name, string $actorId, ?callable $onChunk): void
+    /** @param value-of<self::STEPS> $name */
+    private function stepDone(string $name, ?callable $onChunk): void
     {
-        // NFR-02's progress: over user.{requester}, Doc 04's one door. The queue connection waits for the COMMIT.
-        $this->realtime->toUser($actorId, 'customer.merge.progress', ['chunk' => $name]);
         if ($onChunk !== null) {
             $onChunk($name);
         }

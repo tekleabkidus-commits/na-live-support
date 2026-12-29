@@ -8,7 +8,7 @@ declare(strict_types=1);
  *   php act-on-a-customer.php <act> <tenant> <json arguments>
  *
  * It prints one line of JSON. It can stand still at a named moment: it prints "standing" and stays there, or
- * goes on by itself when another session waits for a lock ("until").
+ * goes on by itself when another session waits for this one ("until"); "waited" says whether one did.
  */
 
 use App\Domain\Conversations\Adapters\InboundSender;
@@ -41,13 +41,16 @@ $in = json_decode($json, true, 8, JSON_THROW_ON_ERROR);
 app(TenantContext::class)->bind($tenantId, ResolutionSource::Console);
 app(RlsSession::class)->set($tenantId);
 
-$stand = static function () use ($in): void {
+$waited = null;
+$stand = static function () use ($in, &$waited): void {
+    $session = DB::scalar('SELECT pg_backend_pid()');
     echo "standing\n";
     if (! isset($in['until'])) {
         sleep(60);
     }
-    for ($i = 0; $i < 150 && ! DB::connection('pgsql_platform')->scalar('SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted)'); $i++) {
+    for ($i = 0, $waited = false; $i < 150 && ! $waited; $i++) {
         usleep(10_000);
+        $waited = (bool) DB::connection('pgsql_platform')->scalar('SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE ? = ANY (pg_blocking_pids(pid)))', [$session]);
     }
 };
 if (isset($in['stand_after_sql'])) {
@@ -64,6 +67,11 @@ try {
     $result = match ($act) {
         'ticket' => ['id' => app(CreateTicket::class)->create(new NewTicket(Conversation::query()->findOrFail($in['chat']), TicketSource::Api))->identifier()],
         'route' => ['id' => app(RoutingPipeline::class)->route(Ticket::query()->findOrFail($in['ticket']), 'created')['record_id']],
+        'ticket then chat' => DB::transaction(static function () use ($in): array {
+            DB::table('tickets')->where('id', $in['ticket'])->update(['updated_at' => now()]);
+
+            return ['id' => (string) DB::table('conversations')->where('id', $in['chat'])->update(['updated_at' => now()])];
+        }),
         'flag' => ['id' => app(RgFlagService::class)->set($in['customer'], 'fixture: asked for a limit', 'staff', $in['actor'])],
         'merge' => ['id' => app(CustomerMerge::class)->execute($in['survivor'], $in['merged'], [], 'fixture: second process', $in['actor'],
             static fn (string $chunk) => $chunk === ($in['stand_at'] ?? '') ? $stand() : null)],
@@ -80,4 +88,4 @@ try {
     $result = ['error' => $e::class.': '.$e->getMessage()];
 }
 
-echo json_encode($result, JSON_THROW_ON_ERROR)."\n";
+echo json_encode($result + ['waited' => $waited], JSON_THROW_ON_ERROR)."\n";

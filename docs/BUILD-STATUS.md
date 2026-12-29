@@ -462,13 +462,14 @@ the middle of a merge.
 - **The merge is one database transaction.** Everybody else sees the two profiles as they were, or merged. When anything
   fails, also when the process dies, the database takes all of it back. The compensation of the old saga is gone, and with
   it the audit key `customer.merge_compensated`.
-- **It has limits of its own** (2 s for a lock, 5 s for the whole). A merge that cannot be done says one sentence:
+- **It has limits of its own** (2 s for a lock, half a second for a ticket, 5 s for the whole). It gives way to other work
+  on the same tickets. A merge that got no lock, no time or no connection says one sentence:
   "The merge could not be done right now. Nothing was changed. Please try again." When only the answer of the database got
   lost, the program looks whether the merge is saved.
 - **A new chat opens on the profile that is live at that moment.** The door of an incoming message waits for a merge or an
   undo of this profile and follows it. A chat that exists already is stored with the same statements as before.
-- **A deadlock is tried again**, three times in all: the merge, its undo, an RG flag and its clear, an incoming message and
-  the offline form of the website widget (which is not switched on: Wave 2).
+- **A deadlock is tried again**, three times in all: the merge, its undo, an RG flag and its clear (each as an act of its
+  own, not inside a larger transaction), an incoming message and the offline form of the website widget (which is not switched on: Wave 2).
 
 **Proven** — `MergeOneTransactionTest.php` (real other processes and connections: a killed process, a lost answer to the
 COMMIT, a new ticket, a first message, a flag and routing at the same moment, the relay, the limits),

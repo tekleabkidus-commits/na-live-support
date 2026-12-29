@@ -10,7 +10,7 @@ use Illuminate\Http\JsonResponse;
 use PDOException;
 use RuntimeException;
 
-/** The database refused or lost the merge, and it was looked up: nothing is saved (FS-02). The cause goes to the log. */
+/** The database had no time or no connection for the merge, and nothing is saved (FS-02). Another try can help; the cause goes to the log. */
 final class MergeNotDone extends RuntimeException
 {
     public function __construct(PDOException $cause)

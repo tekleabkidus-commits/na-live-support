@@ -22,25 +22,31 @@ to, a pair that is half moved.
 **The promise wins.** A merge is ONE database transaction. PostgreSQL takes all of it back when anything fails, also
 when the process dies or the connection is lost. There is no compensation any more.
 
-1. **Order of the locks**, the same in the merge and in the door of an incoming message: the two profiles (by id,
-   `FOR NO KEY UPDATE`), then the chats (`FOR UPDATE`), then the tickets. The plan is made after the locks, so
-   nothing arrives between the plan and the move.
+1. **Order of the locks:** the two profiles (by id), then the chats, then the tickets; the plan is made after that.
+   The door of an incoming message locks the profile before the chat too. All locks are `FOR NO KEY UPDATE`: a new
+   ticket or a note looks at the profile or the chat through a foreign key and does not wait for this lock.
 2. **Limits**, set for this transaction only: 2 s for a lock, 5 s for a statement, 5 s for the whole. A chat of these
    two people never waits longer than that. The 5 s stay well below the 10 s that the inbox catch-up (`SyncReader`)
    leaves for events that are saved late; who wants to raise the one must look at the other.
+   For a ticket the merge waits half a second only. Some acts change a ticket first and then its chat, the other way
+   round than the merge. PostgreSQL looks for a deadlock after one second and ends one of the two; the merge gives way
+   before that, so the other person's act goes on and the merge can be started again.
 3. **A deadlock is tried again**, three times in all. The same holds for the undo, for an RG flag and its clear, for an
-   incoming message and for the offline form of the widget: they lock the same rows.
+   incoming message and for the offline form of the widget, each when it is a transaction of its own.
 4. **A lost answer.** A connection can break after the database has saved the merge and before it could say so. The
    program then connects again, waits for the profiles and looks for the merge's own record. It is there: the merge
-   is done. It is not there: the staff member reads "Nothing was changed. Please try again." (409, with the trace id
-   as the incident reference of §9). It cannot look: the first error goes on as it is, and nobody claims anything.
-5. **The counters** of the surviving profile are computed after the merge is saved. A failure there does not turn a
-   saved merge into an error; the consumer of `customer.merged` computes them again.
+   is done. It is not there: nothing is saved. It cannot look: the first error goes on as it is, and nobody claims
+   anything.
+5. **The sentence.** When the merge got no lock, no time or no connection, the staff member reads "Nothing was changed.
+   Please try again." (409, with the trace id as the incident reference of §9). An error of the data itself is not
+   answered with "try again"; it stays an error, and nothing is saved either.
+6. **After the merge is saved, nothing turns it into an error.** The counters of the surviving profile are computed then
+   (the consumer of `customer.merged` computes them again), and the progress messages are sent then.
 
 ## What it costs
 
 - **Progress per chunk (T-03, NFR-02) says nothing useful any more.** The messages are still sent, but a transaction
-  shows nothing before its end, so they all leave after it. Measured on an idle machine: 500 chats + 500 tickets
+  shows nothing before its end, so they all leave after it. Measured once with a script on an idle machine: 500 chats + 500 tickets
   36 ms, 3,000 + 3,000 157 ms, 10,000 + 10,000 517 ms. There is no time in which a progress bar could be read. The
   step drawer of §9 is not built.
 - **The audit entry `customer.merge_compensated` is gone** and is removed from the audit registry. A merge that
