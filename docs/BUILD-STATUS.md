@@ -717,6 +717,20 @@ Output: `docs/evidence/seven-flaky-browser-tests/`.
   trace numbers contains such digits, and `LogScrubberTest` is then red by chance (it was in run 457; that this was the reason there
   fits, but is not proven). Older than this work and a deliberate choice in `ScrubSecrets.php`, so not changed.
 
+## FIRST LIVE DAY — THE LOG CLEANER KEEPS THE TRACE NUMBER (2026-12-29; CLAUDE.md C-14, Doc 02 SEC-08; not a document close-out)
+
+**The bug.** `ScrubSecrets` removes everything that looks like a phone number. About 1 random UUIDv7 in 1,600 has ten digits in a
+row that look like one (`…-a0912345678f`). That log line lost its `trace_id`, and `LogScrubberTest` failed by chance.
+
+**Now** (owner ruling 2026-12-29). A value that is, as a whole, an ID in the standard UUID format is left alone. A phone number in
+any other text is still removed. So is a UUID under a key that names a secret, and a UUID that is a known secret value.
+
+**Proven.** `LogScrubberTest`: 3 planted IDs red on the old code, green now; the other side has its own test. Output:
+`docs/evidence/log-scrubber-ids/`.
+
+**Known limit.** An ID in the middle of a sentence can still lose its digits: only a whole value is safe. The `trace_id` and
+`tenant_id` fields are always whole values.
+
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
 **Power (R-D13-6):** BAT1 2026-10-20 at the close battery: BatteryStatus 1 (discharging), 73% — figures indicative; the wall-power timing legs' on-AC verdicts stand from the step-13 sitting (161/0) and D✓.
