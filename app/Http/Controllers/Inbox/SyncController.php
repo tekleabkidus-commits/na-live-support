@@ -9,6 +9,7 @@ use App\Domain\Inbox\Views\QueueViews;
 use App\Domain\Inbox\Views\SystemViewRail;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\BuildId;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -34,7 +35,7 @@ use Illuminate\Http\Request;
  */
 final class SyncController extends Controller
 {
-    public function __invoke(Request $request, SyncReader $reader, SystemViewRail $rail, QueueViews $queues): JsonResponse
+    public function __invoke(Request $request, SyncReader $reader, SystemViewRail $rail, QueueViews $queues, BuildId $build): JsonResponse
     {
         /** @var User $user */
         $user = $request->user();
@@ -51,7 +52,7 @@ final class SyncController extends Controller
             'views' => $rail->forViewer($user),
             'queues' => $queues->forViewer($user),
             'server_now' => $result['server_now'],
-            'build_id' => is_string($build = config('app.build_id')) ? $build : 'dev',
+            'build_id' => $build->current(),
         ]);
     }
 }

@@ -1,0 +1,29 @@
+The new tests on main's code (77353269)
+
+== browser
+  ✘  1 [chromium] › tests/Browser/inbox-offline.spec.ts:270:5 › FR-30: the connection never drops and new page files are live — the 30-second question of a person who is Online brings the refresh banner, typed text stays (6.7s)
+  ✘  2 [chromium] › tests/Browser/inbox-offline.spec.ts:270:5 › FR-30: the connection never drops and new page files are live — the 30-second question of a person who is Away brings the refresh banner, typed text stays (6.6s)
+  ✓  3 [chromium] › tests/Browser/inbox-offline.spec.ts:309:1 › EC-07: relative times anchor to the SERVER clock — a sync answering 2 minutes ahead moves the client offset, not the client clock (1.5s)
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('skew-banner')
+    Expected: visible
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('skew-banner')
+    Expected: visible
+    Error: element(s) not found
+  2 failed
+  1 passed (36.1s)
+
+== server (the first two need the new class; the third shows the old value)
+  ⨯ it changes exactly when the built page files change                  1.25s
+  ⨯ it takes APP_BUILD_ID when it is set, and says "dev" when nothing w… 0.02s
+  ⨯ it gives the page, the sync and both status answers the same id      0.25s
+  ────────────────────────────────────────────────────────────────────────────
+  ➜ 1144▕             $reflector = new ReflectionClass($concrete);
+  ────────────────────────────────────────────────────────────────────────────
+  ➜ 1144▕             $reflector = new ReflectionClass($concrete);
+  ────────────────────────────────────────────────────────────────────────────
+  Expecting 'dev' not to be 'dev'.
+  ➜  56▕     expect($page)->not->toBe('dev')
+  Tests:    3 failed (2 assertions)

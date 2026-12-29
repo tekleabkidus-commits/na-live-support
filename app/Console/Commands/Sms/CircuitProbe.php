@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands\Sms;
 
 use App\Domain\Sms\Failover\CircuitBreaker;
+use App\Support\Operations\RunsAlone;
 use App\Support\Tenancy\VisitsActiveTenants;
 use DateTimeImmutable;
 use Illuminate\Console\Command;
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class CircuitProbe extends Command
 {
+    use RunsAlone;
     use VisitsActiveTenants;
 
     protected $signature = 'sms:circuit-probe';
