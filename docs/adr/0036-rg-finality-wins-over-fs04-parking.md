@@ -115,3 +115,7 @@ These are technical limits of the code. No document gives the numbers; they are 
   on the next step drops the same member.
 - **Nothing sends an alert** for an engine error today: there is the error record, the audit row and the error log.
 - **Not in this change:** a small neutral mark "needs a person" on the list row (it names no reason, Doc 08 BR-03).
+- **Known limits (accepted by the lead):** (i) the look-ahead bound is per step, from where the step stands, so one
+  run can look further than 500 members in total; (ii) "at the end" is true at the moment of parking — a ticket
+  that arrives later is sorted by the normal score rule; (iii) when the write to the waiting set fails, the ticket is
+  off its queue's screen until a later routing run or `routing:rebuild` — it is logged, and it is in Unassigned.
