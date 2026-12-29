@@ -117,7 +117,8 @@ queue writer (`PlaceInQueue`) asks too.
 - A refused claim never loses the reply it came with.
 - Delete wizards: every ticket lying in a deleted RG queue goes to the replacement RG queue and nowhere else,
   whatever department it carries; a ticket of a deleted department that lies in an RG queue which is not deleted
-  keeps its queue and gets only the new department; the wizard always ends for the person (a stopped state and one
+  keeps its queue and gets only the new department (if it loses its holder it waits again in that RG queue, at the
+  place its own waiting time gives it); the wizard always ends for the person (a stopped state and one
   general sentence, en + am).
 - The guard answers last: a door's own refusals (permission, status) read the same for every ticket.
 - A rule action that sets the status to spam asks the guard, as the staff door does.
@@ -128,12 +129,13 @@ queue writer (`PlaceInQueue`) asks too.
 - Three rulings are **interim** (merge, spam, group resolve/close): each is one condition in `RgGuard`.
   Further cases are decided separately (owner questions 24 to 26, 28).
 
-**Proven (run in this session).** Each guard test was seen red first, with the guard switched to "permits everything"
-or the one line switched off (the per-door list is in the pull request text). Full suite, the same command as GitHub's
-Stage 3 (`pest --exclude-group=soak`), run on the e6c1bf33 base (77353269 adds only widget files, browser specs and
-documents): **2,936 passed, 13 skipped, 0 failed** = 2,949 run; `pest --list-tests` shows
-2,952 (3 soak). PHPStan (max): no errors. Pint: clean. Gates: **17 of 17** (15 in the container; the two bundle gates
-on the host after a build). No gate file changed.
+**Proven (run in this session, on the state joined with main 3649ffe4).** Each guard test was seen red first, with the
+guard switched to "permits everything" (54 failed, 72 passed) or against the code before the repair (the list is in the
+pull request text). Every test that GitHub's Stage 3 command runs (`pest --exclude-group=soak`): **3,093 passed, 14
+skipped, 0 failed** = 3,107 run, 3,107 listed; `pest --list-tests` shows 3,110 with the 3 soak tests. To save time the
+run was split into four parts at the same time, each with its own Postgres and Redis, and the timing tests alone after
+them; the parts were checked against the full list, each test exactly once. PHPStan (max): no errors. Pint: clean.
+Gates: **17 of 17** (15 in the container; the two bundle gates on the host after a build). No gate file changed.
 
 **Not run here:** the browser battery and the 3 soak tests.
 
