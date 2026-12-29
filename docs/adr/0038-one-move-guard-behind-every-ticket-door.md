@@ -62,7 +62,10 @@ Further cases are decided separately (owner questions 24 to 26, 28).
   one error log line with a fixed code.
 - The delete-department wizard never takes a ticket out of an RG queue that is not deleted: such a ticket keeps its
   queue and gets only the new department (`Move::Restructure` with the same queue is permitted; any other target
-  stays refused). Tickets lying in the deleted RG queue go to the replacement RG queue whatever department they carry.
+  stays refused). The transfer's present holder rule decides the holder (scope Own or All keeps the ticket; Team or
+  Dept only if the new department is theirs); a ticket that loses its holder goes back into the waiting set of ITS RG
+  queue, not of the target. Tickets lying in the deleted RG queue go to the replacement RG queue whatever department
+  they carry; a ticket of another department keeps its department, only its queue is replaced.
   One query serves inventory, count, confirmation and move.
 - The wizard always ends for the person: any refusal inside the job writes a stopped state, and the page shows one
   general sentence (en + am) for a stop it does not know.
