@@ -152,9 +152,27 @@ test that failed on the old code, then repaired.
 | 3 | Lists and counts were empty (or one row long) after the fast cache lost its data | `ViewRecovery`: a built marker beside each base, per-user and saved view; a view with no marker is reconciled against the direct query on the read (list endpoint, rail counts). `inbox:consistency-check` still alerts and exits non-zero on drift, and now repairs the view | `ViewCacheLossTest` (6), `InboxResilienceTest` FS-02 |
 
 **Not proven / open:**
-- The browser loads a photo or video from the media host through the door's redirect. The door, the redirect and the link are tested; the media host itself is not exercised by a browser test.
+- A photo, voice note or video shown in place loads from the media host through the door's redirect. The download path is tested in a real browser across two hosts (see below); showing a real photo or playing a real video from the media host in place is not.
+- **Open fault, older than this repair, read in code and not reproduced:** for a viewer with a Department, Team or Own scope, a saved view can freeze about 7 days after it was first opened. `ViewVariants` registers the variant with a 7-day life only when it rebuilds, while `ViewZsets::add` keeps renewing the set itself — so the registration can expire while the set lives on, and the projector then stops patching it. The saved-view recovery in this repair covers base saved views only (viewers with the All scope). It does **not** cover this fault.
 - A scoped view variant that the cache evicts alone, while its index survives, can be re-created partly by the projector. `ViewVariants::ensure` rebuilds a MISSING variant; it does not detect a partial one, and the hourly check does not cover variants. Not changed here (outside the listed items).
 - `inbox:views-rebuild` is still not scheduled. It is no longer needed for recovery; it stays a manual bulk tool.
+
+**Repairs after the lead session's review (2026-12-29, same pull request)**
+
+| Point | Fault in the first version | Repair | Proven by |
+|---|---|---|---|
+| A, H | "Download" opened the raw file in the inbox tab (the door redirects to another host), and unknown types arrived as `0.bin` | The viewer asks the door with `?download=1`; the link is then signed as an attachment with a file name built from the stored type (`MediaStore::signedUrl` third argument, `MediaController::fileName`). No `target="_blank"` | `StaffMediaDoorTest` "review A/H"; `inbox-thread.spec.ts` "review A/H" (a real download from another host, the inbox tab stays) |
+| G | Download disappeared when the browser could not play the file | The link stays whenever the item has a door address | `inbox-thread.spec.ts` "review G" |
+| I | The thread answer still sent `storage_key` | `storage_key` and `thumb_key` are removed from the thread answer | `StaffMediaDoorTest` "review I"; `inbox-thread.spec.ts` "repair (Doc 04 T-04/SEC-04)" |
+| B | With two inbox tabs, a tab that had seen Away never learned of Online again and stopped its heartbeat for good | A tab that is not Online reads the true status every 30 s (and when seen again) and sends no heartbeat; when the truth is Online it beats again. It never sets Online by itself | `inbox-status.spec.ts` "review B" |
+| C | The notice could not be closed, covered Send on narrow screens, and appeared after the agent's own "Set Away" | Close button; shown under the top bar; shown only for a lost heartbeat or a status set by a supervisor | `inbox-status.spec.ts` "review C", "review B" |
+| D | A failed "Go online" hid the notice | The notice stays and shows an error (`go_online_failed`, English and Amharic) | `inbox-status.spec.ts` "review D" |
+| E | A heartbeat answer that crossed the agent's own choice overwrote it | An answer asked before the newest choice is ignored | `inbox-status.spec.ts` "review E" |
+| F | An honestly empty saved view was rebuilt on every read, with two false warnings each time | A registered saved view with its marker is rebuilt only when its definition has rows (`SavedViews::hasRows`); one warning per rebuild | `ViewCacheLossTest` "review F" (2) |
+
+Red then green, local: server tests 3 failed on the first version, then 16 passed; browser tests 7 failed on the first version, then 20 passed (both files).
+
+Still true after these repairs: a saved view logs one "rebuilt on read" warning on its first read after it is created, because creation does not write the built marker.
 
 ## SESSION-03 (S19) launch incident note
 
