@@ -367,6 +367,13 @@ sweep had it and is fixed above.
 - If the save itself fails after an assignment, the ticket is still parked in the default queue.
 - Old false `routing.engine_error_parked` audit entries stay; the audit log cannot be changed (N-13).
 
+## LAUNCH PREP — THE LANES TEST SEES ONLY ITS OWN LOCK (2026-12-29; test only; ADR 0024)
+
+`LaneSupervisorTest`, "one worker per tenant", asked whether any lane lock exists on the database server. A running stack beside the
+tests holds such locks too. The check now asks for its own tenant's lock in its own database. What it proves is unchanged.
+**Proven:** red before and green after, with a lock held in another database and with another tenant's lock in the same one.
+Output: `docs/evidence/lane-lock-check/`.
+
 ## LAUNCH PREP — FIVE MORE TESTS THAT FAILED BY CHANCE (2026-12-29; test only; Doc 03 §13, Doc 07 EC-08/FR-11, Doc 09 FS-01/AC-03)
 
 **Causes.** `inbox-offline:188` also counted the question every inbox asks by itself 11 seconds after it is live. `rbac:240` read the
