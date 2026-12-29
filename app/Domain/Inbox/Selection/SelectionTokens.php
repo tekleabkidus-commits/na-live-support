@@ -6,6 +6,7 @@ namespace App\Domain\Inbox\Selection;
 
 use App\Domain\Inbox\ReadModels\ViewZsets;
 use App\Domain\Tickets\Bulk\BulkOperation;
+use App\Domain\Tickets\Storage\TicketScope;
 use App\Models\User;
 use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\RlsSession;
@@ -42,7 +43,22 @@ final class SelectionTokens
         private readonly TenantContext $context,
         private readonly ViewZsets $zsets,
         private readonly BulkOperation $bulk,
+        private readonly TicketScope $scope,
     ) {}
+
+    /**
+     * The view's members this person may see: the view key comes from the browser, so it is
+     * never proof of scope (Doc 07 BR-03 for the count, Doc 03 FR-03 for the action).
+     *
+     * @return list<string>
+     */
+    private function members(User $user, string $viewKey): array
+    {
+        /** @var list<string> $ids */
+        $ids = $this->zsets->allIds($viewKey);
+
+        return $this->scope->visibleIds($user, $ids);
+    }
 
     /**
      * @param  array<string, mixed>  $filterSnapshot
@@ -50,7 +66,8 @@ final class SelectionTokens
      */
     public function mint(User $user, string $viewKey, array $filterSnapshot = []): array
     {
-        $count = $this->zsets->count($viewKey);
+        $ids = $this->members($user, $viewKey);
+        $count = count($ids);
         if ($count === 0) {
             throw new DomainException('empty_selection');
         }
@@ -68,8 +85,6 @@ final class SelectionTokens
         // C16's drawn consequence line ("Customers on 41 of these still have
         // an open reply window") — SERVER truth at mint, compared in DB time
         // (C-11): the client never derives window state.
-        /** @var list<string> $ids */
-        $ids = $this->zsets->allIds($viewKey);
         $openWindows = DB::table('ticket_list_items')
             ->whereIn('ticket_id', $ids)
             ->whereRaw('window_expires_at > clock_timestamp()')
@@ -105,8 +120,7 @@ final class SelectionTokens
 
         // T-05: resolve at EXECUTION from the live view — membership drift
         // since minting is REPORTED, never silently absorbed.
-        /** @var list<string> $currentIds */
-        $currentIds = $this->zsets->allIds($token->view_hash);
+        $currentIds = $this->members($user, $token->view_hash);
         $resolved = count($currentIds);
         $skipped = max(0, $token->item_count - $resolved);
 

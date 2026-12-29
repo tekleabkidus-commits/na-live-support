@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Inbox;
 
 use App\Domain\Tickets\Bulk\BulkJobStore;
 use App\Domain\Tickets\Bulk\BulkOperation;
+use App\Domain\Tickets\Storage\TicketScope;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
@@ -24,24 +25,25 @@ use Illuminate\Support\Facades\Log;
  *
  *  - store():  the ID-BASED submit the drawn bar requires ("3 selected ·
  *    Close") — the token door only executes whole views (T-05's shape), so a
- *    partial selection had NO door until this one. Scope needs no gate here
- *    beyond RLS + the tenant existence check in BulkOperation::submit
- *    (C-10: foreign ids read as "do not exist here"): SEC-04 places every
- *    verdict per item, live, inside the owning operations — exactly as the
- *    token path already relies on.
+ *    partial selection had NO door until this one. BulkOperation::submit
+ *    takes only tickets inside the person's scope (Doc 03 FR-03; anything
+ *    else reads as "do not exist here", C-10); SEC-04 places every
+ *    permission verdict per item, live, inside the owning operations.
  *  - index():  the progress read the drawer polls. Requester-bound — jobs
  *    someone else requested are silently omitted, never confirmed (C-10's
  *    posture for a list read).
  *  - cancel(): C15's Stop — latches cancel_requested_at; the running job
  *    observes it live between items.
  *  - retry():  "Retry the N that failed" — a NEW batch over the failed
- *    items' tickets, same action and params.
+ *    items' tickets, same action and params; one that left the person's
+ *    scope since then is left out, so it cannot block the others.
  */
 final class BulkJobsController extends Controller
 {
     public function __construct(
         private readonly BulkOperation $bulk,
         private readonly BulkJobStore $store,
+        private readonly TicketScope $scope,
     ) {}
 
     public function store(Request $request, AuditLogger $audit): JsonResponse
@@ -198,6 +200,7 @@ final class BulkJobsController extends Controller
             ->orderBy('position')
             ->pluck('ticket_id')
             ->all();
+        $failedTicketIds = $this->scope->visibleIds($user, $failedTicketIds);
 
         if ($failedTicketIds === []) {
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, __('inbox.bulk.nothing_to_retry'));

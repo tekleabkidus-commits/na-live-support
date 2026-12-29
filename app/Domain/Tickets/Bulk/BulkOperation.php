@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Tickets\Bulk;
 
+use App\Domain\Tickets\Storage\TicketScope;
 use App\Jobs\Tickets\TicketBulkJob;
-use App\Models\Ticket;
 use App\Models\User;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -14,8 +14,10 @@ use Illuminate\Support\Str;
 /**
  * FR-25's submit door: a batch of INDIVIDUALLY validated operations, queued.
  *
- * WHAT IS CHECKED HERE AND WHAT IS DELIBERATELY NOT. Shape only: a known action, 1
- * to 200 deduplicated tickets that exist in this tenant. PERMISSIONS ARE NOT CHECKED
+ * WHAT IS CHECKED HERE AND WHAT IS DELIBERATELY NOT. A known action, and 1 to 200
+ * deduplicated tickets that exist FOR THIS PERSON: scope decides "the object set on which
+ * action permissions operate" (Doc 03 FR-03), so a ticket outside it answers exactly like
+ * one that does not exist (C-10). TicketBulkJob asks again per item. PERMISSIONS ARE NOT CHECKED
  * AT SUBMIT — SEC-04/EC-12 place the check per item, LIVE at execution, and a
  * submit-time gate would be exactly the stale snapshot EC-12 forbids (revoke between
  * submit and execution must fail the remaining items, so execution is where the
@@ -31,6 +33,8 @@ final class BulkOperation
     public const MAX_ITEMS = 200;
 
     public const ACTIONS = ['assign', 'transfer', 'tag', 'priority', 'resolve', 'close', 'spam'];
+
+    public function __construct(private readonly TicketScope $scope) {}
 
     /**
      * @param  list<string>  $ticketIds
@@ -53,9 +57,7 @@ final class BulkOperation
             throw new DomainException(sprintf('FR-25 caps a batch at %d tickets; this one has %d. Split the selection.', self::MAX_ITEMS, count($ids)));
         }
 
-        $known = Ticket::query()->whereIn('id', $ids)->count();
-
-        if ($known !== count($ids)) {
+        if (count($this->scope->visibleIds($actor, $ids)) !== count($ids)) {
             throw new DomainException('the selection contains tickets that do not exist here (FR-25).');
         }
 

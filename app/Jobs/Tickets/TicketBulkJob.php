@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Jobs\Tickets;
 
 use App\Domain\Conversations\Realtime\RealtimePusher;
+use App\Domain\Routing\Rg\Diversion;
+use App\Domain\Routing\Rg\RgFinality;
 use App\Domain\Tickets\Assignment\AlreadyClaimed;
 use App\Domain\Tickets\Assignment\AssigneeOutOfScope;
 use App\Domain\Tickets\Assignment\AssignTicket;
@@ -12,6 +14,7 @@ use App\Domain\Tickets\Creation\SequenceContention;
 use App\Domain\Tickets\Priority\ChangePriority;
 use App\Domain\Tickets\Resolution\ResolveTicket;
 use App\Domain\Tickets\Spam\SpamTicket;
+use App\Domain\Tickets\Storage\TicketScope;
 use App\Domain\Tickets\Tags\TicketTags;
 use App\Domain\Tickets\Transfer\TransferTicket;
 use App\Domain\Tickets\Transitions\IllegalTransition;
@@ -46,6 +49,11 @@ use Throwable;
  * is not a discipline this loop maintains but a property it cannot break: there is
  * no cached verdict to average WITH. EC-12 falls out of the same shape: a permission
  * revoked mid-batch is simply absent when the next item asks.
+ *
+ * TWO QUESTIONS ARE ASKED HERE, live and per item, because no single operation owns them:
+ * is the ticket still inside the requester's scope (Doc 03 FR-03 — the single ticket doors
+ * ask it before they call the operation), and would this take a ticket out of the
+ * gambling-help queue (Doc 11 BR-02: no "manual bulk action" may; RgFinality decides).
  *
  * PER-ITEM PARTIAL SUCCESS: each operation runs in its own transaction; a failed
  * item records its stable refusal code (C-04's enum values where one exists) and the
@@ -95,6 +103,8 @@ final class TicketBulkJob implements ShouldQueue
         RealtimePusher $realtime,
         EventPublisher $events,
         AuditLogger $audit,
+        TicketScope $scope,
+        RgFinality $finality,
     ): void {
         /** @var object{id: string, requested_by: string, action: string, params: string|null, total: int, status: string}|null $job */
         $job = DB::table('ticket_bulk_jobs')->where('id', $this->bulkJobId)->first();
@@ -142,6 +152,14 @@ final class TicketBulkJob implements ShouldQueue
             try {
                 /** @var Ticket $ticket */
                 $ticket = Ticket::query()->findOrFail($item->ticket_id);
+
+                if (! $scope->visible($actor, $ticket->identifier())) {
+                    throw new TransitionRefused('target_out_of_scope', 'the ticket left the requester\'s scope before this item ran (Doc 03 FR-03).');
+                }
+                // The refusal names no queue: the person may not know about the flag (Doc 08 BR-03).
+                if (in_array($job->action, ['assign', 'transfer'], true) && ! $finality->mayDivert($this->inRgQueue($ticket), Diversion::BulkManual)) {
+                    throw new DomainException('a group action cannot move this ticket (Doc 11 BR-02).');
+                }
 
                 // THE LIVE CHECK IS INSIDE EACH CALL (SEC-04/EC-12) — see the class
                 // docblock. This match holds routing only, never judgement.
@@ -252,6 +270,13 @@ final class TicketBulkJob implements ShouldQueue
                 actorId: $job->requested_by,
             );
         });
+    }
+
+    private function inRgQueue(Ticket $ticket): bool
+    {
+        $queueId = $ticket->getAttribute('queue_id');
+
+        return is_string($queueId) && (bool) DB::table('queues')->where('id', $queueId)->value('is_rg');
     }
 
     private function finishItem(string $itemId, string $status, ?string $reason): void
