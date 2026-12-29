@@ -107,8 +107,8 @@ final class TenancyServiceProvider extends ServiceProvider
             // database is away the statement fails, the framework prepares the next
             // connection and announces it again, from inside this listener. RlsSession
             // does not start a write inside a running one (RlsSession::apply), so
-            // the caller gets the connection error, once. After a failed set the
-            // connection is dropped, so the next query comes through here again.
+            // the caller gets the connection error, once. A connection that could not
+            // be opened is dropped after it, so the next query comes through here again.
             $this->app->make(RlsSession::class)->set($context->tenantId(), $event->connection);
         });
     }

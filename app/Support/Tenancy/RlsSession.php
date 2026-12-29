@@ -7,6 +7,7 @@ namespace App\Support\Tenancy;
 use Illuminate\Database\Connection;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
+use PDO;
 use Throwable;
 
 /**
@@ -116,18 +117,49 @@ final class RlsSession
             // one statement that decides what every other statement can see.
             $connection->statement(sprintf("SELECT set_config('%s', ?, false)", self::VARIABLE), [$value]);
         } catch (Throwable $e) {
-            // The value could not be written. A connection the framework has prepared
-            // but not opened would otherwise be opened by the next query WITHOUT the
-            // tenant and without an announcement. Dropped, the next query makes it
-            // again through the announcement, and the tenant is put back there.
-            // Inside a transaction nothing is dropped: the transaction owns the connection.
-            if ($connection instanceof Connection && $connection->transactionLevel() === 0) {
+            // The value could not be written, and the session must not go on with the company
+            // it had before (N-01). Inside a transaction nothing is done: the transaction owns
+            // the connection, and no statement works in it any more.
+            if ($connection instanceof Connection && $connection->transactionLevel() === 0 && ! $this->leavesNoOldTenant($connection, $value)) {
                 $connection->disconnect();
             }
 
             throw $e;
         } finally {
             unset($this->applying[$key]);
+        }
+    }
+
+    /**
+     * After a failed write: is this session free of an old company?
+     *
+     * A session that lives is kept, because its locks live with it, and is emptied: row level
+     * security then refuses every read until the next good write. It is asked on the raw
+     * connection, so that the framework does not make a new one in between.
+     *
+     * False = the session is gone, was never opened, or cannot be emptied. It is then dropped;
+     * the next query makes a new one through ConnectionEstablished, where the tenant of the
+     * running work is put back. Isolation goes before the lock.
+     */
+    private function leavesNoOldTenant(Connection $connection, string $wanted): bool
+    {
+        $session = $connection->getRawPdo();
+
+        if (! $session instanceof PDO) {
+            return false;
+        }
+
+        try {
+            $current = $session->query(sprintf("SELECT current_setting('%s', true)", self::VARIABLE));
+
+            // It carries the wanted company already: this is no old one.
+            if ($current !== false && $current->fetchColumn() === $wanted) {
+                return true;
+            }
+
+            return $session->query(sprintf("SELECT set_config('%s', '', false)", self::VARIABLE)) !== false;
+        } catch (Throwable) {
+            return false; // the error of the write itself is the one the caller gets
         }
     }
 }
