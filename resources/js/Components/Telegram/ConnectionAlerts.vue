@@ -11,7 +11,7 @@ defineProps<{
 </script>
 
 <template>
-    <div v-if="alerts.length > 0" role="alert" data-testid="connection-alerts">
+    <div role="status" data-testid="connection-alerts">
         <p
             v-for="alert in alerts"
             :key="alert.id"

@@ -31,6 +31,7 @@ const emit = defineEmits<{
     (e: 'connection-alerts', alerts: ConnectionAlert[]): void;
 }>();
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
+let usedSinceLastBeat = false;
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
 
 function xsrf(): string {
@@ -57,6 +58,11 @@ async function setStatus(next: 'online' | 'away' | 'offline', reason = 'manual')
     const body = (await response.json()) as { status: string; set_by_name: string | null };
     status.value = body.status;
     setByName.value = body.set_by_name;
+}
+
+function onInput(): void {
+    usedSinceLastBeat = true;
+    resetIdle();
 }
 
 function resetIdle(): void {
@@ -109,9 +115,12 @@ onMounted(() => {
                     emit('connection-alerts', body.connection_alerts ?? []);
                 }
             });
-        } else {
+        } else if (usedSinceLastBeat) {
             // Doc 05 FR-09: no heartbeat for somebody who is not online — but the red banner is
-            // for everyone, so ask for it alone. A failed answer changes nothing.
+            // for everyone, so ask for it alone. Only while the person really uses the page: every
+            // request counts as activity, and an empty chair must still be signed out (Doc 02
+            // FR-11). A failed answer changes nothing.
+            usedSinceLastBeat = false;
             void fetch('/inbox/status', { headers: { Accept: 'application/json' } })
                 .then(async (response) => {
                     if (!response.ok) return;
@@ -123,8 +132,8 @@ onMounted(() => {
                 .catch(() => undefined);
         }
     }, 30_000);
-    window.addEventListener('mousemove', resetIdle, { passive: true });
-    window.addEventListener('keydown', resetIdle, { passive: true });
+    window.addEventListener('mousemove', onInput, { passive: true });
+    window.addEventListener('keydown', onInput, { passive: true });
     resetIdle();
 
     // The scripted hook (the step-11/12 discipline): the browser proof
@@ -150,8 +159,8 @@ onBeforeUnmount(() => {
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     if (idleTimer) clearTimeout(idleTimer);
     stopCountdown();
-    window.removeEventListener('mousemove', resetIdle);
-    window.removeEventListener('keydown', resetIdle);
+    window.removeEventListener('mousemove', onInput);
+    window.removeEventListener('keydown', onInput);
 });
 
 const label = computed(() => props.t['status_' + status.value] ?? status.value);

@@ -261,12 +261,15 @@ it('FR-21: a message that is tried again late never puts old text back over a ne
     repairRoute($bot, ['edited_message' => ['edit_date' => 1754700200] + repairMessage(['text' => 'send 50'], number: 42)]);
     repairRoute($bot, ['message' => repairMessage(['text' => 'send 500'], number: 42)]);
     repairRoute($bot, ['edited_message' => ['edit_date' => 1754700100] + repairMessage(['text' => 'send 5000'], number: 42)]);
-    expect(Message::query()->pluck('body')->all())->toBe(['send 50']);
+    expect(Message::query()->pluck('body')->all())->toBe(['send 50'])
+        ->and(Message::query()->sole()->getAttribute('edited_at'))->not->toBeNull('the agent must see that it was edited');
 
     repairRoute($bot, ['edited_message' => ['edit_date' => 1754700300] + repairMessage(['text' => 'send 60'], number: 42)]);
     repairRoute($bot, ['edited_message' => ['edit_date' => 1754700200] + repairMessage(['text' => 'send 50'], number: 42)]);
+    repairRoute($bot, ['message' => repairMessage(['text' => 'send 500'], number: 42)]);
+    // BR-03: every version is kept for a dispute, once.
     expect(Message::query()->pluck('body')->all())->toBe(['send 60'])
-        ->and(DB::table('message_revisions')->count())->toBe(1);
+        ->and(DB::table('message_revisions')->orderBy('id')->pluck('prior_body')->all())->toBe(['send 500', 'send 5000', 'send 50']);
 });
 
 it('FR-21: a customer message never replaces a staff reply that went out on another support account', function (): void {

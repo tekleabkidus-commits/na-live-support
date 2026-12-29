@@ -70,7 +70,7 @@ final class MessageEditing
                 $current = Message::query()->whereKey($message->identifier())->lockForUpdate()->firstOrFail();
                 $applied = $current->channel_meta['edit_date'] ?? null;
                 if ($editDate < (is_int($applied) ? $applied : 0)) {
-                    return $current;
+                    return $this->keepLateText($current, $newBody);
                 }
                 if ($editDate > 0 && $editDate !== $applied) {
                     DB::update(
@@ -106,6 +106,27 @@ final class MessageEditing
 
             return $message;
         });
+    }
+
+    /**
+     * BR-03: a text that a newer edit has overtaken is not shown, but it is kept: betting disputes
+     * need every version. A redelivery finds it already kept (C-09). The caller holds the row lock.
+     */
+    private function keepLateText(Message $current, ?string $lateBody): Message
+    {
+        if ($lateBody === $current->body || MessageRevision::query()
+            ->where('message_id', $current->identifier())
+            ->whereRaw('prior_body IS NOT DISTINCT FROM ?::text', [$lateBody])
+            ->exists()) {
+            return $current;
+        }
+
+        $this->writeRevision((clone $current)->forceFill(['body' => $lateBody]), 'edit', 'customer', null);
+        Message::query()->whereKey($current->identifier())->update(['edited_at' => DB::raw('COALESCE(edited_at, now())')]);
+        $current->refresh();
+        $this->emit($current, 'message.edited', 'conversation.message_edited', AuditActor::Customer, null);
+
+        return $current;
     }
 
     /** FR-21: "deleted by customer" — a tombstone the staff still sees. */
