@@ -603,7 +603,8 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **Edits and deletes are looked for in their own conversation**, and on their own support account. Telegram counts messages per chat;
   the old code could overwrite another customer's message. A sent reply now remembers the account it went out on
   (`channel_meta.connection_id`), so a customer's message can never replace a staff reply.
-- **A late retry never brings old text back**: Telegram's `edit_date` is kept, and an older text is ignored.
+- **A late retry never brings old text back**: Telegram's `edit_date` is stored; an older text is not shown,
+  but it is kept in the message history (BR-03).
 - **The first step (`RouteTelegramUpdate`) has three tries**, 5 s and 30 s apart, like `NormalizeInbound` now. A final failure is on
   the dead-letter page with the whole update; "Re-drive" starts again at the step that failed (`InboundEntryPoints`).
 - A connection update that is tried again late does not undo a newer one. New nullable column
@@ -615,6 +616,7 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 **Proven.** `InboundRepairTest` (31), `ConnectionAlertsTest` (15), `telegram-connection-alerts.spec.ts` (6, real browser, watch
 command → outbox → relay → bell). Old code: 41 of 46 red. The other five hold on the old code for another reason (it has no
 banner, and the edit fault hid the delete fault). Each main guard removed alone turns a test red.
+Whole server suite: 2526 passed, 0 failed, 13 skipped (none of the skips is from this job). `make gates`: 17 of 17.
 Output: `docs/evidence/telegram-inbound/`.
 
 **Known limits**
@@ -625,7 +627,8 @@ Output: `docs/evidence/telegram-inbound/`.
 - The banner of a read-only account that nobody confirmed, and of an account the company stopped using on purpose, cannot be
   dismissed on a screen: Reject only knows "pending". Needs an owner decision (a "Remove" button on the Connections page).
 - The banner of a disconnected account stays until the account is connected again or its bot is archived.
-- An open inbox learns a change within half a minute.
+- An open inbox learns a change within half a minute, if the person is Online or is using the page. An unused page does not ask,
+  so that it is still signed out (Doc 02 FR-11).
 
 ## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
 

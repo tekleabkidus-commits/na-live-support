@@ -1,0 +1,15 @@
+  - it fails loudly if a declared audit action is not written → The sta… 0.05s  
+  - it ADR 0018 probe: real text → 1024-dim unit vectors; a cross-language paraphrase sits closer than an unrelated sentence (bge-m3 cosine sanity) → AI_EMBEDDINGS_LIVE=1 runs this against the real ADR 0018 sidecar (compose profile `embeddings`); CI stays on the fake driver.
+  - it the retrieval seam against the REAL sidecar: KbIndexer embeds with no fixture vector, HybridRetriever answers un-degraded with the semantically nearest chunk first → AI_EMBEDDINGS_LIVE=1 runs this against the real ADR 0018 sidecar (compose profile `embeddings`); CI stays on the fake driver.
+  - it publishes session.revoked so other nodes learn about it (T-04) →… 0.04s  
+  - it re-applies the variable when a bound connection is re-establishe… 0.04s  
+  - it refuses to publish outside a transaction (T-03) → The test harne… 0.07s  
+  - it does the password-verification work even when no account matches… 0.04s  
+  - it honours a trusted proxy's X-Forwarded-Proto rather than double-r… 0.04s  
+  - it regenerates the session id when the password is accepted (SEC-04… 0.04s  
+  - it does not carry pre-login session data into the authenticated ses… 0.04s  
+  - it regenerates again after the 2FA challenge (SEC-04, boundary 2) →… 0.04s  
+  - it treats a MISMATCHED tenant hint as no session (Q7) → NOT PROVEN:… 0.04s  
+  - it treats a TAMPERED or ABSENT tenant hint as no session (Q7) → NOT… 0.04s  
+  Tests:    13 skipped, 2526 passed (58891 assertions)
+  Duration: 1187.63s
