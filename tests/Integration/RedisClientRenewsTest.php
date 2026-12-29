@@ -169,3 +169,157 @@ it('every Redis connection of the application is of the renewing kind', function
         expect(Redis::connection($name))->toBeInstanceOf(App\Support\Redis\RenewingPhpRedisConnection::class, "connection '{$name}'");
     }
 });
+
+it('HORIZON works again by itself after the queue cache was away: the real supervisor process, not restarted', function (): void {
+    $original = config('database.redis.durable');
+    [$start, $port] = redisForwarder('durable');
+    $forwarder = $start();
+    $queue = 'renew-probe-'.bin2hex(random_bytes(4));
+    $file = sys_get_temp_dir().'/'.$queue.'.txt';
+    touch($file);
+    $lines = static fn (): string => (string) file_get_contents($file);
+    $waitFor = static function (Closure $condition, int $seconds): bool {
+        $deadline = hrtime(true) + $seconds * 1e9;
+        while (hrtime(true) < $deadline) {
+            if ($condition()) {
+                return true;
+            }
+            usleep(200_000);
+        }
+
+        return false;
+    };
+    // The test's own push must not wait for the commit of the test's database transaction.
+    config(['queue.connections.redis.after_commit' => false]);
+    $push = static fn (string $label): mixed => Illuminate\Support\Facades\Queue::connection('redis')
+        ->pushOn($queue, new Tests\Support\Redis\QueuesAnotherJob($file, $label, $queue));
+
+    // The REAL Horizon supervisor with one worker. A Laravel worker ENDS ITSELF when it loses
+    // Redis, and counts on its supervisor to start a new one; the supervisor is the
+    // long-lived process, and it talks to Redis with pipelines in every round.
+    $worker = new Process(['php', 'artisan', 'horizon:supervisor', $queue, 'redis', '--queue='.$queue, '--max-processes=1', '--min-processes=1', '--sleep=1', '--tries=3'], base_path(), [
+        'QUEUE_CONNECTION' => 'redis', 'REDIS_DURABLE_URL' => '', 'REDIS_DURABLE_HOST' => '127.0.0.1', 'REDIS_DURABLE_PORT' => (string) $port,
+        'REDIS_QUEUE_RETRY_AFTER' => '5', 'HORIZON_PREFIX' => 'na-test-horizon-'.$queue.':',
+    ], timeout: 180);
+    $worker->start();
+
+    try {
+        // 1. The cache is there: the job runs and queues its second job, which runs too.
+        $push('first');
+        expect($waitFor(static fn (): bool => str_contains($lines(), 'first leaf-ran'), 30))->toBeTrue('Horizon did not work with the cache up: '.$lines().$worker->getErrorOutput().$worker->getOutput());
+
+        // 2. The cache is away for a few seconds.
+        stopForwarder($forwarder, $port);
+        sleep(4);
+        $forwarder = $start();
+
+        // 3. The cache is back. Nobody restarts Horizon. Three jobs, one after the other.
+        foreach (['second', 'third', 'fourth'] as $label) {
+            $push($label);
+            expect($waitFor(static fn (): bool => str_contains($lines(), $label.' leaf-ran'), 40))->toBeTrue("after the cache came back, job '{$label}' could not queue its second job. The worker's notes:\n".$lines());
+        }
+
+        expect($worker->isRunning())->toBeTrue()
+            ->and($lines())->not->toContain('COULD-NOT-QUEUE');
+    } finally {
+        fwrite(STDERR, "\nWORKER NOTES\n".$lines()."\nOUT\n".$worker->getOutput().$worker->getErrorOutput());
+        $worker->stop(5);
+        $forwarder->stop(0);
+        @unlink($file);
+        config(['database.redis.durable' => $original]);
+    }
+});
+
+it('a WEB WORKER (Octane) queues the Telegram webhook again by itself after the queue cache was away: the real server, not restarted', function (): void {
+    // A real bot with its webhook key and secret, as the Telegram tests make it.
+    config(['telegram.api_base' => 'http://mock-telegram:8081', 'telegram.webhook_base' => 'https://dev.fixture.example']);
+    app()->forgetInstance(App\Domain\Telegram\Api\TelegramBotApi::class);
+    app()->forgetInstance(App\Domain\Telegram\Api\TelegramApi::class);
+    Illuminate\Support\Facades\Http::delete('http://mock-telegram:8081/_recorded');
+
+    $tenant = createTenant();
+    activateTenant($tenant);
+    bindTenant($tenant);
+    $registered = app(App\Domain\Telegram\Bots\BotProvisioner::class)->register('8144038607:FAKECREDrenewrenewrenewrenewrenew0', 'business');
+    $key = basename((string) parse_url($registered['webhook_url'], PHP_URL_PATH));
+    $secret = '';
+    foreach (Illuminate\Support\Facades\Http::get('http://mock-telegram:8081/_recorded')->json('calls') as $call) {
+        if ($call['method'] === 'setWebhook') {
+            $secret = (string) $call['params']['secret_token'];
+        }
+    }
+    expect($key)->not->toBe('')->and($secret)->not->toBe('');
+    commitFixtures();
+
+    $original = config('database.redis.durable');
+    [$start, $port] = redisForwarder('durable');
+    $forwarder = $start();
+    $httpPort = 18000 + random_int(0, 900);
+    $queueKey = 'queues:telegram-in';
+    $queued = static fn (): int => (int) Redis::connection('durable')->llen($queueKey);
+    $before = $queued();
+
+    $server = new Process(['php', 'artisan', 'octane:start', '--server=frankenphp', '--host=127.0.0.1', '--port='.$httpPort, '--admin-port='.($httpPort + 1000), '--workers=1', '--max-requests=100000'], base_path(), [
+        'QUEUE_CONNECTION' => 'redis', 'REDIS_DURABLE_URL' => '', 'REDIS_DURABLE_HOST' => '127.0.0.1', 'REDIS_DURABLE_PORT' => (string) $port,
+        'OCTANE_STATE_FILE' => sys_get_temp_dir().'/octane-renew-'.$httpPort.'.json', 'APP_URL' => 'http://127.0.0.1:'.$httpPort,
+        'TELEGRAM_API_BASE' => 'http://mock-telegram:8081',
+        // SEC-06 refuses plain HTTP. The test is the "proxy" in front of this server, on
+        // the same machine, and says the outer connection was encrypted.
+        'TRUSTED_PROXIES' => '127.0.0.1',
+    ], timeout: 240);
+    $server->start();
+
+    $update = 0;
+    $post = static function () use ($httpPort, $key, $secret, &$update): int {
+        $update++;
+
+        try {
+            return Illuminate\Support\Facades\Http::timeout(10)->withHeaders(['X-Telegram-Bot-Api-Secret-Token' => $secret, 'X-Forwarded-Proto' => 'https'])
+                ->post("http://127.0.0.1:{$httpPort}/api/webhooks/telegram/{$key}", [
+                    'update_id' => $update,
+                    'message' => ['message_id' => $update, 'date' => 1_754_000_000, 'chat' => ['id' => 900_000_779, 'type' => 'private'],
+                        'from' => ['id' => 900_000_779, 'first_name' => 'Fixture'], 'text' => '[FIXTURE] renew '.$update],
+                ])->status();
+        } catch (Throwable) {
+            return 0;
+        }
+    };
+
+    try {
+        // 1. The server is up and the cache is there: the webhook is accepted and its job is queued.
+        $up = false;
+        for ($i = 0; $i < 60 && ! $up; $i++) {
+            usleep(500_000);
+            $up = $post() === 202;
+        }
+        expect($up)->toBeTrue('the Octane server did not answer 202: '.$server->getOutput().$server->getErrorOutput())
+            ->and($queued())->toBeGreaterThan($before);
+        $pid = $server->getPid();
+
+        // 2. The queue cache is away: the webhook cannot be accepted, and says so.
+        stopForwarder($forwarder, $port);
+        $away = [$post(), $post()];
+        expect($away)->not->toContain(202);
+
+        // 3. The cache is back. Nobody restarts the server. Ten webhooks, one after the other.
+        $forwarder = $start();
+        $back = [];
+        for ($i = 0; $i < 10; $i++) {
+            $atStart = $queued();
+            $status = $post();
+            $back[] = $status.($queued() > $atStart ? '+job' : '');
+        }
+        fwrite(STDERR, "\nWEBHOOK ANSWERS while away: ".implode(' ', $away).' | after the cache came back: '.implode(' ', $back)."\n");
+
+        // At most the first two may still fail (each of the two connections learns of the
+        // break at its first use); from the third on every webhook is accepted and queued.
+        expect(array_slice($back, 2))->each->toBe('202+job');
+        expect($server->isRunning())->toBeTrue()->and($server->getPid())->toBe($pid);
+    } finally {
+        $server->stop(10);
+        $forwarder->stop(0);
+        Redis::connection('durable')->del($queueKey, $queueKey.':notify');
+        config(['database.redis.durable' => $original]);
+        cleanupTenants([$tenant->identifier()]);
+    }
+});
