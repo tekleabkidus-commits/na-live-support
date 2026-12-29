@@ -76,6 +76,9 @@ final class WorkspaceController extends Controller
             // state (the OFF kill-switch rows — empty renders nothing).
             'tAi' => array_merge((array) __('ai.ui'), ['notice' => (array) __('ai.copilot.notice')]),
             'aiBanner' => ['off' => app(\App\Domain\Ai\KillSwitch\KillSwitches::class)->bannerState()],
+            // Doc 05 FR-09/SEC-04: support accounts that do not work, for everyone who answers customers.
+            'connectionAlerts' => app(\App\Domain\Telegram\Connections\ConnectionAlerts::class)->forBanner(),
+            'connectionAlertsLink' => $map->allows('telegram.connections.manage') ? __('telegram.alerts.open') : '',
             'tenantName' => $tenantName,
             'views' => app(SystemViewRail::class)->forViewer($user),
             'savedViews' => array_map(fn (object $row): array => [

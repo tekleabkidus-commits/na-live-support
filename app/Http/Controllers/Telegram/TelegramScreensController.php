@@ -41,11 +41,15 @@ final class TelegramScreensController
                 'connections' => is_numeric($n = $live[$bot->id] ?? 0) ? (int) $n : 0,
             ])->all();
 
+        $can = $this->can($request, 'Admin/Telegram/Bots');
+
         return Inertia::render('Admin/Telegram/Bots', [
             't' => __('telegram.ui.bots'),
             'nav' => $this->shellWords(),
-            'can' => $this->can($request, 'Admin/Telegram/Bots'),
+            'can' => $can,
             'bots' => $bots,
+            'connectionAlerts' => app(\App\Domain\Telegram\Connections\ConnectionAlerts::class)->forBotsPage($can['telegram.bots.manage'] ?? false),
+            'connectionAlertsLink' => __('telegram.alerts.open'),
             'mode' => 'business',
         ]);
     }
@@ -54,8 +58,11 @@ final class TelegramScreensController
     {
         /** @var list<array<string, mixed>> $raw */
         $raw = DB::table('telegram_business_connections as c')->join('telegram_bots as b', 'b.id', '=', 'c.bot_id')
+            // The confirm gate takes the first that waits: our own account, before one nobody knows.
+            ->orderByRaw("(c.state = 'pending' AND EXISTS (SELECT 1 FROM telegram_business_connections k
+                WHERE k.account_user_id = c.account_user_id AND (k.confirmed_at IS NOT NULL OR k.state = 'active'))) DESC")
             ->orderByDesc('c.created_at')
-            ->get(['c.id', 'c.connection_id', 'c.account_name', 'c.account_username', 'c.state', 'c.can_reply', 'c.last_inbound_at', 'c.sends_blocked_count', 'b.username as bot_username'])
+            ->get(['c.id', 'c.connection_id', 'c.account_name', 'c.account_username', 'c.state', 'c.confirmed_at', 'c.can_reply', 'c.last_inbound_at', 'c.sends_blocked_count', 'b.username as bot_username'])
             ->map(static fn (object $c): array => [
                 'id' => is_scalar($c->id) ? (string) $c->id : '',
                 // The confirm and reject doors are keyed by Telegram's own id, not our row id.
@@ -65,6 +72,8 @@ final class TelegramScreensController
                 'account_username' => is_scalar($c->account_username) ? (string) $c->account_username : null,
                 'state' => is_scalar($c->state) ? (string) $c->state : '',
                 'can_reply' => (bool) $c->can_reply,
+                // EC-01: a read-only account nobody confirmed; a pending one has the confirm gate.
+                'can_reject' => $c->state === 'paused' && $c->confirmed_at === null,
                 'last_inbound' => is_scalar($c->last_inbound_at) ? (string) $c->last_inbound_at : null,
                 'sends_blocked' => is_numeric($c->sends_blocked_count) ? (int) $c->sends_blocked_count : 0,
             ])->all();

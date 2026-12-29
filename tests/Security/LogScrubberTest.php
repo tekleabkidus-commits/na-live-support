@@ -7,6 +7,9 @@ use App\Support\Logging\SecurityLogTap;
 use App\Support\Secrets\LiveSecretValues;
 use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\TenantContext;
+use Illuminate\Database\QueryException;
+use Illuminate\Foundation\LaravelCloudJsonFormatter;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -194,6 +197,145 @@ it('SEC-08: only a value that is an ID and nothing else is left alone', function
     foreach (['0900001234', '900001234', '0900004321', '0912345678', $secret, '0712345678'] as $value) {
         expect(str_contains($content, $value))->toBeFalse("{$value} reached the rendered sink");
     }
+});
+
+/** What the database itself answers to this query, with the values it repeats. */
+function refusedQuery(string $sql, array $values): QueryException
+{
+    try {
+        DB::transaction(fn () => DB::statement($sql, $values));
+    } catch (QueryException $e) {
+        return $e;
+    }
+
+    throw new LogicException('the planted query was accepted');
+}
+
+/** @return array<string, mixed> the last line, as Laravel Cloud's own formatter writes it */
+function hostedLogLine(Throwable $e): array
+{
+    $path = scrubSinkFile();
+    config([
+        'logging.channels.single.formatter' => LaravelCloudJsonFormatter::class,
+        'logging.channels.single.formatter_with' => ['includeStacktraces' => true],
+    ]);
+    report($e);
+
+    $lines = array_filter(explode("\n", (string) file_get_contents($path)));
+
+    return json_decode((string) end($lines), true, flags: JSON_THROW_ON_ERROR);
+}
+
+it('C-13: a phone number or a bot token inside an exception, or in the one before it, does not reach the log', function (): void {
+    $token = '700000001:AAFAKECRED-exception-token-000000000';
+    $cause = new RuntimeException("cause: call 0900001234 with {$token}");
+    $line = hostedLogLine(new RuntimeException("planted fault: call +251-900004321 with {$token}", 0, $cause));
+    $address = hostedLogLine(new RuntimeException("no answer from https://api.telegram.org/bot{$token}/sendMessage"));
+
+    expect($line['context']['exception']['message'])->toStartWith('planted fault: call ')
+        ->and($line['context']['exception']['previous']['message'])->toStartWith('cause: call ');
+    foreach (['0900001234', '900004321', $token] as $value) {
+        expect(str_contains(json_encode([$line, $address], JSON_THROW_ON_ERROR), $value))->toBeFalse("{$value} reached the rendered sink");
+    }
+});
+
+it('C-13: a failed query is logged with its statement and error code, without the values', function (string $sql, array $values, string $code, string $says): void {
+    DB::statement('create temporary table planted_rows (id uuid not null, body text) on commit drop');
+    $fault = refusedQuery($sql, $values);
+    foreach ($values as $value) {
+        expect($fault->getMessage())->toContain($value); // the detector: the value is there to be removed
+    }
+
+    // Reported as it is, and as the cause of another exception that repeats its text.
+    foreach ([$fault, new RuntimeException('import stopped: '.$fault->getMessage(), 0, $fault)] as $reported) {
+        $line = hostedLogLine($reported);
+        $exception = $line['context']['exception'];
+        $query = $exception['sql'] ?? null ? $exception : $exception['previous'];
+
+        foreach ($values as $value) {
+            foreach (preg_split('/\R/', $value) ?: [] as $part) {
+                expect(str_contains(json_encode($line, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $part))
+                    ->toBeFalse("\"{$part}\" reached the rendered sink");
+            }
+        }
+        expect($line['message'])->toContain("SQLSTATE[{$code}]")->toContain($says)
+            ->and($query['message'])->toContain("SQLSTATE[{$code}]")->toContain($says)
+            ->and($query['error_code'])->toBe($code)
+            ->and($query['sql'])->toBe($sql)
+            ->and($query['connection'])->toBe($fault->getConnectionName())
+            ->and($query['previous']['class'])->toBe(PDOException::class);
+    }
+})->with([
+    'the database repeats the value in its first line' => [
+        'select ?::uuid', ["Fixture Abebe\nገንዘቤ አልደረሰኝም"], '22P02', 'invalid input syntax for type uuid',
+    ],
+    'the database repeats the row in its DETAIL line' => [
+        'insert into planted_rows (body) values (?)',
+        ['Fixture Abebe (Connection: none, SQL: none) says hello'], '23502', 'null value in column',
+    ],
+    'only the statement holds the value' => [
+        'select ?::text from planted_missing_table', ['Fixture Abebe says hello'], '42P01', 'does not exist',
+    ],
+]);
+
+it('C-13: the text of a failed query is cut when it is logged without its exception', function (): void {
+    $path = scrubSinkFile();
+    $fault = refusedQuery('select ?::text from planted_missing_table', ['Fixture Abebe says hello']);
+
+    Log::warning('planted job failed', ['ticket_id' => 'planted-ticket', 'error' => $fault->getMessage()]);
+
+    expect((string) file_get_contents($path))->toContain('planted job failed')
+        ->toContain('planted-ticket')
+        ->toContain('SQLSTATE[42P01]')
+        ->not->toContain('Fixture Abebe');
+});
+
+it('SEC-08: a normal exception still says what it is, what happened and where', function (): void {
+    $cause = new InvalidArgumentException('the planted cause');
+    $line = hostedLogLine($fault = new DomainException('planted: queue "billing" has no members', 7, $cause));
+
+    expect($line['message'])->toBe('planted: queue "billing" has no members')
+        ->and($line['context']['exception'])->toMatchArray([
+            'class' => DomainException::class,
+            'message' => 'planted: queue "billing" has no members',
+            'error_code' => 7,
+            'file' => __FILE__.':'.$fault->getLine(),
+        ])
+        ->and($line['context']['exception']['trace'][0])->toMatch('/\.php:\d+$/')
+        ->and($line['context']['exception']['previous']['class'])->toBe(InvalidArgumentException::class)
+        ->and($line['context']['exception']['previous']['message'])->toBe('the planted cause')
+        ->and($line['extra']['trace_id'] ?? $line['context']['trace_id'] ?? null)->toBeString();
+});
+
+it('SEC-08: a database that cannot be reached is logged with every attempt and its connection, without the values', function (): void {
+    $driver = "SQLSTATE[08006] [7] connection to server at \"planted\", port 5432 failed: SSL error\n"
+        .'connection to server at "planted", port 5432 failed: FATAL:  sorry, too many clients already';
+    $line = hostedLogLine(new QueryException('pgsql', 'select ?', ['Fixture Abebe'], new PDOException($driver)));
+    $exception = $line['context']['exception'];
+
+    foreach ([$line['message'], $exception['message'], $exception['previous']['message']] as $text) {
+        expect($text)->toContain('SSL error')->toContain('too many clients already');
+    }
+    expect($exception['connection'])->toBe('pgsql')
+        ->and(json_encode($line, JSON_THROW_ON_ERROR))->not->toContain('Fixture Abebe');
+});
+
+it('SEC-08: a damaged character does not empty the message, and an email address beside it is still removed', function (): void {
+    $line = hostedLogLine(new RuntimeException("planted \xff file of fixture@example.test ሰላም"));
+
+    foreach ([$line['message'], $line['context']['exception']['message']] as $text) {
+        expect($text)->toContain('planted')->toContain('ሰላም')->not->toContain('fixture@example.test');
+    }
+});
+
+it('a long chain of exceptions ends after five earlier ones', function (): void {
+    $e = new RuntimeException('planted 0');
+    foreach (range(1, 9) as $i) {
+        $e = new RuntimeException("planted {$i}", 0, $e);
+    }
+    $written = json_encode(hostedLogLine($e)['context']['exception'], JSON_THROW_ON_ERROR);
+
+    expect($written)->toContain('planted 9')->toContain('planted 4')->not->toContain('planted 3');
 });
 
 it('a real refused request logs WITH a trace_id and WITHOUT the presented secret', function (): void {

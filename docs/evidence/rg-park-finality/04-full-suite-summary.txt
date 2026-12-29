@@ -1,0 +1,4 @@
+  ✓ it control 1 — FAIL-CLOSED: a gateway whose credential row carries…  0.05s  
+  ✓ it runs a FAILED step again on retry, so a tenant cannot stay stuck… 0.11s  
+  Tests:    13 skipped, 2491 passed (58775 assertions)
+  Duration: 753.04s

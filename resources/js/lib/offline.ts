@@ -87,6 +87,10 @@ let reconnectAttempt = 0;
 // Only the newest attempt may decide anything: one that was still waiting for an answer when
 // the network went away is over, whatever it hears later.
 let currentAttempt = 0;
+// Two questions can be on their way at once. Each has a number; an answer older than one that
+// was already applied changes nothing: clock, cursor, rights and counts stay the newer ones.
+let lastAsked = 0;
+let lastApplied = 0;
 // EC-08: the server asked not to be asked again before this moment (performance.now()).
 let shedUntil = 0;
 // The page is being left (or reloaded): that goes wherever it was told to go.
@@ -195,6 +199,7 @@ async function sync(): Promise<{ changed: Set<string> | null } | { waitMs: numbe
     const connection = store();
     const slower = Math.min(30_000, 2_000 * 2 ** Math.min(reconnectAttempt + 1, 4));
     let response: Response;
+    const number = ++lastAsked;
     try {
         const cursor = connection.syncCursor;
         response = await fetch(
@@ -235,6 +240,11 @@ async function sync(): Promise<{ changed: Set<string> | null } | { waitMs: numbe
         server_now: string;
         build_id: string;
     };
+
+    if (number < lastApplied) {
+        return { changed: new Set() }; // the newer answer covered the same news, and more
+    }
+    lastApplied = number;
 
     anchorServerNow(body.server_now);
     connection.syncCursor = body.next_cursor ?? body.start_cursor ?? null;

@@ -44,12 +44,24 @@ final class InboundPersister
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
         private readonly CustomerMessageHooks $customerMessageHooks,
+        private readonly ConnectionLines $lines,
     ) {}
 
-    /** The repository, for the pipeline's FR-21 external-id lookup. */
-    public function messages(): MessageRepository
+    /** FR-21: the message this inbound edits — looked for in its own conversation only. */
+    public function edits(string $channel, string $channelRefId, NormalizedInbound $inbound): ?Message
     {
-        return $this->messages;
+        $conversation = $this->conversations->find($channel, $channelRefId, $inbound->externalChatId);
+
+        if ($conversation === null) {
+            return null;
+        }
+        if (! array_key_exists('connection_id', $inbound->channelMeta)) {
+            return $this->messages->findByExternalMessageId($conversation, $inbound->externalMessageId);
+        }
+        $line = $inbound->channelMeta['connection_id'];
+
+        return $this->messages->findByExternalMessageId($conversation, $inbound->externalMessageId,
+            is_string($line) ? $this->lines->sameLine($channel, $channelRefId, $line) : [null]);
     }
 
     public function persist(

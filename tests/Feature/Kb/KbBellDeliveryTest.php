@@ -57,3 +57,19 @@ it('kb.variant.changes_requested → the SUBMITTER only (resolved from the audit
     runListProjector($lockEvent);
     expect(kbBellRows('notify.kb.lock_taken_over'))->toBe([$hanna->identifier()], 'the displaced holder only — never the taker');
 });
+
+it('C-11: a variant submitted twice in the same second — the LATER submitter hears about the requested changes', function (): void {
+    $s = kbScene();
+    $a = kbArticle($s, '[FIXTURE] Submitted twice');
+    [$first, $second] = [kbActor(['kb.articles.edit'], 'first'), kbActor(['kb.articles.edit'], 'second')];
+    $this->actingAs($first, 'staff')->postJson('https://localhost/admin/kb/variants/'.$a['variant_id'].'/submit')->assertOk();
+    bindTenant($s['tenant']);
+    app(App\Support\Audit\AuditLogger::class)->record('kb.variant.submitted', 'kb_article_variant', $a['variant_id'], App\Support\Audit\AuditActor::Staff, ['old' => [], 'new' => []], actorId: $second->identifier());
+    expect(DB::table('audit_log')->where('action_key', 'kb.variant.submitted')->distinct()->count('occurred_at'))->toBe(1); // or this proves nothing
+
+    $this->actingAs($s['admin'], 'staff')->postJson('https://localhost/admin/kb/variants/'.$a['variant_id'].'/request-changes', ['comment' => '[FIXTURE] Name the bank.'])->assertOk();
+    bindTenant($s['tenant']);
+    runListProjector(relayOutboxRow('kb.variant.changes_requested'));
+
+    expect(kbBellRows('notify.kb.changes_requested'))->toBe([$second->identifier()]);
+});

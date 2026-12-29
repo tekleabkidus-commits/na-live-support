@@ -78,6 +78,7 @@ return [
         'redrive_cancel' => 'Cancel',
         'redriven_ok' => 'Message re-driven.',
         'not_parked' => 'This item was already re-driven — likely by another operator just now.',
+        'line_closed' => 'The support account this message was sent to is not connected and confirmed. Connect and confirm it, then re-drive again. The message stays here.',
         'load_more' => 'Load more',
     ],
 ];

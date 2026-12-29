@@ -188,7 +188,7 @@ final class LaneWorker
 
         if ($result->state === SendState::Sent) {
             if (is_string($result->externalMessageId)) {
-                $this->messages->recordExternalMessageId($message, $result->externalMessageId);
+                $this->messages->recordExternalMessageId($message, $result->externalMessageId, $conversation);
             }
 
             $this->machine->transition($message, DeliveryState::Sent);
