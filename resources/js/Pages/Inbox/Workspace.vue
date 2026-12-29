@@ -437,29 +437,36 @@ const live = useLiveInbox({
 // one derivation, two doors (E03: the unpermitted answer is false server-side).
 const liveBadges = ref<{ customer: boolean; copilot: boolean }>({ ...props.tabBadges });
 const panelCustomerId = ref<string | null>(null);
-watch(
-    activeThread,
-    async (conversationId) => {
-        if (conversationId === null) {
-            liveBadges.value = { ...liveBadges.value, customer: false };
-            panelCustomerId.value = null;
-            return;
-        }
-        try {
-            const answer = await fetch(
-                `/api/staff/customers/tab-badge?conversation_id=${conversationId}`,
-                { headers: { Accept: 'application/json' } },
-            );
-            if (!answer.ok) return;
-            const data = (await answer.json()) as { customer: boolean; customer_id: string | null };
-            liveBadges.value = { ...liveBadges.value, customer: data.customer };
-            panelCustomerId.value = data.customer_id;
-        } catch {
-            // a failed badge fetch leaves the previous honest state
-        }
-    },
-    { immediate: true },
-);
+// Doc 08 FR-21/FR-12: the tab and its dot follow the open conversation. While the look-up runs, and when
+// it fails, they show nobody.
+const customerLookup = ref<'loading' | 'failed' | null>(null);
+let customerQuestion = 0;
+async function lookUpCustomer(): Promise<void> {
+    const question = ++customerQuestion; // answers can overtake each other: only the last question counts
+    const conversationId = activeThread.value;
+    panelCustomerId.value = null;
+    customerLookup.value = conversationId === null ? null : 'loading';
+    if (conversationId === null) return;
+    try {
+        const answer = await fetch(
+            `/api/staff/customers/tab-badge?conversation_id=${conversationId}`,
+            { headers: { Accept: 'application/json' } },
+        );
+        if (!answer.ok) throw new Error(String(answer.status));
+        const data = (await answer.json()) as { customer: boolean; customer_id: string | null };
+        if (question !== customerQuestion) return;
+        liveBadges.value = { ...liveBadges.value, customer: data.customer };
+        panelCustomerId.value = data.customer_id;
+        customerLookup.value = null;
+    } catch {
+        if (question === customerQuestion) customerLookup.value = 'failed';
+    }
+}
+watch(activeThread, () => {
+    liveBadges.value = { ...liveBadges.value, customer: false };
+    void lookUpCustomer();
+});
+void lookUpCustomer(); // the first chat keeps the dot the server rendered for it
 
 const activeAnchor = ref<string | null>(null);
 const activeTicketMeta = ref<{ number: number | string } | null>(null);
@@ -1753,8 +1760,11 @@ function dismissCoach(): void {
                     </template>
                     <template #customer>
                         <CustomerPanel
+                            :key="panelCustomerId ?? ''"
                             :customer-id="panelCustomerId"
+                            :lookup="customerLookup"
                             :t="tCustomers"
+                            @look-up-again="lookUpCustomer"
                             @renamed="(name) => threadPaneRef?.rename(name)"
                         />
                     </template>
@@ -1800,8 +1810,11 @@ function dismissCoach(): void {
                     </template>
                     <template #customer>
                         <CustomerPanel
+                            :key="panelCustomerId ?? ''"
                             :customer-id="panelCustomerId"
+                            :lookup="customerLookup"
                             :t="tCustomers"
+                            @look-up-again="lookUpCustomer"
                             @renamed="(name) => threadPaneRef?.rename(name)"
                         />
                     </template>
@@ -2084,8 +2097,11 @@ function dismissCoach(): void {
                             </template>
                             <template #customer>
                                 <CustomerPanel
+                                    :key="panelCustomerId ?? ''"
                                     :customer-id="panelCustomerId"
+                                    :lookup="customerLookup"
                                     :t="tCustomers"
+                                    @look-up-again="lookUpCustomer"
                                     @renamed="(name) => threadPaneRef?.rename(name)"
                                 />
                             </template>
