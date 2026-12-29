@@ -211,8 +211,9 @@ export function replyKeyEnded(conversationId: string): boolean {
 }
 
 /**
- * The saved draft came back by itself and it is the text of the ended key: the server never
- * got a newer draft, so this IS the earlier text — the same send, under its key.
+ * The saved draft came back by itself (at page start, or from the other tab) and it is the
+ * text of the ended key: no newer draft was sent to the server from here, so this IS the
+ * earlier text — the same send, under its key.
  */
 export function reviveSeries(owner: string, conversationId: string, text: string): void {
     const known = useInboxConnection().sendSeries[slot(conversationId, 'reply')];
@@ -222,9 +223,12 @@ export function reviveSeries(owner: string, conversationId: string, text: string
 }
 
 /**
- * The server has stored a newer draft (or none) since the reply key was ended: the earlier
- * text cannot come back by itself any more. What comes back from now on is the new text —
- * with the same words too — and gets its own key, which names the ended one.
+ * A draft of the text the agent began after the reply key was ended goes to the server:
+ * what comes back from there from now on is taken for the new text — with the same words
+ * too — and gets its own key, which names the ended one. (Should that save never arrive
+ * and the earlier text come back after all, it is sent as a new message and the agent is
+ * told that the first one had arrived: never the other way round, a send that looks done
+ * and reached nobody.)
  */
 export function settleEnded(owner: string, conversationId: string): void {
     const connection = useInboxConnection();
@@ -249,21 +253,24 @@ export function dropSeries(owner: string, conversationId: string, mode: 'reply' 
 /**
  * The same — for the send that went out under THIS key only. Another text of the
  * conversation may have its key in the slot by now (a late answer): that one stays, and it
- * no longer names this key as a send it replaces — this send was answered, or the waiting
- * list has it, and the agent sees which.
+ * no longer names this key — nor the keys this send itself named — as sends it replaces:
+ * this send was answered, or the waiting list has it, and the agent has been told.
  */
 export function dropSeriesOf(
     owner: string,
     conversationId: string,
     mode: 'reply' | 'note',
-    key: string,
+    sent: { key: string; previousKeys: string[] },
 ): void {
     const known = useInboxConnection().sendSeries[slot(conversationId, mode)];
     if (known === undefined) return;
-    if (known.key === key) {
+    if (known.key === sent.key) {
         dropSeries(owner, conversationId, mode);
-    } else if (known.previousKeys.includes(key)) {
-        known.previousKeys = known.previousKeys.filter((one) => one !== key);
+        return;
+    }
+    const told = [sent.key, ...sent.previousKeys];
+    if (known.previousKeys.some((one) => told.includes(one))) {
+        known.previousKeys = known.previousKeys.filter((one) => !told.includes(one));
         persist(owner);
     }
 }

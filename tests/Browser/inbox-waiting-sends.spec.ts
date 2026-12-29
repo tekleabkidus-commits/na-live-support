@@ -3383,6 +3383,238 @@ test('Doc 07 BR-01 (third review, S5): "Not sent" does not stay either when it i
     await noDraftLeft(page, conversation);
 });
 
+// S-1g
+test('Doc 04 T-03 (third review, S1): the same words begun again by hand stay a NEW reply also when the answer to their draft save never came', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    const conversation = await openThread(page, THREAD);
+    const words = `typed again, the save's answer lost ${RUN}`;
+    let tries = 0;
+    await page.route(REPLY_DOOR, async (route) => {
+        tries += 1;
+        if (tries > 1) {
+            await route.continue();
+            return;
+        }
+        await route.fetch(); // stored by the server; only the answer is lost
+        await route.abort('failed');
+    });
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(words);
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('send-failed-line')).toBeVisible();
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+    await input.fill('');
+    await noDraftLeft(page, conversation);
+
+    // From here on the server stores every draft save, and no answer comes back.
+    await page.route(`**/inbox/thread/${conversation}/draft`, async (route) => {
+        if (route.request().method() !== 'PATCH') {
+            await route.continue();
+            return;
+        }
+        await route.fetch();
+        await route.abort('failed');
+    });
+    await input.fill(words);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(words);
+    await leaveTo(page, OTHER_THREAD);
+    await openRow(page, THREAD);
+    await expect(input).toHaveValue(words);
+    await page.getByTestId('composer-send').click();
+    await expect(input).toHaveValue('');
+
+    const tried = of(sent, words);
+    expect(tried).toHaveLength(2);
+    expect(tried[1]?.key).not.toBe(tried[0]?.key);
+    expect([tried[1]?.supersedes].flat()).toContain(tried[0]?.key);
+    await page.unroute(`**/inbox/thread/${conversation}/draft`);
+    await page.getByTestId('previous-sent-close').click();
+    await noDraftLeft(page, conversation);
+});
+
+// S-1h
+test('Doc 04 T-03 (third review, S1): the reply of the open "reopen and send" question keeps its key when the agent types in the box behind the question', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    await openThread(page, THREAD);
+    const [reply, other] = [`asked about, twice ${RUN}`, `typed behind the question ${RUN}`];
+    let tries = 0;
+    await page.route(REPLY_DOOR, async (route) => {
+        tries += 1;
+        if (tries === 1) await problem(route, 409, 'reopen_confirmation_required');
+        else if (tries === 2)
+            await route.abort('failed'); // "reopen and send": no answer
+        else await created(route);
+    });
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(reply);
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('reopen-dialog')).toBeVisible();
+    await page.getByTestId('reopen-confirm').click();
+    await expect.poll(() => tries).toBe(2);
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+    await expect(page.getByTestId('reopen-dialog')).toBeVisible();
+
+    // The question is still open. The agent empties the box behind it and types on.
+    await input.fill('');
+    await input.fill(other);
+    await page.getByTestId('reopen-confirm').click();
+    await expect.poll(() => tries).toBe(3);
+
+    // The question's reply went out three times — as ONE send.
+    expect(of(sent, reply)).toHaveLength(3);
+    expect(new Set(of(sent, reply).map((one) => one.key)).size).toBe(1);
+    await expect(input).toHaveValue(other);
+    await input.fill('');
+});
+
+// S-1i
+test('Doc 04 T-03 (third review, S1): a reply that comes back from the OTHER TAB after a note was begun here keeps its key', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    const conversation = await openThread(page, THREAD);
+    const reply = `sent here, back from the other tab ${RUN}`;
+    const note = `a note in between, two tabs ${RUN}`;
+    let tries = 0;
+    await page.route(REPLY_DOOR, async (route) => {
+        tries += 1;
+        if (tries > 1) {
+            await route.continue();
+            return;
+        }
+        await route.fetch(); // stored by the server; only the answer is lost
+        await route.abort('failed');
+    });
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(reply);
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('send-failed-line')).toBeVisible();
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+    await expect.poll(() => savedDraft(page, conversation)).toBe(reply);
+
+    // A second tab on the same conversation shows the draft.
+    const tab = await secondTab(context, THREAD);
+    const there = tab.getByTestId('composer-input');
+    await expect(there).toHaveValue(reply);
+
+    // Here: a note is begun in the emptied box and added.
+    await page.getByTestId('mode-note').click();
+    await input.fill('');
+    await input.fill(note);
+    await page.getByTestId('composer-send').click();
+    await expect(input).toHaveValue('');
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+    await page.getByTestId('mode-reply').click();
+    await expect(input).toHaveValue('');
+
+    // The other tab saves the draft once more: it comes back into this box by itself.
+    await there.fill(`${reply}!`);
+    await there.fill(reply);
+    await expect(input).toHaveValue(reply);
+    await tab.close();
+    await page.getByTestId('composer-send').click();
+    await expect(input).toHaveValue('');
+
+    const tried = of(sent, reply);
+    expect(tried).toHaveLength(2);
+    expect(tried[1]?.key).toBe(tried[0]?.key);
+    await expect(page.getByTestId('previous-sent-notice')).toHaveCount(0);
+    await noDraftLeft(page, conversation);
+});
+
+// S-3c
+test('Doc 04 T-03 (third review, S1/S3): a reply begun meanwhile does not name again what the answered reply had already named', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    const conversation = await openThread(page, THREAD);
+    const [first, changed, next] = [
+        `first, its answer lost ${RUN}`,
+        `first, changed and sent again ${RUN}`,
+        `the next reply, begun meanwhile ${RUN}`,
+    ];
+    const flying: Route[] = [];
+    await page.route(REPLY_DOOR, async (route) => {
+        const text = textAt(route);
+        if (text === first) await route.abort('failed');
+        else if (text === changed) flying.push(route);
+        else await created(route);
+    });
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(first);
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('send-failed-line')).toBeVisible();
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+    // Changed in place and sent again: it names the first key. Its answer is slow.
+    await input.fill(changed);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(1);
+    const firstKey = of(sent, first)[0]?.key as string;
+    expect([of(sent, changed)[0]?.supersedes].flat()).toContain(firstKey);
+
+    // Meanwhile the next reply is begun, and its draft is saved.
+    await input.fill('');
+    await input.fill(next);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(next);
+    // The changed reply is answered: the first text had arrived — the agent is told, once.
+    await created(flying[0] as Route, { arrived: true, waiting: false });
+    await expect(page.getByTestId('previous-sent-notice')).toBeVisible();
+    await page.getByTestId('previous-sent-close').click();
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+
+    await page.getByTestId('composer-send').click();
+    await expect(input).toHaveValue('');
+    expect(of(sent, next)).toHaveLength(1);
+    expect([of(sent, next)[0]?.supersedes ?? []].flat()).toEqual([]);
+    await noDraftLeft(page, conversation);
+});
+
+// S-5c
+test('Doc 07 BR-01 (third review, S5): "Not sent" of ANOTHER send stays when an earlier reply is answered and only its part leaves the box', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const [first, more] = [`answered late ${RUN}`, `refused meanwhile ${RUN}`];
+    const flying: Route[] = [];
+    await page.route(REPLY_DOOR, async (route) => {
+        if (textAt(route) === first) flying.push(route);
+        else await problem(route, 403, 'forbidden');
+    });
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(first);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(first);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(1);
+    await leaveTo(page, OTHER_THREAD);
+    await openRow(page, THREAD);
+    await expect(input).toHaveValue(first);
+    // The agent types on below it and sends both lines: that send is refused.
+    await input.fill(`${first}\n${more}`);
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('send-failed-line')).toBeVisible();
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+
+    // The earlier reply is answered "sent": its line leaves the box; the rest was NOT sent.
+    await created(flying[0] as Route);
+    await expect(input).toHaveValue(more);
+    await expect(page.getByTestId('send-failed-line')).toBeVisible();
+    await input.fill('');
+    await noDraftLeft(page, conversation);
+});
+
 // S-5
 test('Doc 07 BR-01 (third review, S5): "Not sent" from an earlier try does not stay on the screen when the reply has been sent', async ({
     page,

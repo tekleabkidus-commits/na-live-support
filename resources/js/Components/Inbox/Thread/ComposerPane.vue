@@ -212,6 +212,8 @@ let inFlight: { text: string; intact: boolean } | null = null;
 // starts, in reply mode — what the box holds later (the agent may have switched to a
 // note) is never read by the timer.
 let pendingDraft: string | null = null;
+// … and whether that text was typed after the reply key was ended (lib/sendSeries.ts).
+let pendingNewer = false;
 // The reply draft the server holds for this conversation, as far as this box knows: the
 // last text it was ASKED to save …
 let draftOnServer: string | null = null;
@@ -238,7 +240,14 @@ function putBack(text: string): void {
 watch(
     body,
     (value, before) => {
-        if (serverForm(before) === '' && serverForm(value) !== '' && !comingBack) {
+        // Not under Doc 06 EC-08's open question: its reply is still to be answered, and
+        // what is typed behind the question does not take that reply's key away.
+        if (
+            serverForm(before) === '' &&
+            serverForm(value) !== '' &&
+            !comingBack &&
+            !reopenPrompt.value
+        ) {
             endSeries(currentUserId(), props.conversationId);
         }
     },
@@ -249,11 +258,12 @@ watch(body, (value) => {
     if (mode.value !== 'reply' || applyingSync) return;
     if (draftTimer) clearTimeout(draftTimer);
     pendingDraft = value;
+    pendingNewer = replyKeyEnded(props.conversationId);
     draftTimer = setTimeout(() => {
         draftTimer = null;
         const text = pendingDraft;
         pendingDraft = null;
-        if (text !== null) void saveDraft(text);
+        if (text !== null) void saveDraft(text, pendingNewer);
     }, 800);
 });
 onBeforeUnmount(() => {
@@ -264,7 +274,7 @@ onBeforeUnmount(() => {
     if (draftTimer) clearTimeout(draftTimer);
     draftTimer = null;
     pendingDraft = null;
-    if (pending !== null && pending !== flying) void saveDraft(pending);
+    if (pending !== null && pending !== flying) void saveDraft(pending, pendingNewer);
     alive = false;
 });
 /**
@@ -272,15 +282,18 @@ onBeforeUnmount(() => {
  * REPLY MODE; the box itself is not read here (N-04: a note is never a reply draft, on
  * the server or in another tab).
  */
-async function saveDraft(text: string): Promise<void> {
+async function saveDraft(
+    text: string,
+    // The text was typed after the reply key was ended: with this save on its way, what
+    // comes back from the server is the new text.
+    newer = replyKeyEnded(props.conversationId),
+): Promise<void> {
     if (!alive) return;
+    if (newer) settleEnded(currentUserId(), props.conversationId);
     // Known from the moment the save STARTS: a send that follows before the answer names
     // this state too. (A save that never arrives only makes the later clear find nothing.)
     const asked = text === '' ? null : text;
     draftOnServer = asked;
-    // The agent has begun a new text since the reply key was ended: once THIS save is
-    // stored, the earlier text can no longer come back from the server by itself.
-    const newer = replyKeyEnded(props.conversationId);
     // The save did not happen: what the server holds is what it last answered for.
     const notStored = (): void => {
         if (draftOnServer === asked) draftOnServer = draftStored;
@@ -295,10 +308,8 @@ async function saveDraft(text: string): Promise<void> {
             },
             body: JSON.stringify({ body: text || null }),
         });
-        if (response.ok) {
-            draftStored = asked;
-            if (newer) settleEnded(currentUserId(), props.conversationId);
-        } else notStored();
+        if (response.ok) draftStored = asked;
+        else notStored();
         // EC-03: the OTHER TAB hears about the write (last-writer wins —
         // this write IS the latest by construction).
         draftSync?.postMessage({ conversationId: props.conversationId, body: text });
@@ -332,6 +343,8 @@ onMounted(() => {
         // The incoming write is the LATER writer — it wins (LWW). The guard
         // stops the apply from re-broadcasting (no ping-pong).
         applyingSync = true;
+        // The earlier text itself, back from its draft: the same send as before.
+        reviveSeries(currentUserId(), props.conversationId, data.body);
         putBack(data.body);
         setTimeout(() => (applyingSync = false), 0);
         draftSyncedToast.value = true;
@@ -488,7 +501,7 @@ function removeSent(text: string, intact = true): void {
 function afterSend(
     sendMode: 'reply' | 'note',
     text: string,
-    key: string,
+    series: { key: string; previousKeys: string[] },
     artifact: string | null = null,
     stale: string | null = null,
 ): void {
@@ -502,7 +515,7 @@ function afterSend(
     if (cleared(draftOnServer)) draftOnServer = null;
     if (cleared(draftStored)) draftStored = null;
     // Only this send's own key: a later text of the conversation keeps the one it has.
-    dropSeriesOf(currentUserId(), props.conversationId, sendMode, key);
+    dropSeriesOf(currentUserId(), props.conversationId, sendMode, series);
     if (sendMode === 'reply') {
         // Only the Copilot text that was sent: one inserted meanwhile keeps its reference.
         if (aiArtifactId.value === artifact) aiArtifactId.value = null;
@@ -530,8 +543,9 @@ watch(
         } else {
             removeSent(sent.text, sent.intact ?? true);
         }
-        // It is sent: "Not sent" from another try of it is no longer true.
-        if (body.value !== before) sendFailure.value = null;
+        // It is sent: "Not sent" from another try of it is no longer true. (A box that still
+        // holds text keeps its line: that is the line of another send.)
+        if (before !== '' && body.value === '') sendFailure.value = null;
         if (body.value !== before && mode.value === 'reply') {
             // Its draft goes with it — now: the box may have been filled from that draft
             // a moment ago, and the page's own slower save is held back then.
@@ -654,7 +668,7 @@ async function send(
         // The list has the text and its key now. The box's own memory of that key goes —
         // unless a newer box of this conversation has begun another text meanwhile: the
         // same words typed again later are a new message.
-        dropSeriesOf(currentUserId(), props.conversationId, sendMode, series.key);
+        dropSeriesOf(currentUserId(), props.conversationId, sendMode, series);
         void flushQueue();
     };
     const limit = new AbortController();
@@ -681,7 +695,7 @@ async function send(
         // a new one goes behind it, never past it (FR-15's order).
         if (connection.readOnly || connection.queuedFor(props.conversationId).length > 0) {
             if ((await queueSend(waiting)) === null) return; // nowhere to keep it: the text stays
-            afterSend(sendMode, text, series.key, artifact, staleDraft);
+            afterSend(sendMode, text, series, artifact, staleDraft);
             transitionFailure.value = null;
             if (!connection.readOnly) void flushQueue();
             return;
@@ -729,13 +743,13 @@ async function send(
             // is kept for its writer — they are asked at their next sign-in — and the page
             // becomes the page of who is signed in.
             if ((await queueSend(waiting)) !== null)
-                afterSend(sendMode, text, series.key, artifact, staleDraft);
+                afterSend(sendMode, text, series, artifact, staleDraft);
             sessionLost();
             return;
         }
         if (response.status === 201 && typeof payload?.message_id === 'string') {
             emit('sent', payload.message_id);
-            afterSend(sendMode, text, series.key, artifact, staleDraft);
+            afterSend(sendMode, text, series, artifact, staleDraft);
             if (payload.superseded?.arrived === true) {
                 connection.previousSent[props.conversationId] = sendMode;
             } else if (payload.superseded?.waiting === true) {
@@ -795,7 +809,7 @@ async function send(
             // text (the waiting list's dialog), and what the agent is writing stays.
             if ((await queueSend(waiting)) !== null) {
                 removeSent(text, inFlight?.intact ?? true);
-                dropSeriesOf(currentUserId(), props.conversationId, sendMode, series.key);
+                dropSeriesOf(currentUserId(), props.conversationId, sendMode, series);
                 void flushQueue();
             }
             return;
