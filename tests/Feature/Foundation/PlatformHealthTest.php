@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Support\Operations\Heartbeat;
 use App\Support\Operations\PlatformHealth;
 use App\Support\Operations\Uptime;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
@@ -105,6 +106,31 @@ it('says "bad", and not why, when the database or one of the two caches is away'
     }
 })->with(['database', 'durable', 'volatile']);
 
+it('says "bad" when nothing can be saved to the database, and leaves nothing behind when it can', function (): void {
+    expectHealth('ok');
+    expect(DB::table('cache')->count())->toBe(0);
+
+    DB::statement('SET TRANSACTION READ ONLY'); // the test's own transaction: Postgres itself refuses
+    expectHealth('bad');
+});
+
+it('asks for a write only when it looks, not each time somebody asks', function (): void {
+    $writes = 0;
+    DB::listen(function (QueryExecuted $query) use (&$writes): void {
+        $writes += (int) str_contains(strtolower($query->sql), 'insert into');
+    });
+    expectHealth('ok');
+    foreach (range(1, 20) as $time) {
+        askHealth(again: false)->assertOk();
+    }
+    expect($writes)->toBe(1);
+});
+
+it('keeps no connection of the platform login open', function (): void {
+    expectHealth('ok');
+    expect(DB::connection('pgsql_platform')->getRawPdo())->toBeNull();
+});
+
 it('does not say "bad" in the first two minutes after a start', function (): void {
     app()->instance(MasterSupervisorRepository::class, Mockery::mock(MasterSupervisorRepository::class, ['all' => []]));
     QuietPlatform::runningFor(119.0);
@@ -152,5 +178,7 @@ it('reads the age of the machine from the kernel', function (): void {
     $stat = '1 (a (strange) name) S 0 1 1 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 1 0 5000 9 9';
     expect(Uptime::age($stat, "170.50 300.00\n"))->toBe(120.5)
         ->and(Uptime::age('', ''))->toBeNull()
+        // Two clocks that do not belong together: "just started" for ever would switch every check off.
+        ->and(Uptime::age($stat, "49.99 300.00\n"))->toBeNull()
         ->and((new Uptime)->seconds())->toBeGreaterThan(0.0);
 });

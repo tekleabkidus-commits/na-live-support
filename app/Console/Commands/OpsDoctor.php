@@ -65,6 +65,9 @@ final class OpsDoctor extends Command
     /** @var array<string, int> name of the check => Finding::$mark */
     private array $marks = [];
 
+    /** @var list<string> the names whose mark is a number of things (Finding::$isCount) */
+    private array $counts = [];
+
     /** @var array<string, string> */
     private array $fine = [];
 
@@ -82,7 +85,7 @@ final class OpsDoctor extends Command
 
     public function handle(Limits $limits, Uptime $uptime, OpenProblems $memory): int
     {
-        [$this->problems, $this->warnings, $this->broken, $this->marks, $this->fine, $this->old, $this->notSeen, $this->skipped, $this->until] = [0, 0, [], [], [], [], [], [], null];
+        [$this->problems, $this->warnings, $this->broken, $this->marks, $this->counts, $this->fine, $this->old, $this->notSeen, $this->skipped, $this->until] = [0, 0, [], [], [], [], [], [], [], null];
         $scheduled = $this->option('scheduled') === true;
         $limits->apply();
         if ($scheduled && $uptime->justStarted()) {
@@ -93,8 +96,9 @@ final class OpsDoctor extends Command
         $this->keepLogLinesOffTheScreen();
 
         if ($scheduled) {
-            $this->until = self::now() + Limits::seconds('whole_run');
-            $limits->orKill(fn () => $this->scheduledRun($memory));
+            $from = self::now();
+            $this->until = $from + Limits::seconds('whole_run');
+            $limits->orKill(fn () => $this->scheduledRun($memory, $from + Limits::seconds('slow')));
 
             return self::SUCCESS;
         }
@@ -109,16 +113,19 @@ final class OpsDoctor extends Command
 
     /**
      * What is on our side first, and told before anything on the internet is asked: a service
-     * that does not answer must not hold back an alarm about something else.
+     * that does not answer must not hold back an alarm about something else. But when our own side
+     * was slow already, the reason is there, and the rest belongs to it: one email about all of it.
      */
-    private function scheduledRun(OpenProblems $memory): void
+    private function scheduledRun(OpenProblems $memory, float $slowFrom): void
     {
         $alerts = $this->laravel->make(Alerts::class);
         $stoppedAt = $this->stoppedAt($memory);
 
         $this->look($this->laravel->make(ServiceChecks::class)->caches());
         $sawAll = $this->bots(fn (TelegramChecks $telegram): iterable => $telegram->inside());
-        $this->tell($alerts, null, halfWay: true);
+        if (self::now() < $slowFrom) {
+            $this->tell($alerts, null, halfWay: true);
+        }
 
         $scanner = $this->scannerThisHour();
         foreach ($this->laravel->make(ServiceChecks::class)->outside() as $check) {
@@ -204,7 +211,7 @@ final class OpsDoctor extends Command
     private function tell(Alerts $alerts, ?array $notSeen, bool $halfWay = false): void
     {
         try {
-            $alerts->report($this->broken, $this->fine, $this->old, $notSeen, $this->marks, $halfWay);
+            $alerts->report($this->broken, $this->fine, $this->old, $notSeen, $this->marks, $halfWay, $this->counts);
         } catch (Throwable $e) {
             // A wrong address, or both caches away: the outside checker sees the second one.
             Log::error('ops:doctor could not tell anybody', ['error' => $e::class]);
@@ -334,6 +341,9 @@ final class OpsDoctor extends Command
             if ($finding->isProblem) {
                 $this->wrong($check->name, $finding->getMessage(), $finding->amharic);
                 $this->marks[$check->name] = $finding->mark;
+                if ($finding->isCount) {
+                    $this->counts[] = $check->name;
+                }
 
                 return;
             }

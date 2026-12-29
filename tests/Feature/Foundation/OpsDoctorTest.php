@@ -68,6 +68,41 @@ function scannerThatSays(ScanVerdict ...$verdicts): void
 }
 
 describe('database', function (): void {
+    it('really saves something to the database, takes it back, and makes the file grow', function (): void {
+        $size = static fn (): int => (int) DB::scalar("SELECT pg_total_relation_size('cache')");
+        $before = $size();
+        expect(diagnose(DatabaseChecks::class, 'saving to the database'))->toBe(['OK', 'works'])
+            ->and($size() - $before)->toBeGreaterThan(80_000)
+            ->and(DB::table('cache')->count())->toBe(0);
+    });
+
+    it('says it when the database can only be read', function (): void {
+        DB::statement('SET TRANSACTION READ ONLY');
+        [$status, $says] = diagnose(DatabaseChecks::class, 'saving to the database');
+        expect($status)->toBe('PROBLEM')->and($says)->toContain('read-only');
+        expect(diagnose(DatabaseChecks::class, 'database')[0])->toBe('OK'); // everything that only reads is content
+    });
+
+    it('says it when the disk of the database is full', function (): void {
+        // The real thing needs a small disk of its own (tried by hand). Here a table of the same name stands in front, and Postgres raises the same error code.
+        DB::connection('pgsql_migrator')->unprepared(<<<'SQL'
+            CREATE SCHEMA fixture_full;
+            CREATE TABLE fixture_full.cache (LIKE public.cache);
+            CREATE FUNCTION fixture_full.full() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'full' USING ERRCODE = '53100'; END $$;
+            CREATE TRIGGER full_disk BEFORE INSERT ON fixture_full.cache FOR EACH ROW EXECUTE FUNCTION fixture_full.full();
+            GRANT USAGE ON SCHEMA fixture_full TO app;
+            GRANT INSERT ON fixture_full.cache TO app;
+            SQL);
+        try {
+            DB::statement('SET LOCAL search_path = fixture_full, public');
+            [$status, $says] = diagnose(DatabaseChecks::class, 'saving to the database');
+        } finally {
+            DB::rollBack();
+            DB::connection('pgsql_migrator')->unprepared('DROP SCHEMA fixture_full CASCADE');
+        }
+        expect($status)->toBe('PROBLEM')->and($says)->toContain('disk of the database is full');
+    });
+
     it('is happy with the real roles, tables and row security', function (): void {
         foreach (['database', 'database logins', 'company separation', 'database updates', 'stored secrets'] as $name) {
             expect(diagnose(DatabaseChecks::class, $name)[0])->toBe('OK', $name);

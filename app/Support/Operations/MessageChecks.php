@@ -177,7 +177,7 @@ final class MessageChecks
         $waiting = self::number($row['waiting'] ?? null);
 
         return match (true) {
-            $recent > 0 => throw Finding::problem("{$recent} reply(s) to customers are not sent, the oldest for ".self::number($row['minutes'] ?? null).' minutes. Look at the line "message lanes" and at the worker\'s log. A reply that stays here is lost: the agent must write it again.'),
+            $recent > 0 => throw Finding::problem("{$recent} reply(s) to customers are not sent, the oldest for ".self::number($row['minutes'] ?? null).' minutes. Look at the line "message lanes" and at the worker\'s log. A reply that stays here is lost: the agent must write it again.', count: $recent),
             self::number($row['held'] ?? null) > 0 => throw Finding::unclear('A reply waits, and another one of the same chat is being tried now. Look again in some minutes.'),
             self::number($row['soon'] ?? null) > 0 => throw Finding::unclear("A reply waits for more than {$soon} minutes. Look again in some minutes."),
             $waiting > 0 => throw Finding::old("{$waiting} reply(s) of the last weeks were lost and never sent. None of the last 24 hours."),
@@ -192,7 +192,7 @@ final class MessageChecks
         $recent = array_values(array_filter($rows, static fn (array $row): bool => self::number($row['chats'] ?? null) > 0));
 
         return match (true) {
-            $recent !== [] => throw Finding::problem('Customers wrote more than 5 minutes ago and nobody has a ticket for it. Chats: '.self::perCompany($recent, 'chats').'. Look at the lines "event relay" and "failed jobs".'),
+            $recent !== [] => throw Finding::problem('Customers wrote more than 5 minutes ago and nobody has a ticket for it. Chats: '.self::perCompany($recent, 'chats').'. Look at the lines "event relay" and "failed jobs".', count: array_sum(array_map(static fn (array $row): int => self::number($row['chats'] ?? null), $recent))),
             $rows !== [] => throw Finding::old('Customers wrote yesterday and still have no ticket. Chats: '.self::perCompany($rows, 'all_chats').'. Open these chats by hand.'),
             default => 'none in the last 24 hours',
         };

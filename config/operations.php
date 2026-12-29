@@ -16,6 +16,7 @@ return [
         'database' => 10,  // for one query
         'scanner' => 15,   // for one virus scan
         'mail' => 15,      // for an answer while an email is sent
+        'slow' => 10,      // when our own side alone took so long, one email at the end tells everything
         'whole_run' => 30, // after this the scheduled run starts no new look, and tells what it knows
         'kill' => 90,      // and after this it is stopped, wherever it is (shorter than its lock of 5 minutes)
     ],

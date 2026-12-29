@@ -27,9 +27,11 @@ final class Alerts
      * @param  list<string>|null  $notSeen  checks left out of this run, so nothing is known about
      *                                      them; null when it is not known what was missed
      * @param  array<string, int>  $marks  Finding::$mark of a problem that has one
-     * @param  bool  $halfWay  the run goes on after this: only what is new now, no summary yet
+     * @param  bool  $halfWay  the run goes on after this: only what started. What is over is no alarm, and
+     *                         one incident must not cost more emails of the hour than it needs
+     * @param  list<string>  $counts  the names whose mark is a number of things (Finding::$isCount)
      */
-    public function report(array $problems, array $fine, array $old, ?array $notSeen, array $marks = [], bool $halfWay = false): void
+    public function report(array $problems, array $fine, array $old, ?array $notSeen, array $marks = [], bool $halfWay = false, array $counts = []): void
     {
         $address = $this->mail->address();
         if ($address === null) {
@@ -37,7 +39,7 @@ final class Alerts
         }
 
         $known = $this->known->all();
-        $started = array_filter($problems, static fn (string $name): bool => ($marks[$name] ?? 0) > ($known[$name] ?? -1), ARRAY_FILTER_USE_KEY);
+        $started = array_filter($problems, static fn (string $name): bool => ! isset($known[$name]) || self::isNews($marks[$name] ?? 0, $known[$name], in_array($name, $counts, true)), ARRAY_FILTER_USE_KEY);
         $solved = [];
         foreach (array_keys($known) as $name) {
             if (isset($problems[$name]) || in_array($name, $old, true)) {
@@ -59,8 +61,8 @@ final class Alerts
         $limit = config()->integer('operations.emails_per_hour');
         $held = $this->known->held();
         if ($halfWay) {
-            // These come in the summary, at the end of the run when everything was looked at.
-            [$started, $solved] = [array_diff_key($started, array_flip($held)), array_diff_key($solved, array_flip($held))];
+            // The held ones come in the summary, at the end of the run when everything was looked at.
+            [$started, $solved] = [array_diff_key($started, array_flip($held)), []];
         } elseif ($held !== []) {
             // Gone, or only old by now: there is nothing left to say about these.
             $silent = array_values(array_filter($held, static fn (string $name): bool => ! isset($problems[$name]) && ! isset($fine[$name])
@@ -83,6 +85,16 @@ final class Alerts
             $this->mail->solved($address, $lines, $isLast);
             $this->known->close(array_keys($lines));
         });
+    }
+
+    /**
+     * Is there something new to say about a problem that was told already? A newer single thing; or,
+     * where things are only counted, at least twice as many and five more: one lost reply must not
+     * hide a real fault for a day, and each further one is no news.
+     */
+    private static function isNews(int $now, int $told, bool $isCount): bool
+    {
+        return $isCount ? $now >= max(2 * $told, $told + 5) : $now > $told;
     }
 
     /**

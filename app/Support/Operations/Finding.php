@@ -16,6 +16,7 @@ final class Finding extends RuntimeException
         public readonly bool $isUnclear = false,
         public readonly int $mark = 0,
         public readonly ?string $amharic = null,
+        public readonly bool $isCount = false,
     ) {
         parent::__construct($message);
     }
@@ -26,10 +27,12 @@ final class Finding extends RuntimeException
      * @param  int  $mark  the time of the newest single thing it is about: a higher one is told
      *                     again, although the problem is open already
      * @param  string|null  $amharic  the same sentence, for the email
+     * @param  int|null  $count  instead of a time, how many it is about: told again when that has become
+     *                           much more (Alerts::isNews)
      */
-    public static function problem(string $message, int $mark = 0, ?string $amharic = null): self
+    public static function problem(string $message, int $mark = 0, ?string $amharic = null, ?int $count = null): self
     {
-        return new self($message, true, mark: $mark, amharic: $amharic);
+        return new self($message, true, mark: $count ?? $mark, amharic: $amharic, isCount: $count !== null);
     }
 
     /** Worth knowing; the platform still works. */

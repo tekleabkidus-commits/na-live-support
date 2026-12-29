@@ -42,6 +42,11 @@ class Uptime
         $startedAt = $fields[19] ?? null;
         $now = strtok($uptime, ' ');
 
-        return is_numeric($startedAt) && is_numeric($now) ? max(0.0, (float) $now - (float) $startedAt / self::TICKS_PER_SECOND) : null;
+        if (! is_numeric($startedAt) || ! is_numeric($now)) {
+            return null;
+        }
+        $age = (float) $now - (float) $startedAt / self::TICKS_PER_SECOND;
+
+        return $age < 0 ? null : $age; // below zero the two numbers do not belong to one clock
     }
 }

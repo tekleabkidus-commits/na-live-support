@@ -104,11 +104,11 @@ final class SafetyChecks
         try {
             $address = $this->mail->address();
         } catch (ValidationException) {
-            throw Finding::problem('OPS_ALERT_EMAIL is not an email address, so nobody is told about a problem.');
+            throw Finding::problem('OPS_ALERT_EMAIL is not an email address, so nobody is told about a problem. Correct it, then deploy again.');
         }
 
         return $address === null
-            ? throw Finding::warning('OPS_ALERT_EMAIL is empty, so nobody is told when something stops.')
+            ? throw Finding::warning('OPS_ALERT_EMAIL is empty, so nobody is told when something stops. Set it before a deployment, or deploy again after it.')
             : 'somebody is told when a problem starts and when it ends';
     }
 

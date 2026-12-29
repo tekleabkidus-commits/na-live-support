@@ -36,6 +36,11 @@ final class ProcessChecks
             new Check('fast cache', static fn (): string => is_string($pong = Redis::connection('volatile')->command('ping')) ? $pong : 'answers', ''),
             ...$this->running(),
             new Check('events move', $this->eventsMove(...), ''),
+            new Check('saving', static function (): string {
+                WriteProbe::run();
+
+                return 'works';
+            }, ''),
         ];
     }
 
@@ -130,16 +135,23 @@ final class ProcessChecks
      */
     private function eventsMove(): string
     {
-        $stands = PlatformConnection::run(
-            PlatformActor::PlatformConsole,
-            'Doc 18 FR-04: /health/platform asks if events move',
-            static fn (): mixed => DB::connection(PlatformConnection::NAME)->scalar(<<<'SQL'
-                SELECT EXISTS (
-                    SELECT 1 FROM outbox w
-                     WHERE w.relayed_at IS NULL AND w.occurred_at < clock_timestamp() - make_interval(secs => ?)
-                       AND NOT EXISTS (SELECT 1 FROM outbox r WHERE r.id > w.id AND r.relayed_at IS NOT NULL))
-                SQL, [Limits::startedOver('events')[0]]),
-        );
+        try {
+            $stands = PlatformConnection::run(
+                PlatformActor::PlatformConsole,
+                'Doc 18 FR-04: /health/platform asks if events move',
+                static fn (): mixed => DB::connection(PlatformConnection::NAME)->scalar(<<<'SQL'
+                    SELECT EXISTS (
+                        SELECT 1 FROM outbox w
+                         WHERE w.relayed_at IS NULL AND w.occurred_at < clock_timestamp() - make_interval(secs => ?)
+                           AND NOT EXISTS (SELECT 1 FROM outbox r WHERE r.id > w.id AND r.relayed_at IS NOT NULL))
+                    SQL, [Limits::startedOver('events')[0]]),
+            );
+        } finally {
+            // Or each web worker would keep one session open that no company rule holds (as CatalogBootCheck).
+            if (DB::connection(PlatformConnection::NAME)->transactionLevel() === 0) {
+                DB::disconnect(PlatformConnection::NAME);
+            }
+        }
 
         return $stands === true ? throw Finding::problem('Events are stuck.') : 'yes';
     }

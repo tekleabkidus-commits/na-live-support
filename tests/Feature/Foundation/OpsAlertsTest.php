@@ -32,7 +32,7 @@ use Tests\Support\QuietPlatform;
 
 const ALERT_FIXTURE_ADDRESS = 'fixture-owner@example.et';
 
-const SHORT_WAITS = ['operations.limits.connect' => 1, 'operations.limits.answer' => 1, 'operations.limits.whole_run' => 8];
+const SHORT_WAITS = ['operations.limits.connect' => 1, 'operations.limits.answer' => 1, 'operations.limits.slow' => 3, 'operations.limits.whole_run' => 8];
 
 beforeEach(function (): void {
     QuietPlatform::start();
@@ -358,9 +358,9 @@ it('closes the line of something that is gone, but not when it could not look', 
 });
 
 /** Runs the scheduled command in its own process (tests/Support/doctor-in-trouble.php). */
-function alertProcess(array $config, string $trouble = '', int $patience = 45): Process
+function alertProcess(array $config, string $trouble = '', int $patience = 45, array $environment = []): Process
 {
-    $run = new Process([PHP_BINARY, 'tests/Support/doctor-in-trouble.php', json_encode($config + ['operations.alert_email' => ALERT_FIXTURE_ADDRESS, 'mail.default' => 'array', 'trustedproxy.proxies' => '*'], JSON_THROW_ON_ERROR), $trouble], base_path(), timeout: $patience);
+    $run = new Process([PHP_BINARY, 'tests/Support/doctor-in-trouble.php', json_encode($config + ['operations.alert_email' => ALERT_FIXTURE_ADDRESS, 'mail.default' => 'array', 'trustedproxy.proxies' => '*'], JSON_THROW_ON_ERROR), $trouble], base_path(), $environment, timeout: $patience);
     try {
         $run->run();
     } catch (ProcessSignaledException) {
@@ -443,6 +443,83 @@ it('does not blame a service when a deploy stopped the run', function (): void {
     alertRun();
     expect(alertMails('virus scanner'))->toBe([])->and($this->scanner->scans)->toBe(2);
 });
+
+it('sends an email when the database can only be read, and leaves no row in it when it can be written', function (): void {
+    $run = alertProcess([]);
+    expect($run->getOutput())->not->toContain('saving to the database')
+        ->and(DB::connection('pgsql_platform')->table('cache')->count())->toBe(0);
+
+    $run = alertProcess([], environment: ['PGOPTIONS' => '-c default_transaction_read_only=on']);
+    expect($run->getExitCode())->toBe(0, $run->getOutput().$run->getErrorOutput())
+        ->and(implode("\n", json_decode($run->getOutput(), true)))->toContain('- saving to the database: ');
+});
+
+it('sends one email about a database that hangs for a moment, and one when it is over', function (): void {
+    alertRun(); // what is always wrong on a development stack is told
+    $known = count(alertTexts());
+    $silent = stream_socket_server('tcp://127.0.0.1:0');
+    $port = (int) substr((string) strrchr(stream_socket_get_name($silent, false), ':'), 1);
+    $away = [];
+    foreach (['pgsql', 'pgsql_platform', 'pgsql_migrator'] as $login) {
+        $away += ["database.connections.{$login}.host" => '127.0.0.1', "database.connections.{$login}.port" => $port];
+    }
+    $mails = json_decode(alertProcess(SHORT_WAITS + $away + ['trustedproxy.proxies' => []])->getOutput(), true);
+    fclose($silent);
+    expect($mails)->toHaveCount(1)
+        ->and($mails[0])->toContain('- database: ')->toContain('- time for all lines: ');
+
+    alertRun();
+    expect(array_slice(alertTexts(), $known))->toHaveCount(1)
+        ->and(alertMails('database'))->toBe(['solved'])->and(alertMails('time for all lines'))->toBe(['solved']);
+});
+
+it('waits with its email until the end when our own side was slow, and sends it at once when it was not', function (): void {
+    alertRun();
+    $known = count(alertTexts());
+    $this->scanner->says = [ScanVerdict::Unavailable];
+    $breakTwo = static function (): void {
+        cache()->forget('platform:alerts:scanner');
+        alertRun();
+    };
+    alertBreak();
+    config(['operations.limits.slow' => 0]);
+    $breakTwo();
+    expect(array_slice(alertTexts(), $known))->toHaveCount(1)
+        ->and(alertMails())->toBe(['started'])->and(alertMails('virus scanner'))->toBe(['started']);
+
+    // What is over is always told together, at the end: it is no alarm.
+    config(['operations.limits.slow' => 10]);
+    $this->scanner->says = [ScanVerdict::Clean, ScanVerdict::Infected];
+    $this->scanner->scans = 0;
+    alertBreak(false);
+    $breakTwo();
+    expect(array_slice(alertTexts(), $known))->toHaveCount(2)
+        ->and(alertMails())->toBe(['started', 'solved'])->and(alertMails('virus scanner'))->toBe(['started', 'solved']);
+});
+
+it('tells it again when the same fault has become much bigger: ', function (string $line, Closure $one): void {
+    PlatformScene::play(function (PlatformScene $scene) use ($line, $one): void {
+        $more = static function (int $times) use ($scene, $one): void {
+            foreach (range(1, $times) as $time) {
+                $one($scene);
+            }
+            alertRun();
+        };
+        $more(1);
+        expect(alertMails($line))->toBe(['started']);
+        $more(4); // 5: five times as many, but only four more
+        expect(alertMails($line))->toBe(['started']);
+        $more(1); // 6
+        expect(alertMails($line))->toBe(['started', 'started']);
+        $more(5); // 11: five more, but not twice as many
+        expect(alertMails($line))->toBe(['started', 'started']);
+        $more(1); // 12
+        expect(alertMails($line))->toBe(['started', 'started', 'started']);
+    });
+})->with([
+    ['waiting replies', fn (PlatformScene $scene) => $scene->reply($scene->chat(), 6)],
+    ['messages without a ticket', fn (PlatformScene $scene) => $scene->customerWrites($scene->chat(), 10)],
+]);
 
 it('says what it had no time for, and calls none of it solved', function (): void {
     alertBreak();
@@ -726,7 +803,7 @@ it('sends nothing without an address, and tells it when there is one', function 
     alertBreak();
     config(['operations.alert_email' => '']);
     alertRun();
-    expect(alertMails())->toBe([])->and(Artisan::output())->toContain('WARNING  problem emails: OPS_ALERT_EMAIL is empty, so nobody is told when something stops.');
+    expect(alertMails())->toBe([])->and(Artisan::output())->toContain('WARNING  problem emails: OPS_ALERT_EMAIL is empty, so nobody is told when something stops. Set it before a deployment, or deploy again after it.');
 
     config(['operations.alert_email' => 'not an address']);
     alertRun();

@@ -11,9 +11,10 @@ use Closure;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Database\Connection;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
-/** The database half of `ops:doctor` (ADR 0027). It reads; it changes nothing. */
+/** The database half of `ops:doctor` (ADR 0027). It changes nothing: the one row it writes is taken back. */
 final class DatabaseChecks
 {
     /** Every column encrypted under APP_KEY: label => [table, column] (Doc 18 FR-27). */
@@ -31,6 +32,7 @@ final class DatabaseChecks
     {
         return [
             new Check('database', $this->server(...), 'The database cannot be reached, or it refused the login. Check DB_HOST, DB_DATABASE, DB_APP_USERNAME and DB_APP_PASSWORD. If the logins do not exist yet, run: php artisan db:provision-roles'),
+            new Check('saving to the database', $this->saving(...), 'Nothing can be saved. Look at the page of the database at its provider.'),
             new Check('database logins', $this->logins(...), 'One of the three database logins does not work. Run: php artisan db:provision-roles'),
             new Check('company separation', $this->rowSecurity(...), 'Could not read the row security settings. Check the database lines above.'),
             new Check('database updates', $this->migrations(...), 'The tables are missing. Run: php artisan migrate --force --database=pgsql_migrator'),
@@ -58,6 +60,21 @@ final class DatabaseChecks
         }
 
         return 'Postgres 17 answers on a direct connection'.(laravel_cloud() ? ', encrypted' : '');
+    }
+
+    private function saving(): string
+    {
+        try {
+            WriteProbe::run(WriteProbe::BIG);
+        } catch (QueryException $e) {
+            throw match ((string) $e->getCode()) {
+                '25006' => Finding::problem('The database can only be read (read-only), so nothing can be saved. Usual causes: its storage is full, or its provider works on it. Look at the page of the database at the provider.'),
+                '53100' => Finding::problem('The disk of the database is full, so nothing can be saved. Give the database more storage at its provider.'),
+                default => $e,
+            };
+        }
+
+        return 'works';
     }
 
     /**
