@@ -229,6 +229,17 @@ three missing server parts and six extra points. No CI gate was changed.
   drawn behaviour (FR-11). The numbers change at once.
 - The other limits, and the one deviation from FR-29, are in ADR 0033.
 
+## LAUNCH PREP — AN OLDER ANSWER FROM THE SERVER NO LONGER REPLACES A NEWER ONE (2026-12-29; Doc 07 EC-07, T-07, FR-30)
+
+**Fault.** The inbox can have two questions to `/inbox/sync` on their way at once: one of its own and the one of a reconnect.
+When the older one was answered last, it put back the clock, the place in the news, the counts and the build notice until the next
+answer; no news was lost. **Now** each question has a number and an answer older than one already applied changes nothing
+(`resources/js/lib/offline.ts`).
+
+**Proven.** A new test forces that order: red on all four points before, green after. The unstable test `inbox-offline:259` also waits
+until the page is online before it cuts the connection; its check is unchanged. Output: `docs/evidence/older-sync-answer/`.
+**Not proven:** that this order caused the red GitHub runs. Their clock values fit it, but their logs hold no request times.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
