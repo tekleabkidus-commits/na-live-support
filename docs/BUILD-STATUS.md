@@ -1045,6 +1045,15 @@ Output: `docs/evidence/telegram-inbound/`.
 **Proven.** With the two records stored in the other order, the old test gives GitHub's error (2 failed) and the fixed test
 passes. Output: `docs/evidence/ai-test-order/`.
 
+## LAUNCH PREP — THE WIDGET'S FRAME REGISTER, CORRECTED (2026-12-29; Doc 13; documents only, not a document close-out)
+
+`docs/evidence/S13-design/register.md` called 69 of 75 rows PROVEN. The rows were read against the tests they name, not run against each
+claim. Now: **35 PROVEN, 36 PARTIAL, 2 NOT PROVEN, 1 BUILT, 1 NOT BUILT.** Each changed row says in a few words what its test does not
+check; often it is the dark theme. The 69 in the older sections of this file, in `S13-ACCEPTANCE.md` and in the handoff is replaced by this count.
+In `registries/traceability.yaml`, Doc13 AC-01, AC-06 and AC-08 go from covered to partial, and they and AC-10 name their gap; this
+replaces the older "AC-01…AC-08 covered" line. No code and no test was changed. Row 67, corrected with
+pull request 40, is counted in.
+
 ## FIRST LIVE DAY — AFTER A RECONNECT, OLD TICKETS CAN BE ANSWERED AGAIN (2026-12-28; Doc 05 FR-10, Doc 06 BR-07/EC-10, Doc 12 FR-08; not a document close-out)
 
 **The bug.** A disconnect marks the open tickets `channel_unreachable`. `ChannelUnreachableWriter::clear()` existed, but nothing
