@@ -6,12 +6,18 @@ declare(strict_types=1);
 | The scheduled `ops:doctor` as a process of its own, on the platform that QuietPlatform::start()
 | made: a service that never answers may only hold a process that the test can wait for.
 |
-|   php tests/Support/doctor-in-trouble.php '{"config.key": value}' [hang]
+|   php tests/Support/doctor-in-trouble.php '{"config.key": value}' [hang] ['{"ENV_NAME": "value"}']
 |
 | `hang`: the virus scanner takes the question and never comes back. Prints the emails as JSON.
+| The environment is there before the platform starts; the config only after it.
 */
 
 require __DIR__.'/../bootstrap.php';
+
+foreach (json_decode($argv[3] ?? '[]', true, flags: JSON_THROW_ON_ERROR) as $name => $value) {
+    putenv("{$name}={$value}");
+    $_ENV[$name] = $_SERVER[$name] = $value;
+}
 
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();

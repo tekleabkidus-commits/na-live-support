@@ -7,6 +7,7 @@ namespace App\Support\Rbac;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use PDO;
 use Throwable;
 
 /**
@@ -29,6 +30,9 @@ use Throwable;
  */
 final class CatalogBootCheck
 {
+    /** Seconds for a connection, and for one question: no program may wait long here at its start. */
+    private const PATIENCE = 3;
+
     public function __construct(private readonly PermissionCatalog $catalog) {}
 
     /**
@@ -36,6 +40,17 @@ final class CatalogBootCheck
      */
     public function run(): array
     {
+        // A database that takes the call and never answers would hold every start for 30 seconds.
+        // Set before the connection is made, and for this check only: afterwards the platform
+        // connection is closed and has its own settings again.
+        $settings = config()->array('database.connections.pgsql_platform');
+        $options = $settings['options'] ?? null;
+        config(['database.connections.pgsql_platform' => [
+            'options' => [PDO::ATTR_TIMEOUT => self::PATIENCE] + (is_array($options) ? $options : []),
+            'statement_timeout' => self::PATIENCE,
+        ] + $settings]);
+        DB::purge('pgsql_platform');
+
         try {
             return $this->scan();
         } finally {
@@ -44,7 +59,8 @@ final class CatalogBootCheck
             // would park one idle BYPASSRLS session PER WORKER on postgres —
             // found empirically: 43 workers exhausted the 100-connection slot
             // budget and took the whole test run down. Close it, always.
-            DB::disconnect('pgsql_platform');
+            DB::purge('pgsql_platform');
+            config(['database.connections.pgsql_platform' => $settings]);
         }
     }
 
@@ -54,7 +70,7 @@ final class CatalogBootCheck
     private function scan(): array
     {
         try {
-            if (! Schema::hasTable('roles')) {
+            if (! Schema::connection('pgsql_platform')->hasTable('roles')) {
                 return [];
             }
 

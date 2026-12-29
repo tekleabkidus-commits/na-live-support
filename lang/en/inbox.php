@@ -244,6 +244,7 @@ return [
         'state_queued' => 'Queued',
         'state_sending' => 'Sending',
         'state_sent' => 'Sent',
+        'state_retrying' => 'Retrying…',
         'state_failed' => 'Failed',
         'retry' => 'Send again',
         'retry_failed' => 'This message could not be sent again. Reload the conversation and check it.',

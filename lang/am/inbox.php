@@ -239,6 +239,7 @@ return [
         'state_queued' => 'ተሰልፏል',
         'state_sending' => 'በመላክ ላይ',
         'state_sent' => 'ተልኳል',
+        'state_retrying' => 'እንደገና በመሞከር ላይ…',
         'state_failed' => 'አልተሳካም',
         'retry' => 'እንደገና ላክ',
         'retry_failed' => 'ይህን መልእክት እንደገና መላክ አልተቻለም። ውይይቱን እንደገና ከፍተው ያረጋግጡ።',
