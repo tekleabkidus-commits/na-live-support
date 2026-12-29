@@ -35,10 +35,39 @@ entries:
     status: partial
     gap: >-
       The direct-SQL half is complete and schema-generated: zero rows cross-tenant on
-      all ten tenant-scoped tables, and writes stamped with another tenant refused by
-      WITH CHECK. The "via every public endpoint touching that table" half is only as
-      complete as the endpoints that exist — Doc 01 ships five ingress probes and no
-      CRUD surface, so it widens as Docs 04-17 add endpoints.
+      the ten tables it fills with rows of the other company, and writes stamped with
+      another tenant refused by WITH CHECK. For the other tables the read loop shows
+      only that nothing came back; their protection is shown by structure in
+      TenantTableProtectionTest. "Via every public endpoint touching that table" is not
+      proven: CrossTenantDoorsTest covers seven doors and the bulk door.
+
+  - ac_ref: "Doc01 AC-01"
+    suite_path: tests/Isolation/TenantTableProtectionTest.php
+    type: automated
+    tier: isolation
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: partial
+    gap: >-
+      Structure, read from the database catalog: every table and partition with a
+      tenant_id, and tenants itself, has row-level security enabled and forced, the
+      column NOT NULL and one tenant policy for reading and writing; the application's
+      role cannot bypass it. Not an attempt on each table.
+
+  - ac_ref: "Doc01 AC-01"
+    suite_path: tests/Isolation/CrossTenantDoorsTest.php
+    type: automated
+    tier: isolation
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: partial
+    gap: >-
+      Seven staff doors and the bulk door answer an id of another company like an id
+      that does not exist, and that company never changes. The outcome with both layers on; each
+      layer alone is TwoLayerIndependenceTest. Not every public endpoint. The C-10
+      metric is asserted for the inbox doors; further doors are decided separately.
 
   - ac_ref: "Doc01 AC-01"
     suite_path: tests/Isolation/TwoLayerIndependenceTest.php

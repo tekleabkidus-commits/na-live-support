@@ -1,0 +1,75 @@
+What was changed on a copy in the test container, and what the tests said. Every copy was restored afterwards.
+
+== the application answers another status for an id of company B
+      7 Failed asserting that 403 is identical to 404.
+      7 Expected response status code [404] but received 403.
+      3 ⨯ it answers an id of another company like an id that does not exist,… 0.11s  
+      1 ⨯ it refuses a bulk request that mixes in a ticket of another company… 0.11s  
+      1 ⨯ it answers an id of another company like an id that does not exist,… 1.39s  
+      1 ⨯ it answers an id of another company like an id that does not exist,… 0.12s  
+      1 ⨯ it answers an id of another company like an id that does not exist,… 0.10s  
+      1 ⨯ it answers an id of another company like an id that does not exist,… 0.09s  
+      1 Tests:    8 failed (8 assertions)
+      1 Failed asserting that 403 is identical to 422.
+      1 Expected response status code [422] but received 403.
+
+== a customer of company B is changed between the two looks
+      8 Failed asserting that two arrays are equal.
+      5 ⨯ it answers an id of another company like an id that does not exist,… 0.10s  
+      1 ⨯ it refuses a bulk request that mixes in a ticket of another company… 0.12s  
+      1 ⨯ it answers an id of another company like an id that does not exist,… 1.34s  
+      1 ⨯ it answers an id of another company like an id that does not exist,… 0.11s  
+      1 Tests:    8 failed (32 assertions)
+
+== the thread door no longer counts the attempt
+      1 ⨯ it answers an id of another company like an id that does not exist,… 0.10s  
+      1 Tests:    1 failed, 7 passed (44 assertions)
+      1 Failed asserting that actual size 0 matches expected size 1.
+
+== the body forgeries go to the old GET-only address
+      1 ⨯ it ignores forged tenant_id in body, query and header across 500 re… 1.16s  
+      1 Tests:    1 failed, 1 passed (7 assertions)
+      1 Failed asserting that 405 is identical to 200.
+      1 Expected response status code [200] but received 405.
+
+== the same, with the old skip of refused requests
+      1 ⨯ it ignores forged tenant_id in body, query and header across 500 re… 2.21s  
+      1 Tests:    1 failed, 1 passed (1339 assertions)
+      1 Failed asserting that 333 is identical to 500.
+
+== one of the ten tables is not filled
+      1 ⨯ it returns zero rows for direct SQL against another tenant, on ever… 0.16s  
+      1 ➜  92▕                 ->toBeGreaterThan(0, "no row of tenant B in \"{$table}\": the loop below would prove nothing there");
+      1 no row of tenant B in "outbox": the loop below would prove nothing there
+      1 Tests:    1 failed, 3 passed (32 assertions)
+      1 Failed asserting that 0 is greater than 0.
+
+== the column rule asked about a table where the application may change some columns
+⨯ it denies the app role UPDATE on audit_log (N-13: append-only by gr… 1.13s  
+SEV-1: the app role can UPDATE a column of audit_log
+Failed asserting that true is false.
+➜  49▕     expect($columns[0]->ok)->toBeFalse('SEV-1: the app role can UPDATE a column of audit_log');
+
+== After pull request 30 (a bulk request leaves out what the person may not see) the bulk test became two tests.
+
+== an id that is not visible is not taken out of the bulk job (the database then refuses the row itself: 500)
+  Expected response status code [201] but received 500.
+  Expected response status code [422] but received 201.
+  Tests:    2 failed (2 assertions)
+  ⨯ it leaves a ticket of another company out of a bulk request, like o… 1.51s
+  ⨯ it refuses a bulk request with only a ticket of another company, li… 0.11s
+Failed asserting that 201 is identical to 422.
+Failed asserting that 500 is identical to 201.
+
+== a mix is refused as a whole again
+  Expected response status code [201] but received 422.
+  Tests:    1 failed, 1 passed (6 assertions)
+  ✓ it refuses a bulk request with only a ticket of another company, li… 0.15s
+  ⨯ it leaves a ticket of another company out of a bulk request, like o… 1.41s
+Failed asserting that 422 is identical to 201.
+
+== a customer of company B is changed between the two looks
+  Failed asserting that two arrays are equal.
+  Tests:    2 failed (13 assertions)
+  ⨯ it leaves a ticket of another company out of a bulk request, like o… 1.38s
+  ⨯ it refuses a bulk request with only a ticket of another company, li… 0.14s
