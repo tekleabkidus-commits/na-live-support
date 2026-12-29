@@ -387,6 +387,18 @@ This weekly copy is not automatic. It is not built.
 
 ## 10. Go back to the version before
 
+**First let the search queue become empty.** Versions from before 28 December 2026 do not know this
+queue (ADR 0034). Work that still waits in it then stays there, and those messages, customers and
+articles cannot be found with the search. Open **Commands > Open console** and run:
+
+```
+php artisan queue:monitor redis:search
+```
+
+Repeat it until the line `[redis] search` shows `[0]`, then go on at once: new messages add new work. After a
+busy moment this can take some minutes. If you must go back immediately, do it: customers still get their
+answers, nothing in the queue is deleted, and the work is done when a newer version runs again.
+
 1. **Deployments > the previous deployment > the arrow beside Redeploy > Roll back.** This takes back
    the code *and the settings* of that day. It works only for the one deployment before the current.
 2. For an older version: open it and press **Redeploy**.
