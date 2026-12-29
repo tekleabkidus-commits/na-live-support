@@ -1,0 +1,53 @@
+# Before: the new tests with the code from main 1cfef09
+  ⨯ it AC-08/C-13: seeded credentials never serialize into jobs, outbox… 3.68s
+  ⨯ it C-13/SEC-02: a mail with a secret link waits encrypted, and is s… 0.03s
+  ⨯ it C-13/SEC-02: a mail with a secret link waits encrypted, and is s… 0.03s
+  ⨯ it C-13/SEC-02: the same mail stays encrypted when it fails for goo… 0.04s
+  ⨯ it C-13/SEC-02: the same mail stays encrypted when it fails for goo… 0.03s
+  ✓ it a mail that was queued before it was encrypted is still sent      0.03s
+  ⨯ it AC-08: the events sink, after a real committed relay run, carrie… 2.40s
+  ✓ it C-13 model pins: no Doc 02-minted credential column serializes o… 0.03s
+   FAILED  Tests\Security\SecretsNeverSerializeTest > it A…  DecryptException
+   FAILED  Tests\Security\SecretsNeverSerializeTest > it C-13/SEC-02: a mail…
+   FAILED  Tests\Security\SecretsNeverSerializeTest > it C-13/SEC-02: a mail…
+   FAILED  Tests\Security\SecretsNeverSerializeTest > it C-13/SEC-02: the sa…
+   FAILED  Tests\Security\SecretsNeverSerializeTest > it C-13/SEC-02: the sa…
+   FAILED  Tests\Security\SecretsNeverSerializeTest > it A…  DecryptException
+  Tests:    6 failed, 2 passed (61 assertions)
+
+# After
+  ✓ it AC-08/C-13: seeded credentials never serialize into jobs, outbox… 4.65s
+  ✓ it C-13/SEC-02: a mail with a secret link waits encrypted, and is s… 0.04s
+  ✓ it C-13/SEC-02: a mail with a secret link waits encrypted, and is s… 0.03s
+  ✓ it C-13/SEC-02: the same mail stays encrypted when it fails for goo… 0.04s
+  ✓ it C-13/SEC-02: the same mail stays encrypted when it fails for goo… 0.04s
+  ✓ it a mail that was queued before it was encrypted is still sent      0.03s
+  ✓ it AC-08: the events sink, after a real committed relay run, carrie… 3.14s
+  ✓ it C-13 model pins: no Doc 02-minted credential column serializes o… 0.03s
+  ✓ it starts a real company end to end: tenant created, admin invited,… 1.79s
+  ✓ it is safe to run twice: one company, one owner, one email; --resen… 0.30s
+  ✓ it works in production, refuses there when the invitation could not… 0.30s
+  ✓ it refuses a person without admin.users.manage on every Staff door   0.10s
+  ✓ it answers 404 for another tenant's person and another tenant's rol… 0.16s
+  ✓ it lets nobody hand out more access than they hold: a missing key o… 0.26s
+  ✓ it resends only to someone still waiting, refuses a repeated email…  0.33s
+  ✓ it walks FR-17 end to end: invited cannot log in, sets a password o… 1.12s
+  ✓ it honours the 7-day validity, two-sided (FR-17)                     0.18s
+  ✓ it invalidates the old link on self-service resend and answers unif… 0.71s
+  ✓ it offers no structural path for anyone to choose a password for so… 0.05s
+  ✓ it completes the profile on accept: name and language persist with…  0.35s
+  ✓ it refuses a locale outside {en, am} loudly, spends nothing, and le… 0.35s
+  ✓ it leaves the profile untouched when the PASSWORD is refused — no u… 0.17s
+  ✓ it prefills the profile fields from what the admin already entered…  0.15s
+  ✓ it runs the whole FR-16 journey: request → email → new password → o… 1.07s
+  ✓ it keeps the token ALIVE through a policy failure and kills it on s… 0.54s
+  ✓ it revokes every session on completion (FR-16's "all sessions revok… 0.52s
+  ✓ it unlocks EXACTLY the account the token was bound to — R-6, with t… 1.90s
+  ✓ it mints nothing for invited or disabled accounts, behind the ident… 0.71s
+  ✓ it changes the password from a live session with FR-14's keep-curre… 0.97s
+  ✓ it queues the reset mail on the mail family with tries=6 and the wi… 0.31s
+  ✓ it pins the recipient locale at dispatch: user preference first      0.29s
+  ✓ it falls back to the tenant default language when the user has no p… 0.30s
+  ✓ it renders complete localized content in BOTH launch languages, wit… 0.03s
+  ✓ it queues the invitation mail with the same FS-02 posture            0.03s
+  Tests:    34 passed (446 assertions)
