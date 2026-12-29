@@ -106,7 +106,7 @@ export const Panel: FunctionComponent<Props> = (p) => {
             if (items.length === 0) return;
             const firstItem = items[0];
             const lastItem = items[items.length - 1];
-            if (e.shiftKey && document.activeElement === firstItem) {
+            if (e.shiftKey && [firstItem, el].includes(document.activeElement as HTMLElement)) {
                 e.preventDefault();
                 lastItem?.focus();
             } else if (!e.shiftKey && document.activeElement === lastItem) {
@@ -114,14 +114,34 @@ export const Panel: FunctionComponent<Props> = (p) => {
                 firstItem?.focus();
             }
         };
+        // Doc 13 §13: focus never leaves the open dialog. When the part that holds focus is replaced (the settings
+        // arrive, a menu closes) the browser drops focus to the page and Esc stops working: the dialog takes it.
+        // Only while this frame has the keyboard (EC-05: never take it from the host page).
+        let last: Element | null = document.activeElement;
+        const remember = (e: FocusEvent): void => {
+            last = e.target as Element;
+        };
+        const replaced = new MutationObserver(() => {
+            if (last && !last.isConnected && document.activeElement === document.body) {
+                last = null;
+                if (document.hasFocus()) el.focus();
+            }
+        });
+        replaced.observe(el, { childList: true, subtree: true });
+        el.addEventListener('focusin', remember);
         el.addEventListener('keydown', trap);
-        return () => el.removeEventListener('keydown', trap);
+        return () => {
+            replaced.disconnect();
+            el.removeEventListener('focusin', remember);
+            el.removeEventListener('keydown', trap);
+        };
     }, [p.onClose]);
 
     if (boot.value === 'down') {
         return (
             <div
                 ref={root}
+                tabIndex={-1}
                 class="nlw-panel"
                 role="dialog"
                 aria-modal="true"
@@ -157,6 +177,7 @@ export const Panel: FunctionComponent<Props> = (p) => {
     return (
         <div
             ref={root}
+            tabIndex={-1}
             class="nlw-panel"
             role="dialog"
             aria-modal="true"
