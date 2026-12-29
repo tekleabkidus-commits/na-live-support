@@ -443,6 +443,7 @@ it('a retry whose assignment was saved and then rolled back leaves NO ghost: the
         $steps = array_column((array) (json_decode((string) $newest?->record, true)['steps'] ?? []), 'code');
         expect(in_array('assign.ok', $steps, true))->toBeTrue('precondition: this retry did save its assignment before the failure')
             ->and($newest?->outcome)->toBe('parked_error')
+            ->and(collect((array) (json_decode((string) $newest?->record, true)['steps'] ?? []))->firstWhere('step', 'engine_error')['input']['assignment_rolled_back'] ?? null)->toBeTrue('the record does not say that its "assigned" step was undone')
             ->and(DB::table('tickets')->where('id', $ticket->identifier())->value('assignee_id'))->toBeNull('the rolled-back assignment is still on the ticket')
             ->and($after['load'])->toBe($before['load'], 'the agent carries load for a ticket they do not hold')
             ->and($after['assigned_events'])->toBe($before['assigned_events'], 'a ticket.assigned event left the retry for an assignment that did not happen')

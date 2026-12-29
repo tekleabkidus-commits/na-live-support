@@ -374,7 +374,10 @@ final class RoutingPipeline
             $held => ['ENGINE ERROR — the ticket was not moved to the default queue (FS-04); queryable', 'engine_error_held'],
             default => ['ENGINE ERROR — parked in the department default (FS-04); queryable', null],
         };
-        $record->step('engine_error', ['error_class' => $e::class, 'held' => $held && ! $unplaced], $text, $code);
+        // This run saved an assignment and the ticket has no assignee now: the assignment was rolled back (a retry runs in
+        // a savepoint). The record keeps its earlier "assigned" step, so this step says that it was undone.
+        $undone = in_array('assign.ok', array_column($record->steps(), 'code'), true) ? ['assignment_rolled_back' => true] : [];
+        $record->step('engine_error', ['error_class' => $e::class, 'held' => $held && ! $unplaced] + $undone, $text, $code);
         $this->audit->record('routing.engine_error_parked', 'ticket', $ticket->identifier(), AuditActor::System, [
             'ticket_id' => $ticket->identifier(), 'default_queue_id' => $default['queue_id'] ?? null, 'error_class' => $e::class,
             'parked_queue_id' => $parked['queue_id'] ?? null, 'rg_held' => $rgHeld, 'rg_check_failed' => $rgCheckFailed,

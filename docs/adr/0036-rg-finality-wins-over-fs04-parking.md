@@ -124,7 +124,14 @@ These are technical limits of the code. No document gives the numbers; they are 
   record after a real SQL error as it is.
 - **Known limits (accepted by the lead):** (i) the look-ahead bound is per step, from where the step stands, so one
   run can look further than 500 members in total; (ii) "at the end" is true at the moment of parking — a ticket
-  that arrives later is sorted by the normal score rule; (iii) when the write to the waiting set fails, the ticket is
+  that arrives later is sorted by the normal score rule, and a ticket whose retry saved an assignment that was then
+  rolled back is added again at the end; (iii) when the write to the waiting set fails, the ticket is
   off its queue's screen until a later routing run or `routing:rebuild` — it is logged, and it is in Unassigned.
   (iv) while the store itself cannot save a retry's record, the same longest-parked tickets are looked at on every
   event and the ones behind them wait until it can.
+  (v) the round-robin pointer's fast copy is written before its database row; after a failure at that point it can
+  name an agent who did not keep the ticket, who is then passed over once. It corrects itself at the next saved
+  assignment, and it is the same on the normal way.
+- **A rolled-back assignment in the record.** When a retry saved an assignment and was then rolled back, the record
+  keeps its "assigned" step; its engine-error step carries the fact `assignment_rolled_back: true`, and the record
+  ends `parked_error` with no assignee.
