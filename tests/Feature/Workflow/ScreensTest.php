@@ -191,3 +191,24 @@ it('§14: every workflow.ui string resolves in en AND am (the bundle ships both;
             ->and(__('workflow.ui.'.$key, [], 'en'))->toBeString();
     }
 });
+
+it('Doc 03 FR-03: the macros page offers sample tickets only from inside the person\'s own ticket scope, and none to a person who may not view tickets', function (): void {
+    [$tenant, , $hidden] = ticketFixture('open');
+    activateTenant($tenant);
+    $agent = inboxScopedActor('Own', 'Macro Samples Own');
+    $agent->role()->first()?->update(['permissions' => ['tickets.view', 'macros.personal.manage']]);
+    [$mine] = inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), 'macro-mine'), 'open', ['assignee_id' => $agent->identifier()]);
+    $lead = ticketActor(['tickets.view', 'macros.personal.manage'], 'Macro Samples All');
+    $writer = ticketActor(['macros.personal.manage'], 'Macro Samples No Tickets');
+
+    $samples = function (User $who): array {
+        app(App\Support\Rbac\CapabilityCacheInvalidator::class)->forgetUser($who);
+        $page = $this->withoutVite()->actingAs($who, 'staff')->get('https://localhost/admin/workflow/macros')->assertOk()->viewData('page');
+
+        return collect($page['props']['sample_tickets'])->pluck('id')->sort()->values()->all();
+    };
+
+    expect($samples($agent))->toBe([$mine->identifier()], 'the page showed the number and subject of a ticket outside the scope')
+        ->and($samples($lead))->toBe(collect([$hidden->identifier(), $mine->identifier()])->sort()->values()->all())
+        ->and($samples($writer))->toBe([]);
+});

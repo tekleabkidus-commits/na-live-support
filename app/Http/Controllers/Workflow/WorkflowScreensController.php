@@ -23,10 +23,12 @@ use App\Domain\Macros\MacroWriter;
 use App\Domain\Macros\PaletteReader;
 use App\Domain\Sla\ExampleSentence;
 use App\Domain\Sla\Policies\PolicyWriter;
+use App\Domain\Tickets\Storage\TicketScope;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
+use App\Support\Rbac\CapabilityMapProvider;
 use App\Support\Rbac\PageCapabilities;
 use App\Support\Settings\SettingsRepository;
 use DateTimeImmutable;
@@ -453,7 +455,7 @@ final class WorkflowScreensController extends Controller
 
     // ── macros ───────────────────────────────────────────────────────────
 
-    public function macros(Request $request, PaletteReader $palette): Response
+    public function macros(Request $request, PaletteReader $palette, TicketScope $tickets, CapabilityMapProvider $verdicts): Response
     {
         $user = $this->user($request);
         $rows = [];
@@ -473,7 +475,10 @@ final class WorkflowScreensController extends Controller
                 'usage_count' => self::i($m->usage_count), 'updated_at' => $m->updated_at,
             ])->values()->all(),
             'palette' => $rows,
-            'sample_tickets' => DB::table('tickets')->orderByDesc('created_at')->limit(10)->get(['id', 'number', 'subject'])->all(),
+            // Only from inside the person's own ticket scope (Doc 03 FR-03).
+            'sample_tickets' => $verdicts->mapFor($user)->allows('tickets.view')
+                ? $tickets->query($user)->orderByDesc('created_at')->limit(10)->toBase()->get(['id', 'number', 'subject'])->all()
+                : [],
             'variables' => \App\Domain\Macros\VariableResolver::VOCABULARY,
             'teams' => DB::table('teams')->orderBy('name')->get(['id', 'name'])->all(),
             'user_id' => $user->identifier(),
