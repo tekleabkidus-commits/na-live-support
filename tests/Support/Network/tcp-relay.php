@@ -12,6 +12,11 @@ declare(strict_types=1);
 | While the file <cut-file> exists, a request of a client is still passed on to the server,
 | and then the client is cut off WITHOUT the answer: "the server carried it out, the client
 | never heard of it".
+|
+| While the file <cut-file>.deaf exists, every connection that is open at that time goes
+| DEAF for good: it stays open, takes what the client sends, passes nothing on and never
+| answers. That is a network that broke without telling the client. Connections opened
+| after the file is gone work normally.
 */
 
 [$listenPort, $targetHost, $targetPort] = [(int) $argv[1], (string) $argv[2], (int) $argv[3]];
@@ -27,6 +32,8 @@ echo "listening\n";
 
 /** @var array<int, array{0: resource, 1: resource}> $pairs */
 $pairs = [];
+/** @var array<int, true> $deaf */
+$deaf = [];
 
 while (true) {
     $read = [$server];
@@ -36,7 +43,13 @@ while (true) {
     }
     $write = $except = null;
 
-    if (stream_select($read, $write, $except, 1) === false) {
+    if ($cutFile !== null && file_exists($cutFile.'.deaf')) {
+        foreach (array_keys($pairs) as $key) {
+            $deaf[$key] = true;
+        }
+    }
+
+    if (stream_select($read, $write, $except, 0, 100_000) === false) {
         break;
     }
 
@@ -62,7 +75,9 @@ while (true) {
             if ($data === '' || $data === false) {
                 fclose($client);
                 fclose($upstream);
-                unset($pairs[$key]);
+                unset($pairs[$key], $deaf[$key]);
+            } elseif (isset($deaf[$key])) {
+                // Taken and thrown away.
             } elseif ($socket === $client && $cutFile !== null && file_exists($cutFile)) {
                 fwrite($upstream, $data);
                 usleep(200_000);

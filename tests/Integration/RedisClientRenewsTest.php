@@ -15,10 +15,23 @@ use Symfony\Component\Process\Process;
 | "the server is back", while the real server keeps its data.
 */
 
+/** A port that is free now: the system is asked for one. */
+function freePort(): int
+{
+    $socket = stream_socket_server('tcp://127.0.0.1:0');
+    if ($socket === false) {
+        throw new RuntimeException('the system gave no free port');
+    }
+    $port = (int) substr((string) strrchr((string) stream_socket_get_name($socket, false), ':'), 1);
+    fclose($socket);
+
+    return $port;
+}
+
 /** @return array{0: Closure(): Process, 1: int, 2: string} start the forwarder, its port, its cut file */
 function redisForwarder(string $connection): array
 {
-    $port = 17000 + random_int(0, 900);
+    $port = freePort();
     $cutFile = sys_get_temp_dir().'/redis-forwarder-cut-'.$port;
     $host = (string) config("database.redis.{$connection}.host");
     $targetPort = (string) config("database.redis.{$connection}.port");
@@ -27,6 +40,10 @@ function redisForwarder(string $connection): array
         $process = new Process(['php', base_path('tests/Support/Network/tcp-relay.php'), (string) $port, $host, $targetPort, $cutFile]);
         $process->start();
         $process->waitUntil(static fn (string $type, string $output): bool => str_contains($output, 'listening'));
+
+        if (! $process->isRunning()) {
+            throw new RuntimeException('the forwarder did not start: '.$process->getErrorOutput());
+        }
 
         return $process;
     };
@@ -254,12 +271,13 @@ it('a WEB WORKER (Octane) queues the Telegram webhook again by itself after the 
     $original = config('database.redis.durable');
     [$start, $port] = redisForwarder('durable');
     $forwarder = $start();
-    $httpPort = 18000 + random_int(0, 900);
+    $httpPort = freePort();
+    $adminPort = freePort();
     $queueKey = 'queues:telegram-in';
     $queued = static fn (): int => (int) Redis::connection('durable')->llen($queueKey);
     $before = $queued();
 
-    $server = new Process(['php', 'artisan', 'octane:start', '--server=frankenphp', '--host=127.0.0.1', '--port='.$httpPort, '--admin-port='.($httpPort + 1000), '--workers=1', '--max-requests=100000'], base_path(), [
+    $server = new Process(['php', 'artisan', 'octane:start', '--server=frankenphp', '--host=127.0.0.1', '--port='.$httpPort, '--admin-port='.$adminPort, '--workers=1', '--max-requests=100000'], base_path(), [
         'QUEUE_CONNECTION' => 'redis', 'REDIS_DURABLE_URL' => '', 'REDIS_DURABLE_HOST' => '127.0.0.1', 'REDIS_DURABLE_PORT' => (string) $port,
         'OCTANE_STATE_FILE' => sys_get_temp_dir().'/octane-renew-'.$httpPort.'.json', 'APP_URL' => 'http://127.0.0.1:'.$httpPort,
         'TELEGRAM_API_BASE' => 'http://mock-telegram:8081',
@@ -315,11 +333,132 @@ it('a WEB WORKER (Octane) queues the Telegram webhook again by itself after the 
         // break at its first use); from the third on every webhook is accepted and queued.
         expect(array_slice($back, 2))->each->toBe('202+job');
         expect($server->isRunning())->toBeTrue()->and($server->getPid())->toBe($pid);
+
+        // 4. THE QUIET WORKER: the cache goes away and comes back while NO request arrives.
+        // The server cannot know of the break. The FIRST webhook after it must be accepted,
+        // and exactly ONE job must be in the queue for it.
+        sleep(1);
+        stopForwarder($forwarder, $port);
+        sleep(3);
+        $forwarder = $start();
+        $atStart = $queued();
+        $first = $post();
+        fwrite(STDERR, "FIRST WEBHOOK after a break that the idle server did not see: {$first}, jobs added: ".($queued() - $atStart)."\n");
+
+        expect($first)->toBe(202, 'the first webhook after a quiet break was refused')
+            ->and($queued() - $atStart)->toBe(1)
+            ->and($server->getPid())->toBe($pid);
     } finally {
         $server->stop(10);
         $forwarder->stop(0);
         Redis::connection('durable')->del($queueKey, $queueKey.':notify');
         config(['database.redis.durable' => $original]);
         cleanupTenants([$tenant->identifier()]);
+    }
+});
+
+/*
+| The quiet period (rule 1), with the clock given from outside.
+*/
+
+it('after a QUIET period the first call works although the connection broke WITHOUT a word — and is carried out once', function (string $how): void {
+    $original = config('database.redis.durable');
+    [$start, $port, $cutFile] = redisForwarder('durable');
+    $forwarder = $start();
+    $key = 'renew-probe:'.bin2hex(random_bytes(6));
+    $second = 100.0;
+
+    try {
+        // A client that does not wait for ever for an answer (1 second).
+        config(['database.redis.durable.read_timeout' => 1]);
+        /** @var App\Support\Redis\RenewingPhpRedisConnection $connection */
+        $connection = connectionThrough('durable', $port);
+        $connection->useClock(static function () use (&$second): float {
+            return $second;
+        });
+        $call = static function () use ($connection, $how, $key): string {
+            if ($how !== 'command') {
+                return tryOn($connection, $how, $key);
+            }
+
+            try {
+                $connection->incr($key);
+
+                return 'ok';
+            } catch (Throwable $e) {
+                return $e->getMessage();
+            }
+        };
+
+        expect($call())->toBe('ok');
+
+        // The network breaks without telling the client: its connection stays open, and
+        // nothing ever answers on it. A NEW connection would work.
+        touch($cutFile.'.deaf');
+        usleep(400_000);
+        unlink($cutFile.'.deaf');
+
+        // Three seconds without a good answer: the next call asks first, gets no answer,
+        // takes a new client, and only then sends the caller's work — once.
+        $second = 103.0;
+
+        expect($call())->toBe('ok', "the first {$how} after a quiet, silent break failed")
+            ->and((int) $connection->get($key))->toBe(2, 'the call after the break was not carried out exactly once');
+
+        $connection->del($key);
+    } finally {
+        @unlink($cutFile.'.deaf');
+        $forwarder->stop(0);
+        config(['database.redis.durable' => $original]);
+        app()->forgetInstance('redis');
+        Redis::clearResolvedInstance('redis');
+    }
+})->with(['pipeline', 'transaction', 'command']);
+
+it('WATCH: a transaction is NOT run on a new client that does not hold the watch — it throws', function (): void {
+    $original = config('database.redis.durable');
+    [$start, $port] = redisForwarder('durable');
+    $forwarder = $start();
+    $key = 'renew-probe:'.bin2hex(random_bytes(6));
+    $second = 100.0;
+
+    try {
+        /** @var App\Support\Redis\RenewingPhpRedisConnection $connection */
+        $connection = connectionThrough('durable', $port);
+        $connection->useClock(static function () use (&$second): float {
+            return $second;
+        });
+        $connection->set($key, 0);
+        $connection->watch($key);
+
+        // The connection breaks: the server forgets the watch.
+        stopForwarder($forwarder, $port);
+        $forwarder = $start();
+        $second = 103.0;
+
+        $ran = false;
+        $error = null;
+        try {
+            $connection->transaction(static function ($redis) use ($key, &$ran): void {
+                $ran = true;
+                $redis->incr($key);
+            });
+        } catch (Throwable $e) {
+            $error = $e;
+        }
+
+        expect($error)->toBeInstanceOf(RedisException::class)
+            ->and($ran)->toBeFalse('the transaction ran without its watch')
+            ->and((int) $connection->get($key))->toBe(0);
+
+        // The refusal ends the watch: an ordinary transaction works again.
+        expect(tryOn($connection, 'transaction', $key))->toBe('ok');
+
+        $connection->del($key);
+    } finally {
+        $forwarder->stop(0);
+        config(['database.redis.durable' => $original]);
+        app()->forgetInstance('redis');
+        Redis::clearResolvedInstance('redis');
     }
 });
