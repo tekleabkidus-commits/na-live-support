@@ -40,7 +40,7 @@ use Illuminate\Support\Facades\DB;
  * expandable's "assigned by Dawit" (FR-17). SEC-06: when the ticket's queue is the RG
  * queue the audit entry is the HIGH-VISIBILITY class and only RG-permitted staff
  * (RgFinality's own rule, asked through the one MoveGuard) may act — BR-02's one exception.
- * The refusal is the scope refusal, word for word: it never says why.
+ * The refusal is the one calm answer (operation_refused): it never says why.
  */
 final class Reassign
 {
@@ -66,7 +66,7 @@ final class Reassign
         $fromRg = $queueId !== null && (bool) DB::table('queues')->where('id', $queueId)->value('is_rg');
         try {
             // N-11 / BR-02: the one guard. Its refusal is one calm answer that never names the reason (Doc 08 BR-03).
-            $this->guard->permit($ticket, Move::StaffAssign, $supervisor);
+            $held = $this->guard->permit($ticket, Move::StaffAssign, $supervisor);
         } catch (TicketNotActionable) {
             throw new RoutingRefused('operation_refused', 'this action is not available for this ticket');
         }
@@ -76,12 +76,12 @@ final class Reassign
         $record->step('manual_reassign', ['manual_by' => $supervisor->identifier(), 'old_assignee_id' => $old, 'new_assignee_id' => $target->identifier()], 'assigned by a supervisor — strategy bypassed (BR-03)');
         $record->strategy(null, null);
 
-        $recordId = DB::transaction(function () use ($ticket, $target, $supervisor, $record, $queueId, $old, $fromRg): string {
+        $recordId = DB::transaction(function () use ($ticket, $target, $supervisor, $record, $queueId, $old, $fromRg, $held): string {
             $this->assign->assign($ticket, $target, $supervisor, callerAudits: true);   // Doc 06's door: target scope, FR-05, ticket.assigned
             $departmentId = $ticket->fresh()?->getAttribute('department_id');
             $id = $record->close('manual', $queueId, is_string($departmentId) ? $departmentId : null, $target->identifier());
             $this->audit->record('routing.manual_reassign', 'ticket', $ticket->identifier(), AuditActor::Staff, [
-                'ticket_id' => $ticket->identifier(), 'old_assignee_id' => $old, 'new_assignee_id' => $target->identifier(), 'from_queue_is_rg' => $fromRg, 'record_id' => $id,
+                'ticket_id' => $ticket->identifier(), 'old_assignee_id' => $old, 'new_assignee_id' => $target->identifier(), 'from_queue_is_rg' => $fromRg, 'held' => $held, 'record_id' => $id,
             ], actorId: $supervisor->identifier());
 
             return $id;

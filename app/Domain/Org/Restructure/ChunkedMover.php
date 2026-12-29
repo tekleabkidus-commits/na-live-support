@@ -102,7 +102,7 @@ final class ChunkedMover
                     /** @var object{is_rg: bool, department_id: string}|null $fromQueue */
                     $fromQueue = $from === null ? null : DB::table('queues')->where('id', $from)->first(['is_rg', 'department_id']);
                     $inRgQueue = $fromQueue !== null && (bool) $fromQueue->is_rg;
-                    if ($inRgQueue && $deletedDepartmentId !== null && $fromQueue->department_id !== $deletedDepartmentId) {
+                    if ($from !== null && $inRgQueue && $deletedDepartmentId !== null && $fromQueue->department_id !== $deletedDepartmentId) {
                         // N-11: the ticket lies in an is_rg queue that is NOT deleted — it keeps its queue and gets only the new department.
                         $hadHolder = $ticket->assignee_id !== null;
                         $kept = $this->transfer->transfer($ticket, $ordinaryTarget->department_id, $actor, $from, Move::Restructure);

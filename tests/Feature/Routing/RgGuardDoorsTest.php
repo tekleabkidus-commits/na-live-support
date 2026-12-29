@@ -37,7 +37,7 @@ use Illuminate\Support\Facades\DB;
 | queue, department and holder. A ticket is HELD when it sits in the tenant's is_rg queue, or
 | when the RG check names it and the tenant has an is_rg queue. BR-02's ONE exception:
 | an individual manual reassign by RG-permitted staff, audited. A refusal is one neutral
-| answer — the same a ticket outside the actor's scope gets (Doc 08 BR-03).
+| answer with no reason in it: 409 operation_refused at the HTTP doors (Doc 08 BR-03).
 |
 | Rulings recorded here as "advisor ruling, strict reading of Doc 11 BR-02": transfer is
 | refused for everyone; the assign door uses RgFinality's own rule; a held ticket is never
@@ -317,6 +317,66 @@ it('merge: an ordinary ticket merged INTO a ticket in the RG queue is allowed �
     app(MergeTickets::class)->merge([$source], $target, guardActor(PLAIN_STAFF, 'Guard Plain'));
 
     expect(whereItSits($source)['merged_into'])->toBe($target->identifier())->and(whereItSits($target)['queue_id'])->toBe($s['rg']);
+});
+
+it('merge: a FLAGGED customer\'s ticket that lies outside the RG queue may be merged INTO that customer\'s ticket in the RG queue — and into no ordinary one', function () {
+    $s = rgDoorScene();
+    $source = heldTicket($s, 'outside');
+    $target = ordinaryTicket($s, (string) $source->customer_id);
+    app(RoutingPipeline::class)->route($target, 'created');   // the customer is flagged: routing puts this one into the RG queue
+    expect(whereItSits($target)['queue_id'])->toBe($s['rg']);
+    $ordinaryTarget = ordinaryTicket($s, (string) $source->customer_id);
+    $actor = guardActor(PLAIN_STAFF, 'Guard Plain');
+
+    expect(fn () => app(MergeTickets::class)->merge([$source], $ordinaryTarget, $actor))->toThrow(TicketNotActionable::class);
+    app(MergeTickets::class)->merge([$source->fresh()], $target->fresh(), $actor);
+
+    expect(whereItSits($source)['merged_into'])->toBe($target->identifier());
+});
+
+it('a company WITHOUT an RG queue is not blocked: a flagged customer\'s ticket is transferred, assigned and marked as before', function () {
+    $s = rgDoorScene();
+    DB::table('queues')->where('id', $s['rg'])->update(['is_rg' => false]);   // fixture: this company has no special queue
+    $actor = guardActor([...PLAIN_STAFF, 'tickets.spam.mark'], 'Guard Plain Spam');
+    $receiver = guardActor(PLAIN_STAFF, 'Guard Receiver');
+    [$a, $b, $c] = [heldTicket($s, 'outside'), heldTicket($s, 'outside'), heldTicket($s, 'outside')];
+
+    app(TransferTicket::class)->transfer($a, $s['deposits'], $actor);
+    app(AssignTicket::class)->assign($b, $receiver, $actor);
+    app(App\Domain\Tickets\Spam\SpamTicket::class)->mark($c, $actor, 'looks like an advert, not a request');
+
+    expect(whereItSits($a)['department_id'])->toBe($s['deposits'])
+        ->and(whereItSits($b)['assignee_id'])->toBe($receiver->identifier())
+        ->and(whereItSits($c)['status'])->toBe('spam');
+});
+
+it('assign door, the permitted exception: the ticket stays in its queue with the new holder, and the audit row says "held"', function () {
+    $s = rgDoorScene();
+    $ticket = heldTicket($s, 'flagged');
+    $actor = guardActor(RG_STAFF, 'Guard RG');
+    $receiver = guardActor(PLAIN_STAFF, 'Guard Receiver');
+
+    app(AssignTicket::class)->assign($ticket, $receiver, $actor);
+
+    expect(whereItSits($ticket))->toMatchArray(['queue_id' => $s['rg'], 'assignee_id' => $receiver->identifier()]);
+    $row = DB::table('audit_log')->where('action_key', 'routing.manual_reassign')->where('entity_id', $ticket->identifier())->orderByDesc('id')->first();
+    expect((array) json_decode((string) $row->payload, true))->toMatchArray(['held' => true, 'from_queue_is_rg' => true]);
+});
+
+it('reassign (supervisor door), the permitted exception: the ticket leaves the waiting set of its queue, and the audit row says "held", as the assign door does', function () {
+    $s = rgDoorScene();
+    $ticket = heldTicket($s, 'flagged');
+    $waiting = app(App\Domain\Routing\Waiting\WaitingSets::class);
+    $waiting->keepOrAddLast($s['rg'], $ticket->identifier());
+    $actor = guardActor(RG_STAFF, 'Guard RG');
+    $receiver = guardActor(PLAIN_STAFF, 'Guard Receiver');
+
+    app(Reassign::class)->reassign($ticket, $receiver, $actor);
+
+    expect($waiting->position($s['rg'], $ticket->identifier()))->toBeNull()
+        ->and(whereItSits($ticket))->toMatchArray(['queue_id' => $s['rg'], 'assignee_id' => $receiver->identifier()]);
+    $row = DB::table('audit_log')->where('action_key', 'routing.manual_reassign')->where('entity_id', $ticket->identifier())->orderByDesc('id')->first();
+    expect((array) json_decode((string) $row->payload, true))->toMatchArray(['held' => true, 'from_queue_is_rg' => true]);
 });
 
 // ── 7. Restructure wizards (Doc 11 FR-01 / FR-18) ────────────────────────────

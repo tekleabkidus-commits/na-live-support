@@ -131,7 +131,7 @@ final class RgGuard implements MoveGuard
         }
     }
 
-    /** Doc 11 FR-08: the normal routing run places it. See ADR 0038. */
+    /** Doc 11 FR-08: the normal routing run places it. */
     private function rgCheckNegativeOnReroute(): bool
     {
         return true;

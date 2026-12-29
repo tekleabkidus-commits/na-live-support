@@ -15,6 +15,9 @@ declare(strict_types=1);
 |
 | Also pinned: the three SYSTEM moves (the cases the guard lets through without a person) are
 | named by exactly one caller each. Positive controls prove the detectors see a planted writer.
+|
+| LIMIT: the detectors read text for the write forms used under app/ today. A write of one of
+| these columns in another form is not recognised by this sweep.
 */
 
 /**
