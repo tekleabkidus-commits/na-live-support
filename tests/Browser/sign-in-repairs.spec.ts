@@ -8,7 +8,11 @@ import { dismissCoachMarks } from './support/coach';
  *           screens; sign-out empties the device's offline store and works
  *           for a person who ticked "Remember me";
  *  item 7 — an inbox whose session has ended says so in one clear bar and
- *           keeps the text the agent typed.
+ *           keeps the text the agent typed;
+ *  finding B (Doc 02 FR-12, Doc 07 SEC-01) — a page that has learned it is
+ *           signed out hangs up its live connection at once;
+ *  FR-11 ruling 2026-12-29 — an inbox left open, asking only by itself, is
+ *           signed out at the idle limit and says so.
  */
 
 const PASSWORD = 'browser-fixture-password';
@@ -173,4 +177,101 @@ test('item 7: when the session has ended the inbox shows one clear bar and keeps
     await expect(bar.getByRole('link')).toHaveAttribute('href', '/login');
     await expect(page.getByTestId('signed-out-bar')).toHaveCount(1);
     await expect(composer).toHaveValue('my half-written answer');
+});
+
+type LiveView = { channels: string[] } | null;
+const liveView = (page: Page): Promise<LiveView> =>
+    page.evaluate(() => (window as unknown as { __inboxLive: () => LiveView }).__inboxLive());
+
+test('finding B: a page that learns it is signed out hangs up its live connection at once — nothing more arrives on it', async ({
+    page,
+    context,
+}) => {
+    // Sign in on one tab and close it: its own connection is not this test's
+    // subject. The inbox is opened in a fresh tab whose sockets are all watched.
+    const first = await context.newPage();
+    await signIn(first);
+    await first.close();
+    await page.setViewportSize(V1440);
+    const sockets: { closed: boolean }[] = [];
+    page.on('websocket', (socket) => {
+        const entry = { closed: false };
+        sockets.push(entry);
+        socket.on('close', () => (entry.closed = true));
+    });
+    await page.goto('/inbox');
+    await dismissCoachMarks(page);
+    await expect(page.getByTestId('views-rail')).toBeVisible();
+    await expect
+        .poll(() => liveView(page).then((live) => live?.channels.length ?? 0), {
+            message: 'the page never got its live connection',
+            timeout: 15_000,
+        })
+        .toBeGreaterThan(0);
+    expect(sockets.length, 'the inbox opened no socket').toBeGreaterThan(0);
+    expect(sockets.some((socket) => !socket.closed)).toBe(true);
+
+    const views = ['[data-view="unassigned"]', '[data-view]:not([data-view="unassigned"])'];
+    let turn = 0;
+    await expect(async () => {
+        await context.clearCookies();
+        await page
+            .locator(views[turn++ % 2] ?? '')
+            .first()
+            .click();
+        await expect(page.getByTestId('signed-out-bar')).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+
+    // Signed out is known: the socket is closed and the page listens to nothing.
+    await expect.poll(() => sockets.every((socket) => socket.closed)).toBe(true);
+    expect(await liveView(page)).toBeNull();
+});
+
+/** Moves the idle clock of every session of the fixture agent back by nine hours. */
+function ageSessions(): void {
+    artisan(
+        'tinker',
+        '--execute',
+        `
+        $tenant = \\Illuminate\\Support\\Facades\\DB::connection('pgsql_platform')->table('tenants')->where('name','Fixture Operator A')->first();
+        app(\\App\\Support\\Tenancy\\TenantContext::class)->bind($tenant->id, \\App\\Support\\Tenancy\\ResolutionSource::Console);
+        app(\\App\\Support\\Tenancy\\RlsSession::class)->set($tenant->id);
+        $agent = \\App\\Models\\User::query()->where('email','agent@fixture.example')->firstOrFail();
+        $redis = \\Illuminate\\Support\\Facades\\Redis::connection(config('session.connection'));
+        foreach (app(\\App\\Support\\Auth\\Sessions\\SessionRegistry::class)->liveSessionsFor($tenant->id, $agent->identifier()) as $id) {
+            $key = \\App\\Support\\Auth\\Sessions\\TenantPrefixedSessionHandler::keyFor($tenant->id, $id);
+            $data = json_decode((string) $redis->get($key), true);
+            if (! is_array($data)) { continue; }
+            $data['auth.last_activity_at'] = now()->subHours(9)->toIso8601String();
+            $redis->setex($key, 3600, json_encode($data));
+        }
+        `,
+    );
+}
+
+test("FR-11 ruling: an inbox left open — only the page's own requests, nobody working — is signed out at the idle limit and says so", async ({
+    page,
+}) => {
+    await openInbox(page);
+    await page.getByTestId('agent-status').click();
+    await page.locator('[data-status-option="online"]').click();
+    await expect(page.getByTestId('agent-status')).toContainText('Online');
+
+    // Nobody touches the page for "nine hours" (the clock of the stored session
+    // is moved back; an answer on its way can write the old clock again, so the
+    // step repeats). The page's own heartbeat is the only thing that asks.
+    await expect(async () => {
+        ageSessions();
+        await page.evaluate(async () => {
+            const xsrf = decodeURIComponent(/XSRF-TOKEN=([^;]+)/.exec(document.cookie)?.[1] ?? '');
+            await fetch('/inbox/status/heartbeat', {
+                method: 'POST',
+                headers: { Accept: 'application/json', 'X-XSRF-TOKEN': xsrf },
+            });
+        });
+        await expect(page.getByTestId('signed-out-bar')).toBeVisible({ timeout: 4_000 });
+    }).toPass({ timeout: 40_000 });
+
+    await page.goto('/inbox');
+    await expect(page).toHaveURL(/\/login/);
 });

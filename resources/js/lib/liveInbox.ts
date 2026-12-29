@@ -13,6 +13,7 @@ import { useLiveList, type Delta } from '../stores/inbox/liveList';
 import { LiveFeed } from './liveFeed';
 import type { SocketAddress } from './liveSocket';
 import { catchUp, poll, signalDrop, type SyncedState } from './offline';
+import { checkStillSignedIn, signedOut } from './sessionState';
 
 type LiveInboxOptions = {
     /** null = this installation has no WebSocket server; the page asks regularly instead. */
@@ -193,6 +194,9 @@ export function useLiveInbox(options: LiveInboxOptions): {
             onDown: (why) => {
                 connection.live = 'down';
                 rightsStale ||= why === 'access';
+                // The server cuts the connection of a session it has ended: ask, so
+                // the page can say "You are signed out" instead of only "reconnecting".
+                void checkStillSignedIn();
                 if (why === 'access') signalDrop('access', ACCESS_JITTER_MS);
                 else signalDrop('socket-lost');
             },
@@ -221,6 +225,18 @@ export function useLiveInbox(options: LiveInboxOptions): {
         missedList = missedThread = false;
     };
 
+    // Doc 02 FR-12 / Doc 07 SEC-01: a page that has learned it is signed out
+    // stops listening AT ONCE — no customer message arrives on a signed-out
+    // page. It listens again when an answer shows the person is back.
+    watch(signedOut, (out) => {
+        if (out) {
+            stop();
+            connection.live = 'down';
+        } else {
+            start();
+        }
+    });
+
     watch(channels, (next, previous) => {
         if (next.join() !== previous.join()) feed?.listen(next);
     });
@@ -228,6 +244,7 @@ export function useLiveInbox(options: LiveInboxOptions): {
     onMounted(() => {
         start();
         polling = setInterval(() => {
+            if (signedOut.value) return; // nothing to ask: the answer would be "sign in"
             if (connection.live !== 'up' && connection.live !== 'connecting' && !document.hidden) {
                 void poll();
             }

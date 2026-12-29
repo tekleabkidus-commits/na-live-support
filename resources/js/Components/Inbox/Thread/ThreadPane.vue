@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { noteSessionAnswer } from '@/lib/sessionState';
+import { BACKGROUND_REQUEST, noteSessionAnswer } from '@/lib/sessionState';
 // FR-14/FR-15 — the thread (S07 step 10): date separators; FR-14's
 // ticket-BOUNDARY markers (a conversation spans tickets); the Doc 06 FR-11
 // handoff-packet card pinned at its ticket's start, collapsible (AC-08's
@@ -196,7 +196,7 @@ async function refreshQuietly(): Promise<void> {
     }
     const seen = atEnd && document.visibilityState === 'visible';
     if (seen && messages.value[messages.value.length - 1]?.id !== newest) {
-        void markRead(); // it arrived in front of the reader
+        void markRead(true); // it arrived in front of the reader — nobody clicked
     }
 }
 
@@ -210,8 +210,9 @@ let anchoredAt: string | null = null;
 async function load(anchor?: string, quiet = false, keep: string | null = null): Promise<void> {
     const question = ++asked;
     const params = anchor ? `?anchor=${anchor}` : '';
+    // `quiet` = a live event asked, not the person: not activity (Doc 02 FR-11).
     const response = await fetch(`/inbox/thread/${props.conversationId}${params}`, {
-        headers: { Accept: 'application/json' },
+        headers: { Accept: 'application/json', ...(quiet ? BACKGROUND_REQUEST : {}) },
     });
     if (question < answered) {
         return;
@@ -528,7 +529,7 @@ async function openHistory(messageId: string): Promise<void> {
 
 // Opening MARKS READ at the newest message — silently for Read Only (the
 // fourth-sibling consequence: 403 → session-local, zero toasts).
-async function markRead(): Promise<void> {
+async function markRead(byItself = false): Promise<void> {
     const newest = messages.value[messages.value.length - 1];
     if (!newest) {
         return;
@@ -541,6 +542,7 @@ async function markRead(): Promise<void> {
                 'Content-Type': 'application/json',
                 Accept: 'application/json',
                 'X-XSRF-TOKEN': xsrf?.[1] ? decodeURIComponent(xsrf[1]) : '',
+                ...(byItself ? BACKGROUND_REQUEST : {}),
             },
             body: JSON.stringify({ conversation_id: props.conversationId, message_id: newest.id }),
         });

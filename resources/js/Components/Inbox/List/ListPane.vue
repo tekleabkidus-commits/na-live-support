@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { noteSessionAnswer } from '@/lib/sessionState';
+import { BACKGROUND_REQUEST, noteSessionAnswer } from '@/lib/sessionState';
 // R2's contents (S07 step 9): header with the FR-12 total + FR-10 sort
 // override (persisted per view via prefs.sort_overrides), the FR-11 live
 // list (pointer-hold + the "list updated — resort" affordance + §13 polite
@@ -102,15 +102,16 @@ function isPlain(): boolean {
  */
 async function refreshQuietly(): Promise<void> {
     if (list.viewKey !== props.view || loadError.value) {
-        await fetchPage(null);
+        await fetchPage(null, true);
         return;
     }
     const params = listParams();
     const asked = params.toString();
     params.set('limit', String(Math.min(100, Math.max(50, list.order.length))));
     const asOf = list.changes;
+    // Nobody clicked: a live event or a timer asked. Not activity (FR-11).
     const response = await fetch('/inbox/list?' + params.toString(), {
-        headers: { Accept: 'application/json' },
+        headers: { Accept: 'application/json', ...BACKGROUND_REQUEST },
     }).catch(() => null);
     if (noteSessionAnswer(response)) return; // the session ended: the bar says so
     if (response?.status === 404 && props.view.startsWith('queue:')) {
@@ -124,7 +125,8 @@ async function refreshQuietly(): Promise<void> {
     list.reconcile(props.view, page.rows, page.total, page.next_cursor, asOf);
 }
 
-async function fetchPage(cursor: string | null): Promise<void> {
+/** `byItself`: the page asks without the person doing anything (FR-11: not activity). */
+async function fetchPage(cursor: string | null, byItself = false): Promise<void> {
     loading.value = true;
     const heard = connection.deltasHeard;
     const asked = listParams().toString();
@@ -135,7 +137,7 @@ async function fetchPage(cursor: string | null): Promise<void> {
             params.set('cursor', cursor);
         }
         const response = await fetch('/inbox/list?' + params.toString(), {
-            headers: { Accept: 'application/json' },
+            headers: { Accept: 'application/json', ...(byItself ? BACKGROUND_REQUEST : {}) },
         });
         // The session ended: the workspace's one bar says so. The rows already
         // on screen stay — an error state here would be a second, vaguer message.
