@@ -105,7 +105,8 @@ These are technical limits of the code. No document gives the numbers; they are 
   median 1.7 ms, p95 2.4 ms; 500 (the bound) median 7.2 ms, p95 8.2 ms.
 - **A ticket that has a holder is not parked.** `park()` reads the fresh ticket row first. When the error came
   after the assignment was saved, the ticket is not moved, not put in a waiting set and not called parked: the
-  record ends `assigned`, with the step sentence `engine_error_has_holder`; no "parked" audit row is written.
+  record ends `assigned` when this run's own assignment step was saved, and `manual` when the assignee was there
+  before the run; the step sentence is `engine_error_has_holder`; no "parked" audit row is written.
 - **No live default department.** Nothing is then "parked in the default": a ticket that has a queue is recorded as
   not moved (`engine_error_held`); a ticket with no queue is recorded as not placed (`engine_error_unplaced`). A
   ticket with no queue is in no waiting set: the **Unassigned** view is its only screen.

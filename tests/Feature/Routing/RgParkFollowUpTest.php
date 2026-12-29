@@ -548,3 +548,21 @@ it('where a ticket LEAVES a waiting set (each place alone)', function (string $p
     'the dispatcher: a person claimed it first (outcome manual)',
     'the dispatcher: a stale member',
 ]);
+
+it('a ticket a PERSON already holds, whose routing run fails, is not parked either — and the record ends "manual", not "assigned"', function () {
+    $s = rgParkScene();
+    $ticket = rgParkTicket(false);
+    expect(app(RoutingPipeline::class)->route($ticket, 'created')['outcome'])->toBe('waiting');
+    $human = ticketActor(['tickets.view'], 'Fixture Holding Person');
+    DB::connection('pgsql')->statement('UPDATE tickets SET assignee_id = ? WHERE id = ?', [$human->identifier(), $ticket->identifier()]);
+    rgParkBreak('position');
+
+    $result = app(RoutingPipeline::class)->route($ticket->fresh() ?? $ticket, 'automation');
+
+    expect($result['outcome'])->toBe('manual')
+        ->and($result['assigned_to'])->toBe($human->identifier())
+        ->and(followUpErrorStep($result['record_id'])['code'])->toBe('engine_error_has_holder')
+        ->and(rgParkQueueOf($ticket))->toBe($s['general'])
+        ->and(app(ParkedWithError::class)->isParked($ticket->identifier()))->toBeFalse()
+        ->and(followUpParkRows($ticket))->toBe(0);
+});

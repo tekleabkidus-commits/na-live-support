@@ -311,11 +311,14 @@ final class RoutingPipeline
             } catch (Throwable) {
                 // the record then carries no queue
             }
-            $record->step('engine_error', ['error_class' => $e::class, 'held' => false, 'has_holder' => true], 'ENGINE ERROR after the ticket got a holder — nothing was moved; the ticket stays with its holder (FS-04)', 'engine_error_has_holder');
+            $record->step('engine_error', ['error_class' => $e::class, 'held' => false, 'has_holder' => true], 'ENGINE ERROR after the ticket was assigned — nothing was moved; the ticket stays with its assignee (FS-04)', 'engine_error_has_holder');
             Log::error('routing: engine error after the ticket got a holder — nothing was moved (FS-04)', ['ticket_id' => $ticket->identifier(), 'error' => $e->getMessage()]);
-            $recordId = $record->close('assigned', $where['queue_id'] ?? null, $where['department_id'] ?? null, $holder);
+            // "assigned" only when THIS run's own assignment step was saved; a holder from before the run (a person) is "manual".
+            $ownAssignment = in_array('assign.ok', array_column($record->steps(), 'code'), true);
+            $outcome = $ownAssignment ? 'assigned' : 'manual';
+            $recordId = $record->close($outcome, $where['queue_id'] ?? null, $where['department_id'] ?? null, $holder);
 
-            return ['record_id' => $recordId, 'outcome' => 'assigned', 'queue_id' => $where['queue_id'] ?? null, 'department_id' => $where['department_id'] ?? null, 'assigned_to' => $holder];
+            return ['record_id' => $recordId, 'outcome' => $outcome, 'queue_id' => $where['queue_id'] ?? null, 'department_id' => $where['department_id'] ?? null, 'assigned_to' => $holder];
         }
         try {
             $current = $this->currentQueue($ticket);

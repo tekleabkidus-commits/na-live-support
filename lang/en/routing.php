@@ -84,7 +84,7 @@ return [
         'wait' => 'Waiting in the queue — re-evaluated on the next availability event.',
         'engine_error' => 'Engine error — parked in the department default queue. Nothing is lost.',
         'engine_error_unplaced' => 'Engine error — the ticket could not be placed in a queue. It stays where it was.',
-        'engine_error_has_holder' => 'Engine error after the ticket got a holder. Nothing was moved; the ticket stays with its holder.',
+        'engine_error_has_holder' => 'Engine error after the ticket was assigned. Nothing was moved; the ticket stays with its assignee.',
         'engine_error_held' => 'Engine error — the ticket was not moved to the default queue. Nothing is lost.',
         'parked_retry' => 'Tried again after an engine error.',
         'courtesy_hold' => 'The previous assignee is :status — holding :minutes minutes for them before re-routing.',

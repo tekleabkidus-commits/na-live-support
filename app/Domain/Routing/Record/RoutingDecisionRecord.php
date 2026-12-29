@@ -136,7 +136,7 @@ final class RoutingDecisionRecord
         return $this->id;
     }
 
-    /** @return list<array{step: string, input: array<string, mixed>, outcome: string}> */
+    /** @return list<array{step: string, input: array<string, mixed>, outcome: string, code?: string}> */
     public function steps(): array
     {
         return $this->steps;
