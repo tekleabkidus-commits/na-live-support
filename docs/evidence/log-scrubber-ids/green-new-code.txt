@@ -1,0 +1,48 @@
+PHPUnit 12.5.30 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.4.7
+Configuration: /app/phpunit.xml
+
+...........
+   PASS  Tests\Security\LogScrubberTest
+  ✓ it SEC-08: every configured channel carries SecurityLogTap — null a… 1.29s  
+  ✓ it scrubs secret-shaped keys on the rendered sink and passes benign… 0.03s  
+  ✓ it scrubs the webhook auth headers in nested access-log shapes (ste… 0.02s  
+  ✓ it never scrubs identifier suffixes — token_id and key_id stay trac… 0.02s  
+  ✓ it SEC-08/C-14: every rendered record carries trace_id and tenant_i… 0.04s  
+  ✓ it SEC-08/C-14: a trace_id whose digits look like a phone number st… 0.03s  
+  ✓ it SEC-08/C-14: a trace_id whose digits look like a phone number st… 0.03s  
+  ✓ it SEC-08/C-14: a trace_id whose digits look like a phone number st… 0.03s  
+  ✓ it SEC-08: only a value that is an ID and nothing else is left alon… 0.02s  
+  ✓ it a real refused request logs WITH a trace_id and WITHOUT the pres… 0.07s  
+  ✓ it AC-08: seeded credentials from every real flow are absent from t… 4.06s  
+.....
+   PASS  Tests\Security\PhoneEmailScrubberPatternsTest
+  ✓ it SEC-03: near-miss controls survive to the sink — the scanner and… 0.03s  
+  ✓ it SEC-03: phone and email VALUES under innocent keys never reach t… 0.03s  
+  ✓ it SEC-03: phone and email VALUES inside the message string itself…  0.02s  
+  ✓ it SEC-03: benign context survives — UUIDs, timezone offsets, _id k… 0.02s  
+  ✓ it SEC-03: the four DB sinks — per-sink plant→detect→rollback contr… 0.05s  
+....
+   PASS  Tests\Security\LiveSecretValuesScrubTest
+  ✓ it plant → detect → remove: a revealed vault secret is scrubbed und… 0.03s  
+  ✓ it is bounded (≤ 32 values), refuses short values (< 12 chars are n… 0.03s  
+  ✓ it is cleared at exactly the TenantContext clear points — a value r… 0.03s  
+  ✓ it condition (countersign, 2026-09-08): LiveSecretValues::all() has… 0.03s  
+...
+   PASS  Tests\Security\TelegramScrubberPatternsTest
+  ✓ it NFR-06: a bot-token-shaped VALUE under an innocent key never rea… 0.03s  
+  ✓ it NFR-06: a token inside the MESSAGE string is scrubbed — free tex… 0.02s  
+  ✓ it T-07: a Telegram file URL is scrubbed WHOLE — no api.telegram.or… 0.03s  
+.                                          24 / 24 (100%)
+   PASS  Tests\Security\VaultRefScrubberPatternsTest
+  ✓ it RIDER 1 control (P-RIDER1-FIX): a vault:// ref and an encrypter…  0.03s  
+
+  Tests:    24 passed (227 assertions)
+  Duration: 6.06s
+
+
+
+Time: 00:06.011, Memory: 74.50 MB
+
+OK (24 tests, 227 assertions)
