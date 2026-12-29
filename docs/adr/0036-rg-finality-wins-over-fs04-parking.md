@@ -50,3 +50,15 @@ every such ticket: "Engine error — the ticket was not moved to the default que
 
 - An RG ticket that hits an engine error stays with the RG team; a supervisor finds it by its error record.
 - Proof: `tests/Feature/Routing/RgParkFinalityTest.php`.
+
+## Follow-up (same day, after review)
+
+- **Never looping.** A ticket parked with an error is taken out of its queue's waiting set (by `park()` and by
+  `QueueDispatcher`), and the dispatcher goes on with the next ticket. The parked ticket stays in its queue, where
+  people see it. This holds for every queue.
+- **Queryable.** `App\Domain\Routing\Record\ParkedWithError` is the one way to ask "is this ticket parked with an
+  error now": its newest routing decision record ended `parked_error`, and it is still unassigned and open. The state
+  clears by itself when a person takes the ticket, when a later routing run writes a newer record, or when the ticket
+  leaves the open family. A pass that rebuilds waiting sets from the database asks here and leaves such tickets out.
+- The default department is read only when it is needed. "Held" is recorded only after the placement succeeded.
+  A deleted queue counts as no queue.

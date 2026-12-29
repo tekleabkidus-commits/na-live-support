@@ -100,7 +100,7 @@ it('the parked state CLEARS by itself: a later routing run that works, or a pers
         followUpBreakFor('none');   // the fault is gone
         expect(app(RoutingPipeline::class)->route($bad->fresh() ?? $bad, 'unassigned')['outcome'])->toBe('assigned');
     } else {
-        $person = ticketActor(['tickets.view', 'tickets.assign_self'], 'Fixture Follow-Up Person');
+        $person = ticketActor(['tickets.view', 'tickets.assign_self', 'tickets.status.change'], 'Fixture Follow-Up Person');
         app(QueueWriter::class)->addMember($s['general'], $person->identifier(), $s['admin']->identifier());
         app(AgentStatus::class)->set($person, 'online');
         app(App\Domain\Tickets\Assignment\AssignTicket::class)->claim($bad->fresh() ?? $bad, $person);
