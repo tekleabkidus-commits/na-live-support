@@ -17,7 +17,7 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 09 | AI System (Chatbot, Copilot, Supervisor) | **CLOSED/ACCEPTED — advisor closure ruling filed at `docs/S09-ACCEPTANCE.md` (8e82a7a; register 71/23/0 recounted from rows; CI 32951395795 green on 4ab1135; post-close fix folded). Was: BUILT — S09 close-out below (steps 1–14, commits `b5feecf`…`78349a1`). Final 94-id self-audit: 71 DONE / 23 PARTIAL / 0 NOT DONE — every PARTIAL a pre-agreed bucket cited BY NAME ([D10]/[D11]/[D12]/[D13]/[D15]/[D18]/[D19]/[B8]/[OA]); sabotage ledger 16/16 item-by-item; [D09] Doc 08 FR-14 + EC-06 CLOSED, SEC-03 + EC-03 carries DISCHARGED; FR-21 family 7→9 by filed amendment; five countersigned core-edit packets landed (SEC-03 scrubber, SCHEMA AMENDMENT 3, QuotaMeter::headroom, FR-15 metadata, Doc 07 slot fills + Doc 08 chip + Doc 07 bell arms). `ai.providers.manage` NOT seeded — awaits the owner's sign-off row (this section).** | S09 | **AC-01 PARTIAL [D12/D19]; AC-02/03/04/05/06/07/08/09 COVERED; AC-10 PARTIAL [OA]** (traceability rows, all automated) | canonical DOC 09 SUITES command below; governance incident #16 (key stays in service by owner ruling; ROTATE before production — standing row) |
 | 10 | Knowledge Base | **CLOSED/ACCEPTED — advisor closure ruling filed at `docs/S10-ACCEPTANCE.md` (this row's commit; recount 89/89 family-exact, 78/8/0 to the digit, no false DONE; FR-18 + US-04 [D13] flipped DONE at S13's P-KB-VIEWED landing → 80/6/0; ledger 13/13; [D10] 7/7; core edits all countersigned-before-landing; the two owed CI verdicts read once and DISCHARGED under the Option-A ruling — green on Doc 10's own terms, the Doc 07 retry-green 0i pair handed to Doc 07's window as a named finding). Was: BUILT — the S10 STEP 14 close-out section below (steps 0–13b, batches A–D, close-out `03cdfea`)** | S10 | AC-01/02/04/05/06/07/09/10 COVERED; AC-03 PARTIAL [D19]; AC-08 PARTIAL [D15] (traceability rows, all automated) | canonical DOC 10 SUITES command below; standing owner rows 0c (key rotation) + 0d (Addis AI DPA) restated in the acceptance |
 | 11 | Departments, Teams, Queues & Routing | **CLOSED AND ACCEPTED — advisor acceptance at docs/S11-ACCEPTANCE.md (1dc3620); verdict of record CI run 33440243050 on 6492dc9, all stages green. Final register 87 DONE / 3 PARTIAL [D19] / 0 NOT DONE, recounted from rows** | S11 | 10 PLANNED traceability rows (Doc11 AC-01…AC-10, status partial, each naming its flipping step) | canonical DOC 11 SUITES command in the plan §8 |
-| 12 | Automation, SLA, Forms & Custom Fields | **CLOSED AND ACCEPTED — advisor acceptance at docs/S12-ACCEPTANCE.md (f037bc8); final CI verdict of record run 33641590086 GREEN on a86d022, all seven stages. Final register 97 ids: 88 DONE / 9 PARTIAL-with-bucket / 0 NOT DONE, recounted from rows; ledger 10/10; closing set 12/12; core edits 7-for-7 countersigned-before-landing + P-CLS/P-NAV landed under countersign; riders 1-5 + event-family amendments 1-2 confirmed. Was: BUILT — S12 close-out below (close 121a10b, final tree a86d022).** | S12 | 9 PLANNED traceability rows (AC-01…AC-09, flipping per step) | canonical DOC 12 SUITES command in the plan §8 |
+| 12 | Automation, SLA, Forms & Custom Fields | **CLOSED AND ACCEPTED — advisor acceptance at docs/S12-ACCEPTANCE.md (f037bc8); final CI verdict of record run 33641590086 GREEN on a86d022, all seven stages. Final register 97 ids: 88 DONE / 9 PARTIAL-with-bucket / 0 NOT DONE, recounted from rows (since 2026-12-29: 86 DONE / 11 PARTIAL, the survey on Telegram is not built); ledger 10/10; closing set 12/12; core edits 7-for-7 countersigned-before-landing + P-CLS/P-NAV landed under countersign; riders 1-5 + event-family amendments 1-2 confirmed. Was: BUILT — S12 close-out below (close 121a10b, final tree a86d022).** | S12 | 9 PLANNED traceability rows (AC-01…AC-09, flipping per step) | canonical DOC 12 SUITES command in the plan §8 |
 | 13 | Web Chat Widget | **CLOSED AND ACCEPTED — advisor acceptance at docs/S13-ACCEPTANCE.md (this row's commit); verdicts of record: Batch C run 33990000043 (f72da6d), 13b run 34155857302, 13c run 34180127974 (#320), all green on Doc 13's own terms (S10 Option-A), billing annotation none. Final registers recounted from rows by the advisor: 96 ids 72 DONE / 24 PARTIAL / 0 NOT DONE (every PARTIAL bucketed); 75 frames 69 PROVEN / 4 PARTIAL / 1 BUILT / 1 NOT BUILT; ledger 12/12; closing set 15/15; ten core-edit packets under countersign, P-STREAM refused, zero landed-then-escalated. Named findings carried by owner window (D07-N1/N2, D09-N1/N2 + risk row, F-13b-5/6, the AC-03 soak class, F-C4); Doc 13's own: two 0i-class sightings (threshold 3-in-10). Detail below.** |
 | 14 | SMS Notification Module | **BUILT — S14 close-out below (steps 1–14, four batches, commits `54a1cb2`…the close SHA). Final 90-id self-audit: 64 DONE / 26 PARTIAL / 0 NOT DONE — every PARTIAL in a pre-agreed bucket BY NAME ([OA]/[B14-batch]/[D15]/[D16]/[D17]/[D18]/[D19]); sabotage ledger 14/14; the [D14] closing set 16/16 dispositioned; six countersigned core-edit packets landed (P-DLR-AUTH, P-SCRUB-LIVE, P-EXPIRED-CARD, P-TIMELINE-SMS, P-NAV-SMS, P-QUOTA-SMS) + the three filed amendments. R-D14-1 stands: GeezSMS is the gateway of record as an `http_generic` mapping; the rows only a real gateway can prove ride [OA] (unblocker = GeezSMS credentials + a public callback URL); everything else proven against `docker/mocks/sms` named as a FIXTURE, never called the gateway. The full local browser battery is WAIVED by R-D14-8 (it restarts the owner's PC) — CI Stage 4 on the close SHA is its verdict-bearer** | S14 | AC-01…AC-06, AC-08…AC-10 covered; AC-07 PARTIAL [D19] (dev-scale drill in scope, 8,000 at L2 is Doc 19's) | was "NOT STARTED — needs Ethiopian gateway sandbox" since S0; CLOSED/ACCEPTED at acceptance (R-D14-4.16) |
 | 15 | Reporting, Analytics & Dashboards | NOT STARTED | — | — | |
@@ -288,6 +288,13 @@ three missing server parts and six extra points. No CI gate was changed.
 **Proven** — `tests/Browser/inbox-realtime.spec.ts` (11, two browsers, real WebSocket server and workers),
 `tests/Integration/LiveConnectionSocketTest.php` (3, real server), `tests/Feature/Realtime/`,
 `tests/Feature/Inbox/HeldBackCountTest.php`.
+
+**A test that failed by chance — repaired (2026-12-29, test only)** — `LiveConnectionSocketTest` stored the sign-ins of
+its people where only the test looks. The running stack's own every-minute check (`auth:close-ended-connections`) did not
+find them, so it cut them when a minute changed during the test. The same test also cut every real browser on the stack.
+Now it runs that check as the stack does, and it also proves that a person without a sign-in is cut. With three real
+browsers signed in it ran five times, four of them across a minute change: all green, no browser cut
+(`docs/evidence/live-connection-test/`). The app itself had no fault here, and no app code was changed.
 
 **Deferred by the owner until after launch**
 - "Colleague is typing" (Doc 07 FR-16). The server sends no such signal.
@@ -832,6 +839,44 @@ code: all green. Each guard removed alone turns a test red. Output: `docs/eviden
   next message.
 - The SLA time shown in the ticket list can be one event late after a customer's message (older than this fix; the order of
   that event's consumers is pinned by `ReopenConsumerDrillTest`).
+
+## FIRST LIVE DAYS — TWO REPAIRS: SURVEY, FAILED REPLY (2026-12-29; Doc 12 FR-24/FR-25, Doc 07 FR-09/FR-26, Doc 04 FR-13; ADR 0035; not a document close-out)
+
+**1. No survey where the customer cannot answer it.** On Telegram the "how did we do?" question went out as plain text without
+buttons, and nothing listened for an answer. Now the question goes out only on a channel that can bring the answer back
+(`TakesSurveyScore`, ADR 0035): the web chat. **Doc 12 FR-25/T-08/EC-11 on Telegram: NOT BUILT** (buttons, the tap, the "too
+late" answer). Until it is, a Telegram-only company has no customer score, for people and for the AI (Doc 15 BR-05). The survey
+settings screen now says so. In the tables below Doc 12 FR-24, FR-25, US-07, T-08, EC-11, AC-08 and Doc 09 FR-09 went from DONE to
+PARTIAL, and the totals there are corrected.
+
+**2. A failed reply is visible outside the conversation.** The person who wrote it gets a bell (`notify.inbox.reply_failed`), and
+the ticket's row says "Reply failed" in every list, a list of resolved tickets too. The mark goes away when the reply is sent
+again, or when staff write a newer reply after the failure, on the owner's phone too. If that newer reply is canceled before it
+leaves, the mark comes back. A disabled author gets no bell.
+- Limit: replies that failed BEFORE this version get no bell, and their row shows the mark only after the next change on that ticket.
+- Limit: in a SAVED list (resolved tickets are seen only there) an open page shows the mark after the list is loaded again. The page
+  listens to the built-in lists only; this is older than this change.
+- The migration `2026_12_29_000100_inbox_reply_failed` adds one column. It must run before the new code, as in every deploy.
+
+Ruling: `docs/ANSWERS-FROM-DOC-AUTHOR.md` (2026-12-29). Evidence, red and green, and five deliberate breaks that each turn a test
+red: `docs/evidence/survey-failed-reply/`. Two reviews of the first version found more faults; they are repaired
+(`4-review-red.txt`, `4-review-green.txt`) or written down here as limits.
+
+**OPEN OWNER DECISION — a ticket resolved with a reply that never arrived.** Doc 06 BR-04 says "no silent resolves; the customer
+always received something". After "send and resolve" with a failed reply the ticket stays resolved, so BR-04 is NOT met in this
+case. The author sees the bell and the mark. Two other ways were not built: the system opens the ticket again; or the ticket is
+resolved only after the reply has left.
+
+**NOT IN THIS CHANGE — the department of a queued ticket** (Doc 11 A-49, Doc 03 FR-06). Routing still leaves it empty, so staff who may
+see only their department do not see these tickets. A first version is on the branch `claude/queue-gives-department`. It was taken
+out, because it could show gambling-help tickets to staff without the permission (Doc 08 BR-03). It needs a new, approved plan.
+
+**Found on the way, NOT fixed here**
+- The widget's switch for the survey (`behavior.csat`) does nothing.
+- After a failed "send and resolve" the reply clocks go on.
+- The number on the bell changes only when the page is loaded or the bell is opened.
+- No bell asks the notification preferences of Doc 16 T-05 yet, the new one neither.
+- "Send again" on a resolved ticket does not ask whether to open it (Doc 06 EC-08 asks this for new replies only).
 
 ## SEVEN UNSTABLE BROWSER TESTS — THE CAUSES, REPAIRED (2026-12-28; Doc 02 FR-10, Doc 07 FR-12/FR-16/FR-21/FR-29/T-01/T-04/T-07/SEC-01, Doc 12 FR-25/K05, Doc 13 T-08; ADR 0033 changed, ADR 0034; not a document close-out)
 
@@ -2110,7 +2155,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 
 ## SESSION-12 (Doc 12) — STEP 15: CLOSE-OUT (protocol step 6; batch D complete; commit = this section's SHA, GROUNDED BY THE OWNER before the advisor recount)
 
-**Register (97 ids, family-exact against the plan's §1: FR 25 / NFR 6 / US 7 / BR 7 / T 9 / SEC 6 / EC 14 / FS 5 / SS 4 / AC 9 / R 5): **88 DONE / 9 PARTIAL / 0 NOT DONE**.** Every DONE row names at least one test FILE in the tree that names the id in its own `it()` text and ran in this step's battery; every PARTIAL cites a pre-agreed bucket BY NAME (plan §6); no NOT DONE row. Ten ids that no test names literally are dispositioned by STATED COMPOSITION over named executed legs (US-01/03/07, T-01, R-01) or as PARTIAL in a bucket (NFR-01, SEC-04, SS-01, SS-04, R-02) — each note says which.
+**Register (97 ids, family-exact against the plan's §1: FR 25 / NFR 6 / US 7 / BR 7 / T 9 / SEC 6 / EC 14 / FS 5 / SS 4 / AC 9 / R 5): **88 DONE / 9 PARTIAL / 0 NOT DONE**.** **Counted again 2026-12-29: 86 DONE / 11 PARTIAL / 0 NOT DONE** (FR-24, FR-25, US-07, T-08, EC-11, AC-08 went to PARTIAL, ADR 0035). Every DONE row names at least one test FILE in the tree that names the id in its own `it()` text and ran in this step's battery; every PARTIAL cites a pre-agreed bucket BY NAME (plan §6); no NOT DONE row. Ten ids that no test names literally are dispositioned by STATED COMPOSITION over named executed legs (US-01/03/07, T-01, R-01) or as PARTIAL in a bucket (NFR-01, SEC-04, SS-01, SS-04, R-02) — each note says which.
 
 | Id | Status | Proving test file(s) — executed in the step-15 battery | Note |
 |---|---|---|---|
@@ -2137,8 +2182,8 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | FR-21 | DONE | Feature/Forms/TelegramFlowTest.php, Contract/Forms/DualRenderConformanceTest.php |  |
 | FR-22 | DONE | Feature/Forms/FormPublishTest.php, Feature/Forms/SubmissionSnapshotTest.php |  |
 | FR-23 | DONE | Feature/Automation/DoorArmsTest.php, Feature/Forms/FormPublishTest.php | FormPublishTest's FR-23 seeder leg (three forms published + three example rules born inactive; presence wins on re-seed) |
-| FR-24 | DONE | Feature/Csat/TriggerMatrixTest.php |  |
-| FR-25 | DONE | Feature/Csat/CaptureTest.php, Security/CsatSingleResponseTest.php | [D13 seam, S13 close] the B3-S03 star row is RENDERED by the widget — `widget-csat.spec` D16/D17 (radiogroup after resolve; the thread continues). |
+| FR-24 | PARTIAL | Feature/Csat/TriggerMatrixTest.php | **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
+| FR-25 | PARTIAL | Feature/Csat/CaptureTest.php, Security/CsatSingleResponseTest.php | [D13 seam, S13 close] the B3-S03 star row is RENDERED by the widget — `widget-csat.spec` D16/D17 (radiogroup after resolve; the thread continues). **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
 | NFR-01 | PARTIAL [D19] | — | no timing leg taken — the compiled-tree + async-chain STRUCTURE is proven (EngineOrderTest, ActionsTest); the ≤20 ms p99 @200 rules and ≤2 s p95 figures are Doc 19's L2 obligation, stated plainly |
 | NFR-02 | PARTIAL [D19] | Feature/Sla/TimerTest.php | TimerTest proves next-fire-at re-verification + the FS-02 late-not-early shape; the ±30 s accuracy MEASUREMENT under load is [D19] |
 | NFR-03 | PARTIAL [D19] | Feature/Automation/DryRunParityTest.php | DryRunParityTest replays the recorded corpus at dev scale; the 7-day/50k/≤10 s figure is [D19] |
@@ -2151,7 +2196,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | US-04 | DONE | Feature/Forms/TelegramFlowTest.php |  |
 | US-05 | DONE | Feature/Fields/ValueStorageTest.php |  |
 | US-06 | DONE | Feature/Automation/LogElisionTest.php |  |
-| US-07 | DONE | — | TriggerMatrixTest: one-tap prompt + the cooldown re-survey suppression (its FR-24 legs) |
+| US-07 | PARTIAL | — | TriggerMatrixTest: one-tap prompt + the cooldown re-survey suppression (its FR-24 legs) **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
 | BR-01 | DONE | Feature/Automation/EngineOrderTest.php |  |
 | BR-02 | DONE | Feature/Automation/DoorArmsTest.php, Feature/Automation/ActionsTest.php, Security/AutomationNoBypassTest.php |  |
 | BR-03 | DONE | Feature/Sla/SnapshotImmutabilityTest.php, Feature/Automation/ActionsTest.php, Feature/Hours/CalendarTest.php, Isolation/SlaGrantPhysicsTest.php |  |
@@ -2166,7 +2211,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | T-05 | DONE | Feature/Sla/SnapshotImmutabilityTest.php |  |
 | T-06 | DONE | Feature/Macros/ResolverParityTest.php, Feature/Workflow/ScreensTest.php, Security/MacroNoBlankSendTest.php |  |
 | T-07 | DONE | Feature/Forms/TelegramFlowTest.php, Feature/Forms/SubmissionSnapshotTest.php, Contract/Forms/DualRenderConformanceTest.php |  |
-| T-08 | DONE | Feature/Csat/CaptureTest.php | [D13 seam, S13 close] the widget posts the survey through Doc 12's `POST csat` as built (D13-D03). |
+| T-08 | PARTIAL | Feature/Csat/CaptureTest.php | [D13 seam, S13 close] the widget posts the survey through Doc 12's `POST csat` as built (D13-D03). **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
 | T-09 | DONE | Contract/Forms/DualRenderConformanceTest.php |  |
 | SEC-01 | DONE | Feature/Automation/RuleDefinitionTest.php, Security/ActivatorFloorTest.php, Isolation/AutomationGrantPhysicsTest.php |  |
 | SEC-02 | DONE | Isolation/AutomationGrantPhysicsTest.php, Security/WebhookEgressTest.php |  |
@@ -2184,7 +2229,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | EC-08 | DONE | Feature/Fields/LifecycleTest.php, Feature/Fields/DefinitionMatrixTest.php, Isolation/AutomationGrantPhysicsTest.php |  |
 | EC-09 | DONE | Feature/Macros/BundledActionHonestyTest.php, Feature/Fields/CustomerDefinitionsSourceTest.php, Feature/Fields/LifecycleTest.php |  |
 | EC-10 | DONE | Feature/Automation/ScheduleSweepTest.php, Feature/Hours/CalendarTest.php |  |
-| EC-11 | DONE | Feature/Csat/CaptureTest.php |  |
+| EC-11 | PARTIAL | Feature/Csat/CaptureTest.php | **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
 | EC-12 | DONE | Feature/Automation/EngineOrderTest.php |  |
 | EC-13 | DONE | Feature/Automation/ExternalArmsTest.php, Isolation/AutomationGrantPhysicsTest.php |  |
 | EC-14 | DONE | Feature/Automation/ConditionTreeTest.php, Feature/Fields/LifecycleTest.php, Feature/Forms/FormPublishTest.php |  |
@@ -2204,7 +2249,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | AC-05 | DONE | Feature/Macros/PaletteBudgetTest.php, Feature/Macros/BundledActionHonestyTest.php, Feature/Macros/ResolverParityTest.php |  |
 | AC-06 | DONE | Feature/Fields/LifecycleTest.php, Feature/Fields/DefinitionMatrixTest.php |  |
 | AC-07 | DONE | Contract/Forms/DualRenderConformanceTest.php |  |
-| AC-08 | DONE | Feature/Csat/TriggerMatrixTest.php, Feature/Csat/CaptureTest.php, Security/CsatSingleResponseTest.php |  |
+| AC-08 | PARTIAL | Feature/Csat/TriggerMatrixTest.php, Feature/Csat/CaptureTest.php, Security/CsatSingleResponseTest.php | **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
 | AC-09 | DONE | Security/ActivatorFloorTest.php, Security/WebhookEgressTest.php | ActivatorFloorTest + WebhookEgressTest (SEC-02: SSRF rules, url immutable, no direct egress, signed) + ExternalArmsTest EC-13 drill + LogElisionTest; traceability automated/covered |
 | R-01 | DONE | — | matched-count + last-run + revision indicator on the rules list (ScreensTest props; Playwright J2); revision history kept (RuleDefinitionTest) |
 | R-02 | DONE | — | the property library + snapshot physics REAL (SlaClockTest, SnapshotImmutabilityTest, SlaGrantPhysicsTest); the human-readable dispute record is the instance rows — its render is [B12-batch] — **FLIPPED at SESSION-F1 (was: PARTIAL [B12-batch]):** the SLA policies screen redrawn to B9-S07 (register G01–G08: the live example en + am from the clock library, the EC-03 diagram, the FR-11 chip strip, the BR-03 face); the dispute record's human render is the instance rows on the execution detail page (M02, `Pages/Workflow/Execution.vue`); deviations D08/D09/D15–D18 filed |
@@ -2833,7 +2878,7 @@ The command names files later steps create (the record-note precedent): figures 
 | FR-06 | DONE | ClassifyPipelineTest (taxonomy, batch-tail, persist-first) |
 | FR-07 | DONE | TurnDecision — ClassifyPipelineTest incl. the step-14 filed interpretation (any open ticket → no second handoff) |
 | FR-08 | DONE | ChatbotTurnTest + ActionSchemaTest (closed enum, context layers, FR-27 render) |
-| FR-09 | DONE | resolve + 24 h post_resolution (ChatbotTurnTest); the 1-tap CSAT survey LANDED S12 step 12 — armed on ai.resolved, conversation-anchored (RIDER 4), token-bound capture, csat_scored on the resolving decision (tests/Feature/Csat/TriggerMatrixTest.php + CaptureTest; closing row 2 FLIPPED) |
+| FR-09 | PARTIAL | **2026-12-29 (ADR 0035): on Telegram the survey half is NOT BUILT.** resolve + 24 h post_resolution (ChatbotTurnTest); the 1-tap CSAT survey LANDED S12 step 12 — armed on ai.resolved, conversation-anchored (RIDER 4), token-bound capture, csat_scored on the resolving decision (tests/Feature/Csat/TriggerMatrixTest.php + CaptureTest; closing row 2 FLIPPED) |
 | FR-10 | DONE ([D10] CLOSED at S10 step 6) | RetrievalTest + AC-02 over fixture-seeded chunks (published-only, AI-usable, language chain, internal = Copilot-only); LIVE Doc 10 articles feed retrieval through the publish-event consumer — PublishPipelineTest (publish → chunks → swap → the chatbot serves the new version with its version pin; unpublish retires) |
 | FR-11 | DONE | SimulationParityTest (AC-03) + ThresholdPublisher (BR-07) + the Backoffice sliders/simulation (BackofficeConfigTest, ai-backoffice.spec) |
 | FR-12 | DONE — **[D11] FLIPPED at S11 step 8 (P-C4 countersigned):** the handoff template interpolates Doc 11's live band phrase (`QueueWaitVariable`, bands only — SEC-05; ONE line in `HandoffDecision`, the six ChatbotTurnTest pins moved with the interpolation named) | every trigger (ChatbotTurnTest) + the FR-11 packet via createFromHandoff + FR-28 template + decision_id |
@@ -2902,7 +2947,7 @@ The command names files later steps create (the record-note precedent): figures 
 | AC-10 | PARTIAL **[OA]** | metering + quota proven (QuotaEnforcementTest); the monthly invoice reconciliation is the owner's calendar |
 | R-01 … R-06 | DONE (mitigations) | trap fixtures, calibration loop, red-team + runbook, ladder + AI-off operability, quotas + caps, the triad's data products ([D15] renders) |
 
-**Count: 72 DONE / 22 PARTIAL / 0 NOT DONE (FR-12 flipped at S11 step 8; was 71/23)** — the 22 PARTIAL ids, each in a pre-agreed bucket: FR-02 [OA], FR-09 [D12], FR-10 [D10], FR-13 [D11], FR-14 [B8], FR-17 [D15/D12/D16], FR-18 [B8/OA], FR-20 [D10/D15], NFR-01 [D19/OA], NFR-02 [D19], NFR-03 [D19/OA], NFR-07 [D19], T-04 [D13], T-05 [D10], T-08 [D12], SEC-01 [D18], EC-06 [D10], SS-01 [D15/OA], SS-02 [D10], SS-04 [D15], AC-01 [D12/D19], AC-10 [OA]. No PARTIAL without a bucket; no NOT DONE.
+**Count: 72 DONE / 22 PARTIAL / 0 NOT DONE (FR-12 flipped at S11 step 8; was 71/23)** **2026-12-29: FR-09, which went to DONE at S12, is PARTIAL again, as counted here (no survey on Telegram, ADR 0035).** — the 22 PARTIAL ids, each in a pre-agreed bucket: FR-02 [OA], FR-09 [D12], FR-10 [D10], FR-13 [D11], FR-14 [B8], FR-17 [D15/D12/D16], FR-18 [B8/OA], FR-20 [D10/D15], NFR-01 [D19/OA], NFR-02 [D19], NFR-03 [D19/OA], NFR-07 [D19], T-04 [D13], T-05 [D10], T-08 [D12], SEC-01 [D18], EC-06 [D10], SS-01 [D15/OA], SS-02 [D10], SS-04 [D15], AC-01 [D12/D19], AC-10 [OA]. No PARTIAL without a bucket; no NOT DONE.
 
 ### Sabotage ledger — 16/16 item-by-item (captures under `docs/evidence/S09-step*/sabotage-*`)
 1 hash unasserted → step 3 red · 2 enum validation removed → step 3 red · 3 index-time strip disabled → step 5 red · 4 allowlist widened → step 3 red · 5 preemption de-prioritized → step 7 red · 6 RG generated text → step 7 red · 7 Copilot auto-send → step 10 red · 8 citation dropped → step 9 red · 9 switch scope leak → step 8 red · 10 disclosure exempted for one language → step 12a red · 11 egress guard removed → step 1 red · 12 quota post-call → step 8 red · 13 redaction bypassed → step 3 red · 14 digit validator disabled → step 10 red · 15 scrubber stubbed → step 1 red · 16 flipped_at wall-clock → step 8 red after the hardened control (the first attempt stayed green and is filed as INVALID-GREEN-01).
