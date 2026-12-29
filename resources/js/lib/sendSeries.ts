@@ -9,6 +9,10 @@
 // told when an earlier text had already been sent. Reply and note keep their own
 // series: a note written in between forgets nothing about the reply.
 //
+// A text that the agent BEGINS in an empty box is a new text, also with the words of
+// an earlier one: the key the box knew ends there (endSeries). A text that comes back
+// by itself — the saved draft, a kept text, the waiting list — keeps its key.
+//
 // Kept in the connection store (it survives a thread switch and FS-05's remount)
 // and in sessionStorage (it survives a reload of this tab). What is stored is the
 // key and a MARK of the text — its length and a checksum — never the text itself
@@ -26,6 +30,10 @@ export type SendSeries = {
     // answered — the newest last.
     previousKeys: string[];
     attempted: boolean; // a send with this key was started and never clearly answered
+    // The agent has begun a new text in the emptied box since: this key is no longer the
+    // box's. It is kept only for the earlier text itself, should that come back by itself
+    // from the draft the server still holds (endSeries, reviveSeries, settleEnded).
+    ended?: boolean;
 };
 
 const slot = (conversationId: string, mode: 'reply' | 'note'): string =>
@@ -91,7 +99,8 @@ function isSeries(value: unknown): value is SendSeries {
         (v.mode === 'reply' || v.mode === 'note') &&
         Array.isArray(v.previousKeys) &&
         v.previousKeys.every((key) => typeof key === 'string') &&
-        typeof v.attempted === 'boolean'
+        typeof v.attempted === 'boolean' &&
+        (v.ended === undefined || typeof v.ended === 'boolean')
     );
 }
 
@@ -139,7 +148,7 @@ export function seriesFor(
     const mark = textMark(text);
     const key = slot(conversationId, mode);
     const known = connection.sendSeries[key];
-    if (known !== undefined && known.mark === mark) {
+    if (known !== undefined && known.mark === mark && known.ended !== true) {
         return known;
     }
     const before =
@@ -176,26 +185,59 @@ export function adoptSeries(owner: string, conversationId: string, series: SendS
 
 /**
  * A text BEGINS in an empty box, by the agent's own hand: it is a new text, whatever the
- * words. The key the box knew ends here; one that was tried is named as replaced, so the
- * server can say whether that earlier send arrived. (A text that comes back by itself —
- * the saved draft, a kept text, the waiting list — keeps its key: this is not called.)
+ * words. The key the box knew is ENDED: the next send gets its own key and names the ended
+ * one as replaced, so the server can say whether that earlier send arrived. (A text that
+ * comes back by itself — the saved draft, a kept text, the waiting list — is not a
+ * beginning: this is not called.)
+ *
+ * The ended key is not forgotten yet. The earlier text may still be the draft the server
+ * holds, and come back from there: see reviveSeries and settleEnded.
  */
 export function endSeries(owner: string, conversationId: string): void {
     const connection = useInboxConnection();
     let ended = false;
     for (const mode of ['reply', 'note'] as const) {
         const known = connection.sendSeries[slot(conversationId, mode)];
-        if (known === undefined || !known.attempted) continue;
-        connection.sendSeries[slot(conversationId, mode)] = {
-            key: mintIdempotencyKey(),
-            mark: '', // no text has this mark: the next send gets its own key
-            mode,
-            previousKeys: [...known.previousKeys, known.key].slice(-8),
-            attempted: false,
-        };
+        if (known === undefined || !known.attempted || known.ended === true) continue;
+        known.ended = true;
         ended = true;
     }
     if (ended) persist(owner);
+}
+
+/** The reply key of this conversation is ended, and its text may still be the saved draft. */
+export function replyKeyEnded(conversationId: string): boolean {
+    return useInboxConnection().sendSeries[slot(conversationId, 'reply')]?.ended === true;
+}
+
+/**
+ * The saved draft came back by itself and it is the text of the ended key: the server never
+ * got a newer draft, so this IS the earlier text — the same send, under its key.
+ */
+export function reviveSeries(owner: string, conversationId: string, text: string): void {
+    const known = useInboxConnection().sendSeries[slot(conversationId, 'reply')];
+    if (known === undefined || known.ended !== true || known.mark !== textMark(text)) return;
+    known.ended = false;
+    persist(owner);
+}
+
+/**
+ * The server has stored a newer draft (or none) since the reply key was ended: the earlier
+ * text cannot come back by itself any more. What comes back from now on is the new text —
+ * with the same words too — and gets its own key, which names the ended one.
+ */
+export function settleEnded(owner: string, conversationId: string): void {
+    const connection = useInboxConnection();
+    const known = connection.sendSeries[slot(conversationId, 'reply')];
+    if (known === undefined || known.ended !== true) return;
+    connection.sendSeries[slot(conversationId, 'reply')] = {
+        key: mintIdempotencyKey(),
+        mark: '', // no text has this mark
+        mode: 'reply',
+        previousKeys: [...known.previousKeys, known.key].slice(-8),
+        attempted: false,
+    };
+    persist(owner);
 }
 
 /** Sent, or handed to the waiting list: the text is no longer the reply box's. */
@@ -206,7 +248,9 @@ export function dropSeries(owner: string, conversationId: string, mode: 'reply' 
 
 /**
  * The same — for the send that went out under THIS key only. Another text of the
- * conversation may have its key in the slot by now (a late answer): that one stays.
+ * conversation may have its key in the slot by now (a late answer): that one stays, and it
+ * no longer names this key as a send it replaces — this send was answered, or the waiting
+ * list has it, and the agent sees which.
  */
 export function dropSeriesOf(
     owner: string,
@@ -214,25 +258,14 @@ export function dropSeriesOf(
     mode: 'reply' | 'note',
     key: string,
 ): void {
-    if (useInboxConnection().sendSeries[slot(conversationId, mode)]?.key === key) {
-        dropSeries(owner, conversationId, mode);
-    }
-}
-
-/**
- * The send under this key was answered "sent", and the agent sees it in the thread: a text
- * begun meanwhile no longer names it as a send it replaces (there is nothing left to tell).
- */
-export function forgetAnswered(
-    owner: string,
-    conversationId: string,
-    mode: 'reply' | 'note',
-    key: string,
-): void {
     const known = useInboxConnection().sendSeries[slot(conversationId, mode)];
-    if (known === undefined || !known.previousKeys.includes(key)) return;
-    known.previousKeys = known.previousKeys.filter((one) => one !== key);
-    persist(owner);
+    if (known === undefined) return;
+    if (known.key === key) {
+        dropSeries(owner, conversationId, mode);
+    } else if (known.previousKeys.includes(key)) {
+        known.previousKeys = known.previousKeys.filter((one) => one !== key);
+        persist(owner);
+    }
 }
 
 /** Sign-out from a page without the inbox: the stored keys go; there is no page state. */

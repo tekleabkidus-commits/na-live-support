@@ -44,10 +44,12 @@ import {
     adoptSeries,
     dropSeriesOf,
     endSeries,
-    forgetAnswered,
     markAttempted,
+    replyKeyEnded,
+    reviveSeries,
     seriesFor,
     serverForm,
+    settleEnded,
     textMark,
 } from '../../../lib/sendSeries';
 import { useInboxConnection } from '../../../stores/inbox/connection';
@@ -231,11 +233,12 @@ function putBack(text: string): void {
     }
 }
 // Doc 04 T-03: a text that BEGINS in an empty box is a new text — also when it has the
-// words of an earlier one. Its send is never answered with that earlier message.
+// words of an earlier one. Its send is never answered with that earlier message. Empty as
+// the server sees a text: a blank or a line break that stayed behind is no text.
 watch(
     body,
     (value, before) => {
-        if (before === '' && value !== '' && !comingBack) {
+        if (serverForm(before) === '' && serverForm(value) !== '' && !comingBack) {
             endSeries(currentUserId(), props.conversationId);
         }
     },
@@ -275,6 +278,9 @@ async function saveDraft(text: string): Promise<void> {
     // this state too. (A save that never arrives only makes the later clear find nothing.)
     const asked = text === '' ? null : text;
     draftOnServer = asked;
+    // The agent has begun a new text since the reply key was ended: once THIS save is
+    // stored, the earlier text can no longer come back from the server by itself.
+    const newer = replyKeyEnded(props.conversationId);
     // The save did not happen: what the server holds is what it last answered for.
     const notStored = (): void => {
         if (draftOnServer === asked) draftOnServer = draftStored;
@@ -289,8 +295,10 @@ async function saveDraft(text: string): Promise<void> {
             },
             body: JSON.stringify({ body: text || null }),
         });
-        if (response.ok) draftStored = asked;
-        else notStored();
+        if (response.ok) {
+            draftStored = asked;
+            if (newer) settleEnded(currentUserId(), props.conversationId);
+        } else notStored();
         // EC-03: the OTHER TAB hears about the write (last-writer wins —
         // this write IS the latest by construction).
         draftSync?.postMessage({ conversationId: props.conversationId, body: text });
@@ -423,6 +431,8 @@ onMounted(async () => {
                 void saveDraft('');
             } else {
                 applyingSync = true;
+                // The earlier text itself, back from its draft: the same send as before.
+                reviveSeries(currentUserId(), props.conversationId, draft.body);
                 putBack(draft.body);
                 setTimeout(() => (applyingSync = false), 0);
             }
@@ -465,9 +475,13 @@ function removeSent(text: string, intact = true): void {
         return;
     }
     // The agent emptied the box since: what begins like the sent text now is a new text.
-    if (!intact || !body.value.startsWith(text)) return;
-    const rest = body.value.slice(text.length);
-    if (/\n\s*$/.test(text) || /^[ \t\r]*\n/.test(rest)) {
+    // Begins like it — as it was typed, or as the server stores it (the box may have been
+    // filled from the saved draft, which has no blanks at its ends).
+    const asTyped = body.value.startsWith(text);
+    const begins = asTyped ? text : serverForm(text);
+    if (!intact || !body.value.startsWith(begins)) return;
+    const rest = body.value.slice(begins.length);
+    if ((asTyped && /\n\s*$/.test(text)) || /^[ \t\r]*\n/.test(rest)) {
         body.value = rest.replace(/^\s+/, '');
     }
 }
@@ -516,6 +530,8 @@ watch(
         } else {
             removeSent(sent.text, sent.intact ?? true);
         }
+        // It is sent: "Not sent" from another try of it is no longer true.
+        if (body.value !== before) sendFailure.value = null;
         if (body.value !== before && mode.value === 'reply') {
             // Its draft goes with it — now: the box may have been filled from that draft
             // a moment ago, and the page's own slower save is held back then.
@@ -720,7 +736,6 @@ async function send(
         if (response.status === 201 && typeof payload?.message_id === 'string') {
             emit('sent', payload.message_id);
             afterSend(sendMode, text, series.key, artifact, staleDraft);
-            forgetAnswered(currentUserId(), props.conversationId, sendMode, series.key);
             if (payload.superseded?.arrived === true) {
                 connection.previousSent[props.conversationId] = sendMode;
             } else if (payload.superseded?.waiting === true) {
