@@ -3471,3 +3471,33 @@ something") is not met in that case; it stays an open owner decision in `docs/BU
 **How it is built (engineering, not part of the ruling):** the mark goes away when the reply is sent again, or when staff write a
 newer reply after the failure. A disabled author gets no bell. A failure belongs to the ticket the reply answered, by the same
 rule as the reply clocks.
+
+## RULINGS THROUGH THE ADVISOR — the move guard (2026-12-29; CLAUDE.md N-11, Doc 11 BR-02 / FR-08 step 2 / SEC-06 / FR-18, Doc 06 FR-09 / FR-15 / FR-20 / FR-22 / FR-25, Doc 08 BR-03; ADR 0038)
+
+These answers came from the advisor session, which the owner gave the power to answer for him. Where it says
+"interim", the owner has the question in writing and may change the answer.
+
+**The question.** Doc 11 BR-02 says that nothing moves a ticket out of the RG queue, with one exception: an individual
+manual reassign by RG-permitted staff. The documents do not say, door by door, what each ticket operation does.
+
+| # | Operation | Ruling |
+|---|---|---|
+| 1 | Transfer to another department (Doc 06 FR-22; rule transfer, Doc 12 FR-03) | Refused for everyone, RG-permitted staff included. Strict reading of BR-02. |
+| 2 | Give the ticket to a person (Doc 06 FR-15 "others" door, Doc 11 FR-15) | Exactly the rule of `RgFinality::mayDivert`: `supervision.reassign` AND `customers.rg_flag.view`. One rule. Audited as `routing.manual_reassign`. The guard decides by the ACTOR (BR-02's words); the receiver is checked by Doc 06 FR-15's view scope. |
+| 2a | Group assign and group transfer (Doc 06 FR-25) | Refused per item for everyone, RG-permitted staff included: BR-02 excepts only the INDIVIDUAL reassign. Same neutral code as every refused item. |
+| 2b | Claim, and "a reply is a claim" (Doc 06 FR-15 / FR-16) | Both doors ask the guard. A claim moves the ticket nowhere and is permitted. A refused claim never loses the reply. |
+| 4 | Merge (Doc 06 FR-20) | **Interim:** a ticket in the RG queue is never merged INTO an ordinary ticket. An ordinary ticket may be merged into a ticket that sits in the RG queue. For a flagged customer this means: merge only into a ticket in the RG queue. |
+| 5 | Unassign (back to the queue) | Unchanged. The ticket remains in the RG queue (tested). |
+| 7 | Mark as spam (Doc 06 FR-09), single and group | **Interim:** refused for everyone. Such a ticket is ended by RG staff through the normal resolve/close. One condition (`RgGuard::spamOnHeldTicket()`). |
+| 8 | Resolve / close | Single: unchanged. Group resolve and group close (Doc 06 FR-25): **interim:** refused per item, same neutral code as group assign/transfer — RG tickets are ended one at a time. One condition (`RgGuard::bulkEndOnHeldTicket()`). |
+| 9 | Auto-close timer; automation rules that resolve or close | Unchanged in this job. The timer is the normal end of a resolved ticket. |
+| 10 | Delete-department wizard (Doc 11 FR-18) | (a) Tickets in the department's RG queue go to the replacement RG queue; the others go to the chosen target. (b) If a ticket of the department sits in ANOTHER department's RG queue, the wizard moves nothing and stops with a sentence that names no queue (`org.wizard.stopped_open_tickets_must_finish_first`, en + am). To be looked at again when "a ticket takes the department of its queue" is built. |
+
+**Refusals are neutral (Doc 08 BR-03).** A refusal from the guard never says why. The person can see the ticket, so the
+HTTP doors answer `409 operation_refused` with one sentence (en + am) and nothing else; a ticket outside the person's
+scope stays a 404. A group action records `operation_refused` for the item; a rule action ends `failed`.
+
+Further cases are decided separately (owner questions 24 to 26, 28).
+
+**Architecture test now, database check later.** The source sweep (`tests/Security/MoveGuardSweepTest.php`) ships with
+the guard. A database-level check is its own later change with its own ADR (0039 reserved).
