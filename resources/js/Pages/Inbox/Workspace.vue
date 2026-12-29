@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SignedOutBar from '@/Components/Account/SignedOutBar.vue';
 // B1-S01 — the inbox shell (S07 step 8). Doc 07 FR-01/FR-02/FR-03, AC-01.
 //
 // The four breakpoints, off the document's own numbers:
@@ -1389,6 +1390,7 @@ function dismissCoach(): void {
             {{ actionToast }}
         </p>
 
+        <SignedOutBar />
         <TopBar
             :tenant-name="tenantName"
             :health="health"

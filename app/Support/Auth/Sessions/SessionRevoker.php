@@ -11,6 +11,8 @@ use App\Support\Realtime\LiveConnections;
 use App\Support\Tenancy\RunsWithinTenant;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -108,6 +110,11 @@ final class SessionRevoker
     ): array {
         $revoked = [];
 
+        // FR-12/FR-13: "signed out everywhere" must hold against the remember
+        // cookie too — FIRST, and even when no live session is left to revoke
+        // (a person with only a remember cookie is exactly this case).
+        $this->endRememberMe($tenantId, $userId);
+
         foreach ($this->registry->liveSessionsFor($tenantId, $userId) as $sessionId) {
             if ($sessionId === $exceptSessionId) {
                 continue;
@@ -118,6 +125,36 @@ final class SessionRevoker
         }
 
         return $revoked;
+    }
+
+    /**
+     * End "Remember me" for a person: the stored token changes, so every
+     * remember cookie issued before this moment signs nobody in (FR-13 —
+     * StaffUserProvider::retrieveByToken compares against the stored token).
+     *
+     * THE FAULT THIS REPAIRS: a forced sign-out deleted the sessions and left
+     * the token alone, so the old cookie signed the person straight back in.
+     *
+     * ONE TOKEN PER PERSON, not per device: ending it ends it on every device,
+     * the one that asked included — that device stays signed in on its live
+     * session and is simply not remembered after it (owner ruling, accepted).
+     *
+     * NOT called by revoke() itself: the session cap evicts the oldest session
+     * through revoke() during a sign-in, and rotating there would kill the
+     * remember cookie that very sign-in is about to issue. Callers that mean
+     * "this person's access ends" call it: revokeAllFor, and the devices
+     * screen's single sign-out.
+     *
+     * A person with no token keeps none — nothing is invented.
+     */
+    public function endRememberMe(string $tenantId, string $userId): void
+    {
+        $this->withinTenant($tenantId, static function () use ($userId): void {
+            DB::table('users')
+                ->where('id', $userId)
+                ->whereNotNull('remember_token')
+                ->update(['remember_token' => Str::random(60)]);
+        });
     }
 
     /**

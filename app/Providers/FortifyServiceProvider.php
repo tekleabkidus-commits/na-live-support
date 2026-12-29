@@ -8,7 +8,9 @@ use App\Domain\Auth\Login\StaffLoginResolver;
 use App\Domain\Auth\Login\StaffUserProvider;
 use App\Domain\Auth\Widget\VisitorTokenStore;
 use App\Domain\Auth\Widget\WidgetGuard;
+use App\Models\User;
 use App\Support\Audit\AuditLogger;
+use App\Support\Auth\Sessions\RememberLimit;
 use App\Support\Auth\Sessions\SessionMetadataStore;
 use App\Support\Auth\Sessions\SessionRegistry;
 use App\Support\Auth\Sessions\SessionRevoker;
@@ -20,12 +22,15 @@ use App\Support\Realtime\LiveConnections;
 use App\Support\Settings\SettingsRegistry;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Cache\RateLimiter as RateLimiterContract;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Fortify\Fortify;
@@ -62,6 +67,24 @@ final class FortifyServiceProvider extends ServiceProvider
         $this->registerAuthRateLimiter();
         $this->registerTenantPrefixedSessions();
         $this->registerSessionCollaborators();
+        $this->registerRememberLimit();
+    }
+
+    /**
+     * FR-13: a session started by the remember cookie begins when the full
+     * sign-in happened, never "now" (RememberLimit).
+     */
+    private function registerRememberLimit(): void
+    {
+        Event::listen(function (Login $event): void {
+            $guard = auth('staff');
+            $user = $event->user;
+            if ($event->guard !== 'staff' || ! $guard instanceof SessionGuard || ! $guard->viaRemember() || ! $user instanceof User) {
+                return;
+            }
+
+            app(RememberLimit::class)->stampRecalled(request(), $user);
+        });
     }
 
     /**

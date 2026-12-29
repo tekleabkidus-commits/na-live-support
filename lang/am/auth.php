@@ -209,6 +209,20 @@ return [
         'changed_ok' => 'የይለፍ ቃልዎ ተቀይሯል። ሌሎች ክፍለ-ጊዜዎች ወጥተዋል።',
     ],
 
+    // Repair "sign-in" items 5 and 7 (Doc 02 FR-13, Doc 07 SEC-03).
+    'account' => [
+        'label' => 'የእርስዎ መለያ',
+        'security' => 'ደህንነት',
+        'sign_out' => 'ውጣ',
+        'sign_out_failed' => 'መውጣት አልተሳካም። ግንኙነትዎን ያረጋግጡ እና እንደገና ይሞክሩ።',
+        'unsent_warning' => 'ገና ያልተላኩ መልሶች፦ :count። አሁን ከወጡ ይሰረዛሉ።',
+        'stay_signed_in' => 'አልወጣም',
+        'sign_out_anyway' => 'ውጣ እና ሰርዛቸው',
+        'signed_out' => 'ከመለያዎ ወጥተዋል።',
+        'sign_in_again' => 'እንደገና ይግቡ።',
+        'signed_out_hint' => 'መግቢያው በአዲስ ትር ይከፈታል። የጻፉት እዚህ ይቆያል።',
+    ],
+
     'mail' => [
         'reset_subject' => 'የ:workspace የይለፍ ቃልዎን ዳግም ያስጀምሩ',
         'reset_line1' => 'አንድ ሰው የ:workspace መለያዎን የይለፍ ቃል ዳግም ለማስጀመር ጠይቋል።',

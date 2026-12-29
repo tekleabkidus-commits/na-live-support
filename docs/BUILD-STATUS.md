@@ -181,6 +181,42 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## REPAIR — SIGN-IN (2026-12-29; Doc 02 FR-10, FR-11, FR-12, FR-13; Doc 07 SEC-01, SEC-03; not a document close-out)
+
+A repair job with review repairs. Nothing here closes a document.
+
+**What the change does**
+
+| Area | Behaviour now | Where |
+|---|---|---|
+| Staying signed in (FR-10, FR-11) | Every answer to a signed-in person renews the tenant-hint cookie. The limits are `auth.session.idle_minutes` and `auth.session.absolute_hours` | `RenewTenantHint`, `TenantHint::cookie` |
+| Idle limit (FR-11, ruling in `docs/ANSWERS-FROM-DOC-AUTHOR.md`) | Only a person's action counts as activity. The page's own requests (heartbeat, status read, sync poll, socket authorisation, reads marked `X-Background-Request`) are checked for expiry and do not move the idle clock. The inbox marks every request it sends while the person has not touched the page for 10 seconds, and the rights reload after a live event | `EnforceSessionLifetime`, `lib/sessionState.ts`, `lib/liveInbox.ts`, `ListPane.vue`, `ThreadPane.vue` |
+| "Remember me" (FR-13) | The remember cookie lives `auth.session.absolute_hours`. A session it starts counts its absolute limit from the full sign-in, and it ends with that limit | `RememberLimit`, `FortifyServiceProvider`, `EnforceSessionLifetime` |
+| Sign-out (FR-12, FR-13) | "Security" and "Sign out" in the inbox profile menu and the admin headers. Sign-out, signing one device out and a forced sign-out end "Remember me" first, then the session, then tell open pages. `POST /logout` answers 200 `signed_out`, also when the session had already ended | `StaffSessionController::destroy`, `SecuritySessionsController::destroy`, `SessionRevoker::endRememberMe`, `ShareAccountNav`, `Components/Account/AccountLinks.vue` |
+| Offline store on sign-out (Doc 07 SEC-03) | The server is asked first; the device's offline store is emptied after the server said yes. With replies still waiting, the person is told and chooses. `clearOfflineStore()` and `offline.ts` are not changed | `AccountLinks.vue` |
+| Signed-out page (Doc 07 SEC-01) | A refused list or thread request shows one bar: "You are signed out. Sign in again." The typed text stays. The page stops its live connection | `SignedOutBar.vue`, `lib/sessionState.ts`, `lib/liveInbox.ts` |
+
+Owner ruling 2026-12-29: one remember token per person is accepted. Ending "Remember me" for one device ends it on the person's other devices too.
+
+New words in English and Amharic: `auth.account.*` in `lang/en/auth.php` and `lang/am/auth.php`.
+
+**Proof (run locally, 2026-12-29; each new test failed on the code before its repair)**
+
+- `tests/Feature/Auth/SignInRepairsTest.php`: 17 passed.
+- `tests/Feature/Auth/IdleClockBackgroundTest.php`: 11 passed.
+- `tests/Feature/Auth/RememberRecallerTest.php` (older test): its browser now also returns the sign-in-time cookie; passed.
+- `tests/Browser/sign-in-repairs.spec.ts`: 8 passed.
+- `tests/Browser/inbox-realtime.spec.ts` "live events keep arriving and nobody touches the page": passed (failed before the marking: 8 unmarked requests).
+- Two older tests in `inbox-realtime.spec.ts` ended a session by clearing the browser's cookies once. A signed-in answer now renews the cookies, so the step repeats until they stay away (`tests/Browser/support/forgetSignIn.ts`). Their checks are unchanged.
+
+**Known limits**
+
+- `session.lifetime` (env `SESSION_LIFETIME`, default 120 minutes; 720 on live, see `docs/DEPLOY-LARAVEL-CLOUD.md`) is the life of the hint cookie and of an unused session in the store. A person away longer than that signs in again, also with "Remember me". An `auth.session.idle_minutes` above that value has no effect.
+- A remember cookie issued before this change has no sign-in-time cookie beside it. Its owner signs in once more.
+- The Tag manager, Restructure wizard and Customers pages have no shared header, so they have no "Sign out" link yet. The session-ended bar exists only in the inbox.
+- The marking is by time: a request the page sends by itself within 10 seconds of the person's last click, key or scroll counts as the person's.
+- Screens other than the inbox do not mark their requests.
+
 ## LAUNCH PREP — THE INBOX UPDATES BY ITSELF (2026-12-28; Doc 07 FR-04, FR-29, T-02, T-07, EC-08; ADR 0033; not a document close-out)
 
 Owner order: new messages, new tickets, counts, and status or owner changes must appear without a refresh; plus the

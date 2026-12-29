@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Models\User;
+use App\Support\Auth\Sessions\RememberLimit;
 use App\Support\Auth\Sessions\SessionLifetimePolicy;
 use App\Support\Auth\Sessions\SessionRegistry;
 use App\Support\Auth\Sessions\SessionRevoker;
@@ -27,13 +28,29 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * Reversing them would make every session immortal: touch-then-check always sees
  * a session that was active a millisecond ago.
+ *
+ * WHAT COUNTS AS ACTIVITY (owner's ruling given through the advisor,
+ * 2026-12-29, docs/ANSWERS-FROM-DOC-AUTHOR.md; FR-11 itself is silent): only a
+ * request a PERSON caused. The inbox asks the server by itself all day — the
+ * 30-second heartbeat, the status read, the sync poll, the socket
+ * authorisation, list and thread refreshes after a live event. If those
+ * touched the clock, an open and forgotten inbox would never be idle and only
+ * the absolute limit would end it. They are CHECKED (job 1) and not TOUCHED
+ * (job 2), so the idle session is ended by the very request that finds it.
  */
 final class EnforceSessionLifetime
 {
+    /** Set to "1" by the page on a read that a live event or a timer caused. */
+    public const BACKGROUND_HEADER = 'X-Background-Request';
+
+    /** Routes only the page's own polling calls: heartbeat, status read, sync poll. */
+    private const BACKGROUND_ROUTES = ['inbox.status.heartbeat', 'inbox.status', 'inbox.sync'];
+
     public function __construct(
         private readonly SessionLifetimePolicy $policy,
         private readonly SessionRegistry $registry,
         private readonly SessionRevoker $revoker,
+        private readonly RememberLimit $remember,
     ) {}
 
     /**
@@ -54,6 +71,24 @@ final class EnforceSessionLifetime
         $lastActivityAt = $this->timestamp($session->get(SessionLifetimePolicy::LAST_ACTIVITY_AT));
 
         if ($this->policy->hasExpired($establishedAt, $lastActivityAt, $now)) {
+            // FR-13: "Remember me" lives to the ABSOLUTE limit of the full
+            // sign-in and not longer. It ends here — before any page is told —
+            // when that limit is what expired; and it may start no new session
+            // in the rest of this request unless it can still show a full
+            // sign-in inside the limit (RememberLimit). An idle expiry leaves
+            // a remember cookie that can show that able to sign in again.
+            if ($this->policy->exceededAbsolute($establishedAt, $now)) {
+                $this->revoker->endRememberMe($user->tenantId(), $user->identifier());
+            }
+            $guard = auth('staff');
+            $since = $this->remember->since($request, $user);
+            if ($since === null || $this->policy->exceededAbsolute($since, $now)) {
+                if ($guard instanceof \Illuminate\Auth\SessionGuard) {
+                    $request->cookies->remove($guard->getRecallerName());
+                }
+                $this->remember->forget();
+            }
+
             $this->registry->forget($user->tenantId(), $user->identifier(), $session->getId());
             $this->revoker->closeSockets($user->tenantId(), $user->identifier()); // the live connection ends with it
 
@@ -64,7 +99,6 @@ final class EnforceSessionLifetime
             // into a 500. Not cycling is also what FR-13 specifies — remember-me
             // lives to the ABSOLUTE limit by its own cookie lifetime, so an
             // idle expiry must leave it able to re-authenticate.
-            $guard = auth('staff');
             if ($guard instanceof \Illuminate\Auth\SessionGuard) {
                 $guard->forgetUser();
             }
@@ -98,13 +132,22 @@ final class EnforceSessionLifetime
             return redirect()->guest('/login');
         }
 
-        // FR-13: a session created OUTSIDE SessionEstablisher — the remember-
-        // cookie recaller path is the one that exists — arrives with no stamps.
-        // Its absolute clock starts the first time it is seen; without this, a
-        // recaller-established session would never hit the absolute limit,
-        // which FR-13 says applies to EVERY session. Never refreshed once set.
+        // FR-13: the absolute limit applies to EVERY session. A session the
+        // remember cookie starts is stamped at that moment with the time of
+        // the full sign-in (RememberLimit::stampRecalled). Any other session
+        // that arrives with no stamp starts its clock the first time it is
+        // seen. Never refreshed once set.
         if ($establishedAt === null) {
             $session->put(SessionLifetimePolicy::ESTABLISHED_AT, $now->toIso8601String());
+        }
+
+        // ONLY A PERSON'S ACTION IS ACTIVITY (ruling of 2026-12-29, see the
+        // class comment). A request the page makes by itself was CHECKED
+        // above like any other, and stops here: it moves neither the idle
+        // clock nor the devices screen's "last active". The one exception is
+        // a session with no activity mark yet — the clock must start.
+        if ($lastActivityAt !== null && $this->pageAskedByItself($request)) {
+            return $next($request);
         }
 
         $session->put(SessionLifetimePolicy::LAST_ACTIVITY_AT, $now->toIso8601String());
@@ -114,6 +157,23 @@ final class EnforceSessionLifetime
         $this->registry->register($user->tenantId(), $user->identifier(), $session->getId(), $now);
 
         return $next($request);
+    }
+
+    /**
+     * Is this a request the page made WITHOUT the person doing anything?
+     *
+     * Two ways to know. Routes that only ever serve the page's own polling
+     * are listed. Reads that share a route with real actions (a list or
+     * thread refresh after a live event or a timer) are marked by the page
+     * with the header. A client that leaves the header out only keeps ITS
+     * OWN session alive, exactly as before this rule — it gains nothing over
+     * clicking — so the mark needs no protection.
+     */
+    private function pageAskedByItself(Request $request): bool
+    {
+        return $request->headers->get(self::BACKGROUND_HEADER) === '1'
+            || $request->routeIs(...self::BACKGROUND_ROUTES)
+            || $request->is('broadcasting/auth');
     }
 
     private function timestamp(mixed $value): ?CarbonImmutable

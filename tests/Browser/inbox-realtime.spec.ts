@@ -6,6 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { dismissCoachMarks } from './support/coach';
+import { forgetSignIn } from './support/forgetSignIn';
 
 const PASSWORD = 'browser-fixture-password';
 const COMPANY = 'Fixture Live A';
@@ -577,7 +578,7 @@ test('FR-10 / FR-29: another session of this person ends — a page that is stil
 }) => {
     const [stays, ends] = [await signIn(browser, 'two'), await signIn(browser, 'two')];
     // Its session is gone; nobody closed its connection (LiveConnections: a close can fail).
-    await ends.context().clearCookies();
+    await forgetSignIn(ends.context());
     await stays.evaluate(() => {
         const seen = new Set<string>();
         (window as unknown as { states: Set<string> }).states = seen;
@@ -653,7 +654,7 @@ test('FR-29: a page that finds itself signed out does not interrupt a page chang
     browser,
 }) => {
     const page = await signIn(browser, 'one');
-    await page.context().clearCookies();
+    await forgetSignIn(page.context());
     await page.route('**/login', async (route) => {
         await new Promise((resolve) => setTimeout(resolve, 2_000));
         await route.continue();
@@ -667,4 +668,61 @@ test('FR-29: a page that finds itself signed out does not interrupt a page chang
     const going = page.goto('/login'); // rejects when another navigation gets in its way
     await Promise.all([going, answered]);
     await expect(page.locator('#login-email')).toBeVisible();
+});
+
+/** The idle clock of the person's sessions, as the server holds it. */
+function idleClocks(name: string): string {
+    return inCompany(
+        COMPANY,
+        `$u = App\\Models\\User::query()->where('email', '${email(name)}')->firstOrFail();
+$redis = Illuminate\\Support\\Facades\\Redis::connection(config('session.connection'));
+$out = [];
+foreach (app(App\\Support\\Auth\\Sessions\\SessionRegistry::class)->liveSessionsFor($t, $u->identifier()) as $id) {
+    $data = json_decode((string) $redis->get(App\\Support\\Auth\\Sessions\\TenantPrefixedSessionHandler::keyFor($t, $id)), true);
+    $out[] = is_array($data) ? ($data['auth.last_activity_at'] ?? 'none') : 'gone';
+}
+sort($out);
+echo 'CLOCKS:' . implode(',', $out);`,
+    )
+        .split('CLOCKS:')
+        .pop() as string;
+}
+
+test('Doc 02 FR-11: live events keep arriving and nobody touches the page — nothing the page then asks moves the idle clock', async ({
+    browser,
+}) => {
+    const page = await signIn(browser, 'one');
+    const chat = newChat();
+    customersWrite([{ chat, text: `quiet first ${chat}` }]);
+    await openThread(page, `quiet first ${chat}`);
+
+    // The person stops here. Longer than the time a request can still be theirs.
+    await page.waitForTimeout(12_000);
+    const before = idleClocks('one');
+    expect(before).not.toBe('');
+
+    // Events arrive: a new message in the open thread, a new ticket in the list,
+    // and a change of the person's rights.
+    const asked: string[] = [];
+    const unmarked: string[] = [];
+    page.on('request', (request) => {
+        const url = new URL(request.url());
+        if (url.origin !== new URL(page.url()).origin || !url.pathname.startsWith('/inbox')) return;
+        asked.push(url.pathname);
+        if (request.headers()['x-background-request'] !== '1') unmarked.push(url.pathname);
+    });
+    customersWrite([{ chat, text: `quiet second ${chat}` }]);
+    await expect(bubble(page, `quiet second ${chat}`)).toBeVisible(ARRIVES);
+    const other = newChat();
+    customersWrite([{ chat: other, text: `quiet other ${other}` }]);
+    inCompany(
+        COMPANY,
+        `$u = App\\Models\\User::query()->where('email', '${email('one')}')->firstOrFail();
+App\\Events\\Realtime\\AccessChanged::dispatch($t, $u->identifier());`,
+    );
+    await page.waitForTimeout(8_000); // the list's batch, the panel reads, the rights reload
+
+    expect(asked.length, 'the page asked nothing: this test proved nothing').toBeGreaterThan(2);
+    expect(unmarked, 'requests nobody caused went out unmarked').toEqual([]);
+    expect(idleClocks('one'), 'the idle clock moved although nobody acted').toBe(before);
 });

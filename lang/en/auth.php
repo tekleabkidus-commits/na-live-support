@@ -267,6 +267,21 @@ return [
         'changed_ok' => 'Your password has been changed. Other sessions have been signed out.',
     ],
 
+    // Repair "sign-in" items 5 and 7 (Doc 02 FR-13, Doc 07 SEC-03): the account
+    // links every staff screen carries, and the bar an ended session shows.
+    'account' => [
+        'label' => 'Your account',
+        'security' => 'Security',
+        'sign_out' => 'Sign out',
+        'sign_out_failed' => 'Sign-out did not work. Check your connection and try again.',
+        'unsent_warning' => 'Replies not sent yet: :count. If you sign out now, they are deleted.',
+        'stay_signed_in' => 'Stay signed in',
+        'sign_out_anyway' => 'Sign out and delete them',
+        'signed_out' => 'You are signed out.',
+        'sign_in_again' => 'Sign in again.',
+        'signed_out_hint' => 'Sign-in opens in a new tab. What you typed stays here.',
+    ],
+
     // FR-16/FR-17 email copy (§14). :workspace is the operator's name — data,
     // never copy (N-03). `link_fallback` prefixes the raw URL for clients that
     // don't render the button.

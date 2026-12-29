@@ -13,6 +13,7 @@ import { useLiveList, type Delta } from '../stores/inbox/liveList';
 import { LiveFeed } from './liveFeed';
 import type { SocketAddress } from './liveSocket';
 import { catchUp, poll, signalDrop, type SyncedState } from './offline';
+import { BACKGROUND_REQUEST, markRequestsNobodyCaused, signedOut } from './sessionState';
 
 type LiveInboxOptions = {
     /** null = this installation has no WebSocket server; the page asks regularly instead. */
@@ -76,6 +77,7 @@ export function useLiveInbox(options: LiveInboxOptions): {
     let settling: ReturnType<typeof setTimeout> | null = null;
     let opening = true;
     // The page's buttons and saved views may show old rights…
+    markRequestsNobodyCaused(); // Doc 02 FR-11: what the page asks by itself is not activity
     let rightsStale = false;
     // …and these rights decide which TICKETS they see (the view hashes are made from them).
     let scopeChanged = false;
@@ -160,6 +162,8 @@ export function useLiveInbox(options: LiveInboxOptions): {
         router.reload({
             only,
             showProgress: false,
+            // A live event asked for this, not the person: not activity (Doc 02 FR-11).
+            headers: { ...BACKGROUND_REQUEST },
             // The page's own address may be a ticket they may no longer open (EC-01).
             onHttpException: () => {
                 window.location.assign('/inbox');
@@ -220,6 +224,18 @@ export function useLiveInbox(options: LiveInboxOptions): {
         if (missedThread) connection.threadLiveTick += 1;
         missedList = missedThread = false;
     };
+
+    // Doc 02 FR-12 / Doc 07 SEC-01: a page that has learned it is signed out
+    // stops listening AT ONCE — no customer message arrives on a signed-out
+    // page. It listens again when an answer shows the person is back.
+    watch(signedOut, (out) => {
+        if (out) {
+            stop();
+            connection.live = 'down';
+        } else {
+            start();
+        }
+    });
 
     watch(channels, (next, previous) => {
         if (next.join() !== previous.join()) feed?.listen(next);

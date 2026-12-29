@@ -129,27 +129,8 @@ final class SessionEstablisher
             ? new JsonResponse(['status' => 'signed_in'] + $extraPayload)
             : redirect()->intended('/');
 
-        // The hint travels with the same flags as the session cookie: HttpOnly
-        // so script cannot read it, Secure because SEC-06 refuses cleartext
-        // anyway, SameSite=Lax to match FR-10.
-        // Config values cross a type boundary (config() returns mixed), so each
-        // is narrowed with the same defaults config/session.php declares rather
-        // than cast — a malformed value must not silently widen the cookie's
-        // scope.
-        $lifetime = config('session.lifetime');
-        $path = config('session.path');
-        $domain = config('session.domain');
-        $sameSite = config('session.same_site');
-
-        return $response->withCookie(cookie(
-            name: TenantHint::COOKIE,
-            value: $this->hint->sign($tenantId),
-            minutes: is_numeric($lifetime) ? (int) $lifetime : 120,
-            path: is_string($path) && $path !== '' ? $path : '/',
-            domain: is_string($domain) ? $domain : null,
-            secure: true,
-            httpOnly: true,
-            sameSite: is_string($sameSite) && $sameSite !== '' ? $sameSite : 'lax',
-        ));
+        // The hint cookie: one builder (TenantHint::cookie), shared with the
+        // renewal on every signed-in answer (RenewTenantHint).
+        return $response->withCookie($this->hint->cookie($tenantId));
     }
 }

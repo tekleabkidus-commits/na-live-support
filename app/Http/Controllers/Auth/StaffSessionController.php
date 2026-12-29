@@ -13,6 +13,7 @@ use App\Domain\Auth\TwoFactor\PendingChallenge;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Auth\SafeReturnUrl;
+use App\Support\Auth\Sessions\RememberLimit;
 use App\Support\Auth\Sessions\SessionEstablisher;
 use App\Support\Auth\Sessions\SessionRegistry;
 use App\Support\Auth\Sessions\SessionRevoker;
@@ -54,6 +55,8 @@ use Inertia\Response as InertiaResponse;
  */
 final class StaffSessionController extends Controller
 {
+    use \App\Support\Tenancy\RunsWithinTenant;
+
     public function __construct(
         private readonly LoginRecorder $recorder,
         private readonly LockoutManager $lockout,
@@ -263,7 +266,8 @@ final class StaffSessionController extends Controller
         if ($remember) {
             // Full authentication just completed with no challenge owed, so the
             // remember cookie withheld from attempt() is issued here (FR-13).
-            auth('staff')->login($user, true);
+            // FR-13: issued with the absolute limit as its life.
+            app(RememberLimit::class)->signIn($user);
         }
 
         return $this->establisher->establish($request, $user);
@@ -271,8 +275,30 @@ final class StaffSessionController extends Controller
 
     public function destroy(Request $request): JsonResponse|RedirectResponse
     {
-        /** @var User $user */
         $user = auth('staff')->user();
+
+        // The session had already ended (FR-11) when the person pressed "Sign
+        // out": there is nobody to sign out, and that is a success — the
+        // person wanted to be signed out and is.
+        if (! $user instanceof User) {
+            // Nothing changed, so there is nothing to audit: the session's
+            // end was not this request's doing (DeclareAuditAction's
+            // documented noop path).
+            $request->attributes->set('audit.noop', true);
+            app(RememberLimit::class)->forget();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return $request->expectsJson()
+                ? new JsonResponse(['status' => 'signed_out'])
+                : redirect('/');
+        }
+
+        // FR-12/FR-13: "Remember me" ends FIRST — before the session is
+        // dropped and before any page is told. From here on nothing this
+        // browser holds can sign the person in again.
+        $this->revoker->endRememberMe($user->tenantId(), $user->identifier());
+        app(RememberLimit::class)->forget();
 
         $this->recorder->loggedOut($user, $request);
 
@@ -281,7 +307,16 @@ final class StaffSessionController extends Controller
         $this->sessions->forget($user->tenantId(), $user->identifier(), $request->session()->getId());
         $this->revoker->closeSockets($user->tenantId(), $user->identifier());
 
-        auth('staff')->logout();
+        // logout() CYCLES THE REMEMBER TOKEN for a person who has one, which
+        // SAVES the user — and this route binds no tenant, so that write was
+        // refused by the cross-tenant guard and sign-out answered 500 for
+        // everyone who had ticked "Remember me" (the fault VerifyTenantHint
+        // and EnforceSessionLifetime each side-stepped with forgetUser). Here
+        // the cycle is WANTED — a sign-out must kill the remember cookie
+        // (FR-13) — so it runs inside the person's own tenant.
+        $this->withinTenant($user->tenantId(), static function (): void {
+            auth('staff')->logout();
+        });
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountLinks from '@/Components/Account/AccountLinks.vue';
 // FR-03 — the top bar, in the frame's order: tenant identity, global search
 // (⌘K affordance; the palette itself is FR-23–25, step 12), New ticket,
 // channel-health indicator, notification bell with badge (FR-26's surface,
@@ -156,6 +157,10 @@ function toggleDensity(value: 'comfortable' | 'compact'): void {
                         </button>
                     </div>
                 </fieldset>
+                <!-- Repair "sign-in" item 5: the way to the security page and out. -->
+                <div class="mt-3 border-t pt-3" :style="{ borderColor: 'var(--ds-border-soft)' }">
+                    <AccountLinks layout="column" />
+                </div>
             </div>
         </div>
     </header>
