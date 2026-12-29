@@ -725,3 +725,32 @@ it('"is this message still waiting?" — the question both jobs ask — says no 
         ->and($waits($blockedChat))->toBeFalse('the chat is blocked')
         ->and($waits($removed))->toBeFalse('the message was removed');
 });
+
+it('an answer from BEFORE the customer wrote again is not an answer to the new message — the customer is helped', function (): void {
+    $company = looseCompany();
+    $tenantId = $company['tenant'];
+    $phone = looseMessage($tenantId);
+    looseAnswer($tenantId, $phone['conversation'], 'phone');
+    $agent = looseMessage($tenantId);
+    looseAnswer($tenantId, $agent['conversation'], 'agent');
+    switchAiOff();
+    looseCommit([$phone['message'] => 300, $agent['message'] => 300]);
+
+    // The answers are OLDER than the customer's message: ten minutes ago, the message five.
+    DB::connection('pgsql_platform')->update(
+        "UPDATE messages SET created_at = created_at - interval '600 seconds' WHERE conversation_id IN (?, ?) AND author_type = 'agent'",
+        [$phone['conversation']->identifier(), $agent['conversation']->identifier()],
+    );
+
+    try {
+        expect(App\Domain\Ai\Pipeline\TicketlessSweep::stillWaits($phone['message']))->toBeTrue()
+            ->and(App\Domain\Ai\Pipeline\TicketlessSweep::stillWaits($agent['message']))->toBeTrue();
+
+        $output = runTicketlessSweep($tenantId);
+
+        expect(looseTickets($phone['conversation']))->toHaveCount(1, 'an old answer hid a new customer message. '.$output)
+            ->and(looseTickets($agent['conversation']))->toHaveCount(1);
+    } finally {
+        looseDone($tenantId);
+    }
+});

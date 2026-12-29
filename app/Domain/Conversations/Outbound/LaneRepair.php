@@ -29,16 +29,18 @@ use Illuminate\Support\Facades\Log;
  *    back early would change nothing there, but "back in the lane" must mean "due";
  *  - a later part of a split text behind a part that failed for good: the lane DROPPED
  *    it on purpose (LaneWorker::waitBehind) and RetryOutbound brings it back;
- *  - a row of a chat where a NEWER reply has already gone to the customer: it would arrive
- *    out of order (FR-15), perhaps hours late. It is marked failed with the reason
+ *  - a row of a chat where the customer already got something NEWER — a later reply, or
+ *    an answer the account owner typed on the phone: it would arrive out of order
+ *    (FR-15), perhaps hours late. It is marked failed with the reason
  *    `overtaken`, so a person sees it and can send it again;
  *  - a row behind an older reply of the same chat that waits for its retry;
  *  - a row nobody touched for MAX_AGE_HOURS: a reply from last week is not sent to the
- *    customer out of nowhere. `ops:doctor` counts those as lost.
+ *    customer out of nowhere. It stays `queued`; `ops:doctor` shows such replies only
+ *    once its check "replies queued over 5 minutes" is in (a separate change).
  *
  * IT CANNOT SEND TWICE (T-03). It writes a message ID into a list; the only state it
- * changes is "failed" for an overtaken row; it never sends. LaneWorker decides every send from the row's state, and a row
- * that is `sent` is popped unsent. A second entry for one row is only a wasted cycle —
+ * changes is "failed" for an overtaken row; it never sends. LaneWorker decides every
+ * send from the row's state, and a row that is `sent` is popped unsent. A second entry for one row is only a wasted cycle —
  * and there is none, because the repair runs inside `lanes:work`, the one process of a
  * tenant that pops (it holds the tenant's lane lock), and looks before it pushes.
  *
@@ -155,14 +157,24 @@ final class LaneRepair
         return $back;
     }
 
+    /**
+     * Has the customer already got something NEWER in this chat: a later reply that was
+     * sent, or an answer the account owner typed on the phone (stored as an inbound row
+     * with the author `agent`; a note is not an answer)?
+     */
     private function newerOneWasSent(Message $message): bool
     {
         return Message::query()
             ->where('conversation_id', $message->conversation_id)
-            ->where('direction', 'out')
             ->where('id', '>', $message->identifier())
             ->where('created_at', '>=', $message->created_at)
-            ->whereIn('delivery_state', [DeliveryState::Sent->value, DeliveryState::Delivered->value])
+            ->whereNull('deleted_at')
+            ->where(static function ($query): void {
+                $query->where(static fn ($sent) => $sent->where('direction', 'out')
+                    ->whereIn('delivery_state', [DeliveryState::Sent->value, DeliveryState::Delivered->value]))
+                    ->orWhere(static fn ($phone) => $phone->where('direction', 'in')
+                        ->where('author_type', 'agent')->where('kind', '<>', 'note')->where('is_internal', false));
+            })
             ->exists();
     }
 

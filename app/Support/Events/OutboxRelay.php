@@ -10,6 +10,7 @@ use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Redis;
 use Throwable;
 
 /**
@@ -96,8 +97,8 @@ final class OutboxRelay
     /** @var array<string, array{refusals: int, until: float}> company → its rest after a refusal */
     private array $resting = [];
 
-    /** @var array<string, array<class-string, true>> outbox row → the consumers the queue already took */
-    private array $taken = [];
+    /** Since when another session holds the relay's lock (this relay's clock); null = not locked out. */
+    private ?float $lockedOutSince = null;
 
     /** @var Closure(): float seconds on a clock that only goes forward */
     private readonly Closure $clock;
@@ -119,7 +120,9 @@ final class OutboxRelay
      *
      * A company whose row was refused RESTS (REFUSAL_WAIT_SECONDS): its rows are not read
      * at all until the rest is over, so a queue that is away for hours is not asked every
-     * second, and the consumers it did take are not queued again in the meantime.
+     * second. Each try queues ALL consumers of the row again — the relay keeps no memory of
+     * "the queue took this one already", because a queue cache that fell over can come
+     * back empty, and then that memory would be wrong. The rest is what limits the repeats.
      *
      * ONE RELAY AT A TIME. The pass runs under a database lock; a second relay that
      * starts while one is at work does nothing in that pass (returns 0). Two relays on
@@ -138,20 +141,45 @@ final class OutboxRelay
             'outbox relay',
             function () use ($limit, $shouldStop): int {
                 $connection = DB::connection(PlatformConnection::NAME);
+                // Short keepalives on this session: when the network to this relay breaks
+                // without the database hearing of it, the database ends the session after
+                // about half a minute and the lock is free — not after hours.
                 /** @var object{locked: bool} $lock */
-                $lock = $connection->selectOne('SELECT pg_try_advisory_lock(?) AS locked', [self::LOCK_KEY]);
+                $lock = $connection->selectOne(
+                    "SELECT set_config('tcp_keepalives_idle', '10', false), set_config('tcp_keepalives_interval', '5', false),
+                            set_config('tcp_keepalives_count', '3', false), pg_try_advisory_lock(?) AS locked",
+                    [self::LOCK_KEY],
+                );
 
                 if (! $lock->locked) {
+                    $this->lockedOutSince ??= ($this->clock)();
+
                     return 0;
                 }
+
+                $this->lockedOutSince = null;
 
                 try {
                     return $this->relayLocked($limit, $shouldStop);
                 } finally {
-                    $connection->selectOne('SELECT pg_advisory_unlock(?)', [self::LOCK_KEY]);
+                    /** @var object{unlocked: bool|null}|null $unlock */
+                    $unlock = $connection->selectOne('SELECT pg_advisory_unlock(?) AS unlocked', [self::LOCK_KEY]);
+
+                    if ($unlock === null || $unlock->unlocked !== true) {
+                        Log::warning('outbox relay: the lock was not held any more when the pass ended (the database session was replaced during the pass)');
+                    }
                 }
             },
         );
+    }
+
+    /**
+     * For how many seconds every pass of this relay has found the lock taken. 0 = it works.
+     * A relay that is locked out does nothing, and must not look alive (RelayOutbox).
+     */
+    public function lockedOutSeconds(): float
+    {
+        return $this->lockedOutSince === null ? 0.0 : ($this->clock)() - $this->lockedOutSince;
     }
 
     /** @param  (callable(): bool)|null  $shouldStop */
@@ -207,12 +235,13 @@ final class OutboxRelay
 
                 if ($outcome === self::RELAYED) {
                     $relayed++;
-                    unset($this->resting[$row->tenant_id], $this->taken[$row->id]);
+                    unset($this->resting[$row->tenant_id]);
                 } elseif ($outcome === self::QUEUE_REFUSED) {
                     $held[$row->tenant_id] = true;
                     $refusals = ($this->resting[$row->tenant_id]['refusals'] ?? 0) + 1;
                     $wait = self::REFUSAL_WAIT_SECONDS[min($refusals, count(self::REFUSAL_WAIT_SECONDS)) - 1];
                     $this->resting[$row->tenant_id] = ['refusals' => $refusals, 'until' => $now + $wait];
+                    $this->renewQueueConnections();
                 }
             }
 
@@ -325,6 +354,25 @@ final class OutboxRelay
         return self::RELAYED;
     }
 
+    /**
+     * After a refusal the connections to the queue cache are thrown away, so the next try
+     * opens new ones. A long-lived process otherwise keeps a client that broke while the
+     * cache was away, and goes on failing after the cache is back.
+     */
+    private function renewQueueConnections(): void
+    {
+        $queue = config('queue.connections.'.config()->string('queue.default').'.connection');
+        $names = array_unique(array_filter(['horizon', config('horizon.use'), $queue], 'is_string'));
+
+        foreach ($names as $name) {
+            try {
+                Redis::purge($name);
+            } catch (Throwable) {
+                // Not a Redis queue (the sync driver of the tests), or no such connection.
+            }
+        }
+    }
+
     private function countAttempt(string $outboxId): void
     {
         $connection = DB::connection(PlatformConnection::NAME);
@@ -352,18 +400,12 @@ final class OutboxRelay
     private function dispatchConsumers(object $row): bool
     {
         foreach (ConsumerRegistry::consumersFor($row->name) as $consumerClass) {
-            // This relay already handed it over on an earlier try of this row.
-            if (isset($this->taken[$row->id][$consumerClass])) {
-                continue;
-            }
-
             try {
                 $job = new $consumerClass($row->event_id);
                 $job->tenantId = $row->tenant_id;
                 $job->correlationId = $row->correlation_id;
 
                 dispatch($job);
-                $this->taken[$row->id][$consumerClass] = true;
             } catch (Throwable $e) {
                 Log::error('outbox consumer could not be queued — the row stays in the backlog and is tried again (ADR 0037)', [
                     'outbox_id' => $row->id,

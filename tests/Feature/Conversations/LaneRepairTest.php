@@ -431,3 +431,32 @@ test('a reply that waits in a lane is not sent to a customer who was blocked in 
         ->and($reply->refresh()->delivery_state)->toBe('canceled')
         ->and(laneEntries($conversation))->toBe([]);
 });
+
+test('FR-15: a lost reply is NOT sent after the account owner answered from the phone — but a note or a new customer message does not stop it', function () {
+    [$adapter, $repo] = repairLaneFixture();
+    $now = CarbonImmutable::now('UTC');
+    $tenantId = app(TenantContext::class)->tenantId();
+    $inbound = static fn (Conversation $conversation, string $author, string $kind): bool => Illuminate\Support\Facades\DB::table('messages')->insert([
+        'id' => (string) Illuminate\Support\Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $conversation->identifier(),
+        'direction' => 'in', 'author_type' => $author, 'kind' => $kind, 'body' => '[FIXTURE] later', 'is_internal' => $kind === 'note',
+    ]);
+
+    $answered = repairLaneConversation($repo, 'chat-phone-answer');
+    $stale = repairLaneCompose($answered, 'too late now');
+    $noted = repairLaneConversation($repo, 'chat-note-only');
+    $stillWanted = repairLaneCompose($noted, 'still wanted');
+    wipeLanes($answered, $noted);
+
+    $inbound($answered, 'agent', 'text');   // the owner typed on the phone
+    $inbound($noted, 'agent', 'note');      // an internal note
+    $inbound($noted, 'customer', 'text');   // the customer wrote again
+
+    expect(app(LaneRepair::class)->repair($now->addMinutes(3)))->toBe(1)
+        ->and(laneEntries($answered))->toBe([], 'a reply was put back after the owner had already answered from the phone')
+        ->and($stale->refresh()->delivery_state)->toBe('failed_final')
+        ->and($stale->delivery_error['reason'])->toBe('overtaken')
+        ->and(laneEntries($noted))->toBe([$stillWanted->identifier()]);
+
+    app(LaneWorker::class)->processOnce($now->addMinutes(3));
+    expect(repairSentBodies($adapter))->toBe(['still wanted']);
+});

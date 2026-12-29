@@ -311,7 +311,7 @@ it('keeps working when a row was refused more often than its counter can hold (r
     }
 });
 
-it('lets a refused company rest longer each time, and does not queue again what the queue already took', function (): void {
+it('lets a refused company rest longer each time, and queues ALL consumers again at each try — it keeps no memory of what the queue took', function (): void {
     [$tenant, $conversation] = ticketFixture('open');
     $tenantId = $tenant->identifier();
     $eventId = publishedCustomerMessage($tenantId, $conversation);
@@ -337,17 +337,15 @@ it('lets a refused company rest longer each time, and does not queue again what 
         expect(outboxRowOf($eventId)->relay_attempts)->toBe(4, 'a refused row was tried at every pass')
             ->and(outboxRowOf($eventId)->relayed_at)->toBeNull();
 
-        foreach ($consumers as $consumer) {
-            expect(queuedEventIds($queue, $consumer))->toBe($consumer === $last ? [] : [$eventId], $consumer.' was queued again while the row waited for another consumer');
-        }
-
-        // The queue is back and the rest is over: the missing consumer goes, the others not again.
+        // The queue cache falls over and comes back EMPTY: what it "took" before is gone.
         $queue->refuses = null;
+        (fn () => $this->jobs = [])->call($queue);
         $second = 100.0;
         expect(asPlatformWorker(fn (): int => $relay->relayBatch()))->toBe(1);
 
+        // Every consumer is in the queue — also the ones it had taken before the fall.
         foreach ($consumers as $consumer) {
-            expect(queuedEventIds($queue, $consumer))->toBe([$eventId]);
+            expect(queuedEventIds($queue, $consumer))->toBe([$eventId], $consumer.' was not queued again: the relay trusted its memory of a queue that came back empty');
         }
     } finally {
         cleanupTenants([$tenantId]);
@@ -377,6 +375,104 @@ it('does nothing while another relay is at work — two relays never queue the s
         expect(asPlatformWorker(fn (): int => app(OutboxRelay::class)->relayBatch()))->toBe(1)
             ->and(queuedEventIds($queue, TicketReopenConsumer::class))->toBe([$eventId]);
     } finally {
+        cleanupTenants([$tenantId]);
+    }
+});
+
+it('says for how long another session has held the relay lock, so a relay that does nothing does not look alive', function (): void {
+    $second = 0.0;
+    $relay = new OutboxRelay(function () use (&$second): float {
+        return $second;
+    });
+
+    expect($relay->lockedOutSeconds())->toBe(0.0);
+
+    DB::selectOne('SELECT pg_advisory_lock(?)', [OutboxRelay::LOCK_KEY]);
+
+    try {
+        asPlatformWorker(fn (): int => $relay->relayBatch());
+        $second = 45.0;
+        asPlatformWorker(fn (): int => $relay->relayBatch());
+
+        expect($relay->lockedOutSeconds())->toBe(45.0);
+    } finally {
+        DB::selectOne('SELECT pg_advisory_unlock(?)', [OutboxRelay::LOCK_KEY]);
+    }
+
+    // The lock is free again: the relay works, and the count is back at 0.
+    $second = 46.0;
+    asPlatformWorker(fn (): int => $relay->relayBatch());
+
+    expect($relay->lockedOutSeconds())->toBe(0.0);
+
+    // The relay's database session notices a dead network within about half a minute.
+    $idle = asPlatformWorker(fn (): string => (string) DB::connection('pgsql_platform')->selectOne("SELECT current_setting('tcp_keepalives_idle') AS v")->v);
+    expect($idle)->toBe('10');
+});
+
+it('outbox:relay gives no sign of life and warns while another session holds its lock for more than 30 seconds', function (): void {
+    $source = (string) file_get_contents(app_path('Console/Commands/RelayOutbox.php'));
+
+    // The order in the loop: the lock question comes first, the heartbeat only in its "else".
+    expect($source)->toMatch('/lockedOutSeconds\(\).*LOCKED_OUT_WARN_SECONDS.*\$this->warn\(.*\} else \{.*Heartbeat::beat\(Heartbeat::RELAY\)/s')
+        ->and(substr_count($source, 'Heartbeat::beat('))->toBe(1);
+});
+
+it('outbox:relay recovers BY ITSELF after the queue cache was away: the real process, a real Redis, stopped and started', function (): void {
+    [$tenant, $conversation] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    $before = publishedCustomerMessage($tenantId, $conversation);
+    commitFixtures();
+
+    // The real Redis stays up; the relay reaches it through a forwarder that this test
+    // stops and starts. For the relay that is exactly "the queue cache is away / is back".
+    $port = 16000 + random_int(0, 900);
+    $forwarder = static function () use ($port): Process {
+        $process = new Process(['php', base_path('tests/Support/Network/tcp-relay.php'), (string) $port, (string) config('database.redis.durable.host'), (string) config('database.redis.durable.port')]);
+        $process->start();
+        $process->waitUntil(static fn (string $type, string $output): bool => str_contains($output, 'listening'));
+
+        return $process;
+    };
+    $waitFor = static function (Closure $condition, int $seconds): bool {
+        $deadline = hrtime(true) + $seconds * 1e9;
+        while (hrtime(true) < $deadline) {
+            if ($condition()) {
+                return true;
+            }
+            usleep(200_000);
+        }
+
+        return false;
+    };
+
+    $redis = $forwarder();
+    $relay = new Process(['php', 'artisan', 'outbox:relay', '--sleep=1'], base_path(), [
+        'APP_ENV' => 'local', 'DB_DATABASE' => (string) config('database.connections.pgsql.database'),
+        'QUEUE_CONNECTION' => 'redis', 'REDIS_DURABLE_URL' => '', 'REDIS_DURABLE_HOST' => '127.0.0.1', 'REDIS_DURABLE_PORT' => (string) $port,
+        'REDIS_PREFIX' => 'na-test-relay-',
+    ], timeout: 120);
+    $relay->start();
+
+    try {
+        // 1. The cache is there: the event goes through, into the real queue.
+        expect($waitFor(static fn (): bool => outboxRowOf($before)->relayed_at !== null, 30))->toBeTrue('the relay did not relay with the queue cache up: '.$relay->getOutput().$relay->getErrorOutput());
+
+        // 2. The cache is away: a new event is refused and stays in the backlog.
+        $redis->stop(0);
+        bindTenant($tenant);
+        $during = publishedCustomerMessage($tenantId, $conversation);
+        expect($waitFor(static fn (): bool => outboxRowOf($during)->relay_attempts >= 1, 30))->toBeTrue('the relay did not try the event while the cache was away')
+            ->and(outboxRowOf($during)->relayed_at)->toBeNull();
+
+        // 3. The cache is back. Nobody restarts the relay.
+        $redis = $forwarder();
+
+        expect($waitFor(static fn (): bool => outboxRowOf($during)->relayed_at !== null, 40))->toBeTrue('the queue cache is back and the relay still cannot queue: it must be restarted by hand. '.$relay->getErrorOutput())
+            ->and($relay->isRunning())->toBeTrue();
+    } finally {
+        $relay->stop(5);
+        $redis->stop(0);
         cleanupTenants([$tenantId]);
     }
 });

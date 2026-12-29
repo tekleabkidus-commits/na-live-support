@@ -35,12 +35,12 @@ A stop, a crash or a refusing queue before step 3 leaves the row in the backlog.
 next pass does all three steps again. ADR 0011's sentence "a dispatch failure does not
 un-relay the row" is withdrawn; everything else in ADR 0011 stands.
 
-**Repeats (C-09).** A consumer can be queued twice for one event. Within one relay
-process this is rare: the relay remembers which consumers of a refused row the queue
-already took and does not queue those again. After a restart of the relay (the memory
-is gone) the repeat queues ALL of the row's consumers again. That is accepted: zero
-times is the case nothing could repair, and the map's contract is that a consumer is
-idempotent on `event_id` (ADR 0011).
+**Repeats (C-09).** A consumer can be queued twice for one event: each new try of a
+refused row queues ALL of the row's consumers again, also those the queue took before.
+The relay keeps no memory of "already taken" — a queue cache that fell over can come
+back empty, and such a memory would then lose jobs. That is accepted: zero times is
+the case nothing could repair, and the map's contract is that a consumer is idempotent
+on `event_id` (ADR 0011). The growing rest (below) limits how often it happens.
 
 That contract is not kept equally well everywhere, and this ADR does not claim it is.
 Reviewed for this change: the block cascade (`BlockingCascadeConsumer`) was made safe
@@ -51,6 +51,16 @@ and the retarget step of `SlaLifecycleConsumer`. They are listed in BUILD-STATUS
 **One relay at a time.** A pass runs under a database lock. A second `outbox:relay`
 that starts while one is at work does nothing in that pass, so two relays never queue
 the same row twice.
+
+**After a refusal the relay opens new connections to the queue cache.** A long-lived
+process otherwise keeps a client that broke while the cache was away and goes on
+failing after the cache is back. Proven with the real `outbox:relay` and a real Redis
+that is stopped and started (`OutboxQueueRefusalTest`, "recovers BY ITSELF").
+
+**The lock cannot be held by a dead session for long.** The relay's database session
+uses short keepalives, so a network that breaks silently frees the lock in about half a
+minute. A relay that finds the lock taken for more than 30 seconds warns and gives no
+heartbeat, so `ops:doctor`'s line "event relay" turns to a problem.
 
 **A refused company rests.** After a refusal the rows of that company are not read
 again for 1 second, then 2, 5, 15, 30, and at most 60 seconds (the relay's own memory;

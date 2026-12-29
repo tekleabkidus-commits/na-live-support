@@ -8,6 +8,7 @@ use App\Support\Events\OutboxRelay;
 use App\Support\Operations\Heartbeat;
 use Illuminate\Console\Command;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The outbox relay worker (Doc 01 T-03, FS-02; §12's lag budget).
@@ -59,6 +60,9 @@ final class RelayOutbox extends Command
 
     protected $description = 'Relay committed outbox rows to the events log and event queues';
 
+    /** Locked out for longer than this: warn, and stop the sign of life. */
+    private const LOCKED_OUT_WARN_SECONDS = 30;
+
     public function handle(OutboxRelay $relay): int
     {
         $batch = (int) $this->option('batch');
@@ -66,6 +70,7 @@ final class RelayOutbox extends Command
         $once = (bool) $this->option('once');
 
         $waitingAnnounced = false;
+        $lockedOutAnnounced = false;
         $stopping = false;
         $this->trap([SIGTERM, SIGINT], static function () use (&$stopping): void {
             $stopping = true;
@@ -116,8 +121,23 @@ final class RelayOutbox extends Command
                 continue;
             }
             $waitingAnnounced = false;
-            if (! $once) {
-                Heartbeat::beat(Heartbeat::RELAY);
+
+            // Another session holds the relay's lock. For a moment that is a second relay
+            // at work, or a deploy changing over. For longer it means THIS relay does
+            // nothing: say so, and give no sign of life, so that ops:doctor shows it.
+            $lockedOut = $relay->lockedOutSeconds();
+            if ($lockedOut > self::LOCKED_OUT_WARN_SECONDS) {
+                if (! $lockedOutAnnounced) {
+                    $this->warn(sprintf('outbox:relay: another database session holds the relay lock for %d seconds; this relay does nothing.', (int) $lockedOut));
+                    Log::warning('outbox relay is locked out: another database session holds the relay lock', ['seconds' => (int) $lockedOut]);
+                    $lockedOutAnnounced = true;
+                }
+            } else {
+                $lockedOutAnnounced = false;
+
+                if (! $once) {
+                    Heartbeat::beat(Heartbeat::RELAY);
+                }
             }
 
             if ($relayed > 0) {

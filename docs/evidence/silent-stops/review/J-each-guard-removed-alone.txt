@@ -11,3 +11,4 @@ MUTATION: ResumeHandoff: does not come back when busy  ->    Tests:    1 failed,
 MUTATION: ClassifyInboundMessage: does not come back when busy  ->    Tests:    1 failed, 15 passed (116 assertions)
 MUTATION: ClassifyInboundMessage: sweep copy does not look again  ->    Tests:    1 failed, 15 passed (117 assertions)
 MUTATION: sweep: RG handoff stopped by an answer  ->    Tests:    2 failed, 14 passed (110 assertions)
+MUTATION: answer question: 'after the message' removed (an old answer counts)  ->    Tests:    1 failed, 16 passed (122 assertions)
