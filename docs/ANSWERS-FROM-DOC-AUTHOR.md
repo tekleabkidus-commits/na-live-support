@@ -3462,6 +3462,6 @@ timer caused. The devices screen's "last active" follows the same rule.
 **Accepted with the ruling.** A client that leaves the header out only keeps its own session alive, as before this
 ruling. It gains nothing a person could not get by clicking, so the header is not protected.
 
-**Known limits.** `GET /inbox/status` is treated as a background route for every caller. Requests that follow a live
-event and are not marked (the rights reload after a permission change, context-panel reads after a thread refresh) count
-as activity.
+**Known limits.** `GET /inbox/status` is treated as a background route for every caller. The inbox also marks every
+request it sends while the person has not touched the page for 10 seconds; a request the page sends by itself inside
+those 10 seconds counts as the person's.
