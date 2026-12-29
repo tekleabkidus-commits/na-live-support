@@ -1,0 +1,243 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Domain\Telegram\Connections\ConnectionLifecycle;
+use App\Models\TelegramBot;
+use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+
+/*
+|--------------------------------------------------------------------------
+| A connection that does not work must be loud (Doc 05 FR-09, SEC-04, FS-04)
+|--------------------------------------------------------------------------
+|
+| The bell for the people who manage bots; the red banner for everyone who
+| works in the inbox (owner ruling, 2026-12-29).
+*/
+
+/** @return array{0: Tenant, 1: TelegramBot, 2: User, 3: User} tenant, bot, bot manager, agent */
+function alertFixture(): array
+{
+    $tenant = createTenant();
+    activateTenant($tenant);
+    bindTenant($tenant);
+    $bot = TelegramBot::query()->create([
+        'telegram_bot_id' => 8_144_038_611, 'username' => 'fixture_alert_bot', 'display_name' => 'Fixture Alert Bot',
+        'mode' => 'business', 'bot_token' => '8144038611:FAKECREDalertalertalertalertalertaler',
+    ]);
+    $manager = grantPermissions(User::factory()->create(), ['telegram.bots.manage', 'telegram.bots.view', 'telegram.connections.manage', 'tickets.view', 'views.manage'], 'Bot Manager');
+    $agent = grantPermissions(User::factory()->create(), ['tickets.view'], 'Plain Agent');
+
+    return [$tenant, $bot, $manager, $agent];
+}
+
+/** @return array<string, mixed> */
+function alertGrant(bool $canReply = true, bool $enabled = true, string $connection = 'conn-alert-1', int $owner = 800950): array
+{
+    return [
+        'id' => $connection,
+        'user' => ['id' => $owner, 'is_bot' => false, 'first_name' => 'Fixture Desk', 'username' => 'fixture_desk'],
+        'is_enabled' => $enabled, 'can_reply' => $canReply, 'rights' => ['can_reply' => $canReply],
+    ];
+}
+
+/** Everything the outbox holds reaches the inbox consumer, the way the relay and the worker do it — if it is registered. */
+function deliverAlerts(Tenant $tenant): void
+{
+    foreach (DB::table('outbox')->where('name', 'telegram.connection.notified')->orderBy('occurred_at')->get() as $row) {
+        $registered = App\Support\Events\ConsumerRegistry::consumersFor('telegram.connection.notified');
+        if (in_array(App\Jobs\Inbox\ListProjectorConsumer::class, $registered, true)) {
+            $payload = json_decode((string) $row->payload, true);
+            app(App\Domain\Inbox\ReadModels\ListProjector::class)->applyEvent((object) [
+                'id' => $row->id, 'tenant_id' => $tenant->identifier(), 'name' => $row->name, 'payload' => json_encode($payload),
+            ]);
+        }
+    }
+}
+
+/**
+ * Ten minutes have passed. The database stamps the time of a state change and the app cannot write
+ * it (R-19b), so the test moves the limit instead of the clock; the limit itself is pinned below.
+ */
+function tenMinutesLater(): void
+{
+    config(['telegram.pending_alert_minutes' => 0]);
+}
+
+function bells(User $user): array
+{
+    return DB::table('inbox_notifications')->where('user_id', $user->identifier())->orderBy('created_at')->get()
+        ->map(fn (object $r): array => [$r->category, json_decode((string) $r->payload, true)['state'] ?? null])->all();
+}
+
+/** @return list<string> the states the inbox banner shows */
+function bannerStates(Tenant $tenant, User $user, string $path = '/inbox'): array
+{
+    $props = test()->actingAs($user, 'staff')->get('https://localhost'.$path)->assertOk()->viewData('page')['props'];
+    bindTenant($tenant);
+
+    return array_column($props['connectionAlerts'] ?? [], 'state');
+}
+
+it('FR-09: a paused and a disconnected connection each ring the bell of the people who manage bots — and of nobody else', function (): void {
+    [$tenant, $bot, $manager, $agent] = alertFixture();
+    $lifecycle = app(ConnectionLifecycle::class);
+    $lifecycle->applyUpdate($bot->id, alertGrant());
+    $lifecycle->confirm('conn-alert-1', $manager->identifier());
+
+    $lifecycle->applyUpdate($bot->id, alertGrant(canReply: false));
+    $lifecycle->applyUpdate($bot->id, alertGrant(enabled: false));
+    deliverAlerts($tenant);
+    deliverAlerts($tenant); // C-09: the queue may deliver twice
+
+    expect(bells($manager))->toBe([
+        ['notify.telegram.connection_state', 'paused'],
+        ['notify.telegram.connection_state', 'revoked'],
+    ])->and(bells($agent))->toBe([]);
+});
+
+it('FS-04: a connection that keeps switching rings once more as "unstable", not every time', function (): void {
+    [$tenant, $bot, $manager] = alertFixture();
+    $lifecycle = app(ConnectionLifecycle::class);
+    $lifecycle->applyUpdate($bot->id, alertGrant());
+    $lifecycle->confirm('conn-alert-1', $manager->identifier());
+
+    for ($i = 0; $i < 8; $i++) {
+        $lifecycle->applyUpdate($bot->id, alertGrant(canReply: false));
+        $lifecycle->applyUpdate($bot->id, alertGrant());
+    }
+    deliverAlerts($tenant);
+
+    $categories = array_count_values(array_column(bells($manager), 0));
+    expect($categories)->toBe(['notify.telegram.connection_state' => 3, 'notify.telegram.connection_flap_digest' => 1]);
+});
+
+it('SEC-04: a connection waiting for confirmation longer than 10 minutes rings once, however often the check runs', function (): void {
+    [$tenant, $bot, $manager, $agent] = alertFixture();
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant());
+
+    try {
+        expect(config('telegram.pending_alert_minutes'))->toBe(10);
+        runScheduledCommand('telegram:connection-watch');
+        bindTenant($tenant);
+        deliverAlerts($tenant);
+        expect(bells($manager))->toBe([], 'ten minutes have not passed');
+
+        tenMinutesLater();
+        foreach (range(1, 3) as $_) {
+            expect(runScheduledCommand('telegram:connection-watch'))->toBe(0);
+        }
+        bindTenant($tenant);
+        deliverAlerts($tenant);
+
+        expect(DB::table('outbox')->where('name', 'telegram.connection.notified')->count())->toBe(1)
+            ->and(bells($manager))->toBe([['notify.telegram.connection_pending', 'pending']])
+            ->and(bells($agent))->toBe([]);
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+});
+
+it('SEC-04: a paused connection nobody confirmed gets the 10-minute bell too; a confirmed one does not', function (): void {
+    [$tenant, $bot, $manager] = alertFixture();
+    $lifecycle = app(ConnectionLifecycle::class);
+    $lifecycle->applyUpdate($bot->id, alertGrant(canReply: false));
+    $lifecycle->applyUpdate($bot->id, alertGrant(connection: 'conn-alert-2', owner: 800951));
+    $lifecycle->confirm('conn-alert-2', $manager->identifier());
+    $lifecycle->applyUpdate($bot->id, alertGrant(canReply: false, connection: 'conn-alert-2', owner: 800951));
+
+    tenMinutesLater();
+    try {
+        runScheduledCommand('telegram:connection-watch');
+        bindTenant($tenant);
+        deliverAlerts($tenant);
+
+        expect(array_count_values(array_map(fn (array $b): string => (string) $b[1], bells($manager))))
+            ->toBe(['paused' => 2, 'pending' => 1]);
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+});
+
+it('the check runs every minute', function (): void {
+    $events = collect(app(Illuminate\Console\Scheduling\Schedule::class)->events())
+        ->filter(fn ($e): bool => str_contains((string) $e->command, 'telegram:connection-watch'));
+
+    expect($events)->toHaveCount(1)->and($events->first()->expression)->toBe('* * * * *');
+});
+
+it('the red banner shows every connection that does not work, to everyone in the inbox and on the Bots page', function (): void {
+    [$tenant, $bot, $manager, $agent] = alertFixture();
+    $lifecycle = app(ConnectionLifecycle::class);
+
+    $lifecycle->applyUpdate($bot->id, alertGrant());
+    expect(bannerStates($tenant, $agent))->toBe([], 'pending for less than 10 minutes is normal');
+    tenMinutesLater();
+    expect(bannerStates($tenant, $agent))->toBe(['pending']);
+
+    $lifecycle->confirm('conn-alert-1', $manager->identifier());
+    expect(bannerStates($tenant, $agent))->toBe([], 'a working connection is quiet');
+
+    $lifecycle->applyUpdate($bot->id, alertGrant(canReply: false));
+    expect(bannerStates($tenant, $agent))->toBe(['paused'])
+        ->and(bannerStates($tenant, $manager, '/admin/telegram/bots'))->toBe(['paused']);
+
+    $lifecycle->applyUpdate($bot->id, alertGrant(enabled: false));
+    expect(bannerStates($tenant, $agent))->toBe(['revoked'])
+        ->and(bannerStates($tenant, $manager, '/admin/telegram/bots'))->toBe(['revoked']);
+});
+
+it('the banner says when a paused line takes in nothing, because nobody confirmed it', function (): void {
+    [$tenant, $bot, , $agent] = alertFixture();
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: false));
+
+    expect(bannerStates($tenant, $agent))->toBe(['paused_unconfirmed']);
+});
+
+it('the banner ends when the same account is connected again, or its bot is archived', function (): void {
+    [$tenant, $bot, $manager, $agent] = alertFixture();
+    $lifecycle = app(ConnectionLifecycle::class);
+    $lifecycle->applyUpdate($bot->id, alertGrant());
+    $lifecycle->confirm('conn-alert-1', $manager->identifier());
+    $lifecycle->applyUpdate($bot->id, alertGrant(enabled: false));
+    expect(bannerStates($tenant, $agent))->toBe(['revoked']);
+
+    // Telegram gives the same account a NEW connection id.
+    $lifecycle->applyUpdate($bot->id, alertGrant(connection: 'conn-alert-new'));
+    $lifecycle->confirm('conn-alert-new', $manager->identifier());
+    expect(bannerStates($tenant, $agent))->toBe([]);
+
+    $lifecycle->applyUpdate($bot->id, alertGrant(enabled: false, connection: 'conn-alert-new'));
+    expect(bannerStates($tenant, $agent))->toBe(['revoked']);
+    TelegramBot::query()->whereKey($bot->id)->update(['status' => 'archived']);
+    expect(bannerStates($tenant, $agent))->toBe([]);
+});
+
+it('C-08: the banner names the account and speaks the language of the reader', function (): void {
+    [$tenant, $bot, , $agent] = alertFixture();
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: false));
+    $agent->forceFill(['locale' => 'am'])->save();
+
+    $props = test()->actingAs($agent, 'staff')->get('https://localhost/inbox')->assertOk()->viewData('page')['props'];
+    $words = ['account' => 'Fixture Desk', 'bot' => 'fixture_alert_bot'];
+
+    expect($props['connectionAlerts'][0]['text'])->toBe((string) __('telegram.alerts.paused_unconfirmed', $words, 'am'))
+        ->and($props['connectionAlerts'][0]['text'])->toContain('Fixture Desk')
+        ->and($props['connectionAlerts'][0]['text'])->not->toBe((string) __('telegram.alerts.paused_unconfirmed', $words, 'en'));
+});
+
+it('an inbox that is already open learns it from its half-minute signal, and the bell row carries the account name', function (): void {
+    [$tenant, $bot, $manager] = alertFixture();
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: false));
+    deliverAlerts($tenant);
+
+    $beat = test()->actingAs($manager, 'staff')->postJson('https://localhost/inbox/status/heartbeat')->assertOk();
+    bindTenant($tenant);
+    $rows = test()->actingAs($manager, 'staff')->getJson('https://localhost/inbox/notifications')->assertOk();
+    bindTenant($tenant);
+
+    expect($beat->json('connection_alerts.0.state'))->toBe('paused_unconfirmed')
+        ->and($rows->json('notifications.0.account_name'))->toBe('Fixture Desk');
+});

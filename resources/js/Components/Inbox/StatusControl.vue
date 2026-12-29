@@ -8,6 +8,7 @@
 // attribution ("set by Dawit") — surveillance theater is not the point;
 // routing truth is.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import type { ConnectionAlert } from '../Telegram/ConnectionAlerts.vue';
 
 const props = defineProps<{
     t: Record<string, string>;
@@ -27,6 +28,7 @@ let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 // control already owns.
 const emit = defineEmits<{
     (e: 'staleness', payload: { stale: number | null; pending: boolean }): void;
+    (e: 'connection-alerts', alerts: ConnectionAlert[]): void;
 }>();
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
@@ -97,12 +99,14 @@ onMounted(() => {
                 const body = (await response.json().catch(() => null)) as {
                     projector_stale_seconds?: number | null;
                     projector_pending?: boolean;
+                    connection_alerts?: ConnectionAlert[];
                 } | null;
                 if (body !== null) {
                     emit('staleness', {
                         stale: body.projector_stale_seconds ?? null,
                         pending: body.projector_pending ?? false,
                     });
+                    emit('connection-alerts', body.connection_alerts ?? []);
                 }
             });
         }

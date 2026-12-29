@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Inbox;
 
 use App\Domain\Inbox\ReadModels\ProjectorStatus;
 use App\Domain\Inbox\Status\AgentStatus;
+use App\Domain\Telegram\Connections\ConnectionAlerts;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Audit\AuditLogger;
@@ -50,6 +51,9 @@ final class StatusNotificationsController extends Controller
             ->get([
                 'n.id', 'n.category', 'n.ticket_id', 'n.conversation_id', 'n.payload', 'n.read_at', 'n.created_at',
                 't.number as ticket_number', 'a.name as actor_name',
+                // Doc 05 FR-09: which support account a connection row is about.
+                DB::raw("(SELECT c.account_name FROM telegram_business_connections c
+                    WHERE c.connection_id = n.payload->>'connection_id' ORDER BY c.created_at DESC LIMIT 1) AS account_name"),
             ])
             ->all();
 
@@ -150,6 +154,8 @@ final class StatusNotificationsController extends Controller
             'ok' => true,
             'projector_stale_seconds' => $stale,
             'projector_pending' => $pending,
+            // Doc 05 FR-09/SEC-04: an inbox left open all day must still turn red.
+            'connection_alerts' => app(ConnectionAlerts::class)->forBanner(),
         ]);
     }
 

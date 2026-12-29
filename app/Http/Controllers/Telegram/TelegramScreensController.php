@@ -46,6 +46,8 @@ final class TelegramScreensController
             'nav' => $this->shellWords(),
             'can' => $this->can($request, 'Admin/Telegram/Bots'),
             'bots' => $bots,
+            'connectionAlerts' => app(\App\Domain\Telegram\Connections\ConnectionAlerts::class)->forBanner(),
+            'connectionAlertsLink' => __('telegram.alerts.open'),
             'mode' => 'business',
         ]);
     }
