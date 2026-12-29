@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { noteSessionAnswer } from '@/lib/sessionState';
 // FR-14/FR-15 — the thread (S07 step 10): date separators; FR-14's
 // ticket-BOUNDARY markers (a conversation spans tickets); the Doc 06 FR-11
 // handoff-packet card pinned at its ticket's start, collapsible (AC-08's
@@ -215,6 +216,9 @@ async function load(anchor?: string, quiet = false, keep: string | null = null):
     if (question < answered) {
         return;
     }
+    // The session ended: the workspace's one bar says so; the thread and the
+    // typed text stay as they are.
+    if (noteSessionAnswer(response)) return;
     if (!response.ok) {
         if (response.status === 404) {
             // SEC-01: it is not theirs any more, so it does not stay on their screen.

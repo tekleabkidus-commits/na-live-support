@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountLinks from '@/Components/Account/AccountLinks.vue';
 // SESSION-F1 [B9] (frozen B9-S01…S04, the B5-S09 J01 chrome): the Backoffice shell the KB
 // pages share — 52 px top bar + 200 px nav (Organization and People & roles real
 // links, the second since ADR 0022; Channels a heading, with Telegram under it for people
@@ -24,6 +25,7 @@ defineProps<{
         <header class="bo-top">
             <span class="bo-logo">{{ t.nav_backoffice }}</span>
             <h1 class="bo-top-title">{{ title }}</h1>
+            <AccountLinks class="ms-auto" />
         </header>
         <div class="bo-body">
             <nav :aria-label="t.nav_backoffice" class="bo-nav">

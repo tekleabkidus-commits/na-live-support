@@ -151,6 +151,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // signed out when the answer leaves, and gets nothing.
         $middleware->appendToGroup('web', App\Http\Middleware\RenewTenantHint::class);
         $middleware->appendToGroup('web', App\Http\Middleware\ShareTelegramNav::class);
+        $middleware->appendToGroup('web', App\Http\Middleware\ShareAccountNav::class);
         $middleware->appendToGroup('api', App\Http\Middleware\VerifyTenantHint::class);
         $middleware->appendToGroup('api', App\Http\Middleware\RenewTenantHint::class);
 

@@ -229,3 +229,35 @@ it('NEGATIVE CONTROL: revoking sessions of a person with NO remember token does 
 
     expect(signInRepairToken($user))->toBe('');
 });
+
+it('item 5/7: every staff page carries the account words in the person\'s language; a visitor gets none', function (): void {
+    foreach (['en', 'am'] as $locale) {
+        [$tenant, $user] = signInRepairUser("words-{$locale}@fixture.example", ['locale' => $locale]);
+
+        foreach (['first', 'second'] as $request) {
+            // What Octane itself does before each request it serves.
+            (new Laravel\Octane\Listeners\PrepareInertiaForNextOperation)->handle((object) ['sandbox' => app()]);
+            $props = test()->actingAs($user, 'staff')->get('https://localhost/security')->assertOk()->viewData('page')['props'];
+
+            expect($props['account_nav'] ?? null)->toBe([
+                'security_href' => '/security',
+                'sign_in_href' => '/login',
+                'label' => trans('auth.account.label', [], $locale),
+                'security' => trans('auth.account.security', [], $locale),
+                'sign_out' => trans('auth.account.sign_out', [], $locale),
+                'sign_out_failed' => trans('auth.account.sign_out_failed', [], $locale),
+                'signed_out' => trans('auth.account.signed_out', [], $locale),
+                'sign_in_again' => trans('auth.account.sign_in_again', [], $locale),
+                'signed_out_hint' => trans('auth.account.signed_out_hint', [], $locale),
+            ], "the {$request} {$locale} request");
+        }
+        signInRepairForget();
+    }
+
+    expect(trans('auth.account.signed_out', [], 'en').' '.trans('auth.account.sign_in_again', [], 'en'))
+        ->toBe('You are signed out. Sign in again.')
+        ->and(trans('auth.account.sign_out', [], 'am'))->not->toBe(trans('auth.account.sign_out', [], 'en'));
+
+    $visitor = test()->get('https://localhost/login')->assertOk()->viewData('page')['props'];
+    expect($visitor['account_nav'] ?? null)->toBeNull();
+});

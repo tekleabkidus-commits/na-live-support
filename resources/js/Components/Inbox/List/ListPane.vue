@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { noteSessionAnswer } from '@/lib/sessionState';
 // R2's contents (S07 step 9): header with the FR-12 total + FR-10 sort
 // override (persisted per view via prefs.sort_overrides), the FR-11 live
 // list (pointer-hold + the "list updated — resort" affordance + §13 polite
@@ -111,6 +112,7 @@ async function refreshQuietly(): Promise<void> {
     const response = await fetch('/inbox/list?' + params.toString(), {
         headers: { Accept: 'application/json' },
     }).catch(() => null);
+    if (noteSessionAnswer(response)) return; // the session ended: the bar says so
     if (response?.status === 404 && props.view.startsWith('queue:')) {
         list.removedViewToast = true; // EC-09
         return;
@@ -133,6 +135,9 @@ async function fetchPage(cursor: string | null): Promise<void> {
         const response = await fetch('/inbox/list?' + params.toString(), {
             headers: { Accept: 'application/json' },
         });
+        // The session ended: the workspace's one bar says so. The rows already
+        // on screen stay — an error state here would be a second, vaguer message.
+        if (noteSessionAnswer(response)) return;
         if (!response.ok) {
             // S11 step 11a (Doc 07 EC-09 / Doc 11 EC-07): a queue view answering 404 is GONE —
             // membership ended (pull-in expiry, removal, queue deleted). The drawn toast +

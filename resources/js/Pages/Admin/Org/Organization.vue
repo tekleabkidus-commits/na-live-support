@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountLinks from '@/Components/Account/AccountLinks.vue';
 // Doc 11 §8/§9/§13 — Backoffice → Organization (S11 step 12; B5-S09 J01–J15 at full
 // fidelity, tokens only). The page carries its DRAWN chrome (52px topbar + the 200px
 // Backoffice nav with Organization active); Doc 16 owns the real Backoffice shell later.
@@ -282,6 +283,7 @@ function strategyLabel(strategy: string): string {
                 >{{ t.nav.backoffice }}</span
             >
             <h1 class="text-sm font-semibold">{{ t.title }}</h1>
+            <AccountLinks class="ms-auto" />
         </header>
         <div class="flex min-h-0 flex-1">
             <!-- J01: the 200px Backoffice nav — Organization active; siblings drawn, not linked (their docs own them). -->

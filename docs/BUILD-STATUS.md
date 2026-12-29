@@ -147,6 +147,41 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## REPAIR — SIGN-IN (2026-12-29; Doc 02 FR-10, FR-11, FR-12, FR-13; Doc 07 SEC-03, FR-29; not a document close-out)
+
+A repair job of four items. Nothing here closes a document.
+
+**What was wrong, confirmed in the code first**
+
+| # | Fault | Cause found |
+|---|---|---|
+| 4 | The inbox died two hours after sign-in | The `na_tenant_hint` cookie was written only at sign-in, with `session.lifetime` (120 min). After that the server could not tell which company the session belonged to, and every request was sent to the sign-in page |
+| 5 | No way to sign out; a reviewer expected sign-out to fail for a "Remember me" user | No screen had a sign-out control. The reviewer was right: `POST /logout` answered 500 for a person with a remember token, because the guard saves the user with no company bound |
+| 6 | "Remember me" survived a forced sign-out | `SessionRevoker::revokeAllFor` ended the sessions and left the remember token as it was; the old cookie signed the person in again |
+| 7 | A signed-out inbox said nothing | A refused list or thread request is a redirect to the sign-in page; the page read it as an empty answer and stayed silent |
+
+**What was built**
+
+- `RenewTenantHint` middleware (web + api groups): every answer to a signed-in person carries a fresh hint cookie. A guest or refused answer gets none. The real limits stay `auth.session.idle_minutes` and `auth.session.absolute_hours` (`EnforceSessionLifetime`, unchanged).
+- `StaffSessionController::destroy` signs out inside the person's own company, so the remember token is changed and the answer is 204, not 500.
+- `SessionRevoker::endRememberMe`: called by `revokeAllFor` (forced sign-out, password change, "sign out other devices") and by the single-device sign-out on the Security page. Owner ruling 2026-12-29: one token per person is accepted — these actions also end "Remember me" on the person's own device.
+- `ShareAccountNav` middleware + `Components/Account/AccountLinks.vue`: "Security" and "Sign out" in the inbox profile menu and in the headers of the admin shells (`Backoffice/BackofficeShell`, `Rbac/BackofficeShell`, `Ai/AiSettingsShell`, `Admin/Org/Organization`; the Telegram screens use the first). Sign-out calls `clearOfflineStore()` (unchanged, Doc 07 SEC-03), then `POST /logout`.
+- `lib/sessionState.ts` + `Components/Account/SignedOutBar.vue`: a list or thread request refused because the session ended shows one bar, "You are signed out. Sign in again." The link opens in a new tab; the typed text stays. `ComposerPane.vue` and `offline.ts` are not changed.
+- New words in `lang/en/auth.php` and `lang/am/auth.php` (`auth.account.*`).
+
+**Proof (run locally, 2026-12-29)**
+
+- `tests/Feature/Auth/SignInRepairsTest.php`: on the old code 4 failed, 2 passed; on the new code 7 passed (44 assertions).
+- `tests/Browser/sign-in-repairs.spec.ts`: on the old screens 4 failed; on the new screens 4 passed, three runs in a row.
+
+**Known and not changed (outside the four items)**
+
+- "Remember me" cannot bring a person back after more than two hours away: the remember cookie needs the hint cookie, and the hint lives `session.lifetime` (120 min) past the last answer.
+- The session store keeps a session for `session.lifetime` (120 min) without use. An `auth.session.idle_minutes` above 120 therefore has no effect.
+- `SessionRevoker::revokeEntireTenant` does not change remember tokens.
+- The Tag manager, Restructure wizard and Customers pages have no shared header, so they have no "Sign out" link yet. The session-ended bar exists only in the inbox.
+- Sending a message while signed out is still handled by the composer's own code (another repair owns it).
+
 ## LAUNCH PREP — THE INBOX UPDATES BY ITSELF (2026-12-28; Doc 07 FR-04, FR-29, T-02, T-07, EC-08; ADR 0033; not a document close-out)
 
 Owner order: new messages, new tickets, counts, and status or owner changes must appear without a refresh; plus the

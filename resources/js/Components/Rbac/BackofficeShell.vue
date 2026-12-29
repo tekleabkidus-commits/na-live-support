@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountLinks from '@/Components/Account/AccountLinks.vue';
 // The drawn Backoffice chrome the four RBAC frames sit in (B6-S07..S10):
 // 52px topbar (tenant logo slot, search, bell, presence, avatar) and the
 // 176px "Backoffice" nav rail. Doc 16 owns the full Backoffice; this shell
@@ -103,6 +104,7 @@ const activeRow = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-prim
                 aria-hidden="true"
                 >{{ initials }}</span
             >
+            <AccountLinks />
         </header>
 
         <div class="flex min-h-0 flex-1">
