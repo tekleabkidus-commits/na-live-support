@@ -138,6 +138,13 @@ test.beforeEach(() => {
     artisan('auth:session-inspect', 'clear-throttle');
 });
 
+// A test is over when its last line has run. A request of the page that is still inside one
+// of the test's own answer-makers at that moment (page.route) is let go: what it would throw
+// while the browser closes is not a result of the test.
+test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 // ── The page's seam ──────────────────────────────────────────────────────────
 
 /** Page state as the machine sees it. */
@@ -383,6 +390,26 @@ async function leaveTo(page: Page, rowText: string): Promise<void> {
         .locator('[data-role="row-open"]')
         .click();
     await opened;
+}
+
+/**
+ * From now on every thread answer of the real server reaches the page with one thing changed.
+ * (The page asks for its thread again whenever it likes — also in the moment a test ends; the
+ * afterEach above lets such a late request go.)
+ */
+async function threadWith(
+    page: Page,
+    change: (conversation: Record<string, unknown>) => void,
+): Promise<void> {
+    await page.route(
+        (url) => /^\/inbox\/thread\/[^/]+$/.test(url.pathname),
+        async (route) => {
+            const answer = await route.fetch();
+            const thread = (await answer.json()) as { conversation?: Record<string, unknown> };
+            if (thread.conversation) change(thread.conversation);
+            await route.fulfill({ response: answer, json: thread });
+        },
+    );
 }
 
 /** The real server takes a request the test held back, and its answer goes to the page. */
@@ -2267,7 +2294,7 @@ test('Doc 04 T-03: once a waiting reply is sent, a reply box that shows exactly 
 test('Doc 07 BR-01: "put the text back" loses nothing when the conversation can take no reply now - the text is shown and stays kept', async ({
     page,
 }) => {
-    const conversation = await openThread(page, THREAD);
+    await openThread(page, THREAD);
     const reply = `refused, and the reply window has closed ${RUN}`;
     await page.route(REPLY_DOOR, (route) => problem(route, 403, 'forbidden'));
     const refused = page.getByTestId('flush-failure-banner');
@@ -2279,15 +2306,9 @@ test('Doc 07 BR-01: "put the text back" loses nothing when the conversation can 
 
     // The customer's reply window has closed meanwhile (Doc 05): the conversation still
     // opens, but its reply box takes no customer reply.
-    await page.route(
-        (url) => url.pathname === `/inbox/thread/${conversation}`,
-        async (route) => {
-            const answer = await route.fetch();
-            const thread = (await answer.json()) as { conversation: Record<string, unknown> };
-            thread.conversation.reply_window_state = 'expired';
-            await route.fulfill({ response: answer, json: thread });
-        },
-    );
+    await threadWith(page, (meta) => {
+        meta.reply_window_state = 'expired';
+    });
     await reload(page);
     await expect(refused).toHaveCount(1);
     await refused.getByTestId('flush-failure-restore').click();
@@ -2409,15 +2430,9 @@ test('Doc 07 BR-01: a refused waiting send says whose conversation it was, wheth
     // A customer chooses their own name (Telegram): signs that mean something to a text
     // replacement must come out as they are.
     const customer = 'Big $& Win $1';
-    await page.route(
-        (url) => /^\/inbox\/thread\/[^/]+$/.test(url.pathname),
-        async (route) => {
-            const answer = await route.fetch();
-            const thread = (await answer.json()) as { conversation?: Record<string, unknown> };
-            if (thread.conversation) thread.conversation.customer_display_name = customer;
-            await route.fulfill({ response: answer, json: thread });
-        },
-    );
+    await threadWith(page, (meta) => {
+        meta.customer_display_name = customer;
+    });
     const conversation = await openThread(page, THREAD);
     await page.route(REPLY_DOOR, (route) => problem(route, 403, 'forbidden'));
     await page.route(NOTE_DOOR, (route) => problem(route, 403, 'forbidden'));
