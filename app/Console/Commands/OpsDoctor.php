@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Support\Operations\AlertMail;
 use App\Support\Operations\Alerts;
 use App\Support\Operations\Check;
 use App\Support\Operations\DatabaseChecks;
@@ -23,6 +24,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Sleep;
+use Illuminate\Validation\ValidationException;
 use Monolog\Handler\ErrorLogHandler;
 use Monolog\Handler\HandlerInterface;
 use Monolog\Handler\StreamHandler;
@@ -44,7 +46,8 @@ use Throwable;
 final class OpsDoctor extends Command
 {
     protected $signature = 'ops:doctor {--mail-to= : also send one real test email to this address}
-        {--scheduled : the run of every minute: send an email when a problem starts and when it ends}';
+        {--scheduled : the run of every minute: send an email when a problem starts and when it ends}
+        {--test-alert : only ask the next scheduled run for one test email, to see that alerts arrive}';
 
     protected $description = 'Test every service the platform needs and say in plain words what is wrong (ADR 0026)';
 
@@ -88,6 +91,9 @@ final class OpsDoctor extends Command
         [$this->problems, $this->warnings, $this->broken, $this->marks, $this->counts, $this->fine, $this->old, $this->notSeen, $this->skipped, $this->until] = [0, 0, [], [], [], [], [], [], [], null];
         $scheduled = $this->option('scheduled') === true;
         $limits->apply();
+        if ($this->option('test-alert') === true) {
+            return $this->askForTestAlert($memory);
+        }
         if ($scheduled && $uptime->justStarted()) {
             $limits->orKill(fn (): ?string => $this->stoppedAt($memory)); // by the deploy, not by a service that hangs
 
@@ -155,6 +161,54 @@ final class OpsDoctor extends Command
         }
         $this->result();
         $this->tell($alerts, $sawAll ? [...$this->notSeen, ...$this->skipped] : null);
+        $this->safely($alerts->test(...)); // last: what is wrong now is told first
+    }
+
+    /** Sends nothing itself: only a run of the scheduler proves that the alerts of the scheduler arrive. */
+    private function askForTestAlert(OpenProblems $memory): int
+    {
+        try {
+            $mail = $this->laravel->make(AlertMail::class);
+            $address = $mail->address();
+        } catch (ValidationException) {
+            $this->line('OPS_ALERT_EMAIL is not an email address, so nobody is told when something stops. Correct it and deploy again.');
+
+            return self::FAILURE;
+        }
+        if ($address === null) {
+            $this->line('No address is set (OPS_ALERT_EMAIL), so nobody is told when something stops. Set it and deploy again.');
+
+            return self::FAILURE;
+        }
+        if (! $mail->canLeave()) {
+            $this->line('MAIL_MAILER is "log", so no email leaves this platform. Correct it and deploy again.');
+
+            return self::FAILURE;
+        }
+        try {
+            $last = $memory->askForTest();
+        } catch (Throwable) {
+            $this->line('Both caches do not answer, so nothing was asked for. Run ops:doctor.');
+
+            return self::FAILURE;
+        }
+        if ($last === 'waiting') {
+            $this->line('One is already waiting: the next scheduled run sends it. Nothing new was asked for.');
+
+            return self::SUCCESS;
+        }
+        $about = match ($last) {
+            'asked' => 'The last test alert is gone: no scheduled run took it within '.intdiv(OpenProblems::TEST_SECONDS, 60).' minutes. Usual cause: the scheduler does not run.',
+            'taken' => 'The last test alert was taken by a scheduled run, but the mail server has not confirmed it. If you asked just now, wait a minute. If not, run ops:doctor and read the line "email".',
+            'sent' => 'The last test alert was handed to the mail server. If it did not arrive, look in spam.',
+            default => null,
+        };
+        if ($about !== null) {
+            $this->line($about);
+        }
+        $this->line('Asked for one test email. The next scheduled run sends it, usually within 2 minutes; right after a deployment it can take 6. Look in the mailbox of OPS_ALERT_EMAIL, also in spam.');
+
+        return self::SUCCESS;
     }
 
     /** @param list<Check> $services */
@@ -210,8 +264,14 @@ final class OpsDoctor extends Command
     /** @param list<string>|null $notSeen */
     private function tell(Alerts $alerts, ?array $notSeen, bool $halfWay = false): void
     {
+        $this->safely(fn () => $alerts->report($this->broken, $this->fine, $this->old, $notSeen, $this->marks, $halfWay, $this->counts));
+    }
+
+    /** @param Closure(): void $work */
+    private function safely(Closure $work): void
+    {
         try {
-            $alerts->report($this->broken, $this->fine, $this->old, $notSeen, $this->marks, $halfWay, $this->counts);
+            $work();
         } catch (Throwable $e) {
             // A wrong address, or both caches away: the outside checker sees the second one.
             Log::error('ops:doctor could not tell anybody', ['error' => $e::class]);
