@@ -45,6 +45,7 @@ import {
     dropSeries,
     markAttempted,
     seriesFor,
+    serverForm,
     textMark,
 } from '../../../lib/sendSeries';
 import { useInboxConnection } from '../../../stores/inbox/connection';
@@ -210,6 +211,9 @@ let pendingDraft: string | null = null;
 let draftOnServer: string | null = null;
 // … and the last one it ANSWERED for. A save that fails falls back to this one.
 let draftStored: string | null = null;
+// Doc 06 EC-08's question is about ONE reply: the earlier draft that reply's own first
+// attempt named. A newer text written under the question is not that reply's draft.
+let reopenStale: string | null = null;
 watch(body, (value) => {
     if (inFlight !== null && !value.startsWith(inFlight.text)) inFlight.intact = false;
     if (mode.value !== 'reply' || applyingSync) return;
@@ -439,10 +443,15 @@ watch(
         if (!sent || !ready) return;
         delete connection.sentAway[props.conversationId];
         const before = body.value;
-        if (sent.exact) {
+        if (mode.value !== sent.mode) {
+            // Text of the OTHER kind is never let go. A note went out and the reply box
+            // holds the same words: they are the agent's reply, and its draft is saved
+            // again (the note door cleared a draft that was the note's own text).
+            if (mode.value === 'reply' && body.value === sent.text) void saveDraft(sent.text);
+        } else if (sent.exact) {
             // It went out from the waiting list: only a box that shows exactly it lets go.
             if (body.value === sent.text) body.value = '';
-        } else if (mode.value === sent.mode || body.value === sent.text) {
+        } else {
             removeSent(sent.text, sent.intact ?? true);
         }
         if (body.value !== before && mode.value === 'reply') {
@@ -480,6 +489,7 @@ watch(
         if (failed.kind === 'reopen' && mode.value === 'reply' && body.value === failed.text) {
             pendingThen.value = failed.then;
             reopenText.value = failed.text;
+            reopenStale = null;
             reopenPrompt.value = true; // Doc 06 EC-08's dialog
             return;
         }
@@ -538,18 +548,27 @@ async function send(
     // A NOTE names nothing: a reply the agent had begun keeps its draft when a note is
     // added (the server clears only a draft that is the note's own text or beginning).
     const namedDraft = draftOnServer !== text ? draftOnServer : draftStored;
-    const staleDraft = sendMode === 'reply' && namedDraft !== text ? namedDraft : null;
+    const staleDraft =
+        fixed !== null
+            ? reopenStale // the answer to the question: what the asked reply itself named
+            : sendMode === 'reply' && namedDraft !== text
+              ? namedDraft
+              : null;
     // The box has gone (the agent moved on) and the send did not end as "sent": the
     // waiting list takes it — it tries again, or asks, or keeps the text to put back.
     const handOver = async (failed: {
         kind: 'temporary' | 'refused' | 'reopen';
         reason: string;
     }): Promise<void> => {
-        // The agent is back in this conversation and its box shows this text (as it was,
-        // or typed on): the text is there to be sent again, under its key. A second copy
+        // The agent is back in this conversation and its box shows this text (as it was
+        // — as the server stores it — or typed on): it is there to be sent again, under its key. A second copy
         // on the waiting list would reach the customer as a second message.
         const open = connection.openBox[props.conversationId];
-        if (open !== undefined && open.mode === sendMode && open.text.startsWith(text)) {
+        if (
+            open !== undefined &&
+            open.mode === sendMode &&
+            serverForm(open.text).startsWith(serverForm(text))
+        ) {
             connection.failedAway[props.conversationId] = { ...failed, text, then };
             return;
         }
@@ -691,6 +710,7 @@ async function send(
             if (mode.value === 'reply' && body.value === text) {
                 pendingThen.value = then;
                 reopenText.value = text;
+                reopenStale = staleDraft;
                 reopenPrompt.value = true; // Doc 06 EC-08's dialog
                 return;
             }
@@ -972,7 +992,7 @@ onMounted(() => {
             </span>
         </div>
 
-        <!-- BR-01: a direct send that did not go out says so; the text is still in the box. -->
+        <!-- BR-01: a direct send that did not go out says so. -->
         <p
             v-if="sendFailure"
             data-testid="send-failed-line"

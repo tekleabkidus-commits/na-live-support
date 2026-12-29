@@ -1,6 +1,7 @@
 // T-03's outbound half, minted client-side: the idempotency key belongs to the TEXT.
 //
-// One key for one exact text in one mode of one conversation. The same text sent
+// One key for one exact text in one mode of one conversation (exact as the server
+// stores it: blanks at its ends do not make another text). The same text sent
 // again — after a lost answer, through the reopen question, after a reload, or
 // from the waiting list — carries the SAME key, and the server answers with the
 // message it already has. A CHANGED text is a new message under a new key; it
@@ -32,7 +33,47 @@ const slot = (conversationId: string, mode: 'reply' | 'note'): string =>
 
 const STORAGE = 'inbox-send-series';
 
-export function textMark(text: string): string {
+// The characters the server takes off both ends of every text it is given (the
+// framework's trim): a text with and without them is ONE text to the server, so it is
+// one send here. Exactly the server's list, as code-point ranges — never more: a text
+// the server keeps apart must keep its own key. tests/Unit/Inbox/ServerTrimListTest.php
+// reads this list and fails when the framework's differs.
+// prettier-ignore
+export const SERVER_TRIMS: [number, number][] = [
+    [0x0000, 0x0000], [0x0009, 0x000d], [0x0020, 0x0020], [0x0085, 0x0085], [0x00a0, 0x00a0],
+    [0x00ad, 0x00ad], [0x034f, 0x034f], [0x061c, 0x061c], [0x115f, 0x1160], [0x1680, 0x1680],
+    [0x17b4, 0x17b5], [0x180e, 0x180e], [0x2000, 0x200f], [0x2028, 0x2029], [0x202f, 0x202f],
+    [0x205f, 0x205f], [0x2060, 0x2065], [0x206a, 0x206f], [0x2800, 0x2800], [0x3000, 0x3000],
+    [0x3164, 0x3164], [0xfeff, 0xfeff], [0xffa0, 0xffa0], [0x1d159, 0x1d159],
+    [0x1d173, 0x1d17a], [0xe0020, 0xe0020],
+];
+const trims = (point: number): boolean =>
+    SERVER_TRIMS.some(([from, to]) => point >= from && point <= to);
+
+/** The text as the server stores it: without the characters it takes off both ends. */
+export function serverForm(text: string): string {
+    let start = 0;
+    while (start < text.length) {
+        const point = text.codePointAt(start) as number;
+        if (!trims(point)) break;
+        start += point > 0xffff ? 2 : 1;
+    }
+    let end = text.length;
+    while (end > start) {
+        // The second half of a pair: the character begins one unit earlier.
+        const unit = text.charCodeAt(end - 1);
+        const before = end - 2 >= start ? text.charCodeAt(end - 2) : 0;
+        const paired = unit >= 0xdc00 && unit <= 0xdfff && before >= 0xd800 && before <= 0xdbff;
+        const at = paired ? end - 2 : end - 1;
+        if (!trims(text.codePointAt(at) as number)) break;
+        end = at;
+    }
+    return text.slice(start, end);
+}
+
+/** The mark of a text — of the text as the server stores it. */
+export function textMark(given: string): string {
+    const text = serverForm(given);
     let hash = 0x811c9dc5;
     for (let i = 0; i < text.length; i++) {
         hash ^= text.charCodeAt(i);

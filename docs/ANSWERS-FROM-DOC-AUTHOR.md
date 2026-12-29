@@ -3469,6 +3469,9 @@ conversation, a notice points to it.
 **H — a repeated send changes nothing by itself.** A known key is answered with the stored message; no second message,
 no second status change, no question. If the ticket is not in the status the send asked for, the existing strip
 "Reply sent — the status change was refused: …" is shown with its retry button.
+*Clarified by the advisor under the owner's delegation, 2026-12-29:* H speaks of the conversation and the ticket. A
+repeated send does clear the agent's saved draft when that draft is the repeated text (or the saved beginning of it), as
+the first answer would have; a newer text the agent is writing keeps its draft.
 
 **I — another person on the same browser.** Doc 07 SEC-03 "cleared on logout" holds. (1) Sign-out deletes the waiting
 texts, **after a warning**: "2 replies are waiting and will be deleted." (2) If the session ended without sign-out and
