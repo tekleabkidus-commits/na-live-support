@@ -174,9 +174,64 @@ export function adoptSeries(owner: string, conversationId: string, series: SendS
     persist(owner);
 }
 
+/**
+ * A text BEGINS in an empty box, by the agent's own hand: it is a new text, whatever the
+ * words. The key the box knew ends here; one that was tried is named as replaced, so the
+ * server can say whether that earlier send arrived. (A text that comes back by itself —
+ * the saved draft, a kept text, the waiting list — keeps its key: this is not called.)
+ */
+export function endSeries(owner: string, conversationId: string): void {
+    const connection = useInboxConnection();
+    let ended = false;
+    for (const mode of ['reply', 'note'] as const) {
+        const known = connection.sendSeries[slot(conversationId, mode)];
+        if (known === undefined || !known.attempted) continue;
+        connection.sendSeries[slot(conversationId, mode)] = {
+            key: mintIdempotencyKey(),
+            mark: '', // no text has this mark: the next send gets its own key
+            mode,
+            previousKeys: [...known.previousKeys, known.key].slice(-8),
+            attempted: false,
+        };
+        ended = true;
+    }
+    if (ended) persist(owner);
+}
+
 /** Sent, or handed to the waiting list: the text is no longer the reply box's. */
 export function dropSeries(owner: string, conversationId: string, mode: 'reply' | 'note'): void {
     delete useInboxConnection().sendSeries[slot(conversationId, mode)];
+    persist(owner);
+}
+
+/**
+ * The same — for the send that went out under THIS key only. Another text of the
+ * conversation may have its key in the slot by now (a late answer): that one stays.
+ */
+export function dropSeriesOf(
+    owner: string,
+    conversationId: string,
+    mode: 'reply' | 'note',
+    key: string,
+): void {
+    if (useInboxConnection().sendSeries[slot(conversationId, mode)]?.key === key) {
+        dropSeries(owner, conversationId, mode);
+    }
+}
+
+/**
+ * The send under this key was answered "sent", and the agent sees it in the thread: a text
+ * begun meanwhile no longer names it as a send it replaces (there is nothing left to tell).
+ */
+export function forgetAnswered(
+    owner: string,
+    conversationId: string,
+    mode: 'reply' | 'note',
+    key: string,
+): void {
+    const known = useInboxConnection().sendSeries[slot(conversationId, mode)];
+    if (known === undefined || !known.previousKeys.includes(key)) return;
+    known.previousKeys = known.previousKeys.filter((one) => one !== key);
     persist(owner);
 }
 
