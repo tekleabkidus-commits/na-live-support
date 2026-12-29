@@ -48,6 +48,7 @@ import {
     countFor,
     enqueueSend,
     readQueue,
+    supersedesField,
     removeAllFor,
     removeSend,
     sweepLegacyQueue,
@@ -132,8 +133,16 @@ export function initOfflineMachine(opts: MachineOptions): void {
     if (typeof BroadcastChannel !== 'undefined') {
         queueChannel?.close();
         queueChannel = new BroadcastChannel(`inbox-send-queue:${opts.tenantId}:${opts.userId}`);
-        // Another tab of this person changed the shared store: show what is there now.
-        queueChannel.onmessage = () => void refreshQueueMirror();
+        // Another tab of this person changed the shared store: show what is there now —
+        // and take care of what waits there. The tab that queued it or held its retry
+        // timer may be gone; "will send by itself" must be true in every tab.
+        queueChannel.onmessage = () =>
+            void refreshQueueMirror().then(() => {
+                const head = store().queued[0];
+                if (head !== undefined && store().state === 'online' && !store().flushing) {
+                    armRetry(head.notBefore === null ? 0 : head.notBefore - sendClock());
+                }
+            });
     }
     // Rows from before a row had an owner are never sent — counted, deleted, reported.
     // Then: a previous page may have died with sends still waiting (B12-A01 AC-07's
@@ -459,24 +468,30 @@ export async function queueSend(input: {
     body: string;
     then: string | null;
     confirmReopen: boolean;
-    previousKey: string | null;
+    previousKeys: string[];
 }): Promise<QueuedSend | null> {
     if (options === null || options.userId === '') {
         return null;
     }
+    // The order is a sequence, not a clock: later than everything this person already
+    // keeps, whatever the clock of this tab says (it is re-set by every sync answer).
+    const before = await readQueue(options.userId);
+    if (before.unreadable) {
+        return null; // nowhere to keep it: the text stays in the reply box
+    }
+    const last = before.sends.reduce((latest, row) => Math.max(latest, row.queuedAt), 0);
     const send: QueuedSend = {
         ...input,
         then: input.mode === 'reply' ? input.then : null,
         confirmReopen: input.mode === 'reply' && input.confirmReopen,
         ownerUserId: options.userId,
         sessionMark: options.sessionMark,
-        queuedAt: serverNow(),
+        queuedAt: Math.max(serverNow(), last + 1),
         state: 'waiting',
         reason: null,
         attempts: 0,
         firstFailedAt: null,
         notBefore: null,
-        mismatchSeen: false,
     };
     await enqueueSend(send);
     await refreshQueueMirror();
@@ -489,13 +504,16 @@ export async function queueSend(input: {
  * Only the signed-in person's rows are read. A row of theirs that was written
  * under an EARLIER sign-in does not go out by itself: it becomes a question.
  */
-export async function refreshQueueMirror(): Promise<void> {
+export async function refreshQueueMirror(): Promise<boolean> {
     if (options === null) {
-        return;
+        return false;
     }
     const connection = store();
     const mark = options.sessionMark;
-    const { sends, lost } = await readQueue(options.userId);
+    const { sends, lost, unreadable } = await readQueue(options.userId);
+    if (unreadable) {
+        return false; // the picture stays as it was; nothing is sent from a store nobody can read
+    }
     if (!bootMirrored) {
         bootMirrored = true;
         // What was waiting when this page started and is not of THIS sign-in (or the
@@ -516,14 +534,31 @@ export async function refreshQueueMirror(): Promise<void> {
         (send) => send.state === 'waiting' && send.sessionMark === mark,
     );
     connection.kept = sends.filter((send) => send.state !== 'waiting');
-    if (lost === -1) {
-        connection.lostFromStore = -1;
-    } else if (lost > 0) {
-        connection.lostFromStore = Math.max(0, connection.lostFromStore) + lost;
+    if (lost > 0) {
+        connection.lostFromStore += lost;
     }
+    return true;
 }
 
 type Outcome = 'sent' | 'kept' | 'stop';
+
+/**
+ * "This tab already reloaded once because of this send." Kept per TAB (session
+ * storage), never in the shared row: every tab of the earlier person must become
+ * the page of who is signed in now, each by its own reload.
+ */
+function mismatchSeenHere(id: string): boolean {
+    const key = 'inbox-mismatch:' + id;
+    try {
+        if (sessionStorage.getItem(key) !== null) {
+            return true;
+        }
+        sessionStorage.setItem(key, '1');
+        return false;
+    } catch {
+        return false; // no session storage: reload again rather than mark a text refused
+    }
+}
 
 function retryAfterMs(response: Response): number {
     const header = response.headers.get('Retry-After');
@@ -547,14 +582,20 @@ async function temporary(send: QueuedSend, waitAtLeastMs: number): Promise<Outco
         send.state = 'set_aside';
         send.reason = 'server_unavailable';
         send.notBefore = null;
-        await updateSend(send);
         clearRetry();
-        return 'kept';
+        return (await updateSend(send)) ? 'kept' : 'stop';
     }
-    const delay = Math.max(sendRetrySteps[send.attempts - 1] ?? sendRetrySteadyMs, waitAtLeastMs);
+    // Never past the ten minutes: a server that asks for an hour still gets its last
+    // try then, and the sends behind this one go on.
+    const delay = Math.min(
+        Math.max(sendRetrySteps[send.attempts - 1] ?? sendRetrySteadyMs, waitAtLeastMs),
+        Math.max(0, send.firstFailedAt + SEND_GIVE_UP_MS - sendClock()),
+    );
     // In the row: a second tab and a reload keep the wait too (and Retry-After with it).
     send.notBefore = sendClock() + delay;
-    await updateSend(send);
+    if (!(await updateSend(send))) {
+        return 'stop'; // deleted meanwhile (sign-out, the agent's decision): it stays deleted
+    }
     connection.sendRetry = { attempts: send.attempts, delayMs: delay };
     armRetry(delay);
     if (send.attempts === 1) {
@@ -573,9 +614,8 @@ async function keep(
     send.attempts = 0;
     send.firstFailedAt = null;
     send.notBefore = null;
-    await updateSend(send);
     clearRetry();
-    return 'kept';
+    return (await updateSend(send)) ? 'kept' : 'stop';
 }
 
 /** One waiting send, one request, one outcome (the table at the top of this file). */
@@ -603,7 +643,7 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
                 body: send.body,
                 idempotency_key: send.id,
                 queued_by: send.ownerUserId,
-                ...(send.previousKey ? { supersedes: send.previousKey } : {}),
+                ...supersedesField(send.previousKeys),
                 ...(send.mode === 'reply' && send.then ? { then: send.then } : {}),
                 ...(send.mode === 'reply' && send.confirmReopen ? { confirm_reopen: true } : {}),
             }),
@@ -619,20 +659,26 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
         signalDrop('flush-network-loss');
         return 'stop';
     }
-    clearTimeout(timeout);
 
     const sentToLogin = response.redirected && new URL(response.url).pathname === '/login';
     if (sentToLogin || response.status === 401 || response.status === 419) {
+        clearTimeout(timeout);
         sessionLost(); // the send stays; its writer is asked at their next sign-in
         return 'stop';
     }
 
+    // The time limit covers the reading of the answer too: a body that never ends
+    // must not hold the flush lock either.
     const answer = (await response.json().catch(() => null)) as {
         message_id?: unknown;
         code?: unknown;
         transition?: { ok: boolean; to: string; detail?: string } | null;
         superseded?: { arrived?: boolean } | null;
     } | null;
+    clearTimeout(timeout);
+    if (timedOut) {
+        return temporary(send, 0);
+    }
     const code = typeof answer?.code === 'string' ? answer.code : null;
 
     if (response.status === 201 && typeof answer?.message_id === 'string') {
@@ -655,14 +701,12 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
         return 'sent';
     }
     if (code === 'queued_send_owner_mismatch') {
-        if (!send.mismatchSeen) {
+        if (!mismatchSeenHere(send.id)) {
             // The cookie is another person's now. Never sent here; the page becomes theirs.
-            send.mismatchSeen = true;
-            await updateSend(send);
             sessionLost();
             return 'stop';
         }
-        return keep(send, 'refused', code); // still said after a reload: do not loop
+        return keep(send, 'refused', code); // still said after THIS tab's reload: do not loop
     }
     if (response.status === 409 && code === 'reopen_confirmation_required') {
         return keep(send, 'needs_decision', 'ticket_resolved');
@@ -680,11 +724,14 @@ async function runFlush(force: boolean): Promise<void> {
     const connection = store();
     const counters = { sent: 0 };
     let trouble = 0;
+    let tried = false;
     connection.flushing = true;
     try {
         while (options !== null && connection.state === 'online') {
             // Read again every time: nothing is ever sent from an old picture of the store.
-            await refreshQueueMirror();
+            if (!(await refreshQueueMirror())) {
+                break;
+            }
             const head = connection.queued[0];
             if (head === undefined) {
                 break;
@@ -693,6 +740,7 @@ async function runFlush(force: boolean): Promise<void> {
                 armRetry(head.notBefore - sendClock()); // the server asked for time
                 break;
             }
+            tried = true;
             const outcome = await attempt({ ...head }, counters);
             if (outcome === 'stop') {
                 break;
@@ -704,7 +752,9 @@ async function runFlush(force: boolean): Promise<void> {
     } finally {
         connection.flushing = false;
         await refreshQueueMirror();
-        tellOtherTabs();
+        if (tried) {
+            tellOtherTabs(); // only when something happened: two tabs never ping each other for ever
+        }
         if (trouble > 0) {
             options?.announce('flush_attention');
         } else if (counters.sent > 0 && connection.queued.length === 0) {
@@ -757,34 +807,29 @@ async function changed(): Promise<void> {
 /**
  * "Send it": the kept send goes back into the waiting list at its old place.
  * For a ticket that was resolved meanwhile this IS Doc 06 EC-08's "reopen and
- * send" — and the other replies held for the same ticket follow, since it reopens.
+ * send". ONLY the text the agent was shown: another held reply of the same
+ * conversation is its own question.
  */
 export async function releaseHeld(send: QueuedSend): Promise<void> {
     if (options === null) {
         return;
     }
-    const together =
-        send.reason === 'ticket_resolved'
-            ? store().kept.filter(
-                  (other) =>
-                      other.state === 'needs_decision' &&
-                      other.reason === 'ticket_resolved' &&
-                      other.conversationId === send.conversationId,
-              )
-            : [send];
-    for (const row of together) {
-        await updateSend({
-            ...row,
-            state: 'waiting',
-            reason: null,
-            sessionMark: options.sessionMark,
-            confirmReopen:
-                row.confirmReopen || (send.reason === 'ticket_resolved' && row.mode === 'reply'),
-            attempts: 0,
-            firstFailedAt: null,
-            notBefore: null,
-        });
+    try {
+        sessionStorage.removeItem('inbox-mismatch:' + send.id); // a new decision, a new start
+    } catch {
+        // nothing was stored
     }
+    await updateSend({
+        ...send,
+        state: 'waiting',
+        reason: null,
+        sessionMark: options.sessionMark,
+        confirmReopen:
+            send.confirmReopen || (send.reason === 'ticket_resolved' && send.mode === 'reply'),
+        attempts: 0,
+        firstFailedAt: null,
+        notBefore: null,
+    });
     await changed();
     void flushQueue();
 }
@@ -807,8 +852,10 @@ export async function recoverStore(): Promise<void> {
 
 /**
  * Sign-out hygiene (Doc 07 SEC-03): every text this device keeps for the person
- * who signs out is deleted — waiting, set aside, refused or held, all of them.
- * The sign-out control calls signOutWarning() first and this before it signs out.
+ * who signs out is deleted — waiting, set aside, refused or held, all of them —
+ * and an answer that arrives late cannot bring one back (updateSend writes only
+ * a row that still exists). PROVIDED for the sign-out control, which is built
+ * elsewhere: it must call signOutWarning() first and this before it signs out.
  * Another person's hidden rows are not this person's to delete.
  */
 export async function clearOfflineStore(ownerUserId: string = currentUserId()): Promise<void> {

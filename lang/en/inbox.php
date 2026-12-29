@@ -782,6 +782,8 @@ return [
         'set_aside' => 'This reply could not be sent for :minutes minutes and was set aside. Its text is kept:',
         'set_aside_note' => 'This note could not be saved for :minutes minutes and was set aside. Its text is kept:',
         'held_elsewhere' => 'A reply in another conversation was not sent and needs your decision.',
+        'stranded' => 'This reply was not sent, and this conversation cannot take a reply now. Its text is kept:',
+        'stranded_note' => 'This note was not saved, and this conversation cannot take a note now. Its text is kept:',
         'held_open' => 'Open the conversation',
         'announce_server_waiting' => 'The server is not answering. Your replies are waiting and will send by themselves.',
         'announce_flush_attention' => 'A waiting reply was not sent. It needs your attention.',

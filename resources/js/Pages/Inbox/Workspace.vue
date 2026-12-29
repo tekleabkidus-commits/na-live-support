@@ -240,18 +240,38 @@ function offlineLabel(key: string, replacements: Record<string, string> = {}): s
     return value;
 }
 function openConversation(conversationId: string): void {
-    activeAnchor.value = null;
     if (activeThread.value !== conversationId) {
+        // Only for ANOTHER conversation: the open thread is never rebuilt under the
+        // agent's hands (it holds what they are typing).
+        activeAnchor.value = null;
         activeTicketMeta.value = null;
     }
     activeThread.value = conversationId;
     mobileScreen.value = 'thread';
 }
-/** "Put the text back in the reply box": open its conversation; its composer takes it. */
+/**
+ * "Put the text back in the reply box": open its conversation; its reply box takes the
+ * text once it is there to stay. A conversation without a reply box takes nothing —
+ * the text is then shown here (connection.stranded), and stays kept.
+ */
 function restoreKept(send: QueuedSend): void {
-    connection.restoreRequest = { id: send.id, conversationId: send.conversationId };
+    if (connection.composerAbsent !== send.conversationId) {
+        connection.restoreRequest = { id: send.id, conversationId: send.conversationId };
+    }
     openConversation(send.conversationId);
 }
+watch(
+    () => connection.composerAbsent,
+    (absent) => {
+        if (absent !== null && connection.restoreRequest?.conversationId === absent) {
+            connection.restoreRequest = null; // no box to put it into
+        }
+    },
+);
+/** The conversation whose reply box is on screen (none on the phone's list screen). */
+const conversationOnScreen = computed(() =>
+    isMobile.value && mobileScreen.value === 'list' ? null : activeThread.value,
+);
 
 /**
  * FS-05: reset + refetch, COMPOSER TEXT ABOVE ALL. The snapshot happens
@@ -1603,6 +1623,7 @@ function dismissCoach(): void {
                 offlineLabel('flush_failed', { reason: failure.reason ?? 'send_failed' })
             }}</span>
             <button
+                v-if="connection.composerAbsent !== failure.conversationId"
                 type="button"
                 data-testid="flush-failure-restore"
                 class="ms-auto underline"
@@ -1662,9 +1683,38 @@ function dismissCoach(): void {
                 </button>
             </p>
         </div>
+        <!-- A kept text of the open conversation, which has no reply box (out of scope,
+             closed, spam): shown HERE, so it can be read, copied, or deleted. -->
+        <div
+            v-for="lone in connection.stranded"
+            :key="lone.id"
+            data-testid="stranded-text-banner"
+            role="status"
+            class="px-3 py-2 text-xs"
+            :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
+        >
+            <p>{{ offlineLabel(lone.mode === 'note' ? 'stranded_note' : 'stranded') }}</p>
+            <p
+                data-testid="stranded-text"
+                class="mt-1 max-h-24 overflow-auto whitespace-pre-wrap rounded border p-2"
+                :style="{ borderColor: 'var(--ds-border)' }"
+            >
+                {{ lone.body }}
+            </p>
+            <p class="mt-1">
+                <button
+                    type="button"
+                    data-testid="stranded-delete"
+                    class="underline"
+                    @click="removeKept(lone.id)"
+                >
+                    {{ t.offline.kept_delete }}
+                </button>
+            </p>
+        </div>
         <!-- A kept reply in ANOTHER conversation waits for the agent's decision. -->
         <p
-            v-for="conversationId in connection.heldElsewhere(activeThread)"
+            v-for="conversationId in connection.heldElsewhere(conversationOnScreen)"
             :key="conversationId"
             data-testid="held-send-notice"
             role="status"

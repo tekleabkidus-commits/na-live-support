@@ -38,7 +38,7 @@ import {
     removeKept,
     sessionLost,
 } from '../../../lib/offline';
-import { mintIdempotencyKey, type QueuedSend } from '../../../lib/sendQueue';
+import { mintIdempotencyKey, supersedesField, type QueuedSend } from '../../../lib/sendQueue';
 import {
     adoptSeries,
     dropSeries,
@@ -63,6 +63,9 @@ const props = defineProps<{
     blockedByUser: boolean;
     channelUnreachable?: boolean;
     voiceFlag: boolean;
+    // The thread has loaded and this reply box stays (false while it loads: the box may
+    // still be taken away — closed, spam, out of scope).
+    threadReady?: boolean;
     t: Record<string, string>;
 }>();
 
@@ -247,8 +250,14 @@ watch(
 // preservedText and anything already typed win (body must still be empty
 // when the fetch lands). applyingSync keeps the watcher from re-saving
 // what the server just handed us.
+// The saved draft has been asked for (or there is none to ask for): only then may a
+// kept text be put back — below the draft, never in its place.
+const draftChecked = ref(false);
 onMounted(async () => {
-    if (mode.value !== 'reply') return;
+    if (mode.value !== 'reply') {
+        draftChecked.value = true;
+        return;
+    }
     try {
         const response = await fetch(`/inbox/thread/${props.conversationId}/draft`, {
             headers: { Accept: 'application/json' },
@@ -262,6 +271,8 @@ onMounted(async () => {
         }
     } catch {
         /* offline: nothing to restore from the server */
+    } finally {
+        draftChecked.value = true;
     }
 });
 
@@ -282,9 +293,14 @@ watch(
 );
 const queuedHere = computed(() => connection.queuedFor(props.conversationId));
 
-function afterSend(sendMode: 'reply' | 'note'): void {
-    body.value = '';
-    dropSeries(currentUserId(), props.conversationId);
+/** The sent text leaves the box — only IT: what was typed or put back meanwhile stays. */
+function afterSend(sendMode: 'reply' | 'note', text: string): void {
+    if (body.value === text) {
+        body.value = '';
+    } else if (body.value.startsWith(text)) {
+        body.value = body.value.slice(text.length).replace(/^\s+/, '');
+    }
+    dropSeries(currentUserId(), props.conversationId, sendMode);
     if (sendMode === 'reply') {
         aiArtifactId.value = null;
         reopenPrompt.value = false;
@@ -324,7 +340,7 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
         body: text,
         then,
         confirmReopen,
-        previousKey: series.previousKey,
+        previousKeys: series.previousKeys,
     };
     try {
         // FR-29: offline/reconnecting → the send WAITS, visibly, under its key; the
@@ -332,15 +348,15 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
         // BR-01, no lying). Also while an older send of this conversation still waits:
         // a new one goes behind it, never past it (FR-15's order).
         if (connection.readOnly || connection.queuedFor(props.conversationId).length > 0) {
-            if ((await queueSend(waiting)) === null) return; // nobody to keep it for: the text stays
-            afterSend(sendMode);
+            if ((await queueSend(waiting)) === null) return; // nowhere to keep it: the text stays
+            afterSend(sendMode, text);
             transitionFailure.value = null;
             if (!connection.readOnly) void flushQueue();
             return;
         }
 
         transitionFailure.value = null;
-        markAttempted(currentUserId(), props.conversationId);
+        markAttempted(currentUserId(), props.conversationId, sendMode);
         const response = await fetch(`/inbox/thread/${props.conversationId}/${sendMode}`, {
             method: 'POST',
             headers: {
@@ -353,7 +369,7 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
                 idempotency_key: series.key,
                 // Who is sending: the server refuses when the cookie is another person's now.
                 ...(currentUserId() !== '' ? { queued_by: currentUserId() } : {}),
-                ...(series.previousKey ? { supersedes: series.previousKey } : {}),
+                ...supersedesField(series.previousKeys),
                 ...(sendMode === 'reply'
                     ? {
                           ...(then ? { then } : {}),
@@ -377,7 +393,7 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
             // Another person is signed in on this browser now. Nothing was sent. The text
             // is kept for its writer — they are asked at their next sign-in — and the page
             // becomes the page of who is signed in.
-            if ((await queueSend(waiting)) !== null) afterSend(sendMode);
+            if ((await queueSend(waiting)) !== null) afterSend(sendMode, text);
             sessionLost();
             return;
         }
@@ -388,7 +404,7 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
         }
         if (response.status === 201 && typeof payload?.message_id === 'string') {
             emit('sent', payload.message_id);
-            afterSend(sendMode);
+            afterSend(sendMode, text);
             if (payload.superseded?.arrived === true) {
                 connection.previousSent[props.conversationId] = sendMode;
             }
@@ -424,8 +440,17 @@ const previousSent = computed(() => connection.previousSent[props.conversationId
  * holds text gets it appended below. A kept NOTE never goes into a customer reply
  * (and the reverse): then nothing moves and the agent is told why.
  */
+/** The box cannot take this kept text now: it holds text of the other kind. */
+const wrongModeFor = (send: QueuedSend): boolean => body.value !== '' && mode.value !== send.mode;
+/** The box is here to stay and shows what it should: only then is a kept text moved. */
+const canRestore = computed(
+    () => props.threadReady !== false && draftChecked.value && !sending.value,
+);
 async function restoreKept(send: QueuedSend): Promise<boolean> {
-    if (body.value !== '' && mode.value !== send.mode) {
+    if (!canRestore.value) {
+        return false; // the row stays where it is
+    }
+    if (wrongModeFor(send)) {
         restoreHint.value = send.mode;
         return false;
     }
@@ -434,21 +459,24 @@ async function restoreKept(send: QueuedSend): Promise<boolean> {
     mode.value = send.mode;
     body.value = empty ? send.body : body.value + '\n\n' + send.body;
     adoptSeries(currentUserId(), props.conversationId, {
+        // The kept text alone is still the same send. Joined to other text it is a new
+        // one — not tried yet — that names the kept send, so the server can say if THAT arrived.
         key: empty ? send.id : mintIdempotencyKey(),
         mark: textMark(body.value),
         mode: send.mode,
-        previousKey: empty ? send.previousKey : send.id,
-        attempted: true,
+        previousKeys: empty ? send.previousKeys : [...send.previousKeys, send.id],
+        attempted: empty,
     });
     await removeKept(send.id); // only now: the box holds the text
     inputEl.value?.focus();
     return true;
 }
-// A notice outside the composer asked for a kept text to come back here.
+// A notice outside the composer asked for a kept text to come back here. Taken only
+// when the box is here to stay; until then the request and the row are left alone.
 watch(
-    () => connection.restoreRequest,
-    (request) => {
-        if (request === null || request.conversationId !== props.conversationId) return;
+    [() => connection.restoreRequest, canRestore],
+    ([request, ready]) => {
+        if (!ready || request === null || request.conversationId !== props.conversationId) return;
         connection.restoreRequest = null;
         const send = connection.kept.find((row) => row.id === request.id);
         if (send) void restoreKept(send);
@@ -1126,15 +1154,30 @@ onMounted(() => {
                 <p class="mt-2 text-xs" :style="{ color: 'var(--ds-text-secondary)' }">
                     {{ held.reason === 'ticket_resolved' ? t.reopen_hint : t.held_earlier_hint }}
                 </p>
+                <!-- The box holds text of the other kind: said HERE, where the agent looks. -->
+                <p
+                    v-if="wrongModeFor(held)"
+                    data-testid="held-send-wrong-mode"
+                    role="status"
+                    class="mt-2 rounded px-2 py-1 text-xs"
+                    :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
+                >
+                    {{
+                        held.mode === 'note'
+                            ? t.restore_wrong_mode_note
+                            : t.restore_wrong_mode_reply
+                    }}
+                </p>
                 <div class="mt-3 flex flex-wrap justify-end gap-2">
                     <button
                         type="button"
                         data-testid="held-send-restore"
-                        class="rounded border px-2 py-1 text-xs"
+                        class="rounded border px-2 py-1 text-xs disabled:opacity-50"
                         :style="{
                             borderColor: 'var(--ds-border)',
                             color: 'var(--ds-text-secondary)',
                         }"
+                        :disabled="wrongModeFor(held) || !canRestore"
                         @click="restoreKept(held)"
                     >
                         {{ t.restore_text }}

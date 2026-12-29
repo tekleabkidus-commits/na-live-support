@@ -4,8 +4,9 @@
 // again — after a lost answer, through the reopen question, after a reload, or
 // from the waiting list — carries the SAME key, and the server answers with the
 // message it already has. A CHANGED text is a new message under a new key; it
-// names the key it replaces, so the agent can be told when the first text had
-// already been sent.
+// names EVERY key it replaces that never got a clear answer, so the agent can be
+// told when an earlier text had already been sent. Reply and note keep their own
+// series: a note written in between forgets nothing about the reply.
 //
 // Kept in the connection store (it survives a thread switch and FS-05's remount)
 // and in sessionStorage (it survives a reload of this tab). What is stored is the
@@ -20,9 +21,14 @@ export type SendSeries = {
     key: string;
     mark: string; // textMark() of the exact text this key belongs to
     mode: 'reply' | 'note';
-    previousKey: string | null; // the key of the text this one replaced
+    // The keys of the texts this one replaced that were tried and never clearly
+    // answered — the newest last.
+    previousKeys: string[];
     attempted: boolean; // a send with this key was started and never clearly answered
 };
+
+const slot = (conversationId: string, mode: 'reply' | 'note'): string =>
+    conversationId + '|' + mode;
 
 const STORAGE = 'inbox-send-series';
 
@@ -42,7 +48,8 @@ function isSeries(value: unknown): value is SendSeries {
         typeof v.key === 'string' &&
         typeof v.mark === 'string' &&
         (v.mode === 'reply' || v.mode === 'note') &&
-        (v.previousKey === null || typeof v.previousKey === 'string') &&
+        Array.isArray(v.previousKeys) &&
+        v.previousKeys.every((key) => typeof key === 'string') &&
         typeof v.attempted === 'boolean'
     );
 }
@@ -70,9 +77,9 @@ export function hydrateSeries(owner: string): void {
             sessionStorage.removeItem(STORAGE);
             return;
         }
-        for (const [conversationId, series] of Object.entries(stored.series ?? {})) {
-            if (isSeries(series) && connection.sendSeries[conversationId] === undefined) {
-                connection.sendSeries[conversationId] = series;
+        for (const [key, series] of Object.entries(stored.series ?? {})) {
+            if (isSeries(series) && connection.sendSeries[key] === undefined) {
+                connection.sendSeries[key] = series;
             }
         }
     } catch {
@@ -89,25 +96,31 @@ export function seriesFor(
 ): SendSeries {
     const connection = useInboxConnection();
     const mark = textMark(text);
-    const known = connection.sendSeries[conversationId];
-    if (known !== undefined && known.mode === mode && known.mark === mark) {
+    const key = slot(conversationId, mode);
+    const known = connection.sendSeries[key];
+    if (known !== undefined && known.mark === mark) {
         return known;
     }
-    const sameMode = known !== undefined && known.mode === mode;
-    connection.sendSeries[conversationId] = {
+    const before =
+        known === undefined
+            ? []
+            : known.attempted
+              ? [...known.previousKeys, known.key]
+              : known.previousKeys;
+    connection.sendSeries[key] = {
         key: mintIdempotencyKey(),
         mark,
         mode,
-        previousKey: sameMode ? (known.attempted ? known.key : known.previousKey) : null,
+        previousKeys: before.slice(-8),
         attempted: false,
     };
     persist(owner);
-    return connection.sendSeries[conversationId] as SendSeries;
+    return connection.sendSeries[key] as SendSeries;
 }
 
 /** A send with this key has started; until a clear answer, the same text is the same send. */
-export function markAttempted(owner: string, conversationId: string): void {
-    const series = useInboxConnection().sendSeries[conversationId];
+export function markAttempted(owner: string, conversationId: string, mode: 'reply' | 'note'): void {
+    const series = useInboxConnection().sendSeries[slot(conversationId, mode)];
     if (series !== undefined) {
         series.attempted = true;
         persist(owner);
@@ -116,13 +129,13 @@ export function markAttempted(owner: string, conversationId: string): void {
 
 /** A kept text came back into the reply box: it brings its key, or names it as replaced. */
 export function adoptSeries(owner: string, conversationId: string, series: SendSeries): void {
-    useInboxConnection().sendSeries[conversationId] = series;
+    useInboxConnection().sendSeries[slot(conversationId, series.mode)] = series;
     persist(owner);
 }
 
 /** Sent, or handed to the waiting list: the text is no longer the reply box's. */
-export function dropSeries(owner: string, conversationId: string): void {
-    delete useInboxConnection().sendSeries[conversationId];
+export function dropSeries(owner: string, conversationId: string, mode: 'reply' | 'note'): void {
+    delete useInboxConnection().sendSeries[slot(conversationId, mode)];
     persist(owner);
 }
 

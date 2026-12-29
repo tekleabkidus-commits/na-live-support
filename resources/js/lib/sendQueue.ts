@@ -11,16 +11,20 @@
 //     sends it (readQueue() returns only the asked person's rows);
 //   - the writer's own rows from an EARLIER sign-in are not sent by themselves
 //     (the machine asks first — see offline.ts);
-//   - clearOfflineStore() (offline.ts), which the sign-out control calls,
-//     deletes every kept text of the person who signs out.
+//   - clearOfflineStore() (offline.ts) deletes every kept text of the person who
+//     signs out. It is PROVIDED here and proven; the sign-out control that must
+//     call it (after signOutWarning()) is built elsewhere.
 //
 // The owner is a USER id. No tenant id is stored in a row or sent from it.
 //
 // FS-05: the store is VERSIONED. A corrupt record does not take the session
 // down — it is counted, deleted and reported ("2 queued replies could not be
-// recovered"), never silently dropped and never sent. Rows written before the
-// rows had an owner live in the OLD database; they belong to nobody we can
-// name, so they are counted, deleted and reported the same way (sweepLegacyQueue).
+// recovered"), never silently dropped and never sent. A store that cannot be
+// opened or read at all is LEFT ALONE (other people's rows live in it): nothing
+// is sent from it until it can be read again. Rows written before the rows had
+// an owner live in the OLD database; they belong to nobody we can name, so they
+// are counted, deleted and reported the same way (sweepLegacyQueue) — a
+// provisional choice, reported to the owner.
 // The new rows live under a NEW database name: an inbox tab that still runs the
 // old page (FR-30's skew) keeps opening the old name and cannot harm them.
 
@@ -35,8 +39,10 @@ export type QueuedSend = {
     body: string;
     then: string | null; // FR-21 split-button intent (reply only)
     confirmReopen: boolean; // the agent answered "reopen and send" (reply only)
-    previousKey: string | null; // the key of the text this one replaced
-    queuedAt: number; // serverNow() ms when first queued — the order, never changed
+    // The keys of the texts this one replaced and that were never clearly answered
+    // (the newest last) — the server says whether one of them arrived.
+    previousKeys: string[];
+    queuedAt: number; // the order, never changed: later than every row of this person before it
     state: SendState;
     // set_aside: 'server_unavailable' · needs_decision: 'ticket_resolved' | 'earlier_session'
     // refused: the stable code of the server's answer
@@ -44,7 +50,6 @@ export type QueuedSend = {
     attempts: number; // temporary failures of the current streak
     firstFailedAt: number | null; // ms of the first temporary failure of the streak
     notBefore: number | null; // ms before which it is not tried again — every tab and a reload keep the wait
-    mismatchSeen: boolean; // the server once said "this belongs to another person"
 };
 
 const DB_NAME = 'inbox-send-queue-2';
@@ -83,15 +88,15 @@ function isQueuedSend(row: unknown): row is QueuedSend {
         typeof r.body === 'string' &&
         (r.then === null || typeof r.then === 'string') &&
         typeof r.confirmReopen === 'boolean' &&
-        (r.previousKey === null || typeof r.previousKey === 'string') &&
+        Array.isArray(r.previousKeys) &&
+        r.previousKeys.every((key) => typeof key === 'string') &&
         typeof r.queuedAt === 'number' &&
         typeof r.state === 'string' &&
         STATES.includes(r.state) &&
         (r.reason === null || typeof r.reason === 'string') &&
         typeof r.attempts === 'number' &&
         (r.firstFailedAt === null || typeof r.firstFailedAt === 'number') &&
-        (r.notBefore === null || typeof r.notBefore === 'number') &&
-        typeof r.mismatchSeen === 'boolean'
+        (r.notBefore === null || typeof r.notBefore === 'number')
     );
 }
 
@@ -103,20 +108,57 @@ function done(tx: IDBTransaction): Promise<void> {
     });
 }
 
+/** A row as the database can store it: plain values, no live view of the page's state. */
+const plain = (send: QueuedSend): QueuedSend => ({
+    ...send,
+    previousKeys: [...send.previousKeys],
+});
+
 /** Writes a row. The same id overwrites: one key is one row, however often it is queued. */
 export async function enqueueSend(send: QueuedSend): Promise<void> {
     const db = await openDb();
     try {
         const tx = db.transaction(STORE, 'readwrite');
-        tx.objectStore(STORE).put(send);
+        tx.objectStore(STORE).put(plain(send));
         await done(tx);
     } finally {
         db.close();
     }
 }
 
-/** A changed row (state, attempts, …) — the same write, named for what it means. */
-export const updateSend = enqueueSend;
+/**
+ * A changed row (state, attempts, …) — written ONLY if the row is still there.
+ * A row that was deleted meanwhile (sign-out, the agent's own decision, another
+ * tab that sent it) is never brought back by an answer that arrives late.
+ * Answers whether the row was written.
+ */
+export async function updateSend(send: QueuedSend): Promise<boolean> {
+    const db = await openDb();
+    try {
+        const tx = db.transaction(STORE, 'readwrite');
+        const store = tx.objectStore(STORE);
+        let written = false;
+        const lookup = store.get(send.id);
+        lookup.onsuccess = () => {
+            if (lookup.result !== undefined) {
+                store.put(plain(send));
+                written = true;
+            }
+        };
+        await done(tx);
+        return written;
+    } finally {
+        db.close();
+    }
+}
+
+/** The wire form of "the texts this one replaced": one key, or a short list. */
+export function supersedesField(keys: readonly string[]): { supersedes?: string | string[] } {
+    if (keys.length === 0) {
+        return {};
+    }
+    return { supersedes: keys.length === 1 ? keys[0] : keys.slice(-8) };
+}
 
 export async function removeSend(id: string): Promise<void> {
     const db = await openDb();
@@ -148,21 +190,19 @@ async function allRows(db: IDBDatabase): Promise<unknown[] | null> {
  */
 export async function readQueue(
     ownerUserId: string,
-): Promise<{ sends: QueuedSend[]; lost: number }> {
+): Promise<{ sends: QueuedSend[]; lost: number; unreadable: boolean }> {
     let db: IDBDatabase;
     try {
         db = await openDb();
     } catch {
-        // The whole database is unopenable — FS-05's hard case. Destroy and
-        // report; the composer text does not live here and survives.
-        await destroyQueue();
-        return { sends: [], lost: -1 }; // -1 = "unknown count, store rebuilt"
+        // Cannot be opened right now. NOTHING is deleted: every person's kept texts
+        // live in this database. The caller keeps what it knew and sends nothing.
+        return { sends: [], lost: 0, unreadable: true };
     }
     const rows = await allRows(db);
     if (rows === null) {
         db.close();
-        await destroyQueue();
-        return { sends: [], lost: -1 };
+        return { sends: [], lost: 0, unreadable: true };
     }
 
     const sends: QueuedSend[] = [];
@@ -192,7 +232,7 @@ export async function readQueue(
     }
     db.close();
     sends.sort((a, b) => a.queuedAt - b.queuedAt || a.id.localeCompare(b.id));
-    return { sends, lost };
+    return { sends, lost, unreadable: false };
 }
 
 /** How many texts of this person the device keeps, in any state (the sign-out warning). */
@@ -240,11 +280,6 @@ function deleteDatabase(name: string): Promise<void> {
         request.onerror = () => resolve();
         request.onblocked = () => resolve();
     });
-}
-
-/** Hard recovery (FS-05): the unreadable store is destroyed and rebuilt empty. */
-export async function destroyQueue(): Promise<void> {
-    await deleteDatabase(DB_NAME);
 }
 
 /**

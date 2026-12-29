@@ -36,6 +36,9 @@ export const useInboxConnection = defineStore('inbox-connection', {
         previousSent: {} as Record<string, 'reply' | 'note'>,
         // A notice asked for a kept text to be put back into its conversation's box.
         restoreRequest: null as { id: string; conversationId: string } | null,
+        // The open conversation has NO reply box (out of scope, closed, spam): a kept
+        // text of it cannot be put back or decided there — the workspace shows it itself.
+        composerAbsent: null as string | null,
         // FS-05's honest loss report: -1 = store rebuilt, count unknown.
         lostFromStore: 0,
         flushing: false,
@@ -97,6 +100,13 @@ export const useInboxConnection = defineStore('inbox-connection', {
         },
         setAside: (state): QueuedSend[] => state.kept.filter((send) => send.state === 'set_aside'),
         held: (state): QueuedSend[] => state.kept.filter((send) => send.state === 'needs_decision'),
+        // Kept texts that wait for the agent in a conversation without a reply box.
+        stranded: (state): QueuedSend[] =>
+            state.kept.filter(
+                (send) =>
+                    send.conversationId === state.composerAbsent &&
+                    (send.state === 'refused' || send.state === 'needs_decision'),
+            ),
         heldFor: (state) => {
             return (conversationId: string): QueuedSend[] =>
                 state.kept.filter(
