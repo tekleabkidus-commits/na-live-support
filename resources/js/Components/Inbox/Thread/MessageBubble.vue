@@ -89,9 +89,7 @@ const deliveryGlyph = computed((): { glyph: string; state: string; label: string
 // could not confirm the first send, the agent is told so BEFORE the button (ADR 0025).
 const failed = computed(() => isOut.value && str('delivery_state') === 'failed_final');
 const canRetry = computed(() => failed.value && props.canReply === true);
-const deliveryUnknown = computed(
-    () => failed.value && str('failed_reason') === 'delivery_unknown',
-);
+const deliveryUnknown = computed(() => failed.value && str('failed_reason') === 'delivery_unknown');
 
 // EC-10: clamp at 40 lines; "show more" expands.
 const expanded = ref(false);
@@ -232,6 +230,21 @@ const time = computed(() => {
                         @click="emit('open-media', item)"
                     >
                         📷 {{ t.photo }}
+                    </button>
+                    <!-- Any other CLEAN kind (file, voice, video) opens through
+                         the same staff door; the server gives a url only to a
+                         clean stored item (SEC-04 as an absence). -->
+                    <button
+                        v-else-if="item.scan_status === 'clean' && item.url"
+                        type="button"
+                        data-role="media-attachment"
+                        :data-kind="item.kind"
+                        class="rounded border px-2 py-1 text-xs underline"
+                        :style="{ borderColor: 'var(--ds-border-soft)' }"
+                        :aria-label="t.open_attachment"
+                        @click="emit('open-media', item)"
+                    >
+                        📎 {{ t['kind_' + item.kind] ?? t.attachment }}
                     </button>
                     <button
                         v-else-if="item.scan_status === 'infected'"
