@@ -172,6 +172,11 @@ it('SEC-01: pull-in requires org.queues.pull_in AND the queue within the granter
     app(PullIn::class)->create($granter, $queue, $agent->identifier(), null, 'First pull-in fixture reason.');
     expect(fn () => app(PullIn::class)->create($granter, $queue, $agent->identifier(), null, 'Duplicate pull-in fixture reason.'))->toThrow(RoutingRefused::class, 'already_member')
         ->and(fn () => app(PullIn::class)->create($granter, $depositsQueue, $agent->identifier(), null, 'Second concurrent pull-in reason.'))->toThrow(RoutingRefused::class, 'pull_in_active');
+    try {
+        app(PullIn::class)->create($granter, $depositsQueue, $agent->identifier(), null, 'Second concurrent pull-in reason.');
+    } catch (RoutingRefused $e) {
+        expect($e->getMessage())->not->toContain($queue);   // the refusal names no queue
+    }
 
     $extra = app(QueueWriter::class)->create($payments, 'Payments overflow', $granter->identifier());
     app(QueueWriter::class)->deactivate($extra, $granter->identifier());

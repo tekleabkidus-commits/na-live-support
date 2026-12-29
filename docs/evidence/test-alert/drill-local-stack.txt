@@ -1,0 +1,38 @@
+(The first part ran with the first version of the texts; two sentences of the email and one of the command were corrected after it.)
+== no address is set
+18:56:06 $ php artisan ops:doctor --test-alert
+No address is set (OPS_ALERT_EMAIL), so nobody is told when something stops. Set it and deploy again.
+exit 1
+18:56:07 scheduler started with an address
+== asked while the scheduler is only starting
+18:56:07 $ php artisan ops:doctor --test-alert
+Asked for one test email. It comes from the next scheduled run, within 3 minutes. Look in the mailbox of OPS_ALERT_EMAIL, also in spam.
+exit 0
+18:56:07 $ php artisan ops:doctor --test-alert
+One is already waiting: the next scheduled run sends it. Nothing new was asked for.
+exit 0
+mail: 18:57:00 Na Live Support: this is only a test / Na Live Support፦ ይህ ሙከራ ብቻ ነው -> fixture-owner@example.et
+18:57:04 seen
+== asked again
+18:57:04 $ php artisan ops:doctor --test-alert
+The last test alert was handed to the mail server. If it did not arrive, look in spam.
+Asked for one test email. It comes from the next scheduled run, within 3 minutes. Look in the mailbox of OPS_ALERT_EMAIL, also in spam.
+exit 0
+mail: 18:58:00 Na Live Support: this is only a test / Na Live Support፦ ይህ ሙከራ ብቻ ነው -> fixture-owner@example.et
+mail: 18:57:00 Na Live Support: this is only a test / Na Live Support፦ ይህ ሙከራ ብቻ ነው -> fixture-owner@example.et
+This is only a test of the alert emails. It came the same way as a real alert, so a real alert reaches this address too. It says nothing about how the system is now.
+ይህ የማስጠንቀቂያ ኢሜይሎች ሙከራ ብቻ ነው። የመጣው እውነተኛ ማስጠንቀቂያ በሚመጣበት መንገድ ነው፤ ስለዚህ እውነተኛ ማስጠንቀቂያም ወደዚህ አድራሻ ይደርሳል። ሥርዓቱ አሁን ስላለበት ሁኔታ ምንም አይናገርም።
+
+To see everything: php artisan ops:doctor
+ሁሉንም ለማየት፦ php artisan ops:doctor
+
+
+== the scheduler is stopped
+18:58:03 $ php artisan ops:doctor --test-alert
+The last test alert was handed to the mail server. If it did not arrive, look in spam.
+Asked for one test email. It comes from the next scheduled run, within 3 minutes. Look in the mailbox of OPS_ALERT_EMAIL, also in spam.
+exit 0
+== more than ten minutes later, still without a scheduler
+19:08:13 $ php artisan ops:doctor --test-alert
+The last test alert is gone: no scheduled run took it within 10 minutes. Usual cause: the scheduler does not run.
+Asked for one test email. The next scheduled run sends it, usually within 2 minutes; right after a deployment it can take 6. Look in the mailbox of OPS_ALERT_EMAIL, also in spam.

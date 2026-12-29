@@ -73,6 +73,10 @@ return [
         'split_cap_reached' => 'ይህ ውይይት አስቀድሞ :max የተያያዙ ትኬቶች አሉት። መጀመሪያ ያሉትን የተያያዙ ስራዎች ይፍቱ ወይም ያስተላልፉ።',
         'split_messages_foreign' => 'ምርጫው የዚህ ውይይት አካል ያልሆኑ መልዕክቶችን ይዟል። እንደገና መርጠው ይሞክሩ።',
 
+        // FR-22 transfer: the destination is looked up first.
+        'department_not_found' => 'ይህ ክፍል አይገኝም። ገጹን እንደገና ይክፈቱና ሌላ ይምረጡ።',
+        'queue_not_found' => 'ይህ ወረፋ አይገኝም። ገጹን እንደገና ይክፈቱና ሌላ ይምረጡ።',
+
         // FR-23 escalation (step 6).
         'escalation_target_invalid' => 'ያ ሰው ከስራ ውጭ ሆኗል ወይም ይህን ትኬት ማየት አይችልም። ሌላ ሰው ይምረጡ፣ ወይም የተቆጣጣሪ ግምገማ ይጠቀሙ።',
 

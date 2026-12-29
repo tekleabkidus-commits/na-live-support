@@ -3491,3 +3491,35 @@ audited clear action of a person with the permission takes a flag away.**
 
 A carried flag gets its own history row and audit entry. They name the person who merged, undid or unlinked, keep the
 original reason and point to the original row.
+
+## RULINGS THROUGH THE ADVISOR — the move guard (2026-12-29; CLAUDE.md N-11, Doc 11 BR-02 / FR-08 step 2 / SEC-06 / FR-18, Doc 06 FR-09 / FR-15 / FR-20 / FR-22 / FR-25, Doc 08 BR-03; ADR 0038)
+
+These answers came from the advisor session, which the owner gave the power to answer for him. Where it says
+"interim", the owner has the question in writing and may change the answer.
+
+**The question.** Doc 11 BR-02 says that nothing moves a ticket out of the RG queue, with one exception: an individual
+manual reassign by RG-permitted staff. The documents do not say, door by door, what each ticket operation does.
+
+| # | Operation | Ruling |
+|---|---|---|
+| 1 | Transfer to another department (Doc 06 FR-22; rule transfer, Doc 12 FR-03) | Refused for everyone, RG-permitted staff included. Strict reading of BR-02. |
+| 2 | Give the ticket to a person (Doc 06 FR-15 "others" door, Doc 11 FR-15) | Exactly the rule of `RgFinality::mayDivert`: `supervision.reassign` AND `customers.rg_flag.view`. One rule. Audited as `routing.manual_reassign`. The guard decides by the ACTOR (BR-02's words); the receiver is checked by Doc 06 FR-15's view scope. |
+| 2a | Group assign and group transfer (Doc 06 FR-25) | Refused per item for everyone, RG-permitted staff included: BR-02 excepts only the INDIVIDUAL reassign. Same neutral code as every refused item. |
+| 2b | Claim, and "a reply is a claim" (Doc 06 FR-15 / FR-16) | Both doors ask the guard. A claim moves the ticket nowhere and is permitted. A refused claim never loses the reply. |
+| 4 | Merge (Doc 06 FR-20) | **Interim:** a ticket in the RG queue is never merged INTO an ordinary ticket. An ordinary ticket may be merged into a ticket that sits in the RG queue. For a flagged customer this means: merge only into a ticket in the RG queue. |
+| 5 | Unassign (back to the queue) | Unchanged. The ticket remains in the RG queue (tested). |
+| 7 | Mark as spam (Doc 06 FR-09), single and group, and a rule action that sets the status to spam (Doc 12 FR-03) | **Interim:** refused for everyone. Such a ticket is ended by RG staff through the normal resolve/close. One condition (`RgGuard::spamOnHeldTicket()`). |
+| 8 | Resolve / close | Single: unchanged. Group resolve and group close (Doc 06 FR-25): **interim:** refused per item, same neutral code as group assign/transfer — RG tickets are ended one at a time. One condition (`RgGuard::bulkEndOnHeldTicket()`). |
+| 9 | Auto-close timer; automation rules that resolve or close | Unchanged in this job. The timer is the normal end of a resolved ticket. |
+| 10 | Delete-department wizard (Doc 11 FR-18) | (a) Every ticket that LIES in the department's RG queue goes to the replacement RG queue, whatever department it carries; a ticket of another department keeps its department, only its queue is replaced. The other tickets go to the chosen target. Inventory, count, typed confirmation and move read ONE query: tickets of the department OR lying in its RG queue. (b) **Replaced by the advisor under the owner's delegation, 2026-12-29, after the lead's review:** a ticket of the deleted department that lies in an RG queue which is NOT deleted keeps its queue, whatever its status, and gets only the new department. Nothing leaves the RG queue, so nothing stops. The transfer's present holder rule decides the holder (Doc 06 FR-15): scope Own or All keeps the ticket; scope Team or Dept keeps it only if the new department is theirs. If the rule takes the holder away, the ticket goes back into the waiting set of ITS RG queue, not of the target. (The earlier 10(b) stopped the wizard; one closed ticket could then block a department for good.) |
+
+**The guard answers last (Doc 08 BR-03).** A door first gives the refusals it gives for every ticket (scope, permission, "is this status change allowed"); only then the guard's. A same-state call (Doc 06 EC-07) refuses nothing.
+
+**Refusals are neutral (Doc 08 BR-03).** A refusal from the guard never says why. The person can see the ticket, so the
+HTTP doors answer `409 operation_refused` with one sentence (en + am) and nothing else; a ticket outside the person's
+scope stays a 404. A group action records `operation_refused` for the item; a rule action ends `failed`.
+
+Further cases are decided separately (owner questions 24 to 26, 28).
+
+**Architecture test now, database check later.** The source sweep (`tests/Security/MoveGuardSweepTest.php`) ships with
+the guard. A database-level check is its own later change with its own ADR (0039 reserved).

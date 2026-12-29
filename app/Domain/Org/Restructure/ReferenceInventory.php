@@ -142,10 +142,17 @@ final class ReferenceInventory
         return DB::table('tickets')->where('queue_id', $queueId);
     }
 
-    /** THE ONE QUERY the wizards act on (department). */
+    /**
+     * THE ONE QUERY the wizards act on (department): the tickets that carry the department, and the tickets
+     * that LIE in its is_rg queue whatever department they carry (routing writes only the queue there).
+     * Inventory, preview count, typed confirmation and the move all read this.
+     */
     public function ticketsOfDepartment(string $departmentId): \Illuminate\Database\Query\Builder
     {
-        return DB::table('tickets')->where('department_id', $departmentId);
+        return DB::table('tickets')->where(static function (\Illuminate\Database\Query\Builder $q) use ($departmentId): void {
+            $q->where('department_id', $departmentId)
+                ->orWhereIn('queue_id', DB::table('queues')->where('department_id', $departmentId)->where('is_rg', true)->whereNull('deleted_at')->select('id'));
+        });
     }
 
     /** @return array{open: int, total: int} */

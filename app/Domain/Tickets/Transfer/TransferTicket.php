@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Domain\Tickets\Transfer;
 
+use App\Domain\Tickets\Guards\Move;
+use App\Domain\Tickets\Guards\MoveGuard;
 use App\Domain\Tickets\Transitions\TransitionRefused;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
+use App\Support\Database\OwnRow;
 use App\Support\Events\EventPublisher;
 use App\Support\Rbac\CapabilityMapProvider;
 use App\Support\Rbac\Scopes\MembershipSource;
@@ -50,6 +53,7 @@ final class TransferTicket
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
         private readonly \App\Domain\Tickets\Placement\PlaceInQueue $placement,
+        private readonly MoveGuard $guard,
     ) {}
 
     /**
@@ -58,7 +62,7 @@ final class TransferTicket
      *                                this transaction; null keeps the ticket queue-less (routing's
      *                                transferred trigger re-places it, Doc 11 FR-07).
      */
-    public function transfer(Ticket $ticket, string $departmentId, User $actor, ?string $queueId = null): Ticket
+    public function transfer(Ticket $ticket, string $departmentId, User $actor, ?string $queueId = null, Move $move = Move::StaffTransfer): Ticket
     {
         if (! $this->verdicts->verdictFor($actor, 'tickets.department.change')->allowed) {
             throw new DomainException('tickets.department.change is required (FR-22).');
@@ -67,6 +71,7 @@ final class TransferTicket
         if (trim($departmentId) === '') {
             throw new DomainException('a transfer names a destination department (FR-22).');
         }
+        $this->assertKnown($departmentId, $queueId);
 
         if (! $this->destinationInScope($actor, $ticket, $departmentId)) {
             throw new TransitionRefused(
@@ -75,7 +80,7 @@ final class TransferTicket
             );
         }
 
-        return $this->perform($ticket, $departmentId, $actor, null, $queueId);
+        return $this->perform($ticket, $departmentId, $actor, null, $queueId, $move);
     }
 
     /**
@@ -90,17 +95,21 @@ final class TransferTicket
         if (trim($departmentId) === '') {
             throw new DomainException('a transfer names a destination department (FR-22).');
         }
+        $this->assertKnown($departmentId, $queueId);
 
-        return $this->perform($ticket, $departmentId, null, $ruleRef, $queueId);
+        return $this->perform($ticket, $departmentId, null, $ruleRef, $queueId, Move::RuleTransfer);
     }
 
-    private function perform(Ticket $ticket, string $departmentId, ?User $actor, ?string $ruleRef, ?string $queueId): Ticket
+    private function perform(Ticket $ticket, string $departmentId, ?User $actor, ?string $ruleRef, ?string $queueId, Move $move): Ticket
     {
+        // N-11 / Doc 11 BR-02: the department writer asks the one guard before anything is read or written.
+        $this->guard->permit($ticket, $move, $actor, $queueId);
+
         $oldDepartmentId = $ticket->department_id;
         $assigneeId = $ticket->assignee_id;
         $retained = $assigneeId !== null && $this->assigneeRetained($assigneeId, $departmentId);
 
-        return DB::transaction(function () use ($ticket, $departmentId, $actor, $ruleRef, $oldDepartmentId, $assigneeId, $retained, $queueId): Ticket {
+        return DB::transaction(function () use ($ticket, $departmentId, $actor, $ruleRef, $oldDepartmentId, $assigneeId, $retained, $queueId, $move): Ticket {
             $update = ['department_id' => $departmentId, 'updated_at' => DB::raw('clock_timestamp()')];
 
             if ($assigneeId !== null && ! $retained) {
@@ -110,8 +119,8 @@ final class TransferTicket
             Ticket::query()->whereKey($ticket->identifier())->update($update);
             $ticket->refresh();
 
-            if ($queueId !== null) {
-                $this->placement->place($ticket, $queueId, $actor, 'transfer');
+            if ($queueId !== null && $queueId !== $ticket->getAttribute('queue_id')) {   // the same queue: nothing to place
+                $this->placement->place($ticket, $queueId, $actor, 'transfer', $move);
             }
 
             if ($assigneeId !== null && ! $retained) {
@@ -166,6 +175,17 @@ final class TransferTicket
 
             return $ticket;
         });
+    }
+
+    /** The ids are looked up before the move, so an unknown one is refused in one way at every door (C-10). */
+    private function assertKnown(string $departmentId, ?string $queueId = null): void
+    {
+        if (! OwnRow::exists('departments', $departmentId)) {
+            throw new TransitionRefused('department_not_found', 'unknown department');
+        }
+        if ($queueId !== null && ! OwnRow::exists('queues', $queueId)) {
+            throw new TransitionRefused('queue_not_found', 'unknown queue');
+        }
     }
 
     private function destinationInScope(User $actor, Ticket $ticket, string $departmentId): bool

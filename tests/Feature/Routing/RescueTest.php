@@ -48,7 +48,7 @@ function rescueTicketHeldBy(string $departmentId, App\Models\User $agent, App\Mo
 {
     [, $conversation] = conversationFixture();
     $ticket = app(CreateTicket::class)->create(new NewTicket($conversation, TicketSource::Agent, departmentId: $departmentId));
-    app(App\Domain\Tickets\Placement\PlaceInQueue::class)->place($ticket, (string) DB::table('departments')->where('id', $departmentId)->value('default_queue_id'), null, 'fixture');
+    app(App\Domain\Tickets\Placement\PlaceInQueue::class)->place($ticket, (string) DB::table('departments')->where('id', $departmentId)->value('default_queue_id'), null, 'fixture', App\Domain\Tickets\Guards\Move::RoutingRun);
     app(AssignTicket::class)->assign($ticket->fresh(), $agent, $assigner);
 
     return $ticket->fresh();
@@ -185,7 +185,7 @@ it('FR-16c / EC-06 / AC-06 orphan fixture: org.queue.deleted → every unassigne
     $extra = app(QueueWriter::class)->create($payments, 'Payments overflow', $admin->identifier());
     [, $conversation] = conversationFixture();
     $ticket = app(CreateTicket::class)->create(new NewTicket($conversation, TicketSource::Agent, departmentId: $payments));
-    app(App\Domain\Tickets\Placement\PlaceInQueue::class)->place($ticket, $extra, null, 'fixture');
+    app(App\Domain\Tickets\Placement\PlaceInQueue::class)->place($ticket, $extra, null, 'fixture', App\Domain\Tickets\Guards\Move::RoutingRun);
     // "Deleted mid-flight": the queue is tombstoned and its event relayed (the wizard's delete is step 10's; the event contract is the catalog's).
     DB::table('queues')->where('id', $extra)->update(['deleted_at' => DB::raw('clock_timestamp()'), 'is_active' => false]);
     $eventId = inboxSeedEvent('org.queue.deleted', ['tenant_id' => $tenantId, 'queue_id' => $extra]);

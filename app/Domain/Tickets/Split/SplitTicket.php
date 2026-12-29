@@ -15,6 +15,7 @@ use App\Models\Ticket;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
+use App\Support\Database\OwnRow;
 use App\Support\Events\EventPublisher;
 use App\Support\Rbac\CapabilityMapProvider;
 use DomainException;
@@ -98,6 +99,10 @@ final class SplitTicket
                 'split_messages_foreign',
                 'the selection contains messages that are not part of this conversation (FR-21/AC-05).',
             );
+        }
+
+        if ($departmentId !== null && ! OwnRow::exists('departments', $departmentId)) {
+            throw new TransitionRefused('department_not_found', 'unknown department');
         }
 
         return DB::transaction(function () use ($origin, $conversation, $selection, $actor, $departmentId, $formData, $subject): Ticket {
