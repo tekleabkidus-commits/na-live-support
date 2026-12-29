@@ -28,6 +28,7 @@ use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -529,10 +530,12 @@ final class ComposerController extends Controller
     /** FR-22 drafts: LWW with the Doc 04 EC-06 conflict signal. */
     public function draft(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string|null, expected_updated_at?: string|null} $input */
+        /** @var array{body: string|null, expected_updated_at?: string|null, unless_sent?: string} $input */
         $input = $request->validate([
             'body' => ['present', 'nullable', 'string', 'max:16384'],
             'expected_updated_at' => ['sometimes', 'nullable', 'string', 'max:64'],
+            // The key of the reply this text is on its way as (a page that closes mid-send).
+            'unless_sent' => ['sometimes', 'string', 'max:64'],
         ]);
 
         /** @var User $user */
@@ -545,7 +548,23 @@ final class ComposerController extends Controller
         $expectedRaw = $input['expected_updated_at'] ?? null;
         $expected = is_string($expectedRaw) ? CarbonImmutable::parse($expectedRaw) : null;
 
-        return new JsonResponse($this->drafts->save($user, $conversation, $input['body'], $expected));
+        $replyKey = $input['unless_sent'] ?? null;
+        if ($replyKey === null) {
+            return new JsonResponse($this->drafts->save($user, $conversation, $input['body'], $expected));
+        }
+
+        // FR-20: the text of a reply that HAS been sent is not a draft. One at a time with
+        // that reply (Doc 04 T-03's lock): a draft stored just before the reply lands is
+        // cleared by the reply itself; one that comes after it is not stored.
+        return new JsonResponse(DB::transaction(function () use ($user, $conversation, $input, $expected, $replyKey): array {
+            $this->messages->lockIdempotencyKey($conversation, $replyKey);
+            $sent = $this->messages->findByIdempotencyKey($conversation, $replyKey);
+            if ($sent !== null && $sent->author_id === $user->identifier()) {
+                return ['draft' => $this->drafts->for($user, $conversation), 'conflict' => false, 'sent' => true];
+            }
+
+            return $this->drafts->save($user, $conversation, $input['body'], $expected);
+        }));
     }
 
     /**

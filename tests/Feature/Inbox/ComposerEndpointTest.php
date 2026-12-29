@@ -858,6 +858,75 @@ it('N-04 (review 5): the note door clears a reply draft only when the note IS th
     expect(composerDraft($this, $actor, $conversation))->toBeNull('the beginning of an internal note is still a customer-reply draft');
 });
 
+it('FR-20 (third review, S6): clearing the draft of a sent reply touches neither a COLLEAGUE\'S draft nor the author\'s draft in ANOTHER conversation', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $colleague = inboxScopedActor('All', 'S6 Colleague');
+    $drafts = app(App\Domain\Conversations\Drafts\DraftStore::class);
+    $text = 'The very same words';
+
+    $other = asTenant($tenant, function () use ($tenantId, $conversation): App\Models\Conversation {
+        $id = (string) Illuminate\Support\Str::uuid7();
+        DB::table('conversations')->insert([
+            'id' => $id, 'tenant_id' => $tenantId, 'channel' => 'fakechan', 'channel_ref_id' => 'bot-1',
+            'external_chat_id' => 'chat-'.Illuminate\Support\Str::random(10),
+            'customer_id' => $conversation->customer_id, 'state' => 'active',
+        ]);
+
+        return App\Models\Conversation::query()->findOrFail($id);
+    });
+    $bodyOf = fn (App\Models\User $user, App\Models\Conversation $where): ?string => asTenant($tenant, fn () => $drafts->for($user, $where)?->getAttribute('body'));
+
+    asTenant($tenant, function () use ($drafts, $actor, $colleague, $conversation, $other, $text): void {
+        $drafts->save($actor, $conversation, $text, null);
+        $drafts->save($colleague, $conversation, $text, null);   // a colleague wrote the same words here
+        $drafts->save($actor, $other, $text, null);              // and the author wrote them elsewhere too
+        $drafts->clearSent($actor, $conversation, $text, $text);
+    });
+
+    expect($bodyOf($actor, $conversation))->toBeNull()
+        ->and($bodyOf($colleague, $conversation))->toBe($text, 'a colleague\'s draft was cleared by another person\'s send')
+        ->and($bodyOf($actor, $other))->toBe($text, 'a draft in another conversation was cleared');
+});
+
+it('FR-20 (third review, S6): the reply door clears only the SENDER\'S draft of THIS conversation', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $colleague = inboxScopedActor('All', 'S6 Door Colleague');
+    grantPermissions($colleague, ['tickets.view', 'conversations.view', 'tickets.reply'], 'S6 Door Colleague Role');
+
+    composerSaveDraft($this, $colleague, $conversation, 'Hello, it is done.');
+    composerSaveDraft($this, $actor, $conversation, 'Hello, it is done.');
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Hello, it is done.', 'idempotency_key' => 'fixture-key-s6', 'stale_draft' => null])->assertStatus(201);
+
+    expect(composerDraft($this, $actor, $conversation))->toBeNull()
+        ->and(composerDraft($this, $colleague, $conversation))->toBe('Hello, it is done.');
+});
+
+it('FR-20 (third review, S4): a draft save that names the key of a reply is not stored once that reply exists — the text of a sent reply does not come back as a draft', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $colleague = inboxScopedActor('All', 'S4 Colleague');
+    grantPermissions($colleague, ['tickets.view', 'conversations.view', 'tickets.reply'], 'S4 Colleague Role');
+    $door = 'https://localhost/inbox/thread/'.$conversation->identifier().'/draft';
+    $text = 'It is on its way to you.';
+
+    // The reply is stored; its answer never reached the page. The page, while it closes,
+    // saves the text as its draft and names the key the reply went out under.
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => $text, 'idempotency_key' => 'fixture-key-s4', 'stale_draft' => null])->assertStatus(201);
+    $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $text, 'unless_sent' => 'fixture-key-s4'])->assertOk();
+    expect(composerDraft($this, $actor, $conversation))->toBeNull('the text of a reply that was sent is a draft again');
+
+    // A key the server does not know (the reply never arrived): the draft IS stored.
+    $this->actingAs($actor, 'staff')->patchJson($door, ['body' => 'Never arrived.', 'unless_sent' => 'fixture-key-unknown'])->assertOk();
+    expect(composerDraft($this, $actor, $conversation))->toBe('Never arrived.');
+
+    // A colleague's reply under that key does not stop the author's own draft.
+    $this->actingAs($colleague, 'staff')->patchJson($door, ['body' => $text, 'unless_sent' => 'fixture-key-s4'])->assertOk();
+    expect(composerDraft($this, $colleague, $conversation))->toBe($text);
+
+    // A plain draft save is as before.
+    $this->actingAs($actor, 'staff')->patchJson($door, ['body' => 'Typing on.'])->assertOk();
+    expect(composerDraft($this, $actor, $conversation))->toBe('Typing on.');
+});
+
 it('N-04/BR-02: a text saved as a reply draft and then added as an internal NOTE does not stay behind as a customer-reply draft', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
 
