@@ -72,6 +72,7 @@ return [
         'transition_rejected' => 'የሁኔታ ለውጡ ተከልክሏል',
         'conversation_blocked' => 'ይህ ውይይት መልሶችን መቀበል አይችልም',
         'dead_letter_not_parked' => 'አስቀድሞ እንደገና ተልኳል',
+        'dead_letter_line_closed' => 'የድጋፍ አካውንቱ አልተገናኘም',
         'message_not_failed' => 'ይህ ያልተላከ መልእክት አይደለም',
         'already_claimed' => 'ሌላ ሰው ይህን ቲኬት ቀድሞ ወስዷል',
     ],

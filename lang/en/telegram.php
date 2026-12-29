@@ -16,6 +16,29 @@ return [
         'webhook_silent' => 'Telegram webhook silently broken — updates piling up',
     ],
 
+    // What an agent reads for content that Doc 05 FR-13 maps to no message kind.
+    'content' => [
+        'contact' => 'Contact: :details',
+        'location' => 'Location: :details',
+        'live_location' => 'Live location: :details',
+        'venue' => 'Place: :details',
+        'poll' => 'Poll: :details',
+        'checklist' => 'Checklist: :details',
+        'dice' => 'Game throw: :details',
+        'story' => 'A shared story. It can only be seen in Telegram.',
+        'other' => 'This message has content that can only be seen in Telegram.',
+    ],
+
+    // The red banner for a support account that does not work (FR-09, SEC-04).
+    'alerts' => [
+        'paused' => 'Telegram account :account (@:bot) is paused. Customer messages still arrive, but replies cannot be sent. On the support phone, give the bot permission to reply.',
+        'paused_unconfirmed' => 'Telegram account :account (@:bot) is not confirmed and may not reply. Its customer messages do NOT arrive here. Give the bot permission to reply, then confirm the account.',
+        'reconnected' => 'Telegram account :account (@:bot) is connected again but not confirmed. Its customer messages do NOT arrive here. An admin must confirm it now.',
+        'unaccepted' => 'Somebody connected the Telegram account :account to @:bot. Nobody has accepted it, so its messages are not taken in. If you do not know this account, reject it.',
+        'revoked' => 'Telegram account :account (@:bot) is disconnected. Customer messages do NOT arrive and replies cannot be sent. Connect the account again.',
+        'open' => 'Open support accounts',
+    ],
+
     'state' => [
         'pending' => 'Pending',
         'active' => 'Active',

@@ -75,6 +75,10 @@ final class ListProjector
         // until Doc 12 — its rows are fixtures (the category closes the set).
         $this->mintBellRows($event->id, $name, $payload);
 
+        if ($name === 'telegram.connection.notified') {
+            return; // Doc 05 FR-09: a bell only — it names no ticket
+        }
+
         // T-04's event-driven indexer: a SEPARATE queued job per affected
         // ticket (FS-03 isolation — a search outage must never fail the list
         // projection riding this same event). Message events also carry
@@ -385,6 +389,8 @@ final class ListProjector
             'telegram.window.closing' => ($t = $this->windowClosingTarget($payload)) !== null
                 ? [[$t['user_id'], 'notify.inbox.window_closing', $t['ticket_id'], ['expires_at' => self::strOr($payload, 'expires_at')]]]
                 : [],
+            // Doc 05 FR-09/SEC-04: a support account stopped working → the people who manage bots.
+            'telegram.connection.notified' => $this->connectionBellRows($payload),
             // Bulk finished → the requester, with the summary COUNTS only.
             'ticket.bulk_completed' => ($to = self::strOr($payload, 'requested_by')) !== ''
                 ? [[$to, 'notify.inbox.bulk_completed', null, [
@@ -537,6 +543,42 @@ final class ListProjector
         $assignee = DB::table('tickets')->where('id', $ticketId)->value('assignee_id');
 
         return is_string($assignee) && $assignee !== '' ? ['user_id' => $assignee, 'ticket_id' => $ticketId] : null;
+    }
+
+    /**
+     * Doc 05's three categories. FS-04: a connection that keeps switching rings once an hour as
+     * "unstable" — every later digest event of that hour adds nothing.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return list<array{0: string, 1: string, 2: string|null, 3: array<string, mixed>}>
+     */
+    private function connectionBellRows(array $payload): array
+    {
+        $connectionId = self::strOr($payload, 'connection_id');
+        $state = self::strOr($payload, 'state');
+        // SEC-04: "paused" and "disconnected" are news only about an account that was ours. One that
+        // nobody accepted rings as "waiting" after ten minutes, and not at all once it is gone.
+        if ($state !== 'pending' && ! app(\App\Domain\Telegram\Connections\ConnectionAlerts::class)->everAccepted($connectionId)) {
+            return [];
+        }
+        $category = match (true) {
+            self::strOr($payload, 'delivery') === 'digest' => 'notify.telegram.connection_flap_digest',
+            $state === 'pending' => 'notify.telegram.connection_pending',
+            default => 'notify.telegram.connection_state',
+        };
+
+        if ($category === 'notify.telegram.connection_flap_digest' && DB::table('inbox_notifications')
+            ->where('category', $category)
+            ->whereRaw("payload->>'connection_id' = ?", [$connectionId])
+            ->whereRaw("created_at > clock_timestamp() - interval '1 hour'")
+            ->exists()) {
+            return [];
+        }
+
+        return array_map(
+            static fn (string $userId): array => [$userId, $category, null, ['connection_id' => $connectionId, 'state' => $state]],
+            $this->holdersOf('telegram.bots.manage', []),
+        );
     }
 
     /** @param array<string, mixed> $payload */

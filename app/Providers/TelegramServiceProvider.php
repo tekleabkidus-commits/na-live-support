@@ -105,6 +105,16 @@ final class TelegramServiceProvider extends ServiceProvider
                 }
             });
 
+        // Doc 04 FS-05: an update parked by the router goes back through the router, and every parked
+        // message goes in on the connection its account has today.
+        $this->app->make(\App\Domain\Conversations\Inbound\InboundEntryPoints::class)
+            ->register('telegram',
+                static fn (string $botId, array $payload): \App\Jobs\Telegram\RouteTelegramUpdate => \App\Jobs\Telegram\RouteTelegramUpdate::fromParked($botId, $payload),
+                static fn (string $botId, array $payload): array => \App\Jobs\Telegram\RouteTelegramUpdate::onLineOfToday($botId, $payload));
+        // Doc 05 FR-12: a reconnected account is still the same line.
+        $this->app->make(\App\Domain\Conversations\Inbound\ConnectionLines::class)
+            ->register('telegram', static fn (string $botId, string $connectionId): array => app(\App\Domain\Telegram\Connections\AccountLines::class)->idsOf($botId, $connectionId));
+
         // A-26: the telegram-file resolver — the opaque persisted reference
         // becomes a fetchable URL PER FETCH ATTEMPT, inside the chain's own
         // try. The tokened URL is a LOCAL here and nowhere else (T-07).

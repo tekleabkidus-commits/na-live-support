@@ -44,6 +44,17 @@
       ]
     },
     {
+      "event": "telegram.connection.notified",
+      "consumer": "Doc07/Inbox",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "connection_id",
+        "state",
+        "delivery"
+      ]
+    },
+    {
       "event": "telegram.window.closing",
       "consumer": "Doc07/Inbox",
       "schema_version": 1,
