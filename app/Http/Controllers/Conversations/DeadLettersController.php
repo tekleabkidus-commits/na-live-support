@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Conversations;
 
+use App\Domain\Conversations\Inbound\DeadLetterLineClosed;
 use App\Domain\Conversations\Inbound\DeadLetterNotParked;
 use App\Domain\Conversations\Inbound\DeadLetters;
 use App\Http\Controllers\Controller;
@@ -64,6 +65,12 @@ final class DeadLettersController extends Controller
                 code: ErrorCode::DeadLetterNotParked,
                 status: 409,
                 detail: (string) __('messaging.dead_letters.not_parked'),
+            );
+        } catch (DeadLetterLineClosed) {
+            return ProblemDetails::response(
+                code: ErrorCode::DeadLetterLineClosed,
+                status: 409,
+                detail: (string) __('messaging.dead_letters.line_closed'),
             );
         }
 

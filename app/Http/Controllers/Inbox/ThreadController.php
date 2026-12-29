@@ -200,6 +200,24 @@ final class ThreadController extends Controller
                 $data = (array) $row;
                 $data['media'] = is_string($row->media ?? null) ? json_decode((string) $row->media, true, 8, JSON_THROW_ON_ERROR) : null;
                 $data['channel_meta'] = is_string($row->channel_meta ?? null) ? json_decode((string) $row->channel_meta, true, 8, JSON_THROW_ON_ERROR) : null;
+                // Each CLEAN stored item names the staff media door as its
+                // url (Doc 04 T-04: the signed link is minted there, at the
+                // click). Anything else gets NO url — SEC-04 as an absence.
+                if (is_array($data['media'])) {
+                    $media = [];
+                    foreach (array_values($data['media']) as $index => $item) {
+                        if (is_array($item) && ($item['scan_status'] ?? null) === 'clean' && is_string($item['storage_key'] ?? null)) {
+                            $item['url'] = sprintf('/inbox/media/%s/%d', is_string($row->id ?? null) ? $row->id : '', $index);
+                        }
+                        // Where the bytes live is the server's business: the page gets
+                        // the door address above and never a storage key.
+                        if (is_array($item)) {
+                            unset($item['storage_key'], $item['thumb_key']);
+                        }
+                        $media[] = $item;
+                    }
+                    $data['media'] = $media;
+                }
                 // Tombstones ship EMPTY (Doc 04 §8: presence, never content).
                 if ($row->deleted_at !== null) {
                     $data['body'] = null;

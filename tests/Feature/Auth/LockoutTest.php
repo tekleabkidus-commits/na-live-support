@@ -352,8 +352,10 @@ it('throttles per IP independently of any account, including addresses that do n
 
     // A dedicated address, unique per run: Redis keeps limiter state between
     // tests AND between runs within the same minute, so a hardcoded address
-    // would make this test pass or fail depending on what ran before it.
-    $ip = sprintf('198.51.100.%d', random_int(2, 250));
+    // would make this test pass or fail depending on what ran before it. The
+    // range (RFC 2544, never routed) is this test's own: others sign in from
+    // 198.51.100.7 to .9, and one such sign-in uses up part of the budget.
+    $ip = sprintf('198.19.%d.%d', random_int(0, 255), random_int(2, 250));
 
     $statuses = [];
     foreach (range(1, $perMinute + 2) as $i) {

@@ -1,0 +1,32 @@
+# Before the repair: the new test, the page code from main 1cfef09
+✘  1 [chromium] › tests/Browser/inbox-offline.spec.ts:531:1 › EC-07 / T-07 / FR-30: an answer that is older than one already applied changes nothing — not the clo
+Error: the clock went back
+Expected: > 110000
+Received:   -172
+Error: the counts went back
+expect(locator).toContainText(expected) failed
+Expected substring: "777"
+Received string:    "⠿◇Unassigned21"
+Error: an old build notice
+expect(locator).toHaveCount(expected) failed
+Expected: 0
+Received: 1
+Error: the page asked for old news again
+Expected: "the-newer-place"
+Received: "MjAyNi0xMi0yOSAxMjoyNDoxNS43NzAxNTQrMDB8MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw"
+1 failed
+
+# After the repair: all of inbox-offline.spec.ts, then its two EC-07 tests eight times
+✓   1 [chromium] › tests/Browser/inbox-offline.spec.ts:107:1 › AC-07 THE OFFLINE GOLDEN: a network cut during composition — banner ≤2 s, sends queue as visible 
+✓   2 [chromium] › tests/Browser/inbox-offline.spec.ts:174:1 › FR-29: a SOCKET drop with live network shows the amber reconnecting pill within 2 s and recovers by i
+✓   3 [chromium] › tests/Browser/inbox-offline.spec.ts:188:1 › EC-08: 429-on-connect is HONORED — the client backs off instead of hammering, and lands when the se
+✓   4 [chromium] › tests/Browser/inbox-offline.spec.ts:225:1 › FR-30: a build-id mismatch on sync shows the PASSIVE refresh banner — composition is never interrup
+✓   5 [chromium] › tests/Browser/inbox-offline.spec.ts:259:1 › EC-07: relative times anchor to the SERVER clock — a sync answering 2 minutes ahead moves the clien
+✓   6 [chromium] › tests/Browser/inbox-offline.spec.ts:291:1 › BR-01: a queued send the server REFUSES on flush is reported visibly and never blocks the sends behin
+✓   7 [chromium] › tests/Browser/inbox-offline.spec.ts:338:1 › FR-29: the network goes while the page is already reconnecting — it says OFFLINE within 2 s, and co
+✓   8 [chromium] › tests/Browser/inbox-offline.spec.ts:380:1 › FR-29: the internet goes away while the page is ALREADY reconnecting — the offline banner within 2 
+✓   9 [chromium] › tests/Browser/inbox-offline.spec.ts:438:1 › FR-29: the internet goes away in the MIDDLE of a reconnect attempt and returns — the old attempt de
+✓  10 [chromium] › tests/Browser/inbox-offline.spec.ts:491:1 › EC-08: a server that said "not before 6 seconds" is not asked earlier because the internet went away 
+✓  11 [chromium] › tests/Browser/inbox-offline.spec.ts:533:1 › EC-07 / T-07 / FR-30: an answer that is older than one already applied changes nothing — not the cl
+11 passed (53.7s)
+  16 passed (1.1m)

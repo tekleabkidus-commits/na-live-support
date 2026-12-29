@@ -25,12 +25,13 @@ use Illuminate\Support\Facades\DB;
  *     customerName: string|null,
  *     lastPublic: object{kind: string, body: string|null, created_at: string, language: string|null}|null,
  *     lastActivityAt: string,
+ *     replyFailed: bool,
  *     tagsJson: string
  * }
  */
 final class CanonicalTicketReader
 {
-    public function __construct(private readonly CustomerNames $names) {}
+    public function __construct(private readonly CustomerNames $names, private readonly FailedReplies $failedReplies) {}
 
     /** @return TicketTruth|null */
     public function read(string $ticketId): ?object
@@ -77,6 +78,7 @@ final class CanonicalTicketReader
             'customerName' => $this->names->of($ticket->customer_id),
             'lastPublic' => $lastPublic,
             'lastActivityAt' => $activity->last_activity ?? $ticket->created_at,
+            'replyFailed' => $this->failedReplies->onTicket($ticketId, $ticket->conversation_id),
             'tagsJson' => $ticket->tags_json ?? '[]',
         ];
     }

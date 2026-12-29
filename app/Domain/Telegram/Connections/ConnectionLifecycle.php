@@ -7,7 +7,9 @@ namespace App\Domain\Telegram\Connections;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -18,11 +20,12 @@ use Illuminate\Support\Str;
  *
  * States: pending → active → paused ↔ active, and any → revoked.
  *  - pending  a fresh connection AWAITS admin confirmation (SEC-04); it NEVER
- *             routes (the routing guard reads active-only) and alerts after
+ *             routes (the routing guard refuses it) and alerts after
  *             10 min.
  *  - active   admin-confirmed "this is our account"; routes.
  *  - paused   can_reply=false (EC-03, redo step 2) or owner-side pause;
- *             inbound still flows, outbound frozen.
+ *             inbound still flows once an admin has confirmed the account
+ *             (SEC-04), outbound frozen.
  *  - revoked  owner disconnected / is_enabled=false (FR-10): channel_unreachable
  *             + outbound lane freeze + rescue data.
  *
@@ -50,8 +53,10 @@ final class ConnectionLifecycle
      * Apply a business_connection update (FR-07/FR-09). Returns the resolved state.
      *
      * @param  array<string, mixed>  $connection  the update's business_connection object
+     * @param  string|null  $receivedAt  when the webhook took it in (DB time); an update that is
+     *                                   tried again late must not undo a newer one
      */
-    public function applyUpdate(string $botId, array $connection): string
+    public function applyUpdate(string $botId, array $connection, ?string $receivedAt = null): string
     {
         $connectionId = is_string($connection['id'] ?? null) ? $connection['id'] : '';
         /** @var array<string, mixed> $user */
@@ -68,12 +73,22 @@ final class ConnectionLifecycle
         $accountUsername = is_string($user['username'] ?? null) ? $user['username'] : null;
         $rights = is_array($connection['rights'] ?? null) ? $connection['rights'] : [];
 
-        return DB::transaction(function () use ($botId, $connectionId, $accountUserId, $accountName, $accountUsername, $rights, $isEnabled, $canReply): string {
+        return DB::transaction(function () use ($botId, $connectionId, $accountUserId, $accountName, $accountUsername, $rights, $isEnabled, $canReply, $receivedAt): string {
             $existing = DB::table('telegram_business_connections')
                 ->where('bot_id', $botId)
                 ->where('connection_id', $connectionId)
                 ->lockForUpdate()
                 ->first();
+
+            if ($existing !== null && $this->isOlder($receivedAt, $existing->update_received_at)) {
+                Log::info('telegram connection update skipped: a newer one was already applied', [
+                    'metric' => 'telegram.connection.stale_update',
+                    'bot_id' => $botId,
+                    'connection_id' => $connectionId,
+                ]);
+
+                return is_string($existing->state) ? $existing->state : 'ignored';
+            }
 
             // EC-11: the target state, derived purely from the update.
             // A connection that was EVER confirmed resumes to active on
@@ -99,6 +114,7 @@ final class ConnectionLifecycle
                     'state' => $targetState,
                     'can_reply' => $canReply,
                     'rights' => json_encode($rights),
+                    'update_received_at' => $receivedAt,
                 ]);
                 $priorState = null;
             } else {
@@ -110,6 +126,7 @@ final class ConnectionLifecycle
                         'can_reply' => $canReply,
                         'rights' => json_encode($rights),
                         'state' => $targetState,
+                        'update_received_at' => $receivedAt ?? $existing->update_received_at,
                         'updated_at' => DB::raw('clock_timestamp()'),
                     ]);
                 $priorState = $existing->state;
@@ -124,6 +141,17 @@ final class ConnectionLifecycle
 
             return $targetState;
         });
+    }
+
+    /** Two readings of the database clock; Postgres compares them, so their text form does not matter. */
+    private function isOlder(?string $receivedAt, mixed $applied): bool
+    {
+        if ($receivedAt === null || ! is_string($applied)) {
+            return false;
+        }
+        $row = DB::selectOne('SELECT ?::timestamptz < ?::timestamptz AS older', [$receivedAt, $applied]);
+
+        return is_object($row) && ($row->older ?? false) === true;
     }
 
     /**
@@ -156,12 +184,16 @@ final class ConnectionLifecycle
         });
     }
 
-    /** EC-01: the admin rejects a wrong account — the connection row is deleted, the checklist restarts. */
+    /**
+     * EC-01: the admin rejects a wrong account — the connection row is deleted, the checklist
+     * restarts. A stranger's read-only grant is saved as paused, and can be refused the same way.
+     */
     public function reject(string $connectionId): bool
     {
         return DB::table('telegram_business_connections')
             ->where('connection_id', $connectionId)
-            ->where('state', 'pending')
+            ->where(static fn (Builder $q): Builder => $q->where('state', 'pending')
+                ->orWhere(static fn (Builder $paused): Builder => $paused->where('state', 'paused')->whereNull('confirmed_at')))
             ->delete() > 0;
     }
 

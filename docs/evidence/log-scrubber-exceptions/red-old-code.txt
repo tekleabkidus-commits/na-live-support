@@ -1,0 +1,10 @@
+  ⨯ it C-13: a phone number or a bot token inside an exception, or in t… 0.03s  
+  ⨯ it C-13: a failed query is logged with its statement and error code… 0.03s  
+  ⨯ it C-13: a failed query is logged with its statement and error code… 0.02s  
+  ⨯ it C-13: a failed query is logged with its statement and error code… 0.02s  
+  ⨯ it C-13: the text of a failed query is cut when it is logged withou… 0.02s  
+  ⨯ it SEC-08: a normal exception still says what it is, what happened…  0.02s  
+  ⨯ it SEC-08: a database that cannot be reached is logged with every a… 0.03s  
+  ⨯ it SEC-08: a damaged character does not empty the message, and an e… 0.02s  
+  ⨯ it a long chain of exceptions ends after five earlier ones           0.02s  
+  Tests:    9 failed, 11 passed (168 assertions)

@@ -38,6 +38,7 @@ final class TelegramWebhookController
         $bot = TelegramBot::query()
             ->where('key_id', is_string($keyId) ? $keyId : '')
             ->where('status', 'active')
+            ->select('*')->selectRaw('clock_timestamp() AS received_at') // DB time (C-11): orders late retries
             ->first();
 
         if ($bot === null) {
@@ -70,7 +71,8 @@ final class TelegramWebhookController
         // (SEC-03/EC-12 — the read path applies UpdateMasker, always).
         app(\App\Domain\Telegram\Health\RawUpdateLog::class)->push($bot->id, $update);
 
-        RouteTelegramUpdate::dispatch($bot->id, $update);
+        $receivedAt = $bot->getAttribute('received_at');
+        RouteTelegramUpdate::dispatch($bot->id, $update, is_string($receivedAt) ? $receivedAt : null);
 
         return new JsonResponse(['accepted' => true], 202);
     }

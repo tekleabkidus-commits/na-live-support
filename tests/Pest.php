@@ -1038,15 +1038,18 @@ function seededTokenFromFakedMail(string $mailableClass): string
 }
 
 /**
- * The reset/invite token inside a REAL serialized job payload on the
- * database queue — the recorded C-13 carve-out surface itself, used as the
- * capture point when the sweep runs with genuine queue serialization.
+ * The reset/invite token inside a REAL job on the database queue. The job is
+ * encrypted (C-13): it is opened here as the worker opens it, so finding the token
+ * also proves that the sweep has something to miss.
  */
 function seededTokenFromJobsTable(string $mailableBasename): string
 {
     foreach (DB::table('jobs')->pluck('payload') as $payload) {
-        $payload = (string) $payload;
-        if (str_contains($payload, $mailableBasename) && preg_match('/token=([0-9a-f]{64})/', $payload, $matches) === 1) {
+        $job = json_decode((string) $payload, true, flags: JSON_THROW_ON_ERROR);
+        if (! str_contains($job['displayName'], $mailableBasename)) {
+            continue;
+        }
+        if (preg_match('/token=([0-9a-f]{64})/', app('encrypter')->decrypt($job['data']['command']), $matches) === 1) {
             return $matches[1];
         }
     }

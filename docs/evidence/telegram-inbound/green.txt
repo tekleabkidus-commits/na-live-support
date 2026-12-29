@@ -1,0 +1,71 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Feature\Telegram\InboundRepairTest
+  ✓ it EC-03: a PAUSED connection that an admin confirmed still takes i… 2.93s  
+  ✓ it SEC-04: a paused connection that nobody ever confirmed does NOT…  0.16s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.15s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.16s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.16s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.19s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.17s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.16s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.15s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.14s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.13s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.13s  
+  ✓ it a long caption is kept whole, as it is for a photo                0.13s  
+  ✓ it N-06: a contact card is plain text — it is never marked as verif… 0.14s  
+  ✓ it C-08: the line is written in the default language of the company  0.15s  
+  ✓ it a contact name cannot break out of its line                       0.12s  
+  ✓ it a service message is not customer content: no message, no conver… 0.10s  
+  ✓ it a service message is not customer content: no message, no conver… 0.13s  
+  ✓ it a service message is not customer content: no message, no conver… 0.15s  
+  ✓ it a service message is not customer content: no message, no conver… 0.13s  
+  ✓ it FR-21: the same message number in ANOTHER chat is a new message,… 0.15s  
+  ✓ it FR-21: the same number on another support account in the SAME ch… 0.17s  
+  ✓ it FR-12: an edit still edits, in its own chat only                  0.17s  
+  ✓ it FR-21: a message that is tried again late never puts old text ba… 0.23s  
+  ✓ it FR-21: a customer message never replaces a staff reply that went… 0.21s  
+  ✓ it FR-12: after a reconnect an edit still edits the old message, an… 0.17s  
+  ✓ it FR-12: a delete marks the message of ITS chat, never the same nu… 0.18s  
+  ✓ it FR-12: a delete still finds its message after the same account r… 0.19s  
+  ✓ it FS-05: both inbound steps are tried three times with growing pau… 0.04s  
+  ✓ it FS-05: an update whose FIRST step keeps failing is parked with i… 0.23s  
+  ✓ it FS-05: a parked update that is not a message goes back through t… 0.12s  
+  ✓ it FR-09: an OLDER connection update that is tried again later does… 0.14s  
+  ✓ it FS-05: a try that saved the message and then failed is FINISHED…  0.15s  
+  ✓ it FS-05: "Re-drive" finishes such a message too                     0.15s  
+  ✓ it EC-01: a finished old message does not become the end of the bur… 0.17s  
+  ✓ it FS-05: a parked message of an account that reconnected is re-dri… 0.19s  
+  ✓ it FS-05: a parked message of an account that reconnected is re-dri… 0.18s  
+  ✓ it FS-05: a parked message whose account is not connected is refuse… 0.24s  
+  ✓ it FS-05: a parked message whose account is not connected is refuse… 0.20s  
+  ✓ it a long poll keeps every answer, and a value that is cut says so   0.14s  
+
+   PASS  Tests\Feature\Telegram\ConnectionAlertsTest
+  ✓ it FR-09: a paused and a disconnected connection each ring the bell… 0.18s  
+  ✓ it FS-04: a connection that keeps switching rings once more as "uns… 0.20s  
+  ✓ it SEC-04: a connection waiting for confirmation longer than 10 min… 0.28s  
+  ✓ it SEC-04: a paused connection nobody confirmed gets the 10-minute…  0.27s  
+  ✓ it the check runs every minute                                       0.05s  
+  ✓ it the red banner shows every connection that does not work, to eve… 0.31s  
+  ✓ it SEC-04: an account nobody ever accepted is not shown to the staf… 0.30s  
+  ✓ it SEC-04: an account nobody ever accepted is not shown to the staf… 0.28s  
+  ✓ it SEC-04/EC-01: a read-only account nobody accepted can be rejecte… 0.18s  
+  ✓ it SEC-04: our own account that comes back and waits stays red, and… 0.39s  
+  ✓ it SEC-04: our own account that comes back and waits stays red, and… 0.34s  
+  ✓ it SEC-04: the confirm gate shows our own account first, whoever ca… 0.16s  
+  ✓ it SEC-04: the confirm gate shows our own account first, whoever ca… 0.16s  
+  ✓ it FR-09: no bell says "disconnected" or "paused" about an account…  0.13s  
+  ✓ it the banner ends when the same account is connected again, or its… 0.35s  
+  ✓ it an account nobody accepted, and that is gone, is nobody's proble… 0.18s  
+  ✓ it a new connection that waits is shown even if we never heard that… 0.19s  
+  ✓ it an account that moved to another bot of the company is not "disc… 0.18s  
+  ✓ it SEC-04: an account that was disconnected and comes back under it… 0.24s  
+  ✓ it an open inbox of somebody who is not online, or may only read, l… 0.14s  
+  ✓ it C-08: the banner names the account and speaks the language of th… 0.17s  
+  ✓ it an inbox that is already open learns it from its half-minute sig… 0.15s  
+
+  Tests:    62 passed (224 assertions)
+  Duration: 14.05s
+

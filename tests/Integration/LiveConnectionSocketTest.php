@@ -6,15 +6,19 @@ use App\Events\Realtime\AccessChanged;
 use App\Events\Webchat\WidgetConfigPush;
 use App\Jobs\Realtime\CloseLiveConnections;
 use App\Models\User;
+use App\Support\Auth\Sessions\SessionMetadataStore;
 use App\Support\Auth\Sessions\SessionRegistry;
 use App\Support\Auth\Sessions\TenantPrefixedSessionHandler;
 use App\Support\Rbac\CapabilityCacheInvalidator;
 use App\Support\Realtime\LiveConnections;
 use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Http\Request;
+use Illuminate\Redis\RedisManager;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Broadcast;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
@@ -76,6 +80,31 @@ function namedConnection(object $user, string $channel): mixed
 }
 
 /**
+ * The Redis of the running stack. The tests keep their keys under a name of their own
+ * (REDIS_PREFIX in tests/bootstrap.php), but Reverb is shared: whoever connects here is seen by
+ * the stack's own scheduler, which looks for the session under the stack's name.
+ */
+function stackRedis(): RedisManager
+{
+    static $prefix = null;
+    if ($prefix === null) {
+        $answer = asTheStack('config:show', 'database.redis.options.prefix');
+        preg_match('/(\S+)\s*$/', $answer->output(), $found);
+        $prefix = $found[1] ?? throw new LogicException('the stack did not tell its Redis prefix: '.$answer->output().$answer->errorOutput());
+    }
+    $settings = config()->array('database.redis');
+    $settings['options']['prefix'] = $prefix;
+
+    return new RedisManager(app(), $settings['client'], $settings);
+}
+
+/** An artisan command the way the scheduler runs it: a process of its own, with the stack's Redis keys. */
+function asTheStack(string ...$command): ProcessResult
+{
+    return Process::path(base_path())->env(['REDIS_PREFIX' => false])->run(['php', 'artisan', ...array_values($command)]);
+}
+
+/**
  * Somebody who is signed in. Whoever is connected WITHOUT a session is cut by the stack's own
  * scheduler, every minute (auth:close-ended-connections) — also in the middle of a test.
  */
@@ -83,9 +112,10 @@ function signedInUser(string $tenantId): User
 {
     $user = User::factory()->create();
     $sessionId = 'fixture-'.Str::uuid7();
-    app(SessionRegistry::class)->register($tenantId, $user->identifier(), $sessionId, CarbonImmutable::now());
-    app(Illuminate\Contracts\Redis\Factory::class)->connection((string) config('session.connection'))
-        ->setex(TenantPrefixedSessionHandler::keyFor($tenantId, $sessionId), 120, 'fixture');
+    $connection = config()->string('session.connection');
+    $redis = stackRedis();
+    (new SessionRegistry($redis, $connection, 2, app(SessionMetadataStore::class)))->register($tenantId, $user->identifier(), $sessionId, CarbonImmutable::now());
+    $redis->connection($connection)->setex(TenantPrefixedSessionHandler::keyFor($tenantId, $sessionId), 120, 'fixture');
 
     return $user;
 }
@@ -109,23 +139,29 @@ it('cuts exactly the right person, with staff and a website visitor connected at
     $tenantId = createTenant()->identifier();
     $agent = signedInUser($tenantId);
     $colleague = signedInUser($tenantId);
+    $gone = User::factory()->create(); // connected, but without a session
     $visitor = new App\Domain\Auth\Widget\WidgetVisitor((string) Str::uuid7(), $tenantId, (string) Str::uuid7());
 
     $v = namedConnection($visitor, "private-tenant.{$tenantId}.visitor.{$visitor->visitorId}.thread");
     $a = namedConnection($agent, "private-tenant.{$tenantId}.user.{$agent->identifier()}");
     $c = namedConnection($colleague, "private-tenant.{$tenantId}.user.{$colleague->identifier()}");
+    $g = namedConnection($gone, "private-tenant.{$tenantId}.user.{$gone->identifier()}");
     $live = app(LiveConnections::class);
     expect(array_column($live->connected(), 'user_id'))->toContain($agent->identifier(), $colleague->identifier());
 
-    Artisan::call('auth:close-ended-connections'); // the every-minute check leaves both alone
-    expect(liveSocketClosed($c))->toBeFalse('the every-minute check cut somebody who is signed in');
+    $check = asTheStack('auth:close-ended-connections');
+    expect($check->successful())->toBeTrue($check->output().$check->errorOutput())
+        ->and(liveSocketClosed($g))->toBeTrue('the every-minute check left somebody connected who has no session')
+        ->and(liveSocketClosed($a))->toBeFalse('the every-minute check cut somebody who is signed in')
+        ->and(liveSocketClosed($c))->toBeFalse('the every-minute check cut somebody who is signed in')
+        ->and(liveSocketClosed($v))->toBeFalse('the every-minute check cut a website visitor');
 
     expect($live->close([$agent->identifier()]))->toBe([]);
 
     expect(liveSocketClosed($a))->toBeTrue('the person who lost their rights is still connected')
         ->and(liveSocketClosed($c))->toBeFalse('a colleague was cut as well')
         ->and(liveSocketClosed($v))->toBeFalse('a website visitor was cut as well');
-    array_map(fclose(...), [$v, $a, $c]);
+    array_map(fclose(...), [$v, $a, $c, $g]);
 })->group('reverb');
 
 it('a website visitor on the public settings channel, as the widget joins it, does not block the close', function (): void {

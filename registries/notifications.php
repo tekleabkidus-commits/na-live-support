@@ -168,6 +168,14 @@ return [
         'owning_doc' => 'Doc07',
     ],
     [
+        // FR-26 as extended by the ruling of 2026-12-29: a reply I wrote did not go out (message.failed).
+        'category_key' => 'notify.inbox.reply_failed',
+        'label_i18n_key' => 'inbox.notify.reply_failed',
+        'default_channels' => ['in_app'],
+        'layer_model' => 'user',
+        'owning_doc' => 'Doc07',
+    ],
+    [
         // Doc 09 FR-18/SEC-05: kill-switch state changes are HIGH-VISIBILITY —
         // every admin sees the banner and the notification (the in-app
         // mirror of the audit entry).
