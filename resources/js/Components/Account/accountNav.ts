@@ -9,6 +9,9 @@ export type AccountNav = {
     security: string;
     sign_out: string;
     sign_out_failed: string;
+    unsent_warning: string;
+    stay_signed_in: string;
+    sign_out_anyway: string;
     signed_out: string;
     sign_in_again: string;
     signed_out_hint: string;

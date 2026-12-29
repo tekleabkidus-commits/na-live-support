@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { expect, Page, test } from '@playwright/test';
+import { BrowserContext, expect, Page, test } from '@playwright/test';
 import { dismissCoachMarks } from './support/coach';
 
 /*
@@ -103,6 +103,93 @@ test('item 5: the inbox top bar offers Security and Sign out; sign-out ends the 
 
     await page.goto('/inbox');
     await expect(page).toHaveURL(/\/login/);
+});
+
+/** One reply typed and sent while the network is cut: it waits on this device. */
+async function queueOneReply(page: Page, context: BrowserContext): Promise<void> {
+    await openInbox(page);
+    await page
+        .locator('[data-ticket]', { hasText: 'Yonas Tesfaye' })
+        .locator('[data-role="row-open"]')
+        .click();
+    await expect(page.getByTestId('composer')).toBeVisible();
+    await context.setOffline(true);
+    await expect(page.getByTestId('offline-banner')).toBeVisible();
+    await page.getByTestId('composer-input').fill('a reply that waits for the network');
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('queued-send-chip')).toHaveCount(1);
+}
+
+const waitingOnDevice = (page: Page): Promise<number> =>
+    page.evaluate(
+        () =>
+            new Promise<number>((resolve) => {
+                const open = indexedDB.open('inbox-send-queue');
+                open.onerror = () => resolve(-1);
+                open.onsuccess = () => {
+                    const db = open.result;
+                    const name = db.objectStoreNames[0];
+                    if (name === undefined) {
+                        db.close();
+                        resolve(0);
+                        return;
+                    }
+                    const count = db.transaction(name).objectStore(name).count();
+                    count.onsuccess = () => {
+                        db.close();
+                        resolve(count.result);
+                    };
+                };
+            }),
+    );
+
+test('review C: a sign-out that does not reach the server deletes nothing — the waiting reply is still there', async ({
+    page,
+    context,
+}) => {
+    await queueOneReply(page, context);
+
+    await page.getByTestId('profile-menu').click();
+    await page.getByTestId('account-sign-out').click();
+    // The warning (next test) stands in the way; the person insists.
+    await page
+        .getByTestId('account-sign-out-anyway')
+        .click({ timeout: 3_000 })
+        .catch(() => undefined);
+
+    await expect(page.getByTestId('account-sign-out-failed')).toBeVisible();
+    await expect(page).toHaveURL(/\/inbox/);
+    expect(await waitingOnDevice(page)).toBe(1);
+    await expect(page.getByTestId('queued-send-chip')).toHaveCount(1);
+});
+
+test('review C: with replies waiting, Sign out first says so; "Stay" keeps everything, "Sign out and delete them" signs out', async ({
+    page,
+    context,
+}) => {
+    await queueOneReply(page, context);
+    // Online again for the sign-out itself; the reply is held back so it still waits.
+    await page.route('**/inbox/thread/*/reply', (route) =>
+        route.request().method() === 'POST' ? route.abort() : route.continue(),
+    );
+    await context.setOffline(false);
+
+    await page.getByTestId('profile-menu').click();
+    await page.getByTestId('account-sign-out').click();
+    await expect(page.getByTestId('account-unsent-warning')).toContainText('1');
+    await expect(page).toHaveURL(/\/inbox/);
+
+    await page.getByTestId('account-stay').click();
+    await expect(page.getByTestId('account-unsent-warning')).toHaveCount(0);
+    expect(await waitingOnDevice(page)).toBe(1);
+
+    await page.getByTestId('account-sign-out').click();
+    await page.getByTestId('account-sign-out-anyway').click();
+    await page.waitForURL((url) => url.pathname.startsWith('/login'));
+    const stores = await page.evaluate(async () =>
+        (await indexedDB.databases()).map((d) => d.name),
+    );
+    expect(stores).not.toContain('inbox-send-queue');
 });
 
 test('item 5: sign-out works for a person who ticked "Remember me", and the remember cookie no longer signs in', async ({

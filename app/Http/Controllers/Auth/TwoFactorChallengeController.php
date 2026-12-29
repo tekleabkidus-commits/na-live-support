@@ -183,7 +183,11 @@ final class TwoFactorChallengeController extends Controller
         $result = $this->withinTenant($pending['tenant_id'], function () use ($request, $user, $pending, $extraPayload): mixed {
             // Authentication is now COMPLETE; the withheld remember flag is
             // honoured here and nowhere earlier (FR-13).
-            auth('staff')->login($user, $pending['remember']);
+            if ($pending['remember']) {
+                app(\App\Support\Auth\Sessions\RememberLimit::class)->signIn($user);
+            } else {
+                auth('staff')->login($user);
+            }
 
             return app(Pipeline::class)
                 ->send($request)

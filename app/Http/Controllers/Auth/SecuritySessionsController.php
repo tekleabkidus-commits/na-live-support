@@ -125,6 +125,11 @@ final class SecuritySessionsController extends Controller
             );
         }
 
+        // FR-12/FR-13 (owner ruling): the device that was signed out must not
+        // walk back in on its remember cookie. One token per person — this
+        // ends "Remember me" on every device. FIRST: before the session is
+        // dropped and before any page is told.
+        $this->revoker->endRememberMe($tenantId, $user->identifier());
         $this->revoker->revoke(
             $tenantId,
             $user->identifier(),
@@ -132,10 +137,6 @@ final class SecuritySessionsController extends Controller
             reason: 'revoked_from_devices_screen',
             actorId: $user->identifier(),
         );
-        // FR-12/FR-13 (owner ruling): the device that was signed out must not
-        // walk back in on its remember cookie. One token per person — this
-        // ends "Remember me" on every device.
-        $this->revoker->endRememberMe($tenantId, $user->identifier());
 
         return new JsonResponse(['status' => 'revoked']);
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Models\User;
+use App\Support\Auth\Sessions\RememberLimit;
 use App\Support\Auth\Sessions\SessionLifetimePolicy;
 use App\Support\Auth\Sessions\SessionRegistry;
 use App\Support\Auth\Sessions\SessionRevoker;
@@ -49,6 +50,7 @@ final class EnforceSessionLifetime
         private readonly SessionLifetimePolicy $policy,
         private readonly SessionRegistry $registry,
         private readonly SessionRevoker $revoker,
+        private readonly RememberLimit $remember,
     ) {}
 
     /**
@@ -69,6 +71,24 @@ final class EnforceSessionLifetime
         $lastActivityAt = $this->timestamp($session->get(SessionLifetimePolicy::LAST_ACTIVITY_AT));
 
         if ($this->policy->hasExpired($establishedAt, $lastActivityAt, $now)) {
+            // FR-13: "Remember me" lives to the ABSOLUTE limit of the full
+            // sign-in and not longer. It ends here — before any page is told —
+            // when that limit is what expired; and it may start no new session
+            // in the rest of this request unless it can still show a full
+            // sign-in inside the limit (RememberLimit). An idle expiry leaves
+            // a remember cookie that can show that able to sign in again.
+            if ($this->policy->exceededAbsolute($establishedAt, $now)) {
+                $this->revoker->endRememberMe($user->tenantId(), $user->identifier());
+            }
+            $guard = auth('staff');
+            $since = $this->remember->since($request, $user);
+            if ($since === null || $this->policy->exceededAbsolute($since, $now)) {
+                if ($guard instanceof \Illuminate\Auth\SessionGuard) {
+                    $request->cookies->remove($guard->getRecallerName());
+                }
+                $this->remember->forget();
+            }
+
             $this->registry->forget($user->tenantId(), $user->identifier(), $session->getId());
             $this->revoker->closeSockets($user->tenantId(), $user->identifier()); // the live connection ends with it
 
@@ -79,7 +99,6 @@ final class EnforceSessionLifetime
             // into a 500. Not cycling is also what FR-13 specifies — remember-me
             // lives to the ABSOLUTE limit by its own cookie lifetime, so an
             // idle expiry must leave it able to re-authenticate.
-            $guard = auth('staff');
             if ($guard instanceof \Illuminate\Auth\SessionGuard) {
                 $guard->forgetUser();
             }
@@ -113,11 +132,11 @@ final class EnforceSessionLifetime
             return redirect()->guest('/login');
         }
 
-        // FR-13: a session created OUTSIDE SessionEstablisher — the remember-
-        // cookie recaller path is the one that exists — arrives with no stamps.
-        // Its absolute clock starts the first time it is seen; without this, a
-        // recaller-established session would never hit the absolute limit,
-        // which FR-13 says applies to EVERY session. Never refreshed once set.
+        // FR-13: the absolute limit applies to EVERY session. A session the
+        // remember cookie starts is stamped at that moment with the time of
+        // the full sign-in (RememberLimit::stampRecalled). Any other session
+        // that arrives with no stamp starts its clock the first time it is
+        // seen. Never refreshed once set.
         if ($establishedAt === null) {
             $session->put(SessionLifetimePolicy::ESTABLISHED_AT, $now->toIso8601String());
         }

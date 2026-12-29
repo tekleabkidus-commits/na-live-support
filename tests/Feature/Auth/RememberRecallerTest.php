@@ -65,13 +65,20 @@ function recallerCookiesFromLogin(): array
     test()->flushSession();
     $guard->forgetUser();
 
-    return [$user, $recallerName, $recaller, $hint];
+    // FR-13 (review of 2026-12-29): a browser returns a THIRD durable cookie —
+    // the one that says when the full sign-in happened. A remember cookie
+    // without it signs nobody in (RememberLimit; SignInRepairsTest proves that).
+    $since = $cookies->first(fn (Cookie $c): bool => $c->getName() === App\Support\Auth\Sessions\RememberLimit::COOKIE);
+    expect($since)->not->toBeNull('FR-13: a remembered login issued no sign-in-time cookie.');
+
+    return [$user, $recallerName, $recaller, $hint, (string) $since?->getValue()];
 }
 
 it('signs the user back in from the remember cookie when the session is gone (FR-13 — the recaller path)', function (): void {
-    [$user, $recallerName, $recaller, $hint] = recallerCookiesFromLogin();
+    [$user, $recallerName, $recaller, $hint, $since] = recallerCookiesFromLogin();
 
     $response = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
+        ->withUnencryptedCookie(App\Support\Auth\Sessions\RememberLimit::COOKIE, $since)
         ->withUnencryptedCookie($recallerName, (string) $recaller->getValue())
         ->withUnencryptedCookie(TenantHint::COOKIE, (string) $hint->getValue())
         ->get('https://localhost/security');
