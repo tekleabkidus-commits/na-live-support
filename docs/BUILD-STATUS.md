@@ -597,6 +597,16 @@ on a server that starts fresh for every request and could not see it. The link i
 (`ShareTelegramNav`), a server test repeats what Octane does, and `telegram-screens` + `structure-admin` pass 36/36
 against a real Octane worker.
 
+## LAUNCH PREP — "A NEW VERSION IS HERE" FOLLOWS THE BUILT PAGE FILES (2026-12-29; Doc 07 FR-30)
+
+The build id is `APP_BUILD_ID` when that is set, else a hash of the built page files, else "dev" (`App\Support\BuildId`, read at every
+request). It changes exactly when the pages change; a server-only release disturbs nobody. The two status answers an open inbox asks
+for every 30 seconds carry it now, beside `/inbox/sync`, so a page whose connection never drops finds out too. The banner is as
+before: passive, no forced reload, typed text stays.
+**Proven:** `BuildIdTest` and two tests in `inbox-offline.spec.ts` (Online and Away), red on the old code. `SyncGoldenTest` expected the
+fixed word "dev"; it now expects the id of the built files. Run once by hand: a changed manifest on the server, the banner after 18 s.
+**Not proven:** a real release on the live system. Output: `docs/evidence/build-id/`.
+
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
 Owner ruling: go live with a Telegram-only MVP. Docs 15–17 are paused; the full browser battery and the load
@@ -704,19 +714,20 @@ committed test.
 - Focus enters the panel only when the panel opens, and not while the visitor is in a field of the page around it.
 - Focus stays in the open dialog when its content is replaced or a button is disabled. Tab and Shift+Tab go on from that place.
 - Esc closes the panel wherever focus is in its frame. A closed panel takes no keys.
+- When the panel closes and it had the keyboard, focus goes to the launcher. A page that puts focus in its own field on `close` keeps it.
 - After a sent message or a reply, focus stays in the text field. The Designer's preview leaves the keyboard in the editor.
 - The dialog shows the widget's own keyboard ring (`--ds-focus-ring`), after keyboard use only.
 
-**Proven:** `tests/Browser/widget-focus.spec.ts` (11 tests, two screen sizes) and one step in `designer-widgets.spec.ts`. They are red
-with `main`'s widget code or with their part taken out. All widget and Designer browser tests on the final code: 177 passed, no retries.
+**Proven:** `tests/Browser/widget-focus.spec.ts` (16 tests, two screen sizes) and one step in `designer-widgets.spec.ts`. They are red
+with `main`'s widget code or with their part taken out. All widget and Designer browser tests on the final code: 187 passed, no retries.
 The old focus-trap test in `widget-acceptance.spec.ts`, seen red by chance in CI, is unchanged.
 `widget-panel.spec.ts` B05 and the lightbox test in `widget-composer.spec.ts` now send Esc as a real key press: the dialog can take
 focus itself now, and Playwright's `press()` would focus it first. The two "open the panel" helpers wait until focus is inside.
 
-**Corrected:** frame register row 67 (L07 "focus trapped + returned") said PROVEN. Trapped is proven; returned to the launcher after
-Esc is **not built**. The row is PARTIAL now (register: 68 PROVEN, 5 PARTIAL, 1 BUILT, 1 NOT BUILT), row 4 names only what is tested.
+**Register:** row 67 (L07 "focus trapped + returned") was PARTIAL while the return was not built. It is built and tested now, and the
+row is PROVEN: 36 PROVEN, 35 PARTIAL, 2 NOT PROVEN, 1 BUILT, 1 NOT BUILT.
 
-**Not done:** focus return to the launcher (its own small change later). Only Chromium was used; no screen reader.
+**Not proven:** other browsers than Chromium, and screen readers.
 Output: `docs/evidence/widget-focus/`.
 
 ## FIRST LIVE DAY — TWO BUGS FIXED (2026-12-28; Doc 05 FR-11/BR-03, Doc 09 §4.2, ADR 0026)

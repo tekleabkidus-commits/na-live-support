@@ -343,9 +343,19 @@ declare const __NLW_CFG: ShimConfig | undefined;
             case 'launcher':
                 // The panel hands the launcher frame its strings, unread count and open state (one config
                 // fetch per page, not two); relayed frame-to-frame through this bus, targeted.
+                // EC-05: focus goes to the launcher only while no element of the page holds it.
                 try {
+                    const at = document.activeElement;
+                    const free = !at || at === document.body || at === panel || at === launcher;
                     launcher?.contentWindow?.postMessage(
-                        { nlw: 1, type: 'launcher', data },
+                        {
+                            nlw: 1,
+                            type: 'launcher',
+                            data: {
+                                ...(data as { focus?: boolean }),
+                                focus: free && !!(data as { focus?: boolean }).focus,
+                            },
+                        },
                         cfg!.frame_origin,
                     );
                 } catch {

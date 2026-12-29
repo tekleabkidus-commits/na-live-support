@@ -8,6 +8,7 @@
 // attribution ("set by Dawit") — surveillance theater is not the point;
 // routing truth is.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { noticeBuild } from '../../lib/offline';
 import type { ConnectionAlert } from '../Telegram/ConnectionAlerts.vue';
 
 const props = defineProps<{
@@ -128,6 +129,7 @@ type StatusAnswer = {
     reason?: string | null;
     set_by_name?: string | null;
     connection_alerts?: ConnectionAlert[]; // Doc 05 FR-09: the red banner is for everyone
+    build_id?: string; // FR-30: asked here also while the socket never drops
 };
 
 // The server's answer is the truth about routing. The page takes it over —
@@ -166,6 +168,7 @@ async function beat(): Promise<void> {
         if (body !== null) {
             takeTruth(body, asked);
             emit('connection-alerts', body.connection_alerts ?? []);
+            noticeBuild(body.build_id);
         }
         return;
     }
@@ -179,6 +182,7 @@ async function beat(): Promise<void> {
             pending: body.projector_pending ?? false,
         });
         emit('connection-alerts', body.connection_alerts ?? []);
+        noticeBuild(body.build_id);
     }
 }
 
