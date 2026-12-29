@@ -123,6 +123,7 @@ services:
   scheduler:
     <<: *app-image
     command: ["php", "artisan", "schedule:work"]
+    init: true # `ops:doctor` runs in the background; without this its ended processes would stay in the list
     healthcheck:
       test: ["CMD", "php", "-v"]
       interval: 30s
