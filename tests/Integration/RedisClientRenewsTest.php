@@ -370,6 +370,18 @@ it('a WEB WORKER (Octane) queues the Telegram webhook again by itself after the 
     } finally {
         @unlink($cutFile.'.deaf');
         $server->stop(10);
+        // Octane's server process can outlive the command that started it, and would then
+        // hold the test runner's output open: everything that listens on this test's two
+        // ports is ended here.
+        foreach (glob('/proc/[0-9]*/cmdline') ?: [] as $cmdline) {
+            $command = str_replace("\0", ' ', (string) @file_get_contents($cmdline));
+            if ((int) basename(dirname($cmdline)) !== getmypid()
+                && (str_contains($command, '--port='.$httpPort) || str_contains($command, ':'.$adminPort) || str_contains($command, 'octane-renew-'.$httpPort))) {
+                @posix_kill((int) basename(dirname($cmdline)), SIGKILL);
+            }
+        }
+        @unlink(public_path('frankenphp-worker.php'));
+        @unlink(sys_get_temp_dir().'/octane-renew-'.$httpPort.'.json');
         $forwarder->stop(0);
         Redis::connection('durable')->del($queueKey, $queueKey.':notify');
         config(['database.redis.durable' => $original]);
