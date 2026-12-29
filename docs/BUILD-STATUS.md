@@ -1002,9 +1002,9 @@ code commits. Full suite (GitHub Stage 3's command, every folder, run alone): 28
 13 skipped, 0 failed. A first full run had 1 failure, `StackSmokeTest` "/up over TLS": the web-worker test's clean-up
 had deleted `public/frankenphp-worker.php`, which the stack's own app server needs; that deletion was taken out and the
 run repeated. `make gates` (alone): 17 of 17. PHPStan: no errors. Pint: pass.
-After joining main `21555c03` as well: the Redis file, the relay tests, the stack smoke and the broadcast tests, 65
-passed, 1 skipped, 0 failed; `make gates` (alone) 17 of 17; PHPStan no errors; Pint pass; `pest --list-tests` 2954. The
-full suite on that last state was started after the push; its numbers are in the pull request.
+On the final state (joined with main `4d86e172`, image rebuilt with phpredis 6.4.0 named in the Dockerfile; it reports
+PHP 8.4.29, phpredis 6.4.0): full suite again (same command, alone): 2961 run against 2961 listed; 2947 passed,
+14 skipped, 0 failed. `make gates` (alone) 17 of 17; Pint pass. The 14th skip came in with main and skips itself.
 
 **KNOWN LIMITS**
 - A call made while the cache is away fails; one call can take about 10 seconds to fail. A call that is cut in the
