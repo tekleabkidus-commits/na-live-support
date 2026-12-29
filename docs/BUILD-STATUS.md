@@ -592,6 +592,56 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
+## FIRST LIVE DAY — THREE PLACES WHERE WORK STOPPED AND NOBODY WAS TOLD (2026-12-29; Doc 01 outbox/C-06/C-09, Doc 04 T-03/FS-02, Doc 06 FR-03; ADR 0036; not a document close-out)
+
+**Why.** The live "durable" Redis does not keep its data on disk. When it loses data or refuses a job, three things stopped
+in the middle and stayed stopped.
+
+**1. An event was marked "sent on" before its jobs were in the queue.** `OutboxRelay` marked the row, then queued the
+consumers; a queue error was written to the log and forgotten. **Now** (ADR 0036, amends ADR 0011): write the event → queue
+every consumer → only then mark the row. A refused row stays, is tried again on the next pass, and the error log carries
+the attempt number. Later events of the same company wait behind it; other companies go on. On a repeat, ALL consumers of
+that row are queued again; this is accepted because consumers are safe to run twice (C-09). `outbox:relay` now finishes
+the row in hand when told to stop and ends with exit code 0.
+One assertion in `tests/Isolation/OutboxChaosTest.php` had to change: old `expect($second)->toBe(0);`, new
+`expect($second)->toBe(1);` plus "the row is now marked". The "one event, not two" assertion is unchanged.
+
+**2. A customer message stayed without a ticket.** With AI off the first ticket is made by a later job on queue `ai`. If
+that job was lost, no ticket was ever made. **Now** `conversations:ticketless-sweep` runs every minute: the newest customer
+message, older than 60 seconds and younger than 24 hours, in an active chat with NO ticket at all, goes through the normal
+door again (`ClassifyInboundMessage`). If the first decision already said "hand over" (or responsible gambling) and the
+ticket is still missing, `ResumeHandoff` runs that same decision again with its own key, so the fixed RG template is used and
+no text is generated (N-10, N-11). A chat the AI answered without a ticket is left alone. `--dry-run` prints the count per
+company; `--limit` (default 50) is per company per run, oldest first. Two workers on the same message: one waits
+(`MessageTurnLock`, a database lock). Cost of a run with nothing to do: one read for the list of companies with a recent
+customer message, one read per such company; no write, no job, no AI call.
+
+**3. A reply stayed "Queued" for ever.** The lane (the per-chat send line) lives only in Redis. **Now** `lanes:work` runs
+`LaneRepair` at start and every 60 seconds: a reply that is `queued`, or `failed_retryable` with its waiting time over and
+attempts left, older than 2 minutes and not in its lane, is put back. Pressing Send again for a reply that is still
+`queued` and not in its lane puts it back too. Nothing is sent twice (T-03): the lane worker claims a row before sending.
+
+**Also, small.** `QueueWaitVariable` gives the "long wait" phrase when the fast cache is away instead of throwing (this
+crashed a hand-over between the decision and the ticket). `outbox:relay` treats database code 57P01 as "not ready" like
+`lanes:supervise`.
+
+**Proven.** Full suite on the last code commit: 2502 passed, 13 skipped, 0 failed; `make gates` 17 of 17 (PHP gates run inside the app container). Red on the old code, green on the new, real output in `docs/evidence/silent-stops/` (files 1 to 4):
+`tests/Isolation/OutboxQueueRefusalTest.php` (6), `tests/Feature/Conversations/LaneRepairTest.php` (7),
+`tests/Feature/Conversations/TicketlessSweepTest.php` (8), `tests/Feature/Routing/QueueWaitCacheFaultTest.php` (1).
+Not red: the 57P01 test passes on the old code too (Laravel reconnects by itself), so that change is for sameness only.
+
+**OPEN FAULTS — found, NOT fixed here**
+- **A lost `TicketReopenConsumer` job.** A customer writes into a chat that has an old (solved) ticket; if the queue loses
+  the reopen job after accepting it, the ticket stays solved. The sweep does not see it: it looks only at chats with no ticket.
+- **A reply untouched for more than 24 hours and in no lane stays "Queued" for ever.** `LaneRepair` does not send it,
+  so that a customer does not get a very old answer. Nothing marks it failed.
+- **A job the queue accepted and then lost** is repaired only for the two cases above (first ticket, reply lane). Other
+  consumers of an event are not run again.
+- **An AI answer that crashed half-way** (decision says "chatbot answers", no reply was written) is not resumed.
+- A consumer that can never be queued holds back all later events of its company; the doctor line "event relay" and the
+  error log show it, a person must act.
+- No test kills the relay process between "queued" and "marked"; the repeat after that is covered by C-09 only.
+
 ## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
 
 `ClassifyPipelineTest` failed in one GitHub run on 1b7c781 and passed in the other. One message has two records in
