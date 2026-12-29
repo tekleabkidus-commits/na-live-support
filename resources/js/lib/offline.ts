@@ -84,6 +84,11 @@ let options: MachineOptions | null = null;
 let jitterMaxMs = 10_000;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectAttempt = 0;
+// Only the newest attempt may decide anything: one that was still waiting for an answer when
+// the network went away is over, whatever it hears later.
+let currentAttempt = 0;
+// EC-08: the server asked not to be asked again before this moment (performance.now()).
+let shedUntil = 0;
 // The page is being left (or reloaded): that goes wherever it was told to go.
 let leavingPage = false;
 
@@ -115,27 +120,40 @@ export function setJitterMax(ms: number): void {
 }
 
 export function signalDrop(reason: string, jitterMs: number = jitterMaxMs): void {
-    const connection = store();
     // navigator.onLine false = the browser KNOWS there is no network — the
     // full-offline screen posture; a socket drop with a live network is the
     // amber reconnecting posture. Both are read-only (FR-29).
-    const next = typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting';
-    if (connection.state !== 'online') {
-        // Already down. The one thing left to learn: the network itself went while we were
-        // reconnecting — then say so, and wait for its return instead of asking in vain.
-        if (connection.state === 'reconnecting' && next === 'offline') {
-            if (reconnectTimer !== null) clearTimeout(reconnectTimer);
-            reconnectTimer = null;
-            connection.state = 'offline';
-            options?.announce('offline');
-        }
+    if (reason === 'browser-offline' || !navigator.onLine) {
+        goOffline();
         return;
     }
-    connection.state = next;
-    options?.announce(reason === 'browser-offline' ? 'offline' : 'reconnecting');
-    if (connection.state === 'reconnecting') {
-        scheduleReconnect(jitterMs);
+    const connection = store();
+    if (connection.state !== 'online') {
+        return;
     }
+    connection.state = 'reconnecting';
+    options?.announce('reconnecting');
+    scheduleReconnect(jitterMs);
+}
+
+/**
+ * No network at all — also when the page was ALREADY reconnecting: the live connection often
+ * goes first, and the banner must still say so within 2 s (FR-29). What was planned or under
+ * way for the old network ends here; the browser's `online` event starts again from zero.
+ */
+function goOffline(): void {
+    const connection = store();
+    if (connection.state === 'offline') {
+        return;
+    }
+    connection.state = 'offline';
+    if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+    }
+    reconnectAttempt = 0;
+    currentAttempt += 1;
+    options?.announce('offline');
 }
 
 export function signalUp(): void {
@@ -152,10 +170,13 @@ function scheduleReconnect(jitterMs: number = jitterMaxMs): void {
         return;
     }
     const jitter = Math.floor(Math.random() * (Math.min(jitterMs, jitterMaxMs) + 1));
-    reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        void attemptReconnect();
-    }, jitter);
+    reconnectTimer = setTimeout(
+        () => {
+            reconnectTimer = null;
+            void attemptReconnect();
+        },
+        Math.max(jitter, shedUntil - performance.now()),
+    );
 }
 
 function retryIn(ms: number): void {
@@ -190,9 +211,9 @@ async function sync(): Promise<{ changed: Set<string> | null } | { waitMs: numbe
         // EC-08: the server is shedding a storm — honor it, with headroom.
         const retryAfter = Number(response.headers.get('Retry-After') ?? '0');
         const backoff = Math.min(30_000, 1_000 * 2 ** Math.min(reconnectAttempt + 1, 5));
-        return {
-            waitMs: Math.max(retryAfter * 1000, backoff) + Math.floor(Math.random() * 1_000),
-        };
+        const waitMs = Math.max(retryAfter * 1000, backoff) + Math.floor(Math.random() * 1_000);
+        shedUntil = performance.now() + waitMs;
+        return { waitMs };
     }
     // A page route sends a signed-out person to the login page: a redirect, not a 401.
     if (response.redirected || [401, 403, 419].includes(response.status)) {
@@ -233,12 +254,12 @@ async function sync(): Promise<{ changed: Set<string> | null } | { waitMs: numbe
 
 async function attemptReconnect(): Promise<void> {
     const connection = store();
-    if (connection.state !== 'reconnecting' || options === null) {
+    if (connection.state === 'online' || options === null) {
         return;
     }
+    const attempt = ++currentAttempt;
     const answer = await sync();
-    // `offline` = the network went while we asked; its return starts over (signalUp).
-    if (answer === null || store().state === 'offline') {
+    if (answer === null || attempt !== currentAttempt) {
         return;
     }
     if ('waitMs' in answer) {
@@ -246,8 +267,11 @@ async function attemptReconnect(): Promise<void> {
         return;
     }
     await options.listen();
+    if (attempt !== currentAttempt) {
+        return;
+    }
     if (!navigator.onLine) {
-        connection.state = 'offline'; // gone again meanwhile; its return starts over
+        goOffline(); // gone again meanwhile; its return starts over
         return;
     }
     reconnectAttempt = 0;
