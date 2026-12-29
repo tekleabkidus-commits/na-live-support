@@ -250,9 +250,10 @@ it('outbox:relay stays alive when the database ends its connection (57P01: a man
     $relay = new Process(['php', 'artisan', 'outbox:relay', '--sleep=1'], base_path(), ['APP_ENV' => 'local', 'DB_DATABASE' => (string) config('database.connections.pgsql.database')], timeout: 60);
     $relay->start();
     $platform = DB::connection('pgsql_platform');
+    // Its last statement in a pass is the release of the relay's lock.
     $backends = static fn (): array => $platform->select(
         "SELECT pid FROM pg_stat_activity
-          WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE '%from \"outbox\"%relayed_at%'",
+          WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE '%pg_advisory_unlock($1)%'",
     );
     $waitFor = static function (Closure $condition) use ($relay): bool {
         $deadline = hrtime(true) + 20e9;
@@ -283,5 +284,99 @@ it('outbox:relay stays alive when the database ends its connection (57P01: a man
         expect($relay->wait())->toBe(0);
     } finally {
         $relay->stop(5);
+    }
+});
+
+it('keeps working when a row was refused more often than its counter can hold (relay_attempts is a smallint)', function (): void {
+    [$tenant, $conversation] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    $eventId = publishedCustomerMessage($tenantId, $conversation);
+    commitFixtures();
+
+    try {
+        DB::connection('pgsql_platform')->table('outbox')->where('event_id', $eventId)->update(['relay_attempts' => OutboxRelay::MAX_COUNTED_ATTEMPTS]);
+        $queue = refusingQueue(static fn (object $job): bool => true);
+
+        // Refused once more: the counter is full and stays full; the relay does not break.
+        expect(asPlatformWorker(fn (): int => app(OutboxRelay::class)->relayBatch()))->toBe(0)
+            ->and(outboxRowOf($eventId)->relay_attempts)->toBe(32767);
+
+        // The queue is back: the row goes through like any other.
+        $queue->refuses = null;
+        expect(asPlatformWorker(fn (): int => app(OutboxRelay::class)->relayBatch()))->toBe(1)
+            ->and(outboxRowOf($eventId)->relayed_at)->not->toBeNull()
+            ->and(outboxRowOf($eventId)->relay_attempts)->toBe(32767);
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+});
+
+it('lets a refused company rest longer each time, and does not queue again what the queue already took', function (): void {
+    [$tenant, $conversation] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    $eventId = publishedCustomerMessage($tenantId, $conversation);
+    commitFixtures();
+
+    try {
+        $consumers = ConsumerRegistry::consumersFor('message.received');
+        $last = $consumers[count($consumers) - 1];
+        $queue = refusingQueue(static fn (object $job): bool => $job instanceof $last);
+
+        // One relay process, ten passes, one second apart (its own clock, given here).
+        $second = 0.0;
+        $relay = new OutboxRelay(function () use (&$second): float {
+            return $second;
+        });
+
+        for ($pass = 0; $pass < 10; $pass++) {
+            $second = (float) $pass;
+            asPlatformWorker(fn (): int => $relay->relayBatch());
+        }
+
+        // Tried at second 0, 1, 3 and 8: the rest after a refusal is 1, 2, 5, then 15 seconds.
+        expect(outboxRowOf($eventId)->relay_attempts)->toBe(4, 'a refused row was tried at every pass')
+            ->and(outboxRowOf($eventId)->relayed_at)->toBeNull();
+
+        foreach ($consumers as $consumer) {
+            expect(queuedEventIds($queue, $consumer))->toBe($consumer === $last ? [] : [$eventId], $consumer.' was queued again while the row waited for another consumer');
+        }
+
+        // The queue is back and the rest is over: the missing consumer goes, the others not again.
+        $queue->refuses = null;
+        $second = 100.0;
+        expect(asPlatformWorker(fn (): int => $relay->relayBatch()))->toBe(1);
+
+        foreach ($consumers as $consumer) {
+            expect(queuedEventIds($queue, $consumer))->toBe([$eventId]);
+        }
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+});
+
+it('does nothing while another relay is at work — two relays never queue the same event twice', function (): void {
+    [$tenant, $conversation] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    $eventId = publishedCustomerMessage($tenantId, $conversation);
+    commitFixtures();
+
+    try {
+        $queue = refusingQueue(static fn (object $job): bool => false);
+
+        // "Another relay": a second database session that holds the relay's lock.
+        DB::selectOne('SELECT pg_advisory_lock(?)', [OutboxRelay::LOCK_KEY]);
+
+        try {
+            expect(asPlatformWorker(fn (): int => app(OutboxRelay::class)->relayBatch()))->toBe(0, 'a second relay worked the backlog while the first held it')
+                ->and(outboxRowOf($eventId)->relayed_at)->toBeNull()
+                ->and(queuedEventIds($queue, TicketReopenConsumer::class))->toBe([]);
+        } finally {
+            DB::selectOne('SELECT pg_advisory_unlock(?)', [OutboxRelay::LOCK_KEY]);
+        }
+
+        expect(asPlatformWorker(fn (): int => app(OutboxRelay::class)->relayBatch()))->toBe(1)
+            ->and(queuedEventIds($queue, TicketReopenConsumer::class))->toBe([$eventId]);
+    } finally {
+        cleanupTenants([$tenantId]);
     }
 });

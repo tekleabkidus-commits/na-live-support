@@ -6,6 +6,7 @@ namespace App\Support\Events;
 
 use App\Support\Tenancy\PlatformActor;
 use App\Support\Tenancy\PlatformConnection;
+use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -79,6 +80,35 @@ final class OutboxRelay
     public const BATCH_SIZE = 100;
 
     /**
+     * How long a company's rows rest after the queue refused one of them: 1 s after the
+     * first refusal, then longer, at most one minute. Without it a refused row would be
+     * tried at every pass (every second). The wait is this process's memory only — a
+     * restarted relay starts at the first step again.
+     */
+    public const REFUSAL_WAIT_SECONDS = [1, 2, 5, 15, 30, 60];
+
+    /** `relay_attempts` is a smallint: the count stops here instead of breaking the relay. */
+    public const MAX_COUNTED_ATTEMPTS = 32767;
+
+    /** Advisory-lock key: "outboxrl". One relay at a time works the backlog. */
+    public const LOCK_KEY = 0x6F7574626F78726C;
+
+    /** @var array<string, array{refusals: int, until: float}> company → its rest after a refusal */
+    private array $resting = [];
+
+    /** @var array<string, array<class-string, true>> outbox row → the consumers the queue already took */
+    private array $taken = [];
+
+    /** @var Closure(): float seconds on a clock that only goes forward */
+    private readonly Closure $clock;
+
+    /** @param  (Closure(): float)|null  $clock  given by tests (§8: no clock in a test) */
+    public function __construct(?Closure $clock = null)
+    {
+        $this->clock = $clock ?? static fn (): float => hrtime(true) / 1e9;
+    }
+
+    /**
      * Relay one batch. Returns the number of rows relayed.
      *
      * ORDER (ADR 0037). Rows go in UUIDv7 order. When the queue refuses a row, the LATER
@@ -86,6 +116,14 @@ final class OutboxRelay
      * consumer is queued for a later event before an earlier one of the same company.
      * Other companies go on: the batch is filled up with their rows, so one company's
      * stuck row cannot fill every batch and stop the rest.
+     *
+     * A company whose row was refused RESTS (REFUSAL_WAIT_SECONDS): its rows are not read
+     * at all until the rest is over, so a queue that is away for hours is not asked every
+     * second, and the consumers it did take are not queued again in the meantime.
+     *
+     * ONE RELAY AT A TIME. The pass runs under a database lock; a second relay that
+     * starts while one is at work does nothing in that pass (returns 0). Two relays on
+     * the same rows would each queue every consumer.
      *
      * A row whose event row cannot be WRITTEN (a poisoned row) holds nobody, as before:
      * "a single poisoned row must not stop the backlog".
@@ -99,65 +137,97 @@ final class OutboxRelay
             PlatformActor::RetentionJob,
             'outbox relay',
             function () use ($limit, $shouldStop): int {
-                $relayed = 0;
-                $visited = 0;
-                $afterId = null;
-                /** @var array<string, true> $held companies with a row the queue refused */
-                $held = [];
+                $connection = DB::connection(PlatformConnection::NAME);
+                /** @var object{locked: bool} $lock */
+                $lock = $connection->selectOne('SELECT pg_try_advisory_lock(?) AS locked', [self::LOCK_KEY]);
 
-                while ($visited < $limit) {
-                    /** @var \Illuminate\Support\Collection<int, OutboxRow> $rows */
-                    $rows = DB::connection(PlatformConnection::NAME)
-                        ->table('outbox')
-                        ->whereNull('relayed_at')
-                        ->when($afterId !== null, static fn ($query) => $query->where('id', '>', $afterId))
-                        ->when($held !== [], static fn ($query) => $query->whereNotIn('tenant_id', array_keys($held)))
-                        // UUIDv7 ordering is real ordering (C-01/C-11), so this is causal
-                        // order without a wall clock (EC-08).
-                        ->orderBy('id')
-                        ->limit($limit - $visited)
-                        ->get();
-
-                    if ($rows->isEmpty()) {
-                        break;
-                    }
-
-                    $skipped = 0;
-
-                    foreach ($rows as $row) {
-                        if ($shouldStop !== null && $shouldStop()) {
-                            return $relayed;
-                        }
-
-                        $afterId = $row->id;
-
-                        if (isset($held[$row->tenant_id])) {
-                            $skipped++;
-
-                            continue;
-                        }
-
-                        $visited++;
-                        $outcome = $this->relayOne($row);
-
-                        if ($outcome === self::RELAYED) {
-                            $relayed++;
-                        } elseif ($outcome === self::QUEUE_REFUSED) {
-                            $held[$row->tenant_id] = true;
-                        }
-                    }
-
-                    // Nothing was held back in this read, so nothing is left to read in
-                    // the place of a held row.
-                    if ($skipped === 0) {
-                        break;
-                    }
+                if (! $lock->locked) {
+                    return 0;
                 }
 
-                return $relayed;
+                try {
+                    return $this->relayLocked($limit, $shouldStop);
+                } finally {
+                    $connection->selectOne('SELECT pg_advisory_unlock(?)', [self::LOCK_KEY]);
+                }
             },
         );
     }
+
+    /** @param  (callable(): bool)|null  $shouldStop */
+    private function relayLocked(int $limit, ?callable $shouldStop): int
+    {
+        $now = ($this->clock)();
+        $relayed = 0;
+        $visited = 0;
+        $afterId = null;
+        /** @var array<string, true> $held companies with a row the queue refused, now or a moment ago */
+        $held = [];
+
+        foreach ($this->resting as $tenantId => $rest) {
+            if ($rest['until'] > $now) {
+                $held[(string) $tenantId] = true;
+            }
+        }
+
+        while ($visited < $limit) {
+            /** @var \Illuminate\Support\Collection<int, OutboxRow> $rows */
+            $rows = DB::connection(PlatformConnection::NAME)
+                ->table('outbox')
+                ->whereNull('relayed_at')
+                ->when($afterId !== null, static fn ($query) => $query->where('id', '>', $afterId))
+                ->when($held !== [], static fn ($query) => $query->whereNotIn('tenant_id', array_keys($held)))
+                // UUIDv7 ordering is real ordering (C-01/C-11), so this is causal
+                // order without a wall clock (EC-08).
+                ->orderBy('id')
+                ->limit($limit - $visited)
+                ->get();
+
+            if ($rows->isEmpty()) {
+                break;
+            }
+
+            $skipped = 0;
+
+            foreach ($rows as $row) {
+                if ($shouldStop !== null && $shouldStop()) {
+                    return $relayed;
+                }
+
+                $afterId = $row->id;
+
+                if (isset($held[$row->tenant_id])) {
+                    $skipped++;
+
+                    continue;
+                }
+
+                $visited++;
+                $outcome = $this->relayOne($row);
+
+                if ($outcome === self::RELAYED) {
+                    $relayed++;
+                    unset($this->resting[$row->tenant_id], $this->taken[$row->id]);
+                } elseif ($outcome === self::QUEUE_REFUSED) {
+                    $held[$row->tenant_id] = true;
+                    $refusals = ($this->resting[$row->tenant_id]['refusals'] ?? 0) + 1;
+                    $wait = self::REFUSAL_WAIT_SECONDS[min($refusals, count(self::REFUSAL_WAIT_SECONDS)) - 1];
+                    $this->resting[$row->tenant_id] = ['refusals' => $refusals, 'until' => $now + $wait];
+                }
+            }
+
+            // Nothing was held back in this read, so nothing is left to read in
+            // the place of a held row.
+            if ($skipped === 0) {
+                break;
+            }
+        }
+
+        return $relayed;
+    }
+
+    /** The column is a smallint; a row refused for hours must not break the relay by counting. */
+    private const COUNT_ONE_MORE = 'LEAST(relay_attempts::int + 1, '.self::MAX_COUNTED_ATTEMPTS.')';
 
     private const RELAYED = 'relayed';
 
@@ -249,7 +319,7 @@ final class OutboxRelay
             ->where('id', $id)
             ->update([
                 'relayed_at' => $connection->raw('now()'),
-                'relay_attempts' => $connection->raw('relay_attempts + 1'),
+                'relay_attempts' => $connection->raw(self::COUNT_ONE_MORE),
             ]);
 
         return self::RELAYED;
@@ -261,7 +331,7 @@ final class OutboxRelay
 
         $connection->table('outbox')
             ->where('id', $outboxId)
-            ->update(['relay_attempts' => $connection->raw('relay_attempts + 1')]);
+            ->update(['relay_attempts' => $connection->raw(self::COUNT_ONE_MORE)]);
     }
 
     /**
@@ -282,12 +352,18 @@ final class OutboxRelay
     private function dispatchConsumers(object $row): bool
     {
         foreach (ConsumerRegistry::consumersFor($row->name) as $consumerClass) {
+            // This relay already handed it over on an earlier try of this row.
+            if (isset($this->taken[$row->id][$consumerClass])) {
+                continue;
+            }
+
             try {
                 $job = new $consumerClass($row->event_id);
                 $job->tenantId = $row->tenant_id;
                 $job->correlationId = $row->correlation_id;
 
                 dispatch($job);
+                $this->taken[$row->id][$consumerClass] = true;
             } catch (Throwable $e) {
                 Log::error('outbox consumer could not be queued — the row stays in the backlog and is tried again (ADR 0037)', [
                     'outbox_id' => $row->id,
