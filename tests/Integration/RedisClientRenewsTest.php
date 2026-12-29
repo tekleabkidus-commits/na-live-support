@@ -542,3 +542,288 @@ it('the short time limit is for the PING only: after it a real command has its f
         Redis::clearResolvedInstance('redis');
     }
 });
+
+/*
+| A call that THROWS: its client is closed and never used again (ADR 0043, rule 1).
+|
+| The server here is slow, not dead: the forwarder keeps its answers back and hands them
+| over late. A client that gave up waiting and is then used again would read that late
+| answer as the answer to its NEXT question — and from then on every answer would belong
+| to the question before it.
+*/
+
+/**
+ * A renewing connection to the real durable Redis through the forwarder, with a clock
+ * given from outside.
+ *
+ * @param  Closure(App\Support\Redis\RenewingPhpRedisConnection, string, Closure(float): void): void  $body  connection, the forwarder's switch file, "it is now second N"
+ */
+function onSlowRedis(float $readTimeout, Closure $body): void
+{
+    $original = config('database.redis.durable');
+    [$start, $port, $switch] = redisForwarder('durable');
+    $forwarder = $start();
+    $second = 100.0;
+
+    try {
+        config(['database.redis.durable.read_timeout' => $readTimeout]);
+        /** @var App\Support\Redis\RenewingPhpRedisConnection $connection */
+        $connection = connectionThrough('durable', $port);
+        $connection->useClock(static function () use (&$second): float {
+            return $second;
+        });
+
+        $body($connection, $switch, static function (float $now) use (&$second): void {
+            $second = $now;
+        });
+    } finally {
+        foreach (['', '.deaf', '.hold', '.refuse', '.stray', '.open'] as $suffix) {
+            @unlink($switch.$suffix);
+        }
+        $forwarder->stop(0);
+        config(['database.redis.durable' => $original]);
+        app()->forgetInstance('redis');
+        Redis::clearResolvedInstance('redis');
+    }
+}
+
+/**
+ * Ten keys of two companies, each holding a value that names its own key.
+ *
+ * @return array<string, string> key => value
+ */
+function twoCompaniesKeys(Connection $connection): array
+{
+    $run = bin2hex(random_bytes(4));
+    $keys = [];
+
+    foreach (['t:company-a', 't:company-b'] as $company) {
+        for ($i = 1; $i <= 5; $i++) {
+            $key = "{$company}:probe-{$run}:{$i}";
+            $keys[$key] = "value-of-{$key}";
+            $connection->set($key, $keys[$key]);
+        }
+    }
+
+    return $keys;
+}
+
+/** @return list<string> every key whose answer was not its own value */
+function answersOfAnotherKey(Connection $connection, array $keys): array
+{
+    $wrong = [];
+
+    foreach ($keys as $key => $value) {
+        try {
+            $got = $connection->get($key);
+        } catch (Throwable $e) {
+            // An error is honest: the caller knows it has no answer.
+            continue;
+        }
+
+        if ($got !== $value) {
+            $wrong[] = sprintf('%s answered %s', $key, var_export($got, true));
+        }
+    }
+
+    return $wrong;
+}
+
+const READS_ONE_KEY = "return redis.call('get', KEYS[1])";
+
+it('after a call gave up waiting and no new client could be built, every later answer still belongs to its own question: ten keys of two companies', function (string $how): void {
+    onSlowRedis(1.0, function ($connection, string $switch, Closure $now) use ($how): void {
+        $keys = twoCompaniesKeys($connection);
+        $first = array_key_first($keys);
+
+        // The server goes slow, and a new connection cannot be opened at this moment.
+        touch($switch.'.hold');
+        touch($switch.'.refuse');
+
+        $failed = false;
+        try {
+            match ($how) {
+                'a script' => $connection->eval(READS_ONE_KEY, 1, $first),
+                'a pipeline with a script' => $connection->pipeline(static function ($redis) use ($first): void {
+                    $redis->eval(READS_ONE_KEY, [$first], 1);
+                }),
+                'a transaction with a script' => $connection->transaction(static function ($redis) use ($first): void {
+                    $redis->eval(READS_ONE_KEY, [$first], 1);
+                }),
+                'a scan' => $connection->scan(null, ['match' => 'nothing-matches-this-*', 'count' => 10]),
+            };
+        } catch (Throwable) {
+            $failed = true;
+        }
+        expect($failed)->toBeTrue("{$how} did not give up waiting — the scene is not the one meant");
+
+        // The server is fast again: its late answer is handed over now.
+        unlink($switch.'.hold');
+        unlink($switch.'.refuse');
+        usleep(400_000);
+
+        // Later, after a quiet time.
+        $now(110.0);
+
+        expect(answersOfAnotherKey($connection, $keys))->toBe([]);
+
+        // And a second round, to see that nothing is shifted further on.
+        $now(120.0);
+        expect(answersOfAnotherKey($connection, $keys))->toBe([])
+            ->and($connection->get($first))->toBe($keys[$first]);
+
+        $connection->del(...array_keys($keys));
+    });
+})->with(['a script', 'a pipeline with a script', 'a transaction with a script', 'a scan']);
+
+it('an answer that arrives for a question nobody waits for any more is never read as the answer to another: ten keys of two companies', function (): void {
+    onSlowRedis(3.0, function ($connection, string $switch, Closure $now): void {
+        $keys = twoCompaniesKeys($connection);
+        $first = array_key_first($keys);
+
+        // One answer too many is on its way to this client: the value of the first
+        // company's first key, in the server's own wire format.
+        file_put_contents($switch.'.stray.tmp', sprintf("$%d\r\n%s\r\n", strlen($keys[$first]), $keys[$first]));
+        rename($switch.'.stray.tmp', $switch.'.stray');
+        for ($i = 0; $i < 30 && file_exists($switch.'.stray'); $i++) {
+            usleep(100_000);
+        }
+        expect(file_exists($switch.'.stray'))->toBeFalse('the forwarder did not hand the stray answer over');
+        usleep(200_000);
+
+        // Later, after a quiet time, the keys are read in the order of the OTHER company
+        // first: a shifted answer would give that company the first company's value.
+        $now(110.0);
+        $otherFirst = array_reverse($keys, true);
+        // Somebody still holds the client object (client() hands it out): it is this
+        // class that must close it, not the memory clean-up.
+        $stillHeld = $connection->client();
+
+        expect(answersOfAnotherKey($connection, $otherFirst))->toBe([]);
+
+        // The client that read the stray answer is closed; one connection is open, the new one.
+        usleep(400_000);
+        expect($stillHeld->isConnected())->toBeFalse('the client that gave a wrong answer to the PING is still open')
+            ->and($connection->client())->not->toBe($stillHeld)
+            ->and((int) file_get_contents($switch.'.open'))->toBe(1);
+
+        $now(120.0);
+        expect(answersOfAnotherKey($connection, $keys))->toBe([]);
+
+        $connection->del(...array_keys($keys));
+    });
+});
+
+it('when the caller\'s own code breaks off in the middle of a pipeline or transaction, later calls get real answers again', function (string $how): void {
+    onSlowRedis(3.0, function ($connection, string $switch, Closure $now) use ($how): void {
+        $keys = twoCompaniesKeys($connection);
+        $first = array_key_first($keys);
+
+        expect(fn () => $connection->{$how}(static function ($redis) use ($first): void {
+            $redis->get($first);
+
+            throw new RuntimeException('the caller fails in the middle');
+        }))->toThrow(RuntimeException::class, 'the caller fails in the middle');
+
+        expect(answersOfAnotherKey($connection, $keys))->toBe([])
+            ->and($connection->get($first))->toBe($keys[$first]);
+
+        $connection->del(...array_keys($keys));
+    });
+})->with(['pipeline', 'transaction']);
+
+it('a client that did not answer the PING is closed, also when no new one can be built at that moment', function (): void {
+    onSlowRedis(3.0, function ($connection, string $switch, Closure $now): void {
+        $key = 'renew-probe:'.bin2hex(random_bytes(6));
+        $open = static function () use ($switch): int {
+            usleep(400_000);
+
+            return (int) file_get_contents($switch.'.open');
+        };
+
+        $connection->set($key, 'x');
+        expect($open())->toBe(1);
+
+        // Somebody still holds the client object (client() hands it out). So it is this
+        // class that must close it, not the memory clean-up.
+        $stillHeld = $connection->client();
+
+        // The connection goes deaf, and a new one cannot be opened.
+        touch($switch.'.deaf');
+        usleep(400_000);
+        unlink($switch.'.deaf');
+        touch($switch.'.refuse');
+
+        $now(110.0);
+        expect(fn () => $connection->get($key))->toThrow(Exception::class);
+
+        // The deaf one is gone from the forwarder: this process closed it.
+        expect($open())->toBe(0, 'the client that did not answer is still open')
+            ->and($stillHeld->isConnected())->toBeFalse();
+
+        // A new one can be built again: the next call works, on one connection.
+        unlink($switch.'.refuse');
+        expect($connection->get($key))->toBe('x')
+            ->and($open())->toBe(1);
+
+        $connection->del($key);
+    });
+});
+
+it('WATCH: after a command FAILED while a watch was open, the transaction is not run — it throws', function (): void {
+    onSlowRedis(3.0, function ($connection, string $switch, Closure $now): void {
+        $key = 'renew-probe:'.bin2hex(random_bytes(6));
+        $connection->set($key, 1);
+        $connection->watch($key);
+
+        // The next command is carried to the server, and the client is cut off without
+        // the answer.
+        touch($switch);
+        expect(fn () => $connection->get($key))->toThrow(RedisException::class);
+        unlink($switch);
+
+        $ran = false;
+        expect(function () use ($connection, $key, &$ran): void {
+            $connection->transaction(static function ($redis) use ($key, &$ran): void {
+                $ran = true;
+                $redis->incr($key);
+            });
+        })->toThrow(RedisException::class, App\Support\Redis\RenewingPhpRedisConnection::WATCH_LOST);
+
+        expect($ran)->toBeFalse()
+            ->and((int) $connection->get($key))->toBe(1, 'the transaction ran without its guard');
+
+        // The watch is over: a transaction without a watch runs as always.
+        $connection->transaction(static function ($redis) use ($key): void {
+            $redis->incr($key);
+        });
+        expect((int) $connection->get($key))->toBe(2);
+
+        $connection->del($key);
+    });
+});
+
+it('no PING goes out inside a running pipeline or transaction, however long the caller\'s own code takes', function (string $how): void {
+    onSlowRedis(3.0, function ($connection, string $switch, Closure $now) use ($how): void {
+        $key = 'renew-probe:'.bin2hex(random_bytes(6));
+        $pings = static function () use ($connection): int {
+            $stats = $connection->client()->info('commandstats');
+
+            return (int) (is_array($stats) && isset($stats['cmdstat_ping']) && preg_match('/calls=(\d+)/', (string) $stats['cmdstat_ping'], $m) === 1 ? $m[1] : 0);
+        };
+        $before = $pings();
+
+        $answers = $connection->{$how}(static function ($redis) use ($connection, $key, $now): void {
+            $redis->set($key, 'inside');
+            // The caller's code is slow, and uses the connection itself in between.
+            $now(110.0);
+            $connection->get($key);
+            $redis->get($key);
+        });
+
+        expect($pings())->toBe($before, 'a PING was sent into the running '.$how)
+            ->and(is_array($answers) ? end($answers) : null)->toBe('inside');
+
+        $connection->del($key);
+    });
+})->with(['pipeline', 'transaction']);

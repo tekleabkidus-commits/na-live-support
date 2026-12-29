@@ -17,6 +17,19 @@ declare(strict_types=1);
 | DEAF for good: it stays open, takes what the client sends, passes nothing on and never
 | answers. That is a network that broke without telling the client. Connections opened
 | after the file is gone work normally.
+|
+| While the file <cut-file>.hold exists, requests still reach the server, and the server's
+| answers are KEPT BACK. When the file is gone they are handed to the client, late. That
+| is a server that is slow, not dead.
+|
+| While the file <cut-file>.refuse exists, a NEW connection is closed at once; the open
+| ones go on. That is "a new client cannot be built at this moment".
+|
+| When the file <cut-file>.stray appears, its content is written to every open client
+| connection once, as if it came from the server, and the file is removed. That is "an
+| answer that is still on its way to a client that has stopped waiting for it".
+|
+| The file <cut-file>.open always holds the number of client connections that are open.
 */
 
 [$listenPort, $targetHost, $targetPort] = [(int) $argv[1], (string) $argv[2], (int) $argv[3]];
@@ -34,6 +47,9 @@ echo "listening\n";
 $pairs = [];
 /** @var array<int, true> $deaf */
 $deaf = [];
+/** @var array<int, string> $held answers of the server that are kept back, per connection */
+$held = [];
+$openWritten = -1;
 
 while (true) {
     $read = [$server];
@@ -49,6 +65,30 @@ while (true) {
         }
     }
 
+    if ($cutFile !== null) {
+        if (count($pairs) !== $openWritten) {
+            file_put_contents($cutFile.'.open', (string) count($pairs));
+            $openWritten = count($pairs);
+        }
+
+        if (file_exists($cutFile.'.stray')) {
+            $stray = (string) file_get_contents($cutFile.'.stray');
+            unlink($cutFile.'.stray');
+            foreach ($pairs as [$client]) {
+                @fwrite($client, $stray);
+            }
+        }
+
+        if ($held !== [] && ! file_exists($cutFile.'.hold')) {
+            foreach ($held as $key => $late) {
+                if (isset($pairs[$key])) {
+                    @fwrite($pairs[$key][0], $late);
+                }
+            }
+            $held = [];
+        }
+    }
+
     if (stream_select($read, $write, $except, 0, 100_000) === false) {
         break;
     }
@@ -56,7 +96,8 @@ while (true) {
     foreach ($read as $socket) {
         if ($socket === $server) {
             $client = stream_socket_accept($server, 0);
-            $upstream = @stream_socket_client("tcp://{$targetHost}:{$targetPort}", $errno, $error, 2);
+            $refuse = $cutFile !== null && file_exists($cutFile.'.refuse');
+            $upstream = $client !== false && ! $refuse ? @stream_socket_client("tcp://{$targetHost}:{$targetPort}", $errno, $error, 2) : false;
             if ($client !== false && $upstream !== false) {
                 $pairs[(int) $client] = [$client, $upstream];
             } elseif ($client !== false) {
@@ -75,9 +116,11 @@ while (true) {
             if ($data === '' || $data === false) {
                 fclose($client);
                 fclose($upstream);
-                unset($pairs[$key], $deaf[$key]);
+                unset($pairs[$key], $deaf[$key], $held[$key]);
             } elseif (isset($deaf[$key])) {
                 // Taken and thrown away.
+            } elseif ($socket === $upstream && $cutFile !== null && file_exists($cutFile.'.hold')) {
+                $held[$key] = ($held[$key] ?? '').$data;
             } elseif ($socket === $client && $cutFile !== null && file_exists($cutFile)) {
                 fwrite($upstream, $data);
                 usleep(200_000);
