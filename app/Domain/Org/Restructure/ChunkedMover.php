@@ -106,8 +106,8 @@ final class ChunkedMover
                         // N-11: the ticket lies in an is_rg queue that is NOT deleted — it keeps its queue and gets only the new department.
                         $hadHolder = $ticket->assignee_id !== null;
                         $kept = $this->transfer->transfer($ticket, $ordinaryTarget->department_id, $actor, $from, Move::Restructure);
-                        if ($hadHolder && $kept->assignee_id === null && in_array((string) $kept->status, ReferenceInventory::OPEN_FAMILY, true)) {
-                            $this->waiting->keepOrAddLast($from, $id);   // Doc 06 FR-15 took the holder away: it waits again in ITS queue
+                        if ($hadHolder) {
+                            $this->waitAgain($from, $kept);   // Doc 06 FR-15 may have taken the holder away: then it waits again in ITS queue
                         }
                         $n++;
 
@@ -126,11 +126,7 @@ final class ChunkedMover
                     if ($from !== null) {
                         $this->waiting->remove($from, $id);
                     }
-                    if ($fresh->assignee_id === null && in_array((string) $fresh->status, ReferenceInventory::OPEN_FAMILY, true)) {
-                        $pos = $this->position->compute($target->id, ['id' => $id, 'priority' => (string) $fresh->priority, 'reopened_count' => (int) $fresh->reopened_count, 'customer_id' => $fresh->customer_id, 'queued_at' => $fresh->getAttribute('queued_at'), 'tags' => []]);
-                        $queuedAt = $fresh->getAttribute('queued_at');
-                        $this->waiting->add($target->id, $id, WaitingSets::score($pos['starved'], $pos['rule_score'], is_string($queuedAt) ? (int) strtotime($queuedAt) : time()));
-                    }
+                    $this->waitAgain($target->id, $fresh);
                     $n++;
                 }
 
@@ -151,6 +147,18 @@ final class ChunkedMover
         $this->progress($wizard, $targetId, $chunk, $chunkTotal, $moved, 'done');
 
         return ['moved' => $moved, 'chunks' => $chunk];
+    }
+
+    /** An open ticket nobody holds stands in the waiting set of its queue, at the place its own waiting time gives it (EC-06). */
+    private function waitAgain(string $queueId, Ticket $fresh): void
+    {
+        if ($fresh->assignee_id !== null || ! in_array((string) $fresh->status, ReferenceInventory::OPEN_FAMILY, true)) {
+            return;
+        }
+        $id = $fresh->identifier();
+        $pos = $this->position->compute($queueId, ['id' => $id, 'priority' => (string) $fresh->priority, 'reopened_count' => (int) $fresh->reopened_count, 'customer_id' => $fresh->customer_id, 'queued_at' => $fresh->getAttribute('queued_at'), 'tags' => []]);
+        $queuedAt = $fresh->getAttribute('queued_at');
+        $this->waiting->add($queueId, $id, WaitingSets::score($pos['starved'], $pos['rule_score'], is_string($queuedAt) ? (int) strtotime($queuedAt) : time()));
     }
 
     /** The wizard's per-chunk status row (cached, TTL one hour; invalidated by the next write). */

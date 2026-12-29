@@ -15,7 +15,10 @@ use App\Domain\Tickets\Transitions\TicketStatus;
 use App\Domain\Tickets\Transitions\TicketTransitionService;
 use App\Domain\Tickets\Transitions\TransitionContext;
 use App\Jobs\Org\RestructureJob;
+use App\Models\Role;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /*
 |--------------------------------------------------------------------------
@@ -56,9 +59,60 @@ it('10(b): a ticket of the deleted department that lies in the RG queue of ANOTH
         ->and(whereItSits($plain)['queue_id'])->toBe($s['depositsQueue'])
         ->and(app(WaitingSets::class)->position($s['rg'], $waiting->identifier()))->not->toBeNull('the waiting ticket left the waiting set of its RG queue')
         ->and(app(WaitingSets::class)->position($s['depositsQueue'], $waiting->identifier()))->toBeNull();
-    // The holder: kept when the person may see the new department; else the ticket waits again in ITS queue.
-    $after = whereItSits($assigned);
-    expect($after['assignee_id'] === $worker->identifier() || app(WaitingSets::class)->position($s['rg'], $assigned->identifier()) !== null)->toBeTrue();
+    expect(whereItSits($assigned)['assignee_id'])->toBe($worker->identifier());   // scope All: the holder stays
+});
+
+/** A Dept-scope RG worker: may see tickets of the departments the person belongs to, and no others. */
+function wizardDeptWorker(array $s, string $departmentId): User
+{
+    $role = Role::query()->firstOrCreate(
+        ['name' => 'Wizard Dept RG Worker'],
+        ['color' => 'role-agent', 'permissions' => WIZARD_RG_STAFF, 'scopes' => ['tickets' => 'Dept', 'conversations' => 'All', 'customers' => 'All', 'reports' => 'All']],
+    );
+    $user = User::factory()->create();
+    $user->forceFill(['role_id' => $role->getKey()])->save();
+    DB::table('user_departments')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $s['tenant']->identifier(), 'user_id' => $user->identifier(), 'department_id' => $departmentId, 'kind' => 'direct']);
+    app(App\Support\Rbac\CapabilityCacheInvalidator::class)->forgetUser($user);
+
+    return $user;
+}
+
+it('10(b), the holder: one who may see every ticket (or the own ones) KEEPS it when the department is deleted', function (string $scope) {
+    $s = rgDoorScene();
+    $operator = grantAllPermissions(ticketActor([]));
+    $holder = guardActor(WIZARD_RG_STAFF, 'Wizard Holder '.$scope);
+    DB::table('roles')->where('id', $holder->role_id)->update(['scopes' => json_encode(['tickets' => $scope, 'conversations' => 'All', 'customers' => 'All', 'reports' => 'All'])]);
+    app(App\Support\Rbac\CapabilityCacheInvalidator::class)->forgetUser($holder);
+    $ticket = heldTicket($s, 'flagged');
+    DB::table('tickets')->where('id', $ticket->identifier())->update(['assignee_id' => $holder->identifier(), 'status' => 'open']);
+    app(WaitingSets::class)->remove($s['rg'], $ticket->identifier());
+    $confirm = app(ReferenceInventory::class)->confirmationFor(app(ReferenceInventory::class)->ticketsOfDepartment($s['payments']));
+
+    app(DeleteDepartmentWizard::class)->execute($s['payments'], ['target_queue_id' => $s['depositsQueue']], $confirm, $operator);
+
+    expect(whereItSits($ticket))->toMatchArray(['queue_id' => $s['rg'], 'department_id' => $s['deposits'], 'assignee_id' => $holder->identifier()])
+        ->and(app(WaitingSets::class)->position($s['rg'], $ticket->identifier()))->toBeNull('a ticket somebody holds is waiting');
+})->with(['All', 'Own']);
+
+it('10(b), the holder: one who may not see the new department loses it — the ticket waits again in ITS RG queue, at the place its waiting time gives it, and not in the target queue', function () {
+    $s = rgDoorScene();
+    $operator = grantAllPermissions(ticketActor([]));
+    $holder = wizardDeptWorker($s, $s['payments']);
+    $ticket = heldTicket($s, 'flagged');   // created first: it has waited longest
+    $younger = heldTicket($s, 'flagged', departmentId: $s['rgDepartment']);
+    DB::table('tickets')->where('id', $ticket->identifier())->update(['assignee_id' => $holder->identifier(), 'status' => 'open']);
+    $waiting = app(WaitingSets::class);
+    $waiting->remove($s['rg'], $ticket->identifier());
+    $waiting->remove($s['rg'], $younger->identifier());
+    $waiting->add($s['rg'], $younger->identifier(), WaitingSets::score(false, 0, time() + 60));
+    $confirm = app(ReferenceInventory::class)->confirmationFor(app(ReferenceInventory::class)->ticketsOfDepartment($s['payments']));
+
+    app(DeleteDepartmentWizard::class)->execute($s['payments'], ['target_queue_id' => $s['depositsQueue']], $confirm, $operator);
+
+    expect(whereItSits($ticket))->toMatchArray(['queue_id' => $s['rg'], 'department_id' => $s['deposits'], 'assignee_id' => null])
+        ->and($waiting->position($s['depositsQueue'], $ticket->identifier()))->toBeNull('the ticket waits in the target queue')
+        ->and($waiting->position($s['rg'], $ticket->identifier()))->toBe(1, 'the ticket went behind one that has waited less')
+        ->and($waiting->position($s['rg'], $younger->identifier()))->toBe(2);
 });
 
 it('10(b) at the guard: a restructure move that keeps the queue is permitted; one that names another queue for a ticket in the RG queue stays refused', function () {

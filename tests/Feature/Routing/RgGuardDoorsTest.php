@@ -363,6 +363,23 @@ it('assign door, the permitted exception: the ticket stays in its queue with the
     expect((array) json_decode((string) $row->payload, true))->toMatchArray(['held' => true, 'from_queue_is_rg' => true]);
 });
 
+it('assign door, the permitted exception, with a REAL commit: the ticket leaves the waiting set of its queue once the assignment is committed (FS-02)', function () {
+    $s = rgDoorScene();
+    $ticket = heldTicket($s, 'flagged');
+    $actor = guardActor(RG_STAFF, 'Guard RG');
+    $receiver = guardActor(PLAIN_STAFF, 'Guard Receiver');
+
+    onRealWorker($s['tenant']->identifier(), function () use ($s, $ticket, $actor, $receiver): void {
+        $waiting = app(App\Domain\Routing\Waiting\WaitingSets::class);
+        $waiting->keepOrAddLast($s['rg'], $ticket->identifier());
+
+        app(AssignTicket::class)->assign($ticket, $receiver, $actor);
+
+        expect(whereItSits($ticket))->toMatchArray(['queue_id' => $s['rg'], 'assignee_id' => $receiver->identifier()])
+            ->and($waiting->position($s['rg'], $ticket->identifier()))->toBeNull('a ticket somebody holds is still waiting');
+    });
+});
+
 it('reassign (supervisor door), the permitted exception: the ticket leaves the waiting set of its queue, and the audit row says "held", as the assign door does', function () {
     $s = rgDoorScene();
     $ticket = heldTicket($s, 'flagged');
