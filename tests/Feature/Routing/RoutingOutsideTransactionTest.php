@@ -250,7 +250,7 @@ it('transferred: a second trigger routes the same way, and a redelivery after th
 it('FR-16a rescue return (routing.rescue.auto): the visit returns the ticket — rescue record, both events, the note, the audit and the cleared flag', function () {
     $s = workerRoutingScene();
     $ticket = workerRoutingTicket($s['payments']);
-    app(PlaceInQueue::class)->place($ticket, $s['queue'], null, 'fixture');
+    app(PlaceInQueue::class)->place($ticket, $s['queue'], null, 'fixture', App\Domain\Tickets\Guards\Move::RoutingRun);
     app(AssignTicket::class)->assign(Ticket::query()->findOrFail($ticket->identifier()), $s['agent'], $s['admin']);
     app(SettingsRepository::class)->set('routing.rescue.auto', true, tenantSurface: false);
     app(AgentStatus::class)->set($s['agent'], 'online');
@@ -275,7 +275,7 @@ it('FR-16a rescue return (routing.rescue.auto): the visit returns the ticket —
 it('a rescue return that fails half way leaves NOTHING behind: the agent keeps the ticket and no record says it was returned', function () {
     $s = workerRoutingScene();
     $ticket = workerRoutingTicket($s['payments']);
-    app(PlaceInQueue::class)->place($ticket, $s['queue'], null, 'fixture');
+    app(PlaceInQueue::class)->place($ticket, $s['queue'], null, 'fixture', App\Domain\Tickets\Guards\Move::RoutingRun);
     app(AssignTicket::class)->assign(Ticket::query()->findOrFail($ticket->identifier()), $s['agent'], $s['admin']);
 
     onRealWorker($s['tenant'], function () use ($s, $ticket): void {

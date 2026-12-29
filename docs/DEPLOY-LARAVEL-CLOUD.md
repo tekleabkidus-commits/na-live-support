@@ -302,6 +302,14 @@ php artisan ops:doctor --mail-to=you@yourcompany.com
 Expected in the beginning: `WARNING Telegram: No bot is connected yet`. If the queue cache gives a
 `WARNING` about saving every change to disk, read ADR 0028; the pilot can run with it.
 
+### See that an alert email really arrives
+
+Do this on the first day. It stops nothing, so you can do it at any time, and as often as you like.
+
+1. **Commands**: `php artisan ops:doctor --test-alert`. **You should see** `Asked for one test email.`
+2. **You should see** an email that says "this is only a test", usually within 2 minutes, right after a deployment within 6. Look in spam too.
+3. If no email comes: run the same command once more after 10 minutes. It says what happened to the last one. Then tell the developer.
+
 ### Switch on the repair for messages without a ticket
 
 A customer message whose background job was lost gets its ticket from a repair that runs every minute.

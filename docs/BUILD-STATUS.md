@@ -100,6 +100,50 @@ person" mark on the list row.
 **Limits:** after a short fault up to 3 tickets per run stay parked until a person or a ticket event moves them; they
 are visible in their queue and in Unassigned. The accepted limits of the pass-over design are in ADR 0036.
 
+## LAUNCH PREP — ONE GUARD BEHIND EVERY DOOR THAT MOVES A TICKET (2026-12-29; CLAUDE.md N-11, Doc 11 BR-02/FR-08 step 2/SEC-06/FR-18, Doc 06 FR-15/FR-16/FR-20/FR-22/FR-25, Doc 12 FR-03, Doc 08 BR-03; ADR 0038; not a document close-out)
+
+**What it does.** Doc 11 BR-02: responsible-gambling (RG) routing is final; the one exception is an individual manual
+reassign by RG-permitted staff, audited. A ticket's queue, department and holder are written by several operations.
+Now each of them names its act (`Move`) and asks ONE guard (`MoveGuard`, bound to `RgGuard`) before it writes; the one
+queue writer (`PlaceInQueue`) asks too.
+
+- Doors that ask: transfer (staff and rule), assign to another person, supervisor reassign, group assign / transfer /
+  resolve / close, merge, spam (single and group), claim and "a reply is a claim", the two delete wizards and their
+  chunked mover, the routing run and the engine-error park.
+- A refusal names no reason (Doc 08 BR-03): `409 operation_refused` with one sentence (en + am) at the HTTP doors, the
+  same body for every case; `operation_refused` per item in a group action; `failed` for a rule action. A ticket
+  outside the person's scope stays a 404.
+- A group action names its own moves, so the single reassign's exception does not reach it.
+- A refused claim never loses the reply it came with.
+- Delete wizards: every ticket lying in a deleted RG queue goes to the replacement RG queue and nowhere else,
+  whatever department it carries; a ticket of a deleted department that lies in an RG queue which is not deleted
+  keeps its queue and gets only the new department (if it loses its holder it waits again in that RG queue, at the
+  place its own waiting time gives it); the wizard always ends for the person (a stopped state and one
+  general sentence, en + am).
+- The guard answers last: a door's own refusals (permission, status) read the same for every ticket.
+- A rule action that sets the status to spam asks the guard, as the staff door does.
+- An auto-close timer (Doc 06 FR-07) leaves the candidate list only after the commit, and only if it is still the same
+  timer; an act that is undone keeps it.
+- An RG intake that meets no active `is_rg` queue is written down: record step, audit row `routing.rg_queue_missing`,
+  one error log line with a fixed code.
+- `tests/Security/MoveGuardSweepTest.php` reads the source: every writer of a ticket's holder, department or merge
+  target is on a short list, and every guarded door contains the guard call.
+- Three rulings are **interim** (merge, spam, group resolve/close): each is one condition in `RgGuard`.
+  Further cases are decided separately (owner questions 24 to 26, 28).
+
+**Proven (run in this session, on the state joined with main 8297ee17).** Each guard test was seen red first, with the
+guard switched to "permits everything" (55 failed, 77 passed) or against the code before the repair (the list is in the
+pull request text). Every test that GitHub's Stage 3 command runs (`pest --exclude-group=soak`): **3,128 passed, 14
+skipped, 0 failed** = 3,142 run, 3,142 listed; `pest --list-tests` shows 3,145 with the 3 soak tests. To save time the
+run was split into four parts at the same time, each with its own Postgres and Redis, and the timing tests alone after
+them; the parts were checked against the full list, each test exactly once. PHPStan (max): no errors. Pint: clean.
+Gates: **17 of 17** (15 in the container; the two bundle gates on the host after a build). No gate file changed.
+
+**Browser:** `restructure-wizard.spec.ts` was run here against the local stack: 5 passed.
+**Not run here:** the rest of the browser battery and the 3 soak tests.
+
+**Not built here:** a database-level check (ADR 0039 reserved, its own later change).
+
 ## TELEGRAM-ONLY MVP LAUNCH — THE FIVE LAUNCH FIXES (2026-12-27)
 
 **Owner ruling:** go live with Telegram only. Docs 15–17 are paused. The full browser battery and
@@ -434,6 +478,28 @@ page before it was drawn. `inbox-realtime:534` began to look for the "reconnecti
 **Proven.** Four are red when the bad moment is forced and green after the repair. `FailoverDrillTest` was not reproduced in 185
 local tries; the CI log shows the reversed order. Output: `docs/evidence/five-more-unstable-tests/`.
 
+## LAUNCH PREP — THE RG FLAG STAYS WITH THE PERSON (2026-12-29; Doc 08 FR-10 to FR-15, BR-03, EC-04, EC-06; not a document close-out)
+
+**Built** (the interim ruling is in `docs/ANSWERS-FROM-DOC-AUTHOR.md`)
+- **Merge, undo of a merge, unlink:** the flag goes with the person. The surviving profile is flagged if either side was;
+  an unlinked profile has the flag of the profile it came from; an undo looks at the flag of today. Every carried flag
+  has its own history row and audit entry. The answers to the staff member are the same with and without a flag.
+- **Clear and set:** a clear on the surviving profile also clears the profiles merged into it. A set or a clear through the
+  old id of a merged profile goes to the surviving profile; if an undo ends in the same moment, it goes to the restored one.
+  The surviving profile shows the history of all of them.
+- **One at a time:** a merge, an undo and an unlink of the same profile never run together; the second one is refused at
+  the start with a neutral sentence. It is a PostgreSQL session lock, like the one of the lane workers (ADR 0027). A
+  profile cannot be merged into itself.
+- **A failed merge** is undone also after the database connection was lost.
+
+**Proven** — `RgFlagSurvivesTest.php`, `MergeOverlapTest.php` and `MergeLostConnectionTest.php` in
+`tests/Feature/Customers`. The last one ends the real database session inside a chunk (conversations, tickets, identities,
+last step) and looks at both profiles.
+
+**Open** — the new Amharic sentence (`merge.running` in `lang/am/customers.php`) needs a native reader. The lock ends with
+its connection: when the connection is lost, the undo of the failed merge runs without it. No test stops a whole process in
+the middle of a merge.
+
 ## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
 
 Owner ruling: show the Telegram customer's name in the inbox list and in the open ticket; a name typed by staff
@@ -575,6 +641,16 @@ on a server that starts fresh for every request and could not see it. The link i
 (`ShareTelegramNav`), a server test repeats what Octane does, and `telegram-screens` + `structure-admin` pass 36/36
 against a real Octane worker.
 
+## LAUNCH PREP — "A NEW VERSION IS HERE" FOLLOWS THE BUILT PAGE FILES (2026-12-29; Doc 07 FR-30)
+
+The build id is `APP_BUILD_ID` when that is set, else a hash of the built page files, else "dev" (`App\Support\BuildId`, read at every
+request). It changes exactly when the pages change; a server-only release disturbs nobody. The two status answers an open inbox asks
+for every 30 seconds carry it now, beside `/inbox/sync`, so a page whose connection never drops finds out too. The banner is as
+before: passive, no forced reload, typed text stays.
+**Proven:** `BuildIdTest` and two tests in `inbox-offline.spec.ts` (Online and Away), red on the old code. `SyncGoldenTest` expected the
+fixed word "dev"; it now expects the id of the built files. Run once by hand: a changed manifest on the server, the banner after 18 s.
+**Not proven:** a real release on the live system. Output: `docs/evidence/build-id/`.
+
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
 Owner ruling: go live with a Telegram-only MVP. Docs 15–17 are paused; the full browser battery and the load
@@ -604,6 +680,26 @@ violation on Staff (page and two dialogs) or Organization. That walk is NOT a co
   rating is ignored; a failed send is not retried; touching a star while scrolling sends a rating.
 - `widget-csat.spec.ts` is flaky (one of two CI runs on PR #1 failed on it alone). Not disabled, not weakened.
 - The new Amharic text is machine-written and waits for native review.
+
+## LAUNCH PREP — MORE PROOF THAT COMPANIES STAY APART (2026-12-29; tests only; Doc 01 AC-01/AC-02/SEC-06, CLAUDE.md N-01, N-02, N-05, N-13, C-10)
+
+No product code changed.
+
+**Proven now**
+- `TenantTableProtectionTest`: every table and partition with a `tenant_id`, and `tenants` itself, has row-level security enabled and
+  forced, and one tenant policy for reading and writing. It reads the database, not a list, so a new table is checked too. The
+  application's database role cannot bypass it.
+- `CrossTenantDoorsTest`: a staff member of company A sends an id of company B to seven doors and to the bulk door. The answer is the
+  same as for an id that does not exist, and company B never changes. A bulk request leaves such an id out, counts it as skipped and
+  does the rest; with no other id it is refused and nothing changes. The inbox doors count the attempt (C-10).
+- `GrantPhysicsTest`: changing or deleting a row of `audit_log` is refused by the database, tried on the company's own row.
+- `ForgedTenantIdFuzzTest`: all 500 forged requests reach the application, 167 in the body, 167 in the query, 166 in a header.
+  **Corrected:** before, the 167 body requests were refused earlier and skipped, so 333 were checked, not 500.
+- `CrossTenantAccessTest`: says now that its read loop proves something for the ten tables it fills, and checks that they are filled.
+
+**Not proven:** not every public endpoint, so AC-01 stays partial. The door tests prove the outcome with both layers on; each layer
+alone is `TwoLayerIndependenceTest`. The refusal to start with a login that can bypass row-level security is `DatabaseLoginGuardTest`.
+Output, also of each test failing when its protection is taken away: `docs/evidence/isolation-proofs/`.
 
 ## LAUNCH PREP — PASSWORD AND INVITATION MAILS WAIT ENCRYPTED (2026-12-29; CLAUDE.md C-13, Doc 02 SEC-02/FR-17; advisor ruling)
 
@@ -662,19 +758,20 @@ committed test.
 - Focus enters the panel only when the panel opens, and not while the visitor is in a field of the page around it.
 - Focus stays in the open dialog when its content is replaced or a button is disabled. Tab and Shift+Tab go on from that place.
 - Esc closes the panel wherever focus is in its frame. A closed panel takes no keys.
+- When the panel closes and it had the keyboard, focus goes to the launcher. A page that puts focus in its own field on `close` keeps it.
 - After a sent message or a reply, focus stays in the text field. The Designer's preview leaves the keyboard in the editor.
 - The dialog shows the widget's own keyboard ring (`--ds-focus-ring`), after keyboard use only.
 
-**Proven:** `tests/Browser/widget-focus.spec.ts` (11 tests, two screen sizes) and one step in `designer-widgets.spec.ts`. They are red
-with `main`'s widget code or with their part taken out. All widget and Designer browser tests on the final code: 177 passed, no retries.
+**Proven:** `tests/Browser/widget-focus.spec.ts` (16 tests, two screen sizes) and one step in `designer-widgets.spec.ts`. They are red
+with `main`'s widget code or with their part taken out. All widget and Designer browser tests on the final code: 187 passed, no retries.
 The old focus-trap test in `widget-acceptance.spec.ts`, seen red by chance in CI, is unchanged.
 `widget-panel.spec.ts` B05 and the lightbox test in `widget-composer.spec.ts` now send Esc as a real key press: the dialog can take
 focus itself now, and Playwright's `press()` would focus it first. The two "open the panel" helpers wait until focus is inside.
 
-**Corrected:** frame register row 67 (L07 "focus trapped + returned") said PROVEN. Trapped is proven; returned to the launcher after
-Esc is **not built**. The row is PARTIAL now (register: 68 PROVEN, 5 PARTIAL, 1 BUILT, 1 NOT BUILT), row 4 names only what is tested.
+**Register:** row 67 (L07 "focus trapped + returned") was PARTIAL while the return was not built. It is built and tested now, and the
+row is PROVEN: 36 PROVEN, 35 PARTIAL, 2 NOT PROVEN, 1 BUILT, 1 NOT BUILT.
 
-**Not done:** focus return to the launcher (its own small change later). Only Chromium was used; no screen reader.
+**Not proven:** other browsers than Chromium, and screen readers.
 Output: `docs/evidence/widget-focus/`.
 
 ## FIRST LIVE DAY — TWO BUGS FIXED (2026-12-28; Doc 05 FR-11/BR-03, Doc 09 §4.2, ADR 0026)
@@ -805,6 +902,22 @@ Laravel Cloud were not practised. The worker's memory was measured idle only (1.
 - CLAUDE.md §3 says PostgreSQL 17 since the owner's ruling. It still says "all egress goes through the proxy" (ADR 0030).
 - A file held for good (scanner down for more than 15 minutes) is never scanned again; the customer sends it again.
 - With AI off, the first automatic answer still introduces itself as an AI (N-08), then hands over.
+
+## LAUNCH PREP — THE TEST REGISTER SAYS WHAT EACH TEST PROVES (2026-12-29; register and documents only; Doc 19 FR-02, CLAUDE.md §2)
+
+`registries/traceability.yaml` was read again against the tests, row by row. No test and no product code changed.
+
+- **18 rows** go from `covered` to `partial`. Each now says what is covered, and what is recorded as not yet covered.
+- **2 new rows:** Doc 01 SEC-06 (an id of another company answers like an id that does not exist) and Doc 06 BR-01 (tickets
+  are never deleted), both `partial`.
+- **Four rows stay `covered`** with a note (Doc 01 AC-02 and T-05, Doc 02 SEC-08, Doc 14 AC-05). Doc 01 AC-01 names four more tests.
+- **Doc 14 AC-07** no longer names a measured difference. The drill measures first-try timing; the reserve is proven in
+  `TokenBucketTest`; the broadcast load of the drill is recorded as not yet representative.
+- **Doc 17 has no row yet.** Its first row would ask for all ten of its criteria, and the document is not started. What exists
+  today: the application cannot change or delete an audit entry (`tests/Isolation/GrantPhysicsTest.php`). The hash chain of
+  AC-03 is not built.
+
+Four rows are looked at again after open work is merged: Doc 07 AC-04 and AC-09, Doc 11 AC-01, and a row for CLAUDE.md N-11.
 
 ## FIRST LIVE DAY — THE REPLY CLOCKS STOP WHEN AN AGENT ANSWERS (2026-12-28; Doc 12 FR-09, Doc 06 FR-24, Doc 07 FR-21; not a document close-out)
 
@@ -1265,6 +1378,23 @@ the end. The whole server suite after the last change (`pest --exclude-group=soa
 - **The details in the emails are in English only,** and the Amharic part says so. Only the sentences about Telegram errors are in both.
 - The Amharic text of the email needs a check by a native speaker.
 
+## A TEST ALERT THAT STOPS NOTHING (2026-12-29; Doc 18 NFR-03, ADR 0026; not a document close-out)
+
+**Now.** `php artisan ops:doctor --test-alert` asks the next scheduled run for one test email. It sends nothing itself: only a run of the scheduler shows that
+the alerts of the scheduler arrive. That run sends it last, by the same path and to the same address (`OPS_ALERT_EMAIL`) as a real alert.
+- The note for it holds no company data and is gone after 10 minutes. While one waits, a second one is refused. The next time somebody asks, the command says
+  how the last one of that day ended: no run took it, the mail server has not confirmed it, or it was handed over.
+- Nothing is remembered as told, and it is not one of the emails of the hour. With a real problem open, the real alert goes first.
+- No address, a wrong address or `MAIL_MAILER=log`: the command says so and leaves no note.
+
+**Proven.** 13 tests in `OpsAlertsTest`. The option is new, so there was no old behaviour to be red against; the tests for three faults that a review found were red first.
+Fourteen rules were broken on purpose, one at a time; each time a test turned red. On the local stack, with the real scheduler and a local mailbox: the email came
+53 seconds after it was asked for, and without a scheduler the command said so after 10 minutes. The whole server suite (`pest --exclude-group=soak`): 3,007 passed,
+14 skipped by their own rules, 0 failed; `pest --list-tests` counts 3,021. `make gates` 17/17. Output: `docs/evidence/test-alert/`.
+
+**Known limits.** One note, one try: a test email that the mail server refuses is not sent again. While a slow mail server takes the test, the next run waits, so
+a new problem can be told a minute later. Tried on the local stack only.
+
 ## FIRST LIVE DAY — THE LOG CLEANER KEEPS THE TRACE NUMBER (2026-12-29; CLAUDE.md C-14, Doc 02 SEC-08; not a document close-out)
 
 **The bug.** `ScrubSecrets` removes everything that looks like a phone number. About 1 random UUIDv7 in 1,600 has ten digits in a
@@ -1293,6 +1423,36 @@ passed, 13 skipped, 2 failed. Both are `CustomerExportTest`: the local PHP has n
 **Known limits of the cleaner.** Phone numbers are removed in the two formats of ruling R-D09-1. The first line of a database
 error is kept, except for errors about a value (SQLSTATE class 22), where it is cut at the first quote. In an exception the error code is now under
 `error_code`; `code` is a name the cleaner removes.
+
+## LAUNCH PREP — THE TIMERS START AGAIN BY THEMSELVES (2026-12-29; CLAUDE.md C-09, C-14; ADR 0024, ADR 0027; not a document close-out)
+
+**Now**
+- **Every scheduled command that refuses to overlap names how long its lock may live:** 5 minutes for those of every minute, 10 for those of
+  every five minutes, 55 for the hourly ones, 720 for the weekly one. After a run that was killed, the next ones start again soon. Laravel
+  gives the lock back when a run ends or is told to stop; the number is for a run that was ended without a word.
+- **Nine commands run alone** (`App\Support\Operations\RunsAlone`): `automation:schedule-sweep`, `routing:rescue-sweep`, `sla:timers-sweep`,
+  `sms:circuit-probe`, `sms:release-held`, `sms:sweep-expired`, `sms:sweep-queued-ttl`, `telegram:health-poll`, `telegram:window-sweep`. They
+  take a database lock that ends with their process, as `lanes:work` does, on the same connection (`pgsql`), with keys of their own. A second
+  run ends at once, without an error, with one line in the log (`scheduler.already_running`). This also counts for a run by hand. Only
+  `sla:timers-sweep --rebuild`, the repair by hand, is never skipped.
+- For the other commands `routes/console.php` says in one line each why two runs at once do no harm.
+
+**Why the lock holds on the live system.** It needs a direct connection to the database. `ops:doctor` calls the "-pooler" address of our host a
+`PROBLEM`, and the platform refuses to connect with it (`GuardedPostgresConnector`, ADR 0027). A pooler with another name would not be noticed.
+
+**Proven.** `tests/Integration/ScheduledRunsAloneTest.php` (24): the first run is stopped in the middle, and the second is a real process. For each of
+the nine, what two runs at once would do was shown on the code from before; green now. After a hard kill the next run starts at once. Eleven rules were
+broken on purpose, one at a time; each time a test turned red. The whole server suite (`pest --exclude-group=soak`): 2,873 passed, 13 skipped by their
+own rules, 0 failed; `pest --list-tests` counts 2,886. `make gates` 17/17. That was before the last merge of `main` (a7b37d7); after it: static analysis, the gates again, and the
+tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs/evidence/sweep-locks/`.
+
+**Known limits, and the week-1 list**
+- **`ops:doctor` does not see one timer that stands still;** it sees only that the scheduler lives. Week 1: one line for each timer's last good run.
+  A run that hangs and does not end holds its database lock as long as it lives.
+- `sms:release-held` gets a row lock of its own in week 1. SMS is off now.
+- The longest honest run of each command was read in the code and estimated, not measured with a lot of data.
+- What Laravel Cloud does with a running timer at a deployment is not written in its documents (looked up 2026-12-29). For other
+  languages it says: a stop signal, 30 seconds, then the end.
 
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
@@ -3846,7 +4006,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | FR-18 | DONE | BlockingCascadeTest AC-06 (cascade + guard both; A-39 unblock) |
 | FR-19 | DONE | FilesGalleryTest (signedUrl serve half = closing row 4a; infected refused) |
 | FR-20 | DONE | DirectoryTest + customers-directory.spec (step 12: table door + search + G01–G09) |
-| FR-21 | DONE | PanelEndpointTest + customers-panel.spec AC-08 (slot fill, 12-frame pass) |
+| FR-21 | DONE | PanelEndpointTest + customers-panel.spec AC-08 (slot fill, 12-frame pass); inbox-customer-switch.spec: the Customer tab and its dot follow the chat that is open now (on a switch the tab empties at once, a late answer is ignored, a failed look-up shows an error with Retry) |
 | FR-22 | DONE | CustomerEventConsumerContractsTest + event-catalog gate (+12 closed payloads; extant-path note: the plan named "CustomerEventsTest" — the proofs live in the contracts suite + catalog gate) |
 | NFR-01 | **PARTIAL [D19]** | dev figure printed (p99 1.108 ms vs 5) — L2 formal profile bucketed |
 | NFR-02 | **PARTIAL [D19]** | saga + progress + notification built (MergeSagaTest); 40.6 ms dev round; formal 10k/500 scale bucketed |

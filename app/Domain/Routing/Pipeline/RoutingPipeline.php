@@ -19,6 +19,7 @@ use App\Domain\Tickets\Assignment\AlreadyClaimed;
 use App\Domain\Tickets\Assignment\AssigneeOutOfScope;
 use App\Domain\Tickets\Assignment\AssignTicket;
 use App\Domain\Tickets\Assignment\AtCapacity;
+use App\Domain\Tickets\Guards\Move;
 use App\Domain\Tickets\Placement\PlaceInQueue;
 use App\Models\Ticket;
 use App\Models\User;
@@ -171,13 +172,16 @@ final class RoutingPipeline
                 $this->audit->record('routing.rg_routed', 'ticket', $ticket->identifier(), AuditActor::System, ['ticket_id' => $ticket->identifier(), 'rg_queue_id' => $queueId, 'source' => (string) $rg['source']]);
             } else {
                 $record->step('rg_override', ['source' => $rg['source']], 'RG intake but NO is_rg queue exists — resolved queue stands (FR-01 requires one; EC-10 net)');
+                // Written down, not hidden: one audit row and one error log line. The log line is a fixed code with no ticket, customer or reason in it.
+                $this->audit->record('routing.rg_queue_missing', 'ticket', $ticket->identifier(), AuditActor::System, ['ticket_id' => $ticket->identifier(), 'source' => (string) $rg['source'], 'placed_queue_id' => $queueId]);
+                Log::error('routing.forced_queue_missing');
             }
         }
 
         // ── Placement (Doc 06's door) ───────────────────────────────────────────
         // Department changes ride Doc 06's transfer door; routing places the QUEUE (the one queue_id writer).
         if ($ticket->getAttribute('queue_id') !== $queueId) {
-            $ticket = $this->placement->place($ticket, $queueId, null, 'routing:'.$record->trigger);
+            $ticket = $this->placement->place($ticket, $queueId, null, 'routing:'.$record->trigger, Move::RoutingRun);
         }
         $ticket->refresh();
 
@@ -341,7 +345,7 @@ final class RoutingPipeline
             /** @var array{queue_id: string, department_id: string}|null $target */
             $target = $rgTarget ?? ($rgCheckFailed && $parked !== null ? $parked : $askDefault());
             if ($target !== null && ($parked['queue_id'] ?? null) !== $target['queue_id']) {
-                $this->placement->place($ticket, $target['queue_id'], null, 'routing:engine_error');
+                $this->placement->place($ticket, $target['queue_id'], null, 'routing:engine_error', Move::EngineErrorPark);
             }
             $noTarget = $target === null;   // no live default department: nothing was "parked in the default"
             $parked = $target ?? $parked;

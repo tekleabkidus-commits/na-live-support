@@ -95,6 +95,11 @@ class AppServiceProvider extends ServiceProvider
             \App\Domain\Tickets\Assignment\AssignmentCapacity::class,
             \App\Domain\Routing\Capacity\RoutingCapacity::class,
         );
+        // N-11 / Doc 11 BR-02: Doc 06's doors ask ONE guard before they move a ticket; Doc 11 binds the rule.
+        $this->app->bind(
+            \App\Domain\Tickets\Guards\MoveGuard::class,
+            \App\Domain\Routing\Rg\RgGuard::class,
+        );
 
         $this->app->extend('translator', function (Translator $translator): TelemetricTranslator {
             $replacement = new TelemetricTranslator($translator->getLoader(), $translator->getLocale());

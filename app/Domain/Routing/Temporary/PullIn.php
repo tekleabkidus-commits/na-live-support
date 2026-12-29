@@ -45,8 +45,8 @@ use Illuminate\Support\Str;
  * ONE LIVE PULL-IN PER AGENT: Doc 03's index physics allow one live override per
  * user+permission, and `OverrideAdministration::add()` REPLACES a live one. A second
  * concurrent pull-in of the same agent would therefore silently orphan the first
- * queue's rows from their grant — so the door refuses `pull_in_active` naming the live
- * queue; end that one first (US-03 moves an agent INTO one queue for the evening).
+ * queue's rows from their grant — so the door refuses `pull_in_active` (naming no
+ * queue); end the live one first (US-03 moves an agent INTO one queue for the evening).
  *
  * BR-07: "temporary means temporary" — expiry is mechanical (T-07's two paths); the
  * recurrence HINT (the same agent pulled into the same queue ≥ routing.pull_in.recurrence_hint
@@ -108,7 +108,7 @@ final class PullIn
                 throw new RoutingRefused('already_member', sprintf('already a %s member of this queue', $row->kind));
             }
             if ($row->kind === 'temporary') {
-                throw new RoutingRefused('pull_in_active', sprintf('a live pull-in into queue %s exists — end it first', $row->queue_id));
+                throw new RoutingRefused('pull_in_active', 'a live pull-in into another queue exists — end it first');   // names no queue (Doc 08 BR-03)
             }
         }
 

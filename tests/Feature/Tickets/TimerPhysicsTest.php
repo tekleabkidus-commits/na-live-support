@@ -208,3 +208,52 @@ test('BR-07: the sweep HOLDS an unreachable customer\'s due timer — refused by
         cleanupTenants([$tenantId]);
     }
 });
+
+// ── FS-01: a candidate leaves the list only when the exit is COMMITTED ───────
+
+test('FS-01: an exit from resolved that is rolled back keeps the candidate; a committed one removes it', function () {
+    [$tenant, , $ticket] = ticketFixture('open');
+    $member = $tenant->identifier().'|'.$ticket->identifier();
+    app(TicketTransitionService::class)->transition($ticket, TicketStatus::Resolved, TransitionContext::system('rolled back exit fixture'));
+    $ticket->refresh();
+    $armed = (int) $ticket->auto_close_at?->format('Uu');
+    commitFixtures();
+
+    try {
+        try {
+            DB::transaction(function () use ($ticket): void {
+                app(TicketTransitionService::class)->transition($ticket, TicketStatus::Closed, TransitionContext::system('undone'));
+                throw new RuntimeException('undone (fixture)');
+            });
+        } catch (RuntimeException) {
+        }
+        $ticket->refresh();
+        expect($ticket->status())->toBe(TicketStatus::Resolved)
+            ->and((int) $ticket->auto_close_at?->format('Uu'))->toBe($armed)
+            ->and(ticketTimerScore($member))->toBe($armed, 'the ticket is still resolved, but no sweep will ever see its timer');
+
+        app(TicketTransitionService::class)->transition($ticket, TicketStatus::Closed, TransitionContext::system('real close'));
+        expect(ticketTimerScore($member))->toBeNull('a closed ticket is still a candidate');
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+});
+
+test('FS-01: reopened and resolved again in ONE transaction — the new timer stays in the list', function () {
+    [$tenant, , $ticket] = ticketFixture('open');
+    $member = $tenant->identifier().'|'.$ticket->identifier();
+    app(TicketTransitionService::class)->transition($ticket, TicketStatus::Resolved, TransitionContext::system('first resolve'));
+    commitFixtures();
+
+    try {
+        DB::transaction(function () use ($ticket): void {
+            app(TicketTransitionService::class)->transition($ticket, TicketStatus::Open, TransitionContext::system('reopen'));
+            app(TicketTransitionService::class)->transition($ticket, TicketStatus::Resolved, TransitionContext::system('second resolve'));
+        });
+        $ticket->refresh();
+        expect($ticket->auto_close_at)->not->toBeNull()
+            ->and(ticketTimerScore($member))->toBe((int) $ticket->auto_close_at?->format('Uu'), 'the old removal took the new timer away');
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+});

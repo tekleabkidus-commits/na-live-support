@@ -168,18 +168,24 @@ test('a resolved source\'s armed timer is cancelled by the merge and restored EX
     expect($armedDeadline)->not->toBeNull('fixture failed: resolve did not arm')
         ->and(ticketTimerScore($member))->not->toBeNull();
 
-    app(MergeTickets::class)->merge([$source], $target, $actor);
-    $source->refresh();
+    commitFixtures();   // the candidate leaves the list once the merge is COMMITTED, as on a real server
 
-    expect($source->auto_close_at)->toBeNull('a superseded ticket must not auto-close')
-        ->and(ticketTimerScore($member))->toBeNull('the candidate must be reaped with the column');
+    try {
+        app(MergeTickets::class)->merge([$source], $target, $actor);
+        $source->refresh();
 
-    app(UnmergeTicket::class)->unmerge($source, $actor);
-    $source->refresh();
+        expect($source->auto_close_at)->toBeNull('a superseded ticket must not auto-close')
+            ->and(ticketTimerScore($member))->toBeNull('the candidate must be reaped with the column');
 
-    expect($source->status())->toBe(TicketStatus::Resolved)
-        ->and($source->auto_close_at?->format('Uu'))->toBe($armedDeadline->format('Uu'), 'the ORIGINAL deadline must return — never re-derived (SS-03)')
-        ->and(ticketTimerScore($member))->toBe((int) $armedDeadline->format('Uu'));
+        app(UnmergeTicket::class)->unmerge($source, $actor);
+        $source->refresh();
+
+        expect($source->status())->toBe(TicketStatus::Resolved)
+            ->and($source->auto_close_at?->format('Uu'))->toBe($armedDeadline->format('Uu'), 'the ORIGINAL deadline must return — never re-derived (SS-03)')
+            ->and(ticketTimerScore($member))->toBe((int) $armedDeadline->format('Uu'));
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
 });
 
 // ── SEC-06: the hard rule (sabotage #8's target) ─────────────────────────────
