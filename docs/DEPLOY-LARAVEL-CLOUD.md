@@ -371,8 +371,10 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
   `php artisan inbox:search-refresh`. It answers with one line for each company, `... ticket(s) queued`, and ends with
   `inbox:search-refresh complete`. The work itself is done in the background, about five tickets a second in our test. Then run
   `php artisan queue:monitor redis:search` again and again until it shows `[0]`, and `php artisan queue:failed`: it must show
-  no new line with `IndexSearchDocuments`. Then it is done. Search works all the time; new messages can be found a little
-  later while this runs. It may be run again at any time.
+  no new line with `IndexSearchDocuments`. Then it is done. **Choose a quiet hour:** search answers all the time, but while
+  this runs every new message and ticket waits behind it before search finds it. How long: the number of tickets divided by
+  five, in seconds (3,000 tickets: about 10 minutes). **Never start it a second time before the queue shows `[0]`**; after that
+  it may be run again.
 - **Logs** are kept for 7 days on the Growth plan.
 
 | What you see | What to do |

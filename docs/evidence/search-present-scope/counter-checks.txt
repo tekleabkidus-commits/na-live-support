@@ -8,3 +8,4 @@ the department not compared                                    1 failed, 16 pass
 only the first 1,000 documents                                 2 failed, 15 passed
 a step that changes nothing ends without an error              1 failed, 16 passed
 ticket_id not a filter field                                   14 failed, 3 passed
+a message handed over only after the new settings               1 failed, 9 passed (SearchPresentScopeTest alone)

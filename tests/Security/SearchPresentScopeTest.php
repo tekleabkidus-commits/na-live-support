@@ -15,6 +15,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Meilisearch\Contracts\TasksQuery;
 
 /**
  * Doc 07 AC-09 / SEC-02 / T-04, Doc 03 AC-03 — search follows the ticket's PRESENT assignee and department, for
@@ -285,6 +286,30 @@ it('brings an index with the earlier fields up to date, for every ticket, with o
         bindTenant($tenantId);
         expect(presentScopeFinds($own))->toEqualCanonicalizing(array_column($documents, 'id'))
             ->and($index->getDocument($documents[0]['id'])['body'])->toBe('quagga from before');
+    } finally {
+        presentScopeDrop($tenantId);
+    }
+});
+
+it('hands a new message to the search server before it waits for new index settings', function (): void {
+    [$tenantId, $ticket, $conversation] = presentScopeScene();
+
+    try {
+        $search = app(SearchIndex::class);
+        $client = $search->client();
+        $name = $search->messagesIndexName();
+        $client->waitForTask($client->createIndex($name, ['primaryKey' => 'id'])['taskUid']);
+        $client->waitForTask($client->index($name)->updateSettings(['filterableAttributes' => ['assignee_id', 'department_id'], 'searchableAttributes' => ['body']])['taskUid']);
+        $before = $client->getTasks((new TasksQuery)->setIndexUids([$name])->setLimit(1))->getResults()[0]['uid'];
+
+        $message = presentScopeMessage($tenantId, $conversation, $ticket, 'quagga');
+
+        // The server works through its tasks one after another. The setting reads a large index again in full, so a
+        // message that is handed over behind it, or only after the wait, cannot be found until then.
+        $tasks = array_filter($client->getTasks((new TasksQuery)->setIndexUids([$name])->setLimit(50))->getResults(), static fn (array $task): bool => $task['uid'] > $before);
+        expect(array_column(array_reverse($tasks), 'type'))->toBe(['documentAdditionOrUpdate', 'settingsUpdate'])
+            ->and($client->index($name)->getFilterableAttributes())->toBe(['assignee_id', 'department_id', 'ticket_id'])
+            ->and($client->index($name)->getDocument($message)['body'])->toBe('quagga');
     } finally {
         presentScopeDrop($tenantId);
     }

@@ -105,16 +105,17 @@ final class IndexSearchDocuments implements ShouldQueue
             // of the shared search surface until Doc 10/12 rule otherwise);
             // media-only messages have no body to index.
             if ($message !== null && $message->kind !== 'note' && is_string($message->body) && $message->body !== '') {
-                $messages = $search->ensureMessages();
+                // Before ensureMessages(): new settings can take long on a large index, and the server works
+                // in order. Handed over first, the message is found as soon as possible.
                 /** @var array{taskUid: int} $task */
-                $task = $messages->addDocuments([[
+                $task = $search->messages()->addDocuments([[
                     'id' => $message->id,
                     'ticket_id' => $row->ticket_id,
                     'conversation_id' => $row->conversation_id,
                     'body' => $message->body,
                     'department_id' => $row->department_id,
                     'assignee_id' => $row->assignee_id,
-                ]]);
+                ]], 'id');
                 $client->waitForTask($task['taskUid']);
             }
         }

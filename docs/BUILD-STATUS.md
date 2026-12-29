@@ -504,7 +504,8 @@ Search in the inbox follows the ticket's present assignee and department.
   release; see the hosting guide, section 8.
 
 **Known limits.** The new assignee finds the older messages after the search queue has worked, normally within seconds. A
-page can hold fewer than 20 results in that moment. After a split, the selected messages stay in the index under the ticket
+page can hold fewer than 20 results in that moment. The customers section of the results answers from the search index, as
+before. After a split, the selected messages stay in the index under the ticket
 they came with. After a merge, each conversation stays with its own ticket: the assignee of the merged ticket finds it, the
 assignee of the ticket it was merged into does not.
 

@@ -60,6 +60,12 @@ final class SearchIndex
         );
     }
 
+    /** The message index as it is. Writing to it needs no settings; asking it with a filter does: ensureMessages(). */
+    public function messages(): Indexes
+    {
+        return $this->client()->index($this->messagesIndexName());
+    }
+
     public function ensureMessages(): Indexes
     {
         return $this->ensure($this->messagesIndexName(), ['body'], ['assignee_id', 'department_id', 'ticket_id']);
