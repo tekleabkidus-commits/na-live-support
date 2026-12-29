@@ -657,6 +657,21 @@ No product code changed.
 alone is `TwoLayerIndependenceTest`. The refusal to start with a login that can bypass row-level security is `DatabaseLoginGuardTest`.
 Output, also of each test failing when its protection is taken away: `docs/evidence/isolation-proofs/`.
 
+## LAUNCH PREP — THESE DOORS LOOK THE ROW UP FIRST (2026-12-29; Doc 01 SEC-06, CLAUDE.md C-10; not a document close-out)
+
+An id that comes with a request is looked up in the company before it is saved (`app/Support/Database/OwnRow.php`). An
+unknown one is refused with 422, always in the same words, and nothing is written: the department of a ticket transfer, of a
+ticket split, of a group transfer and of business hours, the team of a macro, the calendar of an SLA policy, and the form that
+is published. A department or team that was deleted is unknown too. A group transfer is refused before a job is made, and a
+refused selection can be used again. A group job or a rule that already names an unknown department or queue leaves the ticket
+where it is.
+
+`tests/Isolation/BodyIdDoorsTest.php` asks each door, the ticket doors with the scopes All, Team, Dept and Own, and compares
+the whole content of the company before and after.
+
+**Not part of this.** The ids inside rule actions, list filters, form bindings, an escalation and a shared list.
+Evidence: `docs/evidence/look-up-first/`.
+
 ## LAUNCH PREP — PASSWORD AND INVITATION MAILS WAIT ENCRYPTED (2026-12-29; CLAUDE.md C-13, Doc 02 SEC-02/FR-17; advisor ruling)
 
 **Now** both mails that carry a secret link are encrypted while they wait on the queue, and stay encrypted if sending fails. Mails
