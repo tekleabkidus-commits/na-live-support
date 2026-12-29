@@ -349,6 +349,36 @@ async function noDraftLeft(page: Page, conversation: string): Promise<void> {
         .toBeNull();
 }
 
+/** The draft the server holds for this conversation (null: none). */
+const savedDraft = (page: Page, conversation: string): Promise<string | null> =>
+    page.evaluate(async (id) => {
+        const response = await fetch(`/inbox/thread/${id}/draft`, {
+            headers: { Accept: 'application/json' },
+        });
+        const draft = (await response.json().catch(() => null)) as { body?: string | null } | null;
+        return draft?.body ?? null;
+    }, conversation);
+
+/** The agent opens another conversation: the reply box of the first one is gone. */
+async function leaveTo(page: Page, rowText: string): Promise<void> {
+    const opened = page.waitForResponse(
+        (response) =>
+            response.request().method() === 'GET' &&
+            /^\/inbox\/thread\/[^/]+$/.test(new URL(response.url()).pathname),
+    );
+    await page
+        .locator('[data-ticket]', { hasText: rowText })
+        .locator('[data-role="row-open"]')
+        .click();
+    await opened;
+}
+
+/** The real server takes a request the test held back, and its answer goes to the page. */
+async function letThrough(route: Route): Promise<void> {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer });
+}
+
 /** What the live region says now. */
 const said = async (page: Page): Promise<string> =>
     ((await page.getByTestId('offline-announcement').textContent()) ?? '').trim();
@@ -1648,6 +1678,452 @@ test('Doc 06 EC-08: "reopen and send" sends the ONE reply the agent was shown �
     await page.getByTestId('held-send-discard').click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(() => stored(page)).toEqual([]);
+});
+
+// W-28
+for (const answer of ['sent', 'refused', 'no answer'] as const) {
+    test(`Doc 07 BR-01: what the agent types while an earlier send is still on its way stays in the box when that send is answered (${answer}), and can then be sent`, async ({
+        page,
+        context,
+    }) => {
+        const sent = sendsOf(context);
+        const conversation = await openThread(page, THREAD);
+        const [note, reply] = [`slow note, ${answer} ${RUN}`, `typed meanwhile, ${answer} ${RUN}`];
+        const flying: Route[] = [];
+        await page.route(NOTE_DOOR, (route) => {
+            flying.push(route);
+        });
+        await page.route(REPLY_DOOR, (route) => created(route));
+        const input = page.getByTestId('composer-input');
+
+        await page.getByTestId('mode-note').click();
+        await input.fill(note);
+        await page.getByTestId('composer-send').click();
+        await expect.poll(() => flying.length).toBe(1);
+
+        // The note is on its way. The agent goes on: a reply to the customer.
+        await page.getByTestId('mode-reply').click();
+        await input.fill(reply);
+
+        // A press that could only be ignored is not offered: the menu waits like the button.
+        await page.getByTestId('split-toggle').click();
+        // (soft: the test goes on, so that a page which also loses the text shows both.)
+        await expect.soft(page.getByTestId('send-resolve')).toBeDisabled({ timeout: 2_000 });
+        await expect.soft(page.getByTestId('send-pending')).toBeDisabled({ timeout: 2_000 });
+        await expect.soft(page.getByTestId('composer-send')).toBeDisabled({ timeout: 2_000 });
+        if (await page.getByTestId('split-menu').isVisible()) {
+            await page.getByTestId('split-toggle').click();
+        }
+
+        if (answer === 'sent') await created(flying[0] as Route);
+        if (answer === 'refused') await problem(flying[0] as Route, 403, 'forbidden');
+        if (answer === 'no answer') await (flying[0] as Route).abort('failed');
+
+        // The answer is in: the newer text is untouched, and now it can be sent.
+        await expect(page.getByTestId('composer-send')).toBeEnabled();
+        await expect(input).toHaveValue(reply);
+        await page.getByTestId('split-toggle').click();
+        await page.getByTestId('send-resolve').click();
+        await expect.poll(() => of(sent, reply).length).toBe(1);
+        expect(of(sent, reply)[0]?.door).toBe('reply');
+        await expect(input).toHaveValue('');
+        expect(of(sent, note)).toHaveLength(1);
+        await noDraftLeft(page, conversation);
+    });
+}
+
+// W-29
+test('Doc 07 BR-01: the answer to a send removes the SENT text only — a longer text that merely begins with it is not cut', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const [first, grown, more] = [`ok ${RUN}`, `ok ${RUN}ay, thank you`, 'and one more thing'];
+    const flying: Route[] = [];
+    await page.route(REPLY_DOOR, (route) => {
+        flying.push(route);
+    });
+    const input = page.getByTestId('composer-input');
+
+    // The agent turns the sent word into another one while it is on its way.
+    await input.fill(first);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(1);
+    await input.fill(grown);
+    await created(flying[0] as Route);
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+    await expect(input).toHaveValue(grown);
+
+    // The agent goes on writing BELOW the sent text: only the sent part leaves.
+    await input.fill(first);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(2);
+    await input.fill(`${first}\n${more}`);
+    await created(flying[1] as Route);
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+    await expect(input).toHaveValue(more);
+
+    // The agent goes on in the SAME line: that is their new text, and nothing of it is cut.
+    await input.fill(first);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(3);
+    await input.fill(`${first} for waiting, it is approved`);
+    await created(flying[2] as Route);
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+    await expect(input).toHaveValue(`${first} for waiting, it is approved`);
+
+    await input.fill('');
+    await noDraftLeft(page, conversation);
+});
+
+// W-30
+test('Doc 07 BR-01: a direct send that is not answered "sent" says so in the reply box — the text stays, and the same press again is the same send', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    const conversation = await openThread(page, THREAD);
+    const reply = `a direct send the server could not take ${RUN}`;
+    let answer: 'error' | 'nothing' | 'refused' | 'sent' = 'error';
+    await page.route(REPLY_DOOR, async (route) => {
+        if (answer === 'error') await problem(route, 503, 'server_error');
+        if (answer === 'nothing') await route.abort('failed');
+        if (answer === 'refused') await problem(route, 403, 'forbidden');
+        if (answer === 'sent') await created(route);
+    });
+    const input = page.getByTestId('composer-input');
+    const line = page.getByTestId('send-failed-line');
+    const press = async (): Promise<void> => {
+        const before = of(sent, reply).length;
+        await page.getByTestId('composer-send').click();
+        await expect.poll(() => of(sent, reply).length).toBe(before + 1);
+        await expect(page.getByTestId('composer-send')).toBeEnabled();
+    };
+
+    await input.fill(reply);
+    await press();
+    await expect(line).toBeVisible();
+    await expect(line).toHaveAttribute('data-kind', 'temporary');
+    await expect(line).toHaveAttribute('role', 'alert');
+    await expect(input).toHaveValue(reply);
+    // Not a waiting send: nothing goes out by itself behind the agent's back.
+    expect((await machine(page)).queued).toBe(0);
+
+    answer = 'nothing';
+    await press();
+    await expect(line).toHaveAttribute('data-kind', 'temporary');
+    await expect(input).toHaveValue(reply);
+
+    answer = 'refused';
+    await press();
+    await expect(line).toHaveAttribute('data-kind', 'refused');
+    await expect(line).toContainText('forbidden');
+    await expect(input).toHaveValue(reply);
+
+    answer = 'sent';
+    await press();
+    await expect(line).toHaveCount(0);
+    await expect(input).toHaveValue('');
+    // One text, one key: the server answers the four presses as one send.
+    expect(new Set(of(sent, reply).map((one) => one.key)).size).toBe(1);
+    expect(of(sent, reply)).toHaveLength(4);
+    await noDraftLeft(page, conversation);
+});
+
+// W-31
+test('Doc 06 EC-08: the reopen question after a direct send is about the reply that was sent — "send" sends THAT text, and a newer text in the box is not touched', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    const conversation = await openThread(page, THREAD);
+    const [alone, first, newer] = [
+        `sent into a resolved ticket ${RUN}`,
+        `sent into a resolved ticket, then the agent went on ${RUN}`,
+        `typed before the question came ${RUN}`,
+    ];
+    const flying: Route[] = [];
+    let hold = true;
+    await page.route(REPLY_DOOR, async (route) => {
+        if ((route.request().postDataJSON() as Posted).confirm_reopen === true) {
+            await created(route);
+        } else if (hold) {
+            flying.push(route);
+        } else {
+            await problem(route, 409, 'reopen_confirmation_required');
+        }
+    });
+    const input = page.getByTestId('composer-input');
+    const reopened = (): Sent[] => sent.filter((one) => one.confirmReopen);
+
+    // The box still holds the reply: the question is asked right there, with its text.
+    await input.fill(alone);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(1);
+    await problem(flying[0] as Route, 409, 'reopen_confirmation_required');
+    await expect(page.getByTestId('reopen-dialog')).toBeVisible();
+    await expect(page.getByTestId('reopen-text')).toHaveText(alone);
+    await page.getByTestId('reopen-confirm').click();
+    await expect.poll(() => reopened().length).toBe(1);
+    expect(reopened()[0]?.body).toBe(alone);
+    await expect(page.getByTestId('reopen-dialog')).toHaveCount(0);
+    await expect(input).toHaveValue('');
+
+    // The agent wrote something else before the question came.
+    await input.fill(first);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(2);
+    await input.fill(newer);
+    hold = false;
+    await problem(flying[1] as Route, 409, 'reopen_confirmation_required');
+
+    // The question shows the reply it is about; the box keeps what the agent is writing.
+    const dialog = page.getByTestId('held-send-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(page.getByTestId('held-send-text')).toHaveText(first);
+    await expect(input).toHaveValue(newer);
+    await page.getByTestId('held-send-confirm').click();
+    await expect.poll(() => reopened().length).toBe(2);
+    expect(reopened()[1]?.body).toBe(first);
+    expect(reopened()[1]?.door).toBe('reply');
+    await expect(dialog).toHaveCount(0);
+    await expect(input).toHaveValue(newer);
+    await expect.poll(() => stored(page)).toEqual([]);
+
+    await input.fill('');
+    await noDraftLeft(page, conversation);
+});
+
+// W-32
+test('Doc 04 FR-20: a text typed while an earlier reply is on its way keeps its saved draft when that reply is sent', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const [first, newer] = [
+        `first, slow to arrive ${RUN}`,
+        `written while the first was on its way ${RUN}`,
+    ];
+    const flying: Route[] = [];
+    await page.route(REPLY_DOOR, (route) => {
+        flying.push(route);
+    });
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(first);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(1);
+    await input.fill(newer);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(newer);
+
+    // The real server takes the first reply now — and clears the draft with it.
+    await letThrough(flying[0] as Route);
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+    await expect(input).toHaveValue(newer);
+    // The newer text is saved again: it is still there after the agent comes back.
+    await expect.poll(() => savedDraft(page, conversation)).toBe(newer);
+    await leaveTo(page, OTHER_THREAD);
+    await openRow(page, THREAD);
+    await expect(input).toHaveValue(newer);
+
+    await input.fill('');
+    await noDraftLeft(page, conversation);
+});
+
+// W-33
+test('Doc 04 T-03: the agent leaves and comes back while a reply is on its way — the sent text leaves the box, and the customer gets it once', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    const conversation = await openThread(page, THREAD);
+    const reply = `sent, then the agent looked at another ticket ${RUN}`;
+    const flying: Route[] = [];
+    await page.route(REPLY_DOOR, (route) => {
+        flying.push(route);
+    });
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(reply);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(reply);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(1);
+
+    // Away and back: as far as the server knows the text is still a draft.
+    await leaveTo(page, OTHER_THREAD);
+    await openRow(page, THREAD);
+    await expect(input).toHaveValue(reply);
+
+    await letThrough(flying[0] as Route);
+    await expect(input).toHaveValue('');
+    await noDraftLeft(page, conversation);
+    // One request went out, and the box offers nothing to send a second time.
+    expect(of(sent, reply)).toHaveLength(1);
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+    await page.getByTestId('composer-send').click();
+    expect(of(sent, reply)).toHaveLength(1);
+});
+
+// W-34
+test('Doc 07 BR-01: a send that fails after the agent has opened another conversation is not lost — the waiting list takes it, or asks', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    await openThread(page, THREAD);
+    await noRetryTimerFor(page);
+    const [note, reply] = [
+        `a note, failed after leaving ${RUN}`,
+        `a reply, resolved meanwhile ${RUN}`,
+    ];
+    const flying: Route[] = [];
+    let hold = true;
+    await page.route(NOTE_DOOR, async (route) => {
+        if (hold) flying.push(route);
+        else await created(route);
+    });
+    await page.route(REPLY_DOOR, async (route) => {
+        if (hold) flying.push(route);
+        else await problem(route, 409, 'reopen_confirmation_required');
+    });
+    const input = page.getByTestId('composer-input');
+
+    // A note: the server fails after the agent has moved on.
+    await page.getByTestId('mode-note').click();
+    await input.fill(note);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(1);
+    await leaveTo(page, OTHER_THREAD);
+    hold = false;
+    await problem(flying[0] as Route, 503, 'server_error');
+    // Nobody is there to press again: the waiting list sends it, under the same key.
+    await expect.poll(() => of(sent, note).length).toBe(2);
+    expect(of(sent, note)[1]?.key).toBe(of(sent, note)[0]?.key);
+    expect(of(sent, note)[1]?.door).toBe('note');
+    await expect.poll(() => stored(page)).toEqual([]);
+
+    // A reply: the ticket was resolved, and the agent has moved on before the question came.
+    hold = true;
+    await openRow(page, THREAD);
+    await page.getByTestId('mode-reply').click();
+    await input.fill(reply);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(2);
+    await leaveTo(page, OTHER_THREAD);
+    hold = false;
+    await problem(flying[1] as Route, 409, 'reopen_confirmation_required');
+    await expect(page.getByTestId('held-send-notice')).toBeVisible();
+    await page.getByTestId('held-send-open').click();
+    await expect(page.getByTestId('held-send-text')).toHaveText(reply);
+    await page.getByTestId('held-send-discard').click();
+    await expect.poll(() => stored(page)).toEqual([]);
+});
+
+// W-35
+test('Doc 07 BR-01: a direct send that never gets an answer is given up after the time limit and says so — the box is free again', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    const conversation = await openThread(page, THREAD);
+    await page.evaluate(() => (window as unknown as Seams).__inboxOffline.setSendTimeout(500));
+    const reply = `a direct send into silence ${RUN}`;
+    let silent = true;
+    await page.route(REPLY_DOOR, async (route) => {
+        if (silent) return; // never answered
+        await created(route);
+    });
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(reply);
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('composer-send')).toBeDisabled();
+    await expect(page.getByTestId('send-failed-line')).toHaveAttribute('data-kind', 'temporary');
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+    await expect(input).toHaveValue(reply);
+
+    silent = false;
+    await page.getByTestId('composer-send').click();
+    await expect(input).toHaveValue('');
+    expect(of(sent, reply)).toHaveLength(2);
+    expect(of(sent, reply)[1]?.key).toBe(of(sent, reply)[0]?.key);
+    await noDraftLeft(page, conversation);
+});
+
+// W-36
+test('Doc 07 BR-01: "put the text back" pressed twice puts the text back once', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const reply = `refused, put back with a double press ${RUN}`;
+    await page.route(REPLY_DOOR, (route) => problem(route, 403, 'forbidden'));
+    const refused = page.getByTestId('flush-failure-banner');
+    const input = page.getByTestId('composer-input');
+
+    const back = await away(page);
+    await queue(page, reply, 1);
+    await back();
+    await expect(refused).toHaveCount(1, RETURNS);
+
+    await input.fill('typed meanwhile');
+    await refused.getByTestId('flush-failure-restore').evaluate((button: HTMLElement) => {
+        button.click();
+        button.click();
+    });
+    await expect(refused).toHaveCount(0);
+    await expect(input).toHaveValue(`typed meanwhile\n\n${reply}`);
+    await expect.poll(() => stored(page)).toEqual([]);
+
+    await input.fill('');
+    await noDraftLeft(page, conversation);
+});
+
+// W-37
+test('Doc 04 T-03: a reply that waits to be sent does not come back into the reply box as a draft', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    const conversation = await openThread(page, THREAD);
+    await noRetryTimerFor(page);
+    const reply = `saved as a draft, then queued ${RUN}`;
+    let serverUp = false;
+    await page.route(REPLY_DOOR, async (route) => {
+        if (serverUp) await created(route);
+        else await problem(route, 503, 'server_error');
+    });
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(reply);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(reply);
+
+    // Away: the reply goes to the waiting list, and the draft cannot be cleared from here.
+    const draftDoor = '**/inbox/thread/*/draft';
+    const cut = (route: Route): Promise<void> =>
+        route.request().method() === 'PATCH' ? route.abort('failed') : route.continue();
+    await page.route(draftDoor, cut);
+    const back = await away(page);
+    const clearFailed = page.waitForEvent(
+        'requestfailed',
+        (request) => request.method() === 'PATCH' && request.url().endsWith('/draft'),
+    );
+    await queue(page, reply, 1);
+    await clearFailed; // the page's own attempt to clear the draft has failed
+    await page.unroute(draftDoor, cut);
+    await back();
+    await expect.poll(async () => (await machine(page)).sendRetry?.attempts, RETURNS).toBe(1);
+    expect(await savedDraft(page, conversation)).toBe(reply);
+
+    // The agent reloads and opens the conversation again: the reply still waits — once.
+    await reload(page);
+    await noRetryTimerFor(page);
+    await openRow(page, THREAD);
+    await expect(page.getByTestId('queued-send-chip')).toHaveCount(1);
+    await expect(input).toHaveValue('');
+    await noDraftLeft(page, conversation);
+
+    serverUp = true;
+    await flushNow(page);
+    await expect.poll(async () => (await machine(page)).queued).toBe(0);
+    expect(new Set(of(sent, reply).map((one) => one.key)).size).toBe(1);
 });
 
 // E-01

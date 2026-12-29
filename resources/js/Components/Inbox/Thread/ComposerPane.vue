@@ -36,6 +36,7 @@ import {
     queueSend,
     releaseHeld,
     removeKept,
+    sendTimeout,
     sessionLost,
 } from '../../../lib/offline';
 import { mintIdempotencyKey, supersedesField, type QueuedSend } from '../../../lib/sendQueue';
@@ -84,8 +85,13 @@ const connection = useInboxConnection();
 const paletteOpen = ref(false);
 const splitOpen = ref(false);
 const reopenPrompt = ref(false);
+// The reply the reopen question is about: "send" sends THIS text, whatever the box holds.
+const reopenText = ref<string | null>(null);
 const pendingThen = ref<string | null>(null);
 const transitionFailure = ref<{ to: string; detail: string } | null>(null);
+// BR-01: a direct send that was not answered "sent" says so. 'temporary' = no clear answer
+// (server error, too many requests, no connection); 'refused' = the server said no, and why.
+const sendFailure = ref<{ kind: 'temporary' | 'refused'; reason: string } | null>(null);
 const typingBy = ref<string | null>(null); // FR-16 collision strip
 // P-EXPIRED-CARD (Doc 14 FR-02 / US-02 / EC-10, countersigned): the drawn
 // "Send SMS re-engagement" button fires Doc 14's door — an EVENT + ids, never
@@ -169,12 +175,31 @@ function xsrf(): string {
     return match?.[1] ? decodeURIComponent(match[1]) : '';
 }
 let applyingSync = false;
+// This box is on the page. A box the agent has left writes no draft any more: the
+// conversation may have a new box by then, and its text is the one that counts.
+let alive = true;
+// The reply text that is on its way to the server right now, if any.
+let flying: string | null = null;
 watch(body, () => {
     if (mode.value !== 'reply' || applyingSync) return;
     if (draftTimer) clearTimeout(draftTimer);
-    draftTimer = setTimeout(() => void saveDraft(), 800);
+    draftTimer = setTimeout(() => {
+        draftTimer = null;
+        void saveDraft();
+    }, 800);
+});
+onBeforeUnmount(() => {
+    // What was typed in the last moment is saved now, not lost — unless it is the text
+    // that is being sent: the server clears the draft when that reply is created, and a
+    // late save would bring the sent text back into the box.
+    const pending = draftTimer !== null;
+    if (draftTimer) clearTimeout(draftTimer);
+    draftTimer = null;
+    if (pending && mode.value === 'reply' && body.value !== flying) void saveDraft();
+    alive = false;
 });
 async function saveDraft(): Promise<void> {
+    if (!alive) return;
     try {
         await fetch(`/inbox/thread/${props.conversationId}/draft`, {
             method: 'PATCH',
@@ -265,9 +290,21 @@ onMounted(async () => {
         if (!response.ok) return;
         const draft = (await response.json()) as { body: string | null };
         if (typeof draft.body === 'string' && draft.body !== '' && body.value === '') {
-            applyingSync = true;
-            body.value = draft.body;
-            setTimeout(() => (applyingSync = false), 0);
+            // The same text already waits to be sent (or waits for the agent's decision):
+            // it is not put into the box a second time, and its old draft is cleared.
+            const waitsAlready = [...connection.queued, ...connection.kept].some(
+                (row) =>
+                    row.conversationId === props.conversationId &&
+                    row.mode === 'reply' &&
+                    row.body === draft.body,
+            );
+            if (waitsAlready) {
+                void saveDraft();
+            } else {
+                applyingSync = true;
+                body.value = draft.body;
+                setTimeout(() => (applyingSync = false), 0);
+            }
         }
     } catch {
         /* offline: nothing to restore from the server */
@@ -293,24 +330,57 @@ watch(
 );
 const queuedHere = computed(() => connection.queuedFor(props.conversationId));
 
-/** The sent text leaves the box — only IT: what was typed or put back meanwhile stays. */
-function afterSend(sendMode: 'reply' | 'note', text: string): void {
+/**
+ * The sent text leaves the box — only IT. What the agent wrote meanwhile stays: a text
+ * written on a NEW LINE below the sent one loses the sent part; any other text is not
+ * touched (a text that goes on in the same line, or merely begins like the sent one, is
+ * the agent's new text and nothing of it is removed).
+ */
+function removeSent(text: string): void {
     if (body.value === text) {
         body.value = '';
-    } else if (body.value.startsWith(text)) {
-        body.value = body.value.slice(text.length).replace(/^\s+/, '');
+        return;
     }
+    if (!body.value.startsWith(text)) return;
+    const rest = body.value.slice(text.length);
+    if (/\n\s*$/.test(text) || /^[ \t\r]*\n/.test(rest)) {
+        body.value = rest.replace(/^\s+/, '');
+    }
+}
+function afterSend(sendMode: 'reply' | 'note', text: string, artifact: string | null = null): void {
+    removeSent(text);
     dropSeries(currentUserId(), props.conversationId, sendMode);
     if (sendMode === 'reply') {
-        aiArtifactId.value = null;
+        // Only the Copilot text that was sent: one inserted meanwhile keeps its reference.
+        if (aiArtifactId.value === artifact) aiArtifactId.value = null;
         reopenPrompt.value = false;
+        reopenText.value = null;
         raceBy.value = null; // answered
     }
 }
+// A send of this conversation was answered "sent" after its box had gone: this box lets
+// go of that text too — once it shows what it should (the saved draft has been asked for).
+watch(
+    [() => connection.sentAway[props.conversationId], () => draftChecked.value],
+    ([sent, ready]) => {
+        if (!sent || !ready) return;
+        delete connection.sentAway[props.conversationId];
+        if (mode.value === sent.mode || body.value === sent.text) removeSent(sent.text);
+    },
+    { immediate: true },
+);
 
 // ── send paths — SEPARATE, per mode (FR-17's structural arm) ──────────────
-async function send(then: string | null = null, confirmReopen = false): Promise<void> {
-    if (body.value.trim() === '' || sending.value) return;
+/**
+ * `fixed` = the reply a question was asked about (Doc 06 EC-08's "reopen and send"): that
+ * text goes out, as a reply — not whatever the box holds, or is set to, by now.
+ */
+async function send(
+    then: string | null = null,
+    confirmReopen = false,
+    fixed: string | null = null,
+): Promise<void> {
+    if ((fixed ?? body.value).trim() === '' || sending.value) return;
 
     // FR-16: a colleague replied since typing began → non-blocking confirm. Asked BEFORE the
     // queue below: a queued reply goes out by itself, so later there is nobody left to ask.
@@ -328,8 +398,23 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
 
     // Before the first await: a second press finds this and stops (one press, one send).
     sending.value = true;
-    const sendMode = mode.value;
-    const text = body.value;
+    sendFailure.value = null;
+    const sendMode = fixed !== null ? 'reply' : mode.value;
+    const text = fixed ?? body.value;
+    const artifact = aiArtifactId.value;
+    if (sendMode === 'reply') {
+        // The text is on its way: no draft of it is written from here on.
+        flying = text;
+        if (draftTimer) clearTimeout(draftTimer);
+        draftTimer = null;
+    }
+    // The box has gone (the agent moved on) and the send did not end as "sent": the
+    // waiting list takes it — it tries again, or asks, or keeps the text to put back.
+    const handOver = async (): Promise<void> => {
+        if ((await queueSend(waiting)) !== null) void flushQueue();
+    };
+    const limit = new AbortController();
+    const limitTimer = setTimeout(() => limit.abort(), sendTimeout());
     // The key belongs to this exact text (lib/sendSeries.ts): the same text sent again
     // is the same send; a changed text is a new one that names the key it replaces.
     const series = seriesFor(currentUserId(), props.conversationId, text, sendMode);
@@ -349,7 +434,7 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
         // a new one goes behind it, never past it (FR-15's order).
         if (connection.readOnly || connection.queuedFor(props.conversationId).length > 0) {
             if ((await queueSend(waiting)) === null) return; // nowhere to keep it: the text stays
-            afterSend(sendMode, text);
+            afterSend(sendMode, text, artifact);
             transitionFailure.value = null;
             if (!connection.readOnly) void flushQueue();
             return;
@@ -364,6 +449,7 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
                 Accept: 'application/json',
                 'X-XSRF-TOKEN': xsrf(),
             },
+            signal: limit.signal,
             body: JSON.stringify({
                 body: text,
                 idempotency_key: series.key,
@@ -377,7 +463,7 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
                           // S09 step 12 (countersigned packet): the Copilot artifact this body
                           // came from — FR-15's original-in-metadata + FR-16's verdict ride the
                           // agent's own send (the 10b contract). Absent when nothing was inserted.
-                          ...(aiArtifactId.value ? { ai_artifact_id: aiArtifactId.value } : {}),
+                          ...(artifact ? { ai_artifact_id: artifact } : {}),
                       }
                     : {}),
             }),
@@ -385,6 +471,7 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
         const payload = (await response.json().catch(() => null)) as {
             message_id?: unknown;
             code?: unknown;
+            title?: unknown;
             transition?: { ok: boolean; to: string; detail?: string } | null;
             superseded?: { arrived?: boolean } | null;
         } | null;
@@ -393,35 +480,82 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
             // Another person is signed in on this browser now. Nothing was sent. The text
             // is kept for its writer — they are asked at their next sign-in — and the page
             // becomes the page of who is signed in.
-            if ((await queueSend(waiting)) !== null) afterSend(sendMode, text);
+            if ((await queueSend(waiting)) !== null) afterSend(sendMode, text, artifact);
             sessionLost();
-            return;
-        }
-        if (response.status === 409 && sendMode === 'reply') {
-            pendingThen.value = then;
-            reopenPrompt.value = true; // Doc 06 EC-08's dialog
             return;
         }
         if (response.status === 201 && typeof payload?.message_id === 'string') {
             emit('sent', payload.message_id);
-            afterSend(sendMode, text);
+            afterSend(sendMode, text, artifact);
             if (payload.superseded?.arrived === true) {
                 connection.previousSent[props.conversationId] = sendMode;
             }
-            if (payload.transition && !payload.transition.ok) {
-                // FR-21: reply SENT, transition refused — rollback strip + retry.
-                transitionFailure.value = {
-                    to: payload.transition.to,
-                    detail: payload.transition.detail ?? '',
-                };
+            const refusedEdge =
+                payload.transition && !payload.transition.ok
+                    ? { to: payload.transition.to, detail: payload.transition.detail ?? '' }
+                    : null;
+            if (!alive) {
+                // The agent moved on meanwhile. The conversation's box, when it is there
+                // again, lets go of the sent text and shows the refused status change.
+                connection.sentAway[props.conversationId] = { mode: sendMode, text };
+                if (refusedEdge) connection.refusedTransitions[props.conversationId] = refusedEdge;
+                return;
             }
+            // FR-21: reply SENT, transition refused — rollback strip + retry.
+            if (refusedEdge) transitionFailure.value = refusedEdge;
+            return;
         }
-        // Anything else: the text and its key stay. The same text sent again is the same send.
+        if (!alive) {
+            await handOver();
+            return;
+        }
+        if (response.status === 409 && sendMode === 'reply') {
+            if (mode.value === 'reply' && body.value === text) {
+                pendingThen.value = then;
+                reopenText.value = text;
+                reopenPrompt.value = true; // Doc 06 EC-08's dialog
+                return;
+            }
+            // The box holds something else by now: the question is asked with its own
+            // text (the waiting list's dialog), and what the agent is writing stays.
+            if ((await queueSend(waiting)) !== null) {
+                removeSent(text);
+                dropSeries(currentUserId(), props.conversationId, sendMode);
+                void flushQueue();
+            }
+            return;
+        }
+        // Anything else: the text and its key stay, and the agent is told. The same text
+        // sent again is the same send.
+        const refused =
+            response.status >= 400 &&
+            response.status < 500 &&
+            response.status !== 408 &&
+            response.status !== 429 &&
+            typeof payload?.code === 'string';
+        sendFailure.value = refused
+            ? {
+                  kind: 'refused',
+                  reason:
+                      typeof payload?.title === 'string' ? payload.title : String(payload?.code),
+              }
+            : { kind: 'temporary', reason: '' };
     } catch {
-        // No answer at all. The text and its key stay: the next press — direct or through
-        // the waiting list — is the same send, and the server answers it only once.
+        // No answer at all (or none in time). The text and its key stay: the next press —
+        // direct or through the waiting list — is the same send, and the server answers
+        // it only once.
+        if (!alive) {
+            await handOver().catch(() => undefined);
+        } else {
+            sendFailure.value = { kind: 'temporary', reason: '' };
+        }
     } finally {
+        clearTimeout(limitTimer);
         sending.value = false;
+        flying = null;
+        // What is in the box now has no saved draft: the server cleared it with the sent
+        // reply, or this send's start held the save back.
+        if (alive && mode.value === 'reply' && body.value !== '') void saveDraft();
     }
 }
 
@@ -443,8 +577,10 @@ const previousSent = computed(() => connection.previousSent[props.conversationId
 /** The box cannot take this kept text now: it holds text of the other kind. */
 const wrongModeFor = (send: QueuedSend): boolean => body.value !== '' && mode.value !== send.mode;
 /** The box is here to stay and shows what it should: only then is a kept text moved. */
+// One kept text is moved at a time: a second press waits until the first is done.
+const restoring = ref(false);
 const canRestore = computed(
-    () => props.threadReady !== false && draftChecked.value && !sending.value,
+    () => props.threadReady !== false && draftChecked.value && !sending.value && !restoring.value,
 );
 async function restoreKept(send: QueuedSend): Promise<boolean> {
     if (!canRestore.value) {
@@ -454,22 +590,38 @@ async function restoreKept(send: QueuedSend): Promise<boolean> {
         restoreHint.value = send.mode;
         return false;
     }
-    restoreHint.value = null;
-    const empty = body.value === '';
-    mode.value = send.mode;
-    body.value = empty ? send.body : body.value + '\n\n' + send.body;
-    adoptSeries(currentUserId(), props.conversationId, {
-        // The kept text alone is still the same send. Joined to other text it is a new
-        // one — not tried yet — that names the kept send, so the server can say if THAT arrived.
-        key: empty ? send.id : mintIdempotencyKey(),
-        mark: textMark(body.value),
-        mode: send.mode,
-        previousKeys: empty ? send.previousKeys : [...send.previousKeys, send.id],
-        attempted: empty,
-    });
-    await removeKept(send.id); // only now: the box holds the text
-    inputEl.value?.focus();
-    return true;
+    restoring.value = true;
+    try {
+        restoreHint.value = null;
+        const empty = body.value === '';
+        // The box's own text may have been sent without an answer: its key is named too.
+        const own = connection.sendSeries[`${props.conversationId}|${send.mode}`];
+        const ownKeys =
+            own === undefined
+                ? []
+                : own.attempted
+                  ? [...own.previousKeys, own.key]
+                  : own.previousKeys;
+        mode.value = send.mode;
+        body.value = empty ? send.body : body.value + '\n\n' + send.body;
+        adoptSeries(currentUserId(), props.conversationId, {
+            // The kept text alone is still the same send. Joined to other text it is a new
+            // one — not tried yet — that names the kept send, so the server can say if THAT
+            // arrived.
+            key: empty ? send.id : mintIdempotencyKey(),
+            mark: textMark(body.value),
+            mode: send.mode,
+            previousKeys: empty
+                ? send.previousKeys
+                : [...ownKeys, ...send.previousKeys, send.id].slice(-8),
+            attempted: empty,
+        });
+        await removeKept(send.id); // only now: the box holds the text
+        inputEl.value?.focus();
+        return true;
+    } finally {
+        restoring.value = false;
+    }
 }
 // A notice outside the composer asked for a kept text to come back here. Taken only
 // when the box is here to stay; until then the request and the row are left alone.
@@ -615,6 +767,22 @@ onMounted(() => {
                 ◷ {{ connection.readOnly ? t.queued_chip : t.waiting_chip }}
             </span>
         </div>
+
+        <!-- BR-01: a direct send that did not go out says so; the text is still in the box. -->
+        <p
+            v-if="sendFailure"
+            data-testid="send-failed-line"
+            :data-kind="sendFailure.kind"
+            role="alert"
+            class="px-3 py-1 text-xs"
+            :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
+        >
+            {{
+                sendFailure.kind === 'refused'
+                    ? label('send_refused', { reason: sendFailure.reason })
+                    : t.send_not_sent
+            }}
+        </p>
 
         <!-- The changed text went out as a NEW message, and the first one had arrived too. -->
         <p
@@ -979,7 +1147,8 @@ onMounted(() => {
                     <button
                         type="button"
                         data-testid="composer-send"
-                        class="rounded-s-md px-3 py-1 text-xs font-semibold"
+                        class="rounded-s-md px-3 py-1 text-xs font-semibold disabled:cursor-wait disabled:opacity-60"
+                        :aria-busy="sending"
                         :style="
                             mode === 'note'
                                 ? { background: 'var(--ds-note-fg)', color: 'var(--ds-note-bg)' }
@@ -1010,7 +1179,7 @@ onMounted(() => {
                         ▾
                     </button>
                     <div
-                        v-if="splitOpen"
+                        v-if="splitOpen && mode === 'reply'"
                         data-testid="split-menu"
                         role="menu"
                         class="absolute bottom-full end-0 z-30 mb-1 w-52 rounded-md border p-1"
@@ -1023,8 +1192,9 @@ onMounted(() => {
                             type="button"
                             role="menuitem"
                             data-testid="send-resolve"
-                            class="block w-full rounded px-2 py-1 text-start text-xs"
+                            class="block w-full rounded px-2 py-1 text-start text-xs disabled:cursor-wait disabled:opacity-60"
                             :style="{ color: 'var(--ds-text-primary)' }"
+                            :disabled="sending"
                             @click="
                                 splitOpen = false;
                                 send('resolve');
@@ -1036,8 +1206,9 @@ onMounted(() => {
                             type="button"
                             role="menuitem"
                             data-testid="send-pending"
-                            class="block w-full rounded px-2 py-1 text-start text-xs"
+                            class="block w-full rounded px-2 py-1 text-start text-xs disabled:cursor-wait disabled:opacity-60"
                             :style="{ color: 'var(--ds-text-primary)' }"
+                            :disabled="sending"
                             @click="
                                 splitOpen = false;
                                 send('pending_customer');
@@ -1093,6 +1264,17 @@ onMounted(() => {
                 <p class="mt-1 text-xs" :style="{ color: 'var(--ds-text-secondary)' }">
                     {{ t.reopen_hint }}
                 </p>
+                <p
+                    v-if="reopenText"
+                    data-testid="reopen-text"
+                    class="mt-2 max-h-32 overflow-auto whitespace-pre-wrap rounded border p-2 text-xs"
+                    :style="{
+                        borderColor: 'var(--ds-border)',
+                        color: 'var(--ds-text-primary)',
+                    }"
+                >
+                    {{ reopenText }}
+                </p>
                 <div class="mt-3 flex justify-end gap-2">
                     <button
                         type="button"
@@ -1102,7 +1284,10 @@ onMounted(() => {
                             borderColor: 'var(--ds-border)',
                             color: 'var(--ds-text-secondary)',
                         }"
-                        @click="reopenPrompt = false"
+                        @click="
+                            reopenPrompt = false;
+                            reopenText = null;
+                        "
                     >
                         {{ t.reopen_cancel }}
                     </button>
@@ -1114,7 +1299,7 @@ onMounted(() => {
                             background: 'var(--ds-accent)',
                             color: 'var(--ds-accent-contrast)',
                         }"
-                        @click="send(pendingThen, true)"
+                        @click="send(pendingThen, true, reopenText)"
                     >
                         {{ t.reopen_confirm }}
                     </button>

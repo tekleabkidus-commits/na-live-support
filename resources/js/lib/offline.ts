@@ -405,6 +405,10 @@ function sendClock(): number {
 export function advanceSendClock(ms: number): void {
     sendClockSkewMs += ms;
 }
+/** How long one send may wait for its answer (the waiting list and a direct press alike). */
+export function sendTimeout(): number {
+    return sendTimeoutMs;
+}
 export function setSendTimeout(ms: number): void {
     sendTimeoutMs = ms;
 }

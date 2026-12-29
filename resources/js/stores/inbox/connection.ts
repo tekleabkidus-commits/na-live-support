@@ -34,6 +34,9 @@ export const useInboxConnection = defineStore('inbox-connection', {
         sendSeries: {} as Record<string, SendSeries>,
         // "Your first text was already sent" — per conversation, until closed.
         previousSent: {} as Record<string, 'reply' | 'note'>,
+        // A send was answered "sent" after its reply box had gone (the agent moved on):
+        // the box of that conversation, when it is there again, lets go of that text.
+        sentAway: {} as Record<string, { mode: 'reply' | 'note'; text: string }>,
         // A notice asked for a kept text to be put back into its conversation's box.
         restoreRequest: null as { id: string; conversationId: string } | null,
         // The open conversation has NO reply box (out of scope, closed, spam): a kept

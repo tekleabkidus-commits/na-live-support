@@ -330,6 +330,8 @@ return [
         'previous_sent' => 'Your first text was already sent — the customer now gets both.',
         'previous_sent_note' => 'Your first note was already saved — both notes are now on the ticket.',
         'notice_close' => 'Close',
+        'send_not_sent' => 'Not sent — the server did not answer. Your text is still here; please try again.',
+        'send_refused' => 'Not sent: :reason. Your text is still here.',
         // EC-03 (step 13): the other-device draft toast (Doc 04 EC-06).
         'draft_synced' => 'Draft updated on another device',
     ],

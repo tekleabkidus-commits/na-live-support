@@ -324,6 +324,8 @@ return [
         'previous_sent' => 'የመጀመሪያው ጽሑፍዎ አስቀድሞ ተልኳል — ደንበኛው አሁን ሁለቱንም ያገኛል።',
         'previous_sent_note' => 'የመጀመሪያው ማስታወሻዎ አስቀድሞ ተቀምጧል — ሁለቱም ማስታወሻዎች አሁን በቲኬቱ ላይ አሉ።',
         'notice_close' => 'ዝጋ',
+        'send_not_sent' => 'አልተላከም — አገልጋዩ መልስ አልሰጠም። ጽሑፍዎ እዚሁ አለ፤ እባክዎ እንደገና ይሞክሩ።',
+        'send_refused' => 'አልተላከም፦ :reason። ጽሑፍዎ እዚሁ አለ።',
         // EC-03 (step 13): the other-device draft toast (Doc 04 EC-06).
         'draft_synced' => 'ረቂቁ በሌላ መሣሪያ ላይ ተዘምኗል',
     ],
