@@ -70,6 +70,7 @@ final class ProfilePageController
             ->where('audit_log.action_key', 'customer.erasure.initiated')
             ->where('audit_log.entity_id', $customerId)
             ->orderByDesc('audit_log.occurred_at')
+            ->orderByDesc('audit_log.id')
             ->first([
                 'audit_log.id',
                 DB::raw('COALESCE(audit_log.actor_label, users.name) AS actor_label'),

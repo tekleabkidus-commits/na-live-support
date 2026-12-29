@@ -1508,6 +1508,8 @@ entries:
       (OwnerPhoneAttributionTest) and deletion tombstones (InboundPipelineTest).
       That an owner-phone message then wakes no automatic answer, classification, ticket,
       rule or reply clock: OwnerPhoneNoAutoAnswerTest (2026-12-28).
+      Content with no message kind (contact, location, venue, poll…) is one readable line, and
+      edits/deletes stay in their own chat: InboundRepairTest (2026-12-29).
       Swept to current truth at step 11 (advisor ruling 4).
   - ac_ref: "Doc05 AC-02"
     suite_path: tests/Feature/Telegram/DirectSurfaceTest.php
@@ -1533,6 +1535,8 @@ entries:
       Owner-assisted live walk. The connection-lifecycle machinery is proven against
       fixtures + the REAL captured connection updates (ConnectionLifecycleTest, EC-11);
       the LIVE staged walk is owner-assisted-BLOCKED (S23 step 6 ruling).
+      The paused, revoked and 10-minute alerts reach the bell and the red banner:
+      ConnectionAlertsTest, telegram-connection-alerts.spec.ts (2026-12-29).
     gap: >-
       Owner-assisted-BLOCKED. Unblocker: a dedicated staging Business account (Premium,
       spare device) that can be freely paused and revoked — per Doc 05 §21. The staging
