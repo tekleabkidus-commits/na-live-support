@@ -2,82 +2,84 @@
 
 One row per frame of B3-S01…S10 as enumerated in `docs/SESSION-13-APPROVED-PLAN.md` §10 (from the frozen files), plus B3-A01 and B3-S11's six. Status words: **PROVEN** (an executed test asserts the frame's visibility/behaviour — the step section and capture are named), **BUILT** (implemented, the drawn behaviour not asserted by an executed test — stated, never counted as proven), **PARTIAL** (a half proven, the other half in a named bucket or refused packet), **NOT BUILT** (the frame's control does not ship — bucketed). Every status is read from the step sections' own frame-mapping statements (BUILD-STATUS S13 steps 7, 8a, 8b, 9a, 9b, 10, 11, 12, 13), never from a summary.
 
+**Corrected 2026-12-29.** All 68 rows that then counted as proven were read against the tests they name (row 67 is handled on its own): read against the named tests, not run against each claim. Four readers, and a second reader for every doubt; for rows 11, 36 and 53 the code was looked at too. 35 rows stay PROVEN, 31 are PARTIAL with the part that is not checked, 2 are **NOT PROVEN** (the named test does not check the claim). Older notes in a row are kept; the note with the date is the one that holds.
+
 | # | Frame | Status | Where proven / why not |
 |---|---|---|---|
-| 1 | S01 · B01 launcher closed 375 light | PROVEN | step 7 geometry (hostile-host bounding box + footprint audit) · step 8a render · step 13 the loader-drawn launcher paints the same 56 px bubble before the core (`widget-loader.spec` NFR-01 legs) |
-| 2 | S01 · B02 unread + nudge | PROVEN | `widget-panel.spec` B01/B02 (label names the state; the count a NUMBER) · nudge once per session, none under reduced motion (8a) |
-| 3 | S01 · B03 dark closed + mid-morph | PROVEN | axe both themes (`widget-theme.spec`, 8b); the 150 ms morph is the core launcher's — the loader-drawn static launcher swaps glyphs without transition until the core takes over (stated, step 13) |
+| 1 | S01 · B01 launcher closed 375 light | PARTIAL | step 7 geometry (hostile-host bounding box + footprint audit) · step 8a render · step 13 the loader-drawn launcher paints the same 56 px bubble before the core (`widget-loader.spec` NFR-01 legs) · **2026-12-29:** not checked: the size of the bubble (56 px) and its corner |
+| 2 | S01 · B02 unread + nudge | PARTIAL | `widget-panel.spec` B01/B02 (label names the state; the count a NUMBER) · nudge once per session, none under reduced motion (8a) · **2026-12-29:** not checked: the unread number on the launcher, the nudge, reduced motion |
+| 3 | S01 · B03 dark closed + mid-morph | PARTIAL | axe both themes (`widget-theme.spec`, 8b); the 150 ms morph is the core launcher's — the loader-drawn static launcher swaps glyphs without transition until the core takes over (stated, step 13) · **2026-12-29:** not checked: the closed launcher in the dark theme, and the morph; the axe run looks at the open panel |
 | 4 | S01 · B06 sheet 375 persona header + tab bar | PROVEN | `widget-panel.spec` (dialog, focus trapped, Esc → launcher; full sheet < 480 on widget-375) |
-| 5 | S01 · B07 dark agent header + overflow | PROVEN | `widget-panel.spec` B07 (sound · both languages · transcript · privacy = six items since step 12; pinned at the Batch C checkpoint) |
+| 5 | S01 · B07 dark agent header + overflow | PARTIAL | `widget-panel.spec` B07 (sound · both languages · transcript · privacy = six items since step 12; pinned at the Batch C checkpoint) · **2026-12-29:** not checked: the agent header, and the menu in the dark theme |
 | 6 | S01 · B09 Messages-only | PROVEN | step 10 `propagation-live-01` — a publish takes the tab bar away in place and the next brings it back |
-| 7 | S01 · 1440 light floating | PROVEN | `widget-panel.spec` B05 (380×640; minimize present on widget, absent on widget-375) |
+| 7 | S01 · 1440 light floating | PARTIAL | `widget-panel.spec` B05 (380×640; minimize present on widget, absent on widget-375) · **2026-12-29:** not checked: the panel's size, 380×640 |
 | 8 | S01 · 1440 dark auto-theme + am | PROVEN | `widget-theme.spec` L03 both ways + B07's Amharic switch re-renders in real Ethiopic |
-| 9 | S02 · C01–C05 returning in-hours | PROVEN | C01/C05 `widget-home.spec`; C02/C04 `widget-frames.spec` row 9 (13b): the card only with history, above Quick answers, opens the thread, shows the thread's LAST message; **13c (F-13b-4): the meta line renders COMPLETE ("<who> replied <when> · N messages") or as the count alone — an empty :who/:when hole never renders; asserted by the same leg** |
-| 10 | S02 · C03 dark out-of-hours am | PROVEN | `widget-forms-hours.spec` F09/F10 ("opens at" band) · step 12 F11 (`off_hours` band) · axe dark + am (Designer 375 leg) |
-| 11 | S02 · C06 loading | PROVEN | `widget-home.spec` — greeting from cached config, never a skeleton |
+| 9 | S02 · C01–C05 returning in-hours | PARTIAL | C01/C05 `widget-home.spec`; C02/C04 `widget-frames.spec` row 9 (13b): the card only with history, above Quick answers, opens the thread, shows the thread's LAST message; **13c (F-13b-4): the meta line renders COMPLETE ("<who> replied <when> · N messages") or as the count alone — an empty :who/:when hole never renders; asserted by the same leg** · **2026-12-29:** not checked: C05: the kinds of shortcut and the words on an external link |
+| 10 | S02 · C03 dark out-of-hours am | PARTIAL | `widget-forms-hours.spec` F09/F10 ("opens at" band) · step 12 F11 (`off_hours` band) · axe dark + am (Designer 375 leg) · **2026-12-29:** not checked: the out-of-hours Home in the dark theme and in Amharic; the axe run named here looks at the admin's widget list |
+| 11 | S02 · C06 loading | NOT PROVEN | `widget-home.spec` — greeting from cached config, never a skeleton · **2026-12-29:** the named test checks the greeting after a normal load; the loading state itself is not checked |
 | 12 | S02 · 1440 first visit | PROVEN | `widget-home.spec` — "Quick answers", no resume card |
-| 13 | S02 · 1440 dark busy slower band | PROVEN | `widget-frames.spec` row 13 (step 13b): the harness `queue-fill` deepens the default queue through Doc 06/Doc 11's doors, sized from the estimator's own throughput reading, until Doc 11's estimate answers `long` (the fill leaves through Doc 06's spam door — `queue-unfill` — so no assignment inflates the throughput window); Home draws the long copy with the dot recoloured to the WARN token (never the success green, never a number, no off-hours clock); the served `home.band` is the same word |
+| 13 | S02 · 1440 dark busy slower band | PARTIAL | `widget-frames.spec` row 13 (step 13b): the harness `queue-fill` deepens the default queue through Doc 06/Doc 11's doors, sized from the estimator's own throughput reading, until Doc 11's estimate answers `long` (the fill leaves through Doc 06's spam door — `queue-unfill` — so no assignment inflates the throughput window); Home draws the long copy with the dot recoloured to the WARN token (never the success green, never a number, no off-hours clock); the served `home.band` is the same word · **2026-12-29:** not checked: the dark theme |
 | 14 | S03 · D02–D07 AI mid-stream | PARTIAL | the COMPLETED AI bubble PROVEN (violet accent + the "AI assistant" text, `widget-thread.spec`, 8b live AI path); the mid-STREAM caret NOT BUILT — P-STREAM's countersign REFUSED by its own safety condition (step 5b); Doc 09 T-04 stays PARTIAL naming P-STREAM |
-| 15 | S03 · D10–D13 dark handoff + queue | PROVEN | `widget-queue.spec` (pushed position; EC-06 as drawn; agent joining clears) — and its fixture-shape fix at f72da6d |
-| 16 | S03 · D12–D13 two queue states | PROVEN | `widget-queue.spec` (band-only when unknown; the number when known) |
+| 15 | S03 · D10–D13 dark handoff + queue | PARTIAL | `widget-queue.spec` (pushed position; EC-06 as drawn; agent joining clears) — and its fixture-shape fix at f72da6d · **2026-12-29:** not checked: the dark theme |
+| 16 | S03 · D12–D13 two queue states | PARTIAL | `widget-queue.spec` (band-only when unknown; the number when known) · **2026-12-29:** not checked: the state where the position is unknown from the start, and the wording of the band line |
 | 17 | S03 · D14/D15/D08/D09 agent, media, tombstone | PARTIAL | D14 PROVEN (first_name), D15 PROVEN (thumbnail → lightbox → Esc, 9b); D08 "Message deleted" tombstone NOT RENDERED — `GET messages` excludes deleted rows (Doc 04's read contract) — **class 1 D13-D08** (RULED at the recount addendum 2026-09-06; `deviations.md`) |
 | 18 | S03 · D16/D17 CSAT then continues | PROVEN | `widget-csat.spec` (star radiogroup after resolve; the thread carries on, no wall) |
-| 19 | S03 · D18 empty | PROVEN | `widget-thread.spec` (8a) |
+| 19 | S03 · D18 empty | PARTIAL | `widget-thread.spec` (8a) · **2026-12-29:** not checked: the prompt line and the shortcut buttons; the title is checked |
 | 20 | S03 · 1440 long thread folded | PROVEN | **13c (P-FOLD landed):** the messages door serves the TAIL page (newest first; the old ascending page served a long thread its OLDEST window — corrected at cause), `cursor` walks earlier history (C-05's names), the panel's "Load earlier messages" control follows it and leaves at the beginning, and at most 200 rows render (the fold) — `widget-frames.spec` row 20 on a 211-message harness seed (`seed-messages`), fail-first then green both projects |
 | 21 | S03 · D01 no list explainer | PARTIAL | **corrected at step 13b (was mis-registered BUILT at the close):** no thin row / list exists in the panel; D01's own caption makes the list appear ONLY when a visitor "genuinely has two separate conversations", and the platform gives a webchat visitor exactly one conversation per widget (`VisitorConversation::find` keys on widget + visitor; F12 "three pages, one conversation" PROVEN) — the absence is the frame's default state, PROVEN by `widget-frames.spec` row 9 (the resume card opens the one thread, no list); the thin row for a second conversation is unreachable on this platform and therefore not built — stated, not counted |
 | 22 | S04 · E01 browse | PROVEN | `widget-help.spec` E01 (9a) |
-| 23 | S04 · E02 dark search am | PROVEN | `widget-help.spec` E02 |
+| 23 | S04 · E02 dark search am | PARTIAL | `widget-help.spec` E02 · **2026-12-29:** not checked: the dark theme and an Amharic search; an English search in the light theme is checked |
 | 24 | S04 · E03/E04 article + feedback | PROVEN | `widget-help.spec` E03/E04 after P-KB-VIEWED (both projects, `widget-help-after-landing-01`) |
 | 25 | S04 · E06 index down | PROVEN | `widget-help.spec` E06/K05 |
 | 26 | S04 · E07 language fallback | PROVEN | `widget-help.spec` E07 after P-KB-VIEWED (the "awaits E07" caption STRUCK) |
 | 27 | S05 · F01/F02 anonymous, pre-chat off | PROVEN | `NoGhostProfileTest` + `widget-forms-hours.spec` |
 | 28 | S05 · F03/F04 optional/required | PROVEN | `widget-forms-hours.spec` (skip vs block; no tab bar; inline refusal naming the field) |
-| 29 | S05 · F05/F06 conflict silent, asserted | PROVEN | F05 server-side (`PreChatConsumerTest`, the visitor never told); F06 "Signed in as" — the word "verified" appears nowhere (`NoVerifiedAffordanceTest` + the spec) |
+| 29 | S05 · F05/F06 conflict silent, asserted | PARTIAL | F05 server-side (`PreChatConsumerTest`, the visitor never told); F06 "Signed in as" — the word "verified" appears nowhere (`NoVerifiedAffordanceTest` + the spec) · **2026-12-29:** not checked: for F06, that the word appears nowhere on the visitor's side; F05 and the "Signed in as" line are checked |
 | 30 | S05 · F08 dark out-of-hours bot on | BUILT | the gate logic (thread stays, off-hours handoff copy) built (9a); the after-hours AI leg rides the chatbot fixture — [D19]/[OA] |
-| 31 | S05 · F09/F10 offline form + receipt | PROVEN | `widget-forms-hours.spec` (real offline-tagged ticket, masked phone) — and its seeder fix at 0835a7b. **S14 close (R-D14-4.10): the receipt's SMS line is TRUE — Doc 14 sends `offline_form_confirmation` for real (`OfflineFormConfirmationTest`, S14 step 6)** |
+| 31 | S05 · F09/F10 offline form + receipt | PARTIAL | `widget-forms-hours.spec` (real offline-tagged ticket, masked phone) — and its seeder fix at 0835a7b. **S14 close (R-D14-4.10): the receipt's SMS line is TRUE — Doc 14 sends `offline_form_confirmation` for real (`OfflineFormConfirmationTest`, S14 step 6)** · **2026-12-29:** not checked: that the SMS is sent after a new visitor's form; the ticket and the masked phone are checked |
 | 32 | S05 · F11 17:59 → 18:00 | PROVEN | step 12 `drills-browser-01` (the calendar closes under a live thread: nothing changes for the in-flight conversation) |
 | 33 | S05 · F12 third page | PROVEN | `browser-continuity-01` (home → /deposit → /payments, one conversation, the same visitor) |
 | 34 | S05 · F13 site logged in as someone else | PROVEN | server half `tests/Security/SignedIdentityTest` (EC-04: never a re-link, the staff note, the audit); DOM half `widget-frames.spec` row 34 (13b): nothing visible on the switch; **13c (F-13b-3): the third clause asserted — the panel consumes `re_session`, and after a reload the NEXT conversation opens on a fresh visitor session with no prior history rendered** |
 | 35 | S06 · G01 five-line ceiling | PROVEN | `widget-composer.spec` G01 |
-| 36 | S06 · G03/G04 offline + queued | PROVEN | `widget-degrade.spec` K02 (banner; attach disabled; typing still works) + transport chips |
-| 37 | S06 · G02 messaging unavailable | PROVEN | `widget-composer.spec` G02 (paused copy through the vocabulary gate) |
+| 36 | S06 · G03/G04 offline + queued | PARTIAL | `widget-degrade.spec` K02 (banner; attach disabled; typing still works) + transport chips · **2026-12-29:** not checked: the disabled attach button, the queued mark and the sending after a reconnect; the banner and typing are checked |
+| 37 | S06 · G02 messaging unavailable | PARTIAL | `widget-composer.spec` G02 (paused copy through the vocabulary gate) · **2026-12-29:** not checked: the other way to reach support that the frame draws; the paused copy is checked |
 | 38 | S06 · G06 pasted screenshot card | PROVEN | `widget-composer.spec` G06 |
 | 39 | S06 · G05 uploading + G07 over cap | PROVEN | `widget-composer.spec` G09 (progress + cancel) + EC-08 (over-cap refused, zero upload requests) |
-| 40 | S06 · G09 long paste | PROVEN | `widget-composer.spec` EC-10 ("2 parts", two messages in order) |
+| 40 | S06 · G09 long paste | PARTIAL | `widget-composer.spec` EC-10 ("2 parts", two messages in order) · **2026-12-29:** not checked: the order of the two parts; the notice and the two messages are checked |
 | 41 | S06 · attach menu voice off | PROVEN | `widget-composer.spec` G05 (the voice row ABSENT, not greyed) |
 | 42 | S06 · attach menu voice on | NOT BUILT | the recorder does not ship (the platform flag is off) — [OA-voice]: the row renders only under the flag; no recorder behind it |
 | 43 | S07 · H01 proactive on deposit page | PROVEN | `widget-proactive.spec` H01 |
-| 44 | S07 · H02 dismissed once | PROVEN | `widget-proactive.spec` H02 |
+| 44 | S07 · H02 dismissed once | PARTIAL | `widget-proactive.spec` H02 · **2026-12-29:** not checked: the dismissal on its own; the cooldown applies in the same test |
 | 45 | S07 · H03 one per cooldown | PROVEN | `widget-acceptance.spec` cross-rule cooldown (9b) |
 | 46 | S07 · H04 never over a keyboard (card) | PROVEN | `widget-proactive.spec` H04 |
-| 47 | S07 · H04 dark deferred frame | PROVEN | the same leg (held until blur) |
-| 48 | S07 · I01 asked after first message | PROVEN | `widget-notify.spec` (BR-03) |
+| 47 | S07 · H04 dark deferred frame | PARTIAL | the same leg (held until blur) · **2026-12-29:** not checked: the dark theme |
+| 48 | S07 · I01 asked after first message | PARTIAL | `widget-notify.spec` (BR-03) · **2026-12-29:** not checked: the answer "yes" and the browser's own question; the widget's question and "not now" are checked |
 | 49 | S07 · I02 tab unfocused — all three | PROVEN | step 12 `drills-browser-01` (exactly one Notification, one tone, the title counter) |
 | 50 | S07 · I03 visible+focused — silence | PROVEN | step 12 `drills-browser-01` |
-| 51 | S07 · I05 six tabs one voice | PROVEN | `widget-acceptance.spec` two tabs one socket + hand-over (9b); the leader lock keyed on the thread channel |
+| 51 | S07 · I05 six tabs one voice | PARTIAL | `widget-acceptance.spec` two tabs one socket + hand-over (9b); the leader lock keyed on the thread channel · **2026-12-29:** not checked: one sound and one notification across tabs, and the 2 s of the hand-over (the test allows 15 s); one socket and the hand-over are checked |
 | 52 | S07 · I05 inside the Android app | PARTIAL | the harness half PROVEN (`widget-notify.spec` EC-09: API absent → no-op); the device is [OA] |
-| 53 | S07 · 1440 I04 sound switch in overflow | PROVEN | `widget-panel.spec` B07 |
-| 54 | S08 · 1440 J01–J03 Appearance + preview + refusal | PROVEN | `designer-widgets.spec` (step 11 proof; D13-D01, D13-D07) |
-| 55 | S08 · 1440 J04/J05 Content + Behavior | PROVEN | `designer-widgets.spec` |
-| 56 | S08 · 1440 J06–J10 Install, Health, publishing | PROVEN | `designer-widgets.spec` (the drawn snippet since RIDER 2) |
+| 53 | S07 · 1440 I04 sound switch in overflow | NOT PROVEN | `widget-panel.spec` B07 · **2026-12-29:** the named test counts the six menu items; a sound switch is not checked |
+| 54 | S08 · 1440 J01–J03 Appearance + preview + refusal | PARTIAL | `designer-widgets.spec` (step 11 proof; D13-D01, D13-D07) · **2026-12-29:** not checked: the 44 px of the apply button on a phone, and that the preview takes the chosen colour (the check accepts any colour) |
+| 55 | S08 · 1440 J04/J05 Content + Behavior | PARTIAL | `designer-widgets.spec` · **2026-12-29:** not checked: the rating switch, the Copilot link, and the controls for uploads, sound and hours |
+| 56 | S08 · 1440 J06–J10 Install, Health, publishing | PARTIAL | `designer-widgets.spec` (the drawn snippet since RIDER 2) · **2026-12-29:** not checked: on the screen: blocked origins, the CSP and double-snippet diagnoses, invalid signatures, Copy, and a pressed Rotate |
 | 57 | S08 · 375 J09 admin list | PROVEN | `designer-widgets.spec` (list first, 44 px, dark + Amharic axe — its locale method fixed at fe15e93) |
 | 58 | S09 · K01 socket lost — nothing changes | PROVEN | `widget-transport.spec` (the drill) |
-| 59 | S09 · K02 dark visitor offline | PROVEN | `widget-degrade.spec` |
+| 59 | S09 · K02 dark visitor offline | PARTIAL | `widget-degrade.spec` · **2026-12-29:** not checked: the dark theme |
 | 60 | S09 · K03 last-resort card | PROVEN | `widget-degrade.spec` |
 | 61 | S09 · K04 bot down | PROVEN | step 12 `drill-bot-down-01` (`widget-bot-down.spec`) |
 | 62 | S09 · K05 Help down | PROVEN | cited from S04 E06 (`widget-help.spec`) |
-| 63 | S09 · K06 below matrix / blocked | PROVEN | `widget-loader.spec` NFR-05 (no mount, no trace) |
-| 64 | S10 · L05 switcher + resolution list | PROVEN | `widget-panel.spec` B07 (the switch, real Ethiopic); the incomplete-language gate at the Designer (J04) |
+| 63 | S09 · K06 below matrix / blocked | PARTIAL | `widget-loader.spec` NFR-05 (no mount, no trace) · **2026-12-29:** not checked: "no trace"; that nothing mounts is checked. The blocked half is checked by the EC-02 test in the same file |
+| 64 | S10 · L05 switcher + resolution list | PARTIAL | `widget-panel.spec` B07 (the switch, real Ethiopic); the incomplete-language gate at the Designer (J04) · **2026-12-29:** not checked: the order in which the language is chosen; the switch is checked |
 | 65 | S10 · L06 RTL mirror | PROVEN | `widget-frames.spec` row 65 (step 13b) — the RTL PLACEHOLDER (no RTL locale ships; the test flips the panel document's `dir`): the visitor's own bubble and the header control cross to the other side, nothing overflows, no horizontal scroll — the stylesheet is logical throughout (C-15; 10 logical properties, 0 physical) |
 | 66 | S10 · L03 auto theme two systems | PROVEN | `widget-theme.spec` |
 | 67 | S10 · L07 focus trapped + returned | PROVEN | `widget-panel.spec` + `widget-acceptance.spec` (S11's six) |
 | 68 | S10 · L08 thread polite log | PROVEN | `widget-thread.spec` + the six (the log announces the staff reply) |
-| 69 | S10 · L09 queue on change | PROVEN | the announcement `widget-queue.spec`; the NEGATIVE `widget-frames.spec` row 69 (step 13b): a push (a ticket queued behind) and a sync (a staff reply) carrying the SAME number announce nothing — one "You are number N in line" in the log. Found and fixed at cause on the first run: the panel keyed the announcement on position AND band, so a band flip with the number unchanged re-read the same sentence (`main.tsx`, the key is the number alone) |
-| 70 | S10 · L10 star row radiogroup | PROVEN | `widget-csat.spec` |
+| 69 | S10 · L09 queue on change | PARTIAL | the announcement `widget-queue.spec`; the NEGATIVE `widget-frames.spec` row 69 (step 13b): a push (a ticket queued behind) and a sync (a staff reply) carrying the SAME number announce nothing — one "You are number N in line" in the log. Found and fixed at cause on the first run: the panel keyed the announcement on position AND band, so a band flip with the number unchanged re-read the same sentence (`main.tsx`, the key is the number alone) · **2026-12-29:** not checked: the announcement of a changed number; the first one, and silence on the same number, are checked |
+| 70 | S10 · L10 star row radiogroup | PARTIAL | `widget-csat.spec` · **2026-12-29:** not checked: the radiogroup role and the arrow keys; five radio buttons are checked |
 | 71 | S10 · L13 text zoom 200 % | PROVEN | `widget-acceptance.spec` (the six) |
-| 72 | S10 · L12 four specimens | PROVEN | 8b (`widget-degrade`/`widget-thread`: number+label, glyph+word, queued in words) |
-| 73 | S10 · M01–M07 table | PROVEN | M03/M05/M06/M07 by their frames; `widget-frames.spec` row 73 asserts M01 ("✦ AI assistant" + the platform's ai-edge token), M04 (the dot absent out of hours, ◷ + opens-at), M02 — the handoff line names the agent per `widget.agent_identity` AND **13c (F-13b-2): the agent BUBBLE's label does too (the messages door carries `author_display` per the setting; team_name → the team label; the bot never wears a person's name)** |
+| 72 | S10 · L12 four specimens | PARTIAL | 8b (`widget-degrade`/`widget-thread`: number+label, glyph+word, queued in words) · **2026-12-29:** not checked: "number + label" and "queued in words"; "glyph + word" is checked |
+| 73 | S10 · M01–M07 table | PARTIAL | M03/M05/M06/M07 by their frames; `widget-frames.spec` row 73 asserts M01 ("✦ AI assistant" + the platform's ai-edge token), M04 (the dot absent out of hours, ◷ + opens-at), M02 — the handoff line names the agent per `widget.agent_identity` AND **13c (F-13b-2): the agent BUBBLE's label does too (the messages door carries `author_display` per the setting; team_name → the team label; the bot never wears a person's name)** · **2026-12-29:** not checked: the setting `team_name` and its label; the default setting is checked |
 | 74 | A01 · AC-B3-01 | PROVEN | `widget-acceptance.spec` both assertions (375/1440, light/dark, the config matrix) |
 | 75 | S11 · six drawn-not-proved | PROVEN | `widget-acceptance.spec` (focus trap · live regions · polling failover · leader election · proactive cooldown · text zoom) |
 
-**Recount FROM ROWS (75 rows):** BUILT 1 · NOT BUILT 1 · PARTIAL 4 · PROVEN 69.
+**Recount FROM ROWS (75 rows), 2026-12-29:** BUILT 1 · NOT BUILT 1 · NOT PROVEN 2 · PARTIAL 35 · PROVEN 36 (before: BUILT 1 · NOT BUILT 1 · PARTIAL 4 · PROVEN 69).
