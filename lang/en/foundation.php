@@ -81,6 +81,7 @@ return [
         'idempotency_key_reused' => 'This send was already used for a different message — nothing was sent',
         'transition_not_applied' => 'The status change was not applied',
         'already_claimed' => 'Someone claimed this ticket first',
+        'operation_refused' => 'This action is not available for this ticket.',
     ],
 
     'provisioning' => [

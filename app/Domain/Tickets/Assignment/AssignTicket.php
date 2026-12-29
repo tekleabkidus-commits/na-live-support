@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Domain\Tickets\Assignment;
 
+use App\Domain\Tickets\Guards\Move;
+use App\Domain\Tickets\Guards\MoveGuard;
+use App\Domain\Tickets\Guards\TicketNotActionable;
 use App\Domain\Tickets\Storage\TicketScope;
 use App\Domain\Tickets\Transitions\TicketStatus;
 use App\Domain\Tickets\Transitions\TicketTransitionService;
@@ -50,20 +53,41 @@ final class AssignTicket
         // an interface here, Doc 11's RoutingCapacity behind it. Only the system door
         // consults it; the staff doors are unchanged.
         private readonly AssignmentCapacity $capacity,
+        // N-11 / Doc 11 BR-02: the "others" door asks the one guard (the claim doors are the normal working path).
+        private readonly MoveGuard $guard,
     ) {}
 
     /** FR-15's "others" door — `tickets.assign`. */
-    public function assign(Ticket $ticket, User $assignee, User $actor): Ticket
+    /**
+     * @param  bool  $callerAudits  Doc 11's Reassign writes the attributed routing.manual_reassign entry itself
+     * @param  Move  $move  the act the caller names: the single door (default) or the group action's own move
+     *
+     * @throws TicketNotActionable when the bound guard refuses (N-11): one neutral answer, no reason
+     * @throws AssigneeOutOfScope|AlreadyClaimed|DomainException
+     */
+    public function assign(Ticket $ticket, User $assignee, User $actor, bool $callerAudits = false, Move $move = Move::StaffAssign): Ticket
     {
         $this->requirePermission($actor, 'tickets.assign');
+        $held = $this->guard->permit($ticket, $move, $actor);
+        // The guard decides by the ACTOR (Doc 11 BR-02's words); the RECEIVER is checked by Doc 06 FR-15's view scope, in write().
+        if (! $held || $callerAudits) {
+            return $this->write($ticket, $assignee, $actor, claimOnly: false);
+        }
+        $previous = $ticket->assignee_id;
 
-        return $this->write($ticket, $assignee, $actor, claimOnly: false);
+        return DB::transaction(function () use ($ticket, $assignee, $actor, $previous): Ticket {
+            $written = $this->write($ticket, $assignee, $actor, claimOnly: false);
+            $this->guard->witnessed($written, $previous, $assignee->identifier(), $actor);   // SEC-06: the exception is audited
+
+            return $written;
+        });
     }
 
     /** FR-15's claim door — `tickets.assign_self`. FR-16's race lives here. */
     public function claim(Ticket $ticket, User $actor): Ticket
     {
         $this->requirePermission($actor, 'tickets.assign_self');
+        $this->guard->permit($ticket, Move::Claim, $actor);   // every door that writes the holder asks the one guard
 
         return $this->write($ticket, $actor, $actor, claimOnly: true);
     }
@@ -207,10 +231,11 @@ final class AssignTicket
         }
 
         try {
+            $this->guard->permit($ticket, Move::Claim, $replier);
             $this->write($ticket, $replier, $replier, claimOnly: true);
-        } catch (AlreadyClaimed|AssigneeOutOfScope) {
-            // Someone else got there first, or the replier cannot hold it. Either way
-            // the REPLY stands; only the claim did not.
+        } catch (AlreadyClaimed|AssigneeOutOfScope|TicketNotActionable) {
+            // Someone else got there first, the replier cannot hold it, or the guard refused the
+            // claim. Either way the REPLY stands; only the claim did not.
             return false;
         }
 

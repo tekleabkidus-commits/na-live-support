@@ -64,7 +64,7 @@ function ticketInQueue(string $departmentId, string $queueId, bool $route = true
     if ($route) {
         app(RoutingPipeline::class)->route($ticket, 'created', ['explicit_department_id' => $departmentId, 'explicit_queue_id' => $queueId]);   // nobody online → waiting in the ZSET
     } else {
-        app(PlaceInQueue::class)->place($ticket, $queueId, null, 'fixture');
+        app(PlaceInQueue::class)->place($ticket, $queueId, null, 'fixture', App\Domain\Tickets\Guards\Move::RoutingRun);
     }
 
     return $ticket->fresh();
@@ -157,7 +157,9 @@ it('FR-01 / FR-18 RG special-case: deleting the RG queue REQUIRES a replacement 
     $other = app(QueueWriter::class)->create($rgDept, 'RG secondary', $operator->identifier());
     app(DepartmentWriter::class)->update($rgDept, ['default_queue_id' => $other], $operator->identifier());
     expect(fn () => app(DeleteQueueWizard::class)->execute($rgQueue, ['target_queue_id' => $other], 'DELETE', $operator))->toThrow(RestructureRefused::class, 'replacement_rg_required');
-    app(DeleteQueueWizard::class)->execute($rgQueue, ['target_queue_id' => $other, 'replacement_rg_queue_id' => $depositsQueue], 'DELETE', $operator);
+    // N-11: the RG queue's tickets go to the queue that REPLACES it and only there — a different target is refused.
+    expect(fn () => app(DeleteQueueWizard::class)->execute($rgQueue, ['target_queue_id' => $other, 'replacement_rg_queue_id' => $depositsQueue], 'DELETE', $operator))->toThrow(RestructureRefused::class, 'replacement_rg_target_required');
+    app(DeleteQueueWizard::class)->execute($rgQueue, ['target_queue_id' => $depositsQueue, 'replacement_rg_queue_id' => $depositsQueue], 'DELETE', $operator);
     expect(DB::table('queues')->where('is_rg', true)->whereNull('deleted_at')->pluck('id')->all())->toBe([$depositsQueue]);
 });
 

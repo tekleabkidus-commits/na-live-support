@@ -78,6 +78,7 @@ return [
         'dead_letter_line_closed' => 'የድጋፍ አካውንቱ አልተገናኘም',
         'message_not_failed' => 'ይህ ያልተላከ መልእክት አይደለም',
         'already_claimed' => 'ሌላ ሰው ይህን ቲኬት ቀድሞ ወስዷል',
+        'operation_refused' => 'ይህ እርምጃ ለዚህ ትኬት አይገኝም።',
     ],
 
     'provisioning' => [

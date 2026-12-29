@@ -97,6 +97,10 @@ final class DeleteQueueWizard
         if ($inv['target']['is_rg'] && ! is_string($replacementRg)) {
             throw new RestructureRefused('replacement_rg_required', 'this is the RG queue — a replacement RG target queue is required (FR-01; Doc 08/09 route to it)');
         }
+        if ($inv['target']['is_rg'] && $target !== null && $target !== $replacementRg) {
+            // N-11 / BR-02: the RG queue's tickets move to the queue that REPLACES it, and only there.
+            throw new RestructureRefused('replacement_rg_target_required', 'this is the RG queue — its tickets move to the replacement RG queue: choose the same queue for both (N-11)');
+        }
         foreach ($inv['rules'] as $rule) {
             $choice = null;
             foreach ((array) ($choices['rules'] ?? []) as $c) {
@@ -111,7 +115,7 @@ final class DeleteQueueWizard
 
         $moved = ['moved' => 0, 'chunks' => 0];
         if ($target !== null) {   // a target with nothing to move is a no-op move (the counts were checked above)
-            $moved = $this->mover->move(self::WIZARD, $queueId, $this->inventory->ticketsOfQueue($queueId), $target, $operator, 'org.queues.manage', $betweenChunks);
+            $moved = $this->mover->move(self::WIZARD, $queueId, $this->inventory->ticketsOfQueue($queueId), $target, $operator, 'org.queues.manage', $betweenChunks, $inv['target']['is_rg'] ? $replacementRg : null);
         }
 
         DB::transaction(function () use ($queueId, $target, $moved, $replacementRg, $choices, $operator): void {
@@ -127,6 +131,9 @@ final class DeleteQueueWizard
             $this->events->publish('org.queue.deleted', ['tenant_id' => $this->context->tenantId(), 'queue_id' => $queueId]);
             $this->connections->rightsChanged($reached); // Doc 07 SEC-01
         });
+        if ($target === null) {
+            $this->mover->progress(self::WIZARD, $queueId, 0, 1, 0, 'done');   // nothing to move: the mover never ran, so the wizard says it ended
+        }
 
         return $moved + ['deleted_queue_id' => $queueId];
     }
