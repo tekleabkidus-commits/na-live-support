@@ -2,11 +2,18 @@
 
 declare(strict_types=1);
 
+use App\Domain\Conversations\Adapters\InboundSender;
+use App\Domain\Conversations\Adapters\NormalizedInbound;
+use App\Domain\Conversations\Inbound\InboundPersister;
+use App\Domain\Conversations\Messages\MessageKind;
 use App\Domain\Customers\Merge\CustomerMerge;
 use App\Domain\Customers\Merge\MergeNotDone;
+use App\Domain\Customers\Merge\UnmergeCustomer;
+use App\Domain\Org\Seeding\OrganizationSeeder;
 use App\Events\Conversations\RealtimePush;
 use App\Models\User;
 use App\Support\Events\OutboxRelay;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\TransactionCommitting;
 use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Queue\Events\JobProcessing;
@@ -462,6 +469,158 @@ it('NFR-02: 500 chats and 500 tickets fit into the time limit', function (): voi
 
         expect(DB::table('conversations')->where('customer_id', $s->a)->count())->toBe(501)
             ->and(DB::table('tickets')->where('customer_id', $s->a)->count())->toBe(501);
+    } finally {
+        endScene($s);
+    }
+});
+
+// ── The door of an incoming message (InboundPersister) ───────────────────────
+
+/** One message through the real door, in this process. */
+function oneMessage(string $customerId, string $user, string $bot, string $text = 'fixture'): App\Models\Message
+{
+    $inbound = new NormalizedInbound($user, 'ext-'.uniqid(), new InboundSender($user, 'Fixture', null), MessageKind::Text, $text, [], null, [], CarbonImmutable::now('UTC'), uniqid());
+
+    return app(InboundPersister::class)->persist('telegram', $bot, $inbound, $customerId);
+}
+
+/** @return list<string> */
+function profilesOfTheChats(object $s): array
+{
+    return array_values(array_unique(seenFromOutside($s)['chats']));
+}
+
+it('a first message in another bot at the moment of a merge opens its chat on the survivor — whoever comes first', function (string $first): void {
+    $s = oneMergeScene();
+    try {
+        $message = ['user' => 'user-b', 'bot' => 'another_bot'];
+        if ($first === 'the message') {
+            $other = inAnotherProcess($s, 'message', $message + ['stand_after_sql' => 'insert into "conversations"', 'until' => 'somebody waits']);
+            $other->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'standing'));
+            $takenBack = 0;
+            Event::listen(TransactionRolledBack::class, function () use (&$takenBack): void {
+                $takenBack++;
+            });
+            oneMerge($s);
+            expect($takenBack)->toBe(0, 'the two waited for each other');
+        } else {
+            $other = null;
+            oneMerge($s, function (string $chunk) use ($s, $message, &$other): void {
+                if ($chunk === 'conversations') {
+                    $other = inAnotherProcess($s, 'message', $message);
+                    expect(somebodyWaits())->toBeTrue('the message did not wait');
+                }
+            });
+        }
+        $answer = itsAnswer($other);
+
+        $seen = seenFromOutside($s);
+        expect($answer)->toHaveKey('id')
+            ->and($seen['chats'])->toBe(collect([$s->chat => $s->a, $answer['chat'] => $s->a])->sortKeys()->all())
+            ->and($seen['profiles'])->toHaveCount(2)
+            ->and(DB::connection('pgsql_platform')->table('messages')->where('conversation_id', $answer['chat'])->count())->toBe(1);
+    } finally {
+        endScene($s);
+    }
+})->with(['the message', 'the merge']);
+
+it('two first messages of one person in two bots do not wait for each other, and a flag set meanwhile waits for them only', function (): void {
+    $s = oneMergeScene();
+    try {
+        $one = inAnotherProcess($s, 'message', ['user' => 'user-b', 'bot' => 'bot_one', 'stand_after_sql' => 'insert into "conversations"', 'until' => 'somebody waits']);
+        $one->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'standing'));
+        $two = itsAnswer(inAnotherProcess($s, 'message', ['user' => 'user-b', 'bot' => 'bot_two']));
+        expect($two)->toHaveKey('id')->and($one->isRunning())->toBeTrue('the second message waited for the first');
+
+        expect(itsAnswer(inAnotherProcess($s, 'flag', ['customer' => $s->b, 'actor' => $s->actor])))->toHaveKey('id')
+            ->and(itsAnswer($one))->toHaveKey('id')
+            ->and(seenFromOutside($s)['chats'])->toHaveCount(3)
+            ->and(DB::table('customers')->where('id', $s->b)->value('rg_flag'))->toBeTrue();
+    } finally {
+        endScene($s);
+    }
+});
+
+it('routing of a ticket at the moment of a merge ends well, and the ticket belongs to the survivor', function (): void {
+    $s = oneMergeScene();
+    try {
+        app(OrganizationSeeder::class)->seed();
+        $other = null;
+        oneMerge($s, function (string $chunk) use ($s, &$other): void {
+            if ($chunk === 'tickets') {
+                $other = inAnotherProcess($s, 'route', ['ticket' => $s->ticket]);
+                somebodyWaits();
+            }
+        });
+
+        expect(itsAnswer($other))->toHaveKey('id')
+            ->and(seenFromOutside($s)['tickets'])->toBe([$s->ticket => $s->a])
+            ->and(DB::connection('pgsql_platform')->table('audit_log')->where('tenant_id', $s->tenant)->where('action_key', 'routing.engine_error_parked')->count())->toBe(0);
+    } finally {
+        endScene($s);
+    }
+});
+
+it('a new chat follows two merges in a row, and lands on the own profile again after the undo', function (): void {
+    $s = oneMergeScene();
+    try {
+        $c = enforcedCustomer($s->tenant, '2026-04-01 10:00:00+00');
+        $first = oneMerge($s);
+        $second = app(CustomerMerge::class)->execute($c, $s->a, [], 'fixture: same player', $s->actor);
+        $chat = oneMessage($s->b, 'user-b', 'bot_one')->conversation_id;
+        $events = DB::table('outbox')->where('payload->conversation_id', $chat)->pluck('payload')->implode("\n");
+        expect(DB::table('conversations')->where('id', $chat)->value('customer_id'))->toBe($c)
+            ->and($events)->toContain($c)->not->toContain($s->b);
+
+        app(UnmergeCustomer::class)->undo($second, 'fixture: two people', $s->actor);
+        app(UnmergeCustomer::class)->undo($first, 'fixture: two people', $s->actor);
+        $chat = oneMessage($s->b, 'user-b', 'bot_two')->conversation_id;
+        expect(DB::table('conversations')->where('id', $chat)->value('customer_id'))->toBe($s->b);
+    } finally {
+        endScene($s);
+    }
+});
+
+it('a message is stored also when the profiles point at each other', function (): void {
+    $s = oneMergeScene();
+    try {
+        DB::table('customers')->where('id', $s->a)->update(['merged_into_id' => $s->b]);
+        DB::table('customers')->where('id', $s->b)->update(['merged_into_id' => $s->a]);
+
+        $message = oneMessage($s->b, 'user-b', 'another_bot');
+
+        expect($message->exists)->toBeTrue()
+            ->and(DB::table('conversations')->where('id', $message->conversation_id)->value('customer_id'))->toBeIn([$s->a, $s->b]);
+    } finally {
+        endScene($s);
+    }
+});
+
+it('a message in a chat that exists reads no profile and locks none', function (): void {
+    $s = oneMergeScene();
+    try {
+        $statements = [];
+        DB::listen(function ($query) use (&$statements): void {
+            $statements[] = $query->sql;
+        });
+        oneMessage($s->b, 'user-b', 'fixture_bot');
+
+        expect(array_values(array_filter($statements, fn (string $sql): bool => str_contains($sql, '"customers"') || str_contains($sql, 'for share'))))->toBe([])
+            ->and($statements)->not->toBe([]);
+    } finally {
+        endScene($s);
+    }
+});
+
+it('a deadlock while a message is stored: it is tried again, and there is one message, one chat and one set of events', function (): void {
+    $s = oneMergeScene();
+    try {
+        deadlocksAt('insert into "messages"', 2);
+        $message = oneMessage($s->b, 'user-b', 'another_bot');
+
+        expect(DB::table('messages')->pluck('id')->all())->toBe([$message->identifier()])
+            ->and(DB::table('conversations')->count())->toBe(2)
+            ->and(DB::table('outbox')->where('tenant_id', $s->tenant)->orderBy('id')->pluck('name')->all())->toBe(['conversation.created', 'message.received']);
     } finally {
         endScene($s);
     }

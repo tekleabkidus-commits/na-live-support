@@ -18,10 +18,12 @@ use App\Domain\Conversations\Messages\MessageKind;
 use App\Domain\Customers\Identity\IdentityResolution;
 use App\Domain\Customers\Merge\CustomerMerge;
 use App\Domain\Customers\Rg\RgFlagService;
+use App\Domain\Routing\Pipeline\RoutingPipeline;
 use App\Domain\Tickets\Creation\CreateTicket;
 use App\Domain\Tickets\Creation\NewTicket;
 use App\Domain\Tickets\Creation\TicketSource;
 use App\Models\Conversation;
+use App\Models\Ticket;
 use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
@@ -61,6 +63,7 @@ if (isset($in['stand_after_sql'])) {
 try {
     $result = match ($act) {
         'ticket' => ['id' => app(CreateTicket::class)->create(new NewTicket(Conversation::query()->findOrFail($in['chat']), TicketSource::Api))->identifier()],
+        'route' => ['id' => app(RoutingPipeline::class)->route(Ticket::query()->findOrFail($in['ticket']), 'created')['record_id']],
         'flag' => ['id' => app(RgFlagService::class)->set($in['customer'], 'fixture: asked for a limit', 'staff', $in['actor'])],
         'merge' => ['id' => app(CustomerMerge::class)->execute($in['survivor'], $in['merged'], [], 'fixture: second process', $in['actor'],
             static fn (string $chunk) => $chunk === ($in['stand_at'] ?? '') ? $stand() : null)],
