@@ -287,7 +287,7 @@ it('item 5/7: every staff page carries the account words in the person\'s langua
 function signInRepairVisit(array &$jar, string $method = 'GET', string $uri = '/security', bool $json = false): Illuminate\Testing\TestResponse
 {
     signInRepairForget();
-    $browser = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.7'])->withUnencryptedCookies($jar);
+    $browser = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->withUnencryptedCookies($jar);
     $response = match (true) {
         $json => $browser->getJson('https://localhost'.$uri),
         $method === 'POST' => $browser->post('https://localhost'.$uri),
@@ -322,7 +322,7 @@ function signInRepairRememberedJar(string $email, CarbonImmutable $at): array
 {
     signInRepairClock($at);
     signInRepairForget();
-    $login = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.7'])
+    $login = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
         ->post('https://localhost/login', ['email' => $email, 'password' => 'the-correct-password', 'remember' => true]);
 
     $jar = [];
@@ -346,7 +346,7 @@ it('FR-13: the remember cookie lives to the ABSOLUTE limit (auth.session.absolut
     signInRepairClock($start = CarbonImmutable::parse('2026-12-29T08:00:00Z'));
     signInRepairForget();
 
-    $login = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.7'])
+    $login = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
         ->post('https://localhost/login', ['email' => 'remember-life@fixture.example', 'password' => 'the-correct-password', 'remember' => true]);
 
     $guard = auth('staff');
