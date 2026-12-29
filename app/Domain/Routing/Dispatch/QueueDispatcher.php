@@ -16,7 +16,7 @@ use App\Models\Ticket;
  * remove() only after the pipeline reports `assigned`) → the pipeline attempts assignment
  * (optimistic; race → next candidate inside the pipeline) → on `waiting` the ticket stays
  * (and the loop stops: nobody routable); on `assigned` remove and continue with the next
- * head while agents remain. No polling loop anywhere (NoPollingLoopTest).
+ * head while agents remain; on `parked_error` (FS-04) remove, count it as skipped and continue. No polling loop anywhere (NoPollingLoopTest).
  */
 final class QueueDispatcher
 {
@@ -57,7 +57,17 @@ final class QueueDispatcher
 
                 continue;
             }
-            break;   // waiting (or parked): stop — the next availability event re-runs
+            if ($result['outcome'] === 'parked_error') {
+                // FS-04 "never looping": a ticket whose routing failed must not stay at the head, or every later
+                // event would try the same ticket again and the tickets behind it would never be served. It leaves
+                // the waiting set (it stays in its queue, visible to people; ParkedWithError answers for it) and
+                // the loop goes on with the next head.
+                $this->waiting->remove($queueId, $ticketId);
+                $skipped++;
+
+                continue;
+            }
+            break;   // waiting: stop — the next availability event re-runs
         }
 
         return ['assigned' => $assigned, 'waiting' => $this->waiting->depth($queueId), 'skipped' => $skipped];

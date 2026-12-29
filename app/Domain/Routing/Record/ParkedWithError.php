@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Routing\Record;
+
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Doc 11 FS-04 — "the parked-with-error state is queryable". THE ONE WAY TO ASK: is this ticket
+ * parked with an error RIGHT NOW?
+ *
+ * The state is not a column. It is read from what already exists:
+ *   - the ticket's NEWEST routing decision record (routing_decisions, INSERT-only) ended `parked_error`,
+ *   - and the ticket is still unassigned and in the open family.
+ *
+ * So it CLEARS by itself, with no writer to forget, when
+ *   - a person takes the ticket or is given it (it has a holder), or
+ *   - any later routing run writes a newer record (reopen, unassign, transfer, a rule's assign,
+ *     a rescue) — if that run fails again, the newest record is `parked_error` again, or
+ *   - the ticket leaves the open family (resolved, closed, spam, merged).
+ *
+ * A parked ticket is NOT a member of its queue's waiting set (QueueDispatcher and
+ * RoutingPipeline::park() take it out), so availability events do not try it again. A pass that
+ * rebuilds the waiting set from the database must ask here and leave such a ticket out.
+ */
+final class ParkedWithError
+{
+    private const OPEN_FAMILY = ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'];
+
+    public function isParked(string $ticketId): bool
+    {
+        return $this->among([$ticketId]) !== [];
+    }
+
+    /**
+     * @param  list<string>  $ticketIds
+     * @return list<string> those of the given tickets that are parked with an error now
+     */
+    public function among(array $ticketIds): array
+    {
+        if ($ticketIds === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($ticketIds), '?'));
+        // C-11: "newest" is the database's own clock (`at`), the UUIDv7 id as the tiebreak.
+        /** @var list<object{id: string}> $rows */
+        $rows = DB::select(
+            "SELECT t.id
+               FROM tickets t
+              WHERE t.id IN ({$marks})
+                AND t.assignee_id IS NULL
+                AND t.status IN ('".implode("','", self::OPEN_FAMILY)."')
+                AND (SELECT d.outcome FROM routing_decisions d
+                      WHERE d.ticket_id = t.id
+                      ORDER BY d.at DESC, d.id DESC
+                      LIMIT 1) = 'parked_error'
+              ORDER BY t.id",
+            $ticketIds,
+        );
+
+        return array_map(static fn (object $row): string => $row->id, $rows);
+    }
+}

@@ -1,0 +1,162 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Domain\Inbox\Status\AgentStatus;
+use App\Domain\Org\Structure\QueueWriter;
+use App\Domain\Routing\Dispatch\QueueDispatcher;
+use App\Domain\Routing\Pipeline\RoutingPipeline;
+use App\Domain\Routing\Record\ParkedWithError;
+use App\Domain\Routing\Strategies\AssignmentStrategy;
+use App\Domain\Routing\Waiting\WaitingSets;
+use App\Models\Ticket;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
+
+/*
+|--------------------------------------------------------------------------
+| Doc 11 FS-04 ("never lost, never looping … queryable") under N-11 — follow-up to ADR 0036
+|--------------------------------------------------------------------------
+| 1. A ticket whose routing fails does not stay at the head of the waiting set: the dispatcher
+|    takes it out and serves the next ticket. It stays in its queue for a person.
+|    ParkedWithError is the one way to ask "is this ticket parked with an error now".
+| 2. Parking reads the default department only when it needs it.
+| 3. The record and the audit row say "held" only after the placement has succeeded.
+| 4. A deleted queue counts as no queue.
+|
+| Helpers (rgParkScene, rgParkTicket, rgParkBreak…) live in RgParkFinalityTest.php.
+*/
+
+/** The strategy fails for ONE ticket, every time; every other ticket gets the first routable agent. */
+function followUpBreakFor(string $badTicketId): void
+{
+    app()->instance(AssignmentStrategy::class, new class($badTicketId) implements AssignmentStrategy
+    {
+        public function __construct(private readonly string $bad) {}
+
+        public function name(): string
+        {
+            return 'fails-for-one';
+        }
+
+        public function order(string $queueId, array $routable, array $ticket): array
+        {
+            if (($ticket['id'] ?? null) === $this->bad) {
+                throw new LogicException('assignment step broken for this ticket (fixture)');
+            }
+
+            return ['candidates' => array_map(static fn (array $r): string => $r['user_id'], $routable), 'note' => 'fixture'];
+        }
+    });
+    app()->forgetInstance(RoutingPipeline::class);
+    app()->forgetInstance(QueueDispatcher::class);
+}
+
+function followUpParkRows(Ticket $ticket): int
+{
+    return DB::table('audit_log')->where('action_key', 'routing.engine_error_parked')->where('entity_id', $ticket->identifier())->count();
+}
+
+it('FS-04 never looping: a ticket whose routing fails every time leaves the head — the next ticket is served, no new error row per event, and the parked state can be asked', function (bool $rgFlag) {
+    $s = rgParkScene();
+    $queue = $rgFlag ? $s['rg'] : $s['general'];
+    $bad = rgParkTicket($rgFlag);
+    $good = rgParkTicket($rgFlag);
+    foreach ([$bad, $good] as $ticket) {
+        expect(app(RoutingPipeline::class)->route($ticket, 'created')['outcome'])->toBe('waiting');
+    }
+    expect(app(WaitingSets::class)->head($queue, 2))->toBe([$bad->identifier(), $good->identifier()], 'precondition: the failing ticket is the head');
+
+    rgParkAgentOnline($s, $queue);
+    followUpBreakFor($bad->identifier());
+    app(QueueDispatcher::class)->run($queue);
+
+    expect(DB::table('tickets')->where('id', $good->identifier())->value('assignee_id'))->not->toBeNull('the ticket BEHIND the failing one was not served')
+        ->and(rgParkQueueOf($bad))->toBe($queue, 'the parked ticket stays in its queue for a person')
+        ->and(app(WaitingSets::class)->position($queue, $bad->identifier()))->toBeNull('the parked ticket is still at the head of the waiting set')
+        ->and(followUpParkRows($bad))->toBe(1);
+
+    // Later events: the same ticket is not tried again, so nothing more is written.
+    app(QueueDispatcher::class)->run($queue);
+    app(QueueDispatcher::class)->run($queue);
+    expect(followUpParkRows($bad))->toBe(1, 'every event wrote one more error row for the same ticket');
+
+    // The one way to ask.
+    $parked = app(ParkedWithError::class);
+    expect($parked->isParked($bad->identifier()))->toBeTrue()
+        ->and($parked->isParked($good->identifier()))->toBeFalse()
+        ->and($parked->among([$good->identifier(), $bad->identifier()]))->toBe([$bad->identifier()]);
+})->with(['a ticket in the RG queue' => true, 'an ordinary ticket in the default queue' => false]);
+
+it('the parked state CLEARS by itself: a later routing run that works, or a person taking the ticket', function (string $how) {
+    $s = rgParkScene();
+    $bad = rgParkTicket(rgFlag: false);
+    rgParkAgentOnline($s, $s['general']);
+    followUpBreakFor($bad->identifier());
+    expect(app(RoutingPipeline::class)->route($bad, 'created')['outcome'])->toBe('parked_error')
+        ->and(app(ParkedWithError::class)->isParked($bad->identifier()))->toBeTrue();
+
+    if ($how === 'a later run') {
+        followUpBreakFor('none');   // the fault is gone
+        expect(app(RoutingPipeline::class)->route($bad->fresh() ?? $bad, 'unassigned')['outcome'])->toBe('assigned');
+    } else {
+        $person = ticketActor(['tickets.view', 'tickets.assign_self'], 'Fixture Follow-Up Person');
+        app(QueueWriter::class)->addMember($s['general'], $person->identifier(), $s['admin']->identifier());
+        app(AgentStatus::class)->set($person, 'online');
+        app(App\Domain\Tickets\Assignment\AssignTicket::class)->claim($bad->fresh() ?? $bad, $person);
+    }
+
+    expect(app(ParkedWithError::class)->isParked($bad->identifier()))->toBeFalse();
+})->with(['a later run', 'a person']);
+
+it('the default department is asked only when needed: its read fails, and a flagged ticket still parks in the RG queue', function () {
+    $s = rgParkScene();
+    $ticket = rgParkTicket(rgFlag: true);
+    rgParkAgentOnline($s, $s['rg']);
+    rgParkBreak('assignment');
+    DB::listen(static function (QueryExecuted $query): void {
+        if (str_contains($query->sql, "slug = 'general'")) {
+            throw new RuntimeException('default department read broken (fixture)');
+        }
+    });
+
+    $result = app(RoutingPipeline::class)->route($ticket, 'created');
+
+    expect($result['outcome'])->toBe('parked_error')
+        ->and(rgParkQueueOf($ticket))->toBe($s['rg'], 'a failing read of the DEFAULT cost an RG ticket its queue');
+    $audit = rgParkAudit($ticket);
+    expect($audit['rg_held'])->toBeTrue()->and($audit['parked_queue_id'])->toBe($s['rg'])->and($audit['default_queue_id'])->toBeNull();
+});
+
+it('"held" is said only after the placement succeeded: when the placement fails, the record and the audit row do not claim it', function () {
+    $s = rgParkScene();
+    $ticket = rgParkTicket(rgFlag: true);
+    DB::listen(static function (QueryExecuted $query): void {
+        if (str_starts_with(ltrim($query->sql), 'update "tickets"') && str_contains($query->sql, '"queue_id"')) {
+            throw new RuntimeException('placement broken (fixture)');
+        }
+    });
+
+    $result = app(RoutingPipeline::class)->route($ticket, 'created');
+
+    expect($result['outcome'])->toBe('parked_error')->and(rgParkQueueOf($ticket))->toBeNull('precondition: the placement really failed');
+    $audit = rgParkAudit($ticket);
+    expect($audit['rg_held'])->toBeFalse('the audit row says "held" for a ticket that was not placed')
+        ->and($audit['parked_queue_id'])->toBeNull();
+    $record = (string) DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->where('outcome', 'parked_error')->value('record');
+    expect($record)->not->toContain('engine_error_held');
+});
+
+it('a DELETED queue counts as no queue: when the RG check fails, the ticket is not kept in it — it goes to the default', function () {
+    $s = rgParkScene();
+    $ticket = rgParkTicket(rgFlag: false);
+    expect(app(RoutingPipeline::class)->route($ticket, 'created', ['explicit_department_id' => $s['payments']])['outcome'])->toBe('waiting');
+    DB::table('queues')->where('id', $s['paymentsQueue'])->update(['deleted_at' => DB::raw('clock_timestamp()')]);
+
+    rgParkBreakRgCheck();
+    $result = app(RoutingPipeline::class)->route($ticket->fresh() ?? $ticket, 'availability');
+
+    expect($result['outcome'])->toBe('parked_error')
+        ->and(rgParkQueueOf($ticket))->toBe($s['general'], 'the ticket was kept in a deleted queue');
+    expect(rgParkAudit($ticket)['rg_check_failed'])->toBeTrue();
+});

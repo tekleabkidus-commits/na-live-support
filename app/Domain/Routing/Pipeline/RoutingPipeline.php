@@ -275,39 +275,61 @@ final class RoutingPipeline
     private function park(Ticket $ticket, RoutingDecisionRecord $record, Throwable $e): array
     {
         $default = null;
+        $defaultAsked = false;
+        // The default is read only when it is needed: a failing read of it must not cost an RG ticket its queue.
+        $askDefault = function () use (&$default, &$defaultAsked): ?array {
+            if (! $defaultAsked) {
+                $defaultAsked = true;
+                $default = $this->tenantDefault->resolve();
+            }
+
+            return $default;
+        };
         $parked = null;
         $rgHeld = false;
         $rgCheckFailed = false;
         $hadQueue = false;
         try {
-            $default = $this->tenantDefault->resolve();
             $current = $this->currentQueue($ticket);
             $parked = $current === null ? null : ['queue_id' => $current['queue_id'], 'department_id' => $current['department_id']];
             $hadQueue = $parked !== null;
-            $target = $default;
+            $rgTarget = null;
             if ($current !== null && $current['is_rg']) {
-                $target = $parked;
-                $rgHeld = true;
+                $rgTarget = $parked;
             } else {
                 try {
                     $rg = $this->rg->detect($ticket->identifier(), (string) $ticket->customer_id);
                     $rgQueue = $rg['is_rg'] ? $this->rg->rgQueue() : null;
                     if ($rgQueue !== null) {
-                        $target = ['queue_id' => $this->finality->forcedQueue(true, $rgQueue['queue_id'], $rgQueue['queue_id']), 'department_id' => $rgQueue['department_id']];
-                        $rgHeld = true;
+                        $rgTarget = ['queue_id' => $this->finality->forcedQueue(true, $rgQueue['queue_id'], $rgQueue['queue_id']), 'department_id' => $rgQueue['department_id']];
                     }
                 } catch (Throwable $rgError) {
                     $rgCheckFailed = true;
-                    $target = $parked ?? $default;
                     Log::error('routing: the RG check FAILED while parking a ticket after an engine error — nobody could tell whether this is a responsible-gaming case; a ticket that had a queue was not moved (N-11)', ['ticket_id' => $ticket->identifier(), 'had_queue' => $hadQueue, 'error' => $rgError->getMessage()]);
                 }
             }
+            $target = $rgTarget ?? ($rgCheckFailed && $parked !== null ? $parked : $askDefault());
             if ($target !== null && ($parked['queue_id'] ?? null) !== $target['queue_id']) {
                 $this->placement->place($ticket, $target['queue_id'], null, 'routing:engine_error');
             }
             $parked = $target ?? $parked;
+            $rgHeld = $rgTarget !== null;   // said only AFTER the placement: a failed placement must not be recorded as "held"
         } catch (Throwable $inner) {
             Log::error('routing: parking failed too', ['ticket_id' => $ticket->identifier(), 'error' => $inner->getMessage()]);
+        }
+        if (! $defaultAsked) {
+            try {
+                $askDefault();   // for the audit row only
+            } catch (Throwable) {
+                // the audit row then carries no default; the parking itself is done
+            }
+        }
+        try {
+            if (is_string($parked['queue_id'] ?? null)) {
+                $this->waiting->remove($parked['queue_id'], $ticket->identifier());   // FS-04 "never looping": a parked ticket is not at the head of the waiting set
+            }
+        } catch (Throwable) {
+            // the waiting set may be the broken part; the dispatcher removes the member when it meets it
         }
         $held = $rgHeld || ($rgCheckFailed && $hadQueue);   // a ticket with no queue went to the default: the default text is the true one
         $record->step('engine_error', ['error_class' => $e::class, 'held' => $held], $held
@@ -337,7 +359,8 @@ final class RoutingPipeline
             return null;
         }
         /** @var object{id: string, department_id: string, is_rg: bool}|null $row */
-        $row = DB::table('queues')->where('id', $queueId)->first(['id', 'department_id', 'is_rg']);
+        // A DELETED queue counts as no queue: nothing may be kept in it.
+        $row = DB::table('queues')->where('id', $queueId)->whereNull('deleted_at')->first(['id', 'department_id', 'is_rg']);
 
         return $row === null ? null : ['queue_id' => $row->id, 'department_id' => $row->department_id, 'is_rg' => (bool) $row->is_rg];
     }
