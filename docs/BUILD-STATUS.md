@@ -174,10 +174,20 @@ A repair job of four items. Nothing here closes a document.
 - `tests/Feature/Auth/SignInRepairsTest.php`: on the old code 4 failed, 2 passed; on the new code 7 passed (44 assertions).
 - `tests/Browser/sign-in-repairs.spec.ts`: on the old screens 4 failed; on the new screens 4 passed, three runs in a row.
 
+**Added after the lead session's review (2026-12-29, same pull request)**
+
+| Point | Fault | Repair | Proven by |
+|---|---|---|---|
+| Idle clock (Doc 02 FR-11, ruling in `docs/ANSWERS-FROM-DOC-AUTHOR.md`) | Every signed-in request moved the idle clock, the 30-second heartbeat included. With the hint cookie renewed, an open and forgotten inbox would never be idle; only the 72-hour limit would end it | `EnforceSessionLifetime` still checks every request and does not touch the clock for the page's own requests (heartbeat, status read, sync poll, socket authorisation, reads marked `X-Background-Request`). The page marks list and thread reads that a live event caused | `IdleClockBackgroundTest` (11): 9 failed on the old code, 11 passed; `sign-in-repairs.spec.ts` "FR-11 ruling" |
+| Finding B (Doc 02 FR-12, Doc 07 SEC-01) | A page that knew it was signed out kept its live connection, so events could still arrive on it | When the page learns it is signed out it stops the live feed at once and listens again only after an answer shows the person is back. When the live connection is cut, the page asks whether it is still signed in, so it shows the bar | `sign-in-repairs.spec.ts` "finding B": failed on the old code (socket stayed open), then passed |
+
+Not proven: a forgotten inbox that keeps receiving live events. Event-caused requests that are not marked (rights reload, context-panel reads) still count as activity; see the ruling's "Known limits".
+
 **Known and not changed (outside the four items)**
 
-- "Remember me" cannot bring a person back after more than two hours away: the remember cookie needs the hint cookie, and the hint lives `session.lifetime` (120 min) past the last answer.
-- The session store keeps a session for `session.lifetime` (120 min) without use. An `auth.session.idle_minutes` above 120 therefore has no effect.
+- Both limits below come from config `session.lifetime` (env `SESSION_LIFETIME`). Nothing is fixed at 120 in code; 120 is only the default. With `SESSION_LIFETIME=720` on live they are 12 hours.
+  - "Remember me" cannot bring a person back after being away longer than `session.lifetime`: the remember cookie needs the hint cookie, and the hint lives `session.lifetime` past the last answer.
+  - The session store keeps a session for `session.lifetime` without use. An `auth.session.idle_minutes` above that value has no effect.
 - `SessionRevoker::revokeEntireTenant` does not change remember tokens.
 - The Tag manager, Restructure wizard and Customers pages have no shared header, so they have no "Sign out" link yet. The session-ended bar exists only in the inbox.
 - Sending a message while signed out is still handled by the composer's own code (another repair owns it).

@@ -3438,3 +3438,33 @@ somebody opens the ticket by hand. EC-08 is unchanged for replies written in the
 
 No ruling was needed for the other cases: FR-01's source list has no owner phone message, FR-08 and EC-09 say "customer
 message". So an owner phone message never creates a ticket and never reopens a closed one.
+
+## OWNER RULING, GIVEN THROUGH THE ADVISOR SESSION — only a person's action counts as activity (2026-12-29; Doc 02 FR-11)
+
+**How it arrived.** The advisor session sent this ruling "for the owner" to the session that built it. The owner did not
+type it into that session himself. If the owner disagrees, this entry and the code behind it change.
+
+**The question.** Doc 02 FR-11 sets an idle timeout (`auth.session.idle_minutes`, default 480) and does not say what
+"idle" means for a page that talks to the server by itself. The inbox does that all day: a heartbeat every 30 seconds, a
+status read, the sync poll, the socket authorisation, and list and thread reads after a live event. Every signed-in
+request moved the idle clock, so an open and forgotten inbox was never idle. Only the absolute limit
+(`auth.session.absolute_hours`, default 72) ended it.
+
+**The ruling.** Only a request caused by a PERSON's action counts as activity. Requests the page makes by itself do
+**not** move the idle clock: the heartbeat, the status read, the sync poll, `/broadcasting/auth`, and list or thread
+refreshes that a live event or a timer causes. The expiry check still runs on those requests, so an idle session is
+ended by the request that finds it, its sockets are closed, and the page shows the signed-out bar.
+
+**How it is built (engineering, not part of the ruling).** `EnforceSessionLifetime` checks every request and skips the
+touch for (a) the routes `inbox.status.heartbeat`, `inbox.status`, `inbox.sync` and the path `broadcasting/auth`, and
+(b) any request that carries the header `X-Background-Request: 1`, which the page sets on reads that a live event or a
+timer caused. The devices screen's "last active" follows the same rule.
+
+**Accepted with the ruling.** A client that leaves the header out only keeps its own session alive, as before this
+ruling. It gains nothing a person could not get by clicking, so the header is not protected.
+
+**Known limits.** `GET /inbox/status` is treated as a background route for every caller. Event-caused requests that are
+not marked still count as activity: the rights reload after a permission change, and context-panel reads that follow a
+thread refresh. They need a live event to happen, so a quiet forgotten inbox is still signed out at the idle limit; an
+inbox that keeps receiving such events can stay signed in longer, up to the absolute limit.
+
