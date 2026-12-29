@@ -621,6 +621,58 @@ code: all green. Each guard removed alone turns a test red. Output: `docs/eviden
 - The SLA time shown in the ticket list can be one event late after a customer's message (older than this fix; the order of
   that event's consumers is pinned by `ReopenConsumerDrillTest`).
 
+## SEVEN UNSTABLE BROWSER TESTS — THE CAUSES, REPAIRED (2026-12-28; Doc 02 FR-10, Doc 07 FR-12/FR-16/FR-21/FR-29/T-01/T-04/T-07/SEC-01, Doc 12 FR-25/K05, Doc 13 T-08; ADR 0033 changed, ADR 0034; not a document close-out)
+
+**Six of the seven were real faults that users could meet. One was mostly a fault in the test.** No test was skipped, no time limit
+was raised, no check was removed from the seven.
+
+| Test | Real cause | Repair |
+|---|---|---|
+| "Send and resolve" · "a colleague just replied" · waiting message after a reload | From an agent's 6th sign-in on, the oldest session is ended. The signal about it is queued and also reached the page that had just signed in: 0.5–2.7 s after opening it went "reconnecting" | An ended session is announced as that. The page asks the server whether it is still signed in and goes on; the ended one stops |
+| — the same three, whenever a page really is reconnecting | "Send & Resolve": the refusal was dropped, so the agent never learned that the ticket was not resolved. "Just replied": the message was queued without asking. Reload: a lost network was never shown | All three now work the same while reconnecting |
+| Inbox without a live connection | New tickets enter the lists through a queue they shared with search indexing (432 ms per message, one worker). After a burst a ticket stayed invisible for more than 20 s | Search has its own queue (ADR 0034). Also: a late answer for one view could fill another view |
+| Star rating | Ratings and the widget's page-load reports were counted together per internet address. More than 30 in a minute refused the rating; the visitor saw nothing and could not press the same star again | Counted apart. A rating that did not arrive can be sent again |
+| Load earlier messages | Every live signal made the widget read the conversation: 40 replies were 40 reads in about a second. That used up the visitor's own limit and the next press was refused in silence | At most one read a second. The button shows "Try again" after a refusal, or after 15 seconds without an answer |
+| Form builder publish | The test read the OLD list of problems as the answer to "Fix it", and could end WITHOUT publishing, still green. It also closed the history before reading it (F-13b-6) | The window clears the old list and checks again. The test must now really publish, and checks the new version number |
+
+**Taken over from pull requests 17 and 20, which this one replaces**
+- From 20: the page remembers the server's "not before N seconds" when the internet goes and comes back (EC-08; before, this
+  branch asked again after 0.1 s), and an old reconnect attempt decides nothing. Its three browser tests, unchanged.
+- From 17: `WidgetThrottleSeparationTest`, unchanged, and the check that an accepted star, pressed again, sends nothing.
+- The test harness also waits for the `search` queue. The hosting guide, section 10, says to let that queue become empty first.
+
+**Repaired after a second reading of the whole branch** (faults these repairs had brought in)
+- A "your rights changed" signal queued by the version before would have failed in the new worker, right after an update.
+- One press on a star could send twice when the refusal came back before the finger was lifted.
+- "Load earlier" stayed blocked while a request hung. A failed check left the publish window on "Checking…".
+- The new burst test read the wrong clock. It now takes its times from the browser.
+
+**Proven.** 11 new browser tests and 9 new server tests. Six server tests are red on the old code; one more is red with its repair
+taken out; the last two hold limits that both versions have. The new browser tests were red on the old code or with their
+repair taken out, except two of the three from pull request 20: one was red with its part switched off, and the other already passed
+with this branch's earlier repair (pull request 20 shows it red on `main`).
+The seven, repeated under load without retries: the four inbox tests 6 of 6 rounds, the form builder 5 of 5, the two widget
+tests 3 of 3 on each of two screen sizes (before the work from 17 and 20 was added). `make gates` 17/17, `make lint` clean.
+Server suite: 2,476 passed, 3 failed, 13 skipped by their own rules; the 3 are the sandbox (no zip extension, a second lanes service).
+Full browser suite on the final code: still running when this was written.
+GitHub's checks on the final code (run 458): still running when this was written.
+Output: `docs/evidence/seven-flaky-browser-tests/`.
+**F-13b-6 is closed.**
+
+**Known limits**
+- The seven were reproduced and repaired on one machine. Only repeated CI runs can show that they stay stable there.
+- During a burst, search results arrive later than the lists (735 index jobs waited about 5 minutes in our test).
+- One more worker process, about 0.1 GiB.
+- Seen in CI and NOT looked at: the focus-trap test in `widget-acceptance.spec.ts` (runs 342, 377, 382, 425, 446). A cause
+  is described in a comment on pull request 17 (`Home.tsx` removes a button that has the focus).
+- A refused "& Resolve" is shown in the tab that sent the waiting reply. With two inbox tabs that can be the other tab, and a
+  reload before the ticket is opened again loses the notice. On `main` it was never shown.
+- After a "not before N seconds", a page whose session ended elsewhere keeps showing what is on screen for that long (up to about a
+  minute instead of 5 seconds). It gets no new data.
+- **For the owner to decide:** the log cleaner removes everything shaped like an Ethiopian phone number. About 1 in 8,700 random
+  trace numbers contains such digits, and `LogScrubberTest` is then red by chance (it was in run 457; that this was the reason there
+  fits, but is not proven). Older than this work and a deliberate choice in `ScrubSecrets.php`, so not changed.
+
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
 **Power (R-D13-6):** BAT1 2026-10-20 at the close battery: BatteryStatus 1 (discharging), 73% — figures indicative; the wall-power timing legs' on-AC verdicts stand from the step-13 sitting (161/0) and D✓.

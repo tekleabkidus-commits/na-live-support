@@ -1,0 +1,128 @@
+# The seven tests again and again: inbox and widget at the same time, 40 extra page beacons every 25 seconds, no retries.
+
+== pw-s-fb1
+  ✓  1 [chromium] › tests/Browser/f1-b12.spec.ts:927:5 › B9-S10 — fields manager › §J J01 + J02 + J06: entity tabs with counts; the row anatomy (↑↓, both labels, the immutable key, the 🔒 type badge, flags, used-i
+  ✓  2 [chromium] › tests/Browser/f1-b12.spec.ts:982:5 › B9-S10 — fields manager › §J J03: removing an option opens the EC-08 dialog (label kept on past answers · rules reading the field · forms offering it); Keep it 
+  ✓  3 [chromium] › tests/Browser/f1-b12.spec.ts:1017:5 › B9-S10 — fields manager › §J J04 + J05: the deactivate dialog carries the complete where-used panel with EC-14’s consequence per entry, the Kept and Audited ro
+  ✓  4 [chromium] › tests/Browser/f1-b12.spec.ts:1050:5 › B9-S10 — fields manager › §J J07 375: the read posture — tabs, order, both labels, keys, locked types, the retired line; no editor, no overflow; axe-clean both
+  ✓  5 [chromium] › tests/Browser/f1-b12.spec.ts:1114:5 › B9-S11 — form builder › §K K01 + K02 + K03: the B5-S07 chrome — the 13 types and the refs on the palette, step tabs with dots, the field cards (both labels, ke
+  ✓  6 [chromium] › tests/Browser/f1-b12.spec.ts:1186:5 › B9-S11 — form builder › §K K04 + K08: the dual live preview — the widget pre-chat render, Telegram direct with inline buttons, Telegram business with numbered 
+  ✓  7 [chromium] › tests/Browser/f1-b12.spec.ts:1227:5 › B9-S11 — form builder › §K K05 + K06: the publish dialog lists the SchemaValidator’s blocks with the EC-07 auto-fix, then the publishable state with the atomic
+  ✓  8 [chromium] › tests/Browser/f1-b12.spec.ts:1285:5 › B9-S11 — form builder › §K K07: the forms list — the seeded forms carry "seeded · editable" (content, not config), each row its shape, version and bindings; K
+  8 passed (25.9s)
+
+== pw-s-fb2
+  ✓  1 [chromium] › tests/Browser/f1-b12.spec.ts:927:5 › B9-S10 — fields manager › §J J01 + J02 + J06: entity tabs with counts; the row anatomy (↑↓, both labels, the immutable key, the 🔒 type badge, flags, used-i
+  ✓  2 [chromium] › tests/Browser/f1-b12.spec.ts:982:5 › B9-S10 — fields manager › §J J03: removing an option opens the EC-08 dialog (label kept on past answers · rules reading the field · forms offering it); Keep it 
+  ✓  3 [chromium] › tests/Browser/f1-b12.spec.ts:1017:5 › B9-S10 — fields manager › §J J04 + J05: the deactivate dialog carries the complete where-used panel with EC-14’s consequence per entry, the Kept and Audited ro
+  ✓  4 [chromium] › tests/Browser/f1-b12.spec.ts:1050:5 › B9-S10 — fields manager › §J J07 375: the read posture — tabs, order, both labels, keys, locked types, the retired line; no editor, no overflow; axe-clean both
+  ✓  5 [chromium] › tests/Browser/f1-b12.spec.ts:1114:5 › B9-S11 — form builder › §K K01 + K02 + K03: the B5-S07 chrome — the 13 types and the refs on the palette, step tabs with dots, the field cards (both labels, ke
+  ✓  6 [chromium] › tests/Browser/f1-b12.spec.ts:1186:5 › B9-S11 — form builder › §K K04 + K08: the dual live preview — the widget pre-chat render, Telegram direct with inline buttons, Telegram business with numbered 
+  ✓  7 [chromium] › tests/Browser/f1-b12.spec.ts:1227:5 › B9-S11 — form builder › §K K05 + K06: the publish dialog lists the SchemaValidator’s blocks with the EC-07 auto-fix, then the publishable state with the atomic
+  ✓  8 [chromium] › tests/Browser/f1-b12.spec.ts:1285:5 › B9-S11 — form builder › §K K07: the forms list — the seeded forms carry "seeded · editable" (content, not config), each row its shape, version and bindings; K
+  8 passed (27.0s)
+
+== pw-s-fb3
+  ✓  1 [chromium] › tests/Browser/f1-b12.spec.ts:927:5 › B9-S10 — fields manager › §J J01 + J02 + J06: entity tabs with counts; the row anatomy (↑↓, both labels, the immutable key, the 🔒 type badge, flags, used-i
+  ✓  2 [chromium] › tests/Browser/f1-b12.spec.ts:982:5 › B9-S10 — fields manager › §J J03: removing an option opens the EC-08 dialog (label kept on past answers · rules reading the field · forms offering it); Keep it 
+  ✓  3 [chromium] › tests/Browser/f1-b12.spec.ts:1017:5 › B9-S10 — fields manager › §J J04 + J05: the deactivate dialog carries the complete where-used panel with EC-14’s consequence per entry, the Kept and Audited ro
+  ✓  4 [chromium] › tests/Browser/f1-b12.spec.ts:1050:5 › B9-S10 — fields manager › §J J07 375: the read posture — tabs, order, both labels, keys, locked types, the retired line; no editor, no overflow; axe-clean both
+  ✓  5 [chromium] › tests/Browser/f1-b12.spec.ts:1114:5 › B9-S11 — form builder › §K K01 + K02 + K03: the B5-S07 chrome — the 13 types and the refs on the palette, step tabs with dots, the field cards (both labels, ke
+  ✓  6 [chromium] › tests/Browser/f1-b12.spec.ts:1186:5 › B9-S11 — form builder › §K K04 + K08: the dual live preview — the widget pre-chat render, Telegram direct with inline buttons, Telegram business with numbered 
+  ✓  7 [chromium] › tests/Browser/f1-b12.spec.ts:1227:5 › B9-S11 — form builder › §K K05 + K06: the publish dialog lists the SchemaValidator’s blocks with the EC-07 auto-fix, then the publishable state with the atomic
+  ✓  8 [chromium] › tests/Browser/f1-b12.spec.ts:1285:5 › B9-S11 — form builder › §K K07: the forms list — the seeded forms carry "seeded · editable" (content, not config), each row its shape, version and bindings; K
+  8 passed (26.7s)
+
+== pw-s-fb4
+  ✓  1 [chromium] › tests/Browser/f1-b12.spec.ts:927:5 › B9-S10 — fields manager › §J J01 + J02 + J06: entity tabs with counts; the row anatomy (↑↓, both labels, the immutable key, the 🔒 type badge, flags, used-i
+  ✓  2 [chromium] › tests/Browser/f1-b12.spec.ts:982:5 › B9-S10 — fields manager › §J J03: removing an option opens the EC-08 dialog (label kept on past answers · rules reading the field · forms offering it); Keep it 
+  ✓  3 [chromium] › tests/Browser/f1-b12.spec.ts:1017:5 › B9-S10 — fields manager › §J J04 + J05: the deactivate dialog carries the complete where-used panel with EC-14’s consequence per entry, the Kept and Audited ro
+  ✓  4 [chromium] › tests/Browser/f1-b12.spec.ts:1050:5 › B9-S10 — fields manager › §J J07 375: the read posture — tabs, order, both labels, keys, locked types, the retired line; no editor, no overflow; axe-clean both
+  ✓  5 [chromium] › tests/Browser/f1-b12.spec.ts:1114:5 › B9-S11 — form builder › §K K01 + K02 + K03: the B5-S07 chrome — the 13 types and the refs on the palette, step tabs with dots, the field cards (both labels, ke
+  ✓  6 [chromium] › tests/Browser/f1-b12.spec.ts:1186:5 › B9-S11 — form builder › §K K04 + K08: the dual live preview — the widget pre-chat render, Telegram direct with inline buttons, Telegram business with numbered 
+  ✓  7 [chromium] › tests/Browser/f1-b12.spec.ts:1227:5 › B9-S11 — form builder › §K K05 + K06: the publish dialog lists the SchemaValidator’s blocks with the EC-07 auto-fix, then the publishable state with the atomic
+  ✓  8 [chromium] › tests/Browser/f1-b12.spec.ts:1285:5 › B9-S11 — form builder › §K K07: the forms list — the seeded forms carry "seeded · editable" (content, not config), each row its shape, version and bindings; K
+  8 passed (26.6s)
+
+== pw-s-fb5
+  ✓  1 [chromium] › tests/Browser/f1-b12.spec.ts:927:5 › B9-S10 — fields manager › §J J01 + J02 + J06: entity tabs with counts; the row anatomy (↑↓, both labels, the immutable key, the 🔒 type badge, flags, used-i
+  ✓  2 [chromium] › tests/Browser/f1-b12.spec.ts:982:5 › B9-S10 — fields manager › §J J03: removing an option opens the EC-08 dialog (label kept on past answers · rules reading the field · forms offering it); Keep it 
+  ✓  3 [chromium] › tests/Browser/f1-b12.spec.ts:1017:5 › B9-S10 — fields manager › §J J04 + J05: the deactivate dialog carries the complete where-used panel with EC-14’s consequence per entry, the Kept and Audited ro
+  ✓  4 [chromium] › tests/Browser/f1-b12.spec.ts:1050:5 › B9-S10 — fields manager › §J J07 375: the read posture — tabs, order, both labels, keys, locked types, the retired line; no editor, no overflow; axe-clean both
+  ✓  5 [chromium] › tests/Browser/f1-b12.spec.ts:1114:5 › B9-S11 — form builder › §K K01 + K02 + K03: the B5-S07 chrome — the 13 types and the refs on the palette, step tabs with dots, the field cards (both labels, ke
+  ✓  6 [chromium] › tests/Browser/f1-b12.spec.ts:1186:5 › B9-S11 — form builder › §K K04 + K08: the dual live preview — the widget pre-chat render, Telegram direct with inline buttons, Telegram business with numbered 
+  ✓  7 [chromium] › tests/Browser/f1-b12.spec.ts:1227:5 › B9-S11 — form builder › §K K05 + K06: the publish dialog lists the SchemaValidator’s blocks with the EC-07 auto-fix, then the publishable state with the atomic
+  ✓  8 [chromium] › tests/Browser/f1-b12.spec.ts:1285:5 › B9-S11 — form builder › §K K07: the forms list — the seeded forms carry "seeded · editable" (content, not config), each row its shape, version and bindings; K
+  8 passed (26.5s)
+
+== pw-s-in1
+  ✓  1 [chromium] › tests/Browser/inbox-composer.spec.ts:113:1 › FR-17/FR-21: a NOTE sends through the note door (bubble renders as a note); a reply through Send & Pending flips the ticket; the ILLEGAL then-edge reports the 
+  ✓  2 [chromium] › tests/Browser/inbox-composer.spec.ts:186:1 › FR-16 (sabotage #8's proof): the collision strip renders on a colleague-typing signal — their draft NEVER shows — and a colleague reply raises the NON-BLOC
+  ✓  3 [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the ids in the sync answer (24.8s)
+  ✓  4 [chromium] › tests/Browser/inbox-store-recovery.spec.ts:170:1 › B12-A01 AC-07 (reload case): a queued send survives a full RELOAD and flushes on the next online boot — the queue is storage, not memory (3.4s)
+  4 passed (1.0m)
+
+== pw-s-in2
+  ✓  1 [chromium] › tests/Browser/inbox-composer.spec.ts:113:1 › FR-17/FR-21: a NOTE sends through the note door (bubble renders as a note); a reply through Send & Pending flips the ticket; the ILLEGAL then-edge reports the 
+  ✓  2 [chromium] › tests/Browser/inbox-composer.spec.ts:186:1 › FR-16 (sabotage #8's proof): the collision strip renders on a colleague-typing signal — their draft NEVER shows — and a colleague reply raises the NON-BLOC
+  ✓  3 [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the ids in the sync answer (25.3s)
+  ✓  4 [chromium] › tests/Browser/inbox-store-recovery.spec.ts:170:1 › B12-A01 AC-07 (reload case): a queued send survives a full RELOAD and flushes on the next online boot — the queue is storage, not memory (3.6s)
+  4 passed (1.0m)
+
+== pw-s-in3
+  ✓  1 [chromium] › tests/Browser/inbox-composer.spec.ts:113:1 › FR-17/FR-21: a NOTE sends through the note door (bubble renders as a note); a reply through Send & Pending flips the ticket; the ILLEGAL then-edge reports the 
+  ✓  2 [chromium] › tests/Browser/inbox-composer.spec.ts:186:1 › FR-16 (sabotage #8's proof): the collision strip renders on a colleague-typing signal — their draft NEVER shows — and a colleague reply raises the NON-BLOC
+  ✓  3 [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the ids in the sync answer (23.9s)
+  ✓  4 [chromium] › tests/Browser/inbox-store-recovery.spec.ts:170:1 › B12-A01 AC-07 (reload case): a queued send survives a full RELOAD and flushes on the next online boot — the queue is storage, not memory (3.0s)
+  4 passed (1.1m)
+
+== pw-s-in4
+  ✓  1 [chromium] › tests/Browser/inbox-composer.spec.ts:113:1 › FR-17/FR-21: a NOTE sends through the note door (bubble renders as a note); a reply through Send & Pending flips the ticket; the ILLEGAL then-edge reports the 
+  ✓  2 [chromium] › tests/Browser/inbox-composer.spec.ts:186:1 › FR-16 (sabotage #8's proof): the collision strip renders on a colleague-typing signal — their draft NEVER shows — and a colleague reply raises the NON-BLOC
+  ✓  3 [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the ids in the sync answer (27.6s)
+  ✓  4 [chromium] › tests/Browser/inbox-store-recovery.spec.ts:170:1 › B12-A01 AC-07 (reload case): a queued send survives a full RELOAD and flushes on the next online boot — the queue is storage, not memory (3.7s)
+  4 passed (1.1m)
+
+== pw-s-in5
+  ✓  1 [chromium] › tests/Browser/inbox-composer.spec.ts:113:1 › FR-17/FR-21: a NOTE sends through the note door (bubble renders as a note); a reply through Send & Pending flips the ticket; the ILLEGAL then-edge reports the 
+  ✓  2 [chromium] › tests/Browser/inbox-composer.spec.ts:186:1 › FR-16 (sabotage #8's proof): the collision strip renders on a colleague-typing signal — their draft NEVER shows — and a colleague reply raises the NON-BLOC
+  ✓  3 [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the ids in the sync answer (26.2s)
+  ✓  4 [chromium] › tests/Browser/inbox-store-recovery.spec.ts:170:1 › B12-A01 AC-07 (reload case): a queued send survives a full RELOAD and flushes on the next online boot — the queue is storage, not memory (3.1s)
+  4 passed (1.2m)
+
+== pw-s-in6
+  ✓  1 [chromium] › tests/Browser/inbox-composer.spec.ts:113:1 › FR-17/FR-21: a NOTE sends through the note door (bubble renders as a note); a reply through Send & Pending flips the ticket; the ILLEGAL then-edge reports the 
+  ✓  2 [chromium] › tests/Browser/inbox-composer.spec.ts:186:1 › FR-16 (sabotage #8's proof): the collision strip renders on a colleague-typing signal — their draft NEVER shows — and a colleague reply raises the NON-BLOC
+  ✓  3 [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the ids in the sync answer (25.6s)
+  ✓  4 [chromium] › tests/Browser/inbox-store-recovery.spec.ts:170:1 › B12-A01 AC-07 (reload case): a queued send survives a full RELOAD and flushes on the next online boot — the queue is storage, not memory (2.9s)
+  4 passed (1.2m)
+
+== pw-s-w1widget-375
+  ✓  1 [widget-375] › tests/Browser/widget-csat.spec.ts:7:1 › D16/D17: the star row arrives after resolve; a star scores; the visitor keeps typing in the same thread — no reset, no wall (24.6s)
+  ✓  2 [widget-375] › tests/Browser/widget-frames.spec.ts:126:1 › row 20 · D19 fold: the tail renders first; "Load earlier messages" walks the cursor to the start; past 200 loaded rows at most 200 render (22.0s)
+  2 passed (47.3s)
+
+== pw-s-w1widget
+  ✓  1 [widget] › tests/Browser/widget-csat.spec.ts:7:1 › D16/D17: the star row arrives after resolve; a star scores; the visitor keeps typing in the same thread — no reset, no wall (13.5s)
+  ✓  2 [widget] › tests/Browser/widget-frames.spec.ts:126:1 › row 20 · D19 fold: the tail renders first; "Load earlier messages" walks the cursor to the start; past 200 loaded rows at most 200 render (18.2s)
+  2 passed (32.5s)
+
+== pw-s-w2widget-375
+  ✓  1 [widget-375] › tests/Browser/widget-csat.spec.ts:7:1 › D16/D17: the star row arrives after resolve; a star scores; the visitor keeps typing in the same thread — no reset, no wall (18.9s)
+  ✓  2 [widget-375] › tests/Browser/widget-frames.spec.ts:126:1 › row 20 · D19 fold: the tail renders first; "Load earlier messages" walks the cursor to the start; past 200 loaded rows at most 200 render (23.5s)
+  2 passed (43.3s)
+
+== pw-s-w2widget
+  ✓  1 [widget] › tests/Browser/widget-csat.spec.ts:7:1 › D16/D17: the star row arrives after resolve; a star scores; the visitor keeps typing in the same thread — no reset, no wall (19.0s)
+  ✓  2 [widget] › tests/Browser/widget-frames.spec.ts:126:1 › row 20 · D19 fold: the tail renders first; "Load earlier messages" walks the cursor to the start; past 200 loaded rows at most 200 render (27.3s)
+  2 passed (47.1s)
+
+== pw-s-w3widget-375
+  ✓  1 [widget-375] › tests/Browser/widget-csat.spec.ts:7:1 › D16/D17: the star row arrives after resolve; a star scores; the visitor keeps typing in the same thread — no reset, no wall (20.5s)
+  ✓  2 [widget-375] › tests/Browser/widget-frames.spec.ts:126:1 › row 20 · D19 fold: the tail renders first; "Load earlier messages" walks the cursor to the start; past 200 loaded rows at most 200 render (27.9s)
+  2 passed (49.2s)
+
+== pw-s-w3widget
+  ✓  1 [widget] › tests/Browser/widget-csat.spec.ts:7:1 › D16/D17: the star row arrives after resolve; a star scores; the visitor keeps typing in the same thread — no reset, no wall (15.8s)
+  ✓  2 [widget] › tests/Browser/widget-frames.spec.ts:126:1 › row 20 · D19 fold: the tail renders first; "Load earlier messages" walks the cursor to the start; past 200 loaded rows at most 200 render (26.3s)
+  2 passed (42.8s)

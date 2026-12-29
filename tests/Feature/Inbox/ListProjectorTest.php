@@ -487,3 +487,25 @@ it('FR-26 fanout: window-closing rows to the open ticket\'s assignee; bulk-compl
     $payload = json_decode($bulk->payload, true, 8, JSON_THROW_ON_ERROR);
     expect($payload['ok'])->toBe(18)->and($payload['failed'])->toBe(2);
 });
+
+it('ADR 0034: search indexing runs on its own supervised queue — nothing that waits for the search server may stand in front of a new ticket\'s list row', function (): void {
+    [$tenant, $conversation, $ticket] = ticketFixture('new');
+    Illuminate\Support\Facades\Queue::fake();
+    runListProjector(inboxSeedEvent('ticket.created', [
+        'tenant_id' => $tenant->identifier(), 'ticket_id' => $ticket->identifier(),
+        'conversation_id' => $conversation->identifier(), 'customer_id' => $ticket->customer_id,
+        'source' => 'agent', 'actor_type' => 'agent', 'actor_id' => null,
+    ]));
+    Illuminate\Support\Facades\Queue::assertPushedOn('search', App\Jobs\Inbox\IndexSearchDocuments::class);
+
+    $queueOf = fn (string $consumer): string => (new ReflectionMethod($consumer, 'queueFamily'))
+        ->invoke((new ReflectionClass($consumer))->newInstanceWithoutConstructor());
+    expect($queueOf(App\Jobs\Customers\CustomerSearchIndexer::class))->toBe('search')
+        ->and($queueOf(App\Jobs\Kb\KbSearchIndexer::class))->toBe('search')
+        ->and($queueOf(ListProjectorConsumer::class))->toBe('automation');
+
+    expect(config('horizon.defaults.search.queue'))->toBe(['search']);
+    foreach (['production', 'local'] as $environment) {
+        expect(config("horizon.environments.{$environment}.search.maxProcesses"))->toBe(1);
+    }
+});
