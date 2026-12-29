@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Jobs\Tickets;
 
 use App\Domain\Conversations\Realtime\RealtimePusher;
+use App\Domain\Routing\Rg\Diversion;
+use App\Domain\Routing\Rg\RgFinality;
 use App\Domain\Tickets\Assignment\AlreadyClaimed;
 use App\Domain\Tickets\Assignment\AssigneeOutOfScope;
 use App\Domain\Tickets\Assignment\AssignTicket;
@@ -14,6 +16,7 @@ use App\Domain\Tickets\Guards\MoveGuard;
 use App\Domain\Tickets\Priority\ChangePriority;
 use App\Domain\Tickets\Resolution\ResolveTicket;
 use App\Domain\Tickets\Spam\SpamTicket;
+use App\Domain\Tickets\Storage\TicketScope;
 use App\Domain\Tickets\Tags\TicketTags;
 use App\Domain\Tickets\Transfer\TransferTicket;
 use App\Domain\Tickets\Transitions\IllegalTransition;
@@ -27,7 +30,9 @@ use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
+use App\Support\Rbac\CapabilityMapProvider;
 use App\Support\Tenancy\TenantAware;
+use Closure;
 use DomainException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -48,6 +53,13 @@ use Throwable;
  * is not a discipline this loop maintains but a property it cannot break: there is
  * no cached verdict to average WITH. EC-12 falls out of the same shape: a permission
  * revoked mid-batch is simply absent when the next item asks.
+ *
+ * TWO QUESTIONS ARE ASKED HERE, live and per item, because no single operation owns them:
+ * is the ticket still inside the requester's scope (Doc 03 FR-03 — the single ticket doors
+ * ask it before they call the operation), and would this take a ticket out of the
+ * gambling-help queue (Doc 11 BR-02: no "manual bulk action" may; RgFinality decides). The
+ * second is asked last, and a refused assign or transfer gives a person who may not know about
+ * the flag one reason for every cause, so the reasons do not point at that queue (Doc 08 BR-03).
  *
  * PER-ITEM PARTIAL SUCCESS: each operation runs in its own transaction; a failed
  * item records its stable refusal code (C-04's enum values where one exists) and the
@@ -98,6 +110,9 @@ final class TicketBulkJob implements ShouldQueue
         EventPublisher $events,
         AuditLogger $audit,
         MoveGuard $guard,
+        TicketScope $scope,
+        RgFinality $finality,
+        CapabilityMapProvider $verdicts,
     ): void {
         /** @var object{id: string, requested_by: string, action: string, params: string|null, total: int, status: string}|null $job */
         $job = DB::table('ticket_bulk_jobs')->where('id', $this->bulkJobId)->first();
@@ -127,7 +142,6 @@ final class TicketBulkJob implements ShouldQueue
             ->all();
 
         $ok = (int) DB::table('ticket_bulk_job_items')->where('bulk_job_id', $job->id)->where('status', 'ok')->count();
-        $failed = [];
 
         $cancelled = false;
 
@@ -146,6 +160,9 @@ final class TicketBulkJob implements ShouldQueue
                 /** @var Ticket $ticket */
                 $ticket = Ticket::query()->findOrFail($item->ticket_id);
 
+                if (! $scope->visible($actor, $ticket->identifier())) {
+                    throw new TransitionRefused('target_out_of_scope', 'the ticket left the requester\'s scope before this item ran (Doc 03 FR-03).');
+                }
                 if (in_array($job->action, ['resolve', 'close'], true)) {
                     // Doc 11 BR-02 (interim ruling): the guard decides whether a group action may end this ticket; its refusal names no reason.
                     $guard->permit($ticket, Move::BulkEnd, $actor);
@@ -155,8 +172,9 @@ final class TicketBulkJob implements ShouldQueue
                 // docblock. This match holds routing only, never judgement.
                 match ($job->action) {
                     // Doc 11 BR-02: a group action names its OWN move — the single reassign's exception does not reach it.
-                    'assign' => $assign->assign($ticket, $this->userParam($params, 'assignee_id'), $actor, move: Move::BulkAssign),
-                    'transfer' => $transfer->transfer($ticket, $this->stringParam($params, 'department_id'), $actor, move: Move::BulkTransfer),
+                    // The door asks the guard before it writes; unlessRg() stays as the second look after the move.
+                    'assign' => $this->unlessRg($ticket, $finality, fn (): Ticket => $assign->assign($ticket, $this->userParam($params, 'assignee_id'), $actor, move: Move::BulkAssign)),
+                    'transfer' => $this->unlessRg($ticket, $finality, fn (): Ticket => $transfer->transfer($ticket, $this->stringParam($params, 'department_id'), $actor, move: Move::BulkTransfer)),
                     'tag' => $tags->add($ticket, $this->listParam($params, 'tags'), $actor),
                     'priority' => $priority->change($ticket, $this->stringParam($params, 'priority'), $actor),
                     'resolve' => $resolve->resolve($ticket, $actor, isset($params['note']) && is_string($params['note']) ? $params['note'] : null),
@@ -165,30 +183,21 @@ final class TicketBulkJob implements ShouldQueue
                     default => throw new InvalidArgumentException(sprintf('unknown bulk action "%s"', $job->action)),
                 };
 
-                $this->finishItem($item->id, 'ok', null);
-                $ok++;
-                $outcome = ['result' => 'ok', 'reason' => null];
+                $reason = null;
             } catch (TransitionRefused $e) {
-                $failed[] = $this->failItem($item, $e->refusalCode);
-                $outcome = ['result' => 'failed', 'reason' => $e->refusalCode];
-            } catch (IllegalTransition $e) {
-                $failed[] = $this->failItem($item, 'illegal_transition');
-                $outcome = ['result' => 'failed', 'reason' => 'illegal_transition'];
-            } catch (TransitionNotPermitted $e) {
-                $failed[] = $this->failItem($item, 'transition_not_permitted');
-                $outcome = ['result' => 'failed', 'reason' => 'transition_not_permitted'];
-            } catch (AlreadyClaimed $e) {
-                $failed[] = $this->failItem($item, 'already_claimed');
-                $outcome = ['result' => 'failed', 'reason' => 'already_claimed'];
-            } catch (AssigneeOutOfScope $e) {
-                $failed[] = $this->failItem($item, 'assignee_out_of_scope');
-                $outcome = ['result' => 'failed', 'reason' => 'assignee_out_of_scope'];
-            } catch (SequenceContention $e) {
-                $failed[] = $this->failItem($item, 'sequence_contention');
-                $outcome = ['result' => 'failed', 'reason' => 'sequence_contention'];
-            } catch (DomainException|InvalidArgumentException $e) {
-                $failed[] = $this->failItem($item, 'operation_refused');
-                $outcome = ['result' => 'failed', 'reason' => 'operation_refused'];
+                $reason = $e->refusalCode;
+            } catch (IllegalTransition) {
+                $reason = 'illegal_transition';
+            } catch (TransitionNotPermitted) {
+                $reason = 'transition_not_permitted';
+            } catch (AlreadyClaimed) {
+                $reason = 'already_claimed';
+            } catch (AssigneeOutOfScope) {
+                $reason = 'assignee_out_of_scope';
+            } catch (SequenceContention) {
+                $reason = 'sequence_contention';
+            } catch (DomainException|InvalidArgumentException) {
+                $reason = 'operation_refused';
             } catch (Throwable $e) {
                 // An unexpected failure is still ONE item's failure (per-item partial
                 // success, FR-25) — logged loudly, never re-thrown into the batch.
@@ -198,9 +207,17 @@ final class TicketBulkJob implements ShouldQueue
                     'exception' => $e::class,
                     'message' => $e->getMessage(),
                 ]);
-                $failed[] = $this->failItem($item, 'error');
-                $outcome = ['result' => 'failed', 'reason' => 'error'];
+                $reason = 'error';
             }
+
+            // Doc 08 BR-03: only a person who may know about the flag reads WHY a move was refused.
+            // Everybody else reads one reason, whatever the cause.
+            if ($reason !== null && in_array($job->action, ['assign', 'transfer'], true)
+                && ! $verdicts->verdictFor($actor, 'customers.rg_flag.view')->allowed) {
+                $reason = 'group_not_changed';
+            }
+            $this->finishItem($item->id, $reason === null ? 'ok' : 'failed', $reason);
+            $ok += $reason === null ? 1 : 0;
 
             // NFR-04: per-item progress, over the requester's own channel.
             $realtime->toUser($job->requested_by, 'bulk.progress', [
@@ -209,7 +226,8 @@ final class TicketBulkJob implements ShouldQueue
                 'position' => $item->position,
                 'total' => $job->total,
                 'ticket_id' => $item->ticket_id,
-                ...$outcome,
+                'result' => $reason === null ? 'ok' : 'failed',
+                'reason' => $reason,
             ]);
         }
 
@@ -263,22 +281,31 @@ final class TicketBulkJob implements ShouldQueue
         });
     }
 
+    /**
+     * The move, then the question, in one transaction: the refusal undoes the move. Asked last, it is
+     * reached only where an ordinary ticket would have moved, so it answers no earlier than any other cause.
+     *
+     * @param  Closure(): Ticket  $move
+     */
+    private function unlessRg(Ticket $ticket, RgFinality $finality, Closure $move): Ticket
+    {
+        return DB::transaction(function () use ($ticket, $finality, $move): Ticket {
+            $moved = $move();
+            $inRgQueue = DB::table('tickets')->join('queues', 'queues.id', '=', 'tickets.queue_id')
+                ->where('tickets.id', $ticket->identifier())->where('queues.is_rg', true)->exists();
+            if (! $finality->mayDivert($inRgQueue, Diversion::BulkManual)) {
+                throw new DomainException('a group action cannot move this ticket (Doc 11 BR-02).');
+            }
+
+            return $moved;
+        });
+    }
+
     private function finishItem(string $itemId, string $status, ?string $reason): void
     {
         // Bulk-state writes live in BulkJobStore — the NFR-03 constraint: a file
         // holding Ticket context must not also assign a status key, ANY table's.
         app(\App\Domain\Tickets\Bulk\BulkJobStore::class)->finishItem($itemId, $status, $reason);
-    }
-
-    /**
-     * @param  object{id: string, ticket_id: string, position: int}  $item
-     * @return array{ticket_id: string, reason: string}
-     */
-    private function failItem(object $item, string $reason): array
-    {
-        $this->finishItem($item->id, 'failed', $reason);
-
-        return ['ticket_id' => $item->ticket_id, 'reason' => $reason];
     }
 
     /** @param array<string, mixed> $params */

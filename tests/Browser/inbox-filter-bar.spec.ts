@@ -98,3 +98,19 @@ test('FR-24: on My Open the same chip KEEPS the matching rows — the urgent R1 
     await expect(page.locator('[data-ticket]', { hasText: 'Paused Conn Player' })).toHaveCount(0);
     await expect(page.getByTestId('list-total')).toContainText('2');
 });
+
+test('FR-24/T-05: "select all" under the filter bar takes what the list shows, not the whole view', async ({
+    page,
+}) => {
+    await openInbox(page);
+
+    await page.locator('[data-filter="priority"]').click();
+    await expect(page.locator('[data-ticket]', { hasText: 'Paused Conn Player' })).toHaveCount(0);
+    await expect(page.getByTestId('list-total')).toContainText('2');
+
+    await page.locator('[data-role="row-select"]').first().click();
+    const minted = page.waitForResponse('**/inbox/selections');
+    await page.getByTestId('select-all-in-view').click();
+    expect(((await (await minted).json()) as { count: number }).count).toBe(2);
+    await expect(page.getByTestId('bulk-count')).toHaveText('2 selected');
+});

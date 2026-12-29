@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace App\Domain\Macros;
 
+use App\Domain\Tickets\Storage\TicketScope;
 use App\Models\User;
 use App\Support\Events\EventPublisher;
+use App\Support\Rbac\CapabilityMapProvider;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Doc 12 FR-16 / B12-S03 (THE BINDING SEAM) — the palette CONTRACT's data:
@@ -22,10 +26,23 @@ use Illuminate\Support\Facades\DB;
  */
 final class PaletteReader
 {
+    /** No ticket has this id: the resolver then leaves every ticket value unresolved. */
+    private const NO_TICKET = '00000000-0000-0000-0000-000000000000';
+
     public function __construct(
         private readonly VariableResolver $resolver,
         private readonly EventPublisher $events,
+        private readonly TicketScope $tickets,
+        private readonly CapabilityMapProvider $capabilities,
     ) {}
+
+    /** The macros this person may read: the shared ones and their own (Doc 12 FR-14). */
+    public function readable(User $agent): Builder
+    {
+        return DB::table('macros')->where(static function (Builder $q) use ($agent): void {
+            $q->where('scope', '<>', 'personal')->orWhere('owner_id', $agent->identifier());
+        });
+    }
 
     /**
      * @return list<array{id: string, name: string, kind: string, scope: string, usage_count: int, bundled: bool}>
@@ -57,17 +74,21 @@ final class PaletteReader
 
     /**
      * The preview pane: live resolution against the ticket (B12-S03's per-variable states).
+     * A ticket outside the person's scope resolves like one that does not exist (C-10).
      *
      * @return array{text: string, variables: array<string, ?string>, unresolved: list<string>}
      */
     public function preview(string $macroId, string $ticketId, User $agent): array
     {
-        $body = DB::table('macros')->where('id', $macroId)->value('body');
+        $body = Str::isUuid($macroId) ? $this->readable($agent)->where('id', $macroId)->value('body') : null;
         if (! is_string($body)) {
             throw new \InvalidArgumentException('unknown macro');
         }
+        $visible = Str::isUuid($ticketId)
+            && $this->capabilities->mapFor($agent)->allows('tickets.view')
+            && $this->tickets->visible($agent, $ticketId);
 
-        return $this->resolver->resolve($body, $ticketId, $agent->identifier());
+        return $this->resolver->resolve($body, $visible ? $ticketId : self::NO_TICKET, $agent->identifier());
     }
 
     /** FR-16: an insertion records usage (ranking + Doc 15's macro.used). */

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Domain\Inbox\Sync;
 
+use App\Domain\Customers\Search\CustomerScope;
 use App\Domain\Inbox\ReadModels\ListReadModel;
 use App\Models\TicketListItem;
 use App\Models\User;
+use App\Support\Rbac\CapabilityMapProvider;
 use App\Support\Rbac\Scopes\ScopeSets;
 use Illuminate\Support\Facades\DB;
 
@@ -44,8 +46,12 @@ use Illuminate\Support\Facades\DB;
  * SCOPE (A-31): ticket/message events are served only when their subject is
  * visible through the SAME ScopeSets predicate the lists hydrate with
  * (joined via ticket_list_items) — reconnect delivery equals list/thread
- * visibility, proven by the golden's scope-excluded case. Tenant-wide
- * workspace events (channel health, connection state) pass untouched.
+ * visibility, proven by the golden's scope-excluded case. An event with no
+ * ticket or conversation reaches everybody only when COMPANY_WIDE names it;
+ * a kind nobody listed is not sent (the safe default). The events of
+ * the responsible-gambling flag, and those that give it as their reason, need
+ * customers.rg_flag.view AND the scope: of the ticket, or of the customer when
+ * no ticket is named (Doc 08 BR-03, Doc 03 FR-03).
  *
  * SABOTAGE #10's TARGET: break the ordering (or drop the watermark) and the
  * reconnect goldens go red.
@@ -58,11 +64,29 @@ final class SyncReader
 
     private const FIRST_ID = '00000000-0000-0000-0000-000000000000';
 
-    /** Ticket/message-shaped events that scope-filter via their subject row. */
-    private const SUBJECT_KEYS = ['ticket_id', 'source_ticket_id', 'origin_ticket_id', 'conversation_id'];
+    /** Every ticket an event names must be visible: a merge or split names two. */
+    private const TICKET_KEYS = ['ticket_id', 'source_ticket_id', 'target_ticket_id', 'origin_ticket_id', 'new_ticket_id'];
+
+    /**
+     * The only events without a ticket or conversation that go to every holder of tickets.view:
+     * channel health and connection state (A-31's workspace events) and a changed setting's key.
+     */
+    private const COMPANY_WIDE = [
+        'channel.health.changed',
+        'telegram.connection.active', 'telegram.connection.paused', 'telegram.connection.revoked',
+        'tenant.setting_changed',
+    ];
+
+    /** Kinds that exist only because of the flag. */
+    private const RG_EVENTS = ['customer.rg_flag.set', 'customer.rg_flag.cleared', 'ai.rg.flagged'];
+
+    /** Reasons by which an otherwise ordinary event tells of the flag. */
+    private const RG_REASONS = ['rg_risk', 'rg_flagged', 'rg_suppressed'];
 
     public function __construct(
         private readonly ScopeSets $scopes,
+        private readonly CapabilityMapProvider $verdicts,
+        private readonly CustomerScope $customers,
         private readonly int $watermarkSeconds = self::WATERMARK_SECONDS,
         private readonly int $maxEvents = self::MAX_EVENTS,
     ) {}
@@ -141,9 +165,10 @@ final class SyncReader
 
     /**
      * A-31: subject-scoped events pass only when the viewer's list scope
-     * admits their row; unknown subjects (no list row yet) are DROPPED for
+     * admits the row of every ticket they name; unknown subjects (no list row yet) are DROPPED for
      * subject-shaped events — the projector will row them and the next sync
-     * serves their later events; tenant-wide events pass.
+     * serves their later events; a flag event passes by the customer it names;
+     * an event with no subject passes only when COMPANY_WIDE lists it.
      *
      * @param  list<object{id: string, name: string, schema_version: int, payload: string, occurred_at: string}>  $rows
      * @return list<object{id: string, name: string, schema_version: int, payload: string, occurred_at: string}>
@@ -151,27 +176,42 @@ final class SyncReader
     private function scopeFilter(array $rows, User $viewer): array
     {
         $subjects = [];
+        $tellsOfRg = [];
+        $flagSubjects = [];
         foreach ($rows as $row) {
             /** @var array<string, mixed> $payload */
             $payload = json_decode($row->payload, true, 64, JSON_THROW_ON_ERROR);
-            foreach (self::SUBJECT_KEYS as $key) {
-                if (isset($payload[$key]) && is_string($payload[$key])) {
-                    $subjects[$row->id] = ['key' => $key, 'value' => $payload[$key]];
-                    break;
-                }
+            if (in_array($row->name, self::RG_EVENTS, true) || in_array($payload['reason'] ?? null, self::RG_REASONS, true)) {
+                $tellsOfRg[$row->id] = true;
+            }
+            $named = array_values(array_filter(array_intersect_key($payload, array_flip(self::TICKET_KEYS)), is_string(...)));
+            if ($named !== []) {
+                $subjects[$row->id] = ['conversation' => false, 'ids' => $named];
+            } elseif (isset($payload['conversation_id']) && is_string($payload['conversation_id'])) {
+                $subjects[$row->id] = ['conversation' => true, 'ids' => [$payload['conversation_id']]];
+            } elseif (in_array($row->name, self::RG_EVENTS, true) && is_string($payload['customer_id'] ?? null)) {
+                $flagSubjects[$row->id] = $payload['customer_id'];
             }
         }
 
-        if ($subjects === []) {
-            return $rows;
-        }
+        // Asked only when there is something to hide, and always fresh: the key bypasses the
+        // capability cache (Doc 03 R-04, Doc 08 NFR-06).
+        $seesRg = $tellsOfRg !== [] && $this->verdicts->verdictFor($viewer, 'customers.rg_flag.view')->allowed;
+
+        // A flag event names a customer, no ticket: the person's customer scope decides (Doc 03 FR-03).
+        /** @var list<string> $inScope */
+        $inScope = ! $seesRg || $flagSubjects === [] ? [] : $this->customers->constrainQuery(
+            DB::table('customers')->whereIn('customers.id', array_unique($flagSubjects)),
+            $this->customers->signature($viewer),
+        )->pluck('customers.id')->all();
+        $visibleCustomers = array_flip($inScope);
 
         $ticketIds = [];
         $conversationIds = [];
         foreach ($subjects as $subject) {
-            $subject['key'] === 'conversation_id'
-                ? $conversationIds[] = $subject['value']
-                : $ticketIds[] = $subject['value'];
+            $subject['conversation']
+                ? array_push($conversationIds, ...$subject['ids'])
+                : array_push($ticketIds, ...$subject['ids']);
         }
 
         // The SAME predicate the lists hydrate with (A-31's condition).
@@ -184,19 +224,20 @@ final class SyncReader
         $this->scopes->apply($visibleQuery, 'tickets', $viewer, ListReadModel::columns());
 
         /** @var list<object{ticket_id: string, conversation_id: string}> $visibleRows */
-        $visibleRows = $visibleQuery->get(['ticket_id', 'conversation_id'])->all();
+        $visibleRows = $subjects === [] ? [] : $visibleQuery->get(['ticket_id', 'conversation_id'])->all();
         $visibleTickets = array_flip(array_column($visibleRows, 'ticket_id'));
         $visibleConversations = array_flip(array_column($visibleRows, 'conversation_id'));
 
-        return array_values(array_filter($rows, function (object $row) use ($subjects, $visibleTickets, $visibleConversations): bool {
+        return array_values(array_filter($rows, function (object $row) use ($subjects, $tellsOfRg, $seesRg, $flagSubjects, $visibleCustomers, $visibleTickets, $visibleConversations): bool {
+            if (isset($tellsOfRg[$row->id]) && ! $seesRg) {
+                return false;
+            }
             if (! isset($subjects[$row->id])) {
-                return true; // tenant-wide workspace event
+                return in_array($row->name, self::COMPANY_WIDE, true) || isset($flagSubjects[$row->id], $visibleCustomers[$flagSubjects[$row->id]]);
             }
             $subject = $subjects[$row->id];
 
-            return $subject['key'] === 'conversation_id'
-                ? isset($visibleConversations[$subject['value']])
-                : isset($visibleTickets[$subject['value']]);
+            return array_diff_key(array_flip($subject['ids']), $subject['conversation'] ? $visibleConversations : $visibleTickets) === [];
         }));
     }
 
