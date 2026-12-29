@@ -52,6 +52,10 @@ const bodyEl = ref<HTMLDivElement | null>(null);
 const search = ref('');
 const sort = ref<'usage' | 'name'>('usage');
 const canEdit = computed(() => props.can['macros.personal.manage'] === true);
+const canShare = computed(() => props.can['macros.shared.manage'] === true);
+// FR-14: a team or company macro is changed only with macros.shared.manage.
+const mayChange = (m: Macro): boolean =>
+    canEdit.value && (m.scope === 'personal' || canShare.value);
 
 // ── the manager ──
 function matches(m: Macro): boolean {
@@ -497,7 +501,7 @@ const customVars = computed(() => props.variables.filter((v) => v.startsWith('cu
                                 <small>{{ c.macros.uses_word }}</small></span
                             >
                             <button
-                                v-if="canEdit && !readonly"
+                                v-if="mayChange(m) && !readonly"
                                 type="button"
                                 class="sr-only"
                                 :data-testid="`wf-macro-edit-${m.id}`"
@@ -552,6 +556,7 @@ const customVars = computed(() => props.variables.filter((v) => v.startsWith('cu
                                         {{ c.macros.scope_personal }}
                                     </button>
                                     <button
+                                        v-if="canShare"
                                         type="button"
                                         role="radio"
                                         :aria-checked="editing.scope === 'team'"
@@ -562,7 +567,7 @@ const customVars = computed(() => props.variables.filter((v) => v.startsWith('cu
                                         {{ c.macros.scope_team }}
                                     </button>
                                     <button
-                                        v-if="can['macros.shared.manage']"
+                                        v-if="canShare"
                                         type="button"
                                         role="radio"
                                         :aria-checked="editing.scope === 'tenant'"
@@ -724,6 +729,7 @@ const customVars = computed(() => props.variables.filter((v) => v.startsWith('cu
                         <WorkflowRefusal :text="refusal" />
                         <div class="mc-savebar">
                             <button
+                                v-if="mayChange(editing)"
                                 type="button"
                                 data-testid="wf-macro-save"
                                 class="bo-btn p"
