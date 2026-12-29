@@ -32,7 +32,7 @@ function syncSeed(string $tenantId, string $offsetSql, array $payload = [], stri
 
 function syncReader(int $watermark = SyncReader::WATERMARK_SECONDS, int $max = SyncReader::MAX_EVENTS): SyncReader
 {
-    return new SyncReader(app(ScopeSets::class), $watermark, $max);
+    return new SyncReader(app(ScopeSets::class), app(App\Support\Rbac\CapabilityMapProvider::class), app(App\Domain\Customers\Search\CustomerScope::class), $watermark, $max);
 }
 
 it('B-4 ordering: events replay in (occurred_at, id) with UUIDv7 as the WITHIN-STAMP tiebreak only — a shared stamp orders by id, distinct stamps never do (sabotage #10 goes red here)', function (): void {
@@ -137,6 +137,135 @@ it('A-31 scope golden: a scope-excluded ticket\'s event NEVER reaches the narrow
         expect(in_array($mineEvent, $ids, true))->toBeTrue('the viewer lost their OWN ticket\'s event')
             ->and(in_array($theirsEvent, $ids, true))->toBeFalse('A-31 BROKEN: a scope-excluded event reached the narrower client')
             ->and(in_array($tenantWide, $ids, true))->toBeTrue('a tenant-wide workspace event was scope-dropped');
+    } finally {
+        asPlatformWorker(fn () => DB::connection('pgsql_platform')->table('events')->where('tenant_id', $tenantId)->delete());
+    }
+});
+
+it('Doc 03 FR-03: the flag events of a customer reach an RG-permitted person only when the customer is in their own scope', function (): void {
+    [$tenant] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    $permitted = ticketActor(['tickets.view', 'customers.view', 'customers.rg_flag.view'], 'Sync RG Scoped');
+    $permitted->role()->first()?->update(['scopes' => ['tickets' => 'Own', 'conversations' => 'Own', 'customers' => 'Own']]);
+    app(App\Support\Rbac\CapabilityCacheInvalidator::class)->forgetUser($permitted);
+    [$mine] = inboxTicketRow($tenantId, anotherConversation($tenantId, 'sync-rg-mine'), 'open', ['assignee_id' => $permitted->identifier()]);
+    $person = fn (): string => App\Models\Customer::query()->create(['username' => '@fixture'.Str::lower(Str::random(8)), 'is_shell' => true, 'created_source' => 'telegram'])->identifier();
+    [$inside, $outside] = [$person(), $person()];
+    DB::table('tickets')->where('id', $mine->identifier())->update(['customer_id' => $inside]);
+    commitFixtures();
+
+    try {
+        $seed = fn (string $at, string $customerId, string $name): string => syncSeed($tenantId, $at, ['customer_id' => $customerId, 'history_id' => (string) Str::uuid7(), 'source' => 'staff'], $name);
+        $seed('30 seconds', $outside, 'customer.rg_flag.set');
+        $seed('29 seconds', $outside, 'customer.rg_flag.cleared');
+        $expected = [$seed('28 seconds', $inside, 'customer.rg_flag.set'), $seed('27 seconds', $inside, 'customer.rg_flag.cleared')];
+
+        expect(array_column(asTenant($tenant, fn (): array => syncReader()->since(null, $permitted))['events'], 'id'))
+            ->toBe($expected, 'the catch-up named a flagged customer outside the scope');
+    } finally {
+        asPlatformWorker(fn () => DB::connection('pgsql_platform')->table('events')->where('tenant_id', $tenantId)->delete());
+    }
+});
+
+it('Doc 08 BR-03: the flag events, and events that give the flag as their reason, reach only holders of customers.rg_flag.view — also inside a person\'s own scope; a holder still gets all of them', function (): void {
+    [$tenant] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    $own = inboxScopedActor('Own', 'Sync RG Own');
+    $all = inboxScopedActor('All', 'Sync RG All');
+    $permitted = ticketActor(['tickets.view', 'customers.rg_flag.view'], 'Sync RG Permitted');
+
+    $conversation = anotherConversation($tenantId, 'sync-rg');
+    [$ticket] = inboxTicketRow($tenantId, $conversation, 'open', ['assignee_id' => $own->identifier()]);
+    runListProjector(inboxSeedEvent('ticket.created', [
+        'tenant_id' => $tenantId, 'ticket_id' => $ticket->identifier(),
+        'conversation_id' => $conversation->identifier(), 'customer_id' => $ticket->customer_id,
+        'source' => 'agent', 'actor_type' => 'agent', 'actor_id' => null,
+    ]));
+    commitFixtures();
+
+    $subject = ['ticket_id' => $ticket->identifier(), 'conversation_id' => $conversation->identifier()];
+    $person = ['customer_id' => $ticket->customer_id, 'history_id' => (string) Str::uuid7()];
+
+    try {
+        $telling = [
+            syncSeed($tenantId, '30 seconds', $person + ['source' => 'staff'], 'customer.rg_flag.set'),
+            syncSeed($tenantId, '29 seconds', $person, 'customer.rg_flag.cleared'),
+            // The next three belong to the agent's OWN ticket: scope alone lets them through.
+            syncSeed($tenantId, '28 seconds', $person + ['conversation_id' => $conversation->identifier(), 'decision_id' => (string) Str::uuid7()], 'ai.rg.flagged'),
+            syncSeed($tenantId, '27 seconds', $subject + ['decision_id' => (string) Str::uuid7(), 'reason' => 'rg_risk'], 'ai.handoff.created'),
+            syncSeed($tenantId, '26 seconds', $subject + ['reason' => 'rg_flagged'], 'sms.skipped'),
+        ];
+        $ordinary = [
+            syncSeed($tenantId, '25 seconds', $subject + ['decision_id' => (string) Str::uuid7(), 'reason' => 'low_confidence'], 'ai.handoff.created'),
+            syncSeed($tenantId, '24 seconds', $subject + ['reason' => 'opted_out'], 'sms.skipped'),
+            syncSeed($tenantId, '23 seconds', ['channel' => 'telegram', 'channel_ref_id' => 'bot-sync-rg', 'status' => 'down'], 'channel.health.changed'),
+        ];
+
+        $seenBy = fn (App\Models\User $viewer): array => array_column(asTenant($tenant, fn (): array => syncReader()->since(null, $viewer))['events'], 'id');
+
+        expect($seenBy($own))->toBe($ordinary, 'an agent learned from the catch-up that the customer is flagged')
+            ->and($seenBy($all))->toBe($ordinary, 'scope All is not the RG permission')
+            ->and($seenBy($permitted))->toBe([...$telling, ...$ordinary], 'the RG-permitted person lost events');
+    } finally {
+        asPlatformWorker(fn () => DB::connection('pgsql_platform')->table('events')->where('tenant_id', $tenantId)->delete());
+    }
+});
+
+it('the safe default: an event with no ticket or conversation that nobody listed as company-wide is not sent — not even to scope All; the listed ones are', function (): void {
+    [$tenant] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    $viewer = ticketActor(['tickets.view', 'customers.rg_flag.view'], 'Sync Default Viewer');
+    commitFixtures();
+
+    try {
+        syncSeed($tenantId, '30 seconds', ['key' => 'x'], 'fixture.brand_new_kind');
+        syncSeed($tenantId, '29 seconds', ['user_id' => $viewer->identifier()], 'auth.password.changed');
+        syncSeed($tenantId, '28 seconds', ['customer_id' => (string) Str::uuid7(), 'reason' => 'x', 'rule_id' => null], 'customer.suppression.set');
+        $listed = [
+            syncSeed($tenantId, '27 seconds', ['channel' => 'telegram', 'channel_ref_id' => 'bot-default', 'status' => 'down'], 'channel.health.changed'),
+            syncSeed($tenantId, '26 seconds', ['bot_id' => 'b', 'connection_id' => 'c', 'account_user_id' => 'u'], 'telegram.connection.revoked'),
+            syncSeed($tenantId, '25 seconds', ['key' => 'fixture.setting']),
+        ];
+
+        expect(array_column(asTenant($tenant, fn (): array => syncReader()->since(null, $viewer))['events'], 'id'))->toBe($listed);
+    } finally {
+        asPlatformWorker(fn () => DB::connection('pgsql_platform')->table('events')->where('tenant_id', $tenantId)->delete());
+    }
+});
+
+it('A-31: an event that names two tickets is sent only when the person may see both — a merge or split never tells of the hidden one', function (): void {
+    [$tenant] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    $own = inboxScopedActor('Own', 'Sync Two Own');
+    $all = inboxScopedActor('All', 'Sync Two All');
+
+    $listed = function (string $key, ?string $assignee) use ($tenantId): string {
+        [$ticket] = inboxTicketRow($tenantId, anotherConversation($tenantId, $key), 'open', ['assignee_id' => $assignee]);
+        app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($ticket->identifier());
+
+        return $ticket->identifier();
+    };
+    $mine = $listed('sync-two-mine', $own->identifier());
+    $alsoMine = $listed('sync-two-also', $own->identifier());
+    $hidden = $listed('sync-two-hidden', null);
+    commitFixtures();
+
+    try {
+        $withHidden = [
+            syncSeed($tenantId, '30 seconds', ['source_ticket_id' => $mine, 'target_ticket_id' => $hidden], 'ticket.merged'),
+            syncSeed($tenantId, '29 seconds', ['source_ticket_id' => $hidden, 'target_ticket_id' => $mine], 'ticket.merged'),
+            syncSeed($tenantId, '28 seconds', ['source_ticket_id' => $mine, 'target_ticket_id' => $hidden], 'ticket.unmerged'),
+            syncSeed($tenantId, '27 seconds', ['origin_ticket_id' => $mine, 'new_ticket_id' => $hidden], 'ticket.split'),
+        ];
+        $bothMine = [
+            syncSeed($tenantId, '26 seconds', ['source_ticket_id' => $mine, 'target_ticket_id' => $alsoMine], 'ticket.merged'),
+            syncSeed($tenantId, '25 seconds', ['origin_ticket_id' => $mine, 'new_ticket_id' => $alsoMine], 'ticket.split'),
+        ];
+
+        $ids = fn (App\Models\User $viewer): array => array_column(asTenant($tenant, fn (): array => syncReader()->since(null, $viewer))['events'], 'id');
+        expect(array_values(array_intersect($ids($own), $withHidden)))->toBe([], 'the id of a ticket outside the scope reached the page')
+            ->and(array_values(array_intersect($ids($own), $bothMine)))->toBe($bothMine)
+            ->and(array_values(array_intersect($ids($all), [...$withHidden, ...$bothMine])))->toBe([...$withHidden, ...$bothMine]);
     } finally {
         asPlatformWorker(fn () => DB::connection('pgsql_platform')->table('events')->where('tenant_id', $tenantId)->delete());
     }

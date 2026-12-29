@@ -255,6 +255,43 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
+
+**Built**
+- **Catch-up after a lost connection (`GET /inbox/sync`):** an event without a ticket or conversation is sent to
+  everybody only when it is on a short list in `SyncReader` (channel health, Telegram connection state, a changed
+  setting). A new kind that nobody listed is not sent. An event that names two tickets (merge, undo of a merge, split)
+  is sent only when both are in the person's scope. The events of the gambling-help flag, and those that give it as
+  their reason, go only to a person with `customers.rg_flag.view`, asked fresh each time. A flag event names a customer
+  and no ticket; it is sent only when that customer is in the person's customer scope.
+- **Group actions (`POST /inbox/bulk`, "Retry the ones that failed", and "select all"):** each ticket passes the same
+  scope check as a single action, when the person clicks and again when the item runs, for all seven actions. A ticket
+  outside the scope is treated like one that does not exist: it is left out and the others are done; when nothing is
+  left, the answer is a refusal. The progress list shows no number for a ticket that is outside the scope by now.
+  The progress box shows how many tickets were left out, also after a retry, and it ends when nothing is left to do.
+- **"Select all":** the browser sends the name of a list and the filters in use; the server works out the rest for that
+  person. It now also works in "My open", "Mentions" and "Following", where it always answered "empty" before, and it
+  takes only what the filter bar shows. In a queue list it still answers "empty", as before.
+- **Gambling-help queue:** group "assign" and group "transfer" never take a ticket out of it, for anybody. A group
+  assign or transfer makes the same checks in the same order for every ticket, and a person without
+  `customers.rg_flag.view` reads one and the same reason on every ticket that was refused.
+  One ticket at a time, by a permitted person, stays possible (Doc 11 BR-02).
+- **Macros:** team and company macros need `macros.shared.manage`, to make one and to change one. A personal macro is
+  read, previewed and changed only by its owner. The sample tickets and the preview keep to the person's own scope.
+  The number on the workflow start page counts the same macros as the page behind it.
+
+**Proven** — `tests/Feature/Tickets/BulkScopeTest.php`, new tests in `tests/Feature/Inbox/SyncGoldenTest.php` and
+`tests/Feature/Workflow/ScreensTest.php`, one each in `tests/Browser/inbox-filter-bar.spec.ts` and `inbox-bulk.spec.ts`. The test of every repair was red on the old
+code. Deliberate breaks of the new code turned a test red. In the review two places had no test (the scope filter of
+"select all", the record of a refused shared macro); both have one now, and breaking them turns it red.
+
+**For the reader of the code** — a ticket that leaves the scope between the click and the run shows "Moved out of your
+scope while this was running" in the progress list; for assign and transfer only to a person with
+`customers.rg_flag.view`.
+
+**Open** — three new Amharic sentences need a native reader (`reason_group_not_changed`, `left_out`, `nothing_changed`
+in `lang/am/inbox.php`).
+
 ## LAUNCH PREP — THE INBOX UPDATES BY ITSELF (2026-12-28; Doc 07 FR-04, FR-29, T-02, T-07, EC-08; ADR 0033; not a document close-out)
 
 Owner order: new messages, new tickets, counts, and status or owner changes must appear without a refresh; plus the
@@ -320,6 +357,19 @@ answer; no news was lost. **Now** each question has a number and an answer older
 **Proven.** A new test forces that order: red on all four points before, green after. The unstable test `inbox-offline:259` also waits
 until the page is online before it cuts the connection; its check is unchanged. Output: `docs/evidence/older-sync-answer/`.
 **Not proven:** that this order caused the red GitHub runs. Their clock values fit it, but their logs hold no request times.
+
+## LAUNCH PREP — "DESELECT" AFTER "SELECT ALL" (2026-12-29; Doc 07 FR-13, EC-02, T-05; not a document close-out)
+
+**Built** — a ticket that is taken out with "Deselect" after "select all" is no longer part of the group action: the action
+goes to the tickets that are still marked on the page, and the bar shows that number. An answer to "select all" that comes
+after the person has changed the list, the filter or the selection is thrown away. The target of a group action is fixed
+when the action begins: the palette, the confirm box and the run use only that. Escape closes the confirm box and leaves
+the marks as they are.
+
+**Proven** — four new tests in `tests/Browser/inbox-bulk.spec.ts`, four in `tests/Browser/inbox-selection.spec.ts`. All eight
+were red on the old code, and each part of the check that is taken out turns its test red.
+
+**For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.
 
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
@@ -1107,6 +1157,7 @@ Output: `docs/evidence/seven-flaky-browser-tests/`.
 |---|---|
 | An email when a `PROBLEM` starts and one when it ends | The scheduler runs `ops:doctor --scheduled` every minute. Address: `ops.alert_email`, from `OPS_ALERT_EMAIL` (set it before a deployment, or deploy again after it); empty = no email and a `WARNING`. The paid scanner is tested once an hour |
 | No service can hold the emails back | Each look has a time limit, and a run as a whole (30 seconds; it is ended after 90). What is wrong on our side is told before anything outside is asked; when our own side was slow already (10 seconds), one email at the end tells everything |
+| The alarm does not stand in a line | It is the first command of the scheduler, and it runs beside the others. The check that every program makes at its start (Doc 03 FS-03) waits 3 seconds at most for the database; it still runs in every program and still writes its warning |
 | Few false and few repeated emails | An outside service that fails is asked once more, 2 seconds later. A problem starts at one number and is over at a lower one. What is over is told once, at the end of a run. The same lost replies, or chats without a ticket, are told again when they are at least twice as many and five more. After 4 emails in an hour, more changes of the same parts come in one email when the hour is over; any other part is still told at once. The numbers: `config/operations.php` |
 | The check now also writes | One row in an empty table of the framework, always taken back; `/health/platform` too, at most every 15 seconds for one web worker |
 | An address for an outside checker | `/health/platform`: `ok`, or `bad` with 503. Only "does the platform move now": database, both caches, workers, event relay, send lines, scheduler. Never a reason, never data; 60 times a minute for one address. Nothing is `bad` in the first 2 minutes after a start, where the machine tells when it started |
@@ -1116,24 +1167,28 @@ Output: `docs/evidence/seven-flaky-browser-tests/`.
 again, and nothing is called solved. An email that the mail server took without an answer counts as perhaps sent: the summary an hour
 later, at the latest, says how things are.
 
-**Proven.** `OpsAlertsTest`, `OpsDoctorMessageLinesTest`, `PlatformHealthTest`, `OpsDoctorTest`: red on the old code, green now. Each of 37
+**Proven.** `OpsAlertsTest`, `OpsDoctorMessageLinesTest`, `PlatformHealthTest`, `OpsDoctorTest`: red on the old code, green now. Each of 41
 rules was broken once on purpose, and a test noticed it. Output: `docs/evidence/platform-alerts/`. On the full Docker stack the event relay
 was stopped and started again: the address said `bad` and then `ok`, and two emails came. A normal scheduled run took 0.3 s there; with a
-file storage that never answers 12 s, with a database that never answers 64 s, and then one email at the start and one at
-the end. The whole server suite: 2,753 passed, 0 failed, 13 skipped by their own rules.
+file storage that never answers 12 s, with a database that never answers 36 s, and then one email at the start and one at
+the end. The whole server suite after the last change (`pest --exclude-group=soak`): 2,854 passed, 0 failed, 13 skipped by their own rules.
 `make gates` 17/17.
 
 **OPEN, for the owner to decide: Doc 18 NFR-03 (an alert within 1 minute from its condition) is NOT met.** The check runs every minute, but:
 - the event relay and the send lines: 1 to 2 minutes (92 seconds in the first drill), because 60 seconds without a sign of life count as stopped;
 - the virus scanner: up to 1 hour, because each look costs money;
-- a database that takes the connection and never answers: 1 minute for the run alone, and the other commands of the scheduler wait for it
-  first, so it can be several minutes more (read in the code, not measured). The outside checker sees that sooner;
+- a database that takes the connection and never answers: 69 seconds in the drill (one run takes about 36 seconds, and the next run can be
+  almost a minute away). `docs/evidence/platform-alerts/drill-frozen-database.txt`;
 - other lines wait longer on purpose (a reply 5 minutes).
 
 **Not proven, and known limits**
 - **Later list:** (1) when the queue cache takes the call and never answers, the first email can come only after 6 to 9 minutes (found in the
   lead's review); time limits for that cache are a repair of their own. (2) Messages that Telegram cannot deliver are a `WARNING` until 100
   wait. Better: a fresh error and waiting messages in three looks one after the other = a `PROBLEM`. Before the first real player.
+- **A full disk of the database** is noticed on the first run after it fills, not surely on every run; an email "the problem is over" can then
+  be wrong. A database that can be read and not changed is noticed on every run.
+- While the database does not answer, the other timers wait for it one after the other, and the line `scheduler` becomes a `PROBLEM` too. That is
+  true: the timers do not run then. How commands in the background behave on Laravel Cloud is looked at after the deployment (guide, chapter 8).
 - The write of each run costs the database about 110 KB of its own log (about 160 MB a day). The space is freed again every minute.
 - The time of one run on the live system, with real internet between the services, was not measured.
 - No email was sent through the live mail service. When the mail service stops, only somebody who runs `ops:doctor` sees it.

@@ -9,6 +9,7 @@ use App\Models\UserPermissionOverride;
 use App\Support\Rbac\CatalogBootCheck;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Symfony\Component\Process\Process;
 
 /**
  * T-01 storage physics (Doc 03 FR-02/FR-04/T-06, BR-01; rulings R-9/R-11) and
@@ -218,3 +219,50 @@ it('logs and IGNORES orphan DB keys — never enforces them (T-01, FS-03)', func
 it('reports a healthy catalog as empty — the check is quiet when nothing drifted (FS-03 positive control)', function () {
     expect(app(CatalogBootCheck::class)->run())->toBe([]);
 });
+
+it('does not hold the start of a program for long when the database takes the call and never answers', function () {
+    $silent = stream_socket_server('tcp://127.0.0.1:0');
+    $settings = config('database.connections.pgsql_platform');
+    $silently = ['host' => '127.0.0.1', 'port' => (int) substr((string) strrchr(stream_socket_get_name($silent, false), ':'), 1)] + $settings;
+    $said = [];
+    Log::listen(function ($line) use (&$said): void {
+        $said[] = $line->message;
+    });
+
+    config(['database.connections.pgsql_platform' => $silently]);
+    DB::purge('pgsql_platform');
+    try {
+        $from = hrtime(true);
+        expect(app(CatalogBootCheck::class)->run())->toBe([])
+            ->and((hrtime(true) - $from) / 1e9)->toBeLessThan(8.0)
+            ->and($said)->toContain('rbac.catalog.check_unavailable')
+            // The short wait is for this check only.
+            ->and(config('database.connections.pgsql_platform'))->toBe($silently);
+    } finally {
+        config(['database.connections.pgsql_platform' => $settings]);
+        DB::purge('pgsql_platform');
+        fclose($silent);
+    }
+    expect(app(CatalogBootCheck::class)->run())->toBe([])
+        ->and(DB::connection('pgsql_platform')->getConfig('options'))->toBe($settings['options'] ?? null)
+        ->and((string) DB::connection('pgsql_platform')->scalar('SHOW statement_timeout'))->toBe('0');
+});
+
+it('says in every kind of process that the check could not be made, and goes on', function (array $command, string $console) {
+    $silent = stream_socket_server('tcp://127.0.0.1:0');
+    $run = new Process([PHP_BINARY, ...$command], base_path(), [
+        'APP_ENV' => 'local', 'APP_RUNNING_IN_CONSOLE' => $console, 'LOG_CHANNEL' => 'stderr',
+        'DB_HOST' => '127.0.0.1', 'DB_PORT' => substr((string) strrchr(stream_socket_get_name($silent, false), ':'), 1),
+    ], timeout: 25);
+
+    try {
+        $run->run();
+        expect($run->getErrorOutput())->toContain('rbac.catalog.check_unavailable')
+            ->and($run->getExitCode())->toBe(0, $run->getErrorOutput());
+    } finally {
+        fclose($silent);
+    }
+})->with([
+    'a command' => [['artisan', 'list'], 'true'],
+    'a web process' => [['public/index.php'], 'false'], // as Octane starts its workers
+]);

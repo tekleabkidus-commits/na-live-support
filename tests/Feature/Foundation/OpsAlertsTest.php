@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Sleep;
+use Illuminate\Support\Str;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mailer\SentMessage;
@@ -358,9 +359,9 @@ it('closes the line of something that is gone, but not when it could not look', 
 });
 
 /** Runs the scheduled command in its own process (tests/Support/doctor-in-trouble.php). */
-function alertProcess(array $config, string $trouble = '', int $patience = 45, array $environment = []): Process
+function alertProcess(array $config, string $trouble = '', int $patience = 45, array $environment = [], array $platform = []): Process
 {
-    $run = new Process([PHP_BINARY, 'tests/Support/doctor-in-trouble.php', json_encode($config + ['operations.alert_email' => ALERT_FIXTURE_ADDRESS, 'mail.default' => 'array', 'trustedproxy.proxies' => '*'], JSON_THROW_ON_ERROR), $trouble], base_path(), $environment, timeout: $patience);
+    $run = new Process([PHP_BINARY, 'tests/Support/doctor-in-trouble.php', json_encode($config + ['operations.alert_email' => ALERT_FIXTURE_ADDRESS, 'mail.default' => 'array', 'trustedproxy.proxies' => '*'], JSON_THROW_ON_ERROR), $trouble, json_encode($platform, JSON_THROW_ON_ERROR)], base_path(), $environment, timeout: $patience);
     try {
         $run->run();
     } catch (ProcessSignaledException) {
@@ -859,12 +860,44 @@ it('is a registered setting of the platform, and no company can read the address
     });
 });
 
-it('runs every minute, after everything else, with a lock that ends by itself', function (): void {
-    $events = app(Schedule::class)->events();
-    $last = end($events);
-    expect($last->command)->toContain('ops:doctor --scheduled')
-        ->and($last->expression)->toBe('* * * * *')
-        ->and($last->withoutOverlapping)->toBeTrue()
-        ->and($last->expiresAt)->toBe(5)
-        ->and($last->runInBackground)->toBeFalse();
+it('runs every minute, before everything else and beside it, with a lock that ends by itself', function (): void {
+    $first = app(Schedule::class)->events()[0];
+    expect($first->command)->toContain('ops:doctor --scheduled')
+        ->and($first->expression)->toBe('* * * * *')
+        ->and($first->withoutOverlapping)->toBeTrue()
+        ->and($first->expiresAt)->toBe(5)
+        ->and($first->runInBackground)->toBeTrue();
+});
+
+it('tells about a silent database soon, although each program asks it something at its start', function (): void {
+    $silent = stream_socket_server('tcp://127.0.0.1:0');
+    $from = hrtime(true);
+    // Not as "testing": then the platform leaves out what it does at every other start.
+    $run = alertProcess(SHORT_WAITS, patience: 80, platform: ['APP_ENV' => 'local', 'DB_HOST' => '127.0.0.1', 'DB_PORT' => substr((string) strrchr(stream_socket_get_name($silent, false), ':'), 1)]);
+    $seconds = (hrtime(true) - $from) / 1e9;
+    fclose($silent);
+
+    expect($run->getExitCode())->toBe(0, $run->getOutput().$run->getErrorOutput())
+        ->and(implode("\n", json_decode($run->getOutput(), true)))->toContain('- database: ')
+        ->and($seconds)->toBeLessThan(25.0);
+});
+
+it('is started by the scheduler before a silent database holds the other commands', function (): void {
+    $silent = stream_socket_server('tcp://127.0.0.1:0');
+    $run = new Process([PHP_BINARY, 'artisan', 'schedule:run'], base_path(), [
+        'APP_ENV' => 'local', 'DB_HOST' => '127.0.0.1', 'DB_PORT' => substr((string) strrchr(stream_socket_get_name($silent, false), ':'), 1),
+        'OPS_ALERT_EMAIL' => '',
+        'REDIS_PREFIX' => 'na-test-schedule-'.Str::random(8).'-', // the locks of the real scheduler are not touched
+    ], timeout: 60);
+    $run->start();
+    $from = hrtime(true);
+    while (! str_contains($run->getOutput(), 'ops:doctor') && $run->isRunning() && (hrtime(true) - $from) / 1e9 < 20) {
+        usleep(100_000);
+    }
+    $said = $run->getOutput();
+    $run->stop(0);
+    fclose($silent); // what was started already ends now
+
+    expect(preg_match_all('/Running \\[(.*?)\\]/', $said, $started))->toBeGreaterThan(0, $said.$run->getErrorOutput())
+        ->and($started[1][0])->toContain('ops:doctor --scheduled');
 });
