@@ -462,6 +462,7 @@ return [
         'reason_channel_unreachable_hold' => 'ቻናሉ አይደረስም — በራስ-ሰር በፍጹም አይዘጋም',
         'reason_spam_terminal' => 'አይፈለጌ ተብሎ ተመልክቷል — የመጨረሻ ነው፣ አይቀየርም',
         'reason_target_out_of_scope' => 'ይህ ሲሄድ ከወሰንዎ ውጭ ተዛውሯል',
+        'reason_group_not_changed' => 'ይህን ቲኬት በቡድን መቀየር አልተቻለም — ቲኬቱን ይክፈቱ',
         'reason_other' => 'ይህ አልተሳካም — ሙሉውን ታሪክ ለማየት ቲኬቱን ይክፈቱ',
     ],
     // FR-31 (step 13): the ? overlay — labels for the one binding map

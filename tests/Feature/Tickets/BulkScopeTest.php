@@ -284,3 +284,96 @@ it('Doc 11 BR-02 / N-11: no group action takes a ticket out of the gambling-help
         ->toBe([$rg->identifier() => 'operation_refused', $plain->identifier() => null])
         ->and(bulkScopeRow($rg))->toBe($before, 'a group action moved a gambling-help ticket');
 })->with(['transfer', 'assign']);
+
+/** Runs one group action and returns [the reason stored for each ticket, the reasons the summary event carries].
+ *
+ * @param  list<Ticket>  $tickets
+ * @param  array<string, mixed>  $params
+ * @return array{0: list<string|null>, 1: list<string|null>}
+ */
+function bulkReasons(User $actor, string $action, array $tickets, array $params, ?Closure $beforeRun = null): array
+{
+    Queue::fake();
+    Event::fake([RealtimePush::class]);
+    $jobId = app(BulkOperation::class)->submit($actor, $action, array_map(fn (Ticket $t): string => $t->identifier(), $tickets), $params);
+    $beforeRun?->__invoke();
+    app()->call([new App\Jobs\Tickets\TicketBulkJob($jobId), 'handle']);
+    $summary = json_decode((string) DB::table('outbox')->where('name', 'ticket.bulk_completed')->whereRaw("payload->>'bulk_job_id' = ?", [$jobId])->value('payload'), true, 16, JSON_THROW_ON_ERROR);
+
+    return [
+        DB::table('ticket_bulk_job_items')->where('bulk_job_id', $jobId)->orderBy('position')->pluck('failure_reason')->all(),
+        array_column($summary['failed'], 'reason'),
+    ];
+}
+
+/** One ticket in the gambling-help queue and one in an ordinary queue, both assigned to the person.
+ *
+ * @return array{0: Ticket, 1: Ticket}
+ */
+function bulkRgPair(string $tenantId, User $owner): array
+{
+    app(App\Domain\Org\Seeding\OrganizationSeeder::class)->seed();
+    $made = [];
+    foreach (['rg' => true, 'plain' => false] as $key => $isRg) {
+        [$ticket] = inboxTicketRow($tenantId, anotherConversation($tenantId, 'bulk-pair-'.$key), 'open', ['assignee_id' => $owner->identifier()]);
+        DB::table('tickets')->where('id', $ticket->identifier())->update(['queue_id' => DB::table('queues')->where('is_rg', $isRg)->value('id')]);
+        $made[] = $ticket;
+    }
+
+    return $made;
+}
+
+it('Doc 08 BR-03: when a group action refuses tickets for different causes, a person without the RG right reads one and the same reason on each', function (string $action): void {
+    [$tenant] = ticketFixture('open');
+    bindTenant($tenant);
+    $actor = bulkScopeActor('Own', 'Bulk Neutral '.$action);
+    [$rg, $plain] = bulkRgPair($tenant->identifier(), $actor);
+    $before = bulkScopeRow($rg);
+
+    // The ordinary ticket is refused because it left the scope after the click.
+    $reasons = bulkReasons($actor, $action, [$rg, $plain], bulkScopeParams($action, $actor),
+        fn () => DB::table('tickets')->where('id', $plain->identifier())->update(['assignee_id' => User::factory()->create()->identifier()]));
+
+    expect($reasons)->toBe([['group_not_changed', 'group_not_changed'], ['group_not_changed', 'group_not_changed']])
+        ->and(bulkScopeRow($rg))->toBe($before);
+})->with(['transfer', 'assign']);
+
+it('a group action that cannot work at all answers the same for every ticket, with and without the RG right', function (string $action, bool $permitted, string $case): void {
+    [$tenant] = ticketFixture('open');
+    bindTenant($tenant);
+    $actor = bulkScopeActor('All', 'Bulk Impossible '.$action.$case);
+    $permissions = (array) $actor->role()->first()?->getAttribute('permissions');
+    if ($permitted) {
+        $permissions = [...$permissions, 'customers.rg_flag.view', 'supervision.reassign'];
+    }
+    if ($case === 'no permission') {
+        $permissions = array_values(array_diff($permissions, ['tickets.assign', 'tickets.department.change']));
+    }
+    $actor->role()->first()?->update(['permissions' => $permissions]);
+    app(CapabilityCacheInvalidator::class)->forgetUser($actor);
+    [$rg, $plain] = bulkRgPair($tenant->identifier(), $actor);
+
+    $params = match ($case) {
+        'no permission' => bulkScopeParams($action, $actor),
+        'no parameters' => [],
+        default => ['assignee_id' => (string) Str::uuid7(), 'department_id' => ' '],
+    };
+    [$stored, $sent] = bulkReasons($actor, $action, [$rg, $plain], $params);
+
+    expect($stored[0])->not->toBeNull()
+        ->and($stored[0])->toBe($stored[1], 'the answer tells which ticket is in the gambling-help queue')
+        ->and($sent)->toBe($stored)
+        ->and($stored[0] === 'group_not_changed')->toBe(! $permitted);
+})->with(['transfer', 'assign'])->with([false, true])->with(['impossible target', 'no parameters', 'no permission']);
+
+it('a refused group action leaves nothing behind for the gambling-help ticket: no event, no audit entry', function (string $action): void {
+    [$tenant] = ticketFixture('open');
+    bindTenant($tenant);
+    $actor = bulkScopeActor('All', 'Bulk Traces '.$action);
+    [$rg] = bulkRgPair($tenant->identifier(), $actor);
+
+    bulkReasons($actor, $action, [$rg], bulkScopeParams($action, $actor));
+
+    expect(DB::table('outbox')->whereIn('name', ['ticket.assigned', 'ticket.transferred'])->whereRaw("payload->>'ticket_id' = ?", [$rg->identifier()])->count())->toBe(0)
+        ->and(DB::table('audit_log')->whereIn('action_key', ['ticket.assigned', 'ticket.transferred'])->where('entity_id', $rg->identifier())->count())->toBe(0);
+})->with(['transfer', 'assign']);

@@ -488,6 +488,7 @@ return [
         'reason_channel_unreachable_hold' => 'Channel unreachable — never auto-closes',
         'reason_spam_terminal' => 'Marked spam — final, cannot be changed',
         'reason_target_out_of_scope' => 'Moved out of your scope while this was running',
+        'reason_group_not_changed' => 'This ticket could not be changed as part of a group — open the ticket',
         'reason_other' => 'This one failed — open the ticket for the full story',
     ],
     // FR-31 (step 13): the ? overlay — labels for the one binding map
