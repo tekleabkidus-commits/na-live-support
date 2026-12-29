@@ -87,7 +87,8 @@ it('group assign / transfer: a held ticket fails as its own item with the neutra
     $jobId = app(BulkOperation::class)->submit($actor, $action, [$held->identifier(), $ordinary->identifier()], $params);
     runBulkJob($jobId);
 
-    expect(bulkItemResults($jobId))->toBe([['failed', 'operation_refused'], ['ok', null]])
+    // Doc 08 BR-03: a person without the RG right reads the ONE reason every refused move gets; RG staff read the neutral code.
+    expect(bulkItemResults($jobId))->toBe([['failed', $who === 'rg' ? 'operation_refused' : 'group_not_changed'], ['ok', null]])
         ->and(whereItSits($held))->toBe($before)
         ->and(DB::table('audit_log')->where('action_key', 'routing.manual_reassign')->where('entity_id', $held->identifier())->count())->toBe(0);
 })->with(['assign', 'transfer'])
@@ -111,6 +112,7 @@ it('group assign / transfer: a flagged customer\'s ticket that has NO queue yet 
     $jobId = app(BulkOperation::class)->submit($actor, $action, [$unplaced->identifier(), $ordinary->identifier()], $params);
     runBulkJob($jobId);
 
-    expect(bulkItemResults($jobId))->toBe([['failed', 'operation_refused'], ['ok', null]])
+    // Doc 08 BR-03: a person without the RG right reads the ONE reason every refused move gets; RG staff read the neutral code.
+    expect(bulkItemResults($jobId))->toBe([['failed', $who === 'rg' ? 'operation_refused' : 'group_not_changed'], ['ok', null]])
         ->and(whereItSits($unplaced))->toBe($before);
 })->with(['assign', 'transfer'])->with(['plain staff' => 'plain', 'RG-permitted staff' => 'rg']);
