@@ -101,6 +101,24 @@ it('EC-11: simultaneous edits are LAST-WRITE-WINS with the honest conflict flag 
         ->and(DB::table('audit_log')->where('action_key', 'customer.updated')->count())->toBe(2);
 });
 
+it('EC-11/C-11: two edits in the same second — the conflict names the LATER colleague', function (): void {
+    $tenant = createTenant();
+    $customerId = enforcedCustomer($tenant->identifier(), '2026-06-01 10:00:00+00');
+    $profile = app(CustomerProfile::class);
+    foreach (['Fixture First', 'Fixture Second'] as $name) {
+        $colleague = inboxScopedActor('All', 'Fixture Editor');
+        $colleague->forceFill(['name' => $name])->save();
+        $profile->update($customerId, ['display_name' => $name.' version'], $colleague->identifier());
+    }
+    expect(DB::table('audit_log')->where('action_key', 'customer.updated')->count())->toBe(2)
+        ->and(DB::table('audit_log')->where('action_key', 'customer.updated')->distinct()->count('occurred_at'))->toBe(1); // or this proves nothing
+
+    $result = $profile->update($customerId, ['display_name' => 'Agent C version'], (string) Str::uuid7(), '2026-06-01 09:00:00+00');
+
+    expect($result['conflict'] ?? null)->toBeTrue()
+        ->and($result['conflict_with'] ?? null)->toBe('Fixture Second');
+});
+
 it('A-37: the unchanged-value autosave is the SERVICE\'s own noop — null return, no event, no audit — and the door declares it (audit.noop passes the middleware)', function (): void {
     $tenant = createTenant();
     $tenantId = $tenant->identifier();
