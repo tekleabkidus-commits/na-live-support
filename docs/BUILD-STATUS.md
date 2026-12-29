@@ -274,6 +274,17 @@ answer; no news was lost. **Now** each question has a number and an answer older
 until the page is online before it cuts the connection; its check is unchanged. Output: `docs/evidence/older-sync-answer/`.
 **Not proven:** that this order caused the red GitHub runs. Their clock values fit it, but their logs hold no request times.
 
+## LAUNCH PREP — "DESELECT" AFTER "SELECT ALL" (2026-12-29; Doc 07 FR-13, EC-02, T-05; not a document close-out)
+
+**Built** — a ticket that is taken out with "Deselect" after "select all" is no longer part of the group action: the action
+goes to the tickets that are still marked on the page, and the bar shows that number. An answer to "select all" that comes
+after the person has changed the list, the filter or the selection is thrown away.
+
+**Proven** — one new test in `tests/Browser/inbox-bulk.spec.ts`, four in `tests/Browser/inbox-selection.spec.ts`. All five
+were red on the old code, and each part of the check that is taken out turns its test red.
+
+**For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
