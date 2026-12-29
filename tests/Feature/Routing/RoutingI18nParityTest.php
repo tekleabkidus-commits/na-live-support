@@ -74,7 +74,7 @@ it('§14: every record sentence code the writers emit has a routing.record key i
         'strategy.none', 'strategy.rr', 'strategy.load', 'strategy.first',
         'strategy.skill.matched', 'strategy.skill.dropped_starved', 'strategy.skill.dropped_nearest', 'strategy.skill.hold', 'strategy.skill.none',
         'assign.ok', 'assign.at_capacity', 'assign.claimed', 'assign.out_of_scope',
-        'wait', 'engine_error', 'courtesy_hold', 'manual_reassign', 'rescue_return', 'no_boosts',
+        'wait', 'engine_error', 'engine_error_held', 'engine_error_unplaced', 'courtesy_hold', 'manual_reassign', 'rescue_return', 'no_boosts',
     ];
     foreach (['en', 'am'] as $locale) {
         $flat = routingFlat($locale, 'routing');

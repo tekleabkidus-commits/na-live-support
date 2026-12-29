@@ -26,6 +26,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class ParkedWithError
 {
+    private const STREAK_WINDOW = 50;
+
     private const OPEN_FAMILY = ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'];
 
     public function isParked(string $ticketId): bool
@@ -60,5 +62,30 @@ final class ParkedWithError
         );
 
         return array_map(static fn (object $row): string => $row->id, $rows);
+    }
+
+    /**
+     * How many times IN A ROW the ticket's newest routing runs ended parked, and when the last one was
+     * (database time). A pass that tries a parked ticket again reads this to wait and to stop.
+     * The count looks at the newest self::STREAK_WINDOW records only.
+     *
+     * @return array{times: int, last_at: ?string} times = 0 and last_at = null when the newest record is not a parked one
+     */
+    public function streak(string $ticketId): array
+    {
+        /** @var list<object{outcome: string, at: string}> $rows */
+        $rows = DB::select(
+            'SELECT outcome, at FROM routing_decisions WHERE ticket_id = ? ORDER BY at DESC, id DESC LIMIT '.self::STREAK_WINDOW,
+            [$ticketId],
+        );
+        $times = 0;
+        foreach ($rows as $row) {
+            if ($row->outcome !== 'parked_error') {
+                break;
+            }
+            $times++;
+        }
+
+        return ['times' => $times, 'last_at' => $times > 0 ? $rows[0]->at : null];
     }
 }

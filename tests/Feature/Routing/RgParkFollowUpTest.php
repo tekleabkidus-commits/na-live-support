@@ -83,6 +83,11 @@ it('FS-04 never looping: a ticket whose routing fails every time leaves the head
 
     // The one way to ask.
     $parked = app(ParkedWithError::class);
+    expect($parked->streak($bad->identifier())['times'])->toBe(1)
+        ->and($parked->streak($bad->identifier())['last_at'])->not->toBeNull()
+        ->and($parked->streak($good->identifier()))->toBe(['times' => 0, 'last_at' => null]);
+    expect(app(RoutingPipeline::class)->route($bad->fresh() ?? $bad, 'unassigned')['outcome'])->toBe('parked_error');   // a ticket event tries again and fails again
+    expect($parked->streak($bad->identifier())['times'])->toBe(2, 'two failed runs in a row');
     expect($parked->isParked($bad->identifier()))->toBeTrue()
         ->and($parked->isParked($good->identifier()))->toBeFalse()
         ->and($parked->among([$good->identifier(), $bad->identifier()]))->toBe([$bad->identifier()]);
@@ -143,8 +148,18 @@ it('"held" is said only after the placement succeeded: when the placement fails,
     $audit = rgParkAudit($ticket);
     expect($audit['rg_held'])->toBeFalse('the audit row says "held" for a ticket that was not placed')
         ->and($audit['parked_queue_id'])->toBeNull();
-    $record = (string) DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->where('outcome', 'parked_error')->value('record');
-    expect($record)->not->toContain('engine_error_held');
+    // The THIRD sentence: true, and the same for an RG ticket and an ordinary one.
+    $step = followUpErrorStep($result['record_id']);
+    $other = rgParkTicket(rgFlag: false);
+    $otherStep = followUpErrorStep(app(RoutingPipeline::class)->route($other, 'created')['record_id']);
+    expect($step)->toBe($otherStep)
+        ->and($step['code'])->toBe('engine_error_unplaced')
+        ->and($step['held'])->toBeFalse()
+        ->and($step['outcome'])->not->toContain('parked in the department default');
+    foreach (['en', 'am'] as $locale) {
+        $text = (string) trans('routing.record.engine_error_unplaced', [], $locale);
+        expect($text)->not->toBe('routing.record.engine_error_unplaced')->and($text)->not->toMatch('/\\bRG\\b|responsible|gambl|gaming|ኃላፊነት/iu');
+    }
 });
 
 it('a DELETED queue counts as no queue: when the RG check fails, the ticket is not kept in it — it goes to the default', function () {

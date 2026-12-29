@@ -289,6 +289,7 @@ final class RoutingPipeline
         $rgHeld = false;
         $rgCheckFailed = false;
         $hadQueue = false;
+        $unplaced = false;
         try {
             $current = $this->currentQueue($ticket);
             $parked = $current === null ? null : ['queue_id' => $current['queue_id'], 'department_id' => $current['department_id']];
@@ -315,6 +316,7 @@ final class RoutingPipeline
             $parked = $target ?? $parked;
             $rgHeld = $rgTarget !== null;   // said only AFTER the placement: a failed placement must not be recorded as "held"
         } catch (Throwable $inner) {
+            $unplaced = true;
             Log::error('routing: parking failed too', ['ticket_id' => $ticket->identifier(), 'error' => $inner->getMessage()]);
         }
         if (! $defaultAsked) {
@@ -333,9 +335,13 @@ final class RoutingPipeline
         }
         // ONE text for both cases (kept for the RG team / check failed): two texts would tell the cases apart.
         $held = $rgHeld || ($rgCheckFailed && $hadQueue);   // a ticket with no queue went to the default: the default text is the true one
-        $record->step('engine_error', ['error_class' => $e::class, 'held' => $held], $held
-            ? 'ENGINE ERROR — the ticket was not moved to the default queue (FS-04); queryable, alerted'
-            : 'ENGINE ERROR — parked in the department default (FS-04); queryable, alerted', $held ? 'engine_error_held' : null);
+        // A THIRD true sentence when the parking itself failed: the ticket is where it was (the same text for every ticket).
+        [$text, $code] = match (true) {
+            $unplaced => ['ENGINE ERROR — the ticket could not be placed in a queue; it stays where it was (FS-04); queryable, alerted', 'engine_error_unplaced'],
+            $held => ['ENGINE ERROR — the ticket was not moved to the default queue (FS-04); queryable, alerted', 'engine_error_held'],
+            default => ['ENGINE ERROR — parked in the department default (FS-04); queryable, alerted', null],
+        };
+        $record->step('engine_error', ['error_class' => $e::class, 'held' => $held && ! $unplaced], $text, $code);
         $this->audit->record('routing.engine_error_parked', 'ticket', $ticket->identifier(), AuditActor::System, [
             'ticket_id' => $ticket->identifier(), 'default_queue_id' => $default['queue_id'] ?? null, 'error_class' => $e::class,
             'parked_queue_id' => $parked['queue_id'] ?? null, 'rg_held' => $rgHeld, 'rg_check_failed' => $rgCheckFailed,

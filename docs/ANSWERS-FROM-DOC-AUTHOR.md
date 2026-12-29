@@ -3438,3 +3438,18 @@ somebody opens the ticket by hand. EC-08 is unchanged for replies written in the
 
 No ruling was needed for the other cases: FR-01's source list has no owner phone message, FR-08 and EC-09 say "customer
 message". So an owner phone message never creates a ticket and never reopens a closed one.
+
+## RULING THROUGH THE ADVISOR — is a ticket parked after an engine error tried again? (2026-12-29; Doc 11 FS-04, ADR 0036)
+
+**The question.** Doc 11 FS-04 says such a ticket is "never lost, never looping" and that the state is "queryable".
+It does not say whether routing tries the ticket again by itself.
+
+**Ruling (advisor, for the owner, on a technical point where the document is silent; the owner is told).**
+
+1. The dispatcher never tries it again by itself: the ticket leaves the waiting set and stays in its queue. A person, or a
+   ticket event (unassign, reopen, transfer, a rule), moves it. This is the safe reading of "never looping".
+2. Later addition, built with the every-minute consistency pass and not here: that pass may send a parked ticket through
+   routing again after a fixed wait of **10 minutes**, at most **3 times**; after that it stays for a person.
+
+`App\Domain\Routing\Record\ParkedWithError` answers both questions from `routing_decisions`, with no new column:
+`isParked()` / `among()` (parked now) and `streak()` (how many times in a row, and when last).
