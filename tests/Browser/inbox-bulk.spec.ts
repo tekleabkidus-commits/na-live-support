@@ -252,6 +252,50 @@ test('C15 all-ok: the bar\'s Priority arms the HOUSE palette for the whole selec
     await expect(drawer).toHaveCount(0);
 });
 
+test('C15 left out: the drawer counts the tickets that the server left out, and when nothing is left the drawer says so and ends', async ({
+    page,
+}) => {
+    await openUnassigned(page);
+    // "Some left out" is the real answer of the door; "all left out" is the select-all door's answer.
+    const drawer = page.getByTestId('bulk-progress-drawer');
+    const leftOut = page.getByTestId('bulk-progress-left-out');
+    const run = async (): Promise<void> => {
+        await selectRow(page, headRow(3).id);
+        await selectRow(page, headRow(4).id);
+        await page.getByTestId('bulk-priority').click();
+        await page.locator('[data-testid="action-palette-item"]', { hasText: 'Normal' }).click();
+        await expect(drawer).toBeVisible();
+    };
+
+    await page.route('**/inbox/bulk', async (route) => {
+        // One more ticket than the page shows, one that does not exist here.
+        const body = route.request().postDataJSON() as { ticket_ids: string[] };
+        body.ticket_ids.push('00000000-0000-7000-8000-000000000001');
+        await route.continue({ postData: JSON.stringify(body) });
+    });
+    await run();
+    await expect(leftOut).toHaveText('1 left out — no longer in your list');
+    await expect(page.getByTestId('bulk-progress-done')).toHaveText('2 of 2 done', {
+        timeout: 30_000,
+    });
+    await page.getByTestId('bulk-progress-close').click();
+    await page.unroute('**/inbox/bulk');
+
+    await page.route('**/inbox/bulk', (route) =>
+        route.fulfill({ json: { resolved: 0, skipped: 2, bulk_job_ids: [] } }),
+    );
+    await run();
+    await expect(leftOut).toHaveText('2 left out — no longer in your list');
+    await expect(page.getByTestId('bulk-progress-announcer')).toHaveText(
+        '2 left out — no longer in your list',
+    );
+    // Nothing runs: no Stop, no bar that never moves.
+    await expect(page.getByTestId('bulk-progress-stop')).toHaveCount(0);
+    await expect(page.getByTestId('bulk-progress-done')).toHaveCount(0);
+    await page.getByTestId('bulk-progress-close').click();
+    await expect(drawer).toHaveCount(0);
+});
+
 test('C15 failures + retry, then C16 over the 50 line: close refuses per item with the reason NAMED on the row by ticket number; Retry re-batches exactly the failed; "select all" mints the server count and the wide close is TYPED, not clicked; the drawer is the 375 sheet', async ({
     page,
 }) => {

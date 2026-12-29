@@ -470,6 +470,7 @@ return [
         'tally_ok_priority' => ':count changed',
         'tally_failed' => ':count failed',
         'tally_waiting' => ':count waiting',
+        'left_out' => ':count left out — no longer in your list',
         'retry_failed' => 'Retry the :count that failed',
         'stop' => 'Stop',
         'stopping' => 'Stopping…',

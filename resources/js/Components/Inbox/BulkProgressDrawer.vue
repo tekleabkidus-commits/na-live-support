@@ -28,7 +28,9 @@ type BulkJob = {
 
 const props = defineProps<{
     open: boolean;
+    // Empty when the server left out every selected ticket: nothing runs, nothing to poll.
     jobIds: string[];
+    skipped: number;
     action: string;
     mobile?: boolean;
     t: Record<string, string>;
@@ -56,7 +58,9 @@ const percent = computed(() =>
     total.value === 0 ? 0 : Math.floor((done.value / total.value) * 100),
 );
 const running = computed(
-    () => jobs.value.length === 0 || jobs.value.some((j) => j.status !== 'completed'),
+    () =>
+        props.jobIds.length > 0 &&
+        (jobs.value.length === 0 || jobs.value.some((j) => j.status !== 'completed')),
 );
 const failedRows = computed(() => jobs.value.flatMap((j) => j.failed));
 // A row without a number is outside this person's scope by now: the server would not retry it.
@@ -72,6 +76,9 @@ const fill = (key: string, replacements: Record<string, string>): string => {
 };
 
 const title = computed(() => fill('running_' + props.action, { count: String(total.value) }));
+const leftOut = computed(() =>
+    props.skipped > 0 ? fill('left_out', { count: String(props.skipped) }) : '',
+);
 
 // "about 20 s left" — the one client estimate, honest about being one.
 const timeLeft = computed(() => {
@@ -117,6 +124,7 @@ watch(
         if (timer) clearTimeout(timer);
         jobs.value = [];
         announcedQuarter = 0;
+        announcement.value = props.open ? leftOut.value : '';
         if (props.open && props.jobIds.length > 0) {
             startedAt = Date.now();
             void poll();
@@ -219,13 +227,21 @@ async function retryFailed(): Promise<void> {
         </div>
 
         <div class="px-3.5 pb-3.5">
-            <p class="mt-1 text-xs" data-testid="bulk-progress-done">
+            <p v-if="leftOut" class="mt-1 text-xs" data-testid="bulk-progress-left-out">
+                {{ leftOut }}
+            </p>
+            <p v-if="jobIds.length > 0" class="mt-1 text-xs" data-testid="bulk-progress-done">
                 {{ fill('done_of', { done: String(done), total: String(total) }) }}
             </p>
-            <p class="text-[11px]" :style="{ color: 'var(--ds-text-muted)' }">
+            <p
+                v-if="jobIds.length > 0"
+                class="text-[11px]"
+                :style="{ color: 'var(--ds-text-muted)' }"
+            >
                 {{ percent }}%<template v-if="timeLeft"> · {{ timeLeft }}</template>
             </p>
             <div
+                v-if="jobIds.length > 0"
                 class="mt-1.5 h-1.5 overflow-hidden rounded-full"
                 :style="{ background: 'var(--ds-inset-bg)' }"
             >
@@ -236,7 +252,11 @@ async function retryFailed(): Promise<void> {
             </div>
 
             <!-- ✓ closed · ✕ failed · waiting -->
-            <p class="mt-2 flex flex-wrap gap-x-3 text-[11.5px]" data-testid="bulk-progress-tally">
+            <p
+                v-if="jobIds.length > 0"
+                class="mt-2 flex flex-wrap gap-x-3 text-[11.5px]"
+                data-testid="bulk-progress-tally"
+            >
                 <span>✓ {{ fill('tally_ok_' + action, { count: String(ok) }) }}</span>
                 <span v-if="failedCount > 0" :style="{ color: 'var(--ds-danger-strong)' }">
                     ✕ {{ fill('tally_failed', { count: String(failedCount) }) }}

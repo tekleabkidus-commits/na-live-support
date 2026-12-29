@@ -985,7 +985,7 @@ function actionHeaders(): Record<string, string> {
 const paletteBulk = ref(false);
 const bulkPending = ref<{ action: string; params: Record<string, unknown> } | null>(null);
 const bulkConfirm = ref<{ action: string; count: number; openWindows: number | null } | null>(null);
-const bulkDrawer = ref<{ jobIds: string[]; action: string } | null>(null);
+const bulkDrawer = ref<{ jobIds: string[]; skipped: number; action: string } | null>(null);
 
 function bulkCount(): number {
     return list.selectionToken?.count ?? list.selected.length;
@@ -1081,8 +1081,12 @@ async function executeBulk(): Promise<void> {
               }),
           });
     if (response.ok) {
-        const body = (await response.json()) as { bulk_job_ids: string[] };
-        bulkDrawer.value = { jobIds: body.bulk_job_ids, action: pending.action };
+        const body = (await response.json()) as { skipped: number; bulk_job_ids: string[] };
+        bulkDrawer.value = {
+            jobIds: body.bulk_job_ids,
+            skipped: body.skipped,
+            action: pending.action,
+        };
         list.clearSelection();
         connection.viewRefetchTick += 1;
     } else {
@@ -1095,7 +1099,7 @@ async function executeBulk(): Promise<void> {
 
 function onBulkRetried(newJobIds: string[]): void {
     const action = bulkDrawer.value?.action ?? 'close';
-    bulkDrawer.value = { jobIds: newJobIds, action };
+    bulkDrawer.value = { jobIds: newJobIds, skipped: 0, action };
 }
 
 // After any row action: refetch the view (the row may move or leave) and
@@ -1334,6 +1338,7 @@ function dismissCoach(): void {
         <BulkProgressDrawer
             :open="bulkDrawer !== null"
             :job-ids="bulkDrawer?.jobIds ?? []"
+            :skipped="bulkDrawer?.skipped ?? 0"
             :action="bulkDrawer?.action ?? 'close'"
             :mobile="isMobile"
             :t="t.bulk"
