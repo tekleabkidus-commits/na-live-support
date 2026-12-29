@@ -175,6 +175,13 @@ final class CustomerMerge
      */
     public function compensate(string $snapshotId): void
     {
+        // A plain query first, before any transaction. When the connection was lost inside a chunk, this
+        // query makes Laravel connect again. A BEGIN cannot: on the dead connection it answers "There is
+        // already an active transaction", which Laravel does not read as a lost connection.
+        if (DB::table('customer_merge_snapshots')->where('id', $snapshotId)->doesntExist()) {
+            return;
+        }
+
         $snapshot = DB::transaction(function () use ($snapshotId): ?object {
             $snapshot = $this->restore($snapshotId);
             if ($snapshot !== null) {

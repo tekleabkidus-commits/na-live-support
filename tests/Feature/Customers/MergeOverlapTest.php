@@ -142,6 +142,34 @@ it('while somebody else merges a profile, its identity cannot be unlinked: the p
     $unlink()->assertOk()->assertJsonPath('moved_conversations', 1);
 });
 
+it('an identity that a merge moved just before the unlink got its turn is not unlinked from the wrong profile', function (): void {
+    $s = overlapScene();
+    $identity = (string) new Symfony\Component\Uid\UuidV7;
+    DB::table('customer_identities')->insert([
+        'id' => $identity, 'tenant_id' => DB::table('customers')->where('id', $s['a'])->value('tenant_id'), 'customer_id' => $s['a'], 'channel' => 'telegram', 'external_user_id' => 'chat-a',
+        'type' => 'telegram', 'value' => 'chat-a', 'source' => 'channel_auto', 'metadata' => '{}', 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    $moved = false;
+    DB::connection()->beforeExecuting(function (string $sql) use ($s, $identity, &$moved): void {
+        if (! $moved && str_contains($sql, 'pg_try_advisory_lock')) {
+            $moved = true;
+            DB::table('customer_identities')->where('id', $identity)->update(['customer_id' => $s['b']]);
+        }
+    });
+
+    expect(fn () => app(App\Domain\Customers\Identity\UnlinkIdentity::class)->unlink($identity, 'fixture: shared account', $s['actor']))
+        ->toThrow(App\Domain\Customers\Merge\MergeRunning::class);
+    expect($moved)->toBeTrue()
+        ->and(DB::table('customer_identities')->where('id', $identity)->value('customer_id'))->toBe($s['b']);
+});
+
+it('when the work breaks its own transaction, its error is the one that is shown', function (): void {
+    ['a' => $a] = overlapScene();
+
+    expect(fn () => app(MergeLock::class)->hold([$a], fn () => DB::select('SELECT 1/0')))
+        ->toThrow(Illuminate\Database\QueryException::class, 'division by zero');
+});
+
 it('a merge that failed, was refused or has ended holds nothing any more', function (): void {
     $s = overlapScene();
     $free = fn (): ?string => secondRequest(fn () => app(MergeLock::class)->hold([$s['a'], $s['b'], $s['c']], fn () => null));
