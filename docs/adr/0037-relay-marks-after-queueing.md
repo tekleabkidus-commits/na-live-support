@@ -1,4 +1,4 @@
-# 0036 — The outbox relay marks a row only after its consumers are queued
+# 0037 — The outbox relay marks a row only after its consumers are queued
 
 ## Status
 Accepted — owner ruling through the advisor session, 2026-12-29. Amends ADR 0011.

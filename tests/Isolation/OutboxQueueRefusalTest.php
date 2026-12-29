@@ -14,7 +14,7 @@ use Symfony\Component\Process\Process;
 
 /*
 |--------------------------------------------------------------------------
-| ADR 0036 — a row is marked relayed only after the queue took its consumers
+| ADR 0037 — a row is marked relayed only after the queue took its consumers
 |--------------------------------------------------------------------------
 |
 | Doc 01 T-03: "reads batches, pushes to the event queues, marks relayed" — and
@@ -80,7 +80,7 @@ function queuedEventIds(QueueFake $queue, string $consumer): array
     return array_values($queue->pushed($consumer)->map(static fn (object $job): string => $job->eventId)->all());
 }
 
-it('does not mark a row relayed when the queue refused its consumer, and queues it on the next pass (ADR 0036, T-03)', function (): void {
+it('does not mark a row relayed when the queue refused its consumer, and queues it on the next pass (ADR 0037, T-03)', function (): void {
     [$tenant, $conversation] = ticketFixture('open');
     $tenantId = $tenant->identifier();
     $eventId = publishedCustomerMessage($tenantId, $conversation);
@@ -124,7 +124,7 @@ it('does not mark a row relayed when the queue refused its consumer, and queues 
     }
 });
 
-it('queues ALL consumers again when only a later one was refused — a repeat, accepted under C-09 (ADR 0036)', function (): void {
+it('queues ALL consumers again when only a later one was refused — a repeat, accepted under C-09 (ADR 0037)', function (): void {
     [$tenant, $conversation] = ticketFixture('open');
     $tenantId = $tenant->identifier();
     $eventId = publishedCustomerMessage($tenantId, $conversation);
@@ -152,7 +152,7 @@ it('queues ALL consumers again when only a later one was refused — a repeat, a
     }
 });
 
-it('holds the later events of the SAME company behind a refused row, and lets other companies pass (ADR 0036 order)', function (): void {
+it('holds the later events of the SAME company behind a refused row, and lets other companies pass (ADR 0037 order)', function (): void {
     [$stuck, $stuckConversation] = ticketFixture('open');
     $stuckId = $stuck->identifier();
     $first = publishedCustomerMessage($stuckId, $stuckConversation);
@@ -185,7 +185,7 @@ it('holds the later events of the SAME company behind a refused row, and lets ot
     }
 });
 
-it('finishes the row it is on when told to stop, and leaves the rest untouched (ADR 0036, stop)', function (): void {
+it('finishes the row it is on when told to stop, and leaves the rest untouched (ADR 0037, stop)', function (): void {
     [$tenant, $conversation] = ticketFixture('open');
     $tenantId = $tenant->identifier();
     $one = publishedCustomerMessage($tenantId, $conversation);

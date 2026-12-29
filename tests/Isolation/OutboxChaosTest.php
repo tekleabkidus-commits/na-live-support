@@ -167,7 +167,7 @@ it('produces one event, not two, when a crashed relay re-processes the same row'
             );
         });
 
-        // ADR 0036 (amends ADR 0011): this window is now the relay's ORDINARY recovery
+        // ADR 0037 (amends ADR 0011): this window is now the relay's ORDINARY recovery
         // path — "event written, not yet marked" is what a stop, a crash or a refusing
         // queue leaves behind — so the second pass must FINISH the row, not fail on it.
         // Before, the primary-key refusal was read as a failure, and such a row stayed

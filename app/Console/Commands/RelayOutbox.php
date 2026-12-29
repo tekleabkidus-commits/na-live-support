@@ -45,7 +45,7 @@ use Illuminate\Database\QueryException;
  * relay must die where FS-01 can see it, and the restart policy remains
  * the second layer, not the first.
  *
- * STOPPING FINISHES THE ROW (ADR 0036). SIGTERM (a deploy) lands between rows, never
+ * STOPPING FINISHES THE ROW (ADR 0037). SIGTERM (a deploy) lands between rows, never
  * inside one: the row the relay is on gets its event, its consumers and its mark, then
  * the process ends with 0. A row that was cut in the middle would still be safe — it is
  * done again on the next start — but it would queue its consumers twice for nothing.

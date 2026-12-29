@@ -592,13 +592,13 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
-## FIRST LIVE DAY — THREE PLACES WHERE WORK STOPPED AND NOBODY WAS TOLD (2026-12-29; Doc 01 outbox/C-06/C-09, Doc 04 T-03/FS-02, Doc 06 FR-03; ADR 0036; not a document close-out)
+## FIRST LIVE DAY — THREE PLACES WHERE WORK STOPPED AND NOBODY WAS TOLD (2026-12-29; Doc 01 outbox/C-06/C-09, Doc 04 T-03/FS-02, Doc 06 FR-03; ADR 0037; not a document close-out)
 
 **Why.** The live "durable" Redis does not keep its data on disk. When it loses data or refuses a job, three things stopped
 in the middle and stayed stopped.
 
 **1. An event was marked "sent on" before its jobs were in the queue.** `OutboxRelay` marked the row, then queued the
-consumers; a queue error was written to the log and forgotten. **Now** (ADR 0036, amends ADR 0011): write the event → queue
+consumers; a queue error was written to the log and forgotten. **Now** (ADR 0037, amends ADR 0011): write the event → queue
 every consumer → only then mark the row. A refused row stays, is tried again on the next pass, and the error log carries
 the attempt number. Later events of the same company wait behind it; other companies go on. On a repeat, ALL consumers of
 that row are queued again; this is accepted because consumers are safe to run twice (C-09). `outbox:relay` now finishes

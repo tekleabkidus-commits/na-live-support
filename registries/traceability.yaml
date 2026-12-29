@@ -105,7 +105,7 @@ entries:
       survives a relay that never ran; re-processing the same row yields ONE event
       (enforced by the events primary key, so duplicate delivery cannot become duplicate
       effect); relay order is UUIDv7 order with no wall clock. The QUEUE-PUSH half (ADR
-      0036, tests/Isolation/OutboxQueueRefusalTest.php): a queue that refuses leaves the
+      0037, tests/Isolation/OutboxQueueRefusalTest.php): a queue that refuses leaves the
       row unrelayed and it is queued on the next pass; a partly queued row queues all its
       consumers again (C-09); later events of the same company wait behind a refused row;
       a stop finishes the current row. NOT proven: a real kill -9 of the relay process
