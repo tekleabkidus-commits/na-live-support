@@ -62,10 +62,36 @@ async function openInbox(page: Page): Promise<void> {
     await expect(page.getByTestId('views-rail')).toBeVisible();
 }
 
+/**
+ * The page "slept": its heartbeat key died and a routing read set the agent
+ * Away server-side (the REAL AgentStatus service, the real key).
+ */
+function loseHeartbeat(): void {
+    artisan(
+        'tinker',
+        '--execute',
+        `
+        $tenant = \\Illuminate\\Support\\Facades\\DB::connection('pgsql_platform')->table('tenants')->where('name','Fixture Operator A')->first();
+        app(\\App\\Support\\Tenancy\\TenantContext::class)->bind($tenant->id, \\App\\Support\\Tenancy\\ResolutionSource::Console);
+        app(\\App\\Support\\Tenancy\\RlsSession::class)->set($tenant->id);
+        $agent = \\App\\Models\\User::query()->where('email','agent@fixture.example')->firstOrFail();
+        \\Illuminate\\Support\\Facades\\Redis::connection('volatile')->del('t:'.$tenant->id.':agent_heartbeat:'.$agent->identifier());
+        app(\\App\\Domain\\Inbox\\Status\\AgentStatus::class)->current($agent->identifier());
+        `,
+    );
+}
+
+async function goOnline(page: Page): Promise<void> {
+    await page.getByTestId('agent-status').click();
+    await page.locator('[data-status-option="online"]').click();
+    await expect(page.getByTestId('agent-status')).toContainText('Online');
+}
+
 declare global {
     interface Window {
         __inboxStatus: {
             startCountdown: () => void;
+            beat: () => Promise<void>;
             current: () => { status: string; setByName: string | null; countdown: number | null };
             refresh: () => Promise<void>;
         };
@@ -146,4 +172,186 @@ test('FR-28: a supervisor FORCE renders with attribution — "set by …" appear
     await page.getByTestId('agent-status').click();
     await page.locator('[data-status-option="online"]').click();
     await expect(page.getByTestId('agent-status')).toContainText('Online');
+});
+
+test('repair (FR-28): after the server set the agent Away for a lost heartbeat, the next heartbeat makes the dot TRUE and offers "Go online" — one tap brings the agent back', async ({
+    page,
+}) => {
+    await openInbox(page);
+
+    await page.getByTestId('agent-status').click();
+    await page.locator('[data-status-option="online"]').click();
+    await expect(page.getByTestId('agent-status')).toContainText('Online');
+    await expect(page.getByTestId('status-dropped-notice')).toHaveCount(0);
+
+    loseHeartbeat();
+
+    // The page wakes and beats — the same function the 30 s timer calls.
+    await page.evaluate(async () => window.__inboxStatus.beat());
+
+    await expect(page.getByTestId('agent-status')).toContainText('Away');
+    const notice = page.getByTestId('status-dropped-notice');
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText('You will not get new tickets');
+
+    await page.getByTestId('status-go-online').click();
+    await expect(page.getByTestId('agent-status')).toContainText('Online');
+    await expect(notice).toHaveCount(0);
+});
+
+test('review B: two inbox tabs — a tab that saw Away learns that the agent went Online in the other tab, and sends heartbeats again', async ({
+    page,
+    context,
+}) => {
+    await openInbox(page);
+    await goOnline(page);
+
+    const second = await context.newPage();
+    await second.setViewportSize(V1440);
+    await second.goto('/inbox');
+    await dismissCoachMarks(second);
+    await expect(second.getByTestId('agent-status')).toContainText('Online');
+
+    // Tab A: Away, by the agent's own choice.
+    await page.getByTestId('agent-status').click();
+    await page.locator('[data-status-option="away"]').click();
+    await expect(page.getByTestId('agent-status')).toContainText('Away');
+
+    // Tab B's next beat: the dot is true — and it is NOT a warning (review C:
+    // the agent chose Away; nothing was taken from them).
+    await second.evaluate(async () => window.__inboxStatus.beat());
+    await expect(second.getByTestId('agent-status')).toContainText('Away');
+    await expect(second.getByTestId('status-dropped-notice')).toHaveCount(0);
+
+    // Tab A: back Online.
+    await goOnline(page);
+
+    // Tab B learns it on its next beat, without setting anything itself…
+    await second.evaluate(async () => window.__inboxStatus.beat());
+    await expect(second.getByTestId('agent-status')).toContainText('Online');
+
+    // …and from then on it keeps the agent alive again (tab A may be closed).
+    const heartbeat = second.waitForRequest(
+        (r) => r.url().endsWith('/inbox/status/heartbeat') && r.method() === 'POST',
+    );
+    await second.evaluate(async () => window.__inboxStatus.beat());
+    await heartbeat;
+});
+
+test('review C: the "not online" notice can be closed and never covers Send; the agent\'s own Set Away from the command palette shows no notice', async ({
+    page,
+}) => {
+    await openInbox(page);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await goOnline(page);
+    await page.locator('[data-view="unassigned"]').first().click();
+    await page.locator('[data-ticket] [data-role="row-open"]').first().click();
+    const send = page.getByTestId('composer-send');
+    await expect(send).toBeVisible();
+
+    loseHeartbeat();
+    await page.evaluate(async () => window.__inboxStatus.beat());
+    const notice = page.getByTestId('status-dropped-notice');
+    await expect(notice).toBeVisible();
+
+    const a = await notice.boundingBox();
+    const b = await send.boundingBox();
+    expect(a && b).toBeTruthy();
+    if (a && b) {
+        const apart =
+            a.x + a.width <= b.x ||
+            b.x + b.width <= a.x ||
+            a.y + a.height <= b.y ||
+            b.y + b.height <= a.y;
+        expect(apart, 'the notice lies over the Send button').toBe(true);
+    }
+
+    await page.getByTestId('status-dropped-dismiss').click();
+    await expect(notice).toHaveCount(0);
+    await expect(page.getByTestId('agent-status')).toContainText('Away'); // closing changes nothing
+
+    // The agent's own choice, made outside the status menu (the palette's door).
+    await goOnline(page);
+    await page.evaluate(async () => {
+        const xsrf = decodeURIComponent(/XSRF-TOKEN=([^;]+)/.exec(document.cookie)?.[1] ?? '');
+        await fetch('/inbox/status', {
+            method: 'POST',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-XSRF-TOKEN': xsrf,
+            },
+            body: JSON.stringify({ status: 'away', reason: 'manual' }),
+        });
+    });
+    await page.evaluate(async () => window.__inboxStatus.beat());
+    await expect(page.getByTestId('agent-status')).toContainText('Away');
+    await expect(notice).toHaveCount(0);
+});
+
+test('review D: when "Go online" does not reach the server the notice STAYS and says so; the next try works', async ({
+    page,
+}) => {
+    await openInbox(page);
+    await goOnline(page);
+    loseHeartbeat();
+    await page.evaluate(async () => window.__inboxStatus.beat());
+    const notice = page.getByTestId('status-dropped-notice');
+    await expect(notice).toBeVisible();
+
+    await page.route('**/inbox/status', (route) =>
+        route.request().method() === 'POST'
+            ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' })
+            : route.fallback(),
+    );
+    await page.getByTestId('status-go-online').click();
+    await expect(page.getByTestId('status-go-online-failed')).toBeVisible();
+    await expect(notice).toBeVisible();
+    await expect(page.getByTestId('agent-status')).toContainText('Away');
+
+    await page.unroute('**/inbox/status');
+    await page.getByTestId('status-go-online').click();
+    await expect(page.getByTestId('agent-status')).toContainText('Online');
+    await expect(notice).toHaveCount(0);
+});
+
+test('review E: a heartbeat answer that was asked BEFORE the agent chose Away does not put them back Online', async ({
+    page,
+}) => {
+    await openInbox(page);
+    await goOnline(page);
+
+    // The heartbeat is held on its way back…
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/inbox/status/heartbeat', async (route) => {
+        await held;
+        await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                projector_stale_seconds: null,
+                projector_pending: false,
+                status: 'online',
+                reason: 'manual',
+                since: null,
+                set_by_name: null,
+            }),
+        });
+    });
+    const asked = page.waitForRequest((r) => r.url().endsWith('/inbox/status/heartbeat'));
+    const beat = page.evaluate(async () => window.__inboxStatus.beat());
+    await asked;
+
+    // …the agent chooses Away meanwhile…
+    await page.getByTestId('agent-status').click();
+    await page.locator('[data-status-option="away"]').click();
+    await expect(page.getByTestId('agent-status')).toContainText('Away');
+
+    // …and the old answer arrives. The choice stands.
+    release();
+    await beat;
+    await page.unroute('**/inbox/status/heartbeat');
+    await expect(page.getByTestId('agent-status')).toContainText('Away');
+    await expect(page.getByTestId('status-dropped-notice')).toHaveCount(0);
 });

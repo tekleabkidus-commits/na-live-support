@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -21,14 +22,9 @@ use Illuminate\Queue\SerializesModels;
  * ADR 0007's; the tries/backoff live HERE and not on the supervisor because
  * they are THIS document's requirement, not a property of all future mail.
  *
- * A CONSIDERED C-13 TENSION, recorded rather than hidden: the reset URL —
- * which embeds the single-use token — serializes into the queued job payload,
- * because that is what "queued email containing a link" means. The exposure is
- * bounded on every axis: the token is single-use, dies at auth.password.reset_ttl
- * (default 60 min), is invalidated by any resend, and the payload lives on
- * redis-durable inside the same trust boundary as the session store. The
- * alternative — storing plaintext tokens so a send-time job could look them up
- * — would violate SEC-02 outright to satisfy C-13's letter.
+ * ENCRYPTED ON THE QUEUE (C-13, SEC-02): the link embeds the single-use token,
+ * and a queued job carries its mail. ShouldBeEncrypted encrypts the stored mail,
+ * link and recipient, wherever the job is kept, a failed job included.
  *
  * LOCALE IS RESOLVED AT DISPATCH, not at render: the worker that renders this
  * has no tenant bound, so the C-08 chain's tenant hop cannot run there. The
@@ -36,7 +32,7 @@ use Illuminate\Queue\SerializesModels;
  * pins the result with ->locale() (§14's per-language templating).
  * ─────────────────────────────────────────────────────────────────────────────
  */
-final class PasswordResetMail extends Mailable implements ShouldQueue
+final class PasswordResetMail extends Mailable implements ShouldBeEncrypted, ShouldQueue
 {
     use Queueable, SerializesModels;
 

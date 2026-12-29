@@ -178,6 +178,8 @@ final class ConsumerRegistry
         // It goes first: the list row reads the due time the SLA consumer writes.
         'telegram.connection.revoked' => [\App\Jobs\Sla\SlaLifecycleConsumer::class, ListProjectorConsumer::class],
         'telegram.connection.active' => [\App\Jobs\Sla\SlaLifecycleConsumer::class, ListProjectorConsumer::class],
+        // Doc 05 FR-09/SEC-04/FS-04: the bell of the people who manage bots.
+        'telegram.connection.notified' => [ListProjectorConsumer::class],
 
         // Doc 08 FR-22/T-03 (S08 step 3): the customer merge family — the
         //    rollup consumer recomputes survivor (and restored, on unmerge);

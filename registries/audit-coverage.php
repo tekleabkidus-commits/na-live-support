@@ -1599,10 +1599,12 @@ return [
     ],
     [
         // Doc 11 FS-04: parked in the department default with an error record — never lost, never looping; the state is queryable.
+        // N-11 wins over FS-04 (ADR 0036): parking never diverts an RG ticket. The payload also carries parked_queue_id (where the
+        // ticket really is), rg_held and rg_check_failed — the RG fact lives HERE, never in a text staff can read (Doc 08 BR-03).
         'action_key' => 'routing.engine_error_parked',
         'entity' => 'ticket',
         'actor_types' => ['system'],
-        'required_fields' => ['ticket_id', 'default_queue_id', 'error_class'],
+        'required_fields' => ['ticket_id', 'default_queue_id', 'error_class', 'parked_queue_id', 'rg_held', 'rg_check_failed'],
         'owning_doc' => 'Doc11',
     ],
     [

@@ -1,0 +1,18 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Feature\Routing\RgParkFinalityTest
+  ✓ it N-11: a ticket ALREADY in the RG queue, re-routed by the dispatc… 1.48s  
+  ✓ it N-11: a ticket ALREADY in the RG queue, re-routed by the dispatc… 0.14s  
+  ✓ it N-11: a NEW RG ticket placed in the RG queue by the same run STA… 0.12s  
+  ✓ it N-11: a NEW RG ticket placed in the RG queue by the same run STA… 0.14s  
+  ✓ it N-11: parking never moves a ticket out of the is_rg queue even w… 0.11s  
+  ✓ it N-11: an RG ticket whose run threw BEFORE placement is parked in… 0.09s  
+  ✓ it the RG check itself fails: a ticket that already HAS a queue is…  0.11s  
+  ✓ it the RG check itself fails and the ticket has NO queue yet: it pa… 0.10s  
+  ✓ it FS-04 unchanged for a NORMAL ticket: an engine error still parks… 0.13s  
+  ✓ it FS-04 unchanged for a NORMAL ticket: an engine error still parks… 0.14s  
+  ✓ it Doc 08 BR-03: the record text of a held ticket is NEUTRAL — it n… 0.13s  
+
+  Tests:    11 passed (95 assertions)
+  Duration: 2.75s
+

@@ -66,6 +66,7 @@ return [
         'webhook_rejected' => 'Webhook request rejected',
         // Doc 04 FS-05: re-drive attempted on an item that is no longer parked.
         'dead_letter_not_parked' => 'Already re-driven',
+        'dead_letter_line_closed' => 'The support account is not connected',
         // Doc 04 FR-13: a manual retry on a message that has not failed.
         'message_not_failed' => 'Not a failed message',
         // Doc 07 FR-06/AC-02: the saved-view surface (S07 step 4).

@@ -1,0 +1,71 @@
+# Before: the new tests with the code from main 1cfef09
+  ✓ it FR-01: a staff write to language/country is STICKY — sources sta… 1.55s
+  ✓ it EC-11: simultaneous edits are LAST-WRITE-WINS with the honest co… 0.04s
+  ⨯ it EC-11/C-11: two edits in the same second — the conflict names th… 0.07s
+  ✓ it A-37: the unchanged-value autosave is the SERVICE's own noop — n… 0.07s
+  ✓ it EC-10: the detected-latest disagreement is DERIVED data (chip),…  0.09s
+  ✓ it FR-02/BR-06: the customer schema carries NO consent or marketing… 0.04s
+  ✓ it kb.variant.submitted → every kb.articles.publish holder EXCEPT t… 0.44s
+  ✓ it kb.variant.changes_requested → the SUBMITTER only (resolved from… 0.45s
+  ⨯ it C-11: a variant submitted twice in the same second — the LATER s… 0.42s
+  ⨯ it SEC-04: the full journey — request audited at the door, the job…  0.09s
+  ✓ it SEC-06: the verdict is re-checked IN THE JOB — a revocation betw… 0.13s
+  ⨯ it FS-05: a crash between build and put leaves NOTHING — no object,… 0.09s
+  ✓ it A-38/[D17]: erasure INITIATION rides customers.delete with a man… 0.14s
+  ✓ it H06 (step 12): the profile page REPORTS a pending erasure — requ… 0.11s
+  ⨯ it H06/C-11: two erasure requests in the same second — the page rep… 0.11s
+  ✓ it persona: draft → preview (queued on ai-background, the DRAFT per… 0.49s
+  ✓ it guardrails: draft → publish writes the SEC-05 audit row (ai.conf… 0.47s
+  ✓ it thresholds/scope (BR-07, US-06): simulate returns before/after/d… 0.44s
+  ✓ it kill switches (FR-18/US-07/AC-08 bannered): the grid page; a fli… 0.45s
+  ⨯ it SEC-05/C-11: two flips in the same second — the list of recent f… 0.39s
+  ✓ it permissions: every Backoffice door is gated by its closed key —…  0.48s
+   FAILED  Tests\Feature\Customers\ProfileFieldsTest > it EC-11/C-11: two ed…
+  Failed asserting that null is identical to 'Fixture Second'.
+   FAILED  Tests\Feature\Kb\KbBellDeliveryTest > it C-11: a variant submitte…
+  Failed asserting that two arrays are identical.
+   FAILED  Tests\Feature\Customers\CustomerExportTest > it SEC-04: the full…
+Failed asserting that 500 is identical to 202.
+Error: Class "ZipArchive" not found in /app/app/Jobs/Customers/CustomerExportJob.php:112
+Class "ZipArchive" not found
+   FAILED  Tests\Feature\Customers\CustomerExportTest > it FS-05: a crash be…
+  Failed asserting that an instance of class Error is an instance of class RuntimeException.
+   FAILED  Tests\Feature\Customers\CustomerExportTest > it H06/C-11: two era…
+  Property [erasure.reference] does not match the expected value.
+Failed asserting that two strings are identical.
+   FAILED  Tests\Feature\Ai\BackofficeConfigTest > it SEC-05/C-11: two flips…
+  Property [audit.0.off] does not match the expected value.
+Failed asserting that true is identical to false.
+  Tests:    6 failed, 15 passed (256 assertions)
+
+# After
+  ✓ it FR-01: a staff write to language/country is STICKY — sources sta… 1.40s
+  ✓ it EC-11: simultaneous edits are LAST-WRITE-WINS with the honest co… 0.05s
+  ✓ it EC-11/C-11: two edits in the same second — the conflict names th… 0.07s
+  ✓ it A-37: the unchanged-value autosave is the SERVICE's own noop — n… 0.07s
+  ✓ it EC-10: the detected-latest disagreement is DERIVED data (chip),…  0.10s
+  ✓ it FR-02/BR-06: the customer schema carries NO consent or marketing… 0.05s
+  ✓ it kb.variant.submitted → every kb.articles.publish holder EXCEPT t… 0.42s
+  ✓ it kb.variant.changes_requested → the SUBMITTER only (resolved from… 0.43s
+  ✓ it C-11: a variant submitted twice in the same second — the LATER s… 0.41s
+  ⨯ it SEC-04: the full journey — request audited at the door, the job…  0.09s
+  ✓ it SEC-06: the verdict is re-checked IN THE JOB — a revocation betw… 0.14s
+  ⨯ it FS-05: a crash between build and put leaves NOTHING — no object,… 0.08s
+  ✓ it A-38/[D17]: erasure INITIATION rides customers.delete with a man… 0.11s
+  ✓ it H06 (step 12): the profile page REPORTS a pending erasure — requ… 0.11s
+  ✓ it H06/C-11: two erasure requests in the same second — the page rep… 0.10s
+  ✓ it persona: draft → preview (queued on ai-background, the DRAFT per… 0.42s
+  ✓ it guardrails: draft → publish writes the SEC-05 audit row (ai.conf… 0.41s
+  ✓ it thresholds/scope (BR-07, US-06): simulate returns before/after/d… 0.45s
+  ✓ it kill switches (FR-18/US-07/AC-08 bannered): the grid page; a fli… 0.45s
+  ✓ it SEC-05/C-11: two flips in the same second — the list of recent f… 0.42s
+  ✓ it permissions: every Backoffice door is gated by its closed key —…  0.48s
+   FAILED  Tests\Feature\Customers\CustomerExportTest > it SEC-04: the full…
+Failed asserting that 500 is identical to 202.
+Error: Class "ZipArchive" not found in /app/app/Jobs/Customers/CustomerExportJob.php:112
+Class "ZipArchive" not found
+   FAILED  Tests\Feature\Customers\CustomerExportTest > it FS-05: a crash be…
+  Failed asserting that an instance of class Error is an instance of class RuntimeException.
+  Tests:    2 failed, 19 passed (258 assertions)
+
+The two failures left (CustomerExportTest SEC-04, FS-05) need the PHP extension "zip", which this machine does not have; GitHub runs them.
