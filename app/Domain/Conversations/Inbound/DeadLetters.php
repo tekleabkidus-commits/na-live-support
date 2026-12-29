@@ -40,11 +40,13 @@ final class DeadLetters
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly AdapterRegistry $registry,
+        private readonly InboundEntryPoints $entryPoints,
     ) {}
 
     /**
      * Park a tries-exhausted inbound with its full payload. Called from
-     * NormalizeInbound::failed() — never from a request.
+     * NormalizeInbound::failed() and from the failed() of a channel's own first
+     * step (InboundEntryPoints) — never from a request.
      *
      * @param  array<string, mixed>  $payload
      */
@@ -117,8 +119,8 @@ final class DeadLetters
 
     /**
      * Re-drive a parked item: flip it to `redriven` (audited, DB time) and
-     * dispatch a fresh NormalizeInbound onto the channel's inbound family with
-     * the parked claimant. Dispatch is afterCommit (C-06): the job only exists
+     * dispatch a fresh job onto the channel's inbound family — NormalizeInbound with
+     * the parked claimant, or the channel's first step if that is what failed. Dispatch is afterCommit (C-06): the job only exists
      * if the status flip committed, so a lost race parks nothing twice.
      *
      * @throws DeadLetterNotParked when the row is not (or no longer) parked
@@ -156,12 +158,11 @@ final class DeadLetters
                 actorId: $actor->identifier(),
             );
 
-            NormalizeInbound::dispatch(
-                $letter->channel,
-                $letter->channel_ref_id,
-                $letter->payload,
-                $letter->claimant,
-            )->onQueue($letter->inbound_family ?? $this->registry->inboundFamily($letter->channel));
+            // Parked before NormalizeInbound: start at the step that failed.
+            $job = $this->entryPoints->jobFor($letter->channel, $letter->channel_ref_id, $letter->payload)
+                ?? new NormalizeInbound($letter->channel, $letter->channel_ref_id, $letter->payload, $letter->claimant);
+
+            dispatch($job)->onQueue($letter->inbound_family ?? $this->registry->inboundFamily($letter->channel));
 
             return $letter;
         });

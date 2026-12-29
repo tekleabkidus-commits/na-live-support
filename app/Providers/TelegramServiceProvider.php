@@ -105,6 +105,10 @@ final class TelegramServiceProvider extends ServiceProvider
                 }
             });
 
+        // Doc 04 FS-05: an update parked by the router goes back through the router.
+        $this->app->make(\App\Domain\Conversations\Inbound\InboundEntryPoints::class)
+            ->register('telegram', static fn (string $botId, array $payload): \App\Jobs\Telegram\RouteTelegramUpdate => \App\Jobs\Telegram\RouteTelegramUpdate::fromParked($botId, $payload));
+
         // A-26: the telegram-file resolver — the opaque persisted reference
         // becomes a fetchable URL PER FETCH ATTEMPT, inside the chain's own
         // try. The tokened URL is a LOCAL here and nowhere else (T-07).

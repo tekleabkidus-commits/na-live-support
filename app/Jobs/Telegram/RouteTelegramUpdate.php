@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace App\Jobs\Telegram;
 
 use App\Domain\Conversations\Adapters\AdapterRegistry;
+use App\Domain\Conversations\Inbound\DeadLetters;
+use App\Domain\Conversations\Inbound\InboundEntryPoints;
 use App\Domain\Conversations\Revisions\MessageEditing;
+use App\Domain\Conversations\Storage\ConversationRepository;
 use App\Domain\Telegram\Api\TelegramApi;
 use App\Domain\Telegram\Api\TelegramApiError;
 use App\Domain\Telegram\Api\TelegramTransportError;
 use App\Domain\Telegram\Connections\ConnectionLifecycle;
 use App\Domain\Telegram\Direct\CallbackNonce;
 use App\Domain\Telegram\Direct\DeepLinkResolver;
+use App\Domain\Telegram\Inbound\ContentLine;
 use App\Jobs\Conversations\NormalizeInbound;
 use App\Models\Message;
 use App\Models\TelegramBot;
@@ -19,9 +23,13 @@ use App\Support\Events\CausationTrace;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantAware;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
+use Throwable;
 
 /**
  * The adapter-side update router (S23 plan, inherited row 3): one queued hop
@@ -58,11 +66,25 @@ final class RouteTelegramUpdate implements ShouldQueue
 {
     use Dispatchable, Queueable, TenantAware;
 
+    /** Doc 04 FS-05: ×3 like the step after it, then the dead-letter page. */
+    public int $tries = 3;
+
+    /** @var list<int> seconds before the second and the third try */
+    public array $backoff = [5, 30];
+
+    /**
+     * When the webhook took the update in, in DB time (C-11). Not a constructor property: a job
+     * queued before this field existed must still open.
+     */
+    public ?string $receivedAt = null;
+
     /** @param array<string, mixed> $update */
     public function __construct(
         public readonly string $botId,
         public readonly array $update,
+        ?string $receivedAt = null,
     ) {
+        $this->receivedAt = $receivedAt;
         $this->captureTenant();
         $this->onQueue('telegram-in');
     }
@@ -75,6 +97,7 @@ final class RouteTelegramUpdate implements ShouldQueue
         EventPublisher $events,
         ConnectionLifecycle $connections,
         DeepLinkResolver $deepLinks,
+        ConversationRepository $conversations,
     ): void {
         $update = $this->update;
 
@@ -82,7 +105,7 @@ final class RouteTelegramUpdate implements ShouldQueue
         // can reach us. Pinned provenance (clock_timestamp() in the UPDATE —
         // the plan's last_inbound_at ruling); job latency is seconds against
         // a minutes-scale threshold, stated in the migration docblock.
-        \Illuminate\Support\Facades\DB::update(
+        DB::update(
             'UPDATE telegram_bots SET last_inbound_at = clock_timestamp() WHERE id = ?',
             [$this->botId],
         );
@@ -92,20 +115,31 @@ final class RouteTelegramUpdate implements ShouldQueue
         if (is_array($update['business_connection'] ?? null)) {
             /** @var array<string, mixed> $connection */
             $connection = $update['business_connection'];
-            $connections->applyUpdate($this->botId, $connection);
+            $connections->applyUpdate($this->botId, $connection, $this->receivedAt);
 
             return;
         }
 
         if (isset($update['message']) || isset($update['business_message'])
             || isset($update['edited_message']) || isset($update['edited_business_message'])) {
-            // SEC-04 NEVER-ROUTES: a business message on a connection that is
-            // not ACTIVE (pending/unconfirmed, or gone) is NOT routed — the
+            // SEC-04 NEVER-ROUTES: a business message on a connection no admin
+            // has confirmed, or that is gone, is NOT routed — the
             // attacker-connects-their-account defence. Direct messages (no
             // connection id) are unaffected.
             if (! $this->connectionRoutable($update)) {
-                Log::info('telegram business message held: connection not active', [
+                Log::info('telegram business message held: connection not confirmed, or disconnected', [
                     'metric' => 'telegram.connection.unrouted_hold',
+                    'bot_id' => $this->botId,
+                    'update_id' => $update['update_id'] ?? null,
+                ]);
+
+                return;
+            }
+
+            // "Someone pinned a message" is not something a customer said.
+            if ($this->isServiceMessage($update)) {
+                Log::info('telegram service message dropped', [
+                    'metric' => 'telegram.service_message.dropped',
                     'bot_id' => $this->botId,
                     'update_id' => $update['update_id'] ?? null,
                 ]);
@@ -130,7 +164,7 @@ final class RouteTelegramUpdate implements ShouldQueue
         }
 
         if (is_array($update['deleted_business_messages'] ?? null)) {
-            $this->tombstone($update['deleted_business_messages'], $editing);
+            $this->tombstone($update['deleted_business_messages'], $editing, $conversations);
 
             return;
         }
@@ -186,7 +220,9 @@ final class RouteTelegramUpdate implements ShouldQueue
     }
 
     /**
-     * SEC-04: a business message routes ONLY when its connection is active.
+     * SEC-04: a business message routes when its connection is active, or paused after an admin
+     * confirmed it (EC-03: "inbound still flows"). A read-only grant is saved as paused before
+     * anybody has seen the account, so paused alone is not enough (owner ruling 2026-12-29).
      * A direct message (no business_connection_id) always routes.
      *
      * @param  array<string, mixed>  $update
@@ -205,11 +241,20 @@ final class RouteTelegramUpdate implements ShouldQueue
             return true;
         }
 
-        return \Illuminate\Support\Facades\DB::table('telegram_business_connections')
+        return DB::table('telegram_business_connections')
             ->where('bot_id', $this->botId)
             ->where('connection_id', $connectionId)
-            ->where('state', 'active')
+            ->where(static fn (Builder $q): Builder => $q->where('state', 'active')
+                ->orWhere(static fn (Builder $paused): Builder => $paused->where('state', 'paused')->whereNotNull('confirmed_at')))
             ->exists();
+    }
+
+    /** @param array<string, mixed> $update */
+    private function isServiceMessage(array $update): bool
+    {
+        $message = $update['message'] ?? $update['business_message'] ?? $update['edited_message'] ?? $update['edited_business_message'] ?? null;
+
+        return is_array($message) && ContentLine::isService($message);
     }
 
     /** @param array<string, mixed> $update */
@@ -229,7 +274,7 @@ final class RouteTelegramUpdate implements ShouldQueue
             return false;
         }
 
-        return \Illuminate\Support\Facades\DB::table('telegram_business_connections')
+        return DB::table('telegram_business_connections')
             ->where('bot_id', $this->botId)
             ->where('connection_id', $connectionId)
             ->where('account_user_id', $fromId)
@@ -237,23 +282,94 @@ final class RouteTelegramUpdate implements ShouldQueue
     }
 
     /** @param array<array-key, mixed> $payload */
-    private function tombstone(array $payload, MessageEditing $editing): void
+    private function tombstone(array $payload, MessageEditing $editing, ConversationRepository $conversations): void
     {
         $ids = is_array($payload['message_ids'] ?? null) ? $payload['message_ids'] : [];
+        $chatId = is_array($payload['chat'] ?? null) ? ($payload['chat']['id'] ?? null) : null;
+        $conversation = is_scalar($chatId) ? $conversations->find('telegram', $this->botId, (string) $chatId) : null;
+        if ($conversation === null) {
+            return; // Telegram numbers messages per chat: without the chat the number means nothing
+        }
+        $lines = $this->linesOfSameAccount($payload['business_connection_id'] ?? null);
 
         foreach ($ids as $externalId) {
             if (! is_scalar($externalId)) {
                 continue;
             }
             $message = Message::query()
+                ->where('conversation_id', $conversation->identifier())
                 ->where('external_message_id', (string) $externalId)
                 ->where('direction', 'in')
+                ->whereIn(DB::raw("channel_meta->>'connection_id'"), $lines)
                 ->first();
 
             if ($message !== null && $message->getAttribute('deleted_at') === null) {
                 $editing->customerDeleted($message); // FR-12: the existing door
             }
         }
+    }
+
+    /**
+     * Message numbers belong to the support ACCOUNT, and a reconnect gives the account a new
+     * connection id: every id this account has had on this bot names the same line.
+     *
+     * @return list<string>
+     */
+    private function linesOfSameAccount(mixed $connectionId): array
+    {
+        if (! is_string($connectionId)) {
+            return [];
+        }
+
+        /** @var list<string> $lines */
+        $lines = DB::table('telegram_business_connections')
+            ->where('bot_id', $this->botId)
+            ->whereIn('account_user_id', DB::table('telegram_business_connections')
+                ->where('bot_id', $this->botId)->where('connection_id', $connectionId)->select('account_user_id'))
+            ->pluck('connection_id')->all();
+
+        return $lines === [] ? [$connectionId] : $lines;
+    }
+
+    /**
+     * Doc 04 FS-05: the last try failed — keep the whole update where the dead-letter page lists
+     * it. The worker calls this outside the job middleware; park() binds the tenant itself.
+     */
+    public function failed(?Throwable $error): void
+    {
+        if (! is_string($this->tenantId) || $this->tenantId === '') {
+            return; // dispatched without a tenant: nowhere to park, the failed_jobs row is the record
+        }
+
+        app(DeadLetters::class)->park(
+            tenantId: $this->tenantId,
+            correlationId: $this->correlationId,
+            channel: 'telegram',
+            channelRefId: $this->botId,
+            payload: [
+                InboundEntryPoints::MARK => true,
+                'bot' => $this->botId,
+                'received_at' => $this->receivedAt,
+                'update' => $this->update,
+            ],
+            claimant: null, // NormalizeInbound never ran, so no dedupe slot is taken
+            attempts: (int) ($this->job?->attempts() ?? $this->tries),
+            error: $error ?? new RuntimeException('telegram router failed with no exception recorded'),
+        );
+    }
+
+    /**
+     * The job a parked payload came from.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public static function fromParked(string $botId, array $payload): self
+    {
+        /** @var array<string, mixed> $update */
+        $update = is_array($payload['update'] ?? null) ? $payload['update'] : [];
+        $receivedAt = $payload['received_at'] ?? null;
+
+        return new self($botId, $update, is_string($receivedAt) ? $receivedAt : null);
     }
 
     /** @param array<array-key, mixed> $callback */
@@ -315,7 +431,7 @@ final class RouteTelegramUpdate implements ShouldQueue
 
         // Its own transaction (Doc 01 T-03): a worker has none open. The bot row is the lock that
         // makes two deliveries of the same update take turns.
-        \Illuminate\Support\Facades\DB::transaction(function () use ($events, $name, $chat, $delivery): void {
+        DB::transaction(function () use ($events, $name, $chat, $delivery): void {
             TelegramBot::query()->whereKey($this->botId)->lockForUpdate()->first(['id']);
             if ($delivery !== null && CausationTrace::seen($name, $delivery)) {
                 return;

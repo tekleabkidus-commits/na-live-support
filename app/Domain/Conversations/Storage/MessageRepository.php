@@ -280,13 +280,31 @@ final class MessageRepository
     }
 
     /**
-     * A prior row carrying this channel-native id (FR-21: an inbound whose
-     * external id already exists IS an edit — the frozen FR-08 contract needs
-     * no edit flag). The partial index (tenant, external_message_id) serves it.
+     * The row of THIS conversation that carries this channel-native id (FR-21: an inbound whose
+     * external id already exists IS an edit — the frozen FR-08 contract needs no edit flag). The
+     * partial index (tenant, external_message_id) serves it.
+     *
+     * A channel may number its messages per chat, so the same number in another chat is another
+     * message. One conversation can also hold several lines (Doc 05 FR-11), each with numbers of
+     * its own: an adapter that REPORTS a line is matched on it — the key's presence decides, never
+     * the channel's name (N-20). Outbound rows carry no line; they went out on the current one.
+     *
+     * @param  array<string, mixed>  $channelMeta
      */
-    public function findByExternalMessageId(string $externalMessageId): ?Message
+    public function findByExternalMessageId(Conversation $conversation, string $externalMessageId, array $channelMeta): ?Message
     {
-        return Message::query()->where('external_message_id', $externalMessageId)->first();
+        $query = Message::query()
+            ->where('conversation_id', $conversation->identifier())
+            ->where('external_message_id', $externalMessageId);
+
+        if (array_key_exists('connection_id', $channelMeta)) {
+            $query->whereRaw(
+                "(direction = 'out' OR channel_meta->>'connection_id' IS NOT DISTINCT FROM ?::text)",
+                [$channelMeta['connection_id']],
+            );
+        }
+
+        return $query->orderBy('id')->first();
     }
 
     /** One row by id, tenant-scoped (the lane worker's lookup). */

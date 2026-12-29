@@ -22,6 +22,7 @@ use App\Domain\Conversations\Messages\MessageKind;
 use App\Domain\Telegram\Api\TelegramApi;
 use App\Domain\Telegram\Api\TelegramApiError;
 use App\Domain\Telegram\Api\TelegramTransportError;
+use App\Domain\Telegram\Inbound\ContentLine;
 use Carbon\CarbonImmutable;
 use Closure;
 use DomainException;
@@ -345,8 +346,14 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
             )]];
         }
 
+        // A contact card, a place, a poll…: Doc 05 maps them to no kind, so the agent reads a line.
+        $line = ContentLine::for($message);
+        if ($line !== null) {
+            return [MessageKind::Text, $line, []];
+        }
+
         // Telegram cannot express an internal note (BR-01/N-04); a message
-        // with no mappable customer content refuses here.
+        // with no customer content at all refuses here.
         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
     }
 

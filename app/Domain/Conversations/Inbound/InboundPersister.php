@@ -46,10 +46,14 @@ final class InboundPersister
         private readonly CustomerMessageHooks $customerMessageHooks,
     ) {}
 
-    /** The repository, for the pipeline's FR-21 external-id lookup. */
-    public function messages(): MessageRepository
+    /** FR-21: the message this inbound edits — looked for in its own conversation only. */
+    public function edits(string $channel, string $channelRefId, NormalizedInbound $inbound): ?Message
     {
-        return $this->messages;
+        $conversation = $this->conversations->find($channel, $channelRefId, $inbound->externalChatId);
+
+        return $conversation === null
+            ? null
+            : $this->messages->findByExternalMessageId($conversation, $inbound->externalMessageId, $inbound->channelMeta);
     }
 
     public function persist(

@@ -54,6 +54,14 @@ final class NormalizeInbound implements ShouldQueue
     public int $tries = 3;
 
     /**
+     * Seconds to wait before the second and the third try: a restart of the database or of Redis
+     * takes longer than three tries in a row.
+     *
+     * @var list<int>
+     */
+    public array $backoff = [5, 30];
+
+    /**
      * @param  array<string, mixed>  $raw
      */
     public function __construct(
@@ -111,9 +119,9 @@ final class NormalizeInbound implements ShouldQueue
             return;
         }
 
-        // FR-21: an inbound whose external id we already hold is a channel-
-        // originated EDIT — it becomes a revision, never a second row.
-        $existing = $persister->messages()->findByExternalMessageId($inbound->externalMessageId);
+        // FR-21: an inbound whose external id this conversation already holds is a
+        // channel-originated EDIT — it becomes a revision, never a second row.
+        $existing = $persister->edits($this->channel, $this->channelRefId, $inbound);
 
         if ($existing !== null) {
             app(\App\Domain\Conversations\Revisions\MessageEditing::class)
