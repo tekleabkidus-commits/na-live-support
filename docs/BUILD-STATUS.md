@@ -147,26 +147,33 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
-## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02; not a document close-out)
+## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
 
 **Built**
 - **Catch-up after a lost connection (`GET /inbox/sync`):** an event without a ticket or conversation is sent to
   everybody only when it is on a short list in `SyncReader` (channel health, Telegram connection state, a changed
-  setting). A new kind that nobody listed is not sent. Events that tell of the gambling-help flag go only to a person
-  with `customers.rg_flag.view`, asked fresh each time.
+  setting). A new kind that nobody listed is not sent. An event that names two tickets (merge, undo of a merge, split)
+  is sent only when both are in the person's scope. The events of the gambling-help flag, and those that give it as
+  their reason, go only to a person with `customers.rg_flag.view`, asked fresh each time.
 - **Group actions (`POST /inbox/bulk`, "Retry the ones that failed", and "select all"):** each ticket passes the same
-  scope check as a single action, when the person clicks and again when the item runs. This holds for all seven
-  actions. A ticket outside the scope gets the same answer as one that does not exist.
+  scope check as a single action, when the person clicks and again when the item runs, for all seven actions. A ticket
+  outside the scope is treated like one that does not exist: it is left out and the others are done; when nothing is
+  left, the answer is a refusal. The progress list shows no number for a ticket that is outside the scope by now.
+- **"Select all":** the browser sends the name of a list and the filters in use; the server works out the rest for that
+  person. It now also works in "My open", "Mentions" and "Following", where it always answered "empty" before, and it
+  takes only what the filter bar shows. In a queue list it still answers "empty", as before.
 - **Gambling-help queue:** group "assign" and group "transfer" never take a ticket out of it, for anybody. The reason
   shown does not name the queue. One ticket at a time, by a permitted person, stays possible (Doc 11 BR-02).
-- **Macros page:** the sample tickets come from the person's own scope.
+- **Macros:** team and company macros need `macros.shared.manage`, to make one and to change one. A personal macro is
+  read, previewed and changed only by its owner. The sample tickets and the preview keep to the person's own scope.
+  The number on the workflow start page counts the same macros as the page behind it.
 
-**Proven** — `tests/Feature/Tickets/BulkScopeTest.php` (19), two new tests in `tests/Feature/Inbox/SyncGoldenTest.php`,
-one in `tests/Feature/Workflow/ScreensTest.php`. 15 of them were red on the old code. Nine deliberate breaks of the new
-code: each one turned a test red. In a real browser: `inbox-bulk.spec.ts` 2 passed.
+**Proven** — `tests/Feature/Tickets/BulkScopeTest.php`, new tests in `tests/Feature/Inbox/SyncGoldenTest.php` and
+`tests/Feature/Workflow/ScreensTest.php`, one in `tests/Browser/inbox-filter-bar.spec.ts`. The test of every repair was red on the old
+code. Deliberate breaks of the new code: each one turned a test red.
 
 **For the reader of the code** — a ticket that leaves the scope between the click and the run shows "Moved out of your
-scope while this was running" in the progress list. "Select all" now counts only the tickets the person may see.
+scope while this was running" in the progress list.
 
 ## LAUNCH PREP — THE INBOX UPDATES BY ITSELF (2026-12-28; Doc 07 FR-04, FR-29, T-02, T-07, EC-08; ADR 0033; not a document close-out)
 
