@@ -72,7 +72,7 @@ One row per frame of B3-S01…S10 as enumerated in `docs/SESSION-13-APPROVED-PLA
 | 64 | S10 · L05 switcher + resolution list | PARTIAL | `widget-panel.spec` B07 (the switch, real Ethiopic); the incomplete-language gate at the Designer (J04) · **2026-12-29:** not checked: the order in which the language is chosen; the switch is checked |
 | 65 | S10 · L06 RTL mirror | PROVEN | `widget-frames.spec` row 65 (step 13b) — the RTL PLACEHOLDER (no RTL locale ships; the test flips the panel document's `dir`): the visitor's own bubble and the header control cross to the other side, nothing overflows, no horizontal scroll — the stylesheet is logical throughout (C-15; 10 logical properties, 0 physical) |
 | 66 | S10 · L03 auto theme two systems | PROVEN | `widget-theme.spec` |
-| 67 | S10 · L07 focus trapped + returned | PARTIAL | trapped: `widget-panel.spec` + `widget-acceptance.spec` (S11's six) + `widget-focus.spec`. Returned to the launcher after Esc: NOT BUILT (corrected 2026-12-29; `docs/evidence/widget-focus/focus-return-to-the-launcher-not-built.txt`) |
+| 67 | S10 · L07 focus trapped + returned | PROVEN | trapped: `widget-panel.spec` + `widget-acceptance.spec` (S11's six) + `widget-focus.spec`. Returned to the launcher after Esc and the close button: `widget-focus.spec` (built 2026-12-29) |
 | 68 | S10 · L08 thread polite log | PROVEN | `widget-thread.spec` + the six (the log announces the staff reply) |
 | 69 | S10 · L09 queue on change | PARTIAL | the announcement `widget-queue.spec`; the NEGATIVE `widget-frames.spec` row 69 (step 13b): a push (a ticket queued behind) and a sync (a staff reply) carrying the SAME number announce nothing — one "You are number N in line" in the log. Found and fixed at cause on the first run: the panel keyed the announcement on position AND band, so a band flip with the number unchanged re-read the same sentence (`main.tsx`, the key is the number alone) · **2026-12-29:** not checked: the announcement of a changed number; the first one, and silence on the same number, are checked |
 | 70 | S10 · L10 star row radiogroup | PARTIAL | `widget-csat.spec` · **2026-12-29:** not checked: the radiogroup role and the arrow keys; five radio buttons are checked |
@@ -82,4 +82,4 @@ One row per frame of B3-S01…S10 as enumerated in `docs/SESSION-13-APPROVED-PLA
 | 74 | A01 · AC-B3-01 | PROVEN | `widget-acceptance.spec` both assertions (375/1440, light/dark, the config matrix) |
 | 75 | S11 · six drawn-not-proved | PROVEN | `widget-acceptance.spec` (focus trap · live regions · polling failover · leader election · proactive cooldown · text zoom) |
 
-**Recount FROM ROWS (75 rows), 2026-12-29:** BUILT 1 · NOT BUILT 1 · NOT PROVEN 2 · PARTIAL 36 · PROVEN 35 (before: BUILT 1 · NOT BUILT 1 · PARTIAL 4 · PROVEN 69).
+**Recount FROM ROWS (75 rows), 2026-12-29:** BUILT 1 · NOT BUILT 1 · NOT PROVEN 2 · PARTIAL 35 · PROVEN 36 (before: BUILT 1 · NOT BUILT 1 · PARTIAL 4 · PROVEN 69).
