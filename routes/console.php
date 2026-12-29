@@ -115,5 +115,10 @@ Schedule::command('sms:sweep-queued-ttl')->everyMinute()->withoutOverlapping();
 // FR-09's quiet half: the hourly missing-DLR-rate health signal.
 Schedule::command('sms:missing-dlr-rate')->hourly()->withoutOverlapping();
 
+// Doc 09 FR-07 / Doc 06 FR-11: a customer message whose "ai" job was lost has no ticket and
+// nobody is told. Every minute such a message (60 s old, no ticket, no decision) goes through
+// the classify door again. A deadline check on rows, not a poll of a queue.
+Schedule::command('conversations:ticketless-sweep')->everyMinute()->withoutOverlapping();
+
 // ADR 0026: the scheduler's sign of life for `ops:doctor` (it runs on another machine there).
 Schedule::call(static fn () => App\Support\Operations\Heartbeat::beat(App\Support\Operations\Heartbeat::SCHEDULER))->everyMinute()->name('platform:heartbeat');
