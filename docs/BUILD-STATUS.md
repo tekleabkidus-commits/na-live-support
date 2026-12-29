@@ -140,6 +140,40 @@ new data 28 / 28 (`docs/evidence/launch-telegram/down-bot-fixture.txt`).
   conversation, not two (Doc 05 FR-11/EC-04). Replies follow the line used last.
 - `tenant:provision-retry` still queues on `default`, which nothing reads.
 
+## REPAIR — THE AGENT CAN SEE (2026-12-29; Doc 07 FR-14/FR-28/FS-02/NFR-07, Doc 04 T-04/SEC-04, C-07, C-10; not a document close-out)
+
+Three faults that stopped an agent from seeing the work. Each was confirmed in the code, given a
+test that failed on the old code, then repaired.
+
+| # | Fault | Repair | Proven by |
+|---|---|---|---|
+| 1 | Customer attachments could not be opened: the thread answer carried a `storage_key` and no `url`, and only photos had an open button | Staff media door `GET /inbox/media/{message}/{index}` (`Inbox/MediaController`): permission `conversations.view`, the viewer's ticket scope, one 404 for missing / other company / out of scope / deleted / quarantined / not clean; the signed link is made at the click (`MediaStore::signedUrl`). The thread answer names the door as `url` for clean stored items only. File, voice and video get an open button | `StaffMediaDoorTest` (6), `inbox-thread.spec.ts` "repair (Doc 04 T-04/SEC-04)" |
+| 2 | The status dot said Online after the server had set the agent Away for a lost heartbeat | The heartbeat answer carries `status`, `reason`, `set_by_name`; the page shows it with a "Go online" button and beats at once when the tab is visible again (`StatusNotificationsController::heartbeat`, `StatusControl.vue`) | `StatusNotificationsTest` "repair (FR-28)", `inbox-status.spec.ts` "repair (FR-28)" |
+| 3 | Lists and counts were empty (or one row long) after the fast cache lost its data | `ViewRecovery`: a built marker beside each base, per-user and saved view; a view with no marker is reconciled against the direct query on the read (list endpoint, rail counts). `inbox:consistency-check` still alerts and exits non-zero on drift, and now repairs the view | `ViewCacheLossTest` (6), `InboxResilienceTest` FS-02 |
+
+**Not proven / open:**
+- A photo, voice note or video shown in place loads from the media host through the door's redirect. The download path is tested in a real browser across two hosts (see below); showing a real photo or playing a real video from the media host in place is not.
+- **Open fault, older than this repair, read in code and not reproduced:** for a viewer with a Department, Team or Own scope, a saved view can freeze about 7 days after it was first opened. `ViewVariants` registers the variant with a 7-day life only when it rebuilds, while `ViewZsets::add` keeps renewing the set itself — so the registration can expire while the set lives on, and the projector then stops patching it. The saved-view recovery in this repair covers base saved views only (viewers with the All scope). It does **not** cover this fault.
+- A scoped view variant that the cache evicts alone, while its index survives, can be re-created partly by the projector. `ViewVariants::ensure` rebuilds a MISSING variant; it does not detect a partial one, and the hourly check does not cover variants. Not changed here (outside the listed items).
+- `inbox:views-rebuild` is still not scheduled. It is no longer needed for recovery; it stays a manual bulk tool.
+
+**Repairs after the lead session's review (2026-12-29, same pull request)**
+
+| Point | Fault in the first version | Repair | Proven by |
+|---|---|---|---|
+| A, H | "Download" opened the raw file in the inbox tab (the door redirects to another host), and unknown types arrived as `0.bin` | The viewer asks the door with `?download=1`; the link is then signed as an attachment with a file name built from the stored type (`MediaStore::signedUrl` third argument, `MediaController::fileName`). No `target="_blank"` | `StaffMediaDoorTest` "review A/H"; `inbox-thread.spec.ts` "review A/H" (a real download from another host, the inbox tab stays) |
+| G | Download disappeared when the browser could not play the file | The link stays whenever the item has a door address | `inbox-thread.spec.ts` "review G" |
+| I | The thread answer still sent `storage_key` | `storage_key` and `thumb_key` are removed from the thread answer | `StaffMediaDoorTest` "review I"; `inbox-thread.spec.ts` "repair (Doc 04 T-04/SEC-04)" |
+| B | With two inbox tabs, a tab that had seen Away never learned of Online again and stopped its heartbeat for good | A tab that is not Online reads the true status every 30 s (and when seen again) and sends no heartbeat; when the truth is Online it beats again. It never sets Online by itself | `inbox-status.spec.ts` "review B" |
+| C | The notice could not be closed, covered Send on narrow screens, and appeared after the agent's own "Set Away" | Close button; shown under the top bar; shown only for a lost heartbeat or a status set by a supervisor | `inbox-status.spec.ts` "review C", "review B" |
+| D | A failed "Go online" hid the notice | The notice stays and shows an error (`go_online_failed`, English and Amharic) | `inbox-status.spec.ts` "review D" |
+| E | A heartbeat answer that crossed the agent's own choice overwrote it | An answer asked before the newest choice is ignored | `inbox-status.spec.ts` "review E" |
+| F | An honestly empty saved view was rebuilt on every read, with two false warnings each time | A registered saved view with its marker is rebuilt only when its definition has rows (`SavedViews::hasRows`); one warning per rebuild | `ViewCacheLossTest` "review F" (2) |
+
+Red then green, local: server tests 3 failed on the first version, then 16 passed; browser tests 7 failed on the first version, then 20 passed (both files).
+
+Still true after these repairs: a saved view logs one "rebuilt on read" warning on its first read after it is created, because creation does not write the built marker.
+
 ## SESSION-03 (S19) launch incident note
 
 SESSION-03 launch ran in concurrent sessions; `ba014d9` contains cross-verified
@@ -670,8 +704,15 @@ with this branch's earlier repair (pull request 20 shows it red on `main`).
 The seven, repeated under load without retries: the four inbox tests 6 of 6 rounds, the form builder 5 of 5, the two widget
 tests 3 of 3 on each of two screen sizes (before the work from 17 and 20 was added). `make gates` 17/17, `make lint` clean.
 Server suite: 2,476 passed, 3 failed, 13 skipped by their own rules; the 3 are the sandbox (no zip extension, a second lanes service).
-Full browser suite on the final code: still running when this was written.
-GitHub's checks on the final code (run 458): still running when this was written.
+Full browser suite on the final code, without retries: 522 passed, 1 failed (`customers-panel.spec.ts:234`), 1 skipped (runs only on request).
+GitHub's checks on the final code: lint, unit and all server tests green; the browser stage was red in both runs, each time by one
+unstable test (run 458 `widget-frames.spec.ts:379`, run 459 `customers-panel.spec.ts:234`).
+
+**Repaired after pull request 23** (tests only; `two-tests-after-the-merge.txt`)
+- `widget-frames.spec.ts:379`, new in pull request 23: the page can show the last message before the live signals arrive, and the
+  test then gave them 3 seconds. It now waits for them. It still needs more than 20 signals and at most five reads in three seconds.
+- `customers-panel.spec.ts:234`, older: the test took the cookies away while the inbox was open. The page noticed, as it should, and
+  reloaded at the moment the test opened the sign-in page. The test now leaves the inbox first. Its checks are unchanged.
 Output: `docs/evidence/seven-flaky-browser-tests/`.
 **F-13b-6 is closed.**
 
@@ -688,6 +729,20 @@ Output: `docs/evidence/seven-flaky-browser-tests/`.
 - **For the owner to decide:** the log cleaner removes everything shaped like an Ethiopian phone number. About 1 in 8,700 random
   trace numbers contains such digits, and `LogScrubberTest` is then red by chance (it was in run 457; that this was the reason there
   fits, but is not proven). Older than this work and a deliberate choice in `ScrubSecrets.php`, so not changed.
+
+## FIRST LIVE DAY — THE LOG CLEANER KEEPS THE TRACE NUMBER (2026-12-29; CLAUDE.md C-14, Doc 02 SEC-08; not a document close-out)
+
+**The bug.** `ScrubSecrets` removes everything that looks like a phone number. About 1 random UUIDv7 in 1,600 has ten digits in a
+row that look like one (`…-a0912345678f`). That log line lost its `trace_id`, and `LogScrubberTest` failed by chance.
+
+**Now** (owner ruling 2026-12-29). A value that is, as a whole, an ID in the standard UUID format is left alone. A phone number in
+any other text is still removed. So is a UUID under a key that names a secret, and a UUID that is a known secret value.
+
+**Proven.** `LogScrubberTest`: 3 planted IDs red on the old code, green now; the other side has its own test. Output:
+`docs/evidence/log-scrubber-ids/`.
+
+**Known limit.** An ID in the middle of a sentence can still lose its digits: only a whole value is safe. The `trace_id` and
+`tenant_id` fields are always whole values.
 
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
