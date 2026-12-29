@@ -167,10 +167,14 @@ it('produces one event, not two, when a crashed relay re-processes the same row'
             );
         });
 
-        // The second pass reported failure rather than success, and the attempt counter
-        // advanced — so a row that can never be relayed becomes visible rather than being
-        // silently retried at every pass forever.
-        expect($second)->toBe(0);
+        // ADR 0037 (amends ADR 0011): this window is now the relay's ORDINARY recovery
+        // path — "event written, not yet marked" is what a stop, a crash or a refusing
+        // queue leaves behind — so the second pass must FINISH the row, not fail on it.
+        // Before, the primary-key refusal was read as a failure, and such a row stayed
+        // unrelayed at every pass, for ever (this test used to assert exactly that: 0).
+        // The one-event assertion above is unchanged, and is the point of this test.
+        expect($second)->toBe(1);
+        expect(DB::connection('pgsql_platform')->table('outbox')->where('id', $row->id)->value('relayed_at'))->not->toBeNull();
 
         $attempts = (int) DB::connection('pgsql_platform')->table('outbox')
             ->where('id', $row->id)->value('relay_attempts');

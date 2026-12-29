@@ -37,6 +37,9 @@ use Symfony\Component\Uid\UuidV7;
  */
 final class BlockingCascadeConsumer extends OutboxConsumer
 {
+    /** Advisory-lock namespace: "blkc" in ASCII; the second key is the customer. */
+    public const LOCK_NAMESPACE = 0x626C6B63;
+
     protected function queueFamily(): string
     {
         return 'automation';
@@ -57,19 +60,28 @@ final class BlockingCascadeConsumer extends OutboxConsumer
             return;
         }
 
-        /** @var object{blocked: bool, blocked_reason: ?string}|null $customer */
-        $customer = DB::table('customers')->where('id', $customerId)->first(['blocked', 'blocked_reason']);
-        if ($customer === null) {
-            return;
-        }
+        // ONE CASCADE PER CUSTOMER AT A TIME. Two copies of this job can run in the same
+        // moment (a redelivery, a repeated relay — ADR 0037). Both would list the same
+        // conversations; the slower one would find them blocked "by somebody else" and
+        // withdraw the marker, and the unblock would then restore nothing. The second
+        // copy waits here until the first has committed, and then finds nothing to do.
+        DB::transaction(function () use ($blocking, $event, $customerId): void {
+            DB::select('SELECT pg_advisory_xact_lock(?, hashtext(?))', [self::LOCK_NAMESPACE, $customerId]);
 
-        if ($event->name === 'customer.blocked' && $customer->blocked) {
-            $this->cascadeBlock($blocking, $event->tenant_id, $customerId, $customer->blocked_reason ?? '');
-        }
+            /** @var object{blocked: bool, blocked_reason: ?string}|null $customer */
+            $customer = DB::table('customers')->where('id', $customerId)->first(['blocked', 'blocked_reason']);
+            if ($customer === null) {
+                return;
+            }
 
-        if ($event->name === 'customer.unblocked' && ! $customer->blocked) {
-            $this->cascadeRestore($blocking, $customerId);
-        }
+            if ($event->name === 'customer.blocked' && $customer->blocked) {
+                $this->cascadeBlock($blocking, $event->tenant_id, $customerId, $customer->blocked_reason ?? '');
+            }
+
+            if ($event->name === 'customer.unblocked' && ! $customer->blocked) {
+                $this->cascadeRestore($blocking, $customerId);
+            }
+        });
     }
 
     private function cascadeBlock(ConversationBlocking $blocking, string $tenantId, string $customerId, string $reason): void

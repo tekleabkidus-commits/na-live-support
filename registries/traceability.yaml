@@ -104,9 +104,13 @@ entries:
       Proven: an event is never published for a rolled-back write; a committed event
       survives a relay that never ran; re-processing the same row yields ONE event
       (enforced by the events primary key, so duplicate delivery cannot become duplicate
-      effect); relay order is UUIDv7 order with no wall clock. NOT proven: the queue-push
-      half. Docs 04-17 own the consumers, so there is no queue leg to crash yet — the
-      relay currently appends to `events`, which is what reporting replays from.
+      effect); relay order is UUIDv7 order with no wall clock. The QUEUE-PUSH half (ADR
+      0037, tests/Isolation/OutboxQueueRefusalTest.php): a queue that refuses leaves the
+      row unrelayed and it is queued on the next pass; a partly queued row queues all its
+      consumers again (C-09); later events of the same company wait behind a refused row;
+      a stop finishes the current row. NOT proven: a real kill -9 of the relay process
+      between the push and the mark (the row is then done again, by the same code path),
+      and a job the queue accepted and then lost — see BUILD-STATUS.
 
   # ── Doc 01 AC-05: concurrent provisioning ──────────────────────────────────
   - ac_ref: "Doc01 AC-05"
@@ -531,9 +535,9 @@ entries:
       signature), server-generated values captured from the real responses. Counting
       bar held: per sink AND per sentinel, plant → detect → remove → prove absence
       (savepoint rollback on DB sinks — works even where DELETE is revoked by grant).
-      The recorded C-13 carve-out (PasswordResetMail docblock) is encoded exactly:
-      reset/invite tokens may appear in queue='mail' job rows ONLY, positively
-      asserted in both directions. Sabotages (a)–(f) each went red on the counting
+      No exception for mail: both mails with a secret link are encrypted on the queue
+      (C-13, SEC-02), so the sweep covers every queue; a waiting and a failed mail each
+      have their own test. Sabotages (a)–(f) each went red on the counting
       assertion — including (a), a password leaked under an innocent key that the
       key-shape scrubber structurally cannot catch and the value sweep did.
 
@@ -1508,6 +1512,8 @@ entries:
       (OwnerPhoneAttributionTest) and deletion tombstones (InboundPipelineTest).
       That an owner-phone message then wakes no automatic answer, classification, ticket,
       rule or reply clock: OwnerPhoneNoAutoAnswerTest (2026-12-28).
+      Content with no message kind (contact, location, venue, poll…) is one readable line, and
+      edits/deletes stay in their own chat: InboundRepairTest (2026-12-29).
       Swept to current truth at step 11 (advisor ruling 4).
   - ac_ref: "Doc05 AC-02"
     suite_path: tests/Feature/Telegram/DirectSurfaceTest.php
@@ -1533,6 +1539,8 @@ entries:
       Owner-assisted live walk. The connection-lifecycle machinery is proven against
       fixtures + the REAL captured connection updates (ConnectionLifecycleTest, EC-11);
       the LIVE staged walk is owner-assisted-BLOCKED (S23 step 6 ruling).
+      The paused, revoked and 10-minute alerts reach the bell and the red banner:
+      ConnectionAlertsTest, telegram-connection-alerts.spec.ts (2026-12-29).
     gap: >-
       Owner-assisted-BLOCKED. Unblocker: a dedicated staging Business account (Premium,
       spare device) that can be freely paused and revoked — per Doc 05 §21. The staging
@@ -2405,7 +2413,7 @@ entries:
     owner: platform-engineering
     status: covered
     justification: >-
-      FLIPPED AT THE S11 BATCH-C CHECKPOINT (advisor-ordered; the registry lagged its suite): the suite landed at step 5 (988f628) — FR-08 order fixtures (fixtures/routing/fr08-order.json), every precedence proven from the record's own steps, RG finality, boost ordering, the starvation exemption (StarvationCapPropertyTest, step 1 a904e14).
+      FLIPPED AT THE S11 BATCH-C CHECKPOINT (advisor-ordered; the registry lagged its suite): the suite landed at step 5 (988f628) — FR-08 order fixtures (fixtures/routing/fr08-order.json), every precedence proven from the record's own steps, RG finality, boost ordering, the starvation exemption (StarvationCapPropertyTest, step 1 a904e14). RG finality UNDER AN ENGINE ERROR (N-11 wins over FS-04, ADR 0036): tests/Feature/Routing/RgParkFinalityTest.php — parking never moves a ticket out of the is_rg queue, an RG case parks in the RG queue, a failed RG check moves nothing that has a queue.
   - ac_ref: "Doc11 AC-02"
     suite_path: tests/Feature/Routing/RoundRobinSpliceTest.php
     type: automated
@@ -2590,7 +2598,7 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     gap: >-
       EXECUTED (S12 step 12): both resolution paths incl. RIDER 4's
       conversation-anchored ai.resolved arming, idempotent on the resolution
@@ -2601,7 +2609,9 @@ entries:
       limit, edit-window hard close
       (tests/Security/CsatSingleResponseTest.php); single-response row physics
       at step 2b (tests/Isolation/SlaGrantPhysicsTest.php). csat.sent|
-      received|expired events catalogued for Doc 15.
+      received|expired events catalogued for Doc 15. 2026-12-29 (ADR 0035): on
+      Telegram the capture is NOT BUILT, so no survey is sent there
+      (TriggerMatrixTest).
   - ac_ref: "Doc12 AC-09"
     suite_path: tests/Security/WebhookEgressTest.php
     type: automated

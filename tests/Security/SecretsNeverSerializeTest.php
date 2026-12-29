@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Mail\InvitationMail;
+use App\Mail\PasswordResetMail;
 use App\Models\AuthActionToken;
 use App\Models\PersonalAccessToken;
 use App\Models\TenantKey;
@@ -9,7 +11,12 @@ use App\Models\User;
 use App\Models\UserRecoveryCode;
 use App\Models\WebhookCredential;
 use App\Support\Events\OutboxRelay;
+use Illuminate\Mail\Mailable;
+use Illuminate\Mail\SendQueuedMailable;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
 /**
@@ -30,13 +37,9 @@ use Illuminate\Support\Str;
  * payloads mean no real writer CAN carry arbitrary text, and the control's
  * job is to prove the SCANNER, not the writer.
  *
- * THE RECORDED C-13 CARVE-OUT (PasswordResetMail's docblock, S12): the
- * reset/invite URL — embedding the single-use, 60-minute, hashed-at-rest
- * token — serializes into MAIL-queue job payloads, because that is what
- * "queued email containing a link" means. This suite encodes the boundary
- * exactly: those two tokens may appear in `queue = 'mail'` rows and NOWHERE
- * else, and the carve-out is positively asserted so it cannot silently widen
- * or silently close.
+ * NO EXCEPTION FOR MAIL (C-13; advisor ruling 2026-12-29). Until then the reset and invite
+ * tokens were allowed in `queue = 'mail'` rows. Both mails are encrypted on the queue now, so
+ * the sweep covers every queue and every credential.
  */
 
 /** Whole rows JSON-encoded, so a leak in ANY column is caught, per tenant. */
@@ -51,16 +54,9 @@ function tenantSinkContent(string $table, array $tenants): string
     return implode("\n", $chunks);
 }
 
-/** @param  bool  $exceptMailQueue  true → the carve-out scope: non-mail rows only */
-function jobsSinkContent(bool $exceptMailQueue): string
+function jobsSinkContent(): string
 {
-    $query = DB::table('jobs');
-
-    if ($exceptMailQueue) {
-        $query->where('queue', '!=', 'mail');
-    }
-
-    return json_encode($query->get()->all(), JSON_THROW_ON_ERROR);
+    return json_encode(DB::table('jobs')->get()->all(), JSON_THROW_ON_ERROR);
 }
 
 function sentinelInSink(string $content, string $value, bool $digitBoundary): bool
@@ -81,7 +77,7 @@ it('AC-08/C-13: seeded credentials never serialize into jobs, outbox, or audit p
     expect(count($sentinels))->toBeGreaterThanOrEqual(21);
 
     $sinks = [
-        'jobs' => fn (): string => jobsSinkContent(exceptMailQueue: false),
+        'jobs' => fn (): string => jobsSinkContent(),
         'outbox' => fn (): string => tenantSinkContent('outbox', $tenants),
         'audit_log' => fn (): string => tenantSinkContent('audit_log', $tenants),
     ];
@@ -124,31 +120,17 @@ it('AC-08/C-13: seeded credentials never serialize into jobs, outbox, or audit p
     }
 
     // ── The sweep, one materialization per sink ──
-    $jobsAll = jobsSinkContent(exceptMailQueue: false);
-    $jobsNonMail = jobsSinkContent(exceptMailQueue: true);
+    $jobsAll = jobsSinkContent();
     $outbox = tenantSinkContent('outbox', $tenants);
     $audit = tenantSinkContent('audit_log', $tenants);
 
     // The mail flows actually queued — otherwise the jobs scan is vacuous.
     expect($jobsAll)->toContain('PasswordResetMail')->toContain('InvitationMail');
 
-    // The recorded carve-out, positively asserted so it can neither silently
-    // widen (tokens outside the mail queue) nor silently close (mail path
-    // changed without reopening the ruling).
-    foreach (['reset_token', 'invite_token'] as $carved) {
-        expect(str_contains($jobsAll, $sentinels[$carved]))->toBeTrue(sprintf(
-            'the recorded C-13 carve-out for %s has silently closed — if the mail path changed, reopen the PasswordResetMail ruling', $carved,
-        ));
-        expect(str_contains($jobsNonMail, $sentinels[$carved]))->toBeFalse(sprintf(
-            '%s serialized OUTSIDE the mail queue — the carve-out is mail-only', $carved,
-        ));
-    }
-
     foreach ($sentinels as $name => $value) {
         $digitBoundary = $name === 'totp_code';
-        $jobsScope = in_array($name, ['reset_token', 'invite_token'], true) ? $jobsNonMail : $jobsAll;
 
-        expect(sentinelInSink($jobsScope, $value, $digitBoundary))->toBeFalse(
+        expect(sentinelInSink($jobsAll, $value, $digitBoundary))->toBeFalse(
             sprintf('seeded credential "%s" serialized into a job payload (C-13)', $name),
         );
         expect(sentinelInSink($outbox, $value, $digitBoundary))->toBeFalse(
@@ -158,6 +140,58 @@ it('AC-08/C-13: seeded credentials never serialize into jobs, outbox, or audit p
             sprintf('seeded credential "%s" reached an audit payload (C-13)', $name),
         );
     }
+});
+
+dataset('mails with a secret link', [
+    'password reset' => [fn (string $url): Mailable => new PasswordResetMail($url, 'Fixture Workspace', 60)],
+    'invitation' => [fn (string $url): Mailable => new InvitationMail($url, 'Fixture Workspace', 7)],
+]);
+
+const MAILED_LINK = 'https://localhost/reset-password?token=feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface';
+
+it('C-13/SEC-02: a mail with a secret link waits encrypted, and is still sent', function (Closure $mail): void {
+    config(['queue.default' => 'database', 'mail.default' => 'array']);
+    Mail::to('person@fixture.example')->queue($mail(MAILED_LINK));
+
+    $stored = jobsSinkContent();
+    expect($stored)->toContain('App')
+        ->not->toContain('feedface')
+        ->not->toContain('person@fixture.example');
+
+    Artisan::call('queue:work', ['connection' => 'database', '--queue' => 'mail', '--once' => true]);
+
+    $sent = Mail::mailer('array')->getSymfonyTransport()->messages();
+    expect($sent)->toHaveCount(1)
+        ->and($sent[0]->getEnvelope()->getRecipients()[0]->getAddress())->toBe('person@fixture.example')
+        ->and(html_entity_decode((string) $sent[0]->getOriginalMessage()->getHtmlBody()))->toContain(MAILED_LINK)
+        ->and(DB::table('jobs')->where('queue', 'mail')->count())->toBe(0); // other tests may leave jobs of their own
+})->with('mails with a secret link');
+
+it('C-13/SEC-02: the same mail stays encrypted when it fails for good', function (Closure $mail): void {
+    config(['queue.default' => 'database', 'mail.default' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1]);
+    $mailable = $mail(MAILED_LINK);
+    $mailable->tries = 1;
+    Mail::to('person@fixture.example')->queue($mailable);
+
+    Artisan::call('queue:work', ['connection' => 'database', '--queue' => 'mail', '--once' => true]);
+
+    $failed = DB::table('failed_jobs')->where('queue', 'mail')->get();
+    expect($failed)->toHaveCount(1)
+        ->and(json_encode($failed->all(), JSON_THROW_ON_ERROR))
+        ->not->toContain('feedface')
+        ->not->toContain('person@fixture.example');
+})->with('mails with a secret link');
+
+it('a mail that was queued before it was encrypted is still sent', function (): void {
+    config(['queue.default' => 'database', 'mail.default' => 'array']);
+    $waiting = new SendQueuedMailable((new PasswordResetMail(MAILED_LINK, 'Fixture Workspace', 60))->to('person@fixture.example'));
+    $waiting->shouldBeEncrypted = false;
+    Queue::pushOn('mail', $waiting);
+    expect(jobsSinkContent())->toContain('feedface'); // the old, plain form
+
+    Artisan::call('queue:work', ['connection' => 'database', '--queue' => 'mail', '--once' => true]);
+
+    expect(Mail::mailer('array')->getSymfonyTransport()->messages())->toHaveCount(1);
 });
 
 it('AC-08: the events sink, after a real committed relay run, carries no sentinel', function (): void {
@@ -202,7 +236,11 @@ it('AC-08: the events sink, after a real committed relay run, carries no sentine
         DB::connection('pgsql_platform')->table('jobs')
             ->where('payload', 'like', '%fixture.example%')
             ->orWhere('payload', 'like', '%FAKECRED%')
+            // The two mails are encrypted: only their names can still be read.
+            ->orWhere('payload', 'like', '%PasswordResetMail%')
+            ->orWhere('payload', 'like', '%InvitationMail%')
             ->delete();
+        expect(DB::connection('pgsql_platform')->table('jobs')->where('queue', 'mail')->count())->toBe(0, 'this test left mails behind for the next one');
     }
 });
 

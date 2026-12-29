@@ -25,4 +25,12 @@ offers Valkey, which speaks the Redis protocol. It attaches ONE cache to an envi
   disk (`appendonly`). If it does not, a crash of the queue cache can lose the jobs of the last
   moments. Messages and tickets are in Postgres and are safe; a waiting reply is found again by the
   lanes. Lost for good would be: an event already handed from the outbox to a queue.
+  - **Note, 2026-12-29 (ADR 0037).** "A waiting reply is found again by the lanes" is guaranteed since
+    this date, not before: `lanes:work` puts a waiting reply that is in no lane back into its lane
+    (`LaneRepair`, every 60 seconds), and nothing is sent twice. Proof:
+    `tests/Feature/Conversations/LaneRepairTest.php`. An event whose jobs the queue did not take is no
+    longer lost either: the relay marks a row only after queueing (ADR 0037, proof
+    `tests/Isolation/OutboxQueueRefusalTest.php`). Still not repaired in general: a job the queue took
+    and then lost; the first ticket of a chat is found again by `conversations:ticketless-sweep`
+    (`tests/Feature/Conversations/TicketlessSweepTest.php`).
 - Proof: `OpsDoctorTest` (caches), `ManagedHostConfigTest`.

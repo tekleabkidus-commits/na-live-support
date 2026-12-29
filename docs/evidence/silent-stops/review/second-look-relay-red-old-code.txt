@@ -1,0 +1,25 @@
+  ✓ it does not mark a row relayed when the queue refused its consumer,… 2.11s  
+  ✓ it queues ALL consumers again when only a later one was refused — a… 0.13s  
+  ✓ it holds the later events of the SAME company behind a refused row,… 0.14s  
+  ✓ it finishes the row it is on when told to stop, and leaves the rest… 0.13s  
+  ✓ it outbox:relay stops clean on SIGTERM instead of being killed in t… 0.35s  
+  ✓ it outbox:relay stays alive when the database ends its connection (… 3.38s  
+  ✓ it keeps working when a row was refused more often than its counter… 0.13s  
+  ⨯ it lets a refused company rest longer each time, and queues ALL con… 0.17s  
+  ✓ it does nothing while another relay is at work — two relays never q… 0.15s  
+  ⨯ it says for how long another session has held the relay lock, so a…  0.04s  
+  ⨯ it outbox:relay gives no sign of life and warns while another sessi… 0.03s  
+  ⨯ it outbox:relay recovers BY ITSELF after the queue cache was away:… 42.07s  
+   FAILED  Tests\Isolation\OutboxQueueRefusalTest > it lets a refused compan…   
+  App\Jobs\Tickets\TicketReopenConsumer was not queued again: the relay trusted its memory of a queue that came back empty
+Failed asserting that two arrays are identical.
+  ➜ 348▕             expect(queuedEventIds($queue, $consumer))->toBe([$eventId], $consumer.' was not queued again: the relay trusted its memory of a queue that came back empty');
+   FAILED  Tests\Isolation\OutboxQueueRefusalTest > it says for how l…  Error   
+   FAILED  Tests\Isolation\OutboxQueueRefusalTest > it outbox:relay gives no…   
+  Failed asserting that '<?php\n
+   FAILED  Tests\Isolation\OutboxQueueRefusalTest > it outbox:relay recovers…   
+  the queue cache is back and the relay still cannot queue: it must be restarted by hand. 
+Failed asserting that false is true.
+  ➜ 471▕         expect($waitFor(static fn (): bool => outboxRowOf($during)->relayed_at !== null, 40))->toBeTrue('the queue cache is back and the relay still cannot queue: it must be restarted by hand. '.$relay->getErrorOutput
+  Tests:    4 failed, 8 passed (71 assertions)
+  Duration: 48.98s

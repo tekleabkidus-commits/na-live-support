@@ -1,0 +1,65 @@
+The new check (its own process, the stack's settings) with the OLD helper: red every time.
+Command: ./vendor/bin/pest tests/Integration/LiveConnectionSocketTest.php --filter='cuts exactly' (3 times)
+
+--- run 1, 11:00:27 UTC
+   FAIL  Tests\Integration\LiveConnectionSocketTest
+  ⨯ it cuts exactly the right person, with staff and a website visitor…  1.53s
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Integration\LiveConnectionSocketTest > it cuts exactly the…
+  the every-minute check cut somebody who is signed in
+Failed asserting that true is false.
+  at tests/Integration/LiveConnectionSocketTest.php:155
+    151▕
+    152▕     $check = asTheStack('auth:close-ended-connections');
+    153▕     expect($check->successful())->toBeTrue($check->output().$check->errorOutput())
+    154▕         ->and(liveSocketClosed($g))->toBeTrue('the every-minute check left somebody connected who has no session')
+  ➜ 155▕         ->and(liveSocketClosed($a))->toBeFalse('the every-minute check cut somebody who is signed in')
+    156▕         ->and(liveSocketClosed($c))->toBeFalse('the every-minute check cut somebody who is signed in')
+    157▕         ->and(liveSocketClosed($v))->toBeFalse('the every-minute check cut a website visitor');
+    158▕
+    159▕     expect($live->close([$agent->identifier()]))->toBe([]);
+  1   tests/Integration/LiveConnectionSocketTest.php:155
+  Tests:    1 failed (13 assertions)
+  Duration: 1.58s
+
+--- run 2, 11:00:29 UTC
+   FAIL  Tests\Integration\LiveConnectionSocketTest
+  ⨯ it cuts exactly the right person, with staff and a website visitor…  1.56s
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Integration\LiveConnectionSocketTest > it cuts exactly the…
+  the every-minute check cut somebody who is signed in
+Failed asserting that true is false.
+  at tests/Integration/LiveConnectionSocketTest.php:155
+    151▕
+    152▕     $check = asTheStack('auth:close-ended-connections');
+    153▕     expect($check->successful())->toBeTrue($check->output().$check->errorOutput())
+    154▕         ->and(liveSocketClosed($g))->toBeTrue('the every-minute check left somebody connected who has no session')
+  ➜ 155▕         ->and(liveSocketClosed($a))->toBeFalse('the every-minute check cut somebody who is signed in')
+    156▕         ->and(liveSocketClosed($c))->toBeFalse('the every-minute check cut somebody who is signed in')
+    157▕         ->and(liveSocketClosed($v))->toBeFalse('the every-minute check cut a website visitor');
+    158▕
+    159▕     expect($live->close([$agent->identifier()]))->toBe([]);
+  1   tests/Integration/LiveConnectionSocketTest.php:155
+  Tests:    1 failed (13 assertions)
+  Duration: 1.61s
+
+--- run 3, 11:00:31 UTC
+   FAIL  Tests\Integration\LiveConnectionSocketTest
+  ⨯ it cuts exactly the right person, with staff and a website visitor…  1.59s
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Integration\LiveConnectionSocketTest > it cuts exactly the…
+  the every-minute check cut somebody who is signed in
+Failed asserting that true is false.
+  at tests/Integration/LiveConnectionSocketTest.php:155
+    151▕
+    152▕     $check = asTheStack('auth:close-ended-connections');
+    153▕     expect($check->successful())->toBeTrue($check->output().$check->errorOutput())
+    154▕         ->and(liveSocketClosed($g))->toBeTrue('the every-minute check left somebody connected who has no session')
+  ➜ 155▕         ->and(liveSocketClosed($a))->toBeFalse('the every-minute check cut somebody who is signed in')
+    156▕         ->and(liveSocketClosed($c))->toBeFalse('the every-minute check cut somebody who is signed in')
+    157▕         ->and(liveSocketClosed($v))->toBeFalse('the every-minute check cut a website visitor');
+    158▕
+    159▕     expect($live->close([$agent->identifier()]))->toBe([]);
+  1   tests/Integration/LiveConnectionSocketTest.php:155
+  Tests:    1 failed (13 assertions)
+  Duration: 1.64s

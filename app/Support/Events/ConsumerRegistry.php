@@ -178,6 +178,8 @@ final class ConsumerRegistry
         // It goes first: the list row reads the due time the SLA consumer writes.
         'telegram.connection.revoked' => [\App\Jobs\Sla\SlaLifecycleConsumer::class, ListProjectorConsumer::class],
         'telegram.connection.active' => [\App\Jobs\Sla\SlaLifecycleConsumer::class, ListProjectorConsumer::class],
+        // Doc 05 FR-09/SEC-04/FS-04: the bell of the people who manage bots.
+        'telegram.connection.notified' => [ListProjectorConsumer::class],
 
         // Doc 08 FR-22/T-03 (S08 step 3): the customer merge family — the
         //    rollup consumer recomputes survivor (and restored, on unmerge);
@@ -219,10 +221,12 @@ final class ConsumerRegistry
         //    conversation open that it changed — ids only, notes included (N-04: staff channel
         //    alone). It also joins message.sent, media.*, ticket.created, status_changed,
         //    assigned and transferred above; message.received is pushed by NormalizeInbound.
-        'message.queued' => [ConversationSignalConsumer::class],
+        // Doc 07 FR-09/FR-26 (ruling 2026-12-29): the projector joins failed (the author's bell and the row's
+        //    mark) and queued (a reply sent again, or a newer one, takes the mark off) and canceled (brings it back).
+        'message.queued' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'message.delivered' => [ConversationSignalConsumer::class],
-        'message.failed' => [ConversationSignalConsumer::class],
-        'message.canceled' => [ConversationSignalConsumer::class],
+        'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
+        'message.canceled' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'message.edited' => [ConversationSignalConsumer::class],
         'message.deleted' => [ConversationSignalConsumer::class],
         'note.added' => [ConversationSignalConsumer::class],

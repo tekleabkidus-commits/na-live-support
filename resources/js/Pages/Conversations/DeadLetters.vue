@@ -43,6 +43,7 @@ const mayRedrive = computed(() => props.can['tickets.reply'] === true);
 const openPayload = ref<string | null>(null);
 const confirming = ref<string | null>(null);
 const conflictRow = ref<string | null>(null);
+const conflictText = ref('');
 
 function togglePayload(id: string): void {
     openPayload.value = openPayload.value === id ? null : id;
@@ -57,6 +58,9 @@ async function redrive(row: ParkedRow): Promise<void> {
     if (response.ok) {
         router.reload();
     } else if (response.status === 409) {
+        // The server says which refusal it is, in the reader's language.
+        const problem = (await response.json().catch(() => ({}))) as { detail?: string };
+        conflictText.value = problem.detail ?? props.copy.not_parked ?? '';
         conflictRow.value = row.id;
     }
 }
@@ -217,7 +221,7 @@ function localTime(iso: string): string {
                                     }"
                                     :data-testid="`dead-letter-conflict-${row.id}`"
                                 >
-                                    {{ copy.not_parked }}
+                                    {{ conflictText }}
                                 </p>
                             </td>
                         </tr>

@@ -1,0 +1,240 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Inbox\FailedReplyTest
+  ⨯ it the author gets ONE bell for a failed reply — a second delivery…  1.75s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.08s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.07s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.08s  
+  ⨯ it nobody's bell rings for a message no person wrote, for a note, o… 0.06s  
+  ✓ it no bell when the reply was sent again before the event arrived    0.07s  
+  ⨯ it the row is marked, and the mark goes away when the reply is sent… 0.06s  
+  ⨯ it a reply WRITTEN AFTER the failure clears the mark; one that was…  0.74s  
+  ⨯ it a failed message of the AI or the system puts no mark on the row… 0.06s  
+  ⨯ it a failed message of the AI or the system puts no mark on the row… 0.07s  
+  ⨯ it an old failure from before this change (no database time on it)…  0.10s  
+  ⨯ it SEND AND RESOLVE: the ticket stays resolved, the author gets the… 0.10s  
+  ⨯ it a long reply split in two: when the SECOND part fails, the row i… 0.78s  
+  ⨯ it the live update of the row carries the mark, so an open list sho… 0.07s  
+  ⨯ it N-01: a failure in one company marks nothing and rings nobody in… 0.11s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it the author gets ONE bell…   
+  Failed asserting that actual size 0 matches expected size 1.
+
+  at tests/Feature/Inbox/FailedReplyTest.php:103
+     99▕     $eventId = failReply($reply);
+    100▕     runListProjector($eventId); // C-09
+    101▕ 
+    102▕     $bells = failedReplyBells();
+  ➜ 103▕     expect($bells)->toHaveCount(1)
+    104▕         ->and($bells[0]->user_id)->toBe($author->identifier())
+    105▕         ->and($bells[0]->ticket_id)->toBe($ticket->identifier());
+    106▕ 
+    107▕     retryReply($reply);
+
+  1   tests/Feature/Inbox/FailedReplyTest.php:103
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it nobody's bell…  TypeError   
+  preg_match(): Argument #2 ($subject) must be of type string, Illuminate\Database\Query\Expression given
+
+  at vendor/laravel/framework/src/Illuminate/Database/Eloquent/Concerns/HasAttributes.php:1616
+    1612▕      * @return bool
+    1613▕      */
+    1614▕     protected function isStandardDateFormat($value)
+    1615▕     {
+  ➜ 1616▕         return preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})$/', $value);
+    1617▕     }
+    1618▕ 
+    1619▕     /**
+    1620▕      * Convert a DateTime to a storable string.
+
+      [2m+8 vendor frames [22m
+  9   tests/Feature/Inbox/FailedReplyTest.php:116
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it the row…   QueryException   
+  SQLSTATE[42703]: Undefined column: 7 ERROR:  column "reply_failed" does not exist
+LINE 1: select "reply_failed" from "ticket_list_items" where "ticket...
+               ^ (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: select "reply_failed" from "ticket_list_items" where "ticket_id" = 01a2c14d-c0d3-71a0-9961-0c3c76871fa9 limit 1)
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:440
+    436▕             );
+    437▕ 
+    438▕             $this->bindValues($statement, $this->prepareBindings($bindings));
+    439▕ 
+  ➜ 440▕             $statement->execute();
+    441▕ 
+    442▕             return $statement->fetchAll(...$fetchUsing);
+    443▕         });
+    444▕     }
+
+      [2m+8 vendor frames [22m
+  9   tests/Feature/Inbox/FailedReplyTest.php:89
+  10  tests/Feature/Inbox/FailedReplyTest.php:146
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it a reply…   QueryException   
+  SQLSTATE[42703]: Undefined column: 7 ERROR:  column "reply_failed" does not exist
+LINE 1: select "reply_failed" from "ticket_list_items" where "ticket...
+               ^ (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: select "reply_failed" from "ticket_list_items" where "ticket_id" = 01a2c14d-c111-72ad-96b7-d81b403c8311 limit 1)
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:440
+    436▕             );
+    437▕ 
+    438▕             $this->bindValues($statement, $this->prepareBindings($bindings));
+    439▕ 
+  ➜ 440▕             $statement->execute();
+    441▕ 
+    442▕             return $statement->fetchAll(...$fetchUsing);
+    443▕         });
+    444▕     }
+
+      [2m+8 vendor frames [22m
+  9   tests/Feature/Inbox/FailedReplyTest.php:89
+  10  tests/Feature/Inbox/FailedReplyTest.php:163
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it a failed…  QueryException   
+  SQLSTATE[42703]: Undefined column: 7 ERROR:  column "reply_failed" does not exist
+LINE 1: select "reply_failed" from "ticket_list_items" where "ticket...
+               ^ (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: select "reply_failed" from "ticket_list_items" where "ticket_id" = 01a2c14d-c3f6-724d-9bed-bccad6f99cdc limit 1)
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:440
+    436▕             );
+    437▕ 
+    438▕             $this->bindValues($statement, $this->prepareBindings($bindings));
+    439▕ 
+  ➜ 440▕             $statement->execute();
+    441▕ 
+    442▕             return $statement->fetchAll(...$fetchUsing);
+    443▕         });
+    444▕     }
+
+      [2m+8 vendor frames [22m
+  9   tests/Feature/Inbox/FailedReplyTest.php:89
+  10  tests/Feature/Inbox/FailedReplyTest.php:178
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it a failed…  QueryException   
+  SQLSTATE[42703]: Undefined column: 7 ERROR:  column "reply_failed" does not exist
+LINE 1: select "reply_failed" from "ticket_list_items" where "ticket...
+               ^ (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: select "reply_failed" from "ticket_list_items" where "ticket_id" = 01a2c14d-c439-734f-9b31-3e535e80356d limit 1)
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:440
+    436▕             );
+    437▕ 
+    438▕             $this->bindValues($statement, $this->prepareBindings($bindings));
+    439▕ 
+  ➜ 440▕             $statement->execute();
+    441▕ 
+    442▕             return $statement->fetchAll(...$fetchUsing);
+    443▕         });
+    444▕     }
+
+      [2m+8 vendor frames [22m
+  9   tests/Feature/Inbox/FailedReplyTest.php:89
+  10  tests/Feature/Inbox/FailedReplyTest.php:178
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it an old f…  QueryException   
+  SQLSTATE[42703]: Undefined column: 7 ERROR:  column "reply_failed" does not exist
+LINE 1: select "reply_failed" from "ticket_list_items" where "ticket...
+               ^ (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: select "reply_failed" from "ticket_list_items" where "ticket_id" = 01a2c14d-c47b-71be-a45f-f8eaa92632c6 limit 1)
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:440
+    436▕             );
+    437▕ 
+    438▕             $this->bindValues($statement, $this->prepareBindings($bindings));
+    439▕ 
+  ➜ 440▕             $statement->execute();
+    441▕ 
+    442▕             return $statement->fetchAll(...$fetchUsing);
+    443▕         });
+    444▕     }
+
+      [2m+8 vendor frames [22m
+  9   tests/Feature/Inbox/FailedReplyTest.php:89
+  10  tests/Feature/Inbox/FailedReplyTest.php:187
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it SEND AND…  QueryException   
+  SQLSTATE[42501]: Insufficient privilege: 7 ERROR:  permission denied for table tickets (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: update "tickets" set "status" = resolved, "resolved_at" = clock_timestamp() where "id" = 01a2c14d-c4cc-708f-b303-6e3d3ab8d774)
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:626
+    622▕             $statement = $this->getPdo()->prepare($query);
+    623▕ 
+    624▕             $this->bindValues($statement, $this->prepareBindings($bindings));
+    625▕ 
+  ➜ 626▕             $statement->execute();
+    627▕ 
+    628▕             $this->recordsHaveBeenModified(
+    629▕                 ($count = $statement->rowCount()) > 0
+    630▕             );
+
+      [2m+6 vendor frames [22m
+  7   tests/Feature/Inbox/FailedReplyTest.php:201
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it a long r…  QueryException   
+  SQLSTATE[42703]: Undefined column: 7 ERROR:  column "reply_failed" does not exist
+LINE 1: select "reply_failed" from "ticket_list_items" where "ticket...
+               ^ (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: select "reply_failed" from "ticket_list_items" where "ticket_id" = 01a2c14d-c53c-72a9-abd5-34d0b1fdddbc limit 1)
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:440
+    436▕             );
+    437▕ 
+    438▕             $this->bindValues($statement, $this->prepareBindings($bindings));
+    439▕ 
+  ➜ 440▕             $statement->execute();
+    441▕ 
+    442▕             return $statement->fetchAll(...$fetchUsing);
+    443▕         });
+    444▕     }
+
+      [2m+8 vendor frames [22m
+  9   tests/Feature/Inbox/FailedReplyTest.php:89
+  10  tests/Feature/Inbox/FailedReplyTest.php:233
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it the live upda…  TypeError   
+  App\Domain\Inbox\ReadModels\TicketListItems::patchFor(): Argument #1 ($row) must be of type object, null given, called in /app/tests/Feature/Inbox/FailedReplyTest.php on line 241
+
+  at app/Domain/Inbox/ReadModels/TicketListItems.php:112
+    108▕      *
+    109▕      * @param  ListItemRow  $row
+    110▕      * @return array<string, mixed>
+    111▕      */
+  ➜ 112▕     public static function patchFor(object $row): array
+    113▕     {
+    114▕         return [
+    115▕             'conversation_id' => $row->conversation_id, // a row that ENTERS live must open like any other
+    116▕             'status' => $row->status,
+
+  1   app/Domain/Inbox/ReadModels/TicketListItems.php:112
+  2   tests/Feature/Inbox/FailedReplyTest.php:241
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it N-01: a…   QueryException   
+  SQLSTATE[42703]: Undefined column: 7 ERROR:  column "reply_failed" does not exist
+LINE 1: select "reply_failed" from "ticket_list_items" where "ticket...
+               ^ (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, SQL: select "reply_failed" from "ticket_list_items" where "ticket_id" = 01a2c14d-c893-71cf-8840-b5f3a8a3c948 limit 1)
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:440
+    436▕             );
+    437▕ 
+    438▕             $this->bindValues($statement, $this->prepareBindings($bindings));
+    439▕ 
+  ➜ 440▕             $statement->execute();
+    441▕ 
+    442▕             return $statement->fetchAll(...$fetchUsing);
+    443▕         });
+    444▕     }
+
+      [2m+8 vendor frames [22m
+  9   tests/Feature/Inbox/FailedReplyTest.php:89
+  10  tests/Feature/Inbox/FailedReplyTest.php:252
+
+
+  Tests:    11 failed, 4 passed (5 assertions)
+  Duration: 4.27s
+

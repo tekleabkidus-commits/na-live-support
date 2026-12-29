@@ -44,6 +44,17 @@
       ]
     },
     {
+      "event": "telegram.connection.notified",
+      "consumer": "Doc07/Inbox",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "connection_id",
+        "state",
+        "delivery"
+      ]
+    },
+    {
       "event": "telegram.window.closing",
       "consumer": "Doc07/Inbox",
       "schema_version": 1,
@@ -318,6 +329,34 @@
         "tenant_id",
         "conversation_id",
         "message_id"
+      ]
+    },
+    {
+      "event": "message.failed",
+      "consumer": "Doc07/ListProjector",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "conversation_id",
+        "message_id"
+      ]
+    },
+    {
+      "event": "message.queued",
+      "consumer": "Doc07/ListProjector",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "conversation_id"
+      ]
+    },
+    {
+      "event": "message.canceled",
+      "consumer": "Doc07/ListProjector",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "conversation_id"
       ]
     }
   ]

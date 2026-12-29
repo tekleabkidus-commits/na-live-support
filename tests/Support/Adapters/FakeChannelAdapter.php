@@ -21,6 +21,7 @@ use App\Domain\Conversations\Adapters\SendState;
 use App\Domain\Conversations\Adapters\SupportsDelete;
 use App\Domain\Conversations\Adapters\SupportsEdit;
 use App\Domain\Conversations\Adapters\SupportsTyping;
+use App\Domain\Conversations\Adapters\TakesSurveyScore;
 use App\Domain\Conversations\Messages\MessageKind;
 use Carbon\CarbonImmutable;
 use DomainException;
@@ -41,7 +42,7 @@ use InvalidArgumentException;
  *  text?, media?: [{kind, url, mime, bytes?, width?, height?, duration?}],
  *  reply_to?, occurred_at (ISO-8601)}
  */
-class FakeChannelAdapter implements ChannelAdapter, DedupesSends, SupportsDelete, SupportsEdit, SupportsTyping
+class FakeChannelAdapter implements ChannelAdapter, DedupesSends, SupportsDelete, SupportsEdit, SupportsTyping, TakesSurveyScore
 {
     /** @var list<OutboundMessage> */
     public array $sent = [];

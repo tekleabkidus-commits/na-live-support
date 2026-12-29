@@ -317,7 +317,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'message_id', 'conversation_id'],
             'producers' => ['Doc04/ComposeOutbound', 'Doc04/DeliveryStateMachine'],
-            'consumers' => ['Doc07/Realtime', 'Doc06/TicketRouting'],
+            'consumers' => ['Doc07/Realtime', 'Doc06/TicketRouting', 'Doc07/ListProjector'],
             'description' => 'An outbound message entered `queued` (FR-12 compose, or a failed_final manual retry re-entering — FR-13).',
         ],
         'message.sent' => [
@@ -340,14 +340,14 @@ final class EventCatalog
             // maps to messaging.fail.* guidance — a stable identifier, not text.
             'payload' => ['tenant_id', 'message_id', 'conversation_id', 'reason'],
             'producers' => ['Doc04/DeliveryStateMachine'],
-            'consumers' => ['Doc07/Realtime', 'Doc15/Reporting', 'Doc18/Alerting'],
+            'consumers' => ['Doc07/Realtime', 'Doc15/Reporting', 'Doc18/Alerting', 'Doc07/ListProjector'],
             'description' => 'A send reached failed_final — non-retryable class immediately, or the FR-13 backoff exhausted (×5). Retryable interim failures are event-silent by design.',
         ],
         'message.canceled' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'message_id', 'conversation_id', 'reason'],
             'producers' => ['Doc04/DeliveryStateMachine'],
-            'consumers' => ['Doc07/Realtime'],
+            'consumers' => ['Doc07/Realtime', 'Doc07/ListProjector'],
             'description' => 'A queued outbound was canceled PRE-SEND (FR-13; EC-04\'s blocked-between-compose-and-send is the first producer).',
         ],
         'conversation.lane_skipped' => [
@@ -409,9 +409,9 @@ final class EventCatalog
         'telegram.connection.notified' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'connection_id', 'state', 'delivery'],
-            'producers' => ['Doc05/ConnectionLifecycle'],
+            'producers' => ['Doc05/ConnectionLifecycle', 'Doc05/ConnectionWatch'],
             'consumers' => ['Doc07/Inbox'],
-            'description' => 'FR-09/FS-04: an admin notification for a paused|revoked transition; delivery is immediate or digest (flap damping >3/hour), the STATE stays truthful either way.',
+            'description' => 'FR-09/FS-04: an admin notification for a paused|revoked transition, or (SEC-04) state pending once an account waited 10 minutes for confirmation; delivery is immediate or digest (flap damping >3/hour), the STATE stays truthful either way.',
         ],
         'telegram.bot_blocked' => [
             'schema_version' => 1,
