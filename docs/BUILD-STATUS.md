@@ -704,6 +704,47 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
+## FIRST LIVE DAY — AFTER A CACHE OUTAGE THE APP WORKS AGAIN WITHOUT A RESTART (2026-12-29; CLAUDE.md §3 two Redis, Doc 01 C-06; ADR 0043, ADR 0028; not a document close-out)
+
+**Now**
+- **Every Redis connection gets a new client when the old one is dead** — also in `pipeline()` and `transaction()`, which
+  Laravel does not renew by itself. One place: `App\Support\Redis\RenewingPhpRedisConnector`, registered under the driver
+  name `phpredis`, so the cache, the queues, Horizon and the locks all use it. A failed call is **never sent a second
+  time** by this class; the caller decides.
+- **After 2 seconds without a good answer** the next call first sends one `PING` (it waits 1 second at most). A connection
+  that broke without a word costs a web request one or two seconds, not a failed request.
+- **Time limits on every Redis connection**: 2 seconds to open, 5 seconds for an answer (`REDIS_CONNECT_TIMEOUT`,
+  `REDIS_READ_TIMEOUT`; the defaults are in `config/database.php`, live needs no new setting). Before, PHP's 60 seconds
+  counted.
+- While a `WATCH` is open a dead client is not replaced for a transaction; it throws. (Nobody uses `WATCH` today.)
+
+**Proven** (`tests/Integration/RedisClientRenewsTest.php`, 16 tests; a real Redis behind a small forwarder that the test
+stops, starts, cuts or makes deaf; evidence in `docs/evidence/redis-client-renews/`):
+- The real Octane server with the real Telegram webhook: before, every webhook answered 500 after the queue cache had
+  been away, until a restart. Now all ten webhooks after the return are accepted and queued, in the same server process.
+  After a break that the idle server did not see, the first webhook is accepted with exactly one job. After a silent
+  break: accepted after 2.0 seconds with exactly one job (no answer within 45 seconds before).
+- A pipeline whose answer is cut is carried out once by the server, fails for the caller, and is not sent again.
+- Each rule was taken out alone and a test turned red (the ping, its own time limit, putting the limit back, the WATCH
+  guard).
+- GUARD, NEVER RED: the real Horizon supervisor with a worker works again by itself before and after this change (a
+  worker ends itself when it loses Redis and the supervisor starts a new one). The test is kept so that it stays so.
+
+**Which numbers are from which state** (honest): the 16 tests of the new file, the relay tests, the stack smoke and the
+broadcast tests (44 passed, 1 skipped, 0 failed), `make gates` (17 of 17), PHPStan (no errors), Pint and
+`pest --list-tests` were run on this branch joined with main `2b58a94d`. The last full suite of this branch that was
+finished ran one main earlier (before the merges of pull requests 28, 29, 25, 32 and 37): 2562 passed, 13 skipped,
+1 failed; the one failure was `tests/Feature/Ai/SimulationParityTest.php`, a test that failed by chance and was repaired
+in main since. A full suite on the joined state was started at the push and its numbers go to the pull request.
+
+**KNOWN LIMITS**
+- A call made while the cache is away fails. A call that is cut in the middle fails. Neither is repeated.
+- A connection that broke without a word within 2 seconds of its last good answer still fails one call.
+- Redis Cluster connections are not changed (none is configured). Reverb's own Redis client is not changed; it exists
+  only with `REVERB_SCALING_ENABLED`, which is off.
+- No blocking Redis command exists in the application and the queue's `block_for` is null; a test holds both, because a
+  blocking wait longer than the read time limit would be cut.
+
 ## FIRST LIVE DAY — THREE PLACES WHERE WORK STOPPED AND NOBODY WAS TOLD (2026-12-29; Doc 01 outbox/C-06/C-09, Doc 04 T-03/FS-02/FR-15, Doc 06 FR-03; ADR 0037; not a document close-out)
 
 **Why.** The live "durable" Redis does not keep its data on disk. When it loses data or refuses a job, three things stopped
