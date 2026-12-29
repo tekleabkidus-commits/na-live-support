@@ -44,6 +44,20 @@ export const useInboxConnection = defineStore('inbox-connection', {
             // `intact`: the box held the text as its beginning until the agent left.
             { mode: 'reply' | 'note'; text: string; exact?: boolean; intact?: boolean }
         >,
+        // The reply box that is on the page now, per conversation: its mode and its text.
+        openBox: {} as Record<string, { mode: 'reply' | 'note'; text: string; box: string }>,
+        // A send failed after its box had gone, and the conversation's new box shows that
+        // text: nothing was put on the waiting list — the box says so (and asks Doc 06
+        // EC-08's question itself, when that was the answer).
+        failedAway: {} as Record<
+            string,
+            {
+                kind: 'temporary' | 'refused' | 'reopen';
+                reason: string;
+                text: string;
+                then: string | null;
+            }
+        >,
         // A notice asked for a kept text to be put back into its conversation's box.
         restoreRequest: null as { id: string; conversationId: string } | null,
         // The open conversation has NO reply box (out of scope, closed, spam): a kept

@@ -2515,6 +2515,231 @@ test('Doc 06 EC-08: the question about a kept reply takes the keyboard focus and
     await expect.poll(() => stored(page)).toEqual([]);
 });
 
+// ── Review of this pull request: places that must not be worse than before it ─────────────
+
+/** Every later save of this page's draft is cut on the way; the count of cut saves. */
+async function draftSavesCut(page: Page): Promise<() => number> {
+    let cut = 0;
+    await page.route('**/inbox/thread/*/draft', async (route) => {
+        if (route.request().method() !== 'PATCH') {
+            await route.continue();
+            return;
+        }
+        cut += 1;
+        await route.abort('failed');
+    });
+    return () => cut;
+}
+
+// R-4a
+test('Doc 04 FR-20 (review 4): the saved beginning of a reply does not come back when the save of the whole text never arrived', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const [half, whole] = [`Your deposit ${RUN}`, `Your deposit ${RUN} has arrived`];
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(half);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(half);
+    // From here on no draft save of this page arrives.
+    const cut = await draftSavesCut(page);
+    await input.fill(whole);
+    await expect.poll(cut).toBeGreaterThan(0);
+    await page.getByTestId('composer-send').click();
+    await expect(input).toHaveValue('');
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+
+    // The whole text is with the customer: its beginning is not a draft any more.
+    expect(await savedDraft(page, conversation)).toBeNull();
+    await leaveTo(page, OTHER_THREAD);
+    await openRow(page, THREAD);
+    await expect(input).toHaveValue('');
+});
+
+// R-4b
+test('Doc 04 FR-20 (review 4): a draft whose replacement was never stored is still the one the sent reply clears', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const [first, second, third] = [`Hello ${RUN}`, `Goodbye ${RUN}`, `See you ${RUN}`];
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(first);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(first);
+    const cut = await draftSavesCut(page);
+    // Rewritten: the save of this text fails. The server still holds the first one.
+    await input.fill(second);
+    await expect.poll(cut).toBe(1);
+    // Rewritten again, and sent at once.
+    await input.fill(third);
+    await page.getByTestId('composer-send').click();
+    await expect(input).toHaveValue('');
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+
+    // What the agent replaced before sending is not waiting in the reply box.
+    expect(await savedDraft(page, conversation)).toBeNull();
+});
+
+// R-5a
+test('N-04 (review 5): a reply the agent had begun keeps its draft when ANOTHER text is added as an internal note', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const [begun, note] = [`Dear customer, your case ${RUN}`, `Summary for the team ${RUN}`];
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(begun);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(begun);
+    // The agent switches to a note with the reply still in the box, and writes the note over it.
+    await page.getByTestId('mode-note').click();
+    await input.fill(note);
+    await page.getByTestId('composer-send').click();
+    await expect(input).toHaveValue('');
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+
+    // The begun reply is still saved, and is there when the agent comes back.
+    expect(await savedDraft(page, conversation)).toBe(begun);
+    await page.getByTestId('mode-reply').click();
+    await leaveTo(page, OTHER_THREAD);
+    await openRow(page, THREAD);
+    await expect(input).toHaveValue(begun);
+    await input.fill('');
+    await noDraftLeft(page, conversation);
+});
+
+// R-5b
+test('N-04 (review 5): a Copilot text inserted as a note and added does not delete the reply the agent had begun', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const [begun, summary] = [`Dear customer, about ${RUN}`, `Summary: asks about ${RUN}`];
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(begun);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(begun);
+    // Doc 09's insert door, as the Copilot panel calls it for a summary or a note draft.
+    await page.evaluate(
+        (text) =>
+            (
+                window as unknown as {
+                    __inboxComposer: {
+                        insertAi: (text: string, kind: string, id: string, to: string) => void;
+                    };
+                }
+            ).__inboxComposer.insertAi(text, 'summarize', '', 'note'),
+        summary,
+    );
+    await expect(page.getByTestId('mode-note')).toHaveAttribute('aria-selected', 'true');
+    await expect(input).toHaveValue(summary);
+    await page.getByTestId('composer-send').click();
+    await expect(input).toHaveValue('');
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+
+    expect(await savedDraft(page, conversation)).toBe(begun);
+    await page.getByTestId('mode-reply').click();
+    await leaveTo(page, OTHER_THREAD);
+    await openRow(page, THREAD);
+    await expect(input).toHaveValue(begun);
+    await input.fill('');
+    await noDraftLeft(page, conversation);
+});
+
+// R-6
+test('N-04 (review 6): an internal note that could not be saved is never written as a customer-reply draft — also when the agent has switched to Reply meanwhile', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const note = `INTERNAL do not refund ${RUN}`;
+    const input = page.getByTestId('composer-input');
+    const drafts: (string | null)[] = [];
+    page.on('request', (request) => {
+        if (request.method() === 'PATCH' && /\/draft$/.test(new URL(request.url()).pathname)) {
+            drafts.push((request.postDataJSON() as { body: string | null }).body);
+        }
+    });
+    const flying: Route[] = [];
+    await page.route(NOTE_DOOR, (route) => {
+        flying.push(route);
+    });
+
+    await page.getByTestId('mode-note').click();
+    await input.fill(note);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(1);
+    // The note is on its way; the agent switches to Reply. Then the server fails.
+    await page.getByTestId('mode-reply').click();
+    await problem(flying[0] as Route, 503, 'server_error');
+    await expect(page.getByTestId('send-failed-line')).toBeVisible();
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+
+    // Longer than the page's own save delay: nothing of the note went to the draft door.
+    await page.waitForTimeout(1_500);
+    expect(drafts.filter((body) => body !== null && body.includes(note))).toEqual([]);
+    expect(await savedDraft(page, conversation)).toBeNull();
+});
+
+for (const typedOn of [false, true]) {
+    // R-2a, R-2b
+    test(`Doc 04 T-03 (review 2): a send that fails after the agent left and came back to the same text is not ALSO put on the waiting list (${typedOn ? 'the agent typed on' : 'the text as it was'})`, async ({
+        page,
+        context,
+    }) => {
+        const sent = sendsOf(context);
+        const conversation = await openThread(page, THREAD);
+        await noRetryTimerFor(page);
+        const reply = `sent slowly, then left and came back ${RUN}${typedOn ? ' b' : ' a'}`;
+        const longer = `${reply} and one more word`;
+        const flying: Route[] = [];
+        let failing = true;
+        await page.route(REPLY_DOOR, async (route) => {
+            if (flying.length === 0) flying.push(route);
+            else if (failing) await problem(route, 503, 'server_error');
+            else await created(route);
+        });
+        const input = page.getByTestId('composer-input');
+
+        await input.fill(reply);
+        await expect.poll(() => savedDraft(page, conversation)).toBe(reply);
+        await page.getByTestId('composer-send').click();
+        await expect.poll(() => flying.length).toBe(1);
+
+        // Away and back: the box shows the text again (it is still a draft).
+        await leaveTo(page, OTHER_THREAD);
+        await openRow(page, THREAD);
+        await expect(input).toHaveValue(reply);
+        if (typedOn) await input.fill(longer);
+
+        // Now the first send fails. The text is in the box: the box says so, and the
+        // waiting list does not take a second copy of it.
+        await problem(flying[0] as Route, 503, 'server_error');
+        await expect(page.getByTestId('send-failed-line')).toBeVisible();
+        expect(await stored(page)).toEqual([]);
+        await expect(input).toHaveValue(typedOn ? longer : reply);
+
+        // The agent presses Send; the server answers again.
+        failing = false;
+        await page.getByTestId('composer-send').click();
+        await expect(input).toHaveValue('');
+        await expect(page.getByTestId('composer-send')).toBeEnabled();
+        await expect.poll(() => stored(page)).toEqual([]);
+
+        const first = of(sent, reply)[0]?.key;
+        expect(first).toBeTruthy();
+        if (typedOn) {
+            // One request for the short text, one for the long one — which names the short.
+            expect(of(sent, reply)).toHaveLength(1);
+            expect(of(sent, longer)).toHaveLength(1);
+            expect(of(sent, longer)[0]?.key).not.toBe(first);
+            expect([of(sent, longer)[0]?.supersedes].flat()).toContain(first);
+        } else {
+            // The same text went out under ONE key, however often it was tried.
+            expect(new Set(of(sent, reply).map((one) => one.key)).size).toBe(1);
+            expect(of(sent, reply).length).toBeGreaterThanOrEqual(2);
+        }
+        await noDraftLeft(page, conversation);
+    });
+}
+
 // W-47
 test('Doc 04 FR-20: a reply that is sent while the save of its half-written draft is still unanswered leaves no draft of it behind', async ({
     page,
