@@ -362,6 +362,9 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
   event relay, the send lines, the scheduler, the database or a cache stopped, or when no event moves. Then run
   `ops:doctor`. It answers one address 60 times a minute at most (then code 429).
   Do **not** use this address as the health check of Laravel Cloud (step 3): it would restart a web server that is fine.
+- **Once, the day after the first deployment with the alarm in the background:** open the numbers of the **Worker cluster** and look at the
+  memory. Good: the line stays flat. Not good: it goes up hour after hour; then ended runs of the alarm stay behind. Tell the developer. Where a
+  command can be run on that machine, `grep -l "^State:.Z" /proc/[0-9]*/status | wc -l` must say 0, or a small number that does not grow.
 - Run `php artisan ops:doctor` by hand always after a deploy, and when you want to read the warnings.
 - **A new version:** press **Deploy**. Customers do not notice it. The deploy runs the table updates.
 - **Logs** are kept for 7 days on the Growth plan.
