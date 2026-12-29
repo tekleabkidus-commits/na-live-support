@@ -58,6 +58,40 @@ final class WaitingSets
         return $ids;
     }
 
+    /**
+     * A page of the set from a position (0 = the head), in the set's own order, nothing removed.
+     *
+     * @return list<string>
+     */
+    public function slice(string $queueId, int $offset, int $limit): array
+    {
+        /** @var list<string> $ids */
+        $ids = Redis::connection(self::CONNECTION)->zrange($this->key($queueId), $offset, $offset + $limit - 1);
+
+        return $ids;
+    }
+
+    /**
+     * A member KEEPS its place; a ticket that is not a member is added at the END (after every member).
+     * For a ticket parked with an error (FS-04): no position rule is run — that step may be the broken one.
+     */
+    public function keepOrAddLast(string $queueId, string $ticketId): void
+    {
+        $connection = Redis::connection(self::CONNECTION);
+        $key = $this->key($queueId);
+        if (is_numeric($connection->command('zscore', [$key, $ticketId]))) {
+            return;
+        }
+        /** @var array<string, string|int|float>|list<string|int|float> $last */
+        $last = $connection->command('zrevrange', [$key, 0, 0, true]);
+        $highest = null;
+        foreach ($last as $k => $v) {
+            $highest = (int) $v;   // phpredis: [member => score]; a flat reply ends with the score
+            unset($k);
+        }
+        $this->add($queueId, $ticketId, $highest === null ? self::score(false, 0, 0) : $highest + 1);
+    }
+
     /** Removal ONLY after a successful assignment (or a departure from the queue). */
     public function remove(string $queueId, string $ticketId): void
     {

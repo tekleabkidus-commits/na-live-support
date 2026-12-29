@@ -1,0 +1,14 @@
+Drill on the full Docker stack with the finished code: the event relay is stopped and started again.
+The command was started by hand every 30 seconds, not by the scheduler. Times in UTC.
+
+12:44:18 before: 200 ok
+12:44:23 event relay stopped
+12:45:21 +58 s the address says: 503 bad
+12:46:08 event relay started
+12:46:24 +16 s the address says: 200 ok
+The emails (UTC, subject, lines):
+12:44:18 Na Live Support: a problem started | main settings, Telegram
+12:45:26 Na Live Support: a problem started | event relay
+12:46:50 Na Live Support: the problem is over | event relay
+
+In the first version of this work the scheduler ran it: the email came 92 seconds after the stop.

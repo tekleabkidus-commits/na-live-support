@@ -268,3 +268,23 @@ it('FR-13: only a failed reply can be retried, only by someone who may reply, on
     splitCycles(3);
     expect($message->refresh()->delivery_state)->toBe('sent')->and($scene['api']->calls)->toHaveCount(2);
 });
+
+it('T-03: Send again puts back the later parts that are in no lane, also when part 1 still waits in its lane', function (): void {
+    $scene = splitScene();
+    $first = splitCompose($scene, longText(), 'fixture-key-parts');
+    $ids = Message::query()->where('conversation_id', $scene['conversation']->identifier())->where('direction', 'out')->orderBy('id')->pluck('id')->all();
+    $lane = sprintf('t:%s:lane:%s', $scene['tenant'], $scene['conversation']->identifier());
+    $redis = Redis::connection('durable');
+
+    // Parts 2 and 3 are gone from the lane; part 1 is still there.
+    $redis->lrem($lane, 0, $ids[1]);
+    $redis->lrem($lane, 0, $ids[2]);
+    expect($redis->command('lrange', [$lane, 0, -1]))->toBe([$first->identifier()]);
+
+    splitCompose($scene, longText(), 'fixture-key-parts');
+
+    expect($redis->command('lrange', [$lane, 0, -1]))->toBe($ids, 'the later parts were not put back behind part 1');
+
+    splitCycles(6);
+    expect(splitSent($scene['api']))->toBe(['(part 1/3)', '(part 2/3)', '(part 3/3)']);
+});

@@ -1,0 +1,14 @@
+  Exception "Illuminate\Database\QueryException" not thrown.
+  at tests/Feature/Customers/BlockingCascadeTest.php:286
+    282▕         // a copy that does not wait would go on and act on what it read a moment ago.
+    283▕         DB::statement("SET LOCAL lock_timeout = '300ms'");
+    284▕ 
+    285▕         expect(fn () => app()->call([new BlockingCascadeConsumer($eventId), 'handle']))
+  ➜ 286▕             ->toThrow(Illuminate\Database\QueryException::class, 'lock timeout');
+    287▕     } finally {
+    288▕         $other->select('SELECT pg_advisory_unlock(?, hashtext(?))', [BlockingCascadeConsumer::LOCK_NAMESPACE, $customerId]);
+    289▕         DB::statement('SET LOCAL lock_timeout = 0');
+    290▕     }
+  1   tests/Feature/Customers/BlockingCascadeTest.php:286
+  Tests:    1 failed (1 assertions)
+  Duration: 1.89s

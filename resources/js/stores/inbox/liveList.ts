@@ -28,6 +28,7 @@ export type ListRow = Record<string, unknown> & {
     sort_key?: number;
     unread?: number;
     has_draft?: boolean;
+    reply_failed?: boolean;
 };
 
 export type Delta = {

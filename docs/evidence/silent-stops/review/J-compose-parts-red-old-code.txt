@@ -1,0 +1,14 @@
+  
+  at tests/Feature/Telegram/SplitTextLaneTest.php:286
+    282▕     expect($redis->command('lrange', [$lane, 0, -1]))->toBe([$first->identifier()]);
+    283▕ 
+    284▕     splitCompose($scene, longText(), 'fixture-key-parts');
+    285▕ 
+  ➜ 286▕     expect($redis->command('lrange', [$lane, 0, -1]))->toBe($ids, 'the later parts were not put back behind part 1');
+    287▕ 
+    288▕     splitCycles(6);
+    289▕     expect(splitSent($scene['api']))->toBe(['(part 1/3)', '(part 2/3)', '(part 3/3)']);
+    290▕ });
+  1   tests/Feature/Telegram/SplitTextLaneTest.php:286
+  Tests:    1 failed (2 assertions)
+  Duration: 2.68s

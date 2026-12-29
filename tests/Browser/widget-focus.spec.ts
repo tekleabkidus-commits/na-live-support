@@ -201,6 +201,22 @@ test('§13: a closed panel takes no keys — nothing typed after Esc is written 
     await expect(panel.locator('textarea')).toHaveValue('');
 });
 
+test('§13: a closed panel takes no keys also when the page hides the launcher, so focus cannot go there', async ({
+    page,
+}) => {
+    const { panel } = await openWidget(page);
+    await page.evaluate(() =>
+        document.getElementById('nlw-launcher')!.style.setProperty('display', 'none', 'important'),
+    );
+    await expect(page.locator('iframe#nlw-launcher')).toBeHidden();
+    await panel.locator('#nlw-tab-messages').click();
+    await panel.locator('textarea').focus();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('iframe#nlw-panel')).toHaveAttribute('aria-hidden', 'true');
+    await page.keyboard.type('closed');
+    await expect(panel.locator('textarea')).toHaveValue('');
+});
+
 test('§13: closing with Esc or the close button returns focus to the launcher, and Enter opens the panel again', async ({
     page,
 }) => {

@@ -1,0 +1,50 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+  [30;42;1m PASS [39;49;22m[39m Tests\Feature\Routing\QueueWaitCacheFaultTest[39m
+  [32;1m✓[39;22m[90m [39m[90mit answers the longest band when the fast cache is away, instead of[39m[90m…[39m [90m1.62s[39m  
+
+  [30;42;1m PASS [39;49;22m[39m Tests\Feature\Routing\EstimatorTest[39m
+  [32;1m✓[39;22m[90m [39m[90mit FR-13 / A-52: bands from the raw estimate — position × 30 / assi[39m[90m…[39m [90m0.19s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit NFR-04 hysteresis: the shown band moves only when the raw estima[39m[90m…[39m [90m0.07s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit FS-03: a corrupted counter bucket → depth-only heuristic with de[39m[90m…[39m [90m0.13s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit T-06: the cached endpoint answers {band, degraded} — nothing els[39m[90m…[39m [90m0.29s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit FR-14 / US-01: the {{queue_wait}} provider gives the localized B[39m[90m…[39m [90m0.15s[39m  
+
+  [30;42;1m PASS [39;49;22m[39m Tests\Security\EstimatorLeakageTest[39m
+  [32;1m✓[39;22m[90m [39m[90mit SEC-05: GET /internal/routing/estimate/{queue} answers EXACTLY {[39m[90m…[39m [90m0.21s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit SEC-05: the Estimator's customer methods return the two-key shap[39m[90m…[39m [90m0.16s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit SEC-05 structural: the customer-facing shape is a CONSTANT of th[39m[90m…[39m [90m0.03s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit P-QPOS pin (S13 step 5b): the STAFF door never references the vi[39m[90m…[39m [90m0.03s[39m  
+
+  [30;42;1m PASS [39;49;22m[39m Tests\Isolation\OutboxQueueRefusalTest[39m
+  [32;1m✓[39;22m[90m [39m[90mit does not mark a row relayed when the queue refused its consumer,[39m[90m…[39m [90m0.16s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit queues ALL consumers again when only a later one was refused — a[39m[90m…[39m [90m0.15s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit holds the later events of the SAME company behind a refused row,[39m[90m…[39m [90m0.17s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit finishes the row it is on when told to stop, and leaves the rest[39m[90m…[39m [90m0.14s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit outbox:relay stops clean on SIGTERM instead of being killed in t[39m[90m…[39m [90m0.35s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit outbox:relay stays alive when the database ends its connection ([39m[90m…[39m [90m3.38s[39m  
+
+  [30;43;1m WARN [39;49;22m[39m Tests\Isolation\OutboxChaosTest[39m
+  [32;1m✓[39;22m[90m [39m[90mit never publishes an event for a write that rolled back (T-03)[39m[90m     [39m [90m0.06s[39m  
+  [33;1m-[39;22m[90m [39m[90mit refuses to publish outside a transaction (T-03)[39m[90m [39m[33m→ The test harne[39m[90m…[39m [90m0.03s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit delivers a committed event even though the relay crashed before[39m[90m… [39m [90m0.13s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit produces one event, not two, when a crashed relay re-processes t[39m[90m…[39m [90m0.14s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit relays in UUIDv7 order, which is causal order without a wall clo[39m[90m…[39m [90m0.13s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit reports lag from the OLDEST unrelayed row, so a stuck row is vis[39m[90m…[39m [90m0.12s[39m  
+
+  [30;42;1m PASS [39;49;22m[39m Tests\Feature\Ai\ChatbotTurnTest[39m
+  [32;1m✓[39;22m[90m [39m[90mit FR-08/FR-10/AC-02 (positive): a grounded answer goes out WITH it[39m[90m…[39m [90m0.15s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit AC-02/BR-02 (sabotage #8 target): a money question with NO retri[39m[90m…[39m [90m0.17s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit EC-05: an out-of-enum action → ONE repair retry → still invented[39m[90m…[39m [90m0.15s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit FR-12: customer requests a human → the FR-11 packet via Doc 06's[39m[90m…[39m [90m0.18s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit FR-09/EC-08: resolve sends the closing text + ai.resolved; a rep[39m[90m…[39m [90m0.27s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit EC-04: betting advice → the deflection TEMPLATE (never generated[39m[90m…[39m [90m0.24s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit FR-12/EC-02/EC-11/EC-12/FS-01 (AC-09 customer side): message_lim[39m[90m…[39m [90m0.50s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit FR-07 handoff_path: with the chatbot DISABLED (default OFF) an i[39m[90m…[39m [90m0.15s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit AC-04 MID-FORM PREEMPTION (the step-9 re-proof): an active form[39m[90m… [39m [90m0.12s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit EC-01 (AC-01's pipeline clause): a six-message burst yields ONE[39m[90m… [39m [90m0.24s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit ADR 0026 (FS-01/BR-05): with every provider refused — the pilot'[39m[90m…[39m [90m0.20s[39m  
+
+  [90mTests:[39m    [33;1m1 skipped[39;22m[90m,[39m[39m [39m[32;1m32 passed[39;22m[90m (203 assertions)[39m
+  [90mDuration:[39m [39m10.31s[39m
+

@@ -10,11 +10,12 @@ use App\Support\Tenancy\PlatformActor;
 use App\Support\Tenancy\PlatformConnection;
 use GuzzleHttp\Psr7\Uri;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /** Settings that break nothing visible when they are wrong (ADR 0026, 0029, 0030). */
 final class SafetyChecks
 {
-    public function __construct(private readonly EgressGuard $egress) {}
+    public function __construct(private readonly EgressGuard $egress, private readonly AlertMail $mail) {}
 
     /** @return list<Check> */
     public function all(): array
@@ -24,6 +25,7 @@ final class SafetyChecks
             new Check('log cleaner', $this->logs(...), 'Could not read the log settings.'),
             new Check('allowed addresses', $this->egress(...), 'Could not read the list of allowed addresses.'),
             new Check('visitor addresses', $this->edge(...), 'Could not read the proxy settings.'),
+            new Check('problem emails', $this->alerts(...), 'Could not read the address. Check OPS_ALERT_EMAIL.'),
             new Check('pilot limits', $this->pilot(...), 'Could not read them. Check the database lines above.'),
         ];
     }
@@ -95,6 +97,19 @@ final class SafetyChecks
         }
 
         return $proxies === [] ? 'no proxy in front of the app is trusted' : 'read from the proxy in front of the app';
+    }
+
+    private function alerts(): string
+    {
+        try {
+            $address = $this->mail->address();
+        } catch (ValidationException) {
+            throw Finding::problem('OPS_ALERT_EMAIL is not an email address, so nobody is told about a problem. Correct it, then deploy again.');
+        }
+
+        return $address === null
+            ? throw Finding::warning('OPS_ALERT_EMAIL is empty, so nobody is told when something stops. Set it before a deployment, or deploy again after it.')
+            : 'somebody is told when a problem starts and when it ends';
     }
 
     private function pilot(): string

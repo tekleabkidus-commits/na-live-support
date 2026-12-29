@@ -82,3 +82,55 @@ it('RIDER 4: an ai.resolved conversation with NO ticket arms a CONVERSATION-anch
     $sent = DB::table('outbox')->where('name', 'csat.sent')->first(['payload']);
     expect(json_decode($sent->payload, true)['ticket_id'])->toBeNull();
 });
+
+/*
+| A survey goes out only where the customer's answer can come back (ADR 0035). Telegram shows the
+| question as plain text and nothing reads a number the customer types: "5" reopened the ticket.
+*/
+
+/** @return int prompts the customer would have seen */
+function csatPromptCount(string $conversationId): int
+{
+    return DB::table('messages')->where('conversation_id', $conversationId)->where('author_type', 'system')->count();
+}
+
+it('ADR 0035: a resolved TELEGRAM ticket gets no survey — no row, no csat.sent, no message the customer cannot answer', function (): void {
+    [$tenant, $ticket, $conversationId, $customerId] = csatScene();
+    DB::table('conversations')->where('id', $conversationId)->update(['channel' => 'telegram']);
+
+    $verdict = app(SurveyArmer::class)->armFromEvent(publishTicketResolved($tenant, $ticket));
+
+    expect($verdict)->toBe(['armed' => false, 'reason' => 'channel_cannot_score'])
+        ->and(DB::table('surveys')->count())->toBe(0)
+        ->and(DB::table('outbox')->where('name', 'csat.sent')->count())->toBe(0)
+        ->and(csatPromptCount($conversationId))->toBe(0);
+
+    // No survey was sent, so no cooldown began: the same customer is asked on a channel that can answer.
+    $answerable = anotherConversation($tenant->identifier(), 'answerable', $customerId);
+    $aiEventId = DB::transaction(fn (): string => app(EventPublisher::class)->publish('ai.resolved', [
+        'tenant_id' => $tenant->identifier(), 'conversation_id' => $answerable->identifier(),
+        'decision_id' => (string) Illuminate\Support\Str::uuid7(),
+    ]));
+    expect(app(SurveyArmer::class)->armFromEvent($aiEventId)['armed'])->toBeTrue();
+});
+
+it('ADR 0035: a TELEGRAM conversation the AI resolved gets no survey either', function (): void {
+    $tenant = createTenant();
+    [, $conversation] = conversationFixture();
+    DB::table('conversations')->where('id', $conversation->identifier())->update(['channel' => 'telegram']);
+    $aiEventId = DB::transaction(fn (): string => app(EventPublisher::class)->publish('ai.resolved', [
+        'tenant_id' => $tenant->identifier(), 'conversation_id' => $conversation->identifier(),
+        'decision_id' => (string) Illuminate\Support\Str::uuid7(),
+    ]));
+
+    expect(app(SurveyArmer::class)->armFromEvent($aiEventId))->toBe(['armed' => false, 'reason' => 'channel_cannot_score'])
+        ->and(DB::table('surveys')->count())->toBe(0)
+        ->and(csatPromptCount($conversation->identifier()))->toBe(0);
+});
+
+it('ADR 0035: the ADAPTER says whether a score can be taken — the website chat says yes, Telegram does not', function (): void {
+    $registry = app(App\Domain\Conversations\Adapters\AdapterRegistry::class);
+
+    expect($registry->adapter('webchat') instanceof App\Domain\Conversations\Adapters\TakesSurveyScore)->toBeTrue()
+        ->and($registry->adapter('telegram') instanceof App\Domain\Conversations\Adapters\TakesSurveyScore)->toBeFalse();
+});
