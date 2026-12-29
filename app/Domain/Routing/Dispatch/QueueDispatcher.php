@@ -51,13 +51,14 @@ final class QueueDispatcher
         $assigned = 0;
         $skipped = 0;
         $parkedInARow = 0;
-        $passed = 0;
         for ($i = 0; $i < $maxAssignments; $i++) {
             if ($this->routable->forQueue($queueId) === []) {
                 break;   // FR-08 step 5: nobody to assign to — the tickets wait for the next event
             }
             // FS-04 "never looping": a ticket parked with an error stays in the set (people see it on the queue's
-            // screen, in its place) and is PASSED OVER here. $passed counts the parked members before the next candidate.
+            // screen, in its place) and is PASSED OVER here. Every step starts at the head again ($passed = 0): the set
+            // can change in front of an offset during a run (a starved ticket arrives, a parked one is taken).
+            $passed = 0;
             $ticketId = null;
             for ($page = 0; $page < $this->scanPages && $ticketId === null; $page++) {
                 $members = $this->waiting->slice($queueId, $passed, $this->scanPage);
