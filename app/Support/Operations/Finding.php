@@ -9,7 +9,7 @@ use RuntimeException;
 /** A sentence written for the owner. Only these messages are ever printed by `ops:doctor`. */
 final class Finding extends RuntimeException
 {
-    private function __construct(string $message, public readonly bool $isProblem, public readonly bool $isOld = false)
+    private function __construct(string $message, public readonly bool $isProblem, public readonly bool $isOld = false, public readonly bool $isUnclear = false)
     {
         parent::__construct($message);
     }
@@ -30,5 +30,11 @@ final class Finding extends RuntimeException
     public static function old(string $message): self
     {
         return new self($message, false, isOld: true);
+    }
+
+    /** Cannot be judged at this moment: nobody may be told that it started or that it is solved. */
+    public static function unclear(string $message): self
+    {
+        return new self($message, false, isUnclear: true);
     }
 }

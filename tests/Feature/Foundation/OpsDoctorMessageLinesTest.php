@@ -29,7 +29,7 @@ function doctorSays(Check $check): array
     try {
         return ['OK', ($check->probe)()];
     } catch (Finding $finding) {
-        return [$finding->isProblem ? 'PROBLEM' : 'WARNING', $finding->getMessage()];
+        return [$finding->isProblem ? 'PROBLEM' : ($finding->isUnclear ? 'UNCLEAR' : 'WARNING'), $finding->getMessage()];
     }
 }
 
@@ -163,7 +163,7 @@ it('waiting replies: ', function (string $expected, Closure $play): void {
     'to be tried again, but nobody did for 6 minutes' => ['PROBLEM', fn (PlatformScene $s, string $chat) => $s->reply($chat, 60, 'failed_retryable', ['updated_at' => PlatformScene::ago(6)])],
     'to be tried again in two minutes' => ['OK', fn (PlatformScene $s, string $chat) => $s->reply($chat, 60, 'failed_retryable', ['updated_at' => PlatformScene::ago(2)])],
     'old, but tried again a minute ago' => ['OK', fn (PlatformScene $s, string $chat) => $s->reply($chat, 300, with: ['updated_at' => PlatformScene::ago(1)])],
-    'another reply of this chat is being tried now' => ['OK', function (PlatformScene $s, string $chat): void {
+    'another reply of this chat is being tried now' => ['UNCLEAR', function (PlatformScene $s, string $chat): void {
         $s->reply($chat, 7, 'failed_retryable', ['updated_at' => PlatformScene::ago(1)]);
         $s->reply($chat, 6);
     }],
@@ -179,7 +179,7 @@ it('waiting replies: ', function (string $expected, Closure $play): void {
         $s->reply($chat, 60, 'sent', PlatformScene::part('fixture', 0));
         $s->reply($chat, 60, 'queued', PlatformScene::part('fixture', 1));
     }],
-    'a reply behind a text part that failed 8 minutes ago' => ['OK', function (PlatformScene $s, string $chat): void {
+    'a reply behind a text part that failed 8 minutes ago' => ['UNCLEAR', function (PlatformScene $s, string $chat): void {
         $s->reply($chat, 8, 'failed_final', PlatformScene::part('fixture', 0));
         $s->reply($chat, 7);
     }],
@@ -191,6 +191,16 @@ it('waiting replies: ', function (string $expected, Closure $play): void {
     'a company that is stopped' => ['OK', function (PlatformScene $s, string $chat): void {
         $s->reply($chat, 60);
         $s->become('suspended');
+    }],
+    'lost two days ago, in a company that was started again' => ['WARNING', function (PlatformScene $s, string $chat): void {
+        $s->reply($chat, 2800);
+        $s->become('suspended');
+        $s->become('active', 6);
+    }],
+    'one being tried, and one lost in another chat' => ['PROBLEM', function (PlatformScene $s, string $chat): void {
+        $s->reply($chat, 7, 'failed_retryable', ['updated_at' => PlatformScene::ago(1)]);
+        $s->reply($chat, 6);
+        $s->reply($s->chat(), 6);
     }],
     'a company that was started again 2 minutes ago' => ['OK', function (PlatformScene $s, string $chat): void {
         $s->reply($chat, 60);

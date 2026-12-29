@@ -681,7 +681,7 @@ Output: `docs/evidence/seven-flaky-browser-tests/`.
 
 | What | How |
 |---|---|
-| An email when a `PROBLEM` starts and one when it ends | The scheduler runs `ops:doctor --scheduled` every minute (NFR-03: at most 2 minutes). Address: `ops.alert_email`, from `OPS_ALERT_EMAIL`; empty = no email and a `WARNING`. The paid scanner is tested once an hour. English and Amharic |
+| An email when a `PROBLEM` starts and one when it ends | The scheduler runs `ops:doctor --scheduled` every minute. Address: `ops.alert_email`, from `OPS_ALERT_EMAIL`; empty = no email and a `WARNING`. The paid scanner is tested once an hour. English and Amharic |
 | An address for an outside checker | `/health/platform`: `ok`, or `bad` with 503. Workers, event relay, send lines, scheduler, stuck events, replies that wait more than 5 minutes. Never a reason, never data. Nothing is `bad` in the first 2 minutes after a start |
 | New lines in `ops:doctor` | `waiting replies`, `messages without a ticket`, `parked messages`, `Telegram account …` (each a `PROBLEM`), `waiting tickets` with nobody Online (a `WARNING`, no email) |
 
@@ -691,10 +691,15 @@ again, and nothing is called solved.
 **Proven.** `OpsAlertsTest`, `OpsDoctorMessageLinesTest`, `PlatformHealthTest`: red on the old code, green now. Output:
 `docs/evidence/platform-alerts/`. On the full Docker stack the event relay was stopped and started again: the address said `bad` and then
 `ok`, and two emails came, one at the start and one at the end. One scheduled run took 0.47 s there; the three new counting
-queries took at most 0.11 s each with 600,000 messages.
+queries took at most 0.11 s each with 600,000 messages. `make gates` 17/17. The whole server suite: 2,566
+passed, 0 failed, 13 skipped by their own rules (before main 69235fe and the last repair came in; after them, the 139 tests of this work
+and of the scheduler). Two independent readings of the code found faults in the first versions; each repaired one has a test that was red.
 
 **Not proven, and known limits**
 - The time of one run on the live system, with real internet between the services, was not measured.
+- **NFR-03 (an alert within 1 minute from its condition)** is kept because the check runs every minute. But the condition itself takes
+  time: a relay or send line counts as stopped after 60 seconds without a sign of life. So from the stop to the email it is 1 to 2 minutes
+  (92 seconds in the drill). Other lines wait longer on purpose.
 - No email was sent through the live mail service. When the mail service stops, only somebody who runs
   `ops:doctor` sees it.
 - **When the fast cache, the scheduler or the whole worker machine stops, no email comes:** Laravel's scheduler starts nothing without

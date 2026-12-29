@@ -11,3 +11,12 @@ Faults an adversarial review found in the first version of this branch: tests fi
   ⨯ it remembers nothing as told when the email only goes into the log   0.20s
   ⨯ it tells about the scanner a minute later when the email could not…  0.18s
   Tests:    10 failed, 72 passed (211 assertions)
+
+Second review: tests first, red.
+
+  ⨯ it waiting replies: with dataset "another reply of this chat is bei… 0.07s
+  ⨯ it waiting replies: with dataset "a reply behind a text part that f… 0.05s
+  ⨯ it waiting replies: with dataset "lost two days ago, in a company t… 0.06s
+  ⨯ it does not call a lost reply solved because an older one of the ch… 0.24s
+  ⨯ it closes the line of something that is gone, but not when it could… 0.18s
+  Tests:    5 failed, 80 passed (231 assertions)

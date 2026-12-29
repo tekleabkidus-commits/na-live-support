@@ -182,6 +182,24 @@ it('never calls a fault solved because it became old, and tells the next one', f
     });
 });
 
+it('does not call a lost reply solved because an older one of the chat was tried again', function (): void {
+    PlatformScene::play(function (PlatformScene $scene): void {
+        $chat = $scene->chat();
+        $failed = $scene->reply($chat, 20, 'failed_final');
+        $lost = $scene->reply($chat, 19);
+        alertRun();
+        PlatformScene::db()->table('messages')->where('id', $failed)->update(['delivery_state' => 'sent', 'updated_at' => PlatformScene::ago(1)]);
+        alertRun();
+        PlatformScene::db()->table('messages')->where('id', $failed)->update(['updated_at' => PlatformScene::ago(7)]);
+        alertRun();
+        expect(alertMails('waiting replies'))->toBe(['started']);
+
+        PlatformScene::db()->table('messages')->where('id', $lost)->update(['delivery_state' => 'sent']);
+        alertRun();
+        expect(alertMails('waiting replies'))->toBe(['started', 'solved']);
+    });
+});
+
 it('remembers nothing as told when the email only goes into the log', function (): void {
     alertBreak();
     config(['mail.default' => 'log']);
@@ -252,7 +270,8 @@ it('closes the line of something that is gone, but not when it could not look', 
     config(['database.connections.pgsql_platform.port' => config('database.connections.pgsql.port')]);
     DB::purge('pgsql_platform');
     alertRun();
-    expect(alertMails('Telegram bot @fixture_gone_bot'))->toBe(['solved']);
+    expect(alertMails('Telegram bot @fixture_gone_bot'))->toBe(['solved'])->and(alertMails('Telegram bots'))->toBe(['started', 'solved'])
+        ->and(app('mail.manager')->mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage()->getTextBody())->toContain('- Telegram bots: can be read again');
 });
 
 it('sends nothing without an address, and tells it when there is one', function (): void {

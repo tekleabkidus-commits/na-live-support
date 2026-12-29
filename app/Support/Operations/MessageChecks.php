@@ -21,11 +21,14 @@ use Illuminate\Support\Facades\Redis;
 final class MessageChecks
 {
     /**
-     * Replies that wait for no good reason. Not counted, because the lane holds them on purpose:
-     * a later part of a split text behind a part that was not sent, a reply behind such a part
-     * (LaneWorker::waitBehind, 10 minutes), and any reply in a conversation whose other replies
-     * are being tried right now. A retry keeps the row's old created_at, so its age is the
-     * later of the two times. The lower bound keeps old partitions out of it.
+     * Replies that wait for no good reason. Never counted: a later part of a split text behind a
+     * part that was not sent, because the lane holds it on purpose. A retry keeps the row's old
+     * created_at, so its age is the later of the two times. The lower bound keeps old partitions
+     * out of it.
+     *
+     * `held`: another reply of this conversation is being tried right now, or is such a part
+     * (LaneWorker::waitBehind, 10 minutes). This one may wait behind it or be lost, and the rows
+     * cannot tell which, so for these minutes nothing is said: no problem and no "solved".
      *
      * Only what stood in front of a reply can hold it: a newer one that was sent proves that the
      * lane went past it. A retry comes after two minutes at most, so one that nobody took up for
@@ -33,7 +36,7 @@ final class MessageChecks
      */
     private const WAITING_REPLIES = <<<'SQL'
         WITH waiting AS MATERIALIZED (
-            SELECT t.id AS tenant_id, q.*, greatest(q.created_at, q.updated_at, t.state_changed_at) AS since
+            SELECT t.id AS tenant_id, q.*, greatest(q.created_at, q.updated_at) AS since
               FROM tenants t
              CROSS JOIN LATERAL (
                 SELECT m.conversation_id, m.created_at, m.updated_at,
@@ -45,10 +48,14 @@ final class MessageChecks
              ) q
              WHERE t.state = 'active'
                AND greatest(q.created_at, q.updated_at, t.state_changed_at) < now() - interval '5 minutes'
-        )
-        SELECT count(*) AS waiting,
-               count(*) FILTER (WHERE w.since > now() - interval '24 hours') AS recent,
-               coalesce(extract(epoch FROM now() - min(w.since) FILTER (WHERE w.since > now() - interval '24 hours')) / 60, 0)::int AS minutes
+        ), judged AS (
+        SELECT w.since, w.since > now() - interval '24 hours' AS recent, EXISTS (
+                SELECT 1 FROM messages p
+                 WHERE p.tenant_id = w.tenant_id AND p.conversation_id = w.conversation_id
+                   AND p.created_at > now() - interval '35 days' AND p.created_at <= w.since
+                   AND p.direction = 'out' AND p.delivery_state NOT IN ('queued', 'delivered')
+                   AND p.updated_at > now() - CASE WHEN p.delivery_state = 'failed_final' AND p.channel_meta->'split' IS NOT NULL
+                                                   THEN interval '11 minutes' ELSE interval '5 minutes' END) AS held
           FROM waiting w
           JOIN conversations c ON c.id = w.conversation_id AND c.tenant_id = w.tenant_id AND c.state <> 'blocked'
          WHERE NOT EXISTS (
@@ -58,14 +65,12 @@ final class MessageChecks
                    AND e.created_at BETWEEN w.created_at - interval '1 hour' AND w.created_at + interval '1 hour'
                    AND e.direction = 'out' AND e.channel_meta->'split'->>'id' = w.split_id
                    AND (e.channel_meta->'split'->>'index')::int < w.split_index
-                   AND e.delivery_state NOT IN ('sent', 'delivered'))
-           AND NOT EXISTS (
-                SELECT 1 FROM messages p
-                 WHERE p.tenant_id = w.tenant_id AND p.conversation_id = w.conversation_id
-                   AND p.created_at > now() - interval '35 days'
-                   AND p.direction = 'out' AND p.delivery_state NOT IN ('queued', 'delivered') AND p.created_at <= w.since
-                   AND p.updated_at > now() - CASE WHEN p.delivery_state = 'failed_final' AND p.channel_meta->'split' IS NOT NULL
-                                                   THEN interval '11 minutes' ELSE interval '5 minutes' END)
+                   AND e.delivery_state NOT IN ('sent', 'delivered')))
+        SELECT count(*) AS waiting,
+               count(*) FILTER (WHERE recent AND NOT held) AS recent,
+               count(*) FILTER (WHERE recent AND held) AS held,
+               coalesce(extract(epoch FROM now() - min(since) FILTER (WHERE recent AND NOT held)) / 60, 0)::int AS minutes
+          FROM judged
         SQL;
 
     /**
@@ -175,6 +180,7 @@ final class MessageChecks
 
         return match (true) {
             $recent > 0 => throw Finding::problem("{$recent} reply(s) to customers are not sent, the oldest for ".self::number($row['minutes'] ?? null).' minutes. Look at the line "message lanes" and at the worker\'s log. A reply that stays here is lost: the agent must write it again.'),
+            self::number($row['held'] ?? null) > 0 => throw Finding::unclear('A reply waits, and another one of the same chat is being tried now. Look again in some minutes.'),
             $waiting > 0 => throw Finding::old("{$waiting} reply(s) of the last weeks were lost and never sent. None of the last 24 hours."),
             default => 'none waits longer than 5 minutes',
         };

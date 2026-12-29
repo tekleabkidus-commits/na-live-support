@@ -58,9 +58,12 @@ final class OpsDoctor extends Command
     /** @var list<string> */
     private array $old = [];
 
+    /** @var list<string> */
+    private array $unclear = [];
+
     public function handle(DatabaseChecks $database, ServiceChecks $services, ProcessChecks $processes, MessageChecks $messages, SafetyChecks $safety, TelegramChecks $telegram, Uptime $uptime, Alerts $alerts): int
     {
-        [$this->problems, $this->warnings, $this->broken, $this->fine, $this->old] = [0, 0, [], [], []];
+        [$this->problems, $this->warnings, $this->broken, $this->fine, $this->old, $this->unclear] = [0, 0, [], [], [], []];
         $scheduled = $this->option('scheduled') === true;
         if ($scheduled && $uptime->justStarted()) {
             return self::SUCCESS;
@@ -81,13 +84,14 @@ final class OpsDoctor extends Command
         // Between two looks the last answer counts, so an email that could not be sent is tried again.
         $this->broken += $scanner['broken'] ?? [];
         $this->fine += $scanner['fine'] ?? [];
-        $notSeen = $scanner === null ? [ServiceChecks::SCANNER] : [];
+        $notSeen = [...$this->unclear, ...($scanner === null ? [ServiceChecks::SCANNER] : [])];
 
         $sawAll = true;
         try {
             foreach ($telegram->all() as $check) {
                 $this->examine($check);
             }
+            $this->fine['Telegram bots'] = 'can be read again'; // told only after the problem below
         } catch (Throwable $e) {
             $this->wrong('Telegram bots', 'Could not read the bots. Check the database lines above. ['.class_basename($e).']');
             $sawAll = false;
@@ -192,6 +196,8 @@ final class OpsDoctor extends Command
             $this->warnings++;
             if ($finding->isOld) {
                 $this->old[] = $check->name;
+            } elseif ($finding->isUnclear) {
+                $this->unclear[] = $check->name;
             } else {
                 $this->fine[$check->name] = $finding->getMessage();
             }
