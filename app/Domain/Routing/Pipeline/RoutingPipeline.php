@@ -49,7 +49,8 @@ use Throwable;
  *
  * ROUTING NEVER WRITES TICKET ROWS (T-02): placement through PlaceInQueue, assignment through
  * assignBySystem — both Doc 06 doors. FS-04: any engine exception parks the ticket in the
- * department default with an error record + alert (never lost, never looping, queryable) —
+ * department default with an error record, an audit row and an error log line (never lost, never looping,
+ * queryable; nothing sends an alert today) —
  * except that parking never diverts an RG ticket (N-11 wins, ADR 0036; see park()).
  */
 final class RoutingPipeline
@@ -262,7 +263,7 @@ final class RoutingPipeline
     }
 
     /**
-     * FS-04 under N-11 (ADR 0036): an engine error parks the ticket with an error record + alert —
+     * FS-04 under N-11 (ADR 0036): an engine error parks the ticket with an error record, an audit row and a log line —
      * never lost, never looping — but RG ROUTING IS FINAL, so parking never diverts an RG ticket:
      *
      *   1. the ticket sits in an is_rg queue          → NOT moved (the queue row decides, never a name);
@@ -295,6 +296,27 @@ final class RoutingPipeline
         $hadQueue = false;
         $cameFrom = null;
         $unplaced = false;
+        $noTarget = false;
+        // FIRST the fresh ticket row: an error AFTER the assignment committed (the ticket HAS a holder) is not a parking.
+        // Such a ticket is not moved, not put in a waiting set and not called parked; the record says what is true.
+        try {
+            $holder = $ticket->fresh()?->getAttribute('assignee_id');
+        } catch (Throwable) {
+            $holder = null;   // the row cannot be read: go on as before (the placement below will fail the same way and say so)
+        }
+        if (is_string($holder)) {
+            $where = null;
+            try {
+                $where = $this->currentQueue($ticket);
+            } catch (Throwable) {
+                // the record then carries no queue
+            }
+            $record->step('engine_error', ['error_class' => $e::class, 'held' => false, 'has_holder' => true], 'ENGINE ERROR after the ticket got a holder — nothing was moved; the ticket stays with its holder (FS-04)', 'engine_error_has_holder');
+            Log::error('routing: engine error after the ticket got a holder — nothing was moved (FS-04)', ['ticket_id' => $ticket->identifier(), 'error' => $e->getMessage()]);
+            $recordId = $record->close('assigned', $where['queue_id'] ?? null, $where['department_id'] ?? null, $holder);
+
+            return ['record_id' => $recordId, 'outcome' => 'assigned', 'queue_id' => $where['queue_id'] ?? null, 'department_id' => $where['department_id'] ?? null, 'assigned_to' => $holder];
+        }
         try {
             $current = $this->currentQueue($ticket);
             $parked = $current === null ? null : ['queue_id' => $current['queue_id'], 'department_id' => $current['department_id']];
@@ -320,6 +342,7 @@ final class RoutingPipeline
             if ($target !== null && ($parked['queue_id'] ?? null) !== $target['queue_id']) {
                 $this->placement->place($ticket, $target['queue_id'], null, 'routing:engine_error');
             }
+            $noTarget = $target === null;   // no live default department: nothing was "parked in the default"
             $parked = $target ?? $parked;
             $rgHeld = $rgTarget !== null;   // said only AFTER the placement: a failed placement must not be recorded as "held"
         } catch (Throwable $inner) {
@@ -336,6 +359,10 @@ final class RoutingPipeline
         // ONE text for both cases (kept for the RG team / check failed): two texts would tell the cases apart.
         $held = $rgHeld || ($rgCheckFailed && $hadQueue);   // a ticket with no queue went to the default: the default text is the true one
         // A THIRD true sentence when the parking itself failed: the ticket is where it was (the same text for every ticket).
+        // No live default: a ticket with a queue was not moved (the "held" sentence is the true one); a ticket with no
+        // queue is in no queue and in no waiting set — Unassigned is its only screen (the "unplaced" sentence).
+        $held = $held || ($noTarget && $hadQueue);
+        $unplaced = $unplaced || ($noTarget && ! $hadQueue);
         [$text, $code] = match (true) {
             $unplaced => ['ENGINE ERROR — the ticket could not be placed in a queue; it stays where it was (FS-04); queryable', 'engine_error_unplaced'],
             $held => ['ENGINE ERROR — the ticket was not moved to the default queue (FS-04); queryable', 'engine_error_held'],

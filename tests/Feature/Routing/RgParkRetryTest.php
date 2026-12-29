@@ -260,3 +260,85 @@ it('the ten-minute edge, by database time: 9 minutes 50 seconds after parking th
         cleanupTenants([$tenantId]);
     }
 });
+
+/*
+ | Faults that are not one ticket's: nothing may be lost, and after the fault ends every ticket is served or waits.
+ */
+function retryAllAccountedFor(array $s, array $ids): void
+{
+    $assigned = DB::table('tickets')->whereIn('id', $ids)->whereNotNull('assignee_id')->pluck('id')->all();
+    $waiting = array_values(array_intersect($ids, app(App\Domain\Routing\Waiting\WaitingSets::class)->head($s['general'], 100)));
+    expect(app(ParkedWithError::class)->among($ids))->toBe([], 'a ticket is still parked after the fault ended')
+        ->and(count($assigned))->toBeGreaterThan(0)
+        ->and(array_intersect($assigned, $waiting))->toBe([], 'a ticket with a holder is in the waiting set')
+        ->and(count($assigned) + count($waiting))->toBe(count($ids), 'a ticket is neither with an agent nor waiting: it was lost');
+}
+
+it('ONE fault is enough to test: only the audit store fails — three failed runs lose nothing, and after it heals all 6 tickets are with an agent or waiting', function () {
+    $s = rgParkScene();
+    $ids = [];
+    for ($i = 0; $i < 6; $i++) {
+        $ids[] = ($ticket = rgParkTicket(false))->identifier();
+        expect(app(RoutingPipeline::class)->route($ticket, 'created')['outcome'])->toBe('waiting');
+    }
+    rgParkAgentOnline($s, $s['general']);
+    rgParkAgentOnline($s, $s['general']);
+    $broken = true;
+    DB::listen(static function (Illuminate\Database\Events\QueryExecuted $query) use (&$broken): void {
+        if ($broken && str_contains($query->sql, '"audit_log"') && str_starts_with(ltrim($query->sql), 'insert')) {
+            throw new RuntimeException('audit store down (fixture)');
+        }
+    });
+    $failedRuns = 0;
+    for ($try = 0; $try < 3; $try++) {   // the job's three tries
+        try {
+            app(QueueDispatcher::class)->run($s['general']);
+        } catch (Throwable) {
+            $failedRuns++;
+        }
+    }
+    expect($failedRuns)->toBe(3, 'precondition: every try failed')
+        ->and(app(App\Domain\Routing\Waiting\WaitingSets::class)->head($s['general'], 100))->toBe($ids, 'the failed tries took tickets out of the waiting set');
+
+    $broken = false;
+    retryWait(0);
+    for ($i = 0; $i < 8; $i++) {
+        app(QueueDispatcher::class)->run($s['general']);
+    }
+    retryAllAccountedFor($s, $ids);
+});
+
+it('a fault on the way of every ticket (one agent\'s capacity cannot be read, beside a healthy agent): after it heals all 20 tickets are with an agent or waiting', function () {
+    $s = rgParkScene();
+    $ids = [];
+    for ($i = 0; $i < 20; $i++) {
+        $ids[] = ($ticket = rgParkTicket(false))->identifier();
+        expect(app(RoutingPipeline::class)->route($ticket, 'created')['outcome'])->toBe('waiting');
+    }
+    rgParkAgentOnline($s, $s['general']);   // healthy
+    rgParkAgentOnline($s, $s['general']);   // its capacity cannot be read
+    $bad = (string) DB::table('queue_members')->where('queue_id', $s['general'])->orderByDesc('user_id')->value('user_id');
+    $broken = true;
+    DB::listen(static function (Illuminate\Database\Events\QueryExecuted $query) use (&$broken, $bad): void {
+        if ($broken && str_contains($query->sql, 'agent_assignment_stats') && str_starts_with(ltrim($query->sql), 'select') && in_array($bad, $query->bindings, true)) {
+            throw new RuntimeException('capacity row unreadable (fixture)');
+        }
+    });
+    $failedRuns = 0;
+    for ($event = 0; $event < 4; $event++) {
+        try {
+            app(QueueDispatcher::class)->run($s['general']);
+        } catch (Throwable) {
+            $failedRuns++;   // a run may fail loudly; nothing may be lost
+        }
+    }
+    expect($failedRuns + DB::table('routing_decisions')->where('outcome', 'parked_error')->count())->toBeGreaterThan(0, 'precondition: the fault really hit the runs')
+        ->and(DB::table('tickets')->whereIn('id', $ids)->whereNotNull('assignee_id')->count() + count(array_intersect($ids, app(App\Domain\Routing\Waiting\WaitingSets::class)->head($s['general'], 100))))->toBe(20, 'the fault took a ticket out of the waiting set');
+
+    $broken = false;
+    retryWait(0);
+    for ($i = 0; $i < 12; $i++) {
+        app(QueueDispatcher::class)->run($s['general']);
+    }
+    retryAllAccountedFor($s, $ids);
+});

@@ -439,3 +439,112 @@ it('at the door: the queue page shows a ticket parked with an error to a MEMBER 
     bindTenant($tenant);
     expect($gone->json('error'))->toBe('queue_view_gone');
 })->with(['an ordinary queue' => [false], 'the RG queue' => [true]]);
+
+/*
+ | An error AFTER the assignment was saved; no live default department; each place a ticket leaves a waiting set.
+ */
+it('an error AFTER the assignment was saved is not a parking: the ticket keeps its holder and its queue, is in no waiting set, and the record says so', function (bool $rgFlag) {
+    $s = rgParkScene();
+    $queue = $rgFlag ? $s['rg'] : $s['general'];
+    $ticket = rgParkTicket($rgFlag);
+    expect(app(RoutingPipeline::class)->route($ticket, 'created')['outcome'])->toBe('waiting');
+    rgParkAgentOnline($s, $queue);
+    // The step after the committed assignment fails: the round-robin pointer cannot be saved.
+    DB::listen(static function (QueryExecuted $query): void {
+        if (str_starts_with(ltrim($query->sql), 'update "queues"') && str_contains($query->sql, 'rr_pointer_user_id')) {
+            throw new RuntimeException('pointer store down (fixture)');
+        }
+    });
+
+    $result = app(QueueDispatcher::class)->run($queue);
+
+    /** @var object{assignee_id: ?string, queue_id: ?string} $row */
+    $row = DB::table('tickets')->where('id', $ticket->identifier())->first(['assignee_id', 'queue_id']);
+    $members = DB::table('queue_members')->where('queue_id', $queue)->pluck('user_id')->all();
+    $newest = DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->orderByDesc('at')->orderByDesc('id')->first(['id', 'outcome']);
+    $step = followUpErrorStep((string) $newest?->id);
+    expect($row->assignee_id)->not->toBeNull('precondition: the assignment was saved before the error')
+        ->and($members)->toContain($row->assignee_id)
+        ->and($row->queue_id)->toBe($queue, 'a ticket WITH a holder was moved to another queue')
+        ->and($newest?->outcome)->toBe('assigned')
+        ->and($step['code'])->toBe('engine_error_has_holder')
+        ->and($step['outcome'])->not->toContain('parked')
+        ->and(app(ParkedWithError::class)->isParked($ticket->identifier()))->toBeFalse()
+        ->and(followUpParkRows($ticket))->toBe(0, 'an audit row says "parked" for a ticket that has a holder')
+        ->and($result['assigned'])->toBe(1);
+    foreach ([$s['general'], $s['paymentsQueue'], $s['rg']] as $q) {
+        expect(app(WaitingSets::class)->position($q, $ticket->identifier()))->toBeNull('a ticket with a holder is in a waiting set');
+    }
+    foreach (['en', 'am'] as $locale) {
+        $text = (string) trans('routing.record.engine_error_has_holder', [], $locale);
+        expect($text)->not->toBe('routing.record.engine_error_has_holder')->and($text)->not->toMatch('/\\bRG\\b|responsible|gambl|gaming|ኃላፊነት/iu');
+    }
+})->with(['an ordinary queue' => [false], 'the RG queue' => [true]]);
+
+it('NO live default department: a ticket with a queue is "not moved" (never "parked in the default"); a ticket with no queue is "not placed" and in no waiting set', function () {
+    $s = rgParkScene();
+    $placed = rgParkTicket(false);
+    expect(app(RoutingPipeline::class)->route($placed, 'created', ['explicit_department_id' => $s['payments']])['outcome'])->toBe('waiting');
+    $new = rgParkTicket(false);
+    DB::table('departments')->update(['is_active' => false]);
+    rgParkBreak('position');
+
+    $a = app(RoutingPipeline::class)->route($placed->fresh() ?? $placed, 'unassigned', ['explicit_department_id' => $s['payments']]);
+    $b = app(RoutingPipeline::class)->route($new, 'created');
+
+    expect($a['outcome'])->toBe('parked_error')->and($b['outcome'])->toBe('parked_error')
+        ->and(rgParkQueueOf($placed))->toBe($s['paymentsQueue'])
+        ->and(followUpErrorStep($a['record_id'])['code'])->toBe('engine_error_held')
+        ->and(app(WaitingSets::class)->position($s['paymentsQueue'], $placed->identifier()))->not->toBeNull('it stays on its queue\'s screen')
+        ->and(rgParkQueueOf($new))->toBeNull()
+        ->and(followUpErrorStep($b['record_id'])['code'])->toBe('engine_error_unplaced');
+    foreach ([$s['general'], $s['paymentsQueue'], $s['rg']] as $q) {
+        expect(app(WaitingSets::class)->position($q, $new->identifier()))->toBeNull('a ticket with no queue is in a waiting set');
+    }
+});
+
+it('where a ticket LEAVES a waiting set (each place alone)', function (string $place) {
+    $s = rgParkScene();
+    $queue = $s['general'];
+    $ticket = rgParkTicket(false);
+    expect(app(RoutingPipeline::class)->route($ticket, 'created')['outcome'])->toBe('waiting');
+    expect(app(WaitingSets::class)->position($queue, $ticket->identifier()))->toBe(1);
+    rgParkAgentOnline($s, $queue);
+    if ($place === 'the pipeline assigns it (a ticket event, not the dispatcher)') {
+        expect(app(RoutingPipeline::class)->route($ticket->fresh() ?? $ticket, 'unassigned')['outcome'])->toBe('assigned');
+    } elseif ($place === 'the dispatcher: a person claimed it first (outcome manual)') {
+        $human = ticketActor(['tickets.view'], 'Fixture Claiming Human');
+        app()->instance(AssignmentStrategy::class, new class($ticket->identifier(), $human->identifier()) implements AssignmentStrategy
+        {
+            public function __construct(private readonly string $ticketId, private readonly string $humanId) {}
+
+            public function name(): string
+            {
+                return 'claimed-in-between';
+            }
+
+            public function order(string $queueId, array $routable, array $ticket): array
+            {
+                DB::connection('pgsql')->statement('UPDATE tickets SET assignee_id = ? WHERE id = ?', [$this->humanId, $this->ticketId]);   // the person wins the race
+
+                return ['candidates' => array_map(static fn (array $r): string => $r['user_id'], $routable), 'note' => 'fixture'];
+            }
+        });
+        app()->forgetInstance(RoutingPipeline::class);
+        app()->forgetInstance(QueueDispatcher::class);
+        app(QueueDispatcher::class)->run($queue);
+        expect(DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->orderByDesc('at')->orderByDesc('id')->value('outcome'))->toBe('manual', 'precondition: the run ended "manual"');
+    } else {
+        // the dispatcher: a stale member (a person holds it already)
+        $human = ticketActor(['tickets.view'], 'Fixture Holding Human');
+        DB::connection('pgsql')->statement('UPDATE tickets SET assignee_id = ? WHERE id = ?', [$human->identifier(), $ticket->identifier()]);
+        $before = DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->count();
+        app(QueueDispatcher::class)->run($queue);
+        expect(DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->count())->toBe($before, 'precondition: a stale member is dropped without a routing run');
+    }
+    expect(app(WaitingSets::class)->position($queue, $ticket->identifier()))->toBeNull('the ticket has a holder and is still in the waiting set');
+})->with([
+    'the pipeline assigns it (a ticket event, not the dispatcher)',
+    'the dispatcher: a person claimed it first (outcome manual)',
+    'the dispatcher: a stale member',
+]);

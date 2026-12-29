@@ -103,5 +103,15 @@ These are technical limits of the code. No document gives the numbers; they are 
 - **Retry:** when a retry moves the ticket to its own queue, it leaves the set of the queue it lay in.
 - **Cost of the pass-over read** (measured, test stack): no parked ticket at the head 0.4 ms; 100 parked at the head
   median 1.7 ms, p95 2.4 ms; 500 (the bound) median 7.2 ms, p95 8.2 ms.
+- **A ticket that has a holder is not parked.** `park()` reads the fresh ticket row first. When the error came
+  after the assignment was saved, the ticket is not moved, not put in a waiting set and not called parked: the
+  record ends `assigned`, with the step sentence `engine_error_has_holder`; no "parked" audit row is written.
+- **No live default department.** Nothing is then "parked in the default": a ticket that has a queue is recorded as
+  not moved (`engine_error_held`); a ticket with no queue is recorded as not placed (`engine_error_unplaced`). A
+  ticket with no queue is in no waiting set: the **Unassigned** view is its only screen.
+- **Where a ticket leaves a waiting set:** the pipeline after a saved assignment; the dispatcher after an `assigned`
+  or `manual` run and for a stale member (a holder, another queue, closed); `park()` and `ParkedRetry` for the set
+  of a queue the ticket no longer lies in. The dispatcher's removal after a run is a second safety: its stale check
+  on the next step drops the same member.
+- **Nothing sends an alert** for an engine error today: there is the error record, the audit row and the error log.
 - **Not in this change:** a small neutral mark "needs a person" on the list row (it names no reason, Doc 08 BR-03).
-
