@@ -235,8 +235,15 @@ it('Doc 12 FR-14: a team or company macro needs macros.shared.manage — to make
     $definition = ['name' => 'Shared text', 'scope' => $scope, 'body' => 'the first text', 'team_id' => $scope === 'team' ? $team : null];
     $post = fn (User $who, string $path, array $body) => $this->actingAs($who, 'staff')->postJson('https://localhost/admin/workflow/macros'.$path, $body);
 
+    $denied = [];
+    Illuminate\Support\Facades\Event::listen(Illuminate\Log\Events\MessageLogged::class, function ($log) use (&$denied): void {
+        if ($log->message === 'rbac.check_denied') {
+            $denied[] = [$log->context['permission'], $log->context['actor_id']];
+        }
+    });
     $refused = $post($agent, '', $definition);
     expect($refused->status())->toBe(403)->and($refused->json('permission'))->toBe('macros.shared.manage');
+    expect($denied)->toBe([['macros.shared.manage', $agent->identifier()]], 'the refusal left no record (Doc 03 FR-11)');
     $id = $post($manager, '', $definition)->assertOk()->json('id');
 
     foreach ([['body' => 'changed'], ['active' => false], ['name' => 'changed']] as $change) {

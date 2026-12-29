@@ -377,3 +377,25 @@ it('a refused group action leaves nothing behind for the gambling-help ticket: n
     expect(DB::table('outbox')->whereIn('name', ['ticket.assigned', 'ticket.transferred'])->whereRaw("payload->>'ticket_id' = ?", [$rg->identifier()])->count())->toBe(0)
         ->and(DB::table('audit_log')->whereIn('action_key', ['ticket.assigned', 'ticket.transferred'])->where('entity_id', $rg->identifier())->count())->toBe(0);
 })->with(['transfer', 'assign']);
+
+it('"select all" counts by the ticket as it is now: one that was given to a colleague a moment ago is not counted and not changed, also while the list still holds it', function (): void {
+    [$tenant] = ticketFixture('open');
+    activateTenant($tenant);
+    $actor = bulkScopeActor('Own', 'Bulk Scope Stale');
+    $colleague = User::factory()->create();
+    [$stays] = inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), 'stale-stays'), 'open', ['assignee_id' => $actor->identifier()]);
+    [$left] = inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), 'stale-left'), 'open', ['assignee_id' => $actor->identifier()]);
+    foreach ([$stays, $left] as $ticket) {
+        app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($ticket->identifier());
+    }
+    $post = fn (string $path, array $body) => $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/selections'.$path, $body);
+
+    $before = $post('', ['view_key' => 'my_open'])->assertStatus(201);
+    expect($before->json('count'))->toBe(2);
+    // The list is not rebuilt.
+    asTenant($tenant, fn () => DB::table('tickets')->where('id', $left->identifier())->update(['assignee_id' => $colleague->identifier()]));
+
+    expect($post('', ['view_key' => 'my_open'])->assertStatus(201)->json('count'))->toBe(1);
+    $answer = $post('/'.$before->json('id').'/execute', ['action' => 'priority', 'params' => ['priority' => 'urgent']])->assertOk();
+    expect([$answer->json('resolved'), $answer->json('skipped')])->toBe([1, 1]);
+});
