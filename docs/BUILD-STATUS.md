@@ -634,8 +634,11 @@ in the middle and stayed stopped.
 **1. An event was marked "sent on" before its jobs were in the queue.** **Now** (ADR 0037, amends ADR 0011): write the
 event → queue every consumer → only then mark the row. A refused row stays and is tried again; the error log carries the
 attempt number. Later events of the same company wait behind it; other companies go on. After a refusal the company rests
-(1, 2, 5, 15, 30, then 60 seconds), and the relay does not queue again what the queue already took. One relay works at a
-time (a database lock). The attempt counter stops at 32,767 instead of breaking the relay. `outbox:relay` finishes the row
+(1, 2, 5, 15, 30, then 60 seconds). Each try queues all consumers of the row again (accepted, C-09); the relay keeps no
+memory of what the queue took, because a queue cache can come back empty. After a refusal the relay opens new connections
+to the queue cache, so it recovers by itself when the cache is back (proven with the real process and a real Redis that is
+stopped and started). One relay works at a time (a database lock); a relay that is locked out for more than 30 seconds
+warns and gives no heartbeat. The attempt counter stops at 32,767 instead of breaking the relay. `outbox:relay` finishes the row
 in hand when told to stop and ends with exit code 0. `ops:doctor` shows a refused row in the line **"waiting events"**
 (the line "event relay" stays green: the process is alive).
 One assertion in `tests/Isolation/OutboxChaosTest.php` changed: old `expect($second)->toBe(0);`, new
@@ -657,7 +660,7 @@ of companies and one read per company with a recent customer message.
 **3. A reply stayed "Queued" for ever.** **Now** `lanes:work` runs `LaneRepair` at start and every 60 seconds: a reply
 that is `queued`, or `failed_retryable` with its waiting time over and attempts left, older than 2 minutes and not in its
 lane, goes back to its place in the lane. Never out of order (FR-15): a lost reply is not sent after a newer reply of the
-same chat has gone; it is marked failed (reason `overtaken`) so that a person sees it and can send it again. A newer reply
+same chat has gone, or after the account owner answered from the phone; it is marked failed (reason `overtaken`) so that a person sees it and can send it again. A newer reply
 does not go back before an older one that waits for its retry. A lane that lost its index entry is found again. Pressing
 Send again for a reply that is still `queued` puts it (and its later parts) back. Nothing is sent twice (T-03). The lane
 also asks the customer-level guard, so a reply that waited is not sent to a customer who was blocked in the meantime.
@@ -667,17 +670,17 @@ unblock). `QueueWaitVariable` gives the "long wait" phrase when the fast cache i
 code 57P01 as "not ready".
 
 **Proven.** Red on the old code, green on the new; real output in `docs/evidence/silent-stops/` (files 1 to 4) and
-`docs/evidence/silent-stops/review/`. Tests: `tests/Isolation/OutboxQueueRefusalTest.php` (9),
-`tests/Feature/Conversations/LaneRepairTest.php` (13), `tests/Feature/Conversations/TicketlessSweepTest.php` (16),
+`docs/evidence/silent-stops/review/`. Tests: `tests/Isolation/OutboxQueueRefusalTest.php` (12),
+`tests/Feature/Conversations/LaneRepairTest.php` (14), `tests/Feature/Conversations/TicketlessSweepTest.php` (17),
 `tests/Feature/Routing/QueueWaitCacheFaultTest.php` (1), one new case each in `BlockingCascadeTest` and `SplitTextLaneTest`.
-Thirteen guards of the sweep and its jobs were removed one at a time; each time a test turned red
-(`review/J-each-guard-removed-alone.txt`). Not red: the 57P01 test passes on the old code too (Laravel reconnects by
+Fourteen guards of the sweep and its jobs were removed one at a time; each time a test turned red
+(`review/J-each-guard-removed-alone.txt`). That is those fourteen, not a claim that every line has a test. Not red: the 57P01 test passes on the old code too (Laravel reconnects by
 itself), so that change is for sameness only.
-Full suite on the final code with main `1cfef09` merged in (`pest --exclude-group=soak`): 2541 passed, 13 skipped, **1 failed**:
-`tests/Feature/Ai/SimulationParityTest.php` "AC-03 (the two-halves form)". It passes alone (3 of 3 runs) and with its
-folder (172 passed). It reads "the first" of a message's decision records without an order, the same weakness as the
-chance failure noted in the next section; this change does not touch it. PHPStan: no errors. Pint: pass. `make gates`:
-17 of 17 (the PHP gates ran inside the app container).
+Full suite on the final code with main `1cfef09` merged in (`pest --exclude-group=soak`): 2547 passed, 13 skipped,
+0 failed. (The run before the second review had one failure, `tests/Feature/Ai/SimulationParityTest.php` "AC-03 (the
+two-halves form)"; it passes alone and passed in this run. It reads "the first" of a message's decision records without an
+order, the same weakness as the chance failure in the next section; this change does not touch it.) PHPStan: no errors.
+Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
 
 **KNOWN LIMITS — found, NOT fixed here**
 - **A lost `TicketReopenConsumer` job.** A customer writes into a chat that has an old (solved) ticket; if the queue loses
@@ -693,8 +696,10 @@ chance failure noted in the next section; this change does not touch it. PHPStan
 - A consumer that can never be queued holds back all later events of its company; "waiting events" in `ops:doctor` and the
   error log show it, a person must act.
 - The reason `overtaken` has no text of its own on the screen yet; the reply shows as failed.
-- The relay's rest and its memory of what the queue took live in the process; after a restart of the relay a refused row
-  queues all its consumers again.
+- The relay's rest lives in the process; a restarted relay begins at 1 second again.
+- In `LaneRepair`, "a newer reply waits behind an older one that waits for its retry" is proven only with given times in a
+  test; with real ages the older row is usually too fresh to be looked at.
+- `ops:doctor` shows replies that stay "Queued" only once its check "replies queued over 5 minutes" is in (a separate change).
 - No test kills the relay process between "queued" and "marked".
 
 ## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
