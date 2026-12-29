@@ -116,7 +116,7 @@ test('G06/D15: a pasted screenshot is a card with a thumbnail, a size and Remove
     const box = panel.locator('[data-role=lightbox]');
     await expect(box).toBeVisible();
     await expect(box.locator('img')).toBeVisible();
-    await panel.locator('[role=dialog]').first().press('Escape');
+    await page.keyboard.press('Escape'); // to whatever has focus: press() on the dialog would focus it first
     await expect(box).toHaveCount(0);
     await expect(panel.locator('[role=dialog]').first()).toBeVisible(); // Esc closed the lightbox, not the widget
 });

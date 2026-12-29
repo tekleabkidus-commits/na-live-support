@@ -3552,6 +3552,24 @@ send the server REFUSES on flush is reported visibly") requires the short techni
 after it in brackets, in its own place. To decide: keep the code as a reference, or remove it (the older test would
 then be changed by the owner's ruling).
 
+## RULING THROUGH THE ADVISOR — is a ticket parked after an engine error tried again? (2026-12-29; Doc 11 FS-04, ADR 0036)
+
+**The question.** Doc 11 FS-04 says such a ticket is "never lost, never looping" and that the state is "queryable".
+It does not say whether routing tries the ticket again by itself.
+
+**Ruling (advisor, for the owner, on a technical point where the document is silent; the owner is told).**
+
+1. The dispatcher never tries it again by itself: it PASSES THE TICKET OVER (changed the same day, advisor with the
+   lead: the ticket stays in the waiting set, so it stays on the queue's screen, in its place). A person, or a
+   ticket event (unassign, reopen, transfer, a rule), moves it. This is the safe reading of "never looping".
+2. Trying a parked ticket again by itself (a fixed wait of **10 minutes**, at most **3 times**, on an availability
+   event, never by a scheduled pass: Doc 11 NFR-02) is ruled but NOT built with the parking repair; it is its own
+   later change. Until then a parked ticket waits for a person or a ticket event.
+3. The dispatcher stops a run after **3** engine errors in a row (a technical brake; ADR 0036, second follow-up).
+
+`App\Domain\Routing\Record\ParkedWithError` answers from `routing_decisions`, with no new column:
+`isParked()` / `among()` (parked now) and `streak()` (how many times in a row, and when last).
+
 ## OWNER RULING — a reply that failed rings the author's bell and marks the row (2026-12-29; Doc 07 FR-09/FR-26, Doc 04 FR-13, Doc 06 BR-04)
 
 Given by the owner's lead session, which the owner allowed on 2026-12-29 to answer in the owner's name.

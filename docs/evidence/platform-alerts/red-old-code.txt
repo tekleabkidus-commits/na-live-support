@@ -1,0 +1,201 @@
+The final tests on the old code (main 54b6151).
+Added to the old code only so that the test helper can start: Uptime.php (so its own test passes) and an empty PlatformHealth::reset().
+The other 4 that pass say "no line may exist here", and on the old code no line exists.
+
+   FAIL  Tests\Feature\Foundation\OpsDoctorMessageLinesTest
+  ⨯ it ops:doctor tells all five faults, and never who the customer is…  1.82s
+  ⨯ it is content when all is well, and changes nothing by looking       0.06s
+  ⨯ it waiting replies: with dataset "queued for 6 minutes"              0.05s
+  ⨯ it waiting replies: with dataset "queued for 4 minutes"              0.05s
+  ⨯ it waiting replies: with dataset "lost two days ago, and nobody can… 0.05s
+  ⨯ it waiting replies: with dataset "one lost two days ago, and a new…  0.08s
+  ⨯ it waiting replies: with dataset "a newer reply of this chat was se… 0.05s
+  ⨯ it waiting replies: with dataset "the customer has just opened an o… 0.06s
+  ⨯ it waiting replies: with dataset "to be tried again, but nobody did… 0.06s
+  ⨯ it waiting replies: with dataset "to be tried again in two minutes"  0.05s
+  ⨯ it waiting replies: with dataset "old, but tried again a minute ago… 0.08s
+  ⨯ it waiting replies: with dataset "another reply of this chat is bei… 0.06s
+  ⨯ it waiting replies: with dataset "another reply of this chat was tr… 0.06s
+  ⨯ it waiting replies: with dataset "the second part of a text whose f… 0.05s
+  ⨯ it waiting replies: with dataset "the second part of a text whose f… 0.06s
+  ⨯ it waiting replies: with dataset "a reply behind a text part that f… 0.06s
+  ⨯ it waiting replies: with dataset "a reply behind a text part that f… 0.07s
+  ⨯ it waiting replies: with dataset "a blocked chat"                    0.07s
+  ⨯ it waiting replies: with dataset "a company that is stopped"         0.05s
+  ⨯ it waiting replies: with dataset "a company that was started again…  0.05s
+  ⨯ it messages without a ticket: with dataset "none after 6 minutes"    0.05s
+  ⨯ it messages without a ticket: with dataset "none after 4 minutes"    0.06s
+  ⨯ it messages without a ticket: with dataset "a message of yesterday,… 0.05s
+  ⨯ it messages without a ticket: with dataset "a message of three days… 0.06s
+  ⨯ it messages without a ticket: with dataset "an old message, and a n… 0.06s
+  ⨯ it messages without a ticket: with dataset "an open ticket"          0.06s
+  ⨯ it messages without a ticket: with dataset "resolved after the mess… 0.06s
+  ⨯ it messages without a ticket: with dataset "resolved before the mes… 0.07s
+  ⨯ it messages without a ticket: with dataset "resolved before the mes… 0.06s
+  ⨯ it messages without a ticket: with dataset "closed as spam after th… 0.06s
+  ⨯ it messages without a ticket: with dataset "the ticket of another c… 0.07s
+  ⨯ it messages without a ticket: with dataset "a blocked customer"      0.06s
+  ⨯ it messages without a ticket: with dataset "a blocked chat"          0.07s
+  ⨯ it messages without a ticket: with dataset "a message kept apart fo… 0.06s
+  ⨯ it messages without a ticket: with dataset "a company that is stopp… 0.06s
+  ⨯ it messages without a ticket: with dataset "AI is on and nobody ans… 0.06s
+  ⨯ it messages without a ticket: with dataset "AI is on and answered"   0.07s
+  ⨯ it messages without a ticket: with dataset "AI is off, and an answe… 0.05s
+  ⨯ it messages without a ticket: with dataset "AI answered, and was sw… 0.09s
+  ⨯ it messages without a ticket: with dataset "AI is on, but the answe… 0.07s
+  ⨯ it messages without a ticket: with dataset "AI is on, and only a no… 0.06s
+  ⨯ it messages without a ticket: with dataset "AI is on and said only…  0.07s
+  ⨯ it messages without a ticket: with dataset "AI is on and stopped sp… 0.06s
+  ⨯ it parked messages: with dataset "one waits for a person"            0.07s
+  ⨯ it parked messages: with dataset "it was driven again"               0.06s
+  ⨯ it parked messages: with dataset "a company that is stopped"         0.05s
+  ⨯ it waiting tickets: with dataset "the queue has no members"          0.06s
+  ⨯ it waiting tickets: with dataset "the only member is Away"           0.06s
+  ⨯ it waiting tickets: with dataset "Online, but not in this queue"     0.06s
+  ⨯ it waiting tickets: with dataset "Online, but the account is closed… 0.07s
+  ⨯ it waiting tickets: with dataset "one of two members is Online"      0.07s
+  ⨯ it waiting tickets: with dataset "a member through a team is Online… 0.07s
+  ⨯ it waiting tickets: with dataset "a member for a limited time whose… 0.07s
+  ⨯ it waiting tickets: with dataset "every ticket has somebody or is f… 0.06s
+  ⨯ it waiting tickets: with dataset "a company that is stopped"         0.09s
+  ⨯ it Telegram account: with dataset "active"                           0.08s
+  ⨯ it Telegram account: with dataset "paused"                           0.06s
+  ⨯ it Telegram account: with dataset "waits 11 minutes for a yes"       0.06s
+  ⨯ it Telegram account: with dataset "waits 9 minutes for a yes"        0.06s
+  ⨯ it Telegram account: with dataset "disconnected"                     0.06s
+  ⨯ it Telegram account: with dataset "disconnected and connected again… 0.07s
+  ⨯ it Telegram account: with dataset "disconnected, and active only at… 0.06s
+  ✓ it Telegram account: with dataset "somebody we never said yes to"    0.06s
+  ✓ it Telegram account: with dataset "somebody we never said yes to, w… 0.06s
+  ✓ it Telegram account: with dataset "a bot no longer in use"           0.06s
+  ✓ it Telegram account: with dataset "a company that is stopped"        0.08s
+  ⨯ it gives each Telegram account a line of its own, so an old fault d… 0.06s
+   FAIL  Tests\Feature\Foundation\PlatformHealthTest
+  ⨯ it says only "ok", and gives no cookie and nothing to keep           0.11s
+  ⨯ it says "bad" with 503 when the workers do not run                   0.06s
+  ⨯ it says "bad" with 503 when this process gives no sign of life: wit… 0.04s
+  ⨯ it says "bad" with 503 when this process gives no sign of life: wit… 0.06s
+  ⨯ it says "bad" with 503 when this process gives no sign of life: wit… 0.04s
+  ⨯ it says "bad" when an event waits too long                           0.06s
+  ⨯ it says "bad" when a reply waits too long, but not for ever because… 0.06s
+  ⨯ it leaves out what the outside checker is not for: a Telegram accou… 0.09s
+  ⨯ it says "bad", and not why, when the database or the queue cache is… 0.07s
+  ⨯ it says "bad", and not why, when the database or the queue cache is… 0.06s
+  ⨯ it does not say "bad" in the first two minutes after a start         0.05s
+  ⨯ it keeps its answer for a moment, so asking often costs nothing      0.07s
+  ✓ it reads the age of the machine from the kernel                      0.05s
+   FAIL  Tests\Feature\Foundation\OpsAlertsTest
+  ⨯ it sends one email when a problem starts and one when it ends, not…  0.05s
+  ⨯ it writes in English and Amharic, with the sentence of the check     0.04s
+  ⨯ it after a cache restart never says "solved" wrongly, and never los… 0.04s
+  ⨯ it still tells it once when the queue cache itself is away, and whe… 0.06s
+  ⨯ it tries again when an email could not be sent                       0.04s
+  ⨯ it never calls a fault solved because it became old, and tells the…  0.07s
+  ⨯ it remembers nothing as told when the email only goes into the log   0.05s
+  ⨯ it tells about the scanner a minute later when the email could not…  0.05s
+  ⨯ it runs as a real process, the way the scheduler starts it           0.30s
+  ⨯ it waits two minutes after a start                                   0.04s
+  ⨯ it asks the paid scanner once an hour, and says nothing about it in… 0.04s
+  ⨯ it closes the line of something that is gone, but not when it could… 0.05s
+  ⨯ it sends nothing without an address, and tells it when there is one  0.06s
+  ⨯ it is a registered setting of the platform, and no company can read… 0.03s
+  ⨯ it runs every minute, after everything else, with a lock that ends…  0.04s
+   FAILED  Tests\Feature\Foundation\OpsDoctorMessageLinesTest > it ops:docto…
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMes…  BindingResolutionException
+   FAILED  Tests\Feature\Foundation\OpsDoctorMessageLinesTest > it Telegram…
+   FAILED  Tests\Feature\Foundation\OpsDoctorMessageLinesTest > it Telegram…
+   FAILED  Tests\Feature\Foundation\OpsDoctorMessageLinesTest > it Telegram…
+   FAILED  Tests\Feature\Foundation\OpsDoctorMessageLinesTest > it Telegram…
+   FAILED  Tests\Feature\Foundation\OpsDoctorMessageLinesTest > it Telegram…
+   FAILED  Tests\Feature\Foundation\OpsDoctorMessageLinesTest > it Telegram…
+   FAILED  Tests\Feature\Foundation\OpsDoctorMessageLinesTest > it Telegram…
+   FAILED  Tests\Feature\Foundation\OpsDoctorMessageLinesTest > it gives eac…
+   FAILED  Tests\Feature\Foundation\PlatformHealthTest > it says only "ok",…
+   FAILED  Tests\Feature\Foundation\PlatformHealthTest > it says "bad" with…
+   FAILED  Tests\Feature\Foundation\PlatformHealthTest > it says "bad" with…
+   FAILED  Tests\Feature\Foundation\PlatformHealthTest > it says "bad" with…
+   FAILED  Tests\Feature\Foundation\PlatformHealthTest > it says "bad" with…
+   FAILED  Tests\Feature\Foundation\PlatformHealthTest > it says "bad" when…
+   FAILED  Tests\Feature\Foundation\PlatformHealthTest > it says "bad" when…
+   FAILED  Tests\Feature\Foundation\PlatformHealthTest > it leaves out what…
+   FAILED  Tests\Feature\Foundation\PlatformHealthTest > it says "bad", and…
+   FAILED  Tests\Feature\Foundation\PlatformHealthTest > it says "bad", and…
+   FAILED  Tests\Feature\Foundation\PlatformHealthTest > it does not say "ba…
+   FAILED  Tests\Feature\Foundation\PlatformHealthTest > it keeps its answer…
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest >…   InvalidOptionException
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest >…   InvalidOptionException
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest >…   InvalidOptionException
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest >…   InvalidOptionException
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest >…   InvalidOptionException
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest >…   InvalidOptionException
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest >…   InvalidOptionException
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest >…   InvalidOptionException
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest > it runs as a real proces…
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest >…   InvalidOptionException
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest >…   InvalidOptionException
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest >…   InvalidOptionException
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest >…   InvalidOptionException
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest > it is a registere…  Error
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest >…  InvalidExpectationValue
+  Tests:    90 failed, 5 passed (29 assertions)
+
+Why they fail (first line of each failure, counted):
+     54   Target class [App\Support\Operations\MessageChecks] does not exist.
+     20   Failed asserting that two arrays are identical.
+     13   The "--scheduled" option does not exist.
+      1   Invalid expectation value type. Expected [iterable].
+      1   Expected: PROBLEM  main settings: APP_ENV must be "production"; APP_DEBUG must be "false"; QUEUE_CONNECTION must be "redis"; SESSION_DRIVE
+      1   Class "App\Support\Operations\AlertMail" not found
