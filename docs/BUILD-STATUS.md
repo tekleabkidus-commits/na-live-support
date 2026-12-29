@@ -278,9 +278,11 @@ until the page is online before it cuts the connection; its check is unchanged. 
 
 **Built** — a ticket that is taken out with "Deselect" after "select all" is no longer part of the group action: the action
 goes to the tickets that are still marked on the page, and the bar shows that number. An answer to "select all" that comes
-after the person has changed the list, the filter or the selection, or has started a group action or a merge, is thrown away.
+after the person has changed the list, the filter or the selection is thrown away. The target of a group action is fixed
+when the action begins: the palette, the confirm box and the run use only that. Escape closes the confirm box and leaves
+the marks as they are.
 
-**Proven** — two new tests in `tests/Browser/inbox-bulk.spec.ts`, six in `tests/Browser/inbox-selection.spec.ts`. All eight
+**Proven** — four new tests in `tests/Browser/inbox-bulk.spec.ts`, four in `tests/Browser/inbox-selection.spec.ts`. All eight
 were red on the old code, and each part of the check that is taken out turns its test red.
 
 **For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.

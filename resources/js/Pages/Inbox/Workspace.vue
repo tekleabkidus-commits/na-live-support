@@ -994,38 +994,53 @@ const bulkPending = ref<{ action: string; params: Record<string, unknown> } | nu
 const bulkConfirm = ref<{ action: string; count: number; openWindows: number | null } | null>(null);
 const bulkDrawer = ref<{ jobIds: string[]; action: string } | null>(null);
 
-function bulkCount(): number {
-    return list.selectionToken?.count ?? list.selected.length;
-}
+// What a group action works on. It is fixed when the action begins: the palette, the confirm
+// box and the run use only this, whatever is marked or answered after that moment.
+type BulkTarget = {
+    tokenId: string | null;
+    ticketIds: string[];
+    count: number;
+    openWindows: number | null;
+};
+let bulkTarget: BulkTarget | null = null;
 
-function bulkOpenWindows(): number | null {
+function markedNow(): BulkTarget | null {
     // Token selections carry the mint's SERVER count; id selections count
     // the server-sent window stamps on the rows the user selected (every
     // selected row was rendered, so its stamp is cached), compared against
     // the EC-07 server-now anchor — never the raw client clock.
-    if (list.selectionToken) {
-        return list.selectionToken.open_windows ?? null;
+    const token = list.selectionToken;
+    if (token) {
+        return {
+            tokenId: token.id,
+            ticketIds: [],
+            count: token.count,
+            openWindows: token.open_windows ?? null,
+        };
     }
+    const ticketIds = [...list.selected];
+    if (ticketIds.length === 0) return null;
     let open = 0;
-    for (const id of list.selected) {
+    for (const id of ticketIds) {
         const stamp = list.rows[id]?.window_expires_at;
         if (typeof stamp === 'string' && new Date(stamp).getTime() > serverNowMs()) {
             open += 1;
         }
     }
-    return open;
+    return { tokenId: null, ticketIds, count: ticketIds.length, openWindows: open };
 }
 
 function onBulkAction(kind: 'assign' | 'tag' | 'priority' | 'close'): void {
-    if (list.selected.length === 0 && list.selectionToken === null) return;
+    bulkTarget = markedNow();
+    if (!bulkTarget) return;
     if (kind === 'close') {
         // Close always confirms (B5's weight for a wide status mutation);
         // the typed phrase arms itself above the 50 line inside the dialog.
         bulkPending.value = { action: 'close', params: {} };
         bulkConfirm.value = {
             action: 'close',
-            count: bulkCount(),
-            openWindows: bulkOpenWindows(),
+            count: bulkTarget.count,
+            openWindows: bulkTarget.openWindows,
         };
         return;
     }
@@ -1050,6 +1065,7 @@ function onBulkAction(kind: 'assign' | 'tag' | 'priority' | 'close'): void {
 }
 
 function onBulkParamPicked(kind: 'assign' | 'priority' | 'tags', id: string): void {
+    if (!bulkTarget) return;
     const action = kind === 'assign' ? 'assign' : kind === 'priority' ? 'priority' : 'tag';
     const params =
         kind === 'assign'
@@ -1058,9 +1074,13 @@ function onBulkParamPicked(kind: 'assign' | 'priority' | 'tags', id: string): vo
               ? { priority: id }
               : { tags: [id] };
     bulkPending.value = { action, params };
-    if (bulkCount() > 50) {
+    if (bulkTarget.count > 50) {
         // C16: above the drawn line the operation is typed, not clicked.
-        bulkConfirm.value = { action, count: bulkCount(), openWindows: bulkOpenWindows() };
+        bulkConfirm.value = {
+            action,
+            count: bulkTarget.count,
+            openWindows: bulkTarget.openWindows,
+        };
     } else {
         void executeBulk();
     }
@@ -1068,12 +1088,12 @@ function onBulkParamPicked(kind: 'assign' | 'priority' | 'tags', id: string): vo
 
 async function executeBulk(): Promise<void> {
     const pending = bulkPending.value;
-    if (!pending) return;
+    const target = bulkTarget;
+    if (!pending || !target) return;
     bulkPending.value = null;
     bulkConfirm.value = null;
-    const token = list.selectionToken;
-    const response = token
-        ? await fetch(`/inbox/selections/${token.id}/execute`, {
+    const response = target.tokenId
+        ? await fetch(`/inbox/selections/${target.tokenId}/execute`, {
               method: 'POST',
               headers: actionHeaders(),
               body: JSON.stringify({ action: pending.action, params: pending.params }),
@@ -1083,7 +1103,7 @@ async function executeBulk(): Promise<void> {
               headers: actionHeaders(),
               body: JSON.stringify({
                   action: pending.action,
-                  ticket_ids: list.selected,
+                  ticket_ids: target.ticketIds,
                   params: pending.params,
               }),
           });
@@ -1166,6 +1186,10 @@ async function resolveActive(): Promise<void> {
 function shortcutEscape(): void {
     if (overlayOpen.value) {
         overlayOpen.value = false;
+        return;
+    }
+    if (bulkConfirm.value) {
+        bulkConfirm.value = bulkPending.value = null;
         return;
     }
     if (palette.value.kind !== null) {
