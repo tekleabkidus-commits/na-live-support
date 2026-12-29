@@ -31,6 +31,7 @@ final class QueueDispatcher
         private readonly WaitingSets $waiting,
         private readonly RoutingPipeline $pipeline,
         private readonly RoutableAgents $routable,
+        private readonly ParkedRetry $retry,
     ) {}
 
     /** @return array{assigned: int, waiting: int, skipped: int} */
@@ -81,6 +82,9 @@ final class QueueDispatcher
             }
             break;   // waiting: stop — the next availability event re-runs
         }
+
+        // FS-04 "never lost": after the waiting set, tickets parked by an earlier engine error are tried again (ParkedRetry).
+        $this->retry->run($parkedInARow);
 
         return ['assigned' => $assigned, 'waiting' => $this->waiting->depth($queueId), 'skipped' => $skipped];
     }

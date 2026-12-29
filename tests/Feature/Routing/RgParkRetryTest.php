@@ -1,0 +1,195 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Domain\Routing\Dispatch\ParkedRetry;
+use App\Domain\Routing\Dispatch\QueueDispatcher;
+use App\Domain\Routing\Pipeline\RoutingPipeline;
+use App\Domain\Routing\Record\ParkedWithError;
+use App\Domain\Routing\Record\RecordReader;
+use App\Domain\Routing\Strategies\AssignmentStrategy;
+use App\Models\Ticket;
+use Illuminate\Support\Facades\DB;
+
+/*
+|--------------------------------------------------------------------------
+| Doc 11 FS-04 ("never lost") + FR-08 step 5 — a ticket parked after an engine error is tried again
+|--------------------------------------------------------------------------
+| On an availability run, after the waiting set: at most ParkedRetry::PER_RUN parked tickets of the
+| company, the longest-parked first; each at least ParkedRetry::WAIT_MINUTES parked (database time)
+| and with fewer than ParkedRetry::STREAK_LIMIT parked runs in a row; through the NORMAL pipeline,
+| by the ticket's own data. No schedule (NoPollingLoopTest is untouched).
+|
+| The wait is database time, which a test cannot move: the "not yet due" case uses the real ten
+| minutes on a fresh record; the "due" cases build the retry with a wait of 0 minutes.
+|
+| Helpers (rgParkScene, rgParkTicket, rgParkBreak, rgParkAgentOnline, rgParkQueueOf) live in RgParkFinalityTest.php.
+*/
+
+/** The engine works again; the retry is due at once when $waitMinutes is 0. */
+function retryRepair(?int $waitMinutes = null): void
+{
+    app()->forgetInstance(AssignmentStrategy::class);
+    retryWait($waitMinutes);
+}
+
+function retryWait(?int $waitMinutes): void
+{
+    app()->forgetInstance(RoutingPipeline::class);
+    app()->forgetInstance(ParkedRetry::class);
+    app()->forgetInstance(QueueDispatcher::class);
+    if ($waitMinutes !== null) {
+        app()->bind(ParkedRetry::class, static fn ($app): ParkedRetry => new ParkedRetry($app->make(ParkedWithError::class), $app->make(RoutingPipeline::class), $waitMinutes));
+    }
+}
+
+function retryRecords(Ticket $ticket): int
+{
+    return DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->count();
+}
+
+/** A ticket waiting in $queue's department, then parked by a run in which every assignment fails. */
+function retryParked(array $s, string $queue, bool $rgFlag = false, ?string $departmentId = null): Ticket
+{
+    $ticket = rgParkTicket($rgFlag);
+    expect(app(RoutingPipeline::class)->route($ticket, 'created', ['explicit_department_id' => $departmentId])['outcome'])->toBe('waiting');
+    expect(rgParkQueueOf($ticket))->toBe($queue, 'precondition: the ticket waits in the queue the case names');
+    rgParkBreak('assignment');
+    app(QueueDispatcher::class)->run($queue);
+    expect(app(ParkedWithError::class)->isParked($ticket->identifier()))->toBeTrue('precondition: the ticket is parked with an error');
+
+    return $ticket;
+}
+
+it('a parked ticket is tried again on an availability run of ANOTHER queue once it is due — not before; the record says what it is', function () {
+    $s = rgParkScene();
+    rgParkAgentOnline($s, $s['general']);
+    $ticket = retryParked($s, $s['general']);
+    $records = retryRecords($ticket);
+
+    // The engine works again, but the ticket was parked seconds ago: the real ten minutes are not over.
+    retryRepair();
+    app(QueueDispatcher::class)->run($s['paymentsQueue']);
+    expect(retryRecords($ticket))->toBe($records, 'a ticket parked less than ParkedRetry::WAIT_MINUTES ago was tried again')
+        ->and(ParkedRetry::WAIT_MINUTES)->toBe(10);
+
+    retryRepair(waitMinutes: 0);
+    app(QueueDispatcher::class)->run($s['paymentsQueue']);
+
+    /** @var object{id: string, trigger: string, outcome: string} $newest */
+    $newest = DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->orderByDesc('at')->orderByDesc('id')->first(['id', 'trigger', 'outcome']);
+    $steps = app(RecordReader::class)->read($ticket->identifier(), $newest->id)['steps'] ?? [];
+    expect(retryRecords($ticket))->toBe($records + 1)
+        ->and($newest->trigger)->toBe('availability')
+        ->and($newest->outcome)->toBe('assigned')
+        ->and($steps[0]['step'] ?? null)->toBe('parked_retry')
+        ->and(app(ParkedWithError::class)->isParked($ticket->identifier()))->toBeFalse();
+});
+
+it('the number of records stays BOUNDED: a ticket that always fails is tried three more times and then left for a person', function () {
+    $s = rgParkScene();
+    rgParkAgentOnline($s, $s['general']);
+    $ticket = retryParked($s, $s['general']);
+    $first = retryRecords($ticket);
+    $auditFirst = followUpParkRows($ticket);
+
+    retryWait(0);   // the engine stays broken
+    for ($i = 0; $i < 8; $i++) {
+        app(QueueDispatcher::class)->run($s['general']);
+    }
+
+    expect(ParkedRetry::STREAK_LIMIT)->toBe(4)
+        ->and(retryRecords($ticket) - $first)->toBe(3, 'the retries of one ticket are not bounded by the streak')
+        ->and(followUpParkRows($ticket) - $auditFirst)->toBe(3)
+        ->and(app(ParkedWithError::class)->streak($ticket->identifier())['times'])->toBe(4)
+        ->and(app(ParkedWithError::class)->isParked($ticket->identifier()))->toBeTrue('it stays parked, for a person');
+});
+
+it('the retry routes by the ticket\'s OWN data: a ticket that waited in the payments queue goes back there, whatever queue it lies in', function () {
+    $s = rgParkScene();
+    rgParkAgentOnline($s, $s['paymentsQueue']);
+    $ticket = retryParked($s, $s['paymentsQueue'], departmentId: $s['payments']);
+    $liesIn = rgParkQueueOf($ticket);
+
+    retryRepair(waitMinutes: 0);
+    app(QueueDispatcher::class)->run($s['general']);   // an event of ANOTHER queue
+
+    expect(rgParkQueueOf($ticket))->toBe($s['paymentsQueue'], "the ticket lay in {$liesIn} and did not come back to its own queue")
+        ->and(DB::table('tickets')->where('id', $ticket->identifier())->value('department_id'))->toBe($s['payments'])
+        ->and(app(ParkedWithError::class)->isParked($ticket->identifier()))->toBeFalse();
+});
+
+it('N-11: the retry of an RG ticket can only end in the RG queue', function (string $case) {
+    $s = rgParkScene();
+    if ($case === 'held in the RG queue') {
+        rgParkAgentOnline($s, $s['rg']);
+        $ticket = retryParked($s, $s['rg'], rgFlag: true);
+    } else {
+        // Parked as an ordinary ticket; the customer is flagged while it is parked.
+        rgParkAgentOnline($s, $s['general']);
+        $ticket = retryParked($s, $s['general']);
+        DB::table('customers')->where('id', $ticket->customer_id)->update(['rg_flag' => true]);
+    }
+
+    retryRepair(waitMinutes: 0);
+    app(QueueDispatcher::class)->run($s['paymentsQueue']);
+
+    expect(rgParkQueueOf($ticket))->toBe($s['rg'])
+        ->and(app(ParkedWithError::class)->isParked($ticket->identifier()))->toBeFalse();
+})->with(['held in the RG queue', 'flagged while parked in an ordinary queue']);
+
+it('one run tries at most ParkedRetry::PER_RUN parked tickets, the longest-parked first; a ticket somebody took is not touched', function () {
+    $s = rgParkScene();
+    rgParkAgentOnline($s, $s['general']);
+    $tickets = [];
+    for ($i = 0; $i < 5; $i++) {
+        $tickets[] = $ticket = rgParkTicket(false);
+        expect(app(RoutingPipeline::class)->route($ticket, 'created')['outcome'])->toBe('waiting');
+    }
+    rgParkBreak('assignment');
+    app(QueueDispatcher::class)->run($s['general']);   // the brake: 3 parked
+    app(QueueDispatcher::class)->run($s['general']);   // the other 2
+    $ids = array_map(static fn (Ticket $t): string => $t->identifier(), $tickets);
+    expect(app(ParkedWithError::class)->among($ids))->toHaveCount(5, 'precondition: all five are parked');
+    /** @var list<string> $byAge */
+    $byAge = array_map(static fn (object $r): string => $r->ticket_id, DB::select(
+        "SELECT ticket_id FROM routing_decisions WHERE outcome = 'parked_error' AND ticket_id IN ('".implode("','", $ids)."') ORDER BY at ASC, id ASC"
+    ));
+    // Somebody takes the longest-parked one by hand.
+    $taken = $byAge[0];
+    DB::table('tickets')->where('id', $taken)->update(['assignee_id' => $s['admin']->identifier()]);
+    $takenRecords = DB::table('routing_decisions')->where('ticket_id', $taken)->count();
+
+    retryRepair(waitMinutes: 0);
+    app(QueueDispatcher::class)->run($s['paymentsQueue']);
+
+    $stillParked = app(ParkedWithError::class)->among($ids);
+    sort($stillParked);
+    $expected = [$byAge[4]];
+    expect(ParkedRetry::PER_RUN)->toBe(3)
+        ->and($stillParked)->toBe($expected, 'the three longest-parked free tickets were not the ones tried')
+        ->and(DB::table('routing_decisions')->where('ticket_id', $taken)->count())->toBe($takenRecords, 'a ticket with a holder was tried again');
+});
+
+it('the brake counts the waiting set and the retries TOGETHER: three engine errors in a row end the run', function () {
+    $s = rgParkScene();
+    rgParkAgentOnline($s, $s['general']);
+    $parked = [];
+    for ($i = 0; $i < 3; $i++) {
+        $parked[] = $ticket = rgParkTicket(false);
+        expect(app(RoutingPipeline::class)->route($ticket, 'created')['outcome'])->toBe('waiting');
+    }
+    rgParkBreak('assignment');
+    app(QueueDispatcher::class)->run($s['general']);   // three parked
+    $waiting = [];
+    for ($i = 0; $i < 2; $i++) {
+        $waiting[] = $ticket = rgParkTicket(false);
+        expect(app(RoutingPipeline::class)->route($ticket, 'created')['outcome'])->toBe('waiting');
+    }
+    $before = DB::table('routing_decisions')->where('outcome', 'parked_error')->count();
+
+    retryWait(0);   // the engine stays broken; the three parked tickets are due
+    app(QueueDispatcher::class)->run($s['general']);
+
+    expect(DB::table('routing_decisions')->where('outcome', 'parked_error')->count() - $before)->toBe(QueueDispatcher::PARKED_IN_A_ROW_LIMIT, 'two from the waiting set and ONE retry — then the run stops');
+});

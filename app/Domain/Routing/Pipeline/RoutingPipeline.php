@@ -75,12 +75,15 @@ final class RoutingPipeline
     ) {}
 
     /**
-     * @param  array{explicit_department_id?: ?string, explicit_queue_id?: ?string, connection_id?: ?string, explicit_assignee_id?: ?string}  $inputs
+     * @param  array{explicit_department_id?: ?string, explicit_queue_id?: ?string, connection_id?: ?string, explicit_assignee_id?: ?string, retry_after_engine_error?: bool}  $inputs
      * @return array{record_id: string, outcome: string, queue_id: ?string, department_id: ?string, assigned_to: ?string}
      */
     public function route(Ticket $ticket, string $trigger, array $inputs = []): array
     {
         $record = new RoutingDecisionRecord($this->context, $this->events, $ticket->identifier(), (string) $ticket->conversation_id, $trigger);
+        if (($inputs['retry_after_engine_error'] ?? false) === true) {
+            $record->step('parked_retry', [], 'retry after an engine error', 'parked_retry');
+        }
         try {
             return $this->run($ticket, $record, $inputs);
         } catch (Throwable $e) {
@@ -89,7 +92,7 @@ final class RoutingPipeline
     }
 
     /**
-     * @param  array{explicit_department_id?: ?string, explicit_queue_id?: ?string, connection_id?: ?string, explicit_assignee_id?: ?string}  $inputs
+     * @param  array{explicit_department_id?: ?string, explicit_queue_id?: ?string, connection_id?: ?string, explicit_assignee_id?: ?string, retry_after_engine_error?: bool}  $inputs
      * @return array{record_id: string, outcome: string, queue_id: ?string, department_id: ?string, assigned_to: ?string}
      */
     private function run(Ticket $ticket, RoutingDecisionRecord $record, array $inputs): array
