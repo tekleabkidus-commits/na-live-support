@@ -81,6 +81,13 @@ function bannerStates(Tenant $tenant, User $user, string $path = '/inbox'): arra
     return array_column($props['connectionAlerts'] ?? [], 'state');
 }
 
+/** An account an admin accepted once. */
+function acceptedAccount(TelegramBot $bot, User $manager, string $connection = 'conn-alert-1', int $owner = 800950): void
+{
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(connection: $connection, owner: $owner));
+    app(ConnectionLifecycle::class)->confirm($connection, $manager->identifier());
+}
+
 it('FR-09: a paused and a disconnected connection each ring the bell of the people who manage bots — and of nobody else', function (): void {
     [$tenant, $bot, $manager, $agent] = alertFixture();
     $lifecycle = app(ConnectionLifecycle::class);
@@ -155,7 +162,7 @@ it('SEC-04: a paused connection nobody confirmed gets the 10-minute bell too; a 
         deliverAlerts($tenant);
 
         expect(array_count_values(array_map(fn (array $b): string => (string) $b[1], bells($manager))))
-            ->toBe(['paused' => 2, 'pending' => 1]);
+            ->toEqual(['paused' => 1, 'pending' => 1], 'the unknown account rings only as "waiting", the accepted one as "paused"');
     } finally {
         cleanupTenants([$tenant->identifier()]);
     }
@@ -173,10 +180,6 @@ it('the red banner shows every connection that does not work, to everyone in the
     $lifecycle = app(ConnectionLifecycle::class);
 
     $lifecycle->applyUpdate($bot->id, alertGrant());
-    expect(bannerStates($tenant, $agent))->toBe([], 'pending for less than 10 minutes is normal');
-    tenMinutesLater();
-    expect(bannerStates($tenant, $agent))->toBe(['pending']);
-
     $lifecycle->confirm('conn-alert-1', $manager->identifier());
     expect(bannerStates($tenant, $agent))->toBe([], 'a working connection is quiet');
 
@@ -189,11 +192,70 @@ it('the red banner shows every connection that does not work, to everyone in the
         ->and(bannerStates($tenant, $manager, '/admin/telegram/bots'))->toBe(['revoked']);
 });
 
-it('the banner says when a paused line takes in nothing, because nobody confirmed it', function (): void {
-    [$tenant, $bot, , $agent] = alertFixture();
-    app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: false));
+it('SEC-04: an account nobody ever accepted is not shown to the staff — only a neutral line on the Bots page, for those who can decide', function (bool $canReply): void {
+    [$tenant, $bot, $manager, $agent] = alertFixture();
+    $viewer = grantPermissions(User::factory()->create(), ['telegram.bots.view'], 'Bot Viewer');
+    // A stranger adds our public bot to his own phone, under a name he chose.
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: $canReply));
+    expect(bannerStates($tenant, $manager, '/admin/telegram/bots'))->toBe([], 'the first ten minutes are normal');
+    tenMinutesLater();
 
-    expect(bannerStates($tenant, $agent))->toBe(['paused_unconfirmed']);
+    expect(bannerStates($tenant, $agent))->toBe([])
+        ->and(bannerStates($tenant, $manager))->toBe([])
+        ->and(bannerStates($tenant, $viewer, '/admin/telegram/bots'))->toBe([])
+        ->and(bannerStates($tenant, $manager, '/admin/telegram/bots'))->toBe(['unaccepted']);
+})->with(['may reply' => [true], 'read only' => [false]]);
+
+it('SEC-04/EC-01: a read-only account nobody accepted can be rejected; an accepted one cannot', function (): void {
+    [$tenant, $bot, $manager] = alertFixture();
+    acceptedAccount($bot, $manager);
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: false));
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: false, connection: 'conn-stranger', owner: 800951));
+
+    $props = test()->actingAs($manager, 'staff')->get('https://localhost/admin/telegram/connections')->assertOk()->viewData('page')['props'];
+    bindTenant($tenant);
+    expect(array_column($props['connections'], 'can_reject', 'connection_id'))->toEqual(['conn-alert-1' => false, 'conn-stranger' => true]);
+
+    test()->actingAs($manager, 'staff')->postJson('https://localhost/api/staff/admin/telegram/connections/conn-stranger/reject')->assertOk();
+    bindTenant($tenant);
+    test()->actingAs($manager, 'staff')->postJson('https://localhost/api/staff/admin/telegram/connections/conn-alert-1/reject')->assertStatus(422);
+    bindTenant($tenant);
+    expect(DB::table('telegram_business_connections')->pluck('connection_id')->all())->toBe(['conn-alert-1'])
+        ->and(DB::table('audit_log')->where('action_key', 'telegram.connection_rejected')->count())->toBe(1);
+});
+
+it('SEC-04: our own account that comes back and waits stays red, and rings, without the ten minutes', function (bool $canReply, string $state): void {
+    [$tenant, $bot, $manager, $agent] = alertFixture();
+    acceptedAccount($bot, $manager);
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(enabled: false));
+    // Connected again on the phone: a new connection id, and nobody has confirmed it yet.
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: $canReply, connection: 'conn-alert-new'));
+
+    expect(config('telegram.pending_alert_minutes'))->toBe(10)
+        ->and(bannerStates($tenant, $agent))->toBe([$state])
+        ->and(bannerStates($tenant, $manager, '/admin/telegram/bots'))->toBe([$state]);
+    try {
+        runScheduledCommand('telegram:connection-watch');
+        runScheduledCommand('telegram:connection-watch');
+        bindTenant($tenant);
+        deliverAlerts($tenant);
+        expect(array_count_values(array_map(static fn (array $b): string => (string) $b[1], bells($manager)))['pending'] ?? 0)->toBe(1);
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+})->with(['may reply' => [true, 'reconnected'], 'read only' => [false, 'paused_unconfirmed']]);
+
+it('FR-09: no bell says "disconnected" or "paused" about an account that was never accepted', function (): void {
+    [$tenant, $bot, $manager] = alertFixture();
+    $lifecycle = app(ConnectionLifecycle::class);
+    $lifecycle->applyUpdate($bot->id, alertGrant());
+    $lifecycle->reject('conn-alert-1');
+    $lifecycle->applyUpdate($bot->id, alertGrant(enabled: false));
+    $lifecycle->applyUpdate($bot->id, alertGrant(canReply: false, connection: 'conn-alert-2', owner: 800951));
+    $lifecycle->applyUpdate($bot->id, alertGrant(enabled: false, connection: 'conn-alert-2', owner: 800951));
+    deliverAlerts($tenant);
+
+    expect(bells($manager))->toBe([]);
 });
 
 it('the banner ends when the same account is connected again, or its bot is archived', function (): void {
@@ -236,9 +298,8 @@ it('a new connection that waits is shown even if we never heard that the old one
     $lifecycle->applyUpdate($bot->id, alertGrant());
     $lifecycle->confirm('conn-alert-1', $manager->identifier());
     $lifecycle->applyUpdate($bot->id, alertGrant(connection: 'conn-alert-new'));
-    tenMinutesLater();
 
-    expect(bannerStates($tenant, $agent))->toBe(['pending']);
+    expect(bannerStates($tenant, $agent))->toBe(['reconnected']);
 });
 
 it('an account that moved to another bot of the company is not "disconnected"', function (): void {
@@ -277,31 +338,34 @@ it('SEC-04: an account that was disconnected and comes back under its old id rin
 });
 
 it('an open inbox of somebody who is not online, or may only read, learns it too', function (): void {
-    [$tenant, $bot, , $agent] = alertFixture();
+    [$tenant, $bot, $manager, $agent] = alertFixture();
+    acceptedAccount($bot, $manager);
     app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: false));
 
     $status = test()->actingAs($agent, 'staff')->getJson('https://localhost/inbox/status')->assertOk();
     bindTenant($tenant);
 
-    expect($status->json('connection_alerts.0.state'))->toBe('paused_unconfirmed')
+    expect($status->json('connection_alerts.0.state'))->toBe('paused')
         ->and($status->json('status'))->toBe('offline');
 });
 
 it('C-08: the banner names the account and speaks the language of the reader', function (): void {
-    [$tenant, $bot, , $agent] = alertFixture();
+    [$tenant, $bot, $manager, $agent] = alertFixture();
+    acceptedAccount($bot, $manager);
     app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: false));
     $agent->forceFill(['locale' => 'am'])->save();
 
     $props = test()->actingAs($agent, 'staff')->get('https://localhost/inbox')->assertOk()->viewData('page')['props'];
     $words = ['account' => 'Fixture Desk', 'bot' => 'fixture_alert_bot'];
 
-    expect($props['connectionAlerts'][0]['text'])->toBe((string) __('telegram.alerts.paused_unconfirmed', $words, 'am'))
+    expect($props['connectionAlerts'][0]['text'])->toBe((string) __('telegram.alerts.paused', $words, 'am'))
         ->and($props['connectionAlerts'][0]['text'])->toContain('Fixture Desk')
-        ->and($props['connectionAlerts'][0]['text'])->not->toBe((string) __('telegram.alerts.paused_unconfirmed', $words, 'en'));
+        ->and($props['connectionAlerts'][0]['text'])->not->toBe((string) __('telegram.alerts.paused', $words, 'en'));
 });
 
 it('an inbox that is already open learns it from its half-minute signal, and the bell row carries the account name', function (): void {
     [$tenant, $bot, $manager] = alertFixture();
+    acceptedAccount($bot, $manager);
     app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: false));
     deliverAlerts($tenant);
 
@@ -310,6 +374,6 @@ it('an inbox that is already open learns it from its half-minute signal, and the
     $rows = test()->actingAs($manager, 'staff')->getJson('https://localhost/inbox/notifications')->assertOk();
     bindTenant($tenant);
 
-    expect($beat->json('connection_alerts.0.state'))->toBe('paused_unconfirmed')
+    expect($beat->json('connection_alerts.0.state'))->toBe('paused')
         ->and($rows->json('notifications.0.account_name'))->toBe('Fixture Desk');
 });

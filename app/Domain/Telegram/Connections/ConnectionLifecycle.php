@@ -7,6 +7,7 @@ namespace App\Domain\Telegram\Connections;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -183,12 +184,16 @@ final class ConnectionLifecycle
         });
     }
 
-    /** EC-01: the admin rejects a wrong account — the connection row is deleted, the checklist restarts. */
+    /**
+     * EC-01: the admin rejects a wrong account — the connection row is deleted, the checklist
+     * restarts. A stranger's read-only grant is saved as paused, and can be refused the same way.
+     */
     public function reject(string $connectionId): bool
     {
         return DB::table('telegram_business_connections')
             ->where('connection_id', $connectionId)
-            ->where('state', 'pending')
+            ->where(static fn (Builder $q): Builder => $q->where('state', 'pending')
+                ->orWhere(static fn (Builder $paused): Builder => $paused->where('state', 'paused')->whereNull('confirmed_at')))
             ->delete() > 0;
     }
 

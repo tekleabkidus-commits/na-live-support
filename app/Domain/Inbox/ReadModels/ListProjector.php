@@ -556,6 +556,11 @@ final class ListProjector
     {
         $connectionId = self::strOr($payload, 'connection_id');
         $state = self::strOr($payload, 'state');
+        // SEC-04: "paused" and "disconnected" are news only about an account that was ours. One that
+        // nobody accepted rings as "waiting" after ten minutes, and not at all once it is gone.
+        if ($state !== 'pending' && ! app(\App\Domain\Telegram\Connections\ConnectionAlerts::class)->everAccepted($connectionId)) {
+            return [];
+        }
         $category = match (true) {
             self::strOr($payload, 'delivery') === 'digest' => 'notify.telegram.connection_flap_digest',
             $state === 'pending' => 'notify.telegram.connection_pending',
