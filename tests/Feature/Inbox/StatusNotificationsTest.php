@@ -136,3 +136,36 @@ it('FR-26: the bell lists the viewer\'s rows newest-first with the unread count;
             ->toBe(1, 'read-all crossed viewers');
     });
 });
+
+it('repair (FR-28): the heartbeat answer carries the REAL status — after the server set the agent Away for a lost heartbeat, the next heartbeat says away/heartbeat_lost, never a silent ok', function (): void {
+    [$tenant, $actor] = statusScene();
+    $tenantId = app(App\Support\Tenancy\TenantContext::class)->tenantId();
+
+    $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/status', ['status' => 'online'])->assertOk();
+
+    // A live page: the heartbeat answers online.
+    $alive = $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/status/heartbeat');
+    $alive->assertOk();
+    expect($alive->json('status'))->toBe('online');
+
+    // The page slept: the key died (TTL expiry's effect) and a routing read
+    // materialized system-away — the agent gets no more tickets.
+    bindTenant($tenant);
+    Redis::connection('volatile')->del("t:{$tenantId}:agent_heartbeat:{$actor->identifier()}");
+    expect(app(AgentStatus::class)->current($actor->identifier())['status'])->toBe('away');
+
+    // The page wakes and beats again. The answer must tell it the truth.
+    $late = $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/status/heartbeat');
+    $late->assertOk();
+    expect($late->json('status'))->toBe('away', 'the heartbeat answer hid the real status — the dot would still say Online')
+        ->and($late->json('reason'))->toBe('heartbeat_lost')
+        ->and($late->json('set_by_name'))->toBeNull()
+        // The staleness feed the same answer already carried is untouched.
+        ->and(array_key_exists('projector_stale_seconds', (array) $late->json()))->toBeTrue();
+
+    // A heartbeat never brings the agent back by itself — "Go online" does.
+    bindTenant($tenant);
+    expect(DB::table('agent_statuses')->where('user_id', $actor->identifier())->value('status'))->toBe('away');
+    $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/status', ['status' => 'online'])
+        ->assertOk()->assertJsonPath('status', 'online');
+});

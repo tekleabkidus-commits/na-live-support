@@ -19,6 +19,11 @@ const status = ref(props.initial.status);
 const setByName = ref<string | null>(props.initial.set_by_name);
 const menu = ref(false);
 const countdown = ref<number | null>(null); // seconds left, null = no toast
+// Repair (FR-28): the server set this agent to something other than Online
+// while the page still believed Online (a slept tab loses its heartbeat and
+// is set Away after ~90 s; a supervisor can force a status). The page says
+// so and offers the way back — it never flips itself back silently.
+const droppedNotice = ref(false);
 
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -50,6 +55,7 @@ async function post(path: string, body?: Record<string, unknown>): Promise<Respo
 
 async function setStatus(next: 'online' | 'away' | 'offline', reason = 'manual'): Promise<void> {
     menu.value = false;
+    droppedNotice.value = false; // the agent decided; the notice has done its job
     const response = await post('/inbox/status', { status: next, reason });
     if (!response.ok) return;
     const body = (await response.json()) as { status: string; set_by_name: string | null };
@@ -89,24 +95,43 @@ function cancelCountdown(): void {
     resetIdle();
 }
 
-onMounted(() => {
-    heartbeatTimer = setInterval(() => {
-        if (status.value === 'online') {
-            void post('/inbox/status/heartbeat').then(async (response) => {
-                if (!response.ok) return;
-                const body = (await response.json().catch(() => null)) as {
-                    projector_stale_seconds?: number | null;
-                    projector_pending?: boolean;
-                } | null;
-                if (body !== null) {
-                    emit('staleness', {
-                        stale: body.projector_stale_seconds ?? null,
-                        pending: body.projector_pending ?? false,
-                    });
-                }
-            });
+// One heartbeat. Sent only while the page believes Online: the answer either
+// confirms it or tells the page what the server already decided.
+async function beat(): Promise<void> {
+    if (status.value !== 'online') return;
+    const response = await post('/inbox/status/heartbeat');
+    if (!response.ok) return;
+    const body = (await response.json().catch(() => null)) as {
+        projector_stale_seconds?: number | null;
+        projector_pending?: boolean;
+        status?: string;
+        set_by_name?: string | null;
+    } | null;
+    if (body !== null) {
+        // The answer is the truth about routing. If it is not
+        // Online, show it and offer "Go online".
+        if (typeof body.status === 'string' && body.status !== status.value) {
+            status.value = body.status;
+            setByName.value = body.set_by_name ?? null;
+            droppedNotice.value = body.status !== 'online';
+            stopCountdown();
         }
-    }, 30_000);
+        emit('staleness', {
+            stale: body.projector_stale_seconds ?? null,
+            pending: body.projector_pending ?? false,
+        });
+    }
+}
+
+function onVisible(): void {
+    if (document.visibilityState === 'visible') void beat();
+}
+
+onMounted(() => {
+    heartbeatTimer = setInterval(() => void beat(), 30_000);
+    // A hidden tab's timers are throttled — that is how the heartbeat gets
+    // lost. Beat the moment the agent comes back, so the dot is true at once.
+    document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('mousemove', resetIdle, { passive: true });
     window.addEventListener('keydown', resetIdle, { passive: true });
     resetIdle();
@@ -115,6 +140,7 @@ onMounted(() => {
     // triggers the countdown deterministically instead of idling minutes.
     (window as unknown as Record<string, unknown>).__inboxStatus = {
         startCountdown,
+        beat,
         current: () => ({
             status: status.value,
             setByName: setByName.value,
@@ -134,6 +160,7 @@ onBeforeUnmount(() => {
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     if (idleTimer) clearTimeout(idleTimer);
     stopCountdown();
+    document.removeEventListener('visibilitychange', onVisible);
     window.removeEventListener('mousemove', resetIdle);
     window.removeEventListener('keydown', resetIdle);
 });
@@ -195,6 +222,29 @@ const label = computed(() => props.t['status_' + status.value] ?? status.value);
                 @click="setStatus(option as 'online' | 'away' | 'offline')"
             >
                 {{ t['status_' + option] }}
+            </button>
+        </div>
+
+        <!-- Repair (FR-28): the server says this agent is NOT online any
+             more — said plainly, with the one-tap way back. -->
+        <div
+            v-if="droppedNotice && status !== 'online' && countdown === null"
+            data-testid="status-dropped-notice"
+            role="status"
+            class="fixed bottom-4 end-4 z-50 flex items-center gap-3 rounded-lg border px-4 py-3 shadow-xl"
+            :style="{ background: 'var(--ds-panel-bg)', borderColor: 'var(--ds-border)' }"
+        >
+            <span class="text-[12.5px]" :style="{ color: 'var(--ds-text-primary)' }">{{
+                (t.dropped_notice ?? '').replace(':status', label)
+            }}</span>
+            <button
+                type="button"
+                data-testid="status-go-online"
+                class="rounded-md border px-2.5 py-1 text-[12px] font-semibold"
+                :style="{ borderColor: 'var(--ds-border)', color: 'var(--ds-text-primary)' }"
+                @click="setStatus('online')"
+            >
+                {{ t.go_online }}
             </button>
         </div>
 
