@@ -39,4 +39,20 @@ PROBLEM  time for all lines: It took more than 30 seconds, so these were not loo
 Result: 13 problem(s), 0 warning(s). Start with the first PROBLEM.
 exit 0, 63.36 s
 
-The emails in the test mailbox: the storage started and ended (one each); the database: two emails, what is on our side first.
+The emails in the test mailbox: the storage started and ended (one each); the database: two emails (that was before the
+repair below).
+
+====================
+Drill on the full Docker stack: the database takes every connection and never answers (docker pause), for a moment.
+The command was started by hand, every time after the one before. Times in UTC.
+
+14:20:52 the database stands still
+14:21:56 the run is over, after 64 s
+14:21:56 the database answers again
+
+The emails (UTC, subject, lines):
+14:20:52 Na Live Support: a problem started | main settings, Telegram
+14:21:56 Na Live Support: a problem started | pilot limits, database, saving to the database, database logins, company separation, database updates, stored secrets, message lanes, waiting events, failed jobs, waiting replies, Telegram bots, time for all lines
+14:22:21 Na Live Support: the problem is over | message lanes, pilot limits, database, saving to the database, database logins, company separation, database updates, stored secrets, waiting events, failed jobs, waiting replies, Telegram bots, time for all lines
+
+The first email is the normal one of a development stack.

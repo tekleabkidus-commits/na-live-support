@@ -217,7 +217,8 @@ MAIL_PORT=465
 MAIL_USERNAME=resend
 MAIL_FROM_ADDRESS=              an address of your verified domain
 MAIL_FROM_NAME="Na Live Support"
-OPS_ALERT_EMAIL=                your own address: you get an email when something stops, and when it works again
+OPS_ALERT_EMAIL=                your own address: you get an email when something stops, and when it works again;
+                                set it BEFORE the deployment, or deploy again after it
 
 TELEGRAM_WEBHOOK_BASE=https://support.yourcompany.com
 EGRESS_OFF=ai,sms
@@ -342,6 +343,7 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
 
 - **You get an email when something stops,** and one when it works again. The scheduler runs `ops:doctor` every minute
   and writes to `OPS_ALERT_EMAIL` for each `PROBLEM`, not for a `WARNING`. When the setting is empty, nobody is told.
+  Set it **before** a deployment, or deploy again after it: the platform reads its settings only then.
   A message, a chat or a disconnected phone that nobody repairs within 24 hours becomes a `WARNING`, without a second email. When the
   same parts go on and off all the time, you get four emails and then one an hour about all of it.
 - **Ask from outside too.** When the scheduler or the fast cache stops, no email can come. So give this address to an
