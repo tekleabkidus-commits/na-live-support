@@ -32,7 +32,7 @@ function syncSeed(string $tenantId, string $offsetSql, array $payload = [], stri
 
 function syncReader(int $watermark = SyncReader::WATERMARK_SECONDS, int $max = SyncReader::MAX_EVENTS): SyncReader
 {
-    return new SyncReader(app(ScopeSets::class), app(App\Support\Rbac\CapabilityMapProvider::class), $watermark, $max);
+    return new SyncReader(app(ScopeSets::class), app(App\Support\Rbac\CapabilityMapProvider::class), app(App\Domain\Customers\Search\CustomerScope::class), $watermark, $max);
 }
 
 it('B-4 ordering: events replay in (occurred_at, id) with UUIDv7 as the WITHIN-STAMP tiebreak only — a shared stamp orders by id, distinct stamps never do (sabotage #10 goes red here)', function (): void {
@@ -137,6 +137,31 @@ it('A-31 scope golden: a scope-excluded ticket\'s event NEVER reaches the narrow
         expect(in_array($mineEvent, $ids, true))->toBeTrue('the viewer lost their OWN ticket\'s event')
             ->and(in_array($theirsEvent, $ids, true))->toBeFalse('A-31 BROKEN: a scope-excluded event reached the narrower client')
             ->and(in_array($tenantWide, $ids, true))->toBeTrue('a tenant-wide workspace event was scope-dropped');
+    } finally {
+        asPlatformWorker(fn () => DB::connection('pgsql_platform')->table('events')->where('tenant_id', $tenantId)->delete());
+    }
+});
+
+it('Doc 03 FR-03: the flag events of a customer reach an RG-permitted person only when the customer is in their own scope', function (): void {
+    [$tenant] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    $permitted = ticketActor(['tickets.view', 'customers.view', 'customers.rg_flag.view'], 'Sync RG Scoped');
+    $permitted->role()->first()?->update(['scopes' => ['tickets' => 'Own', 'conversations' => 'Own', 'customers' => 'Own']]);
+    app(App\Support\Rbac\CapabilityCacheInvalidator::class)->forgetUser($permitted);
+    [$mine] = inboxTicketRow($tenantId, anotherConversation($tenantId, 'sync-rg-mine'), 'open', ['assignee_id' => $permitted->identifier()]);
+    $person = fn (): string => App\Models\Customer::query()->create(['username' => '@fixture'.Str::lower(Str::random(8)), 'is_shell' => true, 'created_source' => 'telegram'])->identifier();
+    [$inside, $outside] = [$person(), $person()];
+    DB::table('tickets')->where('id', $mine->identifier())->update(['customer_id' => $inside]);
+    commitFixtures();
+
+    try {
+        $seed = fn (string $at, string $customerId, string $name): string => syncSeed($tenantId, $at, ['customer_id' => $customerId, 'history_id' => (string) Str::uuid7(), 'source' => 'staff'], $name);
+        $seed('30 seconds', $outside, 'customer.rg_flag.set');
+        $seed('29 seconds', $outside, 'customer.rg_flag.cleared');
+        $expected = [$seed('28 seconds', $inside, 'customer.rg_flag.set'), $seed('27 seconds', $inside, 'customer.rg_flag.cleared')];
+
+        expect(array_column(asTenant($tenant, fn (): array => syncReader()->since(null, $permitted))['events'], 'id'))
+            ->toBe($expected, 'the catch-up named a flagged customer outside the scope');
     } finally {
         asPlatformWorker(fn () => DB::connection('pgsql_platform')->table('events')->where('tenant_id', $tenantId)->delete());
     }
