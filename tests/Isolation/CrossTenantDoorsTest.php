@@ -93,10 +93,8 @@ it('answers an id of another company like an id that does not exist, and changes
     $foreign->assertNotFound();
     $missing->assertNotFound();
     expect(crossTenantBody($foreign, $b[$kind]))->toBe(crossTenantBody($missing, $unknown))
-        ->and([crossTenantState($a), crossTenantState($b)])->toEqual($before);
-    if (str_starts_with($path, '/inbox/')) {
-        expect($probes)->toHaveCount(1);
-    }
+        ->and([crossTenantState($a), crossTenantState($b)])->toEqual($before)
+        ->and($probes)->toHaveCount(1);
 
     $send($a[$kind])->assertSuccessful();
 })->with([
