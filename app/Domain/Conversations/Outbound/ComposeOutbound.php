@@ -49,6 +49,7 @@ final class ComposeOutbound
         private readonly EventPublisher $events,
         private readonly AdapterRegistry $registry,
         private readonly \App\Domain\Customers\Blocking\CustomerSendGuard $customerGuard,
+        private readonly OutboundLanes $lanes,
     ) {}
 
     /**
@@ -95,6 +96,8 @@ final class ComposeOutbound
             $original = $this->messages->findByIdempotencyKey($conversation, $idempotencyKey);
 
             if ($original instanceof Message) {
+                $this->backIntoLane($conversation, $original);
+
                 return $original; // T-03: the retry finds the original, never a sibling
             }
         }
@@ -137,6 +140,36 @@ final class ComposeOutbound
             ->onQueue($this->registry->outboundFamily($conversation->channel));
 
         return $message;
+    }
+
+    /**
+     * A repeated Send for a reply that is still `queued` and in NO lane puts that same row
+     * back (with the later parts of its split text that still wait). The lane is a list on
+     * the queue cache; when the cache lost it, the row waited for ever and pressing Send
+     * again did nothing. No new row, no new key, no event: T-03 holds, and the lane worker
+     * still decides the send from the row's state — a row that was sent is never sent again.
+     */
+    private function backIntoLane(Conversation $conversation, Message $original): void
+    {
+        if ($original->delivery_state !== DeliveryState::Queued->value) {
+            return;
+        }
+
+        $inLane = $this->lanes->entries($conversation->identifier());
+        $missing = [];
+
+        foreach ($this->messages->splitParts($original) as $part) {
+            if ($part->delivery_state === DeliveryState::Queued->value && ! in_array($part->identifier(), $inLane, true)) {
+                $missing[] = $part->identifier();
+            }
+        }
+
+        if ($missing === [] || $missing[0] !== $original->identifier()) {
+            return;
+        }
+
+        EnqueueOutboundLane::dispatch($conversation->identifier(), array_shift($missing), $missing)
+            ->onQueue($this->registry->outboundFamily($conversation->channel));
     }
 
     /**

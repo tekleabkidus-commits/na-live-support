@@ -35,6 +35,20 @@ final class OutboundLanes
         $connection->command('sadd', [$this->indexKey(), $conversationId]);
     }
 
+    /**
+     * Every id the lane holds, head first. For the two callers that must not add a second
+     * entry for one row (LaneRepair, a repeated compose); lanes are short.
+     *
+     * @return list<string>
+     */
+    public function entries(string $conversationId): array
+    {
+        $entries = $this->redis->connection(self::CONNECTION)
+            ->command('lrange', [$this->laneKey($conversationId), 0, -1]);
+
+        return is_array($entries) ? array_values(array_filter($entries, 'is_string')) : [];
+    }
+
     public function peekHead(string $conversationId): ?string
     {
         $head = $this->redis->connection(self::CONNECTION)

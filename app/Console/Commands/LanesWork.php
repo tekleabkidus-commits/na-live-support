@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Console\Concerns\ResolvesTenantOption;
+use App\Domain\Conversations\Outbound\LaneRepair;
 use App\Domain\Conversations\Outbound\LaneWorker;
 use App\Domain\Conversations\Outbound\SendingReconciler;
 use Carbon\CarbonImmutable;
@@ -50,6 +51,9 @@ final class LanesWork extends Command
     /** How often a row left in `sending` is looked for; each look is one small query. */
     private const RECONCILE_EVERY_SECONDS = 10;
 
+    /** How often a reply that is in no lane is looked for (LaneRepair); one small query. */
+    private const REPAIR_EVERY_SECONDS = 60;
+
     /** Advisory-lock namespace: "lane" in ASCII; the second key is the tenant. */
     private const LOCK_NAMESPACE = 0x6C616E65;
 
@@ -59,7 +63,7 @@ final class LanesWork extends Command
 
     protected $description = 'Consume per-conversation outbound FIFO lanes for one tenant (Doc 04 FR-15, T-02)';
 
-    public function handle(LaneWorker $worker, SendingReconciler $reconciler): int
+    public function handle(LaneWorker $worker, SendingReconciler $reconciler, LaneRepair $repair): int
     {
         $this->bindTenantFromOption();
         $this->trap([SIGTERM, SIGINT], function (): void {
@@ -75,12 +79,20 @@ final class LanesWork extends Command
         }
 
         $reconcileAt = 0;
+        $repairAt = 0;
 
         try {
             do {
                 if (hrtime(true) >= $reconcileAt) {
                     $reconciler->reconcile(CarbonImmutable::now('UTC'));
                     $reconcileAt = hrtime(true) + self::RECONCILE_EVERY_SECONDS * 1_000_000_000;
+                }
+
+                // After the reconciler: a row it just moved out of `sending` is not old
+                // enough for the repair, so the two never act on one row in one pass.
+                if (hrtime(true) >= $repairAt) {
+                    $repair->repair(CarbonImmutable::now('UTC'));
+                    $repairAt = hrtime(true) + self::REPAIR_EVERY_SECONDS * 1_000_000_000;
                 }
 
                 $attempts = $worker->processOnce(CarbonImmutable::now('UTC'));
