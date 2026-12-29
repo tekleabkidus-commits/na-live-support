@@ -8,6 +8,7 @@ use App\Domain\Conversations\Drafts\DraftStore;
 use App\Domain\Conversations\Notes\NotesWriter;
 use App\Domain\Conversations\Outbound\BodyTooLong;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
+use App\Domain\Conversations\Outbound\DeliveryState;
 use App\Domain\Conversations\Outbound\MessageNotFailed;
 use App\Domain\Conversations\Outbound\RetryOutbound;
 use App\Domain\Conversations\Storage\MessageRepository;
@@ -78,7 +79,7 @@ final class ComposerController extends Controller
 
     public function reply(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string, idempotency_key?: string, queued_by?: string, supersedes?: string|list<string>, then?: string, confirm_reopen?: bool, ai_artifact_id?: string}|JsonResponse $input */
+        /** @var array{body: string, idempotency_key?: string, queued_by?: string, stale_draft?: string|null, supersedes?: string|list<string>, then?: string, confirm_reopen?: bool, ai_artifact_id?: string}|JsonResponse $input */
         $input = $this->validInput($request, [
             'body' => ['required', 'string', 'max:16384'],
             'idempotency_key' => ['sometimes', 'string', 'max:64'],
@@ -86,6 +87,9 @@ final class ComposerController extends Controller
             // COMPARED with the signed-in person, by RefuseForeignQueuedSend in front of
             // this door (routes/web.php). Never a tenant (N-02).
             'queued_by' => ['sometimes', 'string', 'max:64'],
+            // The draft this page had saved when it was an EARLIER state of this text (null:
+            // none). With it the door clears only that draft or the sent text itself.
+            'stale_draft' => ['sometimes', 'nullable', 'string', 'max:16384'],
             // The keys of the texts this one replaces, when the page never learned
             // whether they arrived (answered in `superseded`). One key, or a short list.
             ...self::supersedesRules(),
@@ -164,8 +168,14 @@ final class ComposerController extends Controller
             return $this->replayedReply($conversation, $user, $message, $input['body'], $then, $supersedes);
         }
 
-        // FR-22: a successful send clears the sender's draft (tombstone).
-        $this->drafts->clearOnSend($user, $conversation);
+        // FR-22: a successful send clears the sender's draft (tombstone). A page that
+        // says what its draft was (`stale_draft`, null for "the sent text itself") keeps
+        // a draft the agent wrote AFTER pressing send.
+        if (array_key_exists('stale_draft', $input)) {
+            $this->drafts->clearSent($user, $conversation, $input['body'], $input['stale_draft']);
+        } else {
+            $this->drafts->clearOnSend($user, $conversation);
+        }
 
         // Doc 09 FR-16 (countersigned packet): the verdict against the message
         // that actually went out — after the row exists, never before.
@@ -275,7 +285,7 @@ final class ComposerController extends Controller
      * the answer is the newest one that arrived, or "none arrived".
      *
      * @param  list<string>  $keys
-     * @return array{key: string, arrived: bool, message_id: string|null}|null
+     * @return array{key: string, arrived: bool, waiting: bool, message_id: string|null}|null
      */
     private function superseded(Conversation $conversation, User $user, array $keys, bool $note): ?array
     {
@@ -283,16 +293,35 @@ final class ComposerController extends Controller
             return null;
         }
 
+        $waiting = null;
         foreach (array_reverse($keys) as $key) {
             $earlier = $note
                 ? $this->messages->findNoteByIdempotencyKey($conversation, $key)
                 : $this->messages->findByIdempotencyKey($conversation, $key);
-            if ($earlier !== null && $earlier->getAttribute('author_id') === $user->identifier()) {
-                return ['key' => $key, 'arrived' => true, 'message_id' => $earlier->identifier()];
+            if ($earlier === null || $earlier->getAttribute('author_id') !== $user->identifier()) {
+                continue;
             }
+            // A note is saved, and that is all there is to it. A reply "arrived" only
+            // once it has left for the customer.
+            $raw = $earlier->getAttribute('delivery_state');
+            $state = $note ? DeliveryState::Sent : (is_string($raw) ? DeliveryState::tryFrom($raw) : null);
+            if ($state === DeliveryState::Sent || $state === DeliveryState::Delivered) {
+                return ['key' => $key, 'arrived' => true, 'waiting' => false, 'message_id' => $earlier->identifier()];
+            }
+            if ($waiting === null && in_array($state, [DeliveryState::Queued, DeliveryState::Sending, DeliveryState::FailedRetryable], true)) {
+                $waiting = ['key' => $key, 'message' => $earlier];
+            }
+            // Failed for good, or cancelled: the customer does not get it. Nothing to say.
         }
 
-        return ['key' => $keys[count($keys) - 1], 'arrived' => false, 'message_id' => null];
+        if ($waiting !== null) {
+            // Still on its way — and if its lane push was lost, it goes onto its lane again.
+            $this->compose->pushAgain($conversation, $waiting['message']);
+
+            return ['key' => $waiting['key'], 'arrived' => false, 'waiting' => true, 'message_id' => $waiting['message']->identifier()];
+        }
+
+        return ['key' => $keys[count($keys) - 1], 'arrived' => false, 'waiting' => false, 'message_id' => null];
     }
 
     /**
@@ -407,11 +436,14 @@ final class ComposerController extends Controller
      */
     public function note(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string, idempotency_key?: string, queued_by?: string, supersedes?: string|list<string>}|JsonResponse $input */
+        /** @var array{body: string, idempotency_key?: string, queued_by?: string, stale_draft?: string|null, supersedes?: string|list<string>}|JsonResponse $input */
         $input = $this->validInput($request, [
             'body' => ['required', 'string', 'max:16384'],
             'idempotency_key' => ['sometimes', 'string', 'max:64'],
             'queued_by' => ['sometimes', 'string', 'max:64'],
+            // The draft this page had saved when it was an EARLIER state of this text (null:
+            // none). With it the door clears only that draft or the sent text itself.
+            'stale_draft' => ['sometimes', 'nullable', 'string', 'max:16384'],
             ...self::supersedesRules(),
         ]);
         if ($input instanceof JsonResponse) {
@@ -434,12 +466,16 @@ final class ComposerController extends Controller
 
         if ($key === null) {
             $note = $this->notes->addNote($conversation, $user, $input['body']);
+            $this->drafts->clearSent($user, $conversation, $input['body'], $input['stale_draft'] ?? null);
 
             return new JsonResponse(['message_id' => $note->identifier(), 'replayed' => false, 'superseded' => $superseded()], 201);
         }
 
         $result = $this->notes->addNoteOnce($conversation, $user, $input['body'], $key);
         if ($result->created) {
+            // N-04/BR-02: the same text does not stay behind as a customer-reply draft.
+            $this->drafts->clearSent($user, $conversation, $input['body'], $input['stale_draft'] ?? null);
+
             return new JsonResponse(['message_id' => $result->note->identifier(), 'replayed' => false, 'superseded' => $superseded()], 201);
         }
 

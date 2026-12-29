@@ -55,7 +55,7 @@ import {
     updateSend,
     type QueuedSend,
 } from './sendQueue';
-import { clearSeries, hydrateSeries } from './sendSeries';
+import { clearSeries, clearStoredSeries, hydrateSeries } from './sendSeries';
 import { useInboxConnection } from '../stores/inbox/connection';
 
 /** The parts of T-07's answer the page renders from. */
@@ -473,6 +473,8 @@ export async function queueSend(input: {
     then: string | null;
     confirmReopen: boolean;
     previousKeys: string[];
+    staleDraft: string | null;
+    customer: string;
 }): Promise<QueuedSend | null> {
     if (options === null || options.userId === '') {
         return null;
@@ -612,9 +614,11 @@ async function keep(
     send: QueuedSend,
     state: 'refused' | 'needs_decision',
     reason: string,
+    said: string | null = null,
 ): Promise<Outcome> {
     send.state = state;
     send.reason = reason;
+    send.said = said;
     send.attempts = 0;
     send.firstFailedAt = null;
     send.notBefore = null;
@@ -647,6 +651,8 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
                 body: send.body,
                 idempotency_key: send.id,
                 queued_by: send.ownerUserId,
+                // Doc 04 FR-20: the server clears this draft or the sent text's, no other.
+                stale_draft: send.staleDraft ?? null,
                 ...supersedesField(send.previousKeys),
                 ...(send.mode === 'reply' && send.then ? { then: send.then } : {}),
                 ...(send.mode === 'reply' && send.confirmReopen ? { confirm_reopen: true } : {}),
@@ -676,14 +682,17 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
     const answer = (await response.json().catch(() => null)) as {
         message_id?: unknown;
         code?: unknown;
+        title?: unknown;
         transition?: { ok: boolean; to: string; detail?: string } | null;
-        superseded?: { arrived?: boolean } | null;
+        superseded?: { arrived?: boolean; waiting?: boolean } | null;
     } | null;
     clearTimeout(timeout);
     if (timedOut) {
         return temporary(send, 0);
     }
     const code = typeof answer?.code === 'string' ? answer.code : null;
+    // The server's own words for a refusal (its title, in the agent's language).
+    const said = typeof answer?.title === 'string' && answer.title !== code ? answer.title : null;
 
     if (response.status === 201 && typeof answer?.message_id === 'string') {
         // FR-21: the reply is SENT but its "& Resolve" / "& Pending" did not happen —
@@ -696,7 +705,15 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
         }
         if (answer.superseded?.arrived === true) {
             connection.previousSent[send.conversationId] = send.mode;
+        } else if (answer.superseded?.waiting === true) {
+            connection.previousSent[send.conversationId] = 'waiting';
         }
+        // The server has this text now: a reply box that shows exactly it lets go of it.
+        connection.sentAway[send.conversationId] = {
+            mode: send.mode,
+            text: send.body,
+            exact: true,
+        };
         await removeSend(send.id);
         clearRetry();
         counters.sent += 1;
@@ -710,7 +727,7 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
             sessionLost();
             return 'stop';
         }
-        return keep(send, 'refused', code); // still said after THIS tab's reload: do not loop
+        return keep(send, 'refused', code, said); // still said after THIS tab's reload: do not loop
     }
     if (response.status === 409 && code === 'reopen_confirmation_required') {
         return keep(send, 'needs_decision', 'ticket_resolved');
@@ -719,7 +736,7 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
         return temporary(send, retryAfterMs(response));
     }
     if (response.status >= 400) {
-        return keep(send, 'refused', code ?? 'send_failed');
+        return keep(send, 'refused', code ?? 'send_failed', said);
     }
     return temporary(send, 0); // a 2xx or 3xx that is not a clear "sent"
 }
@@ -859,15 +876,21 @@ export async function recoverStore(): Promise<void> {
  * who signs out is deleted — waiting, set aside, refused or held, all of them —
  * and an answer that arrives late cannot bring one back (updateSend writes only
  * a row that still exists). PROVIDED for the sign-out control, which is built
- * elsewhere: it must call signOutWarning() first and this before it signs out.
+ * elsewhere: it calls signOutWarning() first, shows the sentence, then calls this,
+ * then signs out. It works on ANY page — the inbox need not be open — and the
+ * caller always names the person: without one it throws, it never does nothing.
  * Another person's hidden rows are not this person's to delete.
  */
-export async function clearOfflineStore(ownerUserId: string = currentUserId()): Promise<void> {
-    if (ownerUserId === '') {
-        return;
+export async function clearOfflineStore(ownerUserId: string): Promise<void> {
+    if (typeof ownerUserId !== 'string' || ownerUserId === '') {
+        throw new Error('clearOfflineStore: no person named — nothing was deleted');
     }
     await removeAllFor(ownerUserId);
-    if (options !== null && ownerUserId === options.userId) {
+    if (options === null) {
+        clearStoredSeries(); // a page without the inbox: the stored keys go too
+        return;
+    }
+    if (ownerUserId === options.userId) {
         const connection = store();
         clearRetry();
         clearSeries();
@@ -879,20 +902,22 @@ export async function clearOfflineStore(ownerUserId: string = currentUserId()): 
 
 /**
  * What the sign-out control must show before it signs out: how many kept texts
- * would be deleted, and the sentence (`t` is the `offline` block of the inbox
+ * would be deleted, and the sentence (`t` holds the two translated sentences —
+ * `offline.signout_warning` and `offline.signout_warning_one` of the inbox
  * catalogue). `null` when nothing is kept — then there is nothing to warn about.
+ * Works on any page; throws when no person is named.
  */
 export async function signOutWarning(
-    t: Record<string, string>,
-    ownerUserId: string = currentUserId(),
+    ownerUserId: string,
+    t: { signout_warning: string; signout_warning_one: string },
 ): Promise<{ count: number; text: string } | null> {
-    if (ownerUserId === '') {
-        return null;
+    if (typeof ownerUserId !== 'string' || ownerUserId === '') {
+        throw new Error('signOutWarning: no person named — nothing was counted');
     }
     const count = await countFor(ownerUserId);
     if (count === 0) {
         return null;
     }
-    const sentence = (count === 1 ? t.signout_warning_one : t.signout_warning) ?? '';
+    const sentence = count === 1 ? t.signout_warning_one : t.signout_warning;
     return { count, text: sentence.replace(':count', String(count)) };
 }

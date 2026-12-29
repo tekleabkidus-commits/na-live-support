@@ -50,6 +50,12 @@ export type QueuedSend = {
     attempts: number; // temporary failures of the current streak
     firstFailedAt: number | null; // ms of the first temporary failure of the streak
     notBefore: number | null; // ms before which it is not tried again — every tab and a reload keep the wait
+    // The draft the page had saved for this text when it was queued, when that was an
+    // earlier state of it (null: none). The server clears that draft or the sent text's,
+    // and no other (Doc 04 FR-20): what the agent writes afterwards keeps its draft.
+    staleDraft?: string | null;
+    customer?: string; // the customer's name as the agent saw it — for a notice about this send
+    said?: string | null; // refused: the server's own words (its translated title)
 };
 
 const DB_NAME = 'inbox-send-queue-2';
@@ -96,7 +102,10 @@ function isQueuedSend(row: unknown): row is QueuedSend {
         (r.reason === null || typeof r.reason === 'string') &&
         typeof r.attempts === 'number' &&
         (r.firstFailedAt === null || typeof r.firstFailedAt === 'number') &&
-        (r.notBefore === null || typeof r.notBefore === 'number')
+        (r.notBefore === null || typeof r.notBefore === 'number') &&
+        (r.staleDraft === undefined || r.staleDraft === null || typeof r.staleDraft === 'string') &&
+        (r.customer === undefined || typeof r.customer === 'string') &&
+        (r.said === undefined || r.said === null || typeof r.said === 'string')
     );
 }
 

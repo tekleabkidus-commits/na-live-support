@@ -33,15 +33,21 @@ export const useInboxConnection = defineStore('inbox-connection', {
         // The key each conversation's text is being sent under (lib/sendSeries.ts).
         sendSeries: {} as Record<string, SendSeries>,
         // "Your first text was already sent" — per conversation, until closed.
-        previousSent: {} as Record<string, 'reply' | 'note'>,
+        // 'waiting': the first text has not left for the customer yet, but it will.
+        previousSent: {} as Record<string, 'reply' | 'note' | 'waiting'>,
         // A send was answered "sent" after its reply box had gone (the agent moved on):
         // the box of that conversation, when it is there again, lets go of that text.
-        sentAway: {} as Record<string, { mode: 'reply' | 'note'; text: string }>,
+        // `exact`: it went out from the waiting list — a box lets go of it only when it
+        // shows exactly that text.
+        sentAway: {} as Record<string, { mode: 'reply' | 'note'; text: string; exact?: boolean }>,
         // A notice asked for a kept text to be put back into its conversation's box.
         restoreRequest: null as { id: string; conversationId: string } | null,
         // The open conversation has NO reply box (out of scope, closed, spam): a kept
         // text of it cannot be put back or decided there — the workspace shows it itself.
         composerAbsent: null as string | null,
+        // The conversation on screen has a reply box, but it takes no customer reply now
+        // (reply window closed, connection paused, blocked): a kept REPLY cannot be put back.
+        composerClosed: null as string | null,
         // FS-05's honest loss report: -1 = store rebuilt, count unknown.
         lostFromStore: 0,
         flushing: false,
@@ -107,9 +113,19 @@ export const useInboxConnection = defineStore('inbox-connection', {
         stranded: (state): QueuedSend[] =>
             state.kept.filter(
                 (send) =>
-                    send.conversationId === state.composerAbsent &&
-                    (send.state === 'refused' || send.state === 'needs_decision'),
+                    (send.conversationId === state.composerAbsent &&
+                        (send.state === 'refused' || send.state === 'needs_decision')) ||
+                    // Its own question shows a held reply; the refused one has only this.
+                    (send.conversationId === state.composerClosed &&
+                        send.mode === 'reply' &&
+                        send.state === 'refused'),
             ),
+        /** No reply box on screen can take this kept text now. */
+        noBoxFor: (state) => {
+            return (send: { conversationId: string; mode: 'reply' | 'note' }): boolean =>
+                send.conversationId === state.composerAbsent ||
+                (send.mode === 'reply' && send.conversationId === state.composerClosed);
+        },
         heldFor: (state) => {
             return (conversationId: string): QueuedSend[] =>
                 state.kept.filter(

@@ -26,6 +26,7 @@ import BulkConfirmDialog from '../../Components/Inbox/BulkConfirmDialog.vue';
 import BulkProgressDrawer from '../../Components/Inbox/BulkProgressDrawer.vue';
 import CoachMarks from '../../Components/Inbox/CoachMarks.vue';
 import CommandPalette from '../../Components/Inbox/CommandPalette.vue';
+import KeptDeleteAsk from '../../Components/Inbox/KeptDeleteAsk.vue';
 import ContextPanel from '../../Components/Inbox/ContextPanel.vue';
 import CustomerPanel from '../../Components/Customers/CustomerPanel.vue';
 import MergeDialog from '../../Components/Inbox/MergeDialog.vue';
@@ -255,7 +256,7 @@ function openConversation(conversationId: string): void {
  * the text is then shown here (connection.stranded), and stays kept.
  */
 function restoreKept(send: QueuedSend): void {
-    if (connection.composerAbsent !== send.conversationId) {
+    if (!connection.noBoxFor(send)) {
         connection.restoreRequest = { id: send.id, conversationId: send.conversationId };
     }
     openConversation(send.conversationId);
@@ -268,6 +269,29 @@ watch(
         }
     },
 );
+/**
+ * "Delete this text" asks first: one press deletes nothing. The question stands in
+ * the notice of the text it is about, one at a time.
+ */
+const deleteAsk = ref<string | null>(null);
+async function deleteKept(id: string): Promise<void> {
+    deleteAsk.value = null;
+    await removeKept(id);
+}
+/** The two translated sentences of the sign-out warning (lib/offline.ts signOutWarning). */
+function signOutSentences(): { signout_warning: string; signout_warning_one: string } {
+    return {
+        signout_warning: props.t.offline?.signout_warning ?? '',
+        signout_warning_one: props.t.offline?.signout_warning_one ?? '',
+    };
+}
+/** Whose conversation, reply or note, and why — in words, never a machine code. */
+function refusedLine(send: QueuedSend): string {
+    return offlineLabel(send.mode === 'note' ? 'flush_refused_note' : 'flush_refused_reply', {
+        customer: send.customer || (props.t.offline?.flush_customer ?? ''),
+        why: send.said || (props.t.offline?.flush_refused_why ?? ''),
+    });
+}
 /** The conversation whose reply box is on screen (none on the phone's list screen). */
 const conversationOnScreen = computed(() =>
     isMobile.value && mobileScreen.value === 'list' ? null : activeThread.value,
@@ -395,8 +419,11 @@ onMounted(() => {
         setSendTimeout: (ms: number) => setSendTimeout(ms),
         setAutoRetry: (on: boolean) => setAutoRetry(on),
         setRetrySteps: (steps: number[], steadyMs: number) => setRetrySteps(steps, steadyMs),
-        signOutWarning: () => signOutWarning(props.t.offline ?? {}),
-        clearStore: () => clearOfflineStore(),
+        signOutWarning: () => signOutWarning(props.userId, signOutSentences()),
+        clearStore: () => clearOfflineStore(props.userId),
+        // As the sign-out control calls them: the person is named by the caller.
+        signOutWarningFor: (owner: string) => signOutWarning(owner, signOutSentences()),
+        clearStoreFor: (owner: string) => clearOfflineStore(owner),
         storedIds: () => storedIds(),
         refreshMirror: () => void refreshQueueMirror(),
         setJitterMax: (ms: number) => setJitterMax(ms),
@@ -1615,30 +1642,38 @@ function dismissCoach(): void {
             v-for="failure in connection.refused"
             :key="failure.id"
             data-testid="flush-failure-banner"
+            :data-mode="failure.mode"
             role="status"
             class="flex flex-wrap items-center gap-2 px-3 py-2 text-xs"
             :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
         >
-            <span>{{
-                offlineLabel('flush_failed', { reason: failure.reason ?? 'send_failed' })
-            }}</span>
-            <button
-                v-if="connection.composerAbsent !== failure.conversationId"
-                type="button"
-                data-testid="flush-failure-restore"
-                class="ms-auto underline"
-                @click="restoreKept(failure)"
-            >
-                {{ t.offline.flush_restore }}
-            </button>
-            <button
-                type="button"
-                data-testid="flush-failure-close"
-                class="underline"
-                @click="removeKept(failure.id)"
-            >
-                {{ t.offline.kept_delete }}
-            </button>
+            <span>{{ refusedLine(failure) }}</span>
+            <KeptDeleteAsk
+                v-if="deleteAsk === failure.id"
+                class="ms-auto"
+                :t="t.offline"
+                @yes="deleteKept(failure.id)"
+                @no="deleteAsk = null"
+            />
+            <template v-else>
+                <button
+                    v-if="!connection.noBoxFor(failure)"
+                    type="button"
+                    data-testid="flush-failure-restore"
+                    class="ms-auto underline"
+                    @click="restoreKept(failure)"
+                >
+                    {{ t.offline.flush_restore }}
+                </button>
+                <button
+                    type="button"
+                    data-testid="flush-failure-close"
+                    class="underline"
+                    @click="deleteAsk = failure.id"
+                >
+                    {{ t.offline.kept_delete }}
+                </button>
+            </template>
         </div>
         <!-- The server did not take this send for ten minutes: set aside WITH its text,
              so the sends behind it could go on. -->
@@ -1664,8 +1699,16 @@ function dismissCoach(): void {
             >
                 {{ aside.body }}
             </p>
-            <p class="mt-1 flex flex-wrap gap-3">
+            <KeptDeleteAsk
+                v-if="deleteAsk === aside.id"
+                class="mt-1"
+                :t="t.offline"
+                @yes="deleteKept(aside.id)"
+                @no="deleteAsk = null"
+            />
+            <p v-else class="mt-1 flex flex-wrap gap-3">
                 <button
+                    v-if="!connection.noBoxFor(aside)"
                     type="button"
                     data-testid="set-aside-restore"
                     class="underline"
@@ -1677,14 +1720,16 @@ function dismissCoach(): void {
                     type="button"
                     data-testid="set-aside-delete"
                     class="underline"
-                    @click="removeKept(aside.id)"
+                    @click="deleteAsk = aside.id"
                 >
                     {{ t.offline.kept_delete }}
                 </button>
             </p>
         </div>
         <!-- A kept text of the open conversation, which has no reply box (out of scope,
-             closed, spam): shown HERE, so it can be read, copied, or deleted. -->
+             closed, spam) or whose reply box takes no customer reply now (reply window
+             closed, connection paused, blocked): shown HERE, so it can be read, copied,
+             or deleted. -->
         <div
             v-for="lone in connection.stranded"
             :key="lone.id"
@@ -1701,12 +1746,19 @@ function dismissCoach(): void {
             >
                 {{ lone.body }}
             </p>
-            <p class="mt-1">
+            <KeptDeleteAsk
+                v-if="deleteAsk === 'stranded:' + lone.id"
+                class="mt-1"
+                :t="t.offline"
+                @yes="deleteKept(lone.id)"
+                @no="deleteAsk = null"
+            />
+            <p v-else class="mt-1">
                 <button
                     type="button"
                     data-testid="stranded-delete"
                     class="underline"
-                    @click="removeKept(lone.id)"
+                    @click="deleteAsk = 'stranded:' + lone.id"
                 >
                     {{ t.offline.kept_delete }}
                 </button>

@@ -642,6 +642,8 @@ it('FR-29: a changed text under a NEW key is a new message, and the answer says 
 
     $first = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'First text', 'idempotency_key' => 'fixture-key-s1']);
     $first->assertStatus(201);
+    // It has left for the customer (a reply still in the queue is reported as waiting — see below).
+    asTenant($tenant, fn () => DB::table('messages')->where('id', $first->json('message_id'))->update(['delivery_state' => 'sent']));
     $changedPayload = ['body' => 'Changed text', 'idempotency_key' => 'fixture-key-s2', 'supersedes' => 'fixture-key-s1'];
     $changed = composerDoorPost($this, $actor, $conversation, 'reply', $changedPayload);
     $unknown = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Third', 'idempotency_key' => 'fixture-key-s3', 'supersedes' => 'fixture-unknown-key']);
@@ -649,16 +651,16 @@ it('FR-29: a changed text under a NEW key is a new message, and the answer says 
     $colleague = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Fourth', 'idempotency_key' => 'fixture-key-s5', 'supersedes' => 'fixture-key-s4']);
     $repeat = composerDoorPost($this, $actor, $conversation, 'reply', $changedPayload);
 
-    $arrived = ['key' => 'fixture-key-s1', 'arrived' => true, 'message_id' => $first->json('message_id')];
+    $arrived = ['key' => 'fixture-key-s1', 'arrived' => true, 'waiting' => false, 'message_id' => $first->json('message_id')];
     $changed->assertStatus(201);
     expect($first->json())->toHaveKey('superseded')
         ->and($first->json('superseded'))->toBeNull()
         ->and($changed->json('replayed'))->toBeFalse()
         ->and($changed->json('message_id'))->not->toBe($first->json('message_id'))
         ->and($changed->json('superseded'))->toBe($arrived)
-        ->and($unknown->json('superseded'))->toBe(['key' => 'fixture-unknown-key', 'arrived' => false, 'message_id' => null])
+        ->and($unknown->json('superseded'))->toBe(['key' => 'fixture-unknown-key', 'arrived' => false, 'waiting' => false, 'message_id' => null])
         // A colleague's key tells nothing.
-        ->and($colleague->json('superseded'))->toBe(['key' => 'fixture-key-s4', 'arrived' => false, 'message_id' => null])
+        ->and($colleague->json('superseded'))->toBe(['key' => 'fixture-key-s4', 'arrived' => false, 'waiting' => false, 'message_id' => null])
         ->and($repeat->json('replayed'))->toBeTrue()
         ->and($repeat->json('superseded'))->toBe($arrived);
 });
@@ -676,8 +678,8 @@ it('FR-29 for notes: a changed note under a new key is a new note and the answer
     expect($first->json())->toHaveKey('superseded')
         ->and($first->json('superseded'))->toBeNull()
         ->and($changed->json('message_id'))->not->toBe($first->json('message_id'))
-        ->and($changed->json('superseded'))->toBe(['key' => 'fixture-note-s1', 'arrived' => true, 'message_id' => $first->json('message_id')])
-        ->and($crossed->json('superseded'))->toBe(['key' => 'fixture-reply-s3', 'arrived' => false, 'message_id' => null]);
+        ->and($changed->json('superseded'))->toBe(['key' => 'fixture-note-s1', 'arrived' => true, 'waiting' => false, 'message_id' => $first->json('message_id')])
+        ->and($crossed->json('superseded'))->toBe(['key' => 'fixture-reply-s3', 'arrived' => false, 'waiting' => false, 'message_id' => null]);
 });
 
 it('C-04: an over-long text is refused as JSON the page can read (422), never as a redirect it would take for "no clear answer"', function (): void {
@@ -718,7 +720,9 @@ it('T-03: a repeat of a reply whose lane push was lost puts it onto its lane aga
 
 it('FR-29 ruling D: after TWO changes of a text the page names every key it never got an answer for — the one that arrived is found', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
-    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'First text', 'idempotency_key' => 'fixture-key-d1'])->assertStatus(201);
+    $first = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'First text', 'idempotency_key' => 'fixture-key-d1']);
+    $first->assertStatus(201);
+    asTenant($tenant, fn () => DB::table('messages')->where('id', $first->json('message_id'))->update(['delivery_state' => 'sent']));
 
     $third = composerDoorPost($this, $actor, $conversation, 'reply', [
         'body' => 'Third text', 'idempotency_key' => 'fixture-key-d3', 'supersedes' => ['fixture-key-d2', 'fixture-key-d1'],
@@ -749,4 +753,98 @@ it('C-04: a text that is too long in BYTES (Amharic, three bytes a letter) is re
     expect([$note->getStatusCode(), $note->json('code')])->toBe([422, 'validation_failed'])
         ->and([$reply->getStatusCode(), $reply->json('code')])->toBe([422, 'validation_failed'])
         ->and(composerWrites($tenant))->toBe($before);
+});
+
+/*
+|--------------------------------------------------------------------------
+| After the lead session's review of this change (2026-12-29).
+|--------------------------------------------------------------------------
+*/
+
+/** The draft the server holds for this person in this conversation (null: none). */
+function composerDraft(Tests\TestCase $test, App\Models\User $actor, App\Models\Conversation $conversation): ?string
+{
+    $body = $test->actingAs($actor, 'staff')
+        ->getJson('https://localhost/inbox/thread/'.$conversation->identifier().'/draft')
+        ->assertOk()
+        ->json('body');
+
+    return is_string($body) ? $body : null;
+}
+
+function composerSaveDraft(Tests\TestCase $test, App\Models\User $actor, App\Models\Conversation $conversation, string $body): void
+{
+    $test->actingAs($actor, 'staff')
+        ->patchJson('https://localhost/inbox/thread/'.$conversation->identifier().'/draft', ['body' => $body])
+        ->assertOk();
+}
+
+it('FR-20/FR-22: for a page that says what its draft was, a sent reply clears the draft only when it IS that text or its saved earlier state — a newer text the agent is writing keeps its draft', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+
+    // The first reply went out late; meanwhile the agent wrote the next one.
+    composerSaveDraft($this, $actor, $conversation, 'The next reply, half written');
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'The first reply', 'idempotency_key' => 'fixture-key-d1', 'stale_draft' => null])->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBe('The next reply, half written');
+
+    // The draft of the text that IS sent is cleared.
+    composerSaveDraft($this, $actor, $conversation, 'The second reply');
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'The second reply', 'idempotency_key' => 'fixture-key-d2', 'stale_draft' => null])->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBeNull();
+
+    // So is the half-typed state of it that the page had saved before the press.
+    composerSaveDraft($this, $actor, $conversation, 'The thi');
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'The third reply', 'idempotency_key' => 'fixture-key-d5', 'stale_draft' => 'The thi'])->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBeNull();
+
+    // A send that says nothing about its draft clears it, as Doc 04 FR-20 always had it.
+    composerSaveDraft($this, $actor, $conversation, 'Something else');
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'The fourth reply', 'idempotency_key' => 'fixture-key-d6'])->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBeNull();
+});
+
+it('N-04/BR-02: a text saved as a reply draft and then added as an internal NOTE does not stay behind as a customer-reply draft', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+
+    composerSaveDraft($this, $actor, $conversation, 'Internal: the player was rude, do not refund');
+    composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'Internal: the player was rude, do not refund', 'idempotency_key' => 'fixture-key-d3'])->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBeNull();
+
+    // Another note leaves a reply draft alone.
+    composerSaveDraft($this, $actor, $conversation, 'A reply in progress');
+    composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'An unrelated note', 'idempotency_key' => 'fixture-key-d4'])->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBe('A reply in progress');
+});
+
+it('FR-29 ruling D: "the earlier text arrived" is said only for a reply that was SENT — one still in the queue is pushed again and reported as waiting, a failed one is not reported', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    Illuminate\Support\Facades\Queue::fake();
+    $lane = App\Jobs\Conversations\EnqueueOutboundLane::class;
+
+    $first = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'First text', 'idempotency_key' => 'fixture-key-q1']);
+    $first->assertStatus(201);
+    $firstId = $first->json('message_id');
+    $state = fn (string $to) => asTenant($tenant, fn () => DB::table('messages')->where('id', $firstId)->update(['delivery_state' => $to]));
+    $changed = fn (string $key) => composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Changed '.$key, 'idempotency_key' => $key, 'supersedes' => 'fixture-key-q1']);
+    $pushesOfFirst = fn (): int => Illuminate\Support\Facades\Queue::pushed($lane, fn ($job): bool => $job->messageId === $firstId)->count();
+
+    // Still in the queue (its lane push may have been lost): on its way, not "sent".
+    $state('queued');
+    expect($pushesOfFirst())->toBe(1);
+    $waiting = $changed('fixture-key-q2');
+    expect($waiting->json('superseded'))->toBe(['key' => 'fixture-key-q1', 'arrived' => false, 'waiting' => true, 'message_id' => $firstId])
+        ->and($pushesOfFirst())->toBe(2);
+
+    foreach (['sent', 'delivered'] as $index => $arrived) {
+        $state($arrived);
+        expect($changed('fixture-key-q3'.$index)->json('superseded'))
+            ->toBe(['key' => 'fixture-key-q1', 'arrived' => true, 'waiting' => false, 'message_id' => $firstId]);
+    }
+
+    foreach (['failed_final', 'canceled'] as $index => $failed) {
+        $state($failed);
+        expect($changed('fixture-key-q4'.$index)->json('superseded'))
+            ->toBe(['key' => 'fixture-key-q1', 'arrived' => false, 'waiting' => false, 'message_id' => null]);
+    }
+    expect($pushesOfFirst())->toBe(2);
 });

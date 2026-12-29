@@ -139,6 +139,15 @@ export function dropSeries(owner: string, conversationId: string, mode: 'reply' 
     persist(owner);
 }
 
+/** Sign-out from a page without the inbox: the stored keys go; there is no page state. */
+export function clearStoredSeries(): void {
+    try {
+        sessionStorage.removeItem(STORAGE);
+    } catch {
+        // nothing was stored
+    }
+}
+
 /** Sign-out: no key of this person stays behind. */
 export function clearSeries(): void {
     useInboxConnection().sendSeries = {};
