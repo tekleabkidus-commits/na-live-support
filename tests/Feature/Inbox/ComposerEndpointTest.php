@@ -394,7 +394,7 @@ it('FR-21: a repeated reply never runs the status change again — it says, tran
     });
 });
 
-it('FR-22: a repeated reply writes nothing — a newer draft survives it', function (): void {
+it('FR-22: a repeated reply writes no message and no event — a newer draft survives it', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
     $payload = ['body' => 'First answer.', 'idempotency_key' => 'fixture-key-r4'];
 
@@ -801,6 +801,61 @@ it('FR-20/FR-22: for a page that says what its draft was, a sent reply clears th
     composerSaveDraft($this, $actor, $conversation, 'Something else');
     composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'The fourth reply', 'idempotency_key' => 'fixture-key-d6'])->assertStatus(201);
     expect(composerDraft($this, $actor, $conversation))->toBeNull();
+});
+
+it('FR-20 (review 4): a sent reply clears the saved BEGINNING of itself also when the page could not name it — a draft that is another text stays', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+
+    // The page saved the beginning; the save of the whole text never arrived, so the page
+    // believes the draft IS the sent text and names nothing.
+    composerSaveDraft($this, $actor, $conversation, 'Your withdr');
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Your withdrawal is on its way.', 'idempotency_key' => 'fixture-key-b1', 'stale_draft' => null])->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBeNull('the beginning of a reply that was sent is still a draft');
+
+    // A text that merely shares its first letters with the sent one is another text.
+    composerSaveDraft($this, $actor, $conversation, 'Your account is next');
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Your bonus is credited.', 'idempotency_key' => 'fixture-key-b2', 'stale_draft' => null])->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBe('Your account is next');
+});
+
+it('FR-20 (review 7): a repeated reply clears the draft of its OWN text, as the first answer would have — and no other', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $payload = ['body' => 'Hello, it is done.', 'idempotency_key' => 'fixture-key-b3', 'stale_draft' => null];
+
+    composerDoorPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
+    // The answer was lost: the page still holds the text and saved it as a draft again.
+    composerSaveDraft($this, $actor, $conversation, 'Hello, it is done.');
+
+    $again = composerDoorPost($this, $actor, $conversation, 'reply', $payload);
+
+    $again->assertStatus(201);
+    expect($again->json('replayed'))->toBeTrue()
+        ->and(composerDraft($this, $actor, $conversation))->toBeNull('a reply the server says is sent is still a draft');
+
+    // The earlier state the page names goes as well; a newer text does not.
+    composerSaveDraft($this, $actor, $conversation, 'Hello, it');
+    composerDoorPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBeNull();
+    composerSaveDraft($this, $actor, $conversation, 'And one more thing');
+    composerDoorPost($this, $actor, $conversation, 'reply', ['stale_draft' => 'And one more thing'] + $payload)->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBeNull();
+    composerSaveDraft($this, $actor, $conversation, 'A new reply');
+    composerDoorPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBe('A new reply');
+});
+
+it('N-04 (review 5): the note door clears a reply draft only when the note IS that text or begins with it — whatever the page names, a begun reply keeps its draft', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+
+    // A reply was begun; then an unrelated note is added (an AI summary, say).
+    composerSaveDraft($this, $actor, $conversation, 'Dear customer, your case');
+    composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'Summary: the player asks about a late withdrawal.', 'idempotency_key' => 'fixture-key-b4', 'stale_draft' => 'Dear customer, your case'])->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBe('Dear customer, your case');
+
+    // A reply text that was turned into a note and finished there does not stay behind.
+    composerSaveDraft($this, $actor, $conversation, 'The player was rude');
+    composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'The player was rude - do not refund (internal)', 'idempotency_key' => 'fixture-key-b5'])->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBeNull('the beginning of an internal note is still a customer-reply draft');
 });
 
 it('N-04/BR-02: a text saved as a reply draft and then added as an internal NOTE does not stay behind as a customer-reply draft', function (): void {

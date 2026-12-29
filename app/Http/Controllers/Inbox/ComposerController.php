@@ -54,8 +54,9 @@ use Illuminate\Validation\ValidationException;
  * A REPEATED SEND (Doc 07 FR-29, Doc 04 T-03; owner rulings 2026-12-29). The page
  * sends again under the SAME key when it never got the answer. The message did
  * arrive, so the repeat is answered with it — 201, `replayed: true` — and NOTHING
- * else happens: no reopen question, no reopen, no second status change, no draft
- * clear, no claim. `transition` then tells the truth about the ticket NOW; when it
+ * else happens: no reopen question, no reopen, no second status change, no claim.
+ * Only the draft of this very text is cleared, as the first answer would have (a
+ * newer text keeps its draft). `transition` then tells the truth about the ticket NOW; when it
  * is not in the status the first attempt asked for, the page shows its strip with
  * the retry button and the agent decides. A key belongs to ONE exact text by ONE
  * author: any other use is refused (422 idempotency_key_reused), nothing sent.
@@ -117,7 +118,7 @@ final class ComposerController extends Controller
         // refuse or change — the message is in the thread whatever happened since.
         $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
         if ($known !== null) {
-            return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $supersedes);
+            return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $supersedes, $input['stale_draft'] ?? null);
         }
 
         $ticket = $this->openOrLatestTicket($conversationId);
@@ -130,7 +131,7 @@ final class ComposerController extends Controller
             // before asking a question about (or reopening for) the agent's own reply.
             $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
             if ($known !== null) {
-                return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $supersedes);
+                return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $supersedes, $input['stale_draft'] ?? null);
             }
             if (($input['confirm_reopen'] ?? false) !== true) {
                 return ProblemDetails::response(ErrorCode::ReopenConfirmationRequired, 409, 'the ticket is resolved — confirm to reopen and send');
@@ -165,7 +166,7 @@ final class ComposerController extends Controller
         // Two requests with one key at the same moment: this one waited for the
         // other and found its row. It is a repeat like any other.
         if (! $composed->created) {
-            return $this->replayedReply($conversation, $user, $message, $input['body'], $then, $supersedes);
+            return $this->replayedReply($conversation, $user, $message, $input['body'], $then, $supersedes, $input['stale_draft'] ?? null);
         }
 
         // FR-22: a successful send clears the sender's draft (tombstone). A page that
@@ -224,11 +225,12 @@ final class ComposerController extends Controller
 
     /**
      * The answer to a send whose key the server already knows (FR-29): the stored
-     * message, and nothing written. Refused when the key was used by another author
-     * or for another text — "sent" would be a lie about the text the page holds.
+     * message. No message, event or status change is written; only the draft of this
+     * very text is cleared. Refused when the key was used by another author or for
+     * another text — "sent" would be a lie about the text the page holds.
      */
     /** @param  list<string>  $supersedes */
-    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, ?string $then, array $supersedes): JsonResponse
+    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, ?string $then, array $supersedes, ?string $staleDraft = null): JsonResponse
     {
         if ($known->getAttribute('author_id') !== $user->identifier() || ! $this->compose->carriesText($conversation, $known, $body)) {
             return ProblemDetails::response(ErrorCode::IdempotencyKeyReused, 422, (string) __(ErrorCode::IdempotencyKeyReused->titleI18nKey()));
@@ -236,6 +238,10 @@ final class ComposerController extends Controller
         // "Sent" must be true: if the first attempt wrote the row but never reached the
         // lane (the answer then was a server error), the row goes onto its lane now.
         $this->compose->pushAgain($conversation, $known);
+        // And the draft of THIS text goes, as the first answer would have cleared it (the
+        // page may have saved the text again when that answer was lost). A newer text
+        // the agent is writing is another text and keeps its draft.
+        $this->drafts->clearSent($user, $conversation, $body, $staleDraft);
 
         return new JsonResponse([
             'message_id' => $known->identifier(),
@@ -466,15 +472,18 @@ final class ComposerController extends Controller
 
         if ($key === null) {
             $note = $this->notes->addNote($conversation, $user, $input['body']);
-            $this->drafts->clearSent($user, $conversation, $input['body'], $input['stale_draft'] ?? null);
+            $this->drafts->clearSent($user, $conversation, $input['body']);
 
             return new JsonResponse(['message_id' => $note->identifier(), 'replayed' => false, 'superseded' => $superseded()], 201);
         }
 
         $result = $this->notes->addNoteOnce($conversation, $user, $input['body'], $key);
         if ($result->created) {
-            // N-04/BR-02: the same text does not stay behind as a customer-reply draft.
-            $this->drafts->clearSent($user, $conversation, $input['body'], $input['stale_draft'] ?? null);
+            // N-04/BR-02: the same text, or the beginning of it, does not stay behind as a
+            // customer-reply draft. Nothing else is cleared here, whatever the page names
+            // (`stale_draft` is still accepted from older pages and waiting rows, and ignored):
+            // a reply the agent had begun keeps its draft when a note is added.
+            $this->drafts->clearSent($user, $conversation, $input['body']);
 
             return new JsonResponse(['message_id' => $result->note->identifier(), 'replayed' => false, 'superseded' => $superseded()], 201);
         }
