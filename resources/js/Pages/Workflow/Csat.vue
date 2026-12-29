@@ -399,6 +399,9 @@ const saveLabel = computed(() =>
                         <b>{{ c.forms.tg_bot }}</b
                         ><span class="bo-tag">{{ c.forms.tg_direct }}</span>
                     </div>
+                    <p class="bo-hint">
+                        <b data-testid="wf-csat-not-sent">{{ c.csat.telegram_not_sent }}</b>
+                    </p>
                     <p class="bot">✓ {{ c.csat.resolved_line }}</p>
                     <p class="bot">{{ L('prompt') }}</p>
                     <div class="ib" role="group" :aria-label="L('prompt')">
@@ -423,6 +426,9 @@ const saveLabel = computed(() =>
                         <b>{{ c.forms.tg_bot }}</b
                         ><span class="bo-tag">{{ c.forms.tg_business }}</span>
                     </div>
+                    <p class="bo-hint">
+                        <b data-testid="wf-csat-not-sent">{{ c.csat.telegram_not_sent }}</b>
+                    </p>
                     <p class="bot">✓ {{ c.csat.resolved_line }}</p>
                     <p class="bot">{{ L('prompt') }}</p>
                     <p class="bot num">1 · 2 · 3 · 4 · 5</p>

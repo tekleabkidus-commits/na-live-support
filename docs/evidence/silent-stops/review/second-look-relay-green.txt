@@ -1,0 +1,16 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+   PASS  Tests\Isolation\OutboxQueueRefusalTest
+  ✓ it does not mark a row relayed when the queue refused its consumer,… 1.78s  
+  ✓ it queues ALL consumers again when only a later one was refused — a… 0.14s  
+  ✓ it holds the later events of the SAME company behind a refused row,… 0.16s  
+  ✓ it finishes the row it is on when told to stop, and leaves the rest… 0.17s  
+  ✓ it outbox:relay stops clean on SIGTERM instead of being killed in t… 0.35s  
+  ✓ it outbox:relay stays alive when the database ends its connection (… 3.39s  
+  ✓ it keeps working when a row was refused more often than its counter… 0.15s  
+  ✓ it lets a refused company rest longer each time, and queues ALL con… 0.16s  
+  ✓ it does nothing while another relay is at work — two relays never q… 0.17s  
+  ✓ it says for how long another session has held the relay lock, so a…  0.06s  
+  ✓ it outbox:relay gives no sign of life and warns while another sessi… 0.03s  
+  ✓ it outbox:relay recovers BY ITSELF after the queue cache was away:…  3.23s  
+  Tests:    12 passed (84 assertions)
+  Duration: 9.86s

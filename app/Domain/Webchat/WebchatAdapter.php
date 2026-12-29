@@ -16,6 +16,7 @@ use App\Domain\Conversations\Adapters\NormalizedInbound;
 use App\Domain\Conversations\Adapters\OutboundMessage;
 use App\Domain\Conversations\Adapters\SendResult;
 use App\Domain\Conversations\Adapters\SupportsTyping;
+use App\Domain\Conversations\Adapters\TakesSurveyScore;
 use App\Domain\Conversations\Messages\MessageKind;
 use App\Domain\Webchat\Realtime\WebchatPusher;
 use Carbon\CarbonImmutable;
@@ -59,7 +60,7 @@ use Throwable;
  * subclass drives failure classes against a scripted transport, never a mock
  * service.
  */
-final class WebchatAdapter implements ChannelAdapter, SupportsTyping
+final class WebchatAdapter implements ChannelAdapter, SupportsTyping, TakesSurveyScore
 {
     public const CHANNEL = 'webchat';
 

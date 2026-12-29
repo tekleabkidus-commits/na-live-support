@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Csat;
 
+use App\Domain\Conversations\Adapters\AdapterRegistry;
+use App\Domain\Conversations\Adapters\TakesSurveyScore;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
 use App\Models\Conversation;
 use App\Support\Events\EventPublisher;
@@ -24,9 +26,10 @@ use Illuminate\Support\Str;
  * never stored (token_hash only — the Doc 02 recovery-code precedent);
  * expires_at MATERIALIZES at arming (a later window change never re-targets).
  * Delivery rides the standard outbound path with the 1-tap scores as channel
- * meta — the adapter renders inline buttons (direct) or numbered text
- * (business) per ITS mode; the widget star row is [D13]'s render of the same
- * contract.
+ * meta; the website widget reads them and draws the star row. ADR 0035: a
+ * survey goes out ONLY where the adapter carries TakesSurveyScore — where the
+ * customer's answer can come back. Telegram's half of T-08 (buttons, numbered
+ * text, reading the answer) is NOT BUILT, so Telegram customers get no survey.
  */
 final class SurveyArmer
 {
@@ -35,6 +38,7 @@ final class SurveyArmer
         private readonly SettingsRepository $settings,
         private readonly ComposeOutbound $outbound,
         private readonly EventPublisher $events,
+        private readonly AdapterRegistry $adapters,
     ) {}
 
     /**
@@ -106,6 +110,10 @@ final class SurveyArmer
         if (! $conversation instanceof Conversation) {
             return ['armed' => false, 'reason' => 'no_conversation'];
         }
+        // ADR 0035: never ask where the answer cannot be recorded. Before the row, so no cooldown starts.
+        if (! $this->adapters->adapter($conversation->channel) instanceof TakesSurveyScore) {
+            return ['armed' => false, 'reason' => 'channel_cannot_score'];
+        }
         $token = Str::random(48);
         $window = $this->settings->get('csat.window.hours');
         $windowHours = is_numeric($window) ? (int) $window : 72;
@@ -127,8 +135,8 @@ final class SurveyArmer
                     'channel' => $conversation->getAttribute('channel'),
                     'expires_at' => $expiry->at,
                 ]);
-                // Standard outbound path; the 1-tap contract is channel meta the
-                // adapter renders per ITS mode (T-08). BR-07: one prompt, plain.
+                // Standard outbound path; the 1-tap scores are channel meta the
+                // customer's own client draws (T-08). BR-07: one prompt, plain.
                 $this->outbound->compose($conversation, 'system', null, 'text',
                     __('workflow.csat.prompt', [], $language),
                     'csat:'.$eventId,

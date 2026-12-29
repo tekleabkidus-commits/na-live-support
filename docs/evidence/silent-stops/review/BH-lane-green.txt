@@ -1,0 +1,16 @@
+   PASS  Tests\Feature\Conversations\LaneRepairTest
+  ✓ a queued reply that is in no lane goes back into its lane after 2 m… 1.93s  
+  ✓ the repair leaves alone: a reply still in its lane, a reply younger… 0.07s  
+  ✓ lost replies of one conversation go back in the order they were wri… 0.14s  
+  ✓ a reply that failed and waits for its retry is put back only when i… 0.15s  
+  ✓ a later part of a split text whose earlier part failed is NOT put b… 0.08s  
+  ✓ T-03: a repeated Send for a reply that is still queued and in no la… 0.10s  
+  ✓ lanes:work runs the repair: one cycle of the real command brings a…  0.10s  
+  ✓ FR-15: a lost reply is NOT sent after a newer reply of the same cha… 0.13s  
+  ✓ FR-15: a lost reply goes back IN FRONT of a newer one that still wa… 0.07s  
+  ✓ FR-15: a newer lost reply does not go back before an older one that… 0.13s  
+  ✓ more than 200 waiting replies that need nothing do not hide a lost…  0.98s  
+  ✓ a lane that kept its rows and lost its index entry is found again    0.08s  
+  ✓ a reply that waits in a lane is not sent to a customer who was bloc… 0.07s  
+  Tests:    13 passed (71 assertions)
+  Duration: 4.11s

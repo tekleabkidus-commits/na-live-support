@@ -8,6 +8,7 @@ use App\Support\Events\OutboxRelay;
 use App\Support\Operations\Heartbeat;
 use Illuminate\Console\Command;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The outbox relay worker (Doc 01 T-03, FS-02; §12's lag budget).
@@ -44,6 +45,11 @@ use Illuminate\Database\QueryException;
  * boot alike. Every OTHER failure still crashes loudly: a genuinely broken
  * relay must die where FS-01 can see it, and the restart policy remains
  * the second layer, not the first.
+ *
+ * STOPPING FINISHES THE ROW (ADR 0037). SIGTERM (a deploy) lands between rows, never
+ * inside one: the row the relay is on gets its event, its consumers and its mark, then
+ * the process ends with 0. A row that was cut in the middle would still be safe — it is
+ * done again on the next start — but it would queue its consumers twice for nothing.
  */
 final class RelayOutbox extends Command
 {
@@ -54,6 +60,9 @@ final class RelayOutbox extends Command
 
     protected $description = 'Relay committed outbox rows to the events log and event queues';
 
+    /** Locked out for longer than this: warn, and stop the sign of life. */
+    private const LOCKED_OUT_WARN_SECONDS = 30;
+
     public function handle(OutboxRelay $relay): int
     {
         $batch = (int) $this->option('batch');
@@ -61,10 +70,24 @@ final class RelayOutbox extends Command
         $once = (bool) $this->option('once');
 
         $waitingAnnounced = false;
+        $lockedOutAnnounced = false;
+        $stopping = false;
+        $this->trap([SIGTERM, SIGINT], static function () use (&$stopping): void {
+            $stopping = true;
+        });
+        $shouldStop = static function () use (&$stopping): bool {
+            return $stopping;
+        };
 
         do {
+            if ($stopping) {
+                $this->info('outbox:relay: stopped.');
+
+                return self::SUCCESS;
+            }
+
             try {
-                $relayed = $relay->relayBatch($batch);
+                $relayed = $relay->relayBatch($batch, $shouldStop);
             } catch (QueryException $e) {
                 // The SQLSTATE lives in errorInfo[0]; getCode() is only the
                 // SQLSTATE for post-connection errors — a CONNECTION failure
@@ -80,8 +103,11 @@ final class RelayOutbox extends Command
                 // 57P03 "the database system is starting up" and 3D000
                 // "database does not exist" (CI's FRESH initdb window — the
                 // states a warm local volume never shows, which is why two
-                // fixes shipped blind before this enumeration).
-                $notReadyYet = in_array($state, ['42P01', '57P03', '3D000'], true)
+                // fixes shipped blind before this enumeration),
+                // 57P01 "terminating connection due to administrator command"
+                // (a managed database restarts or resizes) — the same list as
+                // lanes:supervise.
+                $notReadyYet = in_array($state, ['42P01', '57P01', '57P03', '3D000'], true)
                     || str_starts_with($state, '08');
                 if (! $notReadyYet || $once) {
                     throw $e;
@@ -95,8 +121,23 @@ final class RelayOutbox extends Command
                 continue;
             }
             $waitingAnnounced = false;
-            if (! $once) {
-                Heartbeat::beat(Heartbeat::RELAY);
+
+            // Another session holds the relay's lock. For a moment that is a second relay
+            // at work, or a deploy changing over. For longer it means THIS relay does
+            // nothing: say so, and give no sign of life, so that ops:doctor shows it.
+            $lockedOut = $relay->lockedOutSeconds();
+            if ($lockedOut > self::LOCKED_OUT_WARN_SECONDS) {
+                if (! $lockedOutAnnounced) {
+                    $this->warn(sprintf('outbox:relay: another database session holds the relay lock for %d seconds; this relay does nothing.', (int) $lockedOut));
+                    Log::warning('outbox relay is locked out: another database session holds the relay lock', ['seconds' => (int) $lockedOut]);
+                    $lockedOutAnnounced = true;
+                }
+            } else {
+                $lockedOutAnnounced = false;
+
+                if (! $once) {
+                    Heartbeat::beat(Heartbeat::RELAY);
+                }
             }
 
             if ($relayed > 0) {

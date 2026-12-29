@@ -1,0 +1,99 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+  [39;41;1m FAIL [39;49;22m[39m Tests\Isolation\OutboxQueueRefusalTest[39m
+  [31;1m⨯[39;22m[90m [39m[90mit does not mark a row relayed when the queue refused its consumer,[39m[90m…[39m [90m1.32s[39m  
+  [31;1m⨯[39;22m[90m [39m[90mit queues ALL consumers again when only a later one was refused — a[39m[90m…[39m [90m0.12s[39m  
+  [31;1m⨯[39;22m[90m [39m[90mit holds the later events of the SAME company behind a refused row,[39m[90m…[39m [90m0.14s[39m  
+  [31;1m⨯[39;22m[90m [39m[90mit finishes the row it is on when told to stop, and leaves the rest[39m[90m…[39m [90m0.12s[39m  
+  [31;1m⨯[39;22m[90m [39m[90mit outbox:relay stops clean on SIGTERM instead of being killed in t[39m[90m…[39m [90m0.34s[39m  
+  [31m────────────────────────────────────────────────────────────────────────────[39m  
+  [41;1m FAILED [49;22m [1mTests\Isolation\OutboxQueueRefusalTest[22m [90m>[39m it does not mark a row r…   
+[39;1m  a row whose consumers were refused was counted as relayed
+Failed asserting that 1 is identical to 0.[39;22m
+
+  at [32mtests/Isolation/OutboxQueueRefusalTest.php[39m:[32m95[39m
+     91▕         $queue = refusingQueue(static fn (object $job): bool => true);
+     92▕ 
+     93▕         $first = asPlatformWorker(fn (): int => app(OutboxRelay::class)->relayBatch());
+     94▕ 
+  ➜  95▕         expect($first)->toBe(0, 'a row whose consumers were refused was counted as relayed');
+     96▕         expect(outboxRowOf($eventId)->relayed_at)->toBeNull('the queue refused the consumer and the row was marked relayed all the same: the event is lost for its consumers')
+     97▕             ->and(outboxRowOf($eventId)->relay_attempts)->toBe(1);
+     98▕ 
+     99▕         // Visible each time, with the attempt number.
+
+  [33m1   [39m[39;1mtests/Isolation/OutboxQueueRefusalTest.php[39;22m:[39;1m95[39;22m
+
+  [31m────────────────────────────────────────────────────────────────────────────[39m  
+  [41;1m FAILED [49;22m [1mTests\Isolation\OutboxQueueRefusalTest[22m [90m>[39m it queues ALL consumers…    
+[39;1m  one consumer was never queued and the row was marked relayed
+Failed asserting that '2026-12-29 10:30:51+00' is null.[39;22m
+
+  at [32mtests/Isolation/OutboxQueueRefusalTest.php[39m:[32m141[39m
+    137▕         asPlatformWorker(fn (): int => app(OutboxRelay::class)->relayBatch());
+    138▕ 
+    139▕         expect(queuedEventIds($queue, TicketReopenConsumer::class))->toBe([$eventId])
+    140▕             ->and(queuedEventIds($queue, ListProjectorConsumer::class))->toBe([])
+  ➜ 141▕             ->and(outboxRowOf($eventId)->relayed_at)->toBeNull('one consumer was never queued and the row was marked relayed');
+    142▕ 
+    143▕         $queue->refuses = null;
+    144▕         asPlatformWorker(fn (): int => app(OutboxRelay::class)->relayBatch());
+    145▕
+
+  [33m1   [39m[39;1mtests/Isolation/OutboxQueueRefusalTest.php[39;22m:[39;1m141[39;22m
+
+  [31m────────────────────────────────────────────────────────────────────────────[39m  
+  [41;1m FAILED [49;22m [1mTests\Isolation\OutboxQueueRefusalTest[22m [90m>[39m it holds the later event…   
+[39;1m  Failed asserting that '2026-12-29 10:30:51+00' is null.[39;22m
+
+  at [32mtests/Isolation/OutboxQueueRefusalTest.php[39m:[32m173[39m
+    169▕         // A batch of TWO: the stuck company's two rows are the oldest. They must not use
+    170▕         // the batch up — the other company's row is read in their place.
+    171▕         asPlatformWorker(fn (): int => app(OutboxRelay::class)->relayBatch(2));
+    172▕ 
+  ➜ 173▕         expect(outboxRowOf($first)->relayed_at)->toBeNull()
+    174▕             ->and(outboxRowOf($later)->relayed_at)->toBeNull('a later event of the same company went past the one the queue refused')
+    175▕             ->and(queuedEventIds($queue, TicketReopenConsumer::class))->toBe([$free], 'only the other company\'s event may be queued in this pass')
+    176▕             ->and(outboxRowOf($free)->relayed_at)->not->toBeNull('one company\'s stuck row stopped another company\'s events');
+    177▕
+
+  [33m1   [39m[39;1mtests/Isolation/OutboxQueueRefusalTest.php[39;22m:[39;1m173[39;22m
+
+  [31m────────────────────────────────────────────────────────────────────────────[39m  
+  [41;1m FAILED [49;22m [1mTests\Isolation\OutboxQueueRefusalTest[22m [90m>[39m it finishes the row it i…   
+[39;1m  Failed asserting that 3 is identical to 1.[39;22m
+
+  at [32mtests/Isolation/OutboxQueueRefusalTest.php[39m:[32m206[39m
+    202▕         $relayed = asPlatformWorker(fn (): int => app(OutboxRelay::class)->relayBatch(100, function () use (&$asked): bool {
+    203▕             return ++$asked > 1;
+    204▕         }));
+    205▕ 
+  ➜ 206▕         expect($relayed)->toBe(1)
+    207▕             // The row it was on is whole: event written, every consumer queued, marked.
+    208▕             ->and(outboxRowOf($one)->relayed_at)->not->toBeNull()
+    209▕             ->and(DB::connection('pgsql_platform')->table('events')->where('id', $one)->count())->toBe(1);
+    210▕         foreach (ConsumerRegistry::consumersFor('message.received') as $consumer) {
+
+  [33m1   [39m[39;1mtests/Isolation/OutboxQueueRefusalTest.php[39;22m:[39;1m206[39;22m
+
+  [31m────────────────────────────────────────────────────────────────────────────[39m  
+  [41;1m FAILED [49;22m [1mTests\Isolation\OutboxQueueRefusalTest[22m [90m>[39m it outbox:relay stops cl…   
+[39;1m  Failed asserting that 143 is identical to 0.[39;22m
+
+  at [32mtests/Isolation/OutboxQueueRefusalTest.php[39m:[32m241[39m
+    237▕ 
+    238▕         $relay->signal(SIGTERM);
+    239▕ 
+    240▕         // 0 = it ended by itself, after its pass. A process the signal killed reports 143.
+  ➜ 241▕         expect($relay->wait())->toBe(0)
+    242▕             ->and($relay->getOutput())->toContain('outbox:relay: stopped.');
+    243▕     } finally {
+    244▕         $relay->stop(5);
+    245▕     }
+
+  [33m1   [39m[39;1mtests/Isolation/OutboxQueueRefusalTest.php[39;22m:[39;1m241[39;22m
+
+
+  [90mTests:[39m    [31;1m5 failed[39;22m[90m (8 assertions)[39m
+  [90mDuration:[39m [39m2.10s[39m
+

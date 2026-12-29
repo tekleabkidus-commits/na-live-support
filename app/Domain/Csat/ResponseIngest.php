@@ -13,8 +13,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Doc 12 FR-25 / SEC-05 / EC-11 / T-08 — response ingestion, ONE door for the
- * Telegram callback and the widget API. Token-bound (hash compare; an unknown
+ * Doc 12 FR-25 / SEC-05 / EC-11 / T-08 — response ingestion, the ONE door for
+ * every channel that takes a score; today only the widget API calls it (ADR 0035:
+ * the Telegram callback is not built). Token-bound (hash compare; an unknown
  * token answers `unknown` — nothing to enumerate, C-10's posture),
  * rate-limited at the door, single-response SERVER-SIDE (the row unique is the
  * physics; the 1 h edit window is an UPDATE that replaces, never a second

@@ -1,0 +1,28 @@
+  ✓ a queued reply that is in no lane goes back into its lane after 2 m… 1.69s  
+  ✓ the repair leaves alone: a reply still in its lane, a reply younger… 0.06s  
+  ✓ lost replies of one conversation go back in the order they were wri… 0.10s  
+  ✓ a reply that failed and waits for its retry is put back only when i… 0.11s  
+  ✓ a later part of a split text whose earlier part failed is NOT put b… 0.07s  
+  ✓ T-03: a repeated Send for a reply that is still queued and in no la… 0.07s  
+  ✓ lanes:work runs the repair: one cycle of the real command brings a…  0.08s  
+  ⨯ FR-15: a lost reply is NOT sent after a newer reply of the same cha… 0.08s  
+  ⨯ FR-15: a lost reply goes back IN FRONT of a newer one that still wa… 0.06s  
+  ⨯ FR-15: a newer lost reply does not go back before an older one that… 0.12s  
+  ⨯ more than 200 waiting replies that need nothing do not hide a lost…  0.88s  
+  ⨯ a lane that kept its rows and lost its index entry is found again    0.05s  
+  ⨯ a reply that waits in a lane is not sent to a customer who was bloc… 0.06s  
+   FAILED  Tests\Feature\Conversations\LaneRepairTest > FR-15: a lost reply…    
+  Failed asserting that 1 is identical to 0.
+    320▕         ->and(laneEntries($conversation))->toBe([], 'a reply was put back behind a newer one that the customer already has');
+   FAILED  Tests\Feature\Conversations\LaneRepairTest > FR-15: a lost reply…    
+  Failed asserting that two arrays are identical.
+   FAILED  Tests\Feature\Conversations\LaneRepairTest > FR-15: a newer lost…    
+  Failed asserting that 1 is identical to 0.
+    375▕         ->and(laneEntries($conversation))->toBe([], 'the newer reply went back while the older one still waits for its retry');
+   FAILED  Tests\Feature\Conversations\LaneRepairTest > more than 200 waitin…   
+  Failed asserting that 0 is identical to 1.
+   FAILED  Tests\Feature\Conversations\LaneRepairTest > a lane that kept its…   
+  Failed asserting that two arrays are identical.
+   FAILED  Tests\Feature\Conversations\LaneRepairTest > a reply that waits i…   
+  Failed asserting that actual size 1 matches expected size 0.
+  Tests:    6 failed, 7 passed (57 assertions)

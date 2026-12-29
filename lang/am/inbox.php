@@ -19,6 +19,7 @@ return [
         'sla_warning' => 'በእኔ ቲኬት ላይ የSLA ማስጠንቀቂያ',
         'window_closing' => 'በእኔ ቲኬት ላይ የመልስ መስኮት እየተዘጋ ነው',
         'bulk_completed' => 'የጅምላ ተግባር ተጠናቋል',
+        'reply_failed' => 'የጻፍኩት መልስ አልተላከም',
     ],
     'feature' => [
         'voice_recording' => 'የመልእክት አዘጋጅ የድምፅ ቀረጻ',
@@ -127,6 +128,7 @@ return [
     ],
     'row' => [
         'unassigned' => 'ያልተመደበ',
+        'reply_failed' => 'መልስ አልተላከም',
         'draft' => 'በሂደት ላይ ያለ ረቂቅ',
         'unread' => ':count ያልተነበቡ',
         'dual_channel' => '2 ቻናሎች',
@@ -353,6 +355,7 @@ return [
         'row_sla_warning' => 'በ:number ላይ የSLA ማስጠንቀቂያ',
         'row_window_closing' => 'የ:number የመልስ መስኮት እየተዘጋ ነው',
         'row_bulk_completed' => 'የጅምላ ማስተካከያ ተጠናቋል — :ok ተከናውኗል፣ :failed ተዘሏል',
+        'row_reply_failed' => 'በ:number ላይ የላኩት መልስ አልተሳካም — ምክንያቱን ለማየት ይክፈቱት',
         'row_connection_paused' => 'የቴሌግራም አካውንት :account ለጊዜው ቆሟል — ምላሽ መላክ አይቻልም',
         'row_connection_revoked' => 'የቴሌግራም አካውንት :account ተቋርጧል — መልእክቶች አይደርሱም',
         'row_connection_pending' => 'የቴሌግራም አካውንት :account ማረጋገጫ እየጠበቀ ነው — መልእክቶቹ አይደርሱም',

@@ -262,3 +262,40 @@ it('THE RACED WITHDRAW (fold ownership): a conversation blocked between LIST and
         ->and(DB::table('conversations')->where('id', $b)->value('state'))->toBe('blocked')
         ->and(DB::table('customer_block_cascade_items')->whereNull('restored_at')->count())->toBe(0);
 });
+
+it('two copies of the cascade never work on one customer at the same moment: the second one waits (C-09 under a repeated delivery)', function (): void {
+    $tenant = createTenant();
+    $tenantId = $tenant->identifier();
+    $customerId = enforcedCustomer($tenantId, '2026-06-01 10:00:00+00');
+    $actor = App\Models\User::factory()->create();
+    $conversation = anotherConversation($tenantId, 'two-copies', $customerId);
+
+    app(BlockCustomer::class)->block($customerId, 'fixture: two copies', $actor->identifier());
+    $eventId = blockingEvent($tenantId, 'customer.blocked', $customerId, $actor->identifier());
+
+    // "The first copy": another database session that is inside the cascade for this customer.
+    $other = DB::connection('pgsql_platform');
+    $other->select('SELECT pg_advisory_lock(?, hashtext(?))', [BlockingCascadeConsumer::LOCK_NAMESPACE, $customerId]);
+
+    try {
+        // The second copy must WAIT. Here it may wait 300 ms and then gives up loudly;
+        // a copy that does not wait would go on and act on what it read a moment ago.
+        DB::statement("SET LOCAL lock_timeout = '300ms'");
+
+        expect(fn () => app()->call([new BlockingCascadeConsumer($eventId), 'handle']))
+            ->toThrow(Illuminate\Database\QueryException::class, 'lock timeout');
+    } finally {
+        $other->select('SELECT pg_advisory_unlock(?, hashtext(?))', [BlockingCascadeConsumer::LOCK_NAMESPACE, $customerId]);
+        DB::statement('SET LOCAL lock_timeout = 0');
+    }
+
+    bindTenant($tenant);
+    expect(DB::table('conversations')->where('id', $conversation->identifier())->value('state'))->toBe('active', 'the waiting copy acted all the same');
+
+    // The first copy is done: this one runs, blocks, and remembers what it blocked.
+    app()->call([new BlockingCascadeConsumer($eventId), 'handle']);
+    bindTenant($tenant);
+
+    expect(DB::table('conversations')->where('id', $conversation->identifier())->value('state'))->toBe('blocked')
+        ->and(DB::table('customer_block_cascade_items')->where('conversation_id', $conversation->identifier())->whereNull('restored_at')->count())->toBe(1);
+});

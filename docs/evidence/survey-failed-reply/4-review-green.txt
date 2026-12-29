@@ -1,0 +1,26 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Feature\Inbox\FailedReplyTest
+  ✓ it the author gets ONE bell for a failed reply — a second delivery…  1.39s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.05s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.05s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.05s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.06s  
+  ✓ it no bell when the reply was sent again before the event arrived    0.05s  
+  ✓ it the row is marked, and the mark goes away when the reply is sent… 0.07s  
+  ✓ it a reply WRITTEN AFTER the failure clears the mark; one that was…  0.69s  
+  ✓ it a failed message of the AI or the system puts no mark on the row… 0.05s  
+  ✓ it a failed message of the AI or the system puts no mark on the row… 0.06s  
+  ✓ it an old failure from before this change (no database time on it)…  0.08s  
+  ✓ it SEND AND RESOLVE: the ticket stays resolved, the author gets the… 0.17s  
+  ✓ it a long reply split in two: when the SECOND part fails, the row i… 0.62s  
+  ✓ it the live update of the row carries the mark, so an open list sho… 0.07s  
+  ✓ it N-01: a failure in one company marks nothing and rings nobody in… 0.08s  
+  ✓ it a reply the owner types on the PHONE after the failure clears th… 0.68s  
+  ✓ it a newer reply that was CANCELED before it left brings the mark b… 0.10s  
+  ✓ it a ticket that did not exist when the reply was written never get… 0.13s  
+  ✓ it an old failure with NO time on it is cleared by any newer reply   0.07s  
+
+  Tests:    19 passed (37 assertions)
+  Duration: 4.58s
+
