@@ -8,6 +8,7 @@ use App\Domain\Routing\Pipeline\RoutingPipeline;
 use App\Domain\Routing\Record\ParkedWithError;
 use App\Domain\Routing\Strategies\AssignmentStrategy;
 use App\Models\Ticket;
+use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 
 /*
@@ -182,4 +183,61 @@ it('the brake counts the waiting set and the retries TOGETHER: three engine erro
     app(QueueDispatcher::class)->run($s['general']);
 
     expect(DB::table('routing_decisions')->where('outcome', 'parked_error')->count() - $before)->toBe(QueueDispatcher::PARKED_IN_A_ROW_LIMIT, 'two from the waiting set and ONE retry — then the run stops');
+});
+
+it('SKIP LOCKED, on two real database connections: while another session holds the ticket row, the retry skips it WITHOUT waiting; afterwards exactly one retry record is written', function () {
+    $s = rgParkScene();
+    $tenantId = app(TenantContext::class)->tenantId();
+    try {
+        $ticket = retryParked($s, $s['general']);
+        $records = retryRecords($ticket);
+        retryRepair(waitMinutes: 0);
+        commitFixtures();   // the other connection must see the ticket
+
+        config(['database.connections.pgsql_other' => config('database.connections.pgsql')]);
+        $other = DB::connection('pgsql_other');
+        $other->beginTransaction();
+        $other->statement("SELECT set_config('app.tenant_id', ?, true)", [$tenantId]);
+        expect($other->select('SELECT id FROM tickets WHERE id = ? FOR UPDATE', [$ticket->identifier()]))->toHaveCount(1, 'precondition: the other session holds the row lock');
+
+        $start = hrtime(true);
+        $skipped = app(ParkedRetry::class)->run();
+        $milliseconds = (hrtime(true) - $start) / 1e6;
+        expect($skipped['tried'])->toBe(0)
+            ->and(retryRecords($ticket))->toBe($records, 'a ticket another session holds was tried')
+            ->and($milliseconds)->toBeLessThan(2000.0, 'the retry waited for the other session');
+
+        $other->rollBack();
+        expect(app(ParkedRetry::class)->run()['tried'])->toBe(1)
+            ->and(retryRecords($ticket))->toBe($records + 1)
+            ->and(app(ParkedRetry::class)->run()['tried'])->toBe(0, 'a ticket that is no longer parked was tried again');
+    } finally {
+        DB::purge('pgsql_other');
+        cleanupTenants([$tenantId]);
+    }
+});
+
+it('the ten-minute edge, by database time: 9 minutes 50 seconds after parking the ticket is not touched; at 10 minutes it is tried', function () {
+    $s = rgParkScene();
+    $tenantId = app(TenantContext::class)->tenantId();
+    try {
+        $ticket = retryParked($s, $s['general']);
+        $records = retryRecords($ticket);
+        retryRepair();   // the real ParkedRetry::WAIT_MINUTES
+        commitFixtures();
+        // `at` is not writable by the application (grant physics): the drill moves the ticket's records back as the owner.
+        $owner = DB::connection('pgsql_migrator');
+        $owner->statement("SELECT set_config('app.tenant_id', ?, false)", [$tenantId]);
+        $owner->statement("UPDATE routing_decisions SET at = at - interval '9 minutes 50 seconds' WHERE ticket_id = ?", [$ticket->identifier()]);
+
+        app(QueueDispatcher::class)->run($s['paymentsQueue']);
+        expect(retryRecords($ticket))->toBe($records, 'tried before the ten minutes were over');
+
+        $owner->statement("UPDATE routing_decisions SET at = at - interval '10 seconds' WHERE ticket_id = ?", [$ticket->identifier()]);
+        app(QueueDispatcher::class)->run($s['paymentsQueue']);
+        expect(retryRecords($ticket))->toBe($records + 1)
+            ->and(app(ParkedWithError::class)->isParked($ticket->identifier()))->toBeFalse();
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
 });
