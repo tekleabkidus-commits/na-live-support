@@ -31,7 +31,7 @@ final class CustomerSearchIndexer extends OutboxConsumer
 {
     protected function queueFamily(): string
     {
-        return 'automation';
+        return 'search'; // ADR 0034
     }
 
     public function handle(CustomerSearchDocuments $documents): void

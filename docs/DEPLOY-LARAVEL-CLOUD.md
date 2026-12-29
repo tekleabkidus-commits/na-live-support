@@ -67,8 +67,9 @@ Set a spending limit in Laravel Cloud: **Organization > Settings > Billing > Spe
 Use alerts only: the other choice switches the platform off when the limit is reached.
 
 Why 4 GiB for the worker: with no work at all, its 17 worker groups already used 1.6 GiB in our
-test, and the relay, the lanes and the scheduler about 0.15 GiB more. When it is busy, Horizon may
-double its workers (34), so we expect up to about 3.5 GiB; that was not measured. Each further company
+test, and the relay, the lanes and the scheduler about 0.15 GiB more. An 18th group (search, ADR 0034)
+adds about 0.1 GiB; it was added after that test. When it is busy, Horizon may
+grow to 35 workers (search always stays at one), so we expect up to about 3.6 GiB; that was not measured. Each further company
 adds one small lane process (about 50 MB). The web size was not measured either;
 start with 2 GiB and look at the graph after a week.
 
@@ -385,6 +386,18 @@ This weekly copy is not automatic. It is not built.
 **Practise this once before the first real customer.** It has not been practised on Laravel Cloud.
 
 ## 10. Go back to the version before
+
+**First let the search queue become empty.** Versions from before 28 December 2026 do not know this
+queue (ADR 0034). Work that still waits in it then stays there, and those messages, customers and
+articles cannot be found with the search. Open **Commands > Open console** and run:
+
+```
+php artisan queue:monitor redis:search
+```
+
+Repeat it until the line `[redis] search` shows `[0]`, then go on at once: new messages add new work. After a
+busy moment this can take some minutes. If you must go back immediately, do it: customers still get their
+answers, nothing in the queue is deleted, and the work is done when a newer version runs again.
 
 1. **Deployments > the previous deployment > the arrow beside Redeploy > Roll back.** This takes back
    the code *and the settings* of that day. It works only for the one deployment before the current.

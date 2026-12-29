@@ -1,0 +1,11 @@
+# What each sign-in of ONE person did to the page that had just signed in (old code, 9 in a row).
+# From the 6th on, the session limit (5) pushes out the oldest session; its signal hits the new page.
+login 1 0.29 inbox | 0.30 online/connecting | 0.38 online/up
+login 2 0.17 inbox | 0.18 online/connecting | 0.36 online/up
+login 3 0.16 inbox | 0.16 online/connecting | 0.25 online/up
+login 4 0.14 inbox | 0.15 online/connecting | 0.28 online/up
+login 5 0.16 inbox | 0.18 online/connecting | 0.32 online/up
+login 6 0.15 inbox | 0.15 online/connecting | 0.28 online/up | 2.67 ACCESS.CHANGED | 2.67 ws-close | 2.69 reconnecting/down
+login 7 0.15 inbox | 0.16 online/connecting | 0.29 online/up | 1.51 ACCESS.CHANGED | 1.51 ws-close | 1.53 reconnecting/down | 5.15 online/up
+login 8 0.13 inbox | 0.15 online/connecting | 0.24 online/up | 0.53 ACCESS.CHANGED | 0.54 ws-close | 0.55 reconnecting/down | 2.35 online/up
+login 9 0.14 inbox | 0.16 online/connecting | 0.25 online/up | 2.38 ACCESS.CHANGED | 2.38 ws-close | 2.38 reconnecting/down | 4.54 online/up

@@ -469,7 +469,7 @@ final class WidgetHarness extends Command
         $settled = 0; // the relay hands the outbox to the lanes about once a second — two quiet readings in a row count as drained
         do {
             $pending = DB::table('outbox')->whereNull('relayed_at')->count();
-            foreach (['automation', 'default', 'routing', 'ai'] as $lane) { // `ai`: every fixture ticket also queues Doc 09's subject generation
+            foreach (['automation', 'default', 'routing', 'ai', 'search'] as $lane) { // `ai`: every fixture ticket also queues Doc 09's subject generation
                 $len = $redis->command('llen', ['queues:'.$lane]);
                 $pending += is_numeric($len) ? (int) $len : 0;
             }

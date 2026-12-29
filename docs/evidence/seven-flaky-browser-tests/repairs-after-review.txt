@@ -1,0 +1,56 @@
+# Repairs made after a second reading of the whole branch. Each one taken out: its test is red. With it: green.
+
+== red3-form
+  ✘  5 [chromium] › tests/Browser/f1-b12.spec.ts:1285:5 › B9-S11 — form builder › §K K05: a check that fails does not leave the publish dialog on "Checking…" — it closes, the 
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+    > 1297 |         await expect(dlg).toHaveCount(0);
+  1 failed
+
+== red3-star
+  ✘  1 [widget] › tests/Browser/widget-csat.spec.ts:36:1 › D16: a rating the server could not take is not lost in silence — the same star, pressed again, is sent (12.4s)
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 2
+    Received: 3
+    > 76 |     expect(sent).toBe(2);
+  1 failed
+
+== red3-hang
+  ✘  1 [widget] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — and a refused "Load earlier" says so and
+    Error: expect(locator).toHaveText(expected) failed
+    Expected: "Try again"
+    Received: "Load earlier messages"
+    > 441 |     await expect(earlier).toHaveText('Try again', { timeout: 20_000 });
+  1 failed
+
+== a queued signal of the version before (server test)
+  Tests:    1 failed, 20 passed (51 assertions)
+  Typed property App\Events\Realtime\AccessChanged::$reason must not be accessed before initialization
+  ⨯ it SEC-01: a signal that the version before put in the queue still…  0.03s  
+
+== burst test, one read per signal as before
+  ✘  1 [widget] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — and a refused "Load earlier" says so and
+    Error: more than five reads in three seconds
+    Expected: > 3000
+    Received:   2986.201904296875
+
+== the burst measured with the browser's clock (40 signals). MIN SIX = the shortest time in which six reads happened, ms; the test's limit is 3000
+old:
+FRAMES 40 READS 44 GAPS 16 83 2738 14 19 14 15 14 31 55 52 53 52 39 52 54 51 52 52 52 51 39 52 13 14 17 16 13 26 15 12 12 13 16 15 13 12 14 14 24 28 20 23 | MIN SIX 68
+FRAMES 40 READS 44 GAPS 13 84 3155 14 22 13 14 14 19 19 29 24 27 12 20 18 17 14 13 14 16 15 14 19 14 13 15 15 15 18 16 15 14 16 17 20 14 22 24 20 18 15 16 | MIN SIX 71
+new (Infinity = fewer than six reads):
+FRAMES 40 READS 6 GAPS 17 74 2905 999 1000 | MIN SIX 4995
+FRAMES 40 READS 5 GAPS 23 86 3366 1000 | MIN SIX Infinity
+
+== with the repairs
+  ✓  1 [chromium] › tests/Browser/f1-b12.spec.ts:1114:5 › B9-S11 — form builder › §K K01 + K02 + K03: the B5-S07 chrome — the 13 types an
+  ✓  2 [chromium] › tests/Browser/f1-b12.spec.ts:1186:5 › B9-S11 — form builder › §K K04 + K08: the dual live preview — the widget pre-ch
+  ✓  3 [chromium] › tests/Browser/f1-b12.spec.ts:1227:5 › B9-S11 — form builder › §K K05 + K06: the publish dialog lists the SchemaValidato
+  ✓  4 [chromium] › tests/Browser/f1-b12.spec.ts:1285:5 › B9-S11 — form builder › §K K05: a check that fails does not leave the publish dia
+  ✓  5 [chromium] › tests/Browser/f1-b12.spec.ts:1303:5 › B9-S11 — form builder › §K K07: the forms list — the seeded forms carry "seeded
+  5 passed (16.3s)
+  ✓  1 [widget] › tests/Browser/widget-csat.spec.ts:36:1 › D16: a rating the server could not take is not lost in silence — the same star, pre
+  1 passed (12.0s)
+  ✓  1 [widget] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — 
+  1 passed (43.7s)
