@@ -260,6 +260,9 @@ it('a reply window that ended stays ended', function (): void {
 it('the health of a Telegram account changes once', function (): void {
     $scene = windowEndingIn('1 day');
     DB::table('telegram_bots')->where('id', $scene['bot'])->update(['health_status' => 'down']);
+    config(['telegram.api_base' => 'http://mock-telegram:8081']); // the first run is this process; never the real Telegram
+    app()->forgetInstance(App\Domain\Telegram\Api\TelegramBotApi::class);
+    app()->forgetInstance(App\Domain\Telegram\Api\TelegramApi::class);
     try {
         twoAtOnce('telegram:health-poll', '/^select "health_status" from "telegram_bots"/');
 
@@ -302,6 +305,31 @@ it('a second run ends at once, without an error, and says why', function (string
     }
     expect(anotherRun($command)->getOutput())->not->toContain('already running');
 })->with(RUN_ALONE);
+
+it('the repair of the SLA clocks by hand is never skipped', function (): void {
+    DB::connection('pgsql_platform')->selectOne('SELECT pg_advisory_lock(?, hashtext(?))', [0x73776570, 'sla:timers-sweep']);
+    try {
+        expect(anotherRun('sla:timers-sweep --rebuild')->getOutput())->toContain('rebuilt ');
+    } finally {
+        DB::connection('pgsql_platform')->selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [0x73776570, 'sla:timers-sweep']);
+    }
+});
+
+it('says so when the database session was replaced during the run', function (): void {
+    $said = [];
+    Log::listen(static function ($line) use (&$said): void {
+        $said[] = $line->message;
+    });
+    commitFixtures();
+    DB::listen(static function ($event): void {
+        if (str_contains($event->sql, 'pg_try_advisory_lock')) {
+            DB::connection('pgsql')->disconnect(); // the next question makes a new session
+        }
+    });
+
+    expect(asPlatformWorker(static fn (): int => Artisan::call('sms:release-held')))->toBe(0)
+        ->and($said)->toContain('scheduled command: the lock was not held any more at the end (the database session was replaced during the run)');
+});
 
 it('after a hard kill the next run starts at once', function (): void {
     $holder = new Process([PHP_BINARY, 'tests/Support/hold-a-sweep.php'], base_path(), timeout: 60);

@@ -27,7 +27,9 @@ use Illuminate\Support\Facades\Schedule;
 |   csat:expiry-sweep             updates only what is not expired; an event only if a row changed
 |   inbox:consistency-check       repairs towards the database's truth
 |   customers:consistency-check   writes counted numbers, never adds to them
-|   sms:missing-dlr-rate          the same end state
+|   sms:missing-dlr-rate          the same end state; the change can be written down twice
+|   conversations:ticketless-sweep  each message has a lock of its own (MessageTurnLock)
+|   ops:doctor                    it ends itself after 90 seconds (operations.limits)
 | The other nine would do harm, so they run alone (App\Support\Operations\RunsAlone).
 |
 */
