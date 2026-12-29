@@ -271,11 +271,14 @@ it('EVERY command in routes/console.php starts with no tenant bound and finishes
     $scene = scheduledScene();
 
     try {
-        $broken = [];
+        [$broken, $ran] = [[], []];
         foreach (app(Schedule::class)->events() as $event) {
-            if (preg_match('/ ([a-z-]+:[a-z-]+)$/', (string) $event->command, $match) !== 1) {
+            if (preg_match('/ ([a-z-]+:[a-z-]+(?: --[a-z-]+)*)$/', (string) $event->command, $match) !== 1) {
+                expect((string) $event->command)->toBe('', 'a command that this test does not understand');
+
                 continue; // a queued job, not a command
             }
+            $ran[] = $match[1];
             $run = runScheduled($match[1]);
             // A monitor may exit non-zero for a finding; a crash names its exception.
             if (preg_match('/SQLSTATE|Exception|LogicException|\bError\b|failed \(/', $run->getOutput().$run->getErrorOutput(), $why) === 1) {
@@ -283,7 +286,7 @@ it('EVERY command in routes/console.php starts with no tenant bound and finishes
             }
         }
 
-        expect($broken)->toBe([]);
+        expect($broken)->toBe([])->and($ran)->toContain('ops:doctor --scheduled');
     } finally {
         cleanupTenants([$scene['tenant']]);
     }
