@@ -200,7 +200,7 @@ final class SessionRevoker
     {
         try {
             $this->withinTenant($tenantId, function () use ($tenantId, $userId): void {
-                $this->live->recheck($tenantId, $userId);
+                $this->live->sessionEnded($tenantId, $userId);
                 $failed = $this->live->close([$userId]);
                 if ($failed !== []) {
                     $this->live->recordFailure([$userId], 1, implode('; ', $failed), final: false);

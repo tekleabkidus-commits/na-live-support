@@ -45,7 +45,7 @@ final class IndexSearchDocuments implements ShouldQueue
         public readonly string $ticketId,
         public readonly ?string $messageId = null,
     ) {
-        $this->onQueue('automation');
+        $this->onQueue('search'); // ADR 0034: never the queue that puts new tickets into the lists
     }
 
     public function handle(SearchIndex $search): void

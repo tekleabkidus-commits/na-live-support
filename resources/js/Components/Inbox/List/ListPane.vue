@@ -127,6 +127,8 @@ async function refreshQuietly(): Promise<void> {
 async function fetchPage(cursor: string | null): Promise<void> {
     loading.value = true;
     const heard = connection.deltasHeard;
+    const asked = listParams().toString();
+    const outdated = (): boolean => listParams().toString() !== asked;
     try {
         const params = listParams();
         if (cursor) {
@@ -138,7 +140,11 @@ async function fetchPage(cursor: string | null): Promise<void> {
         // The session ended: the workspace's one bar says so. The rows already
         // on screen stay — an error state here would be a second, vaguer message.
         if (noteSessionAnswer(response)) return;
-        if (!response.ok) {
+        const body = response.ok ? ((await response.json()) as ListPage) : null;
+        // Another view, filter or sort meanwhile: a later question is on its way, and this
+        // answer would show the old view's tickets under the new view's name.
+        if (outdated()) return;
+        if (body === null) {
             // S11 step 11a (Doc 07 EC-09 / Doc 11 EC-07): a queue view answering 404 is GONE —
             // membership ended (pull-in expiry, removal, queue deleted). The drawn toast +
             // fall-back machinery handles it; an error state would misname a legitimate vanish.
@@ -152,7 +158,6 @@ async function fetchPage(cursor: string | null): Promise<void> {
             return;
         }
         loadError.value = false;
-        const body = (await response.json()) as ListPage;
         if (cursor) {
             list.appendPage(body.rows, body.next_cursor);
         } else {
@@ -162,7 +167,7 @@ async function fetchPage(cursor: string | null): Promise<void> {
             if (heard !== connection.deltasHeard) void refreshQuietly();
         }
     } finally {
-        loading.value = false;
+        if (!outdated()) loading.value = false;
     }
 }
 

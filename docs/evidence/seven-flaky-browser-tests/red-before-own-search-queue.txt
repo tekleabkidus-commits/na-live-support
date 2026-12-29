@@ -1,0 +1,34 @@
+# First round, BEFORE search indexing had its own queue: the one failure that showed the real cause.
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › tests/Browser/inbox-composer.spec.ts:113:1 › FR-17/FR-21: a NOTE sends through the note door (bubble renders as a note); a reply through Send & Pending flips the ticket; the ILLEGAL then-edge reports the rollback strip with the one-tap retry (2.5s)
+  ✓  2 [chromium] › tests/Browser/inbox-composer.spec.ts:186:1 › FR-16 (sabotage #8's proof): the collision strip renders on a colleague-typing signal — their draft NEVER shows — and a colleague reply raises the NON-BLOCKING send-race confirm; "send anyway" sends (2.0s)
+  ✘  3 [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the ids in the sync answer (20.5s)
+  ✓  4 [chromium] › tests/Browser/inbox-store-recovery.spec.ts:170:1 › B12-A01 AC-07 (reload case): a queued send survives a full RELOAD and flushes on the next online boot — the queue is storage, not memory (3.4s)
+
+
+  1) [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the ids in the sync answer 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "1"
+    Received: "0"
+
+    Call Log:
+    - Timeout 20000ms exceeded while waiting on the predicate
+
+      347 |             ARRIVES,
+      348 |         )
+    > 349 |         .toBe('1');
+          |          ^
+      350 |     await page.goto('/login');
+      351 |     await page.locator('#login-email').fill(email('one'));
+      352 |     await page.locator('#login-password').fill(PASSWORD);
+        at /home/user/na-live-support/tests/Browser/inbox-realtime.spec.ts:349:10
+
+    Error Context: ../../../tmp/claude-0/s/877716550521/scratchpad/tr-s-in2/inbox-realtime-T-07-with-n-fed93--the-ids-in-the-sync-answer-chromium/error-context.md
+
+  1 failed
+    [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the ids in the sync answer 
+  3 passed (49.9s)

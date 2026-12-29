@@ -17,6 +17,8 @@ export const language = signal<string>('en');
 export const messages = signal<Message[]>([]);
 export const conversationId = signal<string | null>(null);
 export const earlierCursor = signal<string | null>(null); // 13c P-FOLD: the walk into history (null = nothing earlier)
+export const loadingEarlier = signal(false);
+export const earlierFailed = signal(false);
 export const envelope = signal<MessagesPage['envelope']>({
     typing: false,
     queue: null,
