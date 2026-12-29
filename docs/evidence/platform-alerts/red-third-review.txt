@@ -1,0 +1,28 @@
+New tests of the third round on the code before it (red):
+
+  ⨯ it sends one email about a database that hangs for a moment, and on…
+  ⨯ it waits with its email until the end when our own side was slow, a…
+  ⨯ it tells it again when the same fault has become much bigger: with…
+  ⨯ it tells it again when the same fault has become much bigger: with…
+  ⨯ it sends nothing without an address, and tells it when there is one
+  ⨯ it keeps no connection of the platform login open
+  ⨯ it reads the age of the machine from the kernel
+  ⨯ it tells the next fault after most of the last one went away by its…
+  ⨯ it tells the first number after a time when nobody could count
+  and 6 tests of the check that now also writes
+
+The finished code, with one rule broken on purpose each time (red = a test noticed it):
+
+red         the address closes the platform connection: 1 failed, 189 passed (1107 assertions)
+red         an age below zero is not known: 1 failed, 189 passed (1106 assertions)
+red         a bigger count: twice as many: 2 failed, 188 passed (1097 assertions)
+red         a bigger count: at least five more: 2 failed, 188 passed (1077 assertions)
+red         replies are a count: 1 failed, 189 passed (1095 assertions)
+red         the half-way email does not say what is over: 2 failed, 188 passed (1095 assertions)
+red         one email when our own side was slow: 2 failed, 188 passed (1069 assertions)
+red         an email half way when it was not: 1 failed, 189 passed (998 assertions)
+red         the warning says when to set the address: 1 failed, 189 passed (1099 assertions)
+red         the remembered number goes down: 1 failed, 51 passed (734 assertions)
+red         told with 0, nobody could count: 1 failed, 51 passed (723 assertions)
+red         5 rules of the check that now also writes
+not noticed: 0

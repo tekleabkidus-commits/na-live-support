@@ -1,0 +1,60 @@
+The tests of the second review, run on the code before its repairs (a3beaf5): red.
+
+  ⨯ it ops:doctor tells all five faults, and never who the customer is…  1.25s
+  ⨯ it waiting replies: with dataset "queued for 4 minutes: not late ye… 0.04s
+  ⨯ it waiting replies: with dataset "one lost two days ago, and one th… 0.04s
+  ⨯ it parked messages: with dataset "one that nobody can read, for 25…  0.04s
+  ⨯ it says how many messages are parked, and when the newest came, on…  0.05s
+  ⨯ it Telegram account: with dataset "connected again, and waits 9 min… 0.04s
+  ⨯ it Telegram account: with dataset "disconnected for 25 hours, perha… 0.04s
+  ⨯ it Telegram account: with dataset "a stranger who waits for a yes"   0.04s
+  ⨯ it says "bad" when no event moves, but not because of one that nobo… 0.06s
+  ⨯ it leaves out what waits for a person: a lost reply, a Telegram acc… 0.05s
+  ⨯ it says "bad", and not why, when the database or one of the two cac… 0.04s
+  ⨯ it answers one address 60 times a minute, and another one still      0.07s
+  ⨯ it leaves its own reason in the log when it reads across companies   0.05s
+  ⨯ it says nothing while a number moves around its limit with dataset…  0.04s
+  ⨯ it says nothing while a number moves around its limit with dataset…  0.04s
+  ⨯ Telegram → it explains what Telegram says about a bot, and never pr… 0.02s
+  ⨯ Telegram → it explains what Telegram says about a bot, and never pr… 0.02s
+  ⨯ Telegram → it explains what Telegram says about a bot, and never pr… 0.02s
+  Tests:    18 failed, 116 passed (353 assertions)
+  ⨯ it still tells everything when a service takes the call and never…  45.10s
+  ⨯ it still tells everything when a service takes the call and never…  45.10s
+  ⨯ it still tells everything when a service takes the call and never…  45.10s
+  ⨯ it still tells everything when a service takes the call and never…  45.11s
+  ⨯ it still tells everything when a service takes the call and never…  45.09s
+  ⨯ it is stopped by the operating system when nothing else helps, and… 20.06s
+  ⨯ it does not blame a service when a deploy stopped the run           20.07s
+  ⨯ it says what it had no time for, and calls none of it solved         0.13s
+  ⨯ it asks a service that failed once more in the same run              0.09s
+  ⨯ it sends four emails in an hour about something that goes on and of… 0.09s
+  ⨯ it tells about a newer parked message although an older one is stil… 0.20s
+  ⨯ it writes what Telegram said in Amharic too, and promises no email…  0.10s
+  ⨯ it EVERY command in routes/console.php starts with no tenant bound…  7.63s
+  Tests:    13 failed, 24 passed (254 assertions)
+
+The finished code, with one rule broken on purpose each time. "red" = a test noticed it.
+
+red   no limit for one query | Tests:    1 failed (0 assertions)
+red   Telegram keeps its long wait | Tests:    1 failed (2 assertions)
+red   no kill | Tests:    1 failed (0 assertions)
+red   a bot is asked once | Tests:    2 failed (9 assertions)
+red   nothing told half way | Tests:    1 failed (3 assertions)
+red   scanner every minute | Tests:    1 failed (8 assertions)
+red   no cap | Tests:    1 failed (26 assertions)
+red   the mark of a stopped look lives too long | Tests:    1 failed, 1 passed (7 assertions)
+red   waiting for a yes counts as solved | Tests:    1 failed (6 assertions)
+red   a forgotten yes is not told | Tests:    1 failed (9 assertions)
+red   never confirmed is shown | Tests:    3 failed, 13 passed (16 assertions)
+red   a lost reply says bad: events rule | Tests:    1 failed, 14 passed (113 assertions)
+red   no band around a limit | Tests:    1 failed, 1 passed (5 assertions)
+red   an unsure email is not counted | Tests:    2 failed (12 assertions)
+red   a refusal counts as perhaps delivered | Tests:    1 failed (7 assertions)
+red   a stale mark of a look is believed | Tests:    1 failed (4 assertions)
+red   a lost memory is not given back | Tests:    1 failed (3 assertions)
+red   an old cache is believed | Tests:    1 failed (14 assertions)
+red   a new fault of one phone is silent | Tests:    3 failed (21 assertions)
+red   held for ever | Tests:    1 failed, 1 passed (23 assertions)
+red   the search is asked without a limit | Tests:    1 failed, 7 passed (21 assertions)
+not noticed: 0
