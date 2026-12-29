@@ -80,6 +80,14 @@ final class DeliveryStateMachine
         }
 
         return DB::transaction(function () use ($message, $from, $to, $deliveryError, $reason): Message {
+            if ($to === DeliveryState::FailedFinal) {
+                // C-11: "written after it failed" (Doc 07 FR-09's mark) compares with messages.created_at,
+                // so it needs the DATABASE's time beside the worker's own failed_at.
+                /** @var object{at: string} $clock */
+                $clock = DB::selectOne('SELECT clock_timestamp() AS at');
+                $deliveryError = ['failed_final_at' => $clock->at] + ($deliveryError ?? $message->delivery_error ?? []);
+            }
+
             // Compare-and-set: whoever read this row as `$from` a moment too late loses
             // here, before the adapter is called. Two senders can never both win.
             if (! $this->messages->moveDeliveryState($message, $from, $to->value, $deliveryError)) {

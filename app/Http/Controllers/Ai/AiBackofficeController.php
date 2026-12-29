@@ -814,7 +814,7 @@ final class AiBackofficeController extends Controller
         $out = [];
         /** @var list<object{payload: ?string, created_at: string, name: ?string}> $rows */
         $rows = DB::table('audit_log as l')->leftJoin('users as u', 'u.id', '=', 'l.actor_id')
-            ->where('l.action_key', 'ai.killswitch.changed')->orderByDesc('l.created_at')->limit(5)
+            ->where('l.action_key', 'ai.killswitch.changed')->orderByDesc('l.created_at')->orderByDesc('l.id')->limit(5)
             ->get(['l.payload', DB::raw('l.created_at::text AS created_at'), 'u.name'])->all();
         foreach ($rows as $row) {
             $payload = json_decode((string) $row->payload, true);

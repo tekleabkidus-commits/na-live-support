@@ -32,6 +32,7 @@ type BellRow = {
     created_at: string;
     ticket_number?: number | string | null;
     actor_name?: string | null;
+    account_name?: string | null; // Doc 05: the support account a connection row is about
 };
 
 const open = ref(false);
@@ -124,16 +125,41 @@ function rowCopy(row: BellRow): string {
             return (props.t.row_sla_warning ?? '').replace(':number', number);
         case 'notify.inbox.window_closing':
             return (props.t.row_window_closing ?? '').replace(':number', number);
+        case 'notify.inbox.reply_failed':
+            return (props.t.row_reply_failed ?? '').replace(':number', number);
         case 'notify.inbox.bulk_completed':
             return (props.t.row_bulk_completed ?? '')
                 .replace(':ok', String(row.payload.ok ?? 0))
                 .replace(':failed', String(row.payload.failed ?? 0));
+        // Doc 05 FR-09/SEC-04/FS-04: a support account that does not work.
+        case 'notify.telegram.connection_state':
+            return accountCopy(
+                row.payload.state === 'revoked'
+                    ? 'row_connection_revoked'
+                    : 'row_connection_paused',
+                row,
+            );
+        case 'notify.telegram.connection_pending':
+            return accountCopy('row_connection_pending', row);
+        case 'notify.telegram.connection_flap_digest':
+            return accountCopy('row_connection_unstable', row);
         default:
             return number;
     }
 }
 
+function accountCopy(key: string, row: BellRow): string {
+    // A rejected account is gone from the system: there is nothing left to name.
+    return row.account_name
+        ? (props.t[key] ?? '').replace(':account', row.account_name)
+        : (props.t.row_connection_removed ?? '');
+}
+
 function openRow(row: BellRow): void {
+    if (row.category.startsWith('notify.telegram.connection_')) {
+        window.location.assign('/admin/telegram/bots');
+        return;
+    }
     if (row.ticket_id === null) return; // bulk rows have no single ticket
     open.value = false;
     emit('open-thread', { ticketId: row.ticket_id, conversationId: row.conversation_id ?? null });

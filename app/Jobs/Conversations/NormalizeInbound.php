@@ -14,6 +14,7 @@ use App\Domain\Conversations\Inbound\InboundPersister;
 use App\Domain\Foundation\Retention\ColdSummaryStore;
 use App\Domain\Foundation\Retention\InboundAccrual;
 use App\Domain\Foundation\Retention\InboundAccrualPolicy;
+use App\Models\Message;
 use App\Models\Tenant;
 use App\Support\Tenancy\TenantAware;
 use Carbon\CarbonImmutable;
@@ -52,6 +53,14 @@ final class NormalizeInbound implements ShouldQueue
 
     /** FS-05: ×3, then the dead-letter path (step 9). */
     public int $tries = 3;
+
+    /**
+     * Seconds to wait before the second and the third try: a restart of the database or of Redis
+     * takes longer than three tries in a row.
+     *
+     * @var list<int>
+     */
+    public array $backoff = [5, 120];
 
     /**
      * @param  array<string, mixed>  $raw
@@ -111,13 +120,21 @@ final class NormalizeInbound implements ShouldQueue
             return;
         }
 
-        // FR-21: an inbound whose external id we already hold is a channel-
-        // originated EDIT — it becomes a revision, never a second row.
-        $existing = $persister->messages()->findByExternalMessageId($inbound->externalMessageId);
+        // FR-21: an inbound whose external id this conversation already holds is a
+        // channel-originated EDIT — it becomes a revision, never a second row.
+        $existing = $persister->edits($this->channel, $this->channelRefId, $inbound);
 
         if ($existing !== null) {
             app(\App\Domain\Conversations\Revisions\MessageEditing::class)
-                ->customerEdited($existing, $inbound->body);
+                ->customerEdited($existing, $inbound->body, array_key_exists('edit_date', $inbound->channelMeta)
+                    ? (is_int($inbound->channelMeta['edit_date']) ? $inbound->channelMeta['edit_date'] : 0)
+                    : null);
+
+            // FS-05: an earlier try of this job may have saved the row and then lost Redis. What it
+            // did not finish is finished here; the row's event is out, so nobody answers twice.
+            if ($this->claimantOverride !== null || (int) ($this->job?->attempts() ?? 1) > 1) {
+                $this->fanOut($existing->refresh(), $registry, $batchTail, again: true);
+            }
 
             return;
         }
@@ -133,6 +150,14 @@ final class NormalizeInbound implements ShouldQueue
         // Step 4: one transaction — row + outbox event (or FR-11 quarantine+audit).
         $message = $persister->persist($this->channel, $this->channelRefId, $inbound, $customerId, $author);
 
+        $this->fanOut($message, $registry, $batchTail);
+    }
+
+    /**
+     * What follows a saved message. $again: an earlier try may have done a part of it.
+     */
+    private function fanOut(Message $message, AdapterRegistry $registry, BatchTailHint $batchTail, bool $again = false): void
+    {
         // EC-01: the batch-tail debounce — fan-out territory, so quarantined rows
         // (FR-11: no fan-out except audit) never reach it.
         if (! $message->quarantined) {
@@ -151,7 +176,8 @@ final class NormalizeInbound implements ShouldQueue
             // Only the customer's messages form a burst. A staff reply from the phone (Doc 05
             // FR-11) must not take the tail: the customer message still waiting behind it would
             // be dropped as "superseded" and nobody would handle it.
-            if ($message->author_type === 'customer') {
+            // A late try must not make an OLD message the end of the burst.
+            if ($message->author_type === 'customer' && ! ($again && $this->hasNewerFromCustomer($message))) {
                 $batchTail->recordArrival($message->conversation_id, $message->identifier());
 
                 ConfirmBatchTail::dispatch($message->conversation_id, $message->identifier())
@@ -163,10 +189,19 @@ final class NormalizeInbound implements ShouldQueue
             // (FS-03). Quarantined messages keep their placeholders unfetched —
             // spam bytes are never downloaded, scanned, or stored (FR-11's
             // no-fan-out extended to the one place fan-out costs money).
-            foreach (array_keys($message->media) as $index) {
+            foreach ($message->media as $index => $item) {
+                if ($again && ($item['scan_status'] ?? 'pending') !== 'pending') {
+                    continue; // its own job has it, or is done with it
+                }
                 FetchInboundMedia::dispatch($message->identifier(), (int) $index)->onQueue('media');
             }
         }
+    }
+
+    private function hasNewerFromCustomer(Message $message): bool
+    {
+        return Message::query()->where('conversation_id', $message->conversation_id)
+            ->where('author_type', 'customer')->where('id', '>', $message->identifier())->exists();
     }
 
     /**

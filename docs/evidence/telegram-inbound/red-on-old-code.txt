@@ -1,0 +1,847 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Telegram\InboundRepairTest
+  ⨯ it EC-03: a PAUSED connection that an admin confirmed still takes i… 3.45s  
+  ✓ it SEC-04: a paused connection that nobody ever confirmed does NOT…  0.18s  
+  ⨯ it content Doc 05 maps to nothing arrives as one readable line, not… 0.16s  
+  ⨯ it content Doc 05 maps to nothing arrives as one readable line, not… 0.13s  
+  ⨯ it content Doc 05 maps to nothing arrives as one readable line, not… 0.13s  
+  ⨯ it content Doc 05 maps to nothing arrives as one readable line, not… 0.13s  
+  ⨯ it content Doc 05 maps to nothing arrives as one readable line, not… 0.12s  
+  ⨯ it content Doc 05 maps to nothing arrives as one readable line, not… 0.15s  
+  ⨯ it content Doc 05 maps to nothing arrives as one readable line, not… 0.17s  
+  ⨯ it content Doc 05 maps to nothing arrives as one readable line, not… 0.14s  
+  ⨯ it content Doc 05 maps to nothing arrives as one readable line, not… 0.13s  
+  ⨯ it content Doc 05 maps to nothing arrives as one readable line, not… 0.15s  
+  ⨯ it a long caption is kept whole, as it is for a photo                0.14s  
+  ⨯ it N-06: a contact card is plain text — it is never marked as verif… 0.15s  
+  ⨯ it C-08: the line is written in the default language of the company  0.14s  
+  ⨯ it a contact name cannot break out of its line                       0.17s  
+  ⨯ it a service message is not customer content: no message, no conver… 0.16s  
+  ⨯ it a service message is not customer content: no message, no conver… 0.17s  
+  ⨯ it a service message is not customer content: no message, no conver… 0.17s  
+  ⨯ it a service message is not customer content: no message, no conver… 0.12s  
+  ⨯ it FR-21: the same message number in ANOTHER chat is a new message,… 0.22s  
+  ⨯ it FR-21: the same number on another support account in the SAME ch… 0.22s  
+  ⨯ it FR-12: an edit still edits, in its own chat only                  0.24s  
+  ⨯ it FR-21: a message that is tried again late never puts old text ba… 0.20s  
+  ⨯ it FR-21: a customer message never replaces a staff reply that went… 0.26s  
+  ✓ it FR-12: a delete marks the message of ITS chat, never the same nu… 0.25s  
+  ✓ it FR-12: a delete still finds its message after the same account r… 0.23s  
+  ⨯ it FS-05: both inbound steps are tried three times with growing pau… 0.06s  
+  ⨯ it FS-05: an update whose FIRST step keeps failing is parked with i… 0.17s  
+  ⨯ it FS-05: a parked update that is not a message goes back through t… 0.10s  
+  ⨯ it FR-09: an OLDER connection update that is tried again later does… 0.17s  
+
+   FAIL  Tests\Feature\Telegram\ConnectionAlertsTest
+  ⨯ it FR-09: a paused and a disconnected connection each ring the bell… 0.19s  
+  ⨯ it FS-04: a connection that keeps switching rings once more as "uns… 0.23s  
+  ⨯ it SEC-04: a connection waiting for confirmation longer than 10 min… 0.23s  
+  ⨯ it SEC-04: a paused connection nobody confirmed gets the 10-minute…  0.34s  
+  ⨯ it the check runs every minute                                       0.05s  
+  ⨯ it the red banner shows every connection that does not work, to eve… 0.32s  
+  ⨯ it the banner says when a paused line takes in nothing, because nob… 0.18s  
+  ⨯ it the banner ends when the same account is connected again, or its… 0.19s  
+  ✓ it an account nobody accepted, and that is gone, is nobody's proble… 0.32s  
+  ⨯ it a new connection that waits is shown even if we never heard that… 0.25s  
+  ✓ it an account that moved to another bot of the company is not "disc… 0.23s  
+  ⨯ it SEC-04: an account that was disconnected and comes back under it… 0.34s  
+  ⨯ it an open inbox of somebody who is not online, or may only read, l… 0.18s  
+  ⨯ it C-08: the banner names the account and speaks the language of th… 0.19s  
+  ⨯ it an inbox that is already open learns it from its half-minute sig… 0.19s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it EC-03: a PAUSED con…   
+  Failed asserting that two arrays are identical.
+  -Array &0 [
+  -    0 => 'are you there?',
+  -]
+  +Array &0 []
+  
+
+  at tests/Feature/Telegram/InboundRepairTest.php:115
+    111▕     expect(repairState())->toBe('paused');
+    112▕ 
+    113▕     repairRoute($bot, ['business_message' => repairMessage(['text' => 'are you there?'], connection: 'conn-repair-1')]);
+    114▕ 
+  ➜ 115▕     expect(Message::query()->where('direction', 'in')->pluck('body')->all())->toBe(['are you there?']);
+    116▕ });
+    117▕ 
+    118▕ it('SEC-04: a paused connection that nobody ever confirmed does NOT take in messages, and neither do pending and revoked', function (): void {
+    119▕     $bot = repairBot();
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:115
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTes…  InvalidArgumentException   
+  unmappable message content: no customer-content field this adapter maps.
+
+  at app/Domain/Telegram/TelegramAdapter.php:350
+    346▕         }
+    347▕ 
+    348▕         // Telegram cannot express an internal note (BR-01/N-04); a message
+    349▕         // with no mappable customer content refuses here.
+  ➜ 350▕         throw new InvalidArgumentException('unmappable message content: no customer-content field this adapter maps.');
+    351▕     }
+    352▕ 
+    353▕     /**
+    354▕      * FR-16: an act on a business conversation names its connection; a direct one
+
+  1   app/Domain/Telegram/TelegramAdapter.php:350
+  2   app/Domain/Telegram/TelegramAdapter.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FR-21: the same mes…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    0 => 'from A',
+  -    1 => 'from B',
+  +    0 => 'from B',
+   ]
+  
+
+  at tests/Feature/Telegram/InboundRepairTest.php:231
+    227▕ 
+    228▕     repairRoute($bot, ['message' => repairMessage(['text' => 'from A'], chat: 555, number: 42)]);
+    229▕     repairRoute($bot, ['message' => repairMessage(['text' => 'from B'], chat: 556, number: 42)]);
+    230▕ 
+  ➜ 231▕     expect(Message::query()->orderBy('id')->pluck('body')->all())->toBe(['from A', 'from B'])
+    232▕         ->and(DB::table('message_revisions')->count())->toBe(0);
+    233▕ });
+    234▕ 
+    235▕ it('FR-21: the same number on another support account in the SAME chat is a new message too', function (): void {
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:231
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FR-21: the same num…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    0 => 'to account one',
+  -    1 => 'to account two',
+  +    0 => 'to account two',
+   ]
+  
+
+  at tests/Feature/Telegram/InboundRepairTest.php:243
+    239▕ 
+    240▕     repairRoute($bot, ['business_message' => repairMessage(['text' => 'to account one'], number: 42, connection: 'conn-repair-1')]);
+    241▕     repairRoute($bot, ['business_message' => repairMessage(['text' => 'to account two'], number: 42, connection: 'conn-repair-2')]);
+    242▕ 
+  ➜ 243▕     expect(Message::query()->orderBy('id')->pluck('body')->all())->toBe(['to account one', 'to account two']);
+    244▕ });
+    245▕ 
+    246▕ it('FR-12: an edit still edits, in its own chat only', function (): void {
+    247▕     $bot = repairBot();
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:243
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FR-12: an edit stil…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    0 => 'from A',
+  -    1 => 'from B, corrected',
+  +    0 => 'from B, corrected',
+   ]
+  
+
+  at tests/Feature/Telegram/InboundRepairTest.php:253
+    249▕     repairRoute($bot, ['message' => repairMessage(['text' => 'from B'], chat: 556, number: 42)]);
+    250▕ 
+    251▕     repairRoute($bot, ['edited_message' => repairMessage(['text' => 'from B, corrected'], chat: 556, number: 42)]);
+    252▕ 
+  ➜ 253▕     expect(Message::query()->orderBy('id')->pluck('body')->all())->toBe(['from A', 'from B, corrected'])
+    254▕         ->and(DB::table('message_revisions')->count())->toBe(1);
+    255▕ });
+    256▕ 
+    257▕ it('FR-21: a message that is tried again late never puts old text back over a newer edit', function (): void {
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:253
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FR-21: a message th…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    0 => 'send 50',
+  +    0 => 'send 5000',
+   ]
+  
+
+  at tests/Feature/Telegram/InboundRepairTest.php:264
+    260▕     // The original failed once and waits; the customer corrects it twice in the meantime.
+    261▕     repairRoute($bot, ['edited_message' => ['edit_date' => 1754700200] + repairMessage(['text' => 'send 50'], number: 42)]);
+    262▕     repairRoute($bot, ['message' => repairMessage(['text' => 'send 500'], number: 42)]);
+    263▕     repairRoute($bot, ['edited_message' => ['edit_date' => 1754700100] + repairMessage(['text' => 'send 5000'], number: 42)]);
+  ➜ 264▕     expect(Message::query()->pluck('body')->all())->toBe(['send 50']);
+    265▕ 
+    266▕     repairRoute($bot, ['edited_message' => ['edit_date' => 1754700300] + repairMessage(['text' => 'send 60'], number: 42)]);
+    267▕     repairRoute($bot, ['edited_message' => ['edit_date' => 1754700200] + repairMessage(['text' => 'send 50'], number: 42)]);
+    268▕     expect(Message::query()->pluck('body')->all())->toBe(['send 60'])
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:264
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FR-21: a customer m…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+       0 => 'hello one',
+  -    1 => 'staff reply',
+  -    2 => 'hello two',
+  -    3 => 'hello bot',
+  +    1 => 'hello bot',
+   ]
+  
+
+  at tests/Feature/Telegram/InboundRepairTest.php:283
+    279▕     // The other account, and the bot itself, count their own messages: both get to 43 too.
+    280▕     repairRoute($bot, ['business_message' => repairMessage(['text' => 'hello two'], number: 43, connection: 'conn-repair-2')]);
+    281▕     repairRoute($bot, ['message' => repairMessage(['text' => 'hello bot'], number: 43)]);
+    282▕ 
+  ➜ 283▕     expect(Message::query()->orderBy('id')->pluck('body')->all())->toBe(['hello one', 'staff reply', 'hello two', 'hello bot']);
+    284▕ 
+    285▕     // On its own account the reply can still be corrected from the owner's phone.
+    286▕     repairRoute($bot, ['edited_business_message' => ['edit_date' => 1754700200, 'from' => ['id' => REPAIR_OWNER, 'is_bot' => false, 'first_name' => 'Support']]
+    287▕         + repairMessage(['text' => 'staff reply, corrected'], number: 43, connection: 'conn-repair-1')]);
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:283
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FS-05: both inbound…   
+  App\Jobs\Telegram\RouteTelegramUpdate
+Failed asserting that 1 is identical to 3.
+
+  at tests/Feature/Telegram/InboundRepairTest.php:327
+    323▕         $pauses = property_exists($job, 'backoff') ? $job->backoff : [];
+    324▕         $growing = $pauses;
+    325▕         sort($growing);
+    326▕ 
+  ➜ 327▕         expect(property_exists($job, 'tries') ? $job->tries : 1)->toBe(3, $job::class)
+    328▕             ->and($pauses)->toHaveCount(2, $job::class.' does not wait between its tries')
+    329▕             ->and($pauses)->toBe($growing)
+    330▕             ->and($pauses[0])->toBeGreaterThan(0)
+    331▕             ->and($pauses[1])->toBeGreaterThan($pauses[0]);
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:327
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FS-05: an update wh…   
+  the first step has no failure handler — the message would be gone
+Failed asserting that false is true.
+
+  at tests/Feature/Telegram/InboundRepairTest.php:342
+    338▕     $update = ['update_id' => 777, 'business_message' => repairMessage(['text' => 'do not lose me'], connection: 'conn-repair-1')];
+    339▕ 
+    340▕     // What the worker does after the last try.
+    341▕     $job = new RouteTelegramUpdate($bot->id, $update, '2026-01-02 03:04:05+00');
+  ➜ 342▕     expect(method_exists($job, 'failed'))->toBeTrue('the first step has no failure handler — the message would be gone');
+    343▕     $job->failed(new RuntimeException('database away'));
+    344▕     bindTenant($bot->tenant_id);
+    345▕ 
+    346▕     $letter = MessageDeadLetter::query()->sole();
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:342
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FS-05: a par…  Error   
+  Call to undefined method App\Jobs\Telegram\RouteTelegramUpdate::failed()
+
+  at tests/Feature/Telegram/InboundRepairTest.php:365
+    361▕ 
+    362▕ it('FS-05: a parked update that is not a message goes back through the first step as well', function (): void {
+    363▕     $bot = repairBot();
+    364▕     $job = new RouteTelegramUpdate($bot->id, ['update_id' => 778, 'business_connection' => repairGrant()]);
+  ➜ 365▕     $job->failed(new RuntimeException('database away'));
+    366▕     bindTenant($bot->tenant_id);
+    367▕ 
+    368▕     app(DeadLetters::class)->redrive(MessageDeadLetter::query()->sole()->identifier(), User::factory()->create());
+    369▕     bindTenant($bot->tenant_id);
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:365
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FR-09: an OLDER con…   
+  Failed asserting that two strings are identical.
+  -'active'
+  +'paused'
+  
+
+  at tests/Feature/Telegram/InboundRepairTest.php:387
+    383▕     bindTenant($bot->tenant_id);
+    384▕     RouteTelegramUpdate::dispatch($bot->id, ['update_id' => 1, 'business_connection' => repairGrant(canReply: false)], $older);
+    385▕     bindTenant($bot->tenant_id);
+    386▕ 
+  ➜ 387▕     expect(repairState())->toBe('active');
+    388▕ });
+    389▕
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:387
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it FR-09: a paused…    
+  Failed asserting that two arrays are identical.
+  -Array &0 [
+  -    0 => Array &1 [
+  -        0 => 'notify.telegram.connection_state',
+  -        1 => 'paused',
+  -    ],
+  -    1 => Array &2 [
+  -        0 => 'notify.telegram.connection_state',
+  -        1 => 'revoked',
+  -    ],
+  -]
+  +Array &0 []
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:95
+     91▕     $lifecycle->applyUpdate($bot->id, alertGrant(enabled: false));
+     92▕     deliverAlerts($tenant);
+     93▕     deliverAlerts($tenant); // C-09: the queue may deliver twice
+     94▕ 
+  ➜  95▕     expect(bells($manager))->toBe([
+     96▕         ['notify.telegram.connection_state', 'paused'],
+     97▕         ['notify.telegram.connection_state', 'revoked'],
+     98▕     ])->and(bells($agent))->toBe([]);
+     99▕ });
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:95
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it FS-04: a connect…   
+  Failed asserting that two arrays are equal.
+   Array (
+  -    'notify.telegram.connection_state' => 3
+  -    'notify.telegram.connection_flap_digest' => 1
+   )
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:114
+    110▕     }
+    111▕     deliverAlerts($tenant);
+    112▕ 
+    113▕     $categories = array_count_values(array_column(bells($manager), 0));
+  ➜ 114▕     expect($categories)->toEqual(['notify.telegram.connection_state' => 3, 'notify.telegram.connection_flap_digest' => 1]);
+    115▕ });
+    116▕ 
+    117▕ it('SEC-04: a connection waiting for confirmation longer than 10 minutes rings once, however often the check runs', function (): void {
+    118▕     [$tenant, $bot, $manager, $agent] = alertFixture();
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:114
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it SEC-04: a connec…   
+  Failed asserting that null is identical to 10.
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:122
+    118▕     [$tenant, $bot, $manager, $agent] = alertFixture();
+    119▕     app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant());
+    120▕ 
+    121▕     try {
+  ➜ 122▕         expect(config('telegram.pending_alert_minutes'))->toBe(10);
+    123▕         runScheduledCommand('telegram:connection-watch');
+    124▕         bindTenant($tenant);
+    125▕         deliverAlerts($tenant);
+    126▕         expect(bells($manager))->toBe([], 'ten minutes have not passed');
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:122
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlerts…  CommandNotFoundException   
+  The command "telegram:connection-watch" does not exist.
+
+  at vendor/laravel/framework/src/Illuminate/Console/Application.php:162
+    158▕     {
+    159▕         [$command, $input] = $this->parseCommand($command, $parameters);
+    160▕ 
+    161▕         if (! $this->has($command)) {
+  ➜ 162▕             throw new CommandNotFoundException(sprintf('The command "%s" does not exist.', $command));
+    163▕         }
+    164▕ 
+    165▕         return $this->run(
+    166▕             $input, $this->lastOutput = $outputBuffer ?: new BufferedOutput
+
+      [2m+3 vendor frames [22m
+  4   tests/Pest.php:225
+  5   tests/Pest.php:191
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it the check runs e…   
+  Failed asserting that actual size 0 matches expected size 1.
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:168
+    164▕ it('the check runs every minute', function (): void {
+    165▕     $events = collect(app(Illuminate\Console\Scheduling\Schedule::class)->events())
+    166▕         ->filter(fn ($e): bool => str_contains((string) $e->command, 'telegram:connection-watch'));
+    167▕ 
+  ➜ 168▕     expect($events)->toHaveCount(1)->and($events->first()->expression)->toBe('* * * * *');
+    169▕ });
+    170▕ 
+    171▕ it('the red banner shows every connection that does not work, to everyone in the inbox and on the Bots page', function (): void {
+    172▕     [$tenant, $bot, $manager, $agent] = alertFixture();
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:168
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it the red banner s…   
+  Failed asserting that two arrays are identical.
+  -Array &0 [
+  -    0 => 'pending',
+  -]
+  +Array &0 []
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:178
+    174▕ 
+    175▕     $lifecycle->applyUpdate($bot->id, alertGrant());
+    176▕     expect(bannerStates($tenant, $agent))->toBe([], 'pending for less than 10 minutes is normal');
+    177▕     tenMinutesLater();
+  ➜ 178▕     expect(bannerStates($tenant, $agent))->toBe(['pending']);
+    179▕ 
+    180▕     $lifecycle->confirm('conn-alert-1', $manager->identifier());
+    181▕     expect(bannerStates($tenant, $agent))->toBe([], 'a working connection is quiet');
+    182▕
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:178
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it the banner says…    
+  Failed asserting that two arrays are identical.
+  -Array &0 [
+  -    0 => 'paused_unconfirmed',
+  -]
+  +Array &0 []
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:196
+    192▕ it('the banner says when a paused line takes in nothing, because nobody confirmed it', function (): void {
+    193▕     [$tenant, $bot, , $agent] = alertFixture();
+    194▕     app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: false));
+    195▕ 
+  ➜ 196▕     expect(bannerStates($tenant, $agent))->toBe(['paused_unconfirmed']);
+    197▕ });
+    198▕ 
+    199▕ it('the banner ends when the same account is connected again, or its bot is archived', function (): void {
+    200▕     [$tenant, $bot, $manager, $agent] = alertFixture();
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:196
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it the banner ends…    
+  Failed asserting that two arrays are identical.
+  -Array &0 [
+  -    0 => 'revoked',
+  -]
+  +Array &0 []
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:205
+    201▕     $lifecycle = app(ConnectionLifecycle::class);
+    202▕     $lifecycle->applyUpdate($bot->id, alertGrant());
+    203▕     $lifecycle->confirm('conn-alert-1', $manager->identifier());
+    204▕     $lifecycle->applyUpdate($bot->id, alertGrant(enabled: false));
+  ➜ 205▕     expect(bannerStates($tenant, $agent))->toBe(['revoked']);
+    206▕ 
+    207▕     // Telegram gives the same account a NEW connection id.
+    208▕     $lifecycle->applyUpdate($bot->id, alertGrant(connection: 'conn-alert-new'));
+    209▕     $lifecycle->confirm('conn-alert-new', $manager->identifier());
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:205
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it a new connection…   
+  Failed asserting that two arrays are identical.
+  -Array &0 [
+  -    0 => 'pending',
+  -]
+  +Array &0 []
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:241
+    237▕     $lifecycle->confirm('conn-alert-1', $manager->identifier());
+    238▕     $lifecycle->applyUpdate($bot->id, alertGrant(connection: 'conn-alert-new'));
+    239▕     tenMinutesLater();
+    240▕ 
+  ➜ 241▕     expect(bannerStates($tenant, $agent))->toBe(['pending']);
+    242▕ });
+    243▕ 
+    244▕ it('an account that moved to another bot of the company is not "disconnected"', function (): void {
+    245▕     [$tenant, $bot, $manager, $agent] = alertFixture();
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:241
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlerts…  CommandNotFoundException   
+  The command "telegram:connection-watch" does not exist.
+
+  at vendor/laravel/framework/src/Illuminate/Console/Application.php:162
+    158▕     {
+    159▕         [$command, $input] = $this->parseCommand($command, $parameters);
+    160▕ 
+    161▕         if (! $this->has($command)) {
+  ➜ 162▕             throw new CommandNotFoundException(sprintf('The command "%s" does not exist.', $command));
+    163▕         }
+    164▕ 
+    165▕         return $this->run(
+    166▕             $input, $this->lastOutput = $outputBuffer ?: new BufferedOutput
+
+      [2m+3 vendor frames [22m
+  4   tests/Pest.php:225
+  5   tests/Pest.php:191
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it an open inbox of…   
+  Failed asserting that null is identical to 'paused_unconfirmed'.
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:286
+    282▕ 
+    283▕     $status = test()->actingAs($agent, 'staff')->getJson('https://localhost/inbox/status')->assertOk();
+    284▕     bindTenant($tenant);
+    285▕ 
+  ➜ 286▕     expect($status->json('connection_alerts.0.state'))->toBe('paused_unconfirmed')
+    287▕         ->and($status->json('status'))->toBe('offline');
+    288▕ });
+    289▕ 
+    290▕ it('C-08: the banner names the account and speaks the language of the reader', function (): void {
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:286
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it…   ErrorException   
+  Undefined array key "connectionAlerts"
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:298
+    294▕ 
+    295▕     $props = test()->actingAs($agent, 'staff')->get('https://localhost/inbox')->assertOk()->viewData('page')['props'];
+    296▕     $words = ['account' => 'Fixture Desk', 'bot' => 'fixture_alert_bot'];
+    297▕ 
+  ➜ 298▕     expect($props['connectionAlerts'][0]['text'])->toBe((string) __('telegram.alerts.paused_unconfirmed', $words, 'am'))
+    299▕         ->and($props['connectionAlerts'][0]['text'])->toContain('Fixture Desk')
+    300▕         ->and($props['connectionAlerts'][0]['text'])->not->toBe((string) __('telegram.alerts.paused_unconfirmed', $words, 'en'));
+    301▕ });
+    302▕
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it an inbox that is…   
+  Failed asserting that null is identical to 'paused_unconfirmed'.
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:313
+    309▕     bindTenant($tenant);
+    310▕     $rows = test()->actingAs($manager, 'staff')->getJson('https://localhost/inbox/notifications')->assertOk();
+    311▕     bindTenant($tenant);
+    312▕ 
+  ➜ 313▕     expect($beat->json('connection_alerts.0.state'))->toBe('paused_unconfirmed')
+    314▕         ->and($rows->json('notifications.0.account_name'))->toBe('Fixture Desk');
+    315▕ });
+    316▕
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:313
+
+
+  Tests:    41 failed, 5 passed (41 assertions)
+  Duration: 11.91s
+

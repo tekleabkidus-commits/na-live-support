@@ -9,6 +9,7 @@ use App\Domain\Inbox\Realtime\ViewDeltaPusher;
 use App\Domain\Inbox\Views\SavedViewFilters;
 use App\Domain\Inbox\Views\SavedViews;
 use App\Domain\Inbox\Views\ViewVariants;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -50,6 +51,7 @@ final class ListProjector
         // S09 packet 2 (countersigned core edit): the ai.* bell arms resolve
         // their recipients by live verdict — never a cached holder list.
         private readonly \App\Support\Rbac\CapabilityMapProvider $verdicts,
+        private readonly FailedReplies $failedReplies,
     ) {}
 
     /**
@@ -74,6 +76,10 @@ final class ListProjector
         // the mention row's established physics). sla_warning has NO producer
         // until Doc 12 — its rows are fixtures (the category closes the set).
         $this->mintBellRows($event->id, $name, $payload);
+
+        if ($name === 'telegram.connection.notified') {
+            return; // Doc 05 FR-09: a bell only — it names no ticket
+        }
 
         // T-04's event-driven indexer: a SEPARATE queued job per affected
         // ticket (FS-03 isolation — a search outage must never fail the list
@@ -103,6 +109,19 @@ final class ListProjector
             return;
         }
 
+        // A staff reply failed, entered the lane (sent again, or a newer one) or was canceled in it: the rows that
+        // carry the mark, and those that should, are read again. None of this changes what search finds.
+        if (in_array($name, ['message.failed', 'message.queued', 'message.canceled'], true)) {
+            $conversationId = self::str($payload, 'conversation_id');
+            /** @var list<string> $marked */
+            $marked = DB::table('ticket_list_items')->where('conversation_id', $conversationId)->where('reply_failed', true)->pluck('ticket_id')->all();
+            foreach (array_unique([...$marked, ...$this->failedReplies->ticketsIn($conversationId)]) as $ticketId) {
+                $this->recomputeTicket($ticketId);
+            }
+
+            return;
+        }
+
         $affected = $this->affectedTicketIds($name, $payload);
         foreach ($affected as $ticketId) {
             $this->recomputeTicket($ticketId);
@@ -110,11 +129,13 @@ final class ListProjector
         }
 
         // Doc 05 FR-10: a customer message can end the "channel unreachable" mark of EVERY ticket of
-        // the conversation, not only the open one — rows still showing it are read again.
+        // the conversation, not only the open one — rows still showing it are read again. A reply from
+        // the owner's phone (Doc 05 FR-11) ends the "reply failed" mark the same way.
         if ($name === 'message.received') {
             /** @var list<string> $marked */
             $marked = DB::table('ticket_list_items')->where('conversation_id', self::str($payload, 'conversation_id'))
-                ->where('channel_unreachable', true)->whereNotIn('ticket_id', $affected)->pluck('ticket_id')->all();
+                ->whereNotIn('ticket_id', $affected)
+                ->where(fn (Builder $row): Builder => $row->where('channel_unreachable', true)->orWhere('reply_failed', true))->pluck('ticket_id')->all();
             foreach ($marked as $ticketId) {
                 $this->recomputeTicket($ticketId);
             }
@@ -380,11 +401,18 @@ final class ListProjector
             // those are the mention row's channel). The author never
             // self-notifies.
             'message.sent' => $this->publicReplyRows($payload),
+            // A reply did not go out → the person who wrote it (ruling 2026-12-29, extending FR-26). Not when
+            // it was already sent again, and not to an account that is switched off.
+            'message.failed' => ($f = $this->failedReplyOf($payload)) !== null && $f['bell_to'] !== null
+                ? [[$f['bell_to'], 'notify.inbox.reply_failed', $f['ticket_id'], []]]
+                : [],
             // Window closing → the open ticket's assignee (Doc 05 FR-22;
             // the per-category opt-in layer is Doc 16's surface).
             'telegram.window.closing' => ($t = $this->windowClosingTarget($payload)) !== null
                 ? [[$t['user_id'], 'notify.inbox.window_closing', $t['ticket_id'], ['expires_at' => self::strOr($payload, 'expires_at')]]]
                 : [],
+            // Doc 05 FR-09/SEC-04: a support account stopped working → the people who manage bots.
+            'telegram.connection.notified' => $this->connectionBellRows($payload),
             // Bulk finished → the requester, with the summary COUNTS only.
             'ticket.bulk_completed' => ($to = self::strOr($payload, 'requested_by')) !== ''
                 ? [[$to, 'notify.inbox.bulk_completed', null, [
@@ -453,7 +481,7 @@ final class ListProjector
     private function kbSubmitterOf(string $variantId, string $actorId): ?string
     {
         /** @var object{actor_id: string|null}|null $row */
-        $row = DB::table('audit_log')->where('action_key', 'kb.variant.submitted')->where('entity_id', $variantId)->orderByDesc('occurred_at')->first(['actor_id']);
+        $row = DB::table('audit_log')->where('action_key', 'kb.variant.submitted')->where('entity_id', $variantId)->orderByDesc('occurred_at')->orderByDesc('id')->first(['actor_id']);
 
         return $row === null || ! is_string($row->actor_id) || $row->actor_id === '' || $row->actor_id === $actorId ? null : $row->actor_id;
     }
@@ -509,6 +537,28 @@ final class ListProjector
     }
 
     /**
+     * The staff reply a message.failed names, while it is still failed, with its ticket.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array{ticket_id: string, bell_to: string|null}|null
+     */
+    private function failedReplyOf(array $payload): ?array
+    {
+        /** @var object{author_id: string|null, conversation_id: string, created_at: string}|null $reply */
+        $reply = DB::table('messages')->where('id', self::str($payload, 'message_id'))
+            ->where('direction', 'out')->where('author_type', 'agent')->where('is_internal', false)
+            ->where('delivery_state', 'failed_final')
+            ->first(['author_id', 'conversation_id', 'created_at']);
+        $ticketId = $reply === null ? null : $this->failedReplies->ticketOf($reply->conversation_id, $reply->created_at);
+        if ($reply === null || $ticketId === null) {
+            return null;
+        }
+        $active = $reply->author_id !== null && DB::table('users')->where('id', $reply->author_id)->whereNull('disabled_at')->exists();
+
+        return ['ticket_id' => $ticketId, 'bell_to' => $active ? $reply->author_id : null];
+    }
+
+    /**
      * @param  list<string>  $excluded
      * @return list<string>
      */
@@ -537,6 +587,42 @@ final class ListProjector
         $assignee = DB::table('tickets')->where('id', $ticketId)->value('assignee_id');
 
         return is_string($assignee) && $assignee !== '' ? ['user_id' => $assignee, 'ticket_id' => $ticketId] : null;
+    }
+
+    /**
+     * Doc 05's three categories. FS-04: a connection that keeps switching rings once an hour as
+     * "unstable" — every later digest event of that hour adds nothing.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return list<array{0: string, 1: string, 2: string|null, 3: array<string, mixed>}>
+     */
+    private function connectionBellRows(array $payload): array
+    {
+        $connectionId = self::strOr($payload, 'connection_id');
+        $state = self::strOr($payload, 'state');
+        // SEC-04: "paused" and "disconnected" are news only about an account that was ours. One that
+        // nobody accepted rings as "waiting" after ten minutes, and not at all once it is gone.
+        if ($state !== 'pending' && ! app(\App\Domain\Telegram\Connections\ConnectionAlerts::class)->everAccepted($connectionId)) {
+            return [];
+        }
+        $category = match (true) {
+            self::strOr($payload, 'delivery') === 'digest' => 'notify.telegram.connection_flap_digest',
+            $state === 'pending' => 'notify.telegram.connection_pending',
+            default => 'notify.telegram.connection_state',
+        };
+
+        if ($category === 'notify.telegram.connection_flap_digest' && DB::table('inbox_notifications')
+            ->where('category', $category)
+            ->whereRaw("payload->>'connection_id' = ?", [$connectionId])
+            ->whereRaw("created_at > clock_timestamp() - interval '1 hour'")
+            ->exists()) {
+            return [];
+        }
+
+        return array_map(
+            static fn (string $userId): array => [$userId, $category, null, ['connection_id' => $connectionId, 'state' => $state]],
+            $this->holdersOf('telegram.bots.manage', []),
+        );
     }
 
     /** @param array<string, mixed> $payload */

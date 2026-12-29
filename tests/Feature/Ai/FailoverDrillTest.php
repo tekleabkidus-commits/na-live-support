@@ -25,9 +25,10 @@ beforeEach(function (): void {
     Cache::flush();
 });
 
+/** In the order they were saved: by id (UUIDv7, C-11). Events of one transaction share one `occurred_at`. */
 function healthEvents(): array
 {
-    return DB::table('outbox')->where('name', 'ai.provider.health_changed')->orderBy('occurred_at')->get()
+    return DB::table('outbox')->where('name', 'ai.provider.health_changed')->orderBy('id')->get()
         ->map(fn (object $row): array => json_decode((string) $row->payload, true))->all();
 }
 
