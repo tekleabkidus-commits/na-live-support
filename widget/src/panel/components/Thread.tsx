@@ -273,6 +273,10 @@ export function releaseStar(token: string, score: number): void {
     postedStars.delete(token + '\0' + String(score));
 }
 
+// The star whose pointerdown has just sent: the click of that SAME press never sends, also when
+// the answer was a refusal and came before the finger was lifted. A keyboard click has detail 0.
+let pressed: string | null = null;
+
 /** D16/D17: the CSAT star row inline — a radiogroup; the thread simply carries on after it (BR-04). */
 export const StarRow: FunctionComponent<{
     token: string;
@@ -291,9 +295,14 @@ export const StarRow: FunctionComponent<{
                     class="nlw-star"
                     onPointerDown={(event) => {
                         if (event.button !== 0) return;
+                        pressed = token + '\0' + String(n);
                         postStar(token, n, onStar);
                     }}
-                    onClick={() => postStar(token, n, onStar)}
+                    onClick={(event) => {
+                        const samePress = event.detail > 0 && pressed === token + '\0' + String(n);
+                        pressed = null;
+                        if (!samePress) postStar(token, n, onStar);
+                    }}
                 >
                     ★
                 </button>

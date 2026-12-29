@@ -386,9 +386,11 @@ test('row 20 · NFR-01: a burst of live signals costs a read a second, not one e
         timeout: 30_000,
     });
     const reads: number[] = [];
-    page.on('request', (r) => {
+    // The browser's own clock: the harness below blocks this process, so everything that happens
+    // meanwhile would get the same moment here.
+    page.on('requestfinished', (r) => {
         if (r.method() === 'GET' && /\/api\/widget\/v1\/messages$/.test(r.url()))
-            reads.push(Date.now());
+            reads.push(r.timing().startTime);
     });
     let frames = 0;
     page.on('websocket', (socket) =>
@@ -412,16 +414,19 @@ test('row 20 · NFR-01: a burst of live signals costs a read a second, not one e
     });
     await page.waitForTimeout(3000); // what is still on its way
     expect(frames, 'no burst: this would prove nothing').toBeGreaterThan(20);
+    reads.sort((a, b) => a - b);
     for (let i = 0; i + 5 < reads.length; i++)
         expect(reads[i + 5]! - reads[i]!, 'more than five reads in three seconds').toBeGreaterThan(
             3000,
         );
 
-    // The server refuses one page of history (its own words: too many requests).
-    let refuse = true;
+    // One page of history never gets an answer, the next one the server refuses (its own words:
+    // too many requests), the third one works.
+    let asked = 0;
     await page.route('**/api/widget/v1/messages?cursor=*', async (route) => {
-        if (!refuse) return route.continue();
-        refuse = false;
+        asked++;
+        if (asked === 1) return; // hangs
+        if (asked > 2) return route.continue();
         await route.fulfill({
             status: 429,
             headers: { 'Retry-After': '1' },
@@ -432,6 +437,11 @@ test('row 20 · NFR-01: a burst of live signals costs a read a second, not one e
     const earlier = again.locator('[data-role=load-earlier]');
     const before = await again.locator('[data-message]').count();
     await earlier.click();
+    await expect(earlier).toHaveAttribute('aria-disabled', 'true');
+    await expect(earlier).toHaveText('Try again', { timeout: 20_000 });
+    await earlier.click();
+    await expect.poll(() => asked).toBe(2);
+    await expect(earlier).toHaveAttribute('aria-disabled', 'false');
     await expect(earlier).toHaveText('Try again');
     await earlier.click();
     await expect

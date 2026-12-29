@@ -48,13 +48,21 @@ export function merge(page: Message[]): Message[] {
 
 let walked = false; // 13c P-FOLD: once the visitor walks into history, the tail poll must not clobber the walk's cursor
 
+// A request that hangs must not keep the control blocked: after this long it counts as failed.
+const EARLIER_WITHIN_MS = 15_000;
+
 /** One page of history. `false` = the server refused or could not be reached: the caller says so, and the control stays. */
 export async function loadEarlier(api: WidgetApi): Promise<boolean> {
     const cursor = earlierCursor.value;
     if (!cursor || loadingEarlier.value) return true; // a second press asks for the same page
     loadingEarlier.value = true;
     try {
-        const page = await api.messages(cursor);
+        const page = await Promise.race([
+            api.messages(cursor),
+            new Promise<null>((resolve) =>
+                window.setTimeout(() => resolve(null), EARLIER_WITHIN_MS),
+            ),
+        ]);
         earlierFailed.value = !page;
         if (!page) return false;
         walked = true;
@@ -87,9 +95,9 @@ export async function sync(api: WidgetApi): Promise<boolean> {
 }
 
 // A socket frame says "something changed", never what: one read answers all the frames
-// before it. Without a floor, a busy conversation (a burst of replies and their delivery
-// states) read the page some 14 times a second, spent the visitor's own request budget
-// (widget.rate.requests_per_minute) in seconds, and the next thing they pressed was refused.
+// before it. Without a floor every signal was a read (40 replies: 40 reads in about a second).
+// That spent the visitor's own request budget (widget.rate.requests_per_minute) in
+// seconds, and the next thing they pressed was refused.
 const WAKE_EVERY_MS = 1000;
 let wokeAt = -WAKE_EVERY_MS;
 let waking: Promise<boolean> | null = null;

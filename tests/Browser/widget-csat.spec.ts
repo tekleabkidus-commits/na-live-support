@@ -46,11 +46,16 @@ test('D16: a rating the server could not take is not lost in silence — the sam
     await expect(stars).toHaveCount(5, { timeout: 20000 });
 
     const answers: number[] = [];
+    let sent = 0;
+    page.on('request', (r) => {
+        if (r.method() === 'POST' && r.url().includes('/api/widget/v1/csat')) sent++;
+    });
     page.on('response', (r) => {
         if (r.url().includes('/api/widget/v1/csat')) answers.push(r.status());
     });
+    let refuse = true;
     await page.route('**/api/widget/v1/csat', async (route) => {
-        if (answers.length > 0) return route.continue();
+        if (!refuse) return route.continue();
         await route.fulfill({
             status: 429,
             contentType: 'application/problem+json',
@@ -58,14 +63,25 @@ test('D16: a rating the server could not take is not lost in silence — the sam
             headers: { 'Access-Control-Allow-Origin': '*' },
         });
     });
-    await stars.nth(4).press('Enter'); // one event; a mouse press is two (down, click)
-    await expect.poll(() => answers[0], { timeout: 10000 }).toBe(429);
+    await stars.nth(4).press('Enter');
+    await expect.poll(() => answers, { timeout: 10000 }).toEqual([429]);
     await expect(panel.getByRole('log')).toContainText('Something on our side is down');
+    // the refusal comes back while the button is still held down: one press is still one request
+    await stars.nth(4).hover();
+    await page.mouse.down();
+    await expect.poll(() => answers, { timeout: 10000 }).toEqual([429, 429]);
+    await page.waitForTimeout(300);
+    await page.mouse.up();
+    await page.waitForTimeout(1000);
+    expect(sent).toBe(2);
+
+    refuse = false;
     await stars.nth(4).click();
-    await expect.poll(() => answers.length, { timeout: 10000 }).toBe(2);
-    expect(answers[1]).toBeLessThan(300);
+    await expect.poll(() => answers.length, { timeout: 10000 }).toBe(3);
+    expect(answers[2]).toBeLessThan(300);
     // taken now: one more press on the same star sends nothing
     await stars.nth(4).click();
     await page.waitForTimeout(1000);
-    expect(answers).toHaveLength(2);
+    expect(sent).toBe(3);
+    expect(answers).toHaveLength(3);
 });
