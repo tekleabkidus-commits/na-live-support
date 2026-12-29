@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Customers\Merge;
 
 use App\Domain\Conversations\Realtime\RealtimePusher;
+use App\Domain\Customers\Rg\RgFlagService;
 use App\Domain\Customers\Rollups\CustomerRollups;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -63,6 +64,8 @@ final class CustomerMerge
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
         private readonly RealtimePusher $realtime,
+        private readonly RgFlagService $rg,
+        private readonly MergeLock $lock,
     ) {}
 
     /**
@@ -76,7 +79,17 @@ final class CustomerMerge
             throw new InvalidArgumentException('a merge requires a reason (SEC-02)');
         }
 
+        return $this->lock->hold([$survivorId, $mergedId], fn (): string => $this->run($survivorId, $mergedId, $fieldChoices, $reason, $actorId, $onChunk));
+    }
+
+    /**
+     * @param  array<string, 'survivor'|'merged'>  $fieldChoices
+     * @param  callable(string): void|null  $onChunk
+     */
+    private function run(string $survivorId, string $mergedId, array $fieldChoices, string $reason, string $actorId, ?callable $onChunk): string
+    {
         $plan = $this->planner->build($survivorId, $mergedId);
+        [$survivorId, $mergedId] = [$plan['survivor']->id, $plan['merged']->id];
 
         // Resolve the field choices against the live diff.
         $applied = [];
@@ -162,7 +175,25 @@ final class CustomerMerge
      */
     public function compensate(string $snapshotId): void
     {
-        $snapshot = $this->restore($snapshotId);
+        // A plain query first, before any transaction. When the connection was lost inside a chunk, this
+        // query makes Laravel connect again. A BEGIN cannot: on the dead connection it answers "There is
+        // already an active transaction", which Laravel does not read as a lost connection.
+        if (DB::table('customer_merge_snapshots')->where('id', $snapshotId)->doesntExist()) {
+            return;
+        }
+
+        $snapshot = DB::transaction(function () use ($snapshotId): ?object {
+            $snapshot = $this->restore($snapshotId);
+            if ($snapshot !== null) {
+                // A flag set on the survivor while the chunks ran may come from a conversation that goes
+                // back now, so the merged profile gets it as well. An older one is the survivor's own.
+                /** @var array{requested_by: string} $payload */
+                $payload = json_decode($snapshot->payload, true, 512, JSON_THROW_ON_ERROR);
+                $this->rg->carry($snapshot->survivor_id, $snapshot->merged_id, $payload['requested_by'], 'merge_compensated', setAfter: $snapshot->created_at);
+            }
+
+            return $snapshot;
+        });
         if ($snapshot === null) {
             return;
         }
@@ -181,12 +212,12 @@ final class CustomerMerge
      * snapshot lists; stamps undone_at; NO audit, NO rollups — callers own
      * attribution and recompute.
      *
-     * @return object{id: string, survivor_id: string, merged_id: string, payload: string}|null
+     * @return object{id: string, survivor_id: string, merged_id: string, payload: string, created_at: string}|null
      */
     public function restore(string $snapshotId): ?object
     {
-        /** @var object{id: string, survivor_id: string, merged_id: string, payload: string}|null $snapshot */
-        $snapshot = DB::table('customer_merge_snapshots')->where('id', $snapshotId)->first(['id', 'survivor_id', 'merged_id', 'payload']);
+        /** @var object{id: string, survivor_id: string, merged_id: string, payload: string, created_at: string}|null $snapshot */
+        $snapshot = DB::table('customer_merge_snapshots')->where('id', $snapshotId)->first(['id', 'survivor_id', 'merged_id', 'payload', 'created_at']);
         if ($snapshot === null) {
             return null;
         }
@@ -261,6 +292,10 @@ final class CustomerMerge
                     $notes->addSystemNote($conversation, __('customers.merge.linked_work_note'));
                 }
             }
+
+            // Flagged on either side = flagged after the merge. Read here, not from the plan: the flag
+            // can be set while the chunks run.
+            $this->rg->carry($mergedId, $survivorId, $actorId, 'merge');
 
             DB::table('customers')->where('id', $mergedId)->update(['merged_into_id' => $survivorId]);
 

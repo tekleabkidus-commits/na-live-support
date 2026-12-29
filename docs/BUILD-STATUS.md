@@ -434,6 +434,28 @@ page before it was drawn. `inbox-realtime:534` began to look for the "reconnecti
 **Proven.** Four are red when the bad moment is forced and green after the repair. `FailoverDrillTest` was not reproduced in 185
 local tries; the CI log shows the reversed order. Output: `docs/evidence/five-more-unstable-tests/`.
 
+## LAUNCH PREP — THE RG FLAG STAYS WITH THE PERSON (2026-12-29; Doc 08 FR-10 to FR-15, BR-03, EC-04, EC-06; not a document close-out)
+
+**Built** (the interim ruling is in `docs/ANSWERS-FROM-DOC-AUTHOR.md`)
+- **Merge, undo of a merge, unlink:** the flag goes with the person. The surviving profile is flagged if either side was;
+  an unlinked profile has the flag of the profile it came from; an undo looks at the flag of today. Every carried flag
+  has its own history row and audit entry. The answers to the staff member are the same with and without a flag.
+- **Clear and set:** a clear on the surviving profile also clears the profiles merged into it. A set or a clear through the
+  old id of a merged profile goes to the surviving profile; if an undo ends in the same moment, it goes to the restored one.
+  The surviving profile shows the history of all of them.
+- **One at a time:** a merge, an undo and an unlink of the same profile never run together; the second one is refused at
+  the start with a neutral sentence. It is a PostgreSQL session lock, like the one of the lane workers (ADR 0027). A
+  profile cannot be merged into itself.
+- **A failed merge** is undone also after the database connection was lost.
+
+**Proven** — `RgFlagSurvivesTest.php`, `MergeOverlapTest.php` and `MergeLostConnectionTest.php` in
+`tests/Feature/Customers`. The last one ends the real database session inside a chunk (conversations, tickets, identities,
+last step) and looks at both profiles.
+
+**Open** — the new Amharic sentence (`merge.running` in `lang/am/customers.php`) needs a native reader. The lock ends with
+its connection: when the connection is lost, the undo of the failed merge runs without it. No test stops a whole process in
+the middle of a merge.
+
 ## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
 
 Owner ruling: show the Telegram customer's name in the inbox list and in the open ticket; a name typed by staff
@@ -624,6 +646,26 @@ violation on Staff (page and two dialogs) or Organization. That walk is NOT a co
   rating is ignored; a failed send is not retried; touching a star while scrolling sends a rating.
 - `widget-csat.spec.ts` is flaky (one of two CI runs on PR #1 failed on it alone). Not disabled, not weakened.
 - The new Amharic text is machine-written and waits for native review.
+
+## LAUNCH PREP — MORE PROOF THAT COMPANIES STAY APART (2026-12-29; tests only; Doc 01 AC-01/AC-02/SEC-06, CLAUDE.md N-01, N-02, N-05, N-13, C-10)
+
+No product code changed.
+
+**Proven now**
+- `TenantTableProtectionTest`: every table and partition with a `tenant_id`, and `tenants` itself, has row-level security enabled and
+  forced, and one tenant policy for reading and writing. It reads the database, not a list, so a new table is checked too. The
+  application's database role cannot bypass it.
+- `CrossTenantDoorsTest`: a staff member of company A sends an id of company B to seven doors and to the bulk door. The answer is the
+  same as for an id that does not exist, and company B never changes. A bulk request leaves such an id out, counts it as skipped and
+  does the rest; with no other id it is refused and nothing changes. The inbox doors count the attempt (C-10).
+- `GrantPhysicsTest`: changing or deleting a row of `audit_log` is refused by the database, tried on the company's own row.
+- `ForgedTenantIdFuzzTest`: all 500 forged requests reach the application, 167 in the body, 167 in the query, 166 in a header.
+  **Corrected:** before, the 167 body requests were refused earlier and skipped, so 333 were checked, not 500.
+- `CrossTenantAccessTest`: says now that its read loop proves something for the ten tables it fills, and checks that they are filled.
+
+**Not proven:** not every public endpoint, so AC-01 stays partial. The door tests prove the outcome with both layers on; each layer
+alone is `TwoLayerIndependenceTest`. The refusal to start with a login that can bypass row-level security is `DatabaseLoginGuardTest`.
+Output, also of each test failing when its protection is taken away: `docs/evidence/isolation-proofs/`.
 
 ## LAUNCH PREP — PASSWORD AND INVITATION MAILS WAIT ENCRYPTED (2026-12-29; CLAUDE.md C-13, Doc 02 SEC-02/FR-17; advisor ruling)
 
