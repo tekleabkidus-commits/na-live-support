@@ -65,7 +65,7 @@ final class BulkJobsController extends Controller
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage());
         }
 
-        $count = count(array_unique($input['ticket_ids']));
+        $count = DB::table('ticket_bulk_job_items')->where('bulk_job_id', $jobId)->count();
 
         $audit->record(
             actionKey: 'inbox.bulk_submitted',
@@ -76,7 +76,7 @@ final class BulkJobsController extends Controller
             actorId: $user->identifier(),
         );
 
-        return new JsonResponse(['resolved' => $count, 'skipped' => 0, 'bulk_job_ids' => [$jobId]], 201);
+        return new JsonResponse(['resolved' => $count, 'skipped' => count(array_unique($input['ticket_ids'])) - $count, 'bulk_job_ids' => [$jobId]], 201);
     }
 
     public function index(Request $request): JsonResponse
@@ -115,23 +115,25 @@ final class BulkJobsController extends Controller
             }
         }
 
-        /** @var array<string, list<array{number: int, reason: string|null}>> $failures */
+        /** @var array<string, list<array{number: int|null, reason: string|null}>> $failures */
         $failures = [];
         if ($jobIds !== []) {
             // The ticket NUMBER is immutable identity (C-01's per-tenant
             // counter), joined from the owning row — this is a progress read
             // over the bulk module's own tables, not a list read (T-08's
             // read-model rule governs lists; numbers are not list state).
-            /** @var list<object{bulk_job_id: string, number: int, failure_reason: string|null}> $failedRows */
+            /** @var list<object{bulk_job_id: string, ticket_id: string, number: int, failure_reason: string|null}> $failedRows */
             $failedRows = DB::table('ticket_bulk_job_items as i')
                 ->join('tickets as t', 't.id', '=', 'i.ticket_id')
                 ->whereIn('i.bulk_job_id', $jobIds)
                 ->where('i.status', 'failed')
                 ->orderBy('i.position')
-                ->get(['i.bulk_job_id', 't.number', 'i.failure_reason'])
+                ->get(['i.bulk_job_id', 'i.ticket_id', 't.number', 'i.failure_reason'])
                 ->all();
+            // A ticket outside the person's scope by now keeps its reason, not its number (Doc 03 FR-03).
+            $visible = array_flip($this->scope->visibleIds($user, array_map(static fn (object $row): string => $row->ticket_id, $failedRows)));
             foreach ($failedRows as $row) {
-                $failures[$row->bulk_job_id][] = ['number' => (int) $row->number, 'reason' => $row->failure_reason];
+                $failures[$row->bulk_job_id][] = ['number' => isset($visible[$row->ticket_id]) ? (int) $row->number : null, 'reason' => $row->failure_reason];
             }
         }
 

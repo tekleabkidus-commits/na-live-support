@@ -23,7 +23,7 @@ type BulkJob = {
     failed_count: number;
     done: number;
     cancel_requested: boolean;
-    failed: { number: number; reason: string | null }[];
+    failed: { number: number | null; reason: string | null }[];
 };
 
 const props = defineProps<{
@@ -59,6 +59,8 @@ const running = computed(
     () => jobs.value.length === 0 || jobs.value.some((j) => j.status !== 'completed'),
 );
 const failedRows = computed(() => jobs.value.flatMap((j) => j.failed));
+// A row without a number is outside this person's scope by now: the server would not retry it.
+const retryable = computed(() => failedRows.value.filter((row) => row.number !== null).length);
 const stopRequested = computed(() => jobs.value.some((j) => j.cancel_requested));
 
 const fill = (key: string, replacements: Record<string, string>): string => {
@@ -252,13 +254,13 @@ async function retryFailed(): Promise<void> {
                 :style="{ background: 'var(--ds-inset-bg)', borderColor: 'var(--ds-border-soft)' }"
             >
                 <li
-                    v-for="row in failedRows"
-                    :key="row.number"
+                    v-for="(row, index) in failedRows"
+                    :key="index"
                     class="text-[11px]"
                     :data-failed-number="row.number"
                 >
                     <span class="font-semibold" :style="{ color: 'var(--ds-danger-strong)' }">
-                        ✕ #{{ row.number }}
+                        ✕{{ row.number === null ? '' : ` #${row.number}` }}
                     </span>
                     <span class="block" :style="{ color: 'var(--ds-text-secondary)' }">
                         {{ reasonLabel(row.reason) }}
@@ -282,7 +284,7 @@ async function retryFailed(): Promise<void> {
                     {{ stopRequested ? t.stopping : t.stop }}
                 </button>
                 <button
-                    v-if="!running && failedCount > 0"
+                    v-if="!running && retryable > 0"
                     type="button"
                     data-testid="bulk-progress-retry"
                     class="min-h-[44px] rounded-md border px-3 text-xs font-semibold"
@@ -290,7 +292,7 @@ async function retryFailed(): Promise<void> {
                     :disabled="busy"
                     @click="void retryFailed()"
                 >
-                    {{ fill('retry_failed', { count: String(failedCount) }) }}
+                    {{ fill('retry_failed', { count: String(retryable) }) }}
                 </button>
             </div>
         </div>

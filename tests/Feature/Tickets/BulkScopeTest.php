@@ -134,27 +134,130 @@ it('"Retry the N that failed" leaves out a ticket that is no longer in the scope
     asTenant($tenant, fn () => expect(DB::table('ticket_bulk_job_items')->where('bulk_job_id', $retry->json('bulk_job_ids.0'))->pluck('ticket_id')->all())->toBe([$stays->identifier()]));
 });
 
-it('"select all" counts and changes only the tickets inside the scope, whatever list name the browser sends', function (): void {
-    [$tenant] = ticketFixture('open');
+it('"select all" takes the NAME of a list, never its stored key, and counts and changes only the person\'s own scope', function (): void {
+    [$tenant, , $unassigned] = ticketFixture('open');
     activateTenant($tenant);
     $actor = bulkScopeActor('Own', 'Bulk Scope Select');
+    $lead = bulkScopeActor('All', 'Bulk Scope Select Lead');
     $colleague = User::factory()->create();
     [$mine] = inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), 'sel-mine'), 'open', ['assignee_id' => $actor->identifier()]);
     [$theirs] = inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), 'sel-theirs'), 'open', ['assignee_id' => $colleague->identifier()]);
-    foreach ([$mine, $theirs] as $ticket) {
+    foreach ([$mine, $theirs, $unassigned] as $ticket) {
         app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($ticket->identifier());
     }
 
-    $mint = fn (string $key) => $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/selections', ['view_key' => $key]);
-    expect($mint('my_open:'.$colleague->identifier())->status())->toBe(422, 'a colleague\'s own list was counted for me');
+    $mint = fn (User $who, string $view) => $this->actingAs($who, 'staff')->postJson('https://localhost/inbox/selections', ['view_key' => $view]);
 
-    $token = $mint('my_open:'.$actor->identifier());
-    $token->assertStatus(201);
+    // The stored keys of other people's lists and scopes: refused for everybody, also for scope All.
+    foreach (['my_open:'.$colleague->identifier(), 'unassigned:scope:all', 'my_open:'.$lead->identifier()] as $key) {
+        expect($mint($lead, $key)->status())->toBe(422, "the stored key {$key} was accepted from the browser");
+    }
+    // The company's unassigned tickets are not inside scope Own.
+    expect($mint($actor, 'unassigned')->status())->toBe(422);
+    expect($mint($lead, 'unassigned')->assertStatus(201)->json('count'))->toBe(1);
+
+    // "My open" means the person who asks.
+    $token = $mint($actor, 'my_open')->assertStatus(201);
     expect($token->json('count'))->toBe(1);
     $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/selections/'.$token->json('id').'/execute', ['action' => 'priority', 'params' => ['priority' => 'urgent']])->assertOk();
 
     asTenant($tenant, fn () => expect(DB::table('tickets')->where('id', $mine->identifier())->value('priority'))->toBe('urgent')
-        ->and(DB::table('tickets')->where('id', $theirs->identifier())->value('priority'))->toBe('normal'));
+        ->and(DB::table('tickets')->whereIn('id', [$theirs->identifier(), $unassigned->identifier()])->pluck('priority')->unique()->all())->toBe(['normal']));
+});
+
+it('one ticket that is no longer mine, or does not exist, does not stop the group: the others are done and the answer counts what was left out', function (): void {
+    [$tenant, , $hidden] = ticketFixture('open');
+    activateTenant($tenant);
+    $actor = bulkScopeActor('Own', 'Bulk Scope Mixed');
+    [$mine] = inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), 'mixed-mine'), 'open', ['assignee_id' => $actor->identifier()]);
+    $send = fn (array $ids) => $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/bulk', ['action' => 'priority', 'ticket_ids' => $ids, 'params' => ['priority' => 'urgent']]);
+
+    foreach ([$hidden->identifier(), (string) Str::uuid7()] as $other) {
+        $answer = $send([$other, $mine->identifier()])->assertStatus(201);
+        expect([$answer->json('resolved'), $answer->json('skipped')])->toBe([1, 1]);
+        asTenant($tenant, fn () => expect(DB::table('ticket_bulk_job_items')->where('bulk_job_id', $answer->json('bulk_job_ids.0'))->pluck('ticket_id')->all())->toBe([$mine->identifier()]));
+    }
+    asTenant($tenant, fn () => expect(DB::table('tickets')->where('id', $mine->identifier())->value('priority'))->toBe('urgent')
+        ->and(DB::table('tickets')->where('id', $hidden->identifier())->value('priority'))->toBe('normal'));
+});
+
+it('"select all" under the filter bar takes only what the filter shows, at the count and at the action', function (): void {
+    [$tenant] = ticketFixture('open');
+    activateTenant($tenant);
+    $actor = bulkScopeActor('Own', 'Bulk Scope Filter');
+    [$high] = inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), 'filter-high'), 'open', ['assignee_id' => $actor->identifier(), 'priority' => 'high']);
+    [$normal] = inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), 'filter-normal'), 'open', ['assignee_id' => $actor->identifier()]);
+    foreach ([$high, $normal] as $ticket) {
+        app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($ticket->identifier());
+    }
+    $mint = fn (array $filters) => $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/selections', ['view_key' => 'my_open', 'filters' => $filters]);
+
+    $token = $mint(['priority' => ['high']])->assertStatus(201);
+    expect($token->json('count'))->toBe(1)
+        ->and($mint(['no_such_filter' => 1])->status())->toBe(422);
+    $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/selections/'.$token->json('id').'/execute', ['action' => 'priority', 'params' => ['priority' => 'urgent']])->assertOk();
+
+    asTenant($tenant, fn () => expect(DB::table('tickets')->where('id', $high->identifier())->value('priority'))->toBe('urgent')
+        ->and(DB::table('tickets')->where('id', $normal->identifier())->value('priority'))->toBe('normal', 'a ticket that the filter hid was changed'));
+});
+
+it('"select all" also works in a saved list, inside the person\'s own scope', function (): void {
+    [$tenant] = ticketFixture('open');
+    activateTenant($tenant);
+    $actor = bulkScopeActor('Own', 'Bulk Scope Saved');
+    [$mine] = inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), 'saved-mine'), 'open', ['assignee_id' => $actor->identifier(), 'priority' => 'high']);
+    [$hidden] = inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), 'saved-hidden'), 'open', ['priority' => 'high']);
+    foreach ([$mine, $hidden] as $ticket) {
+        app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($ticket->identifier());
+    }
+    $viewId = (string) Str::uuid7();
+    DB::table('inbox_saved_views')->insert([
+        'id' => $viewId, 'tenant_id' => $tenant->identifier(), 'name' => 'Fixture High', 'owner_user_id' => $actor->identifier(),
+        'filters' => json_encode(['priority' => ['high']], JSON_THROW_ON_ERROR),
+    ]);
+
+    $token = $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/selections', ['view_key' => 'saved:'.$viewId])->assertStatus(201);
+    expect($token->json('count'))->toBe(1);
+});
+
+it('a Team Leader cannot pull a ticket of another department into their own with a group transfer', function (): void {
+    [$tenant, , $elsewhere] = ticketFixture('open');
+    activateTenant($tenant);
+    $leader = bulkScopeActor('Dept', 'Bulk Scope Leader');
+    [$ours, $theirs] = asTenant($tenant, function () use ($tenant, $leader, $elsewhere): array {
+        $ours = departmentFixture('Leader Department');
+        $theirs = departmentFixture('Other Department');
+        DB::table('user_departments')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenant->identifier(), 'user_id' => $leader->identifier(), 'department_id' => $ours, 'kind' => 'direct']);
+        DB::table('tickets')->where('id', $elsewhere->identifier())->update(['department_id' => $theirs]);
+
+        return [$ours, $theirs];
+    });
+
+    $this->actingAs($leader, 'staff')->postJson('https://localhost/inbox/bulk', [
+        'action' => 'transfer', 'ticket_ids' => [$elsewhere->identifier()], 'params' => ['department_id' => $ours],
+    ])->assertStatus(422);
+
+    asTenant($tenant, fn () => expect(DB::table('tickets')->where('id', $elsewhere->identifier())->value('department_id'))->toBe($theirs));
+});
+
+it('the progress list shows no number of a ticket that is outside the scope by now — the reason stays', function (): void {
+    [$tenant] = ticketFixture('open');
+    activateTenant($tenant);
+    $actor = bulkScopeActor('Own', 'Bulk Scope Numbers');
+    $owned = fn (string $key): Ticket => inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), $key), 'open', ['assignee_id' => $actor->identifier()])[0];
+    $left = $owned('bulk-number-left');
+    $stays = $owned('bulk-number-stays');
+
+    // Both fail: an open ticket cannot be closed.
+    $job = $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/bulk', ['action' => 'close', 'ticket_ids' => [$left->identifier(), $stays->identifier()]])->assertStatus(201)->json('bulk_job_ids.0');
+    asTenant($tenant, fn () => DB::table('tickets')->where('id', $left->identifier())->update(['assignee_id' => User::factory()->create()->identifier()]));
+
+    $answer = $this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/bulk-jobs?ids[]='.$job)->assertOk();
+    expect($answer->json('jobs.0.failed_count'))->toBe(2)
+        ->and($answer->json('jobs.0.failed'))->toBe([
+            ['number' => null, 'reason' => 'illegal_transition'],
+            ['number' => (int) $stays->getAttribute('number'), 'reason' => 'illegal_transition'],
+        ]);
 });
 
 it('Doc 11 BR-02 / N-11: no group action takes a ticket out of the gambling-help queue — not even by an RG-permitted person, and the reason does not name the queue', function (string $action): void {

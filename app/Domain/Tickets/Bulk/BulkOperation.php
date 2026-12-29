@@ -57,7 +57,10 @@ final class BulkOperation
             throw new DomainException(sprintf('FR-25 caps a batch at %d tickets; this one has %d. Split the selection.', self::MAX_ITEMS, count($ids)));
         }
 
-        if (count($this->scope->visibleIds($actor, $ids)) !== count($ids)) {
+        // A ticket outside the scope and one that does not exist are left out alike (C-10): one that
+        // left while the person was choosing never blocks the others (FR-25's partial success).
+        $ids = $this->scope->visibleIds($actor, $ids);
+        if ($ids === []) {
             throw new DomainException('the selection contains tickets that do not exist here (FR-25).');
         }
 
