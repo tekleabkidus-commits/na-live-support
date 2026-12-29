@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 /*
 |--------------------------------------------------------------------------
-| Doc 08 FR-11/FR-13/EC-04 — one merge or undo at a time for a profile
+| Doc 08 FR-10/FR-11/FR-13/EC-04 — one merge, undo or unlink at a time for a profile
 |--------------------------------------------------------------------------
 |
 | The second request runs on a second database connection, as it does in real life. It cannot see this
@@ -112,6 +112,35 @@ it('while somebody else merges one of the two profiles, a merge cannot be undone
     $undo();
     expect(mergedInto($s['b']))->toBeNull();
 })->with(['a', 'b']);
+
+it('while somebody else merges a profile, its identity cannot be unlinked: the page gets the same sentence, nothing moves, and afterwards it works', function (): void {
+    $s = overlapScene();
+    $tenant = App\Models\Tenant::query()->findOrFail(DB::table('customers')->where('id', $s['a'])->value('tenant_id'));
+    activateTenant($tenant);
+    $actor = ticketActor(['customers.identity.unlink']);
+    $identity = (string) new Symfony\Component\Uid\UuidV7;
+    DB::table('customer_identities')->insert([
+        'id' => $identity, 'tenant_id' => $actor->tenant_id, 'customer_id' => $s['a'], 'channel' => 'telegram', 'external_user_id' => 'chat-a',
+        'type' => 'telegram', 'value' => 'chat-a', 'source' => 'channel_auto', 'metadata' => '{}', 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    $unlink = fn () => $this->actingAs($actor, 'staff')->postJson('https://localhost/api/staff/customers/'.$s['a'].'/identities/'.$identity.'/unlink', ['reason' => 'fixture: shared account', 'confirm' => 'UNLINK']);
+
+    $answer = null;
+    secondRequest(function () use ($s, $unlink, &$answer): void {
+        app(MergeLock::class)->hold([$s['a']], function () use ($unlink, &$answer): void {
+            DB::setDefaultConnection('pgsql');
+            try {
+                $answer = $unlink();
+            } finally {
+                DB::setDefaultConnection('pgsql_second');
+            }
+        });
+    });
+    $answer->assertStatus(422)->assertJsonPath('detail', __('customers.merge.running'));
+
+    bindTenant($tenant);
+    $unlink()->assertOk()->assertJsonPath('moved_conversations', 1);
+});
 
 it('a merge that failed, was refused or has ended holds nothing any more', function (): void {
     $s = overlapScene();

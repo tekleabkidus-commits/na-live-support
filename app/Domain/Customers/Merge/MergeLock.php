@@ -5,10 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Customers\Merge;
 
 use Illuminate\Support\Facades\DB;
-use InvalidArgumentException;
 
 /**
- * One merge or undo at a time for a profile. A merge commits in chunks (T-03), so no transaction covers it
+ * One merge, undo or unlink at a time for a profile. A merge commits in chunks (T-03), so no transaction covers it
  * from start to end; without this, a second one could plan with data the first is still moving, and the
  * chain law (MergePlan) would be asked too early.
  *
@@ -35,7 +34,7 @@ final class MergeLock
                 /** @var object{locked: bool} $row */
                 $row = DB::selectOne('SELECT pg_try_advisory_lock(?, hashtext(?)) AS locked', [self::NAMESPACE, $id]);
                 if (! $row->locked) {
-                    throw new InvalidArgumentException((string) __('customers.merge.running'));
+                    throw new MergeRunning;
                 }
                 $held[] = $id;
             }
