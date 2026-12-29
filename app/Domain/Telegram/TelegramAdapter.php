@@ -134,6 +134,8 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
                 // attribution CONTRACT gap is escalated at the step-5
                 // checkpoint; the detection is proven here regardless.
                 'owner_phone' => $ownerPhone,
+                // FR-12: null = the original. Orders an update that is tried again late.
+                'edit_date' => is_int($message['edit_date'] ?? null) ? $message['edit_date'] : null,
             ],
             occurredAt: CarbonImmutable::createFromTimestamp($date, 'UTC'),
             dedupeKey: sprintf('%s:%d', $botKey, $updateId), // FR-11

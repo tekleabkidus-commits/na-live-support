@@ -109,6 +109,18 @@ onMounted(() => {
                     emit('connection-alerts', body.connection_alerts ?? []);
                 }
             });
+        } else {
+            // Doc 05 FR-09: no heartbeat for somebody who is not online — but the red banner is
+            // for everyone, so ask for it alone. A failed answer changes nothing.
+            void fetch('/inbox/status', { headers: { Accept: 'application/json' } })
+                .then(async (response) => {
+                    if (!response.ok) return;
+                    const body = (await response.json()) as {
+                        connection_alerts?: ConnectionAlert[];
+                    };
+                    emit('connection-alerts', body.connection_alerts ?? []);
+                })
+                .catch(() => undefined);
         }
     }, 30_000);
     window.addEventListener('mousemove', resetIdle, { passive: true });

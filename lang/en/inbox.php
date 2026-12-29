@@ -377,6 +377,7 @@ return [
         'row_connection_revoked' => 'Telegram account :account is disconnected — messages do not arrive',
         'row_connection_pending' => 'Telegram account :account is waiting for confirmation — its messages do not arrive',
         'row_connection_unstable' => 'Telegram account :account keeps switching on and off',
+        'row_connection_removed' => 'A Telegram account that waited for confirmation or had a problem was removed',
         'just_now' => 'just now',
         'minutes_ago' => ':count min ago',
         'hours_ago' => ':count h ago',

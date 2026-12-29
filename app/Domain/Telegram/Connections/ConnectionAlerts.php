@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\DB;
  * the red banner and the 10-minute bell.
  *
  * One support account counts once: Telegram gives it a new connection id at every reconnect, so
- * its newest connection speaks for it, and one that works silences the old ones. The accounts of
- * an archived bot are history.
+ * its newest connection that has not ended speaks for it. An account nobody ever accepted, and
+ * that is gone, needs nothing; neither do the accounts of an archived bot.
  */
 final class ConnectionAlerts
 {
@@ -60,14 +60,15 @@ final class ConnectionAlerts
         $rows = DB::select(
             <<<'SQL'
                 SELECT * FROM (
-                    SELECT DISTINCT ON (c.bot_id, c.account_user_id)
+                    SELECT DISTINCT ON (c.account_user_id)
                            c.id, c.connection_id, c.account_name, b.username AS bot_username,
                            CASE WHEN c.state = 'paused' AND c.confirmed_at IS NULL THEN 'paused_unconfirmed' ELSE c.state END AS state,
                            c.last_state_changed_at AS since,
                            c.last_state_changed_at <= clock_timestamp() - make_interval(mins => ?) AS overdue
                       FROM telegram_business_connections c
                       JOIN telegram_bots b ON b.id = c.bot_id AND b.status = 'active'
-                     ORDER BY c.bot_id, c.account_user_id, (c.state = 'active') DESC, c.created_at DESC, c.id DESC
+                     WHERE NOT (c.state = 'revoked' AND c.confirmed_at IS NULL)
+                     ORDER BY c.account_user_id, (c.state = 'revoked'), c.created_at DESC, c.id DESC
                 ) newest
                  WHERE state <> 'active'
                  ORDER BY account_name, id

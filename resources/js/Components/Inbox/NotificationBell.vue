@@ -147,7 +147,10 @@ function rowCopy(row: BellRow): string {
 }
 
 function accountCopy(key: string, row: BellRow): string {
-    return (props.t[key] ?? '').replace(':account', row.account_name ?? '');
+    // A rejected account is gone from the system: there is nothing left to name.
+    return row.account_name
+        ? (props.t[key] ?? '').replace(':account', row.account_name)
+        : (props.t.row_connection_removed ?? '');
 }
 
 function openRow(row: BellRow): void {

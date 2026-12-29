@@ -273,9 +273,18 @@ final class MessageRepository
     }
 
     /** The channel's own id for a sent message, recorded once the adapter reports it. */
-    public function recordExternalMessageId(Message $message, string $externalMessageId): void
+    public function recordExternalMessageId(Message $message, string $externalMessageId, ?Conversation $sentOn = null): void
     {
+        $line = $sentOn?->business_connection_id;
+
         Message::query()->whereKey($message->identifier())->update(['external_message_id' => $externalMessageId]);
+        if (is_string($line) && $line !== '') {
+            // The number only means something together with the line that gave it (FR-21).
+            DB::update(
+                "UPDATE messages SET channel_meta = channel_meta || jsonb_build_object('connection_id', ?::text) WHERE id = ?",
+                [$line, $message->identifier()],
+            );
+        }
         $message->refresh();
     }
 
@@ -287,7 +296,8 @@ final class MessageRepository
      * A channel may number its messages per chat, so the same number in another chat is another
      * message. One conversation can also hold several lines (Doc 05 FR-11), each with numbers of
      * its own: an adapter that REPORTS a line is matched on it — the key's presence decides, never
-     * the channel's name (N-20). Outbound rows carry no line; they went out on the current one.
+     * the channel's name (N-20). An outbound row without a line matches nothing there: a customer's
+     * message must never replace a staff reply.
      *
      * @param  array<string, mixed>  $channelMeta
      */
@@ -299,7 +309,7 @@ final class MessageRepository
 
         if (array_key_exists('connection_id', $channelMeta)) {
             $query->whereRaw(
-                "(direction = 'out' OR channel_meta->>'connection_id' IS NOT DISTINCT FROM ?::text)",
+                "channel_meta->>'connection_id' IS NOT DISTINCT FROM ?::text AND (direction = 'in' OR channel_meta->>'connection_id' IS NOT NULL)",
                 [$channelMeta['connection_id']],
             );
         }

@@ -76,7 +76,8 @@ final class ContentLine
             return null;
         }
 
-        $caption = self::text($message['caption'] ?? null);
+        // The customer's own words: whole and as written, like the caption of a photo.
+        $caption = is_string($message['caption'] ?? null) ? trim($message['caption']) : '';
 
         return trim(self::say('other').' '.$caption);
     }

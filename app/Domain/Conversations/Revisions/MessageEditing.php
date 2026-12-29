@@ -54,9 +54,35 @@ final class MessageEditing
         private readonly CapabilityMapProvider $verdicts,
     ) {}
 
-    /** FR-21: a channel-originated edit — revision + new body, original kept. */
-    public function customerEdited(Message $message, ?string $newBody): Message
+    /**
+     * FR-21: a channel-originated edit — revision + new body, original kept.
+     *
+     * @param  int|null  $editDate  when the channel says this text was written (0 = the original);
+     *                              null = the channel does not say. Inbound steps are tried again
+     *                              after a pause, so an older text can arrive after a newer one: it
+     *                              must not come back.
+     */
+    public function customerEdited(Message $message, ?string $newBody, ?int $editDate = null): Message
     {
+        if ($editDate !== null) {
+            return DB::transaction(function () use ($message, $newBody, $editDate): Message {
+                /** @var Message $current */
+                $current = Message::query()->whereKey($message->identifier())->lockForUpdate()->firstOrFail();
+                $applied = $current->channel_meta['edit_date'] ?? null;
+                if ($editDate < (is_int($applied) ? $applied : 0)) {
+                    return $current;
+                }
+                if ($editDate > 0 && $editDate !== $applied) {
+                    DB::update(
+                        "UPDATE messages SET channel_meta = channel_meta || jsonb_build_object('edit_date', ?::bigint) WHERE id = ?",
+                        [$editDate, $current->identifier()],
+                    );
+                }
+
+                return $this->customerEdited($current, $newBody);
+            });
+        }
+
         // C-09/NFR-04: an "edit" that changes nothing is a REDELIVERY, not an
         // edit. At-least-once is assumed everywhere, so a normalizer that
         // committed its row and died before ACKing gets replayed — and without

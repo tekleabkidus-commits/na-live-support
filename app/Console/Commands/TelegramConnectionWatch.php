@@ -32,7 +32,7 @@ final class TelegramConnectionWatch extends Command
         $rung = 0;
         $failed = $this->visitActiveTenants(
             'Doc 05 SEC-04 connection watch: tenants with an account nobody has confirmed',
-            "SELECT tenant_id FROM telegram_business_connections WHERE state IN ('pending', 'paused') AND confirmed_at IS NULL",
+            "SELECT tenant_id FROM telegram_business_connections WHERE state = 'pending' OR (state = 'paused' AND confirmed_at IS NULL)",
             function () use (&$rung): void {
                 foreach (app(ConnectionAlerts::class)->overdueUnconfirmed() as $waiting) {
                     $rung += $this->ring($waiting->id, $waiting->connection_id, $waiting->since) ? 1 : 0;

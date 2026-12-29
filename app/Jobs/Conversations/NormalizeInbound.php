@@ -125,7 +125,9 @@ final class NormalizeInbound implements ShouldQueue
 
         if ($existing !== null) {
             app(\App\Domain\Conversations\Revisions\MessageEditing::class)
-                ->customerEdited($existing, $inbound->body);
+                ->customerEdited($existing, $inbound->body, array_key_exists('edit_date', $inbound->channelMeta)
+                    ? (is_int($inbound->channelMeta['edit_date']) ? $inbound->channelMeta['edit_date'] : 0)
+                    : null);
 
             return;
         }

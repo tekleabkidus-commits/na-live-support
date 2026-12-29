@@ -88,7 +88,9 @@ final class StatusNotificationsController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        return new JsonResponse($this->withAttributionName($this->status->current($user->identifier())));
+        // Doc 05 FR-09: people who are away, or may only read, send no heartbeat; they ask here.
+        return new JsonResponse($this->withAttributionName($this->status->current($user->identifier()))
+            + ['connection_alerts' => app(ConnectionAlerts::class)->forBanner()]);
     }
 
     /**

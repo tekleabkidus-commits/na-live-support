@@ -65,6 +65,16 @@ function repairGrant(bool $canReply = true, bool $enabled = true, string $connec
     ];
 }
 
+/** A staff reply that Telegram accepted as message $number, sent by the real lane. */
+function repairReply(string $conversationId, string $number): Message
+{
+    $conversation = App\Models\Conversation::query()->findOrFail($conversationId);
+    $reply = app(App\Domain\Conversations\Storage\MessageRepository::class)->persistOutbound($conversation, 'agent', (string) User::factory()->create()->getKey(), 'text', 'staff reply');
+    app(App\Domain\Conversations\Storage\MessageRepository::class)->recordExternalMessageId($reply, $number, $conversation);
+
+    return $reply;
+}
+
 /** An account the admin has confirmed: it is active. */
 function repairConfirmed(TelegramBot $bot, string $connection = 'conn-repair-1', int $owner = REPAIR_OWNER): void
 {
@@ -154,6 +164,14 @@ it('content Doc 05 maps to nothing arrives as one readable line, not on the dead
         ->and(MessageDeadLetter::query()->count())->toBe(0);
 })->with('readable content');
 
+it('a long caption is kept whole, as it is for a photo', function (): void {
+    $bot = repairBot();
+    $caption = trim(str_repeat("my deposit did not arrive\n", 30));
+    repairRoute($bot, ['message' => repairMessage(['paid_media' => ['star_count' => 1], 'caption' => $caption])]);
+
+    expect(Message::query()->sole()->body)->toEndWith($caption);
+});
+
 it('N-06: a contact card is plain text — it is never marked as verified and changes nothing about the customer', function (): void {
     $bot = repairBot();
 
@@ -236,6 +254,40 @@ it('FR-12: an edit still edits, in its own chat only', function (): void {
         ->and(DB::table('message_revisions')->count())->toBe(1);
 });
 
+it('FR-21: a message that is tried again late never puts old text back over a newer edit', function (): void {
+    $bot = repairBot();
+
+    // The original failed once and waits; the customer corrects it twice in the meantime.
+    repairRoute($bot, ['edited_message' => ['edit_date' => 1754700200] + repairMessage(['text' => 'send 50'], number: 42)]);
+    repairRoute($bot, ['message' => repairMessage(['text' => 'send 500'], number: 42)]);
+    repairRoute($bot, ['edited_message' => ['edit_date' => 1754700100] + repairMessage(['text' => 'send 5000'], number: 42)]);
+    expect(Message::query()->pluck('body')->all())->toBe(['send 50']);
+
+    repairRoute($bot, ['edited_message' => ['edit_date' => 1754700300] + repairMessage(['text' => 'send 60'], number: 42)]);
+    repairRoute($bot, ['edited_message' => ['edit_date' => 1754700200] + repairMessage(['text' => 'send 50'], number: 42)]);
+    expect(Message::query()->pluck('body')->all())->toBe(['send 60'])
+        ->and(DB::table('message_revisions')->count())->toBe(1);
+});
+
+it('FR-21: a customer message never replaces a staff reply that went out on another support account', function (): void {
+    $bot = repairBot();
+    repairConfirmed($bot);
+    repairConfirmed($bot, 'conn-repair-2', 800901);
+    repairRoute($bot, ['business_message' => repairMessage(['text' => 'hello one'], number: 10, connection: 'conn-repair-1')]);
+
+    $reply = repairReply(Message::query()->sole()->conversation_id, '43');
+    // The other account, and the bot itself, count their own messages: both get to 43 too.
+    repairRoute($bot, ['business_message' => repairMessage(['text' => 'hello two'], number: 43, connection: 'conn-repair-2')]);
+    repairRoute($bot, ['message' => repairMessage(['text' => 'hello bot'], number: 43)]);
+
+    expect(Message::query()->orderBy('id')->pluck('body')->all())->toBe(['hello one', 'staff reply', 'hello two', 'hello bot']);
+
+    // On its own account the reply can still be corrected from the owner's phone.
+    repairRoute($bot, ['edited_business_message' => ['edit_date' => 1754700200, 'from' => ['id' => REPAIR_OWNER, 'is_bot' => false, 'first_name' => 'Support']]
+        + repairMessage(['text' => 'staff reply, corrected'], number: 43, connection: 'conn-repair-1')]);
+    expect($reply->refresh()->body)->toBe('staff reply, corrected');
+});
+
 it('FR-12: a delete marks the message of ITS chat, never the same number in another chat', function (): void {
     $bot = repairBot();
     repairConfirmed($bot);
@@ -286,7 +338,7 @@ it('FS-05: an update whose FIRST step keeps failing is parked with its full payl
     $update = ['update_id' => 777, 'business_message' => repairMessage(['text' => 'do not lose me'], connection: 'conn-repair-1')];
 
     // What the worker does after the last try.
-    $job = new RouteTelegramUpdate($bot->id, $update);
+    $job = new RouteTelegramUpdate($bot->id, $update, '2026-01-02 03:04:05+00');
     expect(method_exists($job, 'failed'))->toBeTrue('the first step has no failure handler — the message would be gone');
     $job->failed(new RuntimeException('database away'));
     bindTenant($bot->tenant_id);
@@ -296,6 +348,7 @@ it('FS-05: an update whose FIRST step keeps failing is parked with its full payl
         ->and($letter->channel_ref_id)->toBe($bot->id)
         ->and($letter->error_message)->toBe('database away')
         ->and($letter->payload['update'])->toEqual($update)
+        ->and(RouteTelegramUpdate::fromParked($bot->id, $letter->payload)->receivedAt)->toBe('2026-01-02 03:04:05+00')
         ->and(Message::query()->count())->toBe(0);
 
     $operator = grantPermissions(User::factory()->create(), ['tickets.reply'], 'Repair Operator');
