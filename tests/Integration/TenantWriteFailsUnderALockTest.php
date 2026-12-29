@@ -26,13 +26,17 @@ require_once __DIR__.'/../Feature/Sms/PipelineSupport.php';
 const SLOW_SCHEMA = 'zz_slow_tenant_write';
 
 /** @param list<string> $alsoSlow */
-function slowTenantWriteFor(string $tenantId, array $alsoSlow = []): void
+function slowTenantWriteFor(string $tenantId, array $alsoSlow = [], bool $onlyOnce = false): void
 {
     $slow = implode(', ', array_map(static fn (string $value): string => "'{$value}'", [$tenantId, ...$alsoSlow]));
     $owner = DB::connection('pgsql_migrator');
     $owner->statement('DROP SCHEMA IF EXISTS '.SLOW_SCHEMA.' CASCADE');
     $owner->statement('CREATE SCHEMA '.SLOW_SCHEMA);
-    $owner->statement('CREATE FUNCTION '.SLOW_SCHEMA.".set_config(n text, v text, l boolean) RETURNS text LANGUAGE plpgsql AS \$\$ BEGIN IF v IN ({$slow}) THEN PERFORM pg_sleep(20); END IF; RETURN pg_catalog.set_config(n, v, l); END \$\$");
+    // A sequence counts also when the statement is ended: with $onlyOnce the second try is quick.
+    $owner->statement('CREATE SEQUENCE '.SLOW_SCHEMA.'.tries');
+    $owner->statement('GRANT USAGE ON SEQUENCE '.SLOW_SCHEMA.'.tries TO app');
+    $when = $onlyOnce ? "AND nextval('".SLOW_SCHEMA.".tries') = 1" : '';
+    $owner->statement('CREATE FUNCTION '.SLOW_SCHEMA.".set_config(n text, v text, l boolean) RETURNS text LANGUAGE plpgsql AS \$\$ BEGIN IF v IN ({$slow}) {$when} THEN PERFORM pg_sleep(20); END IF; RETURN pg_catalog.set_config(n, v, l); END \$\$");
     $owner->statement('GRANT USAGE ON SCHEMA '.SLOW_SCHEMA.' TO app');
 
     $state = 'waiting';
@@ -291,3 +295,102 @@ it('N-01: when the session cannot be emptied either, it is given up: the lock go
         cleanupTenants([$old, $next]);
     }
 });
+
+it('N-01: a CLEAR that fails on a living connection leaves no company in the session', function (bool $canBeEmptied): void {
+    $old = createTenant()->identifier();
+    commitFixtures();
+    $db = DB::connection('pgsql');
+    try {
+        bindTenant($old);
+        $session = (int) $db->scalar('SELECT pg_backend_pid()');
+        slowTenantWriteFor('', onlyOnce: $canBeEmptied);
+        app(App\Support\Tenancy\TenantContext::class)->clear();
+        expect(fn () => app(RlsSession::class)->clear())->toThrow(Illuminate\Database\QueryException::class, '57014');
+
+        expect(tenantsSeenNow()['rows'])->toBe([])
+            ->and((int) $db->scalar('SELECT pg_backend_pid()') === $session)->toBe($canBeEmptied);
+    } finally {
+        dropSlowTenantWrite();
+        $db->disconnect();
+        cleanupTenants([$old]);
+    }
+})->with(['emptied at the second try' => true, 'given up' => false]);
+
+it('N-01: a write that fails because the connection was LOST gives the connection up, also when the framework has a new session already', function (): void {
+    $tenant = createTenant()->identifier();
+    commitFixtures();
+    $db = DB::connection('pgsql');
+    try {
+        bindTenant($tenant);
+        // The framework takes the first failure for a lost connection, makes a new session, and the
+        // same write fails there again.
+        app()->instance(Illuminate\Contracts\Database\LostConnectionDetector::class, new class implements Illuminate\Contracts\Database\LostConnectionDetector
+        {
+            public function causedByLostConnection(Throwable $e): bool
+            {
+                return str_contains($e->getMessage(), '57014');
+            }
+        });
+        slowTenantWriteFor($tenant);
+        $again = true;
+        Event::listen(static function (Illuminate\Database\Events\ConnectionEstablished $event) use (&$again): void {
+            if ($again && $event->connectionName === 'pgsql') {
+                $again = false;
+                $event->connection->getPdo()->exec('SET search_path = '.SLOW_SCHEMA.", pg_catalog, public; SET statement_timeout = '200ms'");
+            }
+        });
+        expect(fn () => app(RlsSession::class)->set($tenant))->toThrow(Illuminate\Database\QueryException::class, '57014')
+            ->and($again)->toBeFalse('the framework made no new session');
+
+        // The company is bound: the next query puts it into the next session.
+        expect(tenantsSeenNow())->toBe(['rows' => [$tenant], 'error' => null]);
+    } finally {
+        dropSlowTenantWrite();
+        $db->disconnect();
+        cleanupTenants([$tenant]);
+    }
+});
+
+it('N-01: a transaction that ends does not bring the company from before it back', function (bool $broken, string $end): void {
+    [$old, $new] = [createTenant()->identifier(), createTenant()->identifier()];
+    commitFixtures();
+    $db = DB::connection('pgsql');
+    try {
+        bindTenant($old);
+        $db->beginTransaction();
+        if ($end === 'savepoint') {
+            $db->beginTransaction();
+        }
+        if ($broken) {
+            try {
+                $db->statement('SELECT 1 / 0');
+            } catch (Illuminate\Database\QueryException) {
+            }
+            expect(fn () => bindTenant($new))->toThrow(Illuminate\Database\QueryException::class, '25P02');
+        } else {
+            bindTenant($new);
+        }
+
+        match ($end) {
+            'commit' => $db->commit(), // PostgreSQL answers the commit of a broken transaction with a rollback
+            default => $db->rollBack(),
+        };
+        if ($end === 'rollback, then the next transaction') {
+            $db->beginTransaction();
+        }
+
+        expect(tenantsSeenNow())->toBe(['rows' => [$new], 'error' => null]);
+
+        // And it stays so when the rest ends as well.
+        while ($db->transactionLevel() > 0) {
+            $db->rollBack();
+        }
+        expect(tenantsSeenNow())->toBe(['rows' => [$new], 'error' => null]);
+    } finally {
+        while ($db->transactionLevel() > 0) {
+            $db->rollBack();
+        }
+        cleanupTenants([$old, $new]);
+    }
+})->with(['a good write' => false, 'a write in a broken transaction' => true])
+    ->with(['rollback', 'rollback, then the next transaction', 'savepoint', 'commit']);
