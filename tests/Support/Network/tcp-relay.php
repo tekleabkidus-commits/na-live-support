@@ -34,7 +34,8 @@ declare(strict_types=1);
 | connection once, as if it came from the server, and the file is removed. That is "an
 | answer that is still on its way to a client that has stopped waiting for it".
 |
-| The file <cut-file>.open always holds the number of client connections that are open.
+| The file <cut-file>.open always holds the number of client connections that are open, and
+| the file <cut-file>.accepted the number that were ever made.
 */
 
 [$listenPort, $targetHost, $targetPort] = [(int) $argv[1], (string) $argv[2], (int) $argv[3]];
@@ -57,6 +58,7 @@ $held = [];
 /** @var array<int, float> $slowUntil connection => the time until which its answers are kept back */
 $slowUntil = [];
 $openWritten = -1;
+$accepted = 0;
 
 while (true) {
     $read = [$server];
@@ -104,6 +106,9 @@ while (true) {
     foreach ($read as $socket) {
         if ($socket === $server) {
             $client = stream_socket_accept($server, 0);
+            if ($client !== false && $cutFile !== null) {
+                file_put_contents($cutFile.'.accepted', (string) ++$accepted);
+            }
             $refuse = $cutFile !== null && file_exists($cutFile.'.refuse');
             $upstream = $client !== false && ! $refuse ? @stream_socket_client("tcp://{$targetHost}:{$targetPort}", $errno, $error, 2) : false;
             if ($client !== false && $upstream !== false) {

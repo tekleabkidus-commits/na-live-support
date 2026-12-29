@@ -44,7 +44,7 @@ second time:
    much of it the server carried out; the caller decides.
 4. **WATCH.** A new client does not hold the watch, and the transaction would run
    without its guard. When the client ended while a watch was open, the next
-   transaction is not run: it throws. (Nobody uses WATCH today; the rule is there so
+   transaction is not run: it throws, also when Laravel has made a new client at once. (Nobody uses WATCH today; the rule is there so
    that nobody can fall into it later.)
 
 `pipeline()` and `transaction()` without a callback hand out the raw client; the rules
@@ -63,7 +63,8 @@ What was shown, each on a real Redis behind the forwarder
 - Rule 3: the forwarder passes a pipeline on to the server and cuts the answer. The
   server carried it out once, the caller got the error, the counter stayed at 1, and
   the next call worked.
-- Rule 4: a command fails while a watch is open; the transaction throws and is not run.
+- Rule 4: a command fails while a watch is open, with and without a new client made at once,
+  or other code closes the client; the transaction throws and is not run.
 
 Each of these rules was taken out alone and a named test turned red; the list with the
 outputs is in `docs/evidence/redis-client-renews/6-each-rule-removed-alone.txt`. Four
@@ -108,16 +109,24 @@ rule 1 covers like the others.
 - A connection that broke without a word within 2 seconds of its last good answer makes
   one call wait for the read time limit (60 seconds, as before this ADR) and fail; the
   client is ended and the next call gets a new one.
-- **Time limits.** `config/database.php` gives every connection `timeout` 2 s to open
+- **Time limits.** `config/database.php` gives every connection `timeout` 10 s to open
   (`REDIS_CONNECT_TIMEOUT`) and `read_timeout` 60 s for an answer (`REDIS_READ_TIMEOUT`).
   An answer may take a full minute because a server that is slow for some seconds is not
   dead, and a client that gives up on it loses work the server is still doing: with a
   read limit of 5 seconds, a job that may be tried once was taken by the server while
   its answer came 7 seconds late, and never ran (test "a job that may be tried ONCE",
   real Horizon supervisor and worker; red with 5, green with 60). An empty value, zero,
-  a negative number or a word in `REDIS_READ_TIMEOUT` is the default, never a limit of
-  zero. Each ATTEMPT to open a connection waits 2 seconds; one call can make several, so
-  a call made while the cache is away can take about 10 seconds to fail.
+  a negative number or a word in either setting is the default, never "no limit".
+- **Why 10 seconds to open.** Over TLS, as on live, the limit includes the handshake, and
+  the server itself must answer that. With 2 seconds a cache that paused for 7 seconds
+  made calls fail that need not fail (test "over TLS a cache that is slow for seven
+  seconds", red with 2, green with 10; the real web server refused the webhook with 2 and
+  accepts it with 10). A pause longer than about 10 seconds still fails calls.
+- **The price.** Each ATTEMPT to open a connection waits 10 seconds, and one call can make
+  four. When the network swallows new connections, the first call took 40 seconds to fail
+  and the next ones 10 each; without a limit the same first call took 240 seconds. A cache
+  that REFUSES connections fails faster. A web request that uses two connections can pay twice.
+- A client that is gone already is not closed: `close()` would open a new connection for it.
 - In the Octane run the webhook after a silent break was accepted after 2.0 seconds: two
   connections (the queue's and Horizon's) each wait 1 second for their `PING`.
 - Nothing waits on Redis in a blocking command and nothing listens on a channel; the

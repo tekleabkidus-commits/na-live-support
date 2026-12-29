@@ -500,18 +500,18 @@ it('WATCH: a transaction is NOT run on a new client that does not hold the watch
     }
 });
 
-/** The settings of the three Redis connections, as config/database.php gives them for this environment value. */
-function redisTimeLimitsWith(?string $readTimeoutSetting): array
+/** The two limits of the three Redis connections, as config/database.php gives them when this setting has this value. */
+function redisTimeLimitsWith(string $setting, ?string $value): array
 {
-    $before = [$_ENV['REDIS_READ_TIMEOUT'] ?? null, $_SERVER['REDIS_READ_TIMEOUT'] ?? null, getenv('REDIS_READ_TIMEOUT')];
+    $before = [$_ENV[$setting] ?? null, $_SERVER[$setting] ?? null, getenv($setting)];
 
     try {
-        if ($readTimeoutSetting === null) {
-            unset($_ENV['REDIS_READ_TIMEOUT'], $_SERVER['REDIS_READ_TIMEOUT']);
-            putenv('REDIS_READ_TIMEOUT');
+        if ($value === null) {
+            unset($_ENV[$setting], $_SERVER[$setting]);
+            putenv($setting);
         } else {
-            $_ENV['REDIS_READ_TIMEOUT'] = $_SERVER['REDIS_READ_TIMEOUT'] = $readTimeoutSetting;
-            putenv('REDIS_READ_TIMEOUT='.$readTimeoutSetting);
+            $_ENV[$setting] = $_SERVER[$setting] = $value;
+            putenv($setting.'='.$value);
         }
 
         /** @var array{redis: array<string, array<string, mixed>>} $database */
@@ -522,38 +522,143 @@ function redisTimeLimitsWith(?string $readTimeoutSetting): array
             ['volatile' => 'volatile', 'durable' => 'durable', 'default' => 'default'],
         );
     } finally {
-        foreach (['_ENV' => $before[0], '_SERVER' => $before[1]] as $where => $value) {
-            if ($value === null) {
-                unset($GLOBALS[$where]['REDIS_READ_TIMEOUT']);
+        foreach (['_ENV' => $before[0], '_SERVER' => $before[1]] as $where => $was) {
+            if ($was === null) {
+                unset($GLOBALS[$where][$setting]);
             } else {
-                $GLOBALS[$where]['REDIS_READ_TIMEOUT'] = $value;
+                $GLOBALS[$where][$setting] = $was;
             }
         }
-        $before[2] === false ? putenv('REDIS_READ_TIMEOUT') : putenv('REDIS_READ_TIMEOUT='.$before[2]);
+        $before[2] === false ? putenv($setting) : putenv($setting.'='.$before[2]);
     }
 }
 
-it('gives a real command the full minute for its answer on every Redis connection, and two seconds to open one', function (): void {
-    foreach (redisTimeLimitsWith(null) as $name => [$open, $answer]) {
-        expect($open)->toBe(2.0, "{$name}: time to open")
+it('gives a real command the full minute for its answer on every Redis connection, and ten seconds to open one', function (): void {
+    foreach (redisTimeLimitsWith('REDIS_READ_TIMEOUT', null) as $name => [$open, $answer]) {
+        expect($open)->toBe(10.0, "{$name}: time to open")
             ->and($answer)->toBe(60.0, "{$name}: time for an answer");
     }
 
     // Horizon's own connection is a copy of `durable`.
-    expect((float) config('database.redis.horizon.read_timeout'))->toBe((float) config('database.redis.durable.read_timeout'))
-        ->and((float) config('database.redis.durable.read_timeout'))->toBe(60.0);
+    foreach (['timeout' => 10.0, 'read_timeout' => 60.0] as $limit => $seconds) {
+        expect((float) config("database.redis.horizon.{$limit}"))->toBe($seconds)
+            ->and((float) config("database.redis.durable.{$limit}"))->toBe($seconds);
+    }
 });
 
-it('never turns an empty or zero REDIS_READ_TIMEOUT into a limit of zero: the default counts', function (string $setting): void {
-    foreach (redisTimeLimitsWith($setting) as $name => [, $answer]) {
-        expect($answer)->toBe(60.0, "{$name} with REDIS_READ_TIMEOUT='{$setting}'");
+it('never turns an empty or zero time limit into a limit of zero, which would be no limit at all: the default counts', function (string $value): void {
+    foreach (redisTimeLimitsWith('REDIS_READ_TIMEOUT', $value) as $name => [, $answer]) {
+        expect($answer)->toBe(60.0, "{$name} with REDIS_READ_TIMEOUT='{$value}'");
+    }
+    foreach (redisTimeLimitsWith('REDIS_CONNECT_TIMEOUT', $value) as $name => [$open]) {
+        expect($open)->toBe(10.0, "{$name} with REDIS_CONNECT_TIMEOUT='{$value}'");
     }
 })->with(['0', '', '0.0', '-1', 'abc']);
 
-it('keeps a REDIS_READ_TIMEOUT that is a real number of seconds', function (): void {
-    foreach (redisTimeLimitsWith('30') as $name => [, $answer]) {
+it('keeps a time limit that is a real number of seconds', function (): void {
+    foreach (redisTimeLimitsWith('REDIS_READ_TIMEOUT', '30') as $name => [, $answer]) {
         expect($answer)->toBe(30.0, $name);
     }
+    foreach (redisTimeLimitsWith('REDIS_CONNECT_TIMEOUT', '4.5') as $name => [$open]) {
+        expect($open)->toBe(4.5, $name);
+    }
+});
+
+/**
+ * The real durable Redis with TLS in front, as in production, with the application's own time limits.
+ *
+ * @param  Closure(int, Closure(float): void): void  $body  the port, and "the server is slow for N seconds from now"
+ */
+function onRedisWithTls(Closure $body): void
+{
+    $original = config('database.redis.durable');
+    $port = freePort();
+    $pem = sys_get_temp_dir().'/redis-tls-'.$port.'.pem';
+    $key = openssl_pkey_new(['private_key_bits' => 2048]);
+    $request = openssl_csr_new(['commonName' => 'cache.fixture.example'], $key);
+    openssl_x509_export(openssl_csr_sign($request, null, $key, 1), $certificate);
+    openssl_pkey_export($key, $private);
+    file_put_contents($pem, $certificate.$private);
+
+    $front = new Process(['php', base_path('tests/Support/Network/tls-front.php'), (string) $port, (string) $original['host'], (string) $original['port'], $pem]);
+    $front->start();
+    $front->waitUntil(static fn (string $type, string $output): bool => str_contains($output, 'listening'));
+    $goOn = null;
+
+    try {
+        // The certificate is checked: only this one is trusted.
+        config(['database.redis.durable' => ['scheme' => 'tls', 'context' => ['cafile' => $pem, 'peer_name' => 'cache.fixture.example']] + $original]);
+        $body($port, static function (float $seconds) use ($front, &$goOn): void {
+            $pid = (int) $front->getPid();
+            posix_kill($pid, SIGSTOP);
+            $goOn = new Process(['sh', '-c', "sleep {$seconds}; kill -CONT {$pid}"]);
+            $goOn->start();
+        });
+    } finally {
+        $goOn?->wait();
+        $front->stop(0);
+        @unlink($pem);
+        config(['database.redis.durable' => $original]);
+        app()->forgetInstance('redis');
+        Redis::clearResolvedInstance('redis');
+    }
+}
+
+it('over TLS a cache that is slow for seven seconds costs time, not a failed call', function (string $how): void {
+    onRedisWithTls(function (int $port, Closure $slowFor) use ($how): void {
+        $key = 'renew-probe:'.bin2hex(random_bytes(6));
+        $second = 100.0;
+        $connection = null;
+        if ($how !== 'a process that has no connection yet') {
+            /** @var App\Support\Redis\RenewingPhpRedisConnection $connection */
+            $connection = connectionThrough('durable', $port);
+            $connection->useClock(static function () use (&$second): float {
+                return $second;
+            });
+            expect(tryOn($connection, 'pipeline', $key))->toBe('ok');
+            $second = 103.0; // quiet for three seconds
+        }
+
+        $slowFor(7);
+        $began = hrtime(true);
+        try {
+            $connection ??= connectionThrough('durable', $port);
+            $said = in_array($how, ['pipeline', 'transaction'], true) ? tryOn($connection, $how, $key) : 'ok';
+            if ($said === 'ok' && ! in_array($how, ['pipeline', 'transaction'], true)) {
+                $connection->incr($key);
+            }
+        } catch (Throwable $e) {
+            $said = $e->getMessage();
+        }
+        $waited = (hrtime(true) - $began) / 1e9;
+
+        expect($said)->toBe('ok', sprintf('failed after %.1f s', $waited))
+            ->and($waited)->toBeGreaterThan(5.0, 'the server was not slow: this proves nothing')
+            ->and((int) $connection->get($key))->toBe($how === 'a process that has no connection yet' ? 1 : 2, 'carried out once');
+        $connection->del($key);
+    });
+})->with(['command', 'pipeline', 'transaction', 'a process that has no connection yet']);
+
+it('a client that is gone is not opened once more only to close it', function (): void {
+    onSlowRedis(3.0, function ($connection, string $switch, Closure $now): void {
+        $key = 'renew-probe:'.bin2hex(random_bytes(6));
+        $made = static function () use ($switch): int {
+            usleep(300_000);
+
+            return (int) file_get_contents($switch.'.accepted');
+        };
+        $connection->set($key, 'x');
+        expect($made())->toBe(1);
+
+        // It does not answer the PING: one new connection, not two.
+        touch($switch.'.deaf');
+        usleep(400_000);
+        unlink($switch.'.deaf');
+        $now(110.0);
+        expect($connection->get($key))->toBe('x')->and($made())->toBe(2);
+
+        $connection->del($key);
+    });
 });
 
 /**
@@ -687,7 +792,7 @@ function onSlowRedis(float $readTimeout, Closure $body): void
             $second = $now;
         });
     } finally {
-        foreach (['', '.deaf', '.hold', '.refuse', '.stray', '.open'] as $suffix) {
+        foreach (['', '.deaf', '.hold', '.refuse', '.stray', '.open', '.accepted'] as $suffix) {
             @unlink($switch.$suffix);
         }
         $forwarder->stop(0);
@@ -913,6 +1018,52 @@ it('WATCH: after a command FAILED while a watch was open, the transaction is not
         });
         expect((int) $connection->get($key))->toBe(2);
 
+        $connection->del($key);
+    });
+});
+
+it('WATCH: the same when the server is there and a new client was made at once', function (): void {
+    onSlowRedis(1.0, function ($connection, string $switch, Closure $now): void {
+        $key = 'renew-probe:'.bin2hex(random_bytes(6));
+        $connection->set($key, 1);
+        $connection->watch($key);
+
+        // This one connection stops answering; a new one works.
+        touch($switch.'.deaf');
+        usleep(400_000);
+        unlink($switch.'.deaf');
+        expect(fn () => $connection->get($key))->toThrow(RedisException::class)
+            ->and($connection->client()->isConnected())->toBeTrue('no new client was made: this is the other case');
+
+        $ran = false;
+        expect(function () use ($connection, $key, &$ran): void {
+            $connection->transaction(static function ($redis) use ($key, &$ran): void {
+                $ran = true;
+                $redis->incr($key);
+            });
+        })->toThrow(RedisException::class, App\Support\Redis\RenewingPhpRedisConnection::WATCH_LOST);
+        expect($ran)->toBeFalse()->and((int) $connection->get($key))->toBe(1, 'the transaction ran without its guard');
+
+        // The refusal ends it: watch, look and write again works.
+        $connection->watch($key);
+        $connection->transaction(static function ($redis) use ($key): void {
+            $redis->incr($key);
+        });
+        expect((int) $connection->get($key))->toBe(2);
+        $connection->del($key);
+    });
+});
+
+it('WATCH: the same when other code closed the client', function (): void {
+    onSlowRedis(3.0, function ($connection, string $switch, Closure $now): void {
+        $key = 'renew-probe:'.bin2hex(random_bytes(6));
+        $connection->set($key, 1);
+        $connection->watch($key);
+        $connection->disconnect();
+
+        expect(fn () => $connection->transaction(static fn ($redis) => $redis->incr($key)))
+            ->toThrow(RedisException::class, App\Support\Redis\RenewingPhpRedisConnection::WATCH_LOST);
+        expect((int) $connection->get($key))->toBe(1);
         $connection->del($key);
     });
 });

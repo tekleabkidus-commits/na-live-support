@@ -36,7 +36,7 @@ use Throwable;
  *     server carried out. The caller decides.
  *  4. WATCH: a new client does not hold the watch, and the transaction would run without
  *     its guard. When the client ended while a watch was open, the next transaction is
- *     not run: it throws.
+ *     not run: it throws, also when Laravel has put a new client in its place at once.
  *
  * WHAT IS LEFT: a connection that breaks without a word within QUIET_SECONDS of its last
  * good answer makes one call wait for the connection's read time limit, and fail.
@@ -255,8 +255,17 @@ final class RenewingPhpRedisConnection extends PhpRedisConnection
      */
     private function end($asked): void
     {
+        // Rule 4, here and not where the new client is built: Laravel may have built it already.
+        if ($this->watching) {
+            $this->watchLost = true;
+        }
+
         try {
-            $asked->close();
+            // isConnected() asks nobody. close() on a client that is gone would open a new
+            // connection only to close it, and wait for the server to do so.
+            if ($asked->isConnected()) {
+                $asked->close();
+            }
         } catch (Throwable) {
             // Already closed.
         }

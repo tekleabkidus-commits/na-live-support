@@ -1073,13 +1073,15 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
   new one. The failed call is **never sent a second time** by this class; the caller decides.
 - **After 2 seconds without a good answer** the next call first sends one `PING` with its own limit of 1 second. Only
   the answer `PONG` counts; anything else, or none, ends the client.
-- **Time limits:** 2 seconds to open a connection, 60 seconds for an answer (`REDIS_CONNECT_TIMEOUT`,
-  `REDIS_READ_TIMEOUT`; defaults in `config/database.php`, live needs no new setting). An empty value or zero is the
-  default, never a limit of zero.
-- When the client ended while a `WATCH` was open, the next transaction throws and is not run. (Nobody uses `WATCH`.)
+- **Time limits:** 10 seconds to open a connection, 60 seconds for an answer (`REDIS_CONNECT_TIMEOUT`,
+  `REDIS_READ_TIMEOUT`; defaults in `config/database.php`, live needs no new setting). For both, an empty value or zero is
+  the default, never "no limit". Over TLS the first one includes the handshake, so it is well above a pause of some seconds.
+- A client that is gone already is not opened again only to be closed.
+- When the client ended while a `WATCH` was open, the next transaction throws and is not run, also when a new client was
+  made at once. (Nobody uses `WATCH`.)
 - `OutboxRelay::renewQueueConnections()` is **removed**: the connection does it for every caller.
 
-**Proven** (`tests/Integration/RedisClientRenewsTest.php`, 37 tests; a real Redis behind a small forwarder that the test
+**Proven** (`tests/Integration/RedisClientRenewsTest.php`, 44 tests; a real Redis behind a small forwarder that the test
 stops, starts, cuts, makes deaf or slow; evidence in `docs/evidence/redis-client-renews/`):
 - The real Octane server with the real Telegram webhook: all ten webhooks after the cache came back are accepted and
   queued, in the same server process (before: 500 until a restart). After a silent break: accepted after 2.0 seconds,
@@ -1088,6 +1090,9 @@ stops, starts, cuts, makes deaf or slow; evidence in `docs/evidence/redis-client
   pipeline or transaction, (b) one answer too many was handed to the client.
 - A job that may be tried once still runs when the cache is slow for 7 seconds while a worker takes it (real Horizon
   supervisor and worker). Red with a read limit of 5 seconds, green with 60.
+- Over TLS, with a cache that pauses for 7 seconds: a command, a pipeline and a transaction on a quiet connection, and a
+  process that has no connection yet, all complete, once. Red with 2 seconds to open. One-off run: the real Octane server
+  answers the webhook 202 with one job (with 2 seconds: 500, no job).
 - A pipeline whose answer is cut is carried out once by the server, fails for the caller, and is not sent again.
 - The real `outbox:relay` works again by itself after the cache was away; red with the renewing connection off.
 
@@ -1097,7 +1102,9 @@ stayed green):
 - "only PONG is a good answer" removed: the "answer nobody waits for" test red;
 - "close the ended client" removed: the same test red (third try; in the first two tries no test saw it);
 - "no PING inside a running callback" removed: its two tests red;
-- "the new client does not hold the watch" removed: the two WATCH tests red.
+- "the new client does not hold the watch" removed: the two WATCH tests red;
+- last round (`10-each-new-rule-removed-alone.txt`): "a lost watch is noted when the client ends", "… when a new one is
+  built" and "only a connected client is closed", each removed alone: one test red each.
 
 **CORRECTION of an over-claim.** The first version of this block said "each rule was taken out alone and a test turned
 red". Really shown then were four removals (the PING, its own limit, putting the limit back, the WATCH guard). The
@@ -1120,8 +1127,9 @@ PHP 8.4.29, phpredis 6.4.0): full suite again (same command, alone): 2961 run ag
 14 skipped, 0 failed. `make gates` (alone) 17 of 17; Pint pass. The 14th skip came in with main and skips itself.
 
 **KNOWN LIMITS**
-- A call made while the cache is away fails; one call can take about 10 seconds to fail. A call that is cut in the
-  middle fails. Neither is repeated.
+- A call made while the cache is away fails. When new connections are swallowed and not refused, the first call can take
+  about 40 seconds to fail, the next ones 10 each (without a limit: 240 seconds). A call that is cut in the middle fails.
+  Neither is repeated. A pause much longer than 10 seconds makes calls fail.
 - A connection that broke without a word within 2 seconds of its last good answer makes one call wait up to 60 seconds
   and fail, as before this change.
 - Redis Cluster connections are not changed (none is configured). Reverb's own Redis client is not changed; it exists
