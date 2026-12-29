@@ -1,0 +1,148 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+  [39;41;1m FAIL [39;49;22m[39m Tests\Feature\Conversations\LaneRepairTest[39m
+  [31;1m⨯[39;22m[90m [39m[90ma queued reply that is in no lane goes back into its lane after 2 m[39m[90m…[39m [90m1.46s[39m  
+  [31;1m⨯[39;22m[90m [39m[90mthe repair leaves alone: a reply still in its lane, a reply younger[39m[90m…[39m [90m0.05s[39m  
+  [31;1m⨯[39;22m[90m [39m[90mlost replies of one conversation go back in the order they were wri[39m[90m…[39m [90m0.05s[39m  
+  [31;1m⨯[39;22m[90m [39m[90ma reply that failed and waits for its retry is put back only when i[39m[90m…[39m [90m0.09s[39m  
+  [31;1m⨯[39;22m[90m [39m[90ma later part of a split text whose earlier part failed is NOT put b[39m[90m…[39m [90m0.06s[39m  
+  [31;1m⨯[39;22m[90m [39m[90mT-03: a repeated Send for a reply that is still queued and in no la[39m[90m…[39m [90m0.05s[39m  
+  [31;1m⨯[39;22m[90m [39m[90mlanes:work runs the repair: one cycle of the real command brings a[39m[90m… [39m [90m0.06s[39m  
+  [31m────────────────────────────────────────────────────────────────────────────[39m  
+  [41;1m FAILED [49;22m [1mTests\Feature\Conversations\LaneRepai[22m… [41;1m BindingResolutionException [49;22m  
+[39;1m  Target class [App\Domain\Conversations\Outbound\LaneRepair] does not exist.[39;22m
+
+  at [32mvendor/laravel/framework/src/Illuminate/Container/Container.php[39m:[32m1144[39m
+    1140▕             }
+    1141▕         }
+    1142▕ 
+    1143▕         try {
+  ➜ 1144▕             $reflector = new ReflectionClass($concrete);
+    1145▕         } catch (ReflectionException $e) {
+    1146▕             throw new BindingResolutionException("Target class [$concrete] does not exist.", 0, $e);
+    1147▕         }
+    1148▕
+
+      [2m+6 vendor frames [22m
+  [33m7   [39m[39;1mtests/Feature/Conversations/LaneRepairTest.php[39;22m:[39;1m122[39;22m
+
+  [31m────────────────────────────────────────────────────────────────────────────[39m  
+  [41;1m FAILED [49;22m [1mTests\Feature\Conversations\LaneRepai[22m… [41;1m BindingResolutionException [49;22m  
+[39;1m  Target class [App\Domain\Conversations\Outbound\LaneRepair] does not exist.[39;22m
+
+  at [32mvendor/laravel/framework/src/Illuminate/Container/Container.php[39m:[32m1144[39m
+    1140▕             }
+    1141▕         }
+    1142▕ 
+    1143▕         try {
+  ➜ 1144▕             $reflector = new ReflectionClass($concrete);
+    1145▕         } catch (ReflectionException $e) {
+    1146▕             throw new BindingResolutionException("Target class [$concrete] does not exist.", 0, $e);
+    1147▕         }
+    1148▕
+
+      [2m+6 vendor frames [22m
+  [33m7   [39m[39;1mtests/Feature/Conversations/LaneRepairTest.php[39;22m:[39;1m147[39;22m
+
+  [31m────────────────────────────────────────────────────────────────────────────[39m  
+  [41;1m FAILED [49;22m [1mTests\Feature\Conversations\LaneRepai[22m… [41;1m BindingResolutionException [49;22m  
+[39;1m  Target class [App\Domain\Conversations\Outbound\LaneRepair] does not exist.[39;22m
+
+  at [32mvendor/laravel/framework/src/Illuminate/Container/Container.php[39m:[32m1144[39m
+    1140▕             }
+    1141▕         }
+    1142▕ 
+    1143▕         try {
+  ➜ 1144▕             $reflector = new ReflectionClass($concrete);
+    1145▕         } catch (ReflectionException $e) {
+    1146▕             throw new BindingResolutionException("Target class [$concrete] does not exist.", 0, $e);
+    1147▕         }
+    1148▕
+
+      [2m+6 vendor frames [22m
+  [33m7   [39m[39;1mtests/Feature/Conversations/LaneRepairTest.php[39;22m:[39;1m172[39;22m
+
+  [31m────────────────────────────────────────────────────────────────────────────[39m  
+  [41;1m FAILED [49;22m [1mTests\Feature\Conversations\LaneRepai[22m… [41;1m BindingResolutionException [49;22m  
+[39;1m  Target class [App\Domain\Conversations\Outbound\LaneRepair] does not exist.[39;22m
+
+  at [32mvendor/laravel/framework/src/Illuminate/Container/Container.php[39m:[32m1144[39m
+    1140▕             }
+    1141▕         }
+    1142▕ 
+    1143▕         try {
+  ➜ 1144▕             $reflector = new ReflectionClass($concrete);
+    1145▕         } catch (ReflectionException $e) {
+    1146▕             throw new BindingResolutionException("Target class [$concrete] does not exist.", 0, $e);
+    1147▕         }
+    1148▕
+
+      [2m+6 vendor frames [22m
+  [33m7   [39m[39;1mtests/Feature/Conversations/LaneRepairTest.php[39;22m:[39;1m200[39;22m
+
+  [31m────────────────────────────────────────────────────────────────────────────[39m  
+  [41;1m FAILED [49;22m [1mTests\Feature\Conversations\LaneRepai[22m… [41;1m BindingResolutionException [49;22m  
+[39;1m  Target class [App\Domain\Conversations\Outbound\LaneRepair] does not exist.[39;22m
+
+  at [32mvendor/laravel/framework/src/Illuminate/Container/Container.php[39m:[32m1144[39m
+    1140▕             }
+    1141▕         }
+    1142▕ 
+    1143▕         try {
+  ➜ 1144▕             $reflector = new ReflectionClass($concrete);
+    1145▕         } catch (ReflectionException $e) {
+    1146▕             throw new BindingResolutionException("Target class [$concrete] does not exist.", 0, $e);
+    1147▕         }
+    1148▕
+
+      [2m+6 vendor frames [22m
+  [33m7   [39m[39;1mtests/Feature/Conversations/LaneRepairTest.php[39;22m:[39;1m238[39;22m
+
+  [31m────────────────────────────────────────────────────────────────────────────[39m  
+  [41;1m FAILED [49;22m [1mTests\Feature\Conversations\LaneRepairTest[22m [90m>[39m T-03: a repeated Sen…   
+[39;1m  the repeated Send did not put the queued reply back into its lane
+Failed asserting that two arrays are identical.
+  [39;22m[31m-Array &0 [[39m[39;1m
+  [39;22m[31m-    0 => '01a2c15c-cd5a-7276-b345-ced8c4cea3ed',[39m[39;1m
+  [39;22m[31m-][39m[39;1m
+  [39;22m[32m+Array &0 [][39m[39;1m
+  [39;22m
+
+  at [32mtests/Feature/Conversations/LaneRepairTest.php[39m:[32m256[39m
+    252▕     $again = repairLaneCompose($conversation, 'press send', 'idem-resend-1');
+    253▕ 
+    254▕     expect($again->identifier())->toBe($first->identifier())
+    255▕         ->and(Message::query()->where('conversation_id', $conversation->identifier())->where('direction', 'out')->count())->toBe(1)
+  ➜ 256▕         ->and(laneEntries($conversation))->toBe([$first->identifier()], 'the repeated Send did not put the queued reply back into its lane');
+    257▕ 
+    258▕     // A third press while it IS in its lane adds nothing.
+    259▕     repairLaneCompose($conversation, 'press send', 'idem-resend-1');
+    260▕     expect(laneEntries($conversation))->toBe([$first->identifier()]);
+
+  [33m1   [39m[39;1mtests/Feature/Conversations/LaneRepairTest.php[39;22m:[39;1m256[39;22m
+
+  [31m────────────────────────────────────────────────────────────────────────────[39m  
+  [41;1m FAILED [49;22m [1mTests\Feature\Conversations\LaneRepairTest[22m [90m>[39m lanes:work runs the…    
+[39;1m  Failed asserting that two arrays are identical.
+  [39;22m[31m-Array &0 [[39m[39;1m
+  [39;22m[31m-    0 => 'found by the worker',[39m[39;1m
+  [39;22m[31m-][39m[39;1m
+  [39;22m[32m+Array &0 [][39m[39;1m
+  [39;22m
+
+  at [32mtests/Feature/Conversations/LaneRepairTest.php[39m:[32m287[39m
+    283▕ 
+    284▕     $this->artisan('lanes:work', ['--tenant' => $tenantId, '--once' => true])->assertSuccessful();
+    285▕     bindTenant($tenantId);
+    286▕ 
+  ➜ 287▕     expect(repairSentBodies($adapter))->toBe(['found by the worker'])
+    288▕         ->and($reply->refresh()->delivery_state)->toBe('sent');
+    289▕ });
+    290▕
+
+  [33m1   [39m[39;1mtests/Feature/Conversations/LaneRepairTest.php[39;22m:[39;1m287[39;22m
+
+
+  [90mTests:[39m    [31;1m7 failed[39;22m[90m (9 assertions)[39m
+  [90mDuration:[39m [39m1.88s[39m
+

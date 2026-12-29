@@ -40,9 +40,17 @@ final class QueueWaitVariable
         if ($queueId === null) {
             return $this->phrase('long', $language, null);
         }
-        $detail = is_string($ticket?->id) && $ticket->assignee_id === null
-            ? $this->estimator->detail($queueId, $ticket->id)
-            : $this->estimator->detail($queueId, null);
+        try {
+            $detail = is_string($ticket?->id) && $ticket->assignee_id === null
+                ? $this->estimator->detail($queueId, $ticket->id)
+                : $this->estimator->detail($queueId, null);
+        } catch (\RedisException) {
+            // The estimate's counters live in the fast cache, and a cache is never the
+            // truth (C-07). This phrase is built inside the transaction that makes the
+            // hand-over ticket (Doc 09 FR-12): a cache that does not answer must cost a
+            // precise phrase, not the ticket. The longest band promises nothing.
+            return $this->phrase('long', $language, null);
+        }
 
         return $this->phrase($detail['band'], $language, $detail['opens_at']);
     }
