@@ -520,7 +520,6 @@ Route::middleware([
     // The staff media door (Doc 04 T-04/SEC-04): clean items only, scope-checked,
     // one 404 pattern; the signed link is minted at the click.
     Route::get('media/{messageId}/{index}', [App\Http\Controllers\Inbox\MediaController::class, 'show'])
-        ->whereUuid('messageId')->where('index', '[0-9]{1,2}')
         ->middleware('permission:conversations.view')->name('inbox.media.show');
     // B12-S02: preserved history — HistoryReader owns verdict + audit.
     Route::get('messages/{messageId}/history', [App\Http\Controllers\Inbox\ThreadController::class, 'messageHistory'])

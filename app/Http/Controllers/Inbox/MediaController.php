@@ -18,6 +18,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * The STAFF media door (Doc 07 FR-14's thread media; Doc 04 T-04's "signed
@@ -47,10 +48,18 @@ final class MediaController extends Controller
         private readonly MediaStore $store,
     ) {}
 
-    public function show(Request $request, string $messageId, int $index): RedirectResponse|JsonResponse
+    public function show(Request $request, string $messageId, string $index): RedirectResponse|JsonResponse
     {
         /** @var User $user */
         $user = $request->user();
+
+        // The shape is checked HERE, not by a route pattern: a route pattern
+        // answers its own 404 BEFORE the permission middleware runs, and a
+        // caller without the permission must be refused first (Doc 03).
+        if (! Str::isUuid($messageId) || preg_match('/^[0-9]{1,2}$/', $index) !== 1) {
+            return $this->notFoundPattern();
+        }
+        $index = (int) $index;
 
         /** @var object{conversation_id: string, media: string|null}|null $row */
         $row = DB::table('messages')
