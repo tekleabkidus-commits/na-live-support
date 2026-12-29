@@ -417,6 +417,13 @@ sweep had it and is fixed above.
 - If the save itself fails after an assignment, the ticket is still parked in the default queue.
 - Old false `routing.engine_error_parked` audit entries stay; the audit log cannot be changed (N-13).
 
+## LAUNCH PREP — THE LANES TEST SEES ONLY ITS OWN LOCK (2026-12-29; test only; ADR 0024)
+
+`LaneSupervisorTest`, "one worker per tenant", asked whether any lane lock exists on the database server. A running stack beside the
+tests holds such locks too. The check now asks for its own tenant's lock in its own database. What it proves is unchanged.
+**Proven:** red before and green after, with a lock held in another database and with another tenant's lock in the same one.
+Output: `docs/evidence/lane-lock-check/`.
+
 ## LAUNCH PREP — FIVE MORE TESTS THAT FAILED BY CHANCE (2026-12-29; test only; Doc 03 §13, Doc 07 EC-08/FR-11, Doc 09 FS-01/AC-03)
 
 **Causes.** `inbox-offline:188` also counted the question every inbox asks by itself 11 seconds after it is live. `rbac:240` read the
@@ -610,6 +617,14 @@ mail: red with the old mail classes, green with the new ones. Output: `docs/evid
 **Also: a sign-in test that failed by chance.** `LockoutTest` (Doc 02 SEC-05, limit per address) drew its address from a range other
 tests sign in from, so part of the limit could already be used. It now has a range of its own; its checks are unchanged. Forced with
 one earlier sign-in from the same address: red before, green after. That this happened in the red run of `main` is likely, not seen.
+
+## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
+
+In the conversation, a reply the system is still trying to send says "Retrying…" and has no button. A reply that failed for good says
+"Failed" and keeps "Send again". The words are the ones `messaging.php` already had, now also as `inbox.thread.state_retrying`.
+**Proven:** a new test in `tests/Browser/inbox-thread.spec.ts`, red on the old code; it reads what a screen reader says and what the
+eye sees. The state is put into the server's answer: a stored one would be sent by the lanes. Amharic: the key only, not the screen.
+Output: `docs/evidence/retrying-label/`.
 
 ## LAUNCH PREP — FIRST PAGE AFTER LOGIN, AND "REMOVE FROM TEAM" (2026-12-27; Doc 02 FR-11, Doc 11 FR-02; not a document close-out)
 
@@ -822,6 +837,43 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
+## FIRST LIVE DAY — A PARTITION HOLDS NO WRITE RIGHT THAT ITS PARENT LACKS (2026-12-29; CLAUDE.md N-01, Doc 01 C-12; not a document close-out)
+
+**Now**
+- **One rule, read from the catalogue, never from a list of names:** a partition holds no write right for the
+  application role, at table or at column level, that its parent table lacks. The parent is where a table's rights are
+  decided (which columns may be inserted, which updated, no delete).
+- **Migration** `2026_12_29_000200_partition_write_rights_follow_parent`: walks every partition of every partitioned
+  table (`pg_inherits`) and, where a partition's rights differ upwards from its parent's, takes INSERT, UPDATE and DELETE
+  from the application role there. Nothing is given back: every write of the application names the parent, and
+  PostgreSQL then checks the parent's rights alone. `kb_chunks`' two partitions hold exactly their parent's column
+  rights (on purpose, `KbGrantPhysicsTest`) and are left as they are. Reading is not touched (row-level security).
+  `down()` does nothing. No table, column or row changes (C-12).
+- **The three makers** (`EventPartitions`, `MessagePartitions`, `AiDecisionPartitions`) do the same for each month they
+  create.
+
+**Proven** (`tests/Isolation/PartitionWriteRightsTest.php`, 7 tests; red before the repair, 6 of 7):
+- every partition of every partitioned table in the catalogue, table and column level: nothing beyond the parent;
+- the same after each of the three makers has made new months (a fixed month in 2031, removed again); each maker's line
+  taken out alone turns its case red;
+- real statements as the application role on every partition by name (insert, update, delete): refused with
+  "insufficient privilege";
+- a partitioned table made inside the test is walked too and its partition is reported, at table level and at column
+  level alone.
+
+**Which numbers are from which state** (honest): the full suite (GitHub Stage 3's command, every folder, run alone) ran
+on this branch on main `4b6e72ca`: 2838 run against 2838 listed; 2825 passed, 13 skipped, 0 failed. After joining main
+`e6c1bf33` (no file of this change is touched by it): all of `tests/Isolation` with the partition, retention and
+knowledge-base tests, 202 passed, 2 skipped, 0 failed; `make gates` 17 of 17 (run alone); PHPStan no errors;
+`pest --list-tests` 2869. The full suite on the joined state was started after the push; its numbers are in the pull
+request.
+
+**KNOWN LIMITS**
+- The rule is about the application role (`app`). The platform role's rights are not changed.
+- A partition made by hand outside the three makers gets the creating role's default rights; the test then turns red, it
+  does not repair. `tests/Feature/Conversations/RetentionTest.php` has such a helper for one test and removes its
+  partition again.
+
 ## FIRST LIVE DAY — THREE PLACES WHERE WORK STOPPED AND NOBODY WAS TOLD (2026-12-29; Doc 01 outbox/C-06/C-09, Doc 04 T-03/FS-02/FR-15, Doc 06 FR-03; ADR 0037; not a document close-out)
 
 **Why.** The live "durable" Redis does not keep its data on disk. When it loses data or refuses a job, three things stopped
@@ -1023,6 +1075,15 @@ Output: `docs/evidence/telegram-inbound/`.
 
 **Proven.** With the two records stored in the other order, the old test gives GitHub's error (2 failed) and the fixed test
 passes. Output: `docs/evidence/ai-test-order/`.
+
+## LAUNCH PREP — THE WIDGET'S FRAME REGISTER, CORRECTED (2026-12-29; Doc 13; documents only, not a document close-out)
+
+`docs/evidence/S13-design/register.md` called 69 of 75 rows PROVEN. The rows were read against the tests they name, not run against each
+claim. Now: **35 PROVEN, 36 PARTIAL, 2 NOT PROVEN, 1 BUILT, 1 NOT BUILT.** Each changed row says in a few words what its test does not
+check; often it is the dark theme. The 69 in the older sections of this file, in `S13-ACCEPTANCE.md` and in the handoff is replaced by this count.
+In `registries/traceability.yaml`, Doc13 AC-01, AC-06 and AC-08 go from covered to partial, and they and AC-10 name their gap; this
+replaces the older "AC-01…AC-08 covered" line. No code and no test was changed. Row 67, corrected with
+pull request 40, is counted in.
 
 ## FIRST LIVE DAY — AFTER A RECONNECT, OLD TICKETS CAN BE ANSWERED AGAIN (2026-12-28; Doc 05 FR-10, Doc 06 BR-07/EC-10, Doc 12 FR-08; not a document close-out)
 
