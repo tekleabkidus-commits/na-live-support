@@ -120,12 +120,15 @@ final class TelegramChecks
             $row = (array) $row;
             $name = sprintf('Telegram account ...%s of @%s', is_string($row['account'] ?? null) ? $row['account'] : '?', is_string($row['username'] ?? null) ? $row['username'] : '?');
 
+            // The time of the last change: a new fault of the same account is told, although its line is open.
+            $mark = is_numeric($row['changed'] ?? null) ? (int) $row['changed'] : 0;
+
             yield new Check($name, static fn (): string => match (true) {
-                $row['state'] === 'paused' => throw Finding::problem('It is paused, so customers who write to it get no answer. On that phone, open the chatbot settings of Telegram Business and allow the bot to reply.'),
-                $row['overdue'] === true => throw Finding::problem('It was connected again and waits for more than 10 minutes until somebody confirms it. Messages to it are not taken in. Confirm or reject it in the admin screens.', mark: is_numeric($row['changed'] ?? null) ? (int) $row['changed'] : 0), // told, although "disconnected" was told before
+                $row['state'] === 'paused' => throw Finding::problem('It is paused, so customers who write to it get no answer. On that phone, open the chatbot settings of Telegram Business and allow the bot to reply.', $mark),
+                $row['overdue'] === true => throw Finding::problem('It was connected again and waits for more than 10 minutes until somebody confirms it. Messages to it are not taken in. Confirm or reject it in the admin screens.', $mark),
                 $row['state'] === 'pending' => throw Finding::unclear('It was connected again. Messages to it are not taken in until somebody confirms it in the admin screens.'),
                 $row['state'] === 'revoked' && $row['works'] !== true => throw $row['recent'] === true
-                    ? Finding::problem('It was disconnected in the last 24 hours, so messages to it do not arrive. Connect the bot again on that phone. If it was taken off on purpose, there is nothing to do.')
+                    ? Finding::problem('It was disconnected in the last 24 hours, so messages to it do not arrive. Connect the bot again on that phone. If it was taken off on purpose, there is nothing to do.', $mark)
                     : Finding::old('It is disconnected for more than 24 hours, so messages to it do not arrive. If that is not on purpose, connect the bot again on that phone.'),
                 default => 'connected',
             }, 'Could not read its state. Check the database lines above.');

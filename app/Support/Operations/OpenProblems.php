@@ -30,9 +30,6 @@ final class OpenProblems
     /** A little more than the hour of the emails, so that both do not end in the wrong order. */
     private const TOLD_SECONDS = self::HOUR + 120;
 
-    /** How long nobody sends again what a mail server took without saying so. */
-    private const MAYBE_SECONDS = 900;
-
     /**
      * Longer than Limits::orKill and the minute until the next run; shorter than the lock of the
      * scheduler, so that a run killed with its container is not blamed on the service.
@@ -58,34 +55,52 @@ final class OpenProblems
 
     /**
      * A store that was away, or that can be read but not written, still holds what has been
-     * closed since. It counts again only after it took over what the other one knows.
+     * closed since: it takes over what the other one knows. A store that restarted empty gets
+     * back what it lost, so that the other one may be the next to fail.
      */
     private function bringUpToDate(): void
     {
         $this->inEachStore(fn (string $store): mixed => $this->command($store, 'setex', ['probe', 60, '1']));
+        $has = $stale = [];
+        $this->inEachStore(function (string $store) use (&$has, &$stale): void {
+            foreach (['open', 'held'] as $key) {
+                $has[$key][$store] = array_map(static fn (mixed $mark): int => is_numeric($mark) ? (int) $mark : 0, (array) $this->command($store, 'hgetall', [$key]));
+            }
+            $stale = [...$stale, ...$this->staleSays($store)];
+        });
         if ($this->away !== []) {
             return;
         }
-        foreach ([['durable', 'volatile'], ['volatile', 'durable']] as [$old, $good]) {
-            $now = [];
-            $this->inEachStore(function (string $store) use ($old, $good, &$now): void {
-                if ($store === $good && is_string($this->command($good, 'get', ["stale:{$old}"]))) {
-                    $now = ['open' => (array) $this->command($good, 'hgetall', ['open']), 'held' => (array) $this->command($good, 'hgetall', ['held'])];
+        foreach ($has as $key => $stores) {
+            $true = [];
+            foreach (array_diff_key($stores, array_flip($stale)) ?: $stores as $names) {
+                foreach ($names as $name => $mark) {
+                    $true[$name] = max($true[$name] ?? 0, $mark);
                 }
-            });
-            $this->inEachStore(function (string $store) use ($old, $now): void {
-                foreach ($store === $old ? $now : [] as $key => $names) {
-                    $this->command($old, 'del', [$key]);
-                    foreach ($names as $name => $mark) {
-                        $this->command($old, 'hset', [$key, $name, is_numeric($mark) ? (int) $mark : 0]);
-                    }
-                    $this->command($old, 'expire', [$key, self::KEEP_SECONDS]);
-                }
-            });
-            if ($now !== [] && $this->away === []) {
-                $this->inEachStore(fn (string $store): mixed => $store === $good ? $this->command($good, 'del', ["stale:{$old}"]) : null);
             }
+            $this->inEachStore(function (string $store) use ($key, $stores, $true): void {
+                if (array_diff_assoc($true, $stores[$store]) !== [] || array_diff_key($stores[$store], $true) !== []) {
+                    $this->command($store, 'del', [$key]);
+                    foreach ($true as $name => $mark) {
+                        $this->command($store, 'hset', [$key, $name, $mark]);
+                    }
+                    $this->command($store, 'expire', [$key, self::KEEP_SECONDS]);
+                }
+            });
         }
+        if ($stale !== [] && $this->away === []) {
+            $this->inEachStore(function (string $store): void {
+                foreach (self::STORES as $other) {
+                    $this->command($store, 'del', ["stale:{$other}"]);
+                }
+            });
+        }
+    }
+
+    /** @return list<string> the stores that failed while this one worked, and did not catch up yet */
+    private function staleSays(string $store): array
+    {
+        return array_values(array_filter(self::STORES, fn (string $other): bool => is_string($this->command($store, 'get', ["stale:{$other}"]))));
     }
 
     /** @param array<string, int> $marks name of the check => mark */
@@ -142,44 +157,16 @@ final class OpenProblems
      */
     public function toldLately(array $names): array
     {
-        return $this->marked('told', $names);
-    }
-
-    /** @param list<string> $names what was in an email that the mail server took without saying so */
-    public function maybeTold(array $names): void
-    {
-        $this->inEachStore(function (string $store) use ($names): void {
+        $told = [];
+        $this->inEachStore(function (string $store) use ($names, &$told): void {
             foreach ($names as $name) {
-                $this->command($store, 'setex', ["maybe:{$name}", self::MAYBE_SECONDS, '1']);
-            }
-        });
-    }
-
-    /**
-     * @param  list<string>  $names
-     * @return list<string> those that wait before they are sent again
-     */
-    public function waiting(array $names): array
-    {
-        return $this->marked('maybe', $names);
-    }
-
-    /**
-     * @param  list<string>  $names
-     * @return list<string>
-     */
-    private function marked(string $as, array $names): array
-    {
-        $found = [];
-        $this->inEachStore(function (string $store) use ($as, $names, &$found): void {
-            foreach ($names as $name) {
-                if (in_array($this->command($store, 'exists', ["{$as}:{$name}"]), [1, true], true)) {
-                    $found[] = $name;
+                if (in_array($this->command($store, 'exists', ["told:{$name}"]), [1, true], true)) {
+                    $told[] = $name;
                 }
             }
         });
 
-        return array_values(array_unique($found));
+        return array_values(array_unique($told));
     }
 
     /** @return list<string> what changed and was held back */
@@ -219,14 +206,16 @@ final class OpenProblems
     /** What the last run was looking at when it was stopped; asking forgets it. */
     public function stoppedAt(): ?string
     {
-        $stopped = null;
-        $this->inEachStore(function (string $store) use (&$stopped): void {
+        $names = $stale = [];
+        $this->inEachStore(function (string $store) use (&$names, &$stale): void {
             $name = $this->command($store, 'get', ['looking']);
-            $stopped = is_string($name) && $name !== '' ? $name : $stopped;
-            $this->command($store, 'del', ['looking']);
+            $this->command($store, 'del', ['looking']); // a store that cannot forget it is not believed
+            $names[$store] = $name;
+            $stale = [...$stale, ...$this->staleSays($store)];
         });
+        $names = array_filter(array_diff_key($names, array_flip($stale)), static fn (mixed $name): bool => is_string($name) && $name !== '');
 
-        return $stopped;
+        return array_values($names)[0] ?? null;
     }
 
     /** @param list<string> $names */

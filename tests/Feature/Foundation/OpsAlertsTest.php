@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Sleep;
 use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\AbstractTransport;
 use Symfony\Component\Process\Exception\ProcessSignaledException;
@@ -503,10 +504,17 @@ it('calls a phone solved only when somebody has confirmed it again, and says whe
     });
 });
 
-it('does not send an email every minute when the mail server takes it and gives no answer', function (): void {
-    $server = new class extends AbstractTransport
+/** A mail server that has the whole email and then says this; null: nothing at all. */
+function alertServer(?int $code): object
+{
+    $server = new class($code) extends AbstractTransport
     {
         public int $taken = 0;
+
+        public function __construct(private readonly ?int $code)
+        {
+            parent::__construct();
+        }
 
         public function __toString(): string
         {
@@ -516,25 +524,94 @@ it('does not send an email every minute when the mail server takes it and gives 
         protected function doSend(SentMessage $message): void
         {
             $this->taken++;
-            $slow = new TransportException('Connection timed out.');
-            $slow->appendDebug("> DATA\r\n< 354 go ahead\r\n");
-            throw $slow;
+            $e = $this->code === null ? new TransportException('Connection timed out.') : new UnexpectedResponseException('fixture', $this->code);
+            $e->appendDebug("> DATA\r\n< 354 go ahead\r\n");
+            throw $e;
         }
     };
-    Mail::extend('fixture-slow', static fn (): AbstractTransport => $server);
-    config(['mail.default' => 'slow', 'mail.mailers.slow' => ['transport' => 'fixture-slow']]);
+    Mail::extend('fixture-server', static fn (): AbstractTransport => $server);
+    config(['mail.default' => 'fixture', 'mail.mailers.fixture' => ['transport' => 'fixture-server']]);
+
+    return $server;
+}
+
+it('does not send an email every minute when the mail server takes it and gives no answer', function (): void {
+    config(['operations.emails_per_hour' => 4]);
+    $server = alertServer(null);
+    alertBreak();
+    foreach (range(1, 5) as $run) {
+        alertRun();
+    }
+    expect($server->taken)->toBe(2); // and then nothing before the hour is over
+
+    // It was perhaps not delivered, and the problem has ended: the next email says how it is.
+    config(['mail.default' => 'array']);
+    alertBreak(false);
+    alertRun();
+    expect(alertMails())->toBe([]);
+    alertHourPasses();
+    alertRun();
+    alertRun();
+    expect(alertMails())->toBe(['summary'])->and(collect(alertTexts())->last()['text'])->toContain(__('operations.alert.summary_over', [], 'en'));
+});
+
+it('tells it when a part stops again after a "solved" that nobody confirmed', function (): void {
     alertBreak();
     alertRun();
+    alertServer(null);
+    alertBreak(false);
     alertRun();
-    expect($server->taken)->toBe(2); // what is on our side, and in the second run what was found outside
-    alertRun();
-    expect($server->taken)->toBe(2);
 
-    // Nobody was told for sure, so it is sent again later.
-    foreach (['durable', 'volatile'] as $store) {
-        Redis::connection($store)->command('del', ['platform:alerts:maybe:visitor addresses']);
-    }
     config(['mail.default' => 'array']);
+    alertBreak();
+    alertRun();
+    expect(alertMails())->toBe(['started', 'summary'])->and(collect(alertTexts())->last()['text'])->toContain(__('operations.alert.summary_broken', [], 'en'));
+});
+
+it('tries again in a minute when the mail server refused the email', function (): void {
+    config(['operations.emails_per_hour' => 4]);
+    $server = alertServer(451);
+    alertBreak();
+    foreach (range(1, 6) as $run) {
+        alertRun();
+    }
+    expect($server->taken)->toBe(6);
+    config(['mail.default' => 'array']);
+    alertRun();
+    expect(alertMails())->toBe(['started']);
+});
+
+it('tells a new fault of the same phone', function (string $first, string $then, array $words): void {
+    alertTelegram([200]);
+    PlatformScene::play(function (PlatformScene $scene) use ($first, $then, $words): void {
+        $phone = $scene->add('telegram_business_connections', ['bot_id' => alertBot($scene), 'connection_id' => 'fixture-1', 'account_user_id' => 900001234, 'account_name' => 'Fixture Phone', 'user_chat_id' => 900001234, 'state' => $first, 'confirmed_at' => PlatformScene::ago(3000), 'last_state_changed_at' => PlatformScene::ago(20)]);
+        alertRun();
+        PlatformScene::db()->table('telegram_business_connections')->where('id', $phone)->update(['state' => $then, 'last_state_changed_at' => PlatformScene::ago(2)]);
+        alertRun();
+        alertRun();
+        expect(alertMails('Telegram account ...1234 of @fixture_alert_bot'))->toBe(['started', 'started'])
+            ->and(collect(alertTexts())->last()['text'])->toContain(...$words);
+    });
+})->with([
+    'disconnected, then paused' => ['revoked', 'paused', ['It is paused']],
+    'paused, then disconnected' => ['paused', 'revoked', ['It was disconnected']],
+]);
+
+it('does not blame a service because of a cache that could not forget', function (): void {
+    foreach (['looking' => 'search', 'stale:volatile' => '1'] as $key => $value) {
+        Redis::connection($key === 'looking' ? 'volatile' : 'durable')->command('setex', ["platform:alerts:{$key}", 200, $value]);
+    }
+    alertRun();
+    expect(collect(alertTexts())->pluck('text')->implode("\n"))->not->toContain('had to be stopped');
+});
+
+it('gives a cache back what it lost, so that the other one may fail next', function (): void {
+    alertBreak();
+    alertRun();
+    Redis::connection('volatile')->command('del', ['platform:alerts:open']);
+    alertRun();
+    expect(Redis::connection('volatile')->command('hkeys', ['platform:alerts:open']))->toContain('visitor addresses');
+    Redis::connection('durable')->command('del', ['platform:alerts:open']);
     alertRun();
     expect(alertMails())->toBe(['started']);
 });

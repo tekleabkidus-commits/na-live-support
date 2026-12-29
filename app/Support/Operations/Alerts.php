@@ -94,7 +94,6 @@ final class Alerts
      */
     private function tell(array $lines, int $limit, Closure $send): void
     {
-        $lines = array_diff_key($lines, array_flip($this->known->waiting(array_keys($lines))));
         $sent = $this->known->emails();
         if ($lines !== [] && $sent >= $limit) {
             $again = $this->known->toldLately(array_keys($lines));
@@ -102,9 +101,14 @@ final class Alerts
             $lines = array_diff_key($lines, array_flip($again));
         }
         if ($lines !== []) {
-            $this->attempt(array_keys($lines), function () use ($lines, $send, $sent, $limit): void {
+            $names = array_keys($lines);
+            $this->attempt(function () use ($lines, $names, $send, $sent, $limit): void {
                 $send($lines, $sent + 1 >= $limit);
-                $this->known->emailSent(array_keys($lines));
+                $this->known->emailSent($names);
+                $this->known->release($names);
+            }, function () use ($names): void {
+                $this->known->emailSent($names);
+                $this->known->hold($names);
             });
         }
     }
@@ -127,17 +131,18 @@ final class Alerts
         $over = $solved + array_intersect_key($fine, $again);
 
         $names = [...array_keys($broken), ...array_keys($over)];
-        if ($this->known->waiting($names) !== []) {
-            return;
-        }
 
-        $this->attempt($names, function () use ($address, $held, $names, $broken, $over, $marks, $limit): void {
+        $this->attempt(function () use ($address, $held, $names, $broken, $over, $marks, $limit): void {
             $this->mail->summary($address, $broken, $over);
             $this->known->open(self::marksOf($broken, $marks));
             $this->known->close(array_keys($over));
             $this->known->emailSent($names);
             $this->known->startQuietHour($limit);
             $this->known->release($held);
+        }, function () use ($names, $limit): void {
+            $this->known->emailSent($names);
+            $this->known->startQuietHour($limit);
+            $this->known->hold($names);
         });
     }
 
@@ -152,10 +157,11 @@ final class Alerts
     }
 
     /**
-     * @param  list<string>  $names  what the email is about
      * @param  Closure(): void  $work
+     * @param  Closure(): void  $unsure  the mail server had the whole email and gave no answer, so it has
+     *                                   perhaps delivered it: it counts, and the summary tells it again
      */
-    private function attempt(array $names, Closure $work): void
+    private function attempt(Closure $work, Closure $unsure): void
     {
         if ($this->mailFailed) {
             return;
@@ -164,9 +170,8 @@ final class Alerts
             $work();
         } catch (Throwable $e) {
             $this->mailFailed = true;
-            if ($e instanceof TransportExceptionInterface && str_contains($e->getDebug(), '< 354')) {
-                // The server had the whole email and gave no answer: it has perhaps delivered it.
-                $this->known->maybeTold($names);
+            if ($e instanceof TransportExceptionInterface && $e->getCode() < 400 && str_contains($e->getDebug(), '< 354')) {
+                $unsure();
             }
             // Only the class: the message of a mail error can hold the address and the login (C-13).
             Log::error('ops:doctor could not send its email', ['error' => $e::class]);
