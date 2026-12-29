@@ -277,6 +277,8 @@ test('EC-07: relative times anchor to the SERVER clock — a sync answering 2 mi
         });
     });
 
+    // A page that is already reconnecting would ignore the cut and wait up to 10 s (EC-08).
+    await expect.poll(async () => (await machine(page)).state, { timeout: 15_000 }).toBe('online');
     await page.evaluate(() => window.__inboxOffline.drop());
     await expect
         .poll(
@@ -526,4 +528,66 @@ test('EC-08: a server that said "not before 6 seconds" is not asked earlier beca
     await context.setOffline(false);
     await expect.poll(async () => (await machine(page)).state, { timeout: 20_000 }).toBe('online');
     expect((askedAgain[0] ?? 0) - (heardNotBefore.at(-1) ?? 0)).toBeGreaterThanOrEqual(5_900);
+});
+
+test('EC-07 / T-07 / FR-30: an answer that is older than one already applied changes nothing — not the clock, the place in the news, the counts or the build notice', async ({
+    page,
+}) => {
+    // The page's own first question is answered LAST; the question of the reconnect overtakes it.
+    const cursors: (string | null)[] = [];
+    let releaseOld = (): void => undefined;
+    const released = new Promise<void>((resolve) => (releaseOld = resolve));
+    let oldArrived = false;
+    await page.route('**/inbox/sync**', async (route) => {
+        cursors.push(new URL(route.request().url()).searchParams.get('cursor'));
+        const first = cursors.length === 1;
+        const response = await route.fetch();
+        const body = (await response.json()) as {
+            views: { key: string; count: number }[];
+            [field: string]: unknown;
+        };
+        if (first) {
+            await released;
+            await route.fulfill({ response, json: { ...body, build_id: 'the-build-before' } });
+            oldArrived = true;
+            return;
+        }
+        await route.fulfill({
+            response,
+            json: {
+                ...body,
+                events: [],
+                next_cursor: 'the-newer-place',
+                server_now: new Date(Date.now() + 120_000).toISOString(),
+                views: body.views.map((view) => ({ ...view, count: 777 })),
+            },
+        });
+    });
+    await openThread(page, 'Yonas Tesfaye');
+    await expect.poll(() => cursors.length, { timeout: 15_000 }).toBe(1);
+    await page.evaluate(() => window.__inboxOffline.setJitterMax(0));
+
+    const reconnect = async (): Promise<void> => {
+        await page.evaluate(() => window.__inboxOffline.drop());
+        await expect
+            .poll(async () => (await machine(page)).state, { timeout: 15_000 })
+            .toBe('online');
+    };
+    const unassigned = page.locator('[data-view="unassigned"]').first();
+    await reconnect();
+    expect((await machine(page)).clockOffsetMs).toBeGreaterThan(110_000);
+    await expect(unassigned).toContainText('777');
+
+    releaseOld();
+    await expect.poll(() => oldArrived).toBe(true);
+    await page.waitForTimeout(500);
+    expect
+        .soft((await machine(page)).clockOffsetMs, 'the clock went back')
+        .toBeGreaterThan(110_000);
+    await expect.soft(unassigned, 'the counts went back').toContainText('777');
+    await expect.soft(page.getByTestId('skew-banner'), 'an old build notice').toHaveCount(0);
+
+    const before = cursors.length;
+    await reconnect();
+    expect.soft(cursors[before], 'the page asked for old news again').toBe('the-newer-place');
 });
