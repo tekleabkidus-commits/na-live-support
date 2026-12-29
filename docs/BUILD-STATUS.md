@@ -115,8 +115,12 @@ queue writer (`PlaceInQueue`) asks too.
   outside the person's scope stays a 404.
 - A group action names its own moves, so the single reassign's exception does not reach it.
 - A refused claim never loses the reply it came with.
-- Delete wizards: tickets of a deleted RG queue go to the replacement RG queue and nowhere else; a deletion ends and
-  never loops when a chunk is refused.
+- Delete wizards: every ticket lying in a deleted RG queue goes to the replacement RG queue and nowhere else,
+  whatever department it carries; a ticket of a deleted department that lies in an RG queue which is not deleted
+  keeps its queue and gets only the new department; the wizard always ends for the person (a stopped state and one
+  general sentence, en + am).
+- The guard answers last: a door's own refusals (permission, status) read the same for every ticket.
+- A rule action that sets the status to spam asks the guard, as the staff door does.
 - An RG intake that meets no active `is_rg` queue is written down: record step, audit row `routing.rg_queue_missing`,
   one error log line with a fixed code.
 - `tests/Security/MoveGuardSweepTest.php` reads the source: every writer of a ticket's holder, department or merge

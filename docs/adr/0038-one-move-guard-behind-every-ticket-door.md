@@ -35,6 +35,10 @@ operation cannot forget it.
    ticket on their screen does not exist. A ticket outside the person's scope stays a 404 (C-10). A group action
    records `operation_refused`; a rule action ends `failed`. The answer is the same for every held ticket and names
    no queue and no reason (Doc 08 BR-03).
+   **The guard answers last.** Where a door has refusals of its own for every ticket (permission, "is this status
+   change allowed"), those come first; the guard is asked before anything is written and its refusal undoes the act
+   in the same transaction. A same-state call refuses nothing. A rule action that sets the status to spam asks the
+   guard as the staff spam door does.
 6. **Three system acts** have one legal caller each: `RoutingRun` and `EngineErrorPark` (RoutingPipeline),
    `QueueReplacement` (ChunkedMover: tickets of a deleted RG queue go to the queue that replaces it).
 7. **An architecture test keeps it true.** `tests/Security/MoveGuardSweepTest.php` reads the source: every file that
@@ -56,7 +60,10 @@ Further cases are decided separately (owner questions 24 to 26, 28).
 - One new error code, `operation_refused` (`ErrorCode::OperationRefused`, title in en + am).
 - An RG intake that meets no active `is_rg` queue is written down: record step, audit row `routing.rg_queue_missing`,
   one error log line with a fixed code.
-- The delete-department wizard stops with the neutral code `open_tickets_must_finish_first` when a move would take a
-  ticket out of another department's RG queue. Once "a ticket takes the department of its queue" is built, this
-  refusal is looked at again.
+- The delete-department wizard never takes a ticket out of an RG queue that is not deleted: such a ticket keeps its
+  queue and gets only the new department (`Move::Restructure` with the same queue is permitted; any other target
+  stays refused). Tickets lying in the deleted RG queue go to the replacement RG queue whatever department they carry.
+  One query serves inventory, count, confirmation and move.
+- The wizard always ends for the person: any refusal inside the job writes a stopped state, and the page shows one
+  general sentence (en + am) for a stop it does not know.
 - No new dependency. No setting and no permission key was added. One audit action key: `routing.rg_queue_missing`.
