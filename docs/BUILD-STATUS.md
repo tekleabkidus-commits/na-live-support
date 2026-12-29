@@ -100,6 +100,41 @@ person" mark on the list row.
 **Limits:** after a short fault up to 3 tickets per run stay parked until a person or a ticket event moves them; they
 are visible in their queue and in Unassigned. The accepted limits of the pass-over design are in ADR 0036.
 
+## LAUNCH PREP — ONE GUARD BEHIND EVERY DOOR THAT MOVES A TICKET (2026-12-29; CLAUDE.md N-11, Doc 11 BR-02/FR-08 step 2/SEC-06/FR-18, Doc 06 FR-15/FR-16/FR-20/FR-22/FR-25, Doc 12 FR-03, Doc 08 BR-03; ADR 0038; not a document close-out)
+
+**What it does.** Doc 11 BR-02: responsible-gambling (RG) routing is final; the one exception is an individual manual
+reassign by RG-permitted staff, audited. A ticket's queue, department and holder are written by several operations.
+Now each of them names its act (`Move`) and asks ONE guard (`MoveGuard`, bound to `RgGuard`) before it writes; the one
+queue writer (`PlaceInQueue`) asks too.
+
+- Doors that ask: transfer (staff and rule), assign to another person, supervisor reassign, group assign / transfer /
+  resolve / close, merge, spam (single and group), claim and "a reply is a claim", the two delete wizards and their
+  chunked mover, the routing run and the engine-error park.
+- A refusal names no reason (Doc 08 BR-03): `409 operation_refused` with one sentence (en + am) at the HTTP doors, the
+  same body for every case; `operation_refused` per item in a group action; `failed` for a rule action. A ticket
+  outside the person's scope stays a 404.
+- A group action names its own moves, so the single reassign's exception does not reach it.
+- A refused claim never loses the reply it came with.
+- Delete wizards: tickets of a deleted RG queue go to the replacement RG queue and nowhere else; a deletion ends and
+  never loops when a chunk is refused.
+- An RG intake that meets no active `is_rg` queue is written down: record step, audit row `routing.rg_queue_missing`,
+  one error log line with a fixed code.
+- `tests/Security/MoveGuardSweepTest.php` reads the source: every writer of a ticket's holder, department or merge
+  target is on a short list, and every guarded door contains the guard call.
+- Three rulings are **interim** (merge, spam, group resolve/close): each is one condition in `RgGuard`.
+  Further cases are decided separately (owner questions 24 to 26, 28).
+
+**Proven (run in this session).** Each guard test was seen red first, with the guard switched to "permits everything"
+or the one line switched off (the per-door list is in the pull request text). Full suite, the same command as GitHub's
+Stage 3 (`pest --exclude-group=soak`), run on the e6c1bf33 base (77353269 adds only widget files, browser specs and
+documents): **2,936 passed, 13 skipped, 0 failed** = 2,949 run; `pest --list-tests` shows
+2,952 (3 soak). PHPStan (max): no errors. Pint: clean. Gates: **17 of 17** (15 in the container; the two bundle gates
+on the host after a build). No gate file changed.
+
+**Not run here:** the browser battery and the 3 soak tests.
+
+**Not built here:** a database-level check (ADR 0039 reserved, its own later change).
+
 ## TELEGRAM-ONLY MVP LAUNCH — THE FIVE LAUNCH FIXES (2026-12-27)
 
 **Owner ruling:** go live with Telegram only. Docs 15–17 are paused. The full browser battery and
