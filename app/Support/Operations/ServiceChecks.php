@@ -16,8 +16,6 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Meilisearch\Client;
-use Meilisearch\Exceptions\ApiException;
 use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 use Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream;
 
@@ -126,15 +124,16 @@ final class ServiceChecks
 
     private function search(): string
     {
-        try {
-            // SearchIndex::client() has no time limit where the Docker proxy checks the addresses.
-            $client = new Client(config()->string('services.meilisearch.host'), config()->string('services.meilisearch.key'), $this->egress->client(self::waits(), 'search'));
-            // An answer that needs the key, unlike /health.
-            $client->getIndexes();
-        } catch (ApiException $e) {
-            throw in_array($e->httpStatus, [401, 403], true)
-                ? Finding::problem('The search service refuses our key. Set MEILISEARCH_KEY to the "Default Admin API Key".')
-                : Finding::problem('The search service answered with an error'.(is_int($e->httpStatus) ? " ({$e->httpStatus})." : '.'));
+        // Not through SearchIndex::client(), which sets no time limit where the Docker proxy checks
+        // the addresses. The list of indexes needs the key, unlike /health.
+        $status = $this->egress->client(['http_errors' => false] + self::waits(), 'search')->get(
+            rtrim(config()->string('services.meilisearch.host'), '/').'/indexes',
+            ['headers' => ['Authorization' => 'Bearer '.config()->string('services.meilisearch.key')]],
+        )->getStatusCode();
+        if ($status !== 200) {
+            throw Finding::problem(in_array($status, [401, 403], true)
+                ? 'The search service refuses our key. Set MEILISEARCH_KEY to the "Default Admin API Key".'
+                : "The search service answered with an error ({$status}).");
         }
 
         return 'accepts our key';
