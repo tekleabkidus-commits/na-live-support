@@ -1225,14 +1225,14 @@ entries:
     owner: platform-engineering
     status: partial
     notes: >-
+      Recorded as not yet covered: the edit, lane and retry paths with a note, the present
+      message model, and a sweep over the routes.
       TYPE/STATIC (S20 step 1): DeliverableKind is pinned to the
       seven customer kinds, the conversion point refuses note/system, and a reflection
       sweep of the adapter namespace finds no other content door. RUNTIME (S20 step 6):
       routing a note through the real send door is refused. The sabotage removed the
       guard and the test stayed RED at the DB CHECK as well — two independent layers,
       which is why the guard removal did not silently pass.
-      Recorded as not yet covered: the edit, lane and retry paths with a note, the present
-      message model, and a sweep over the routes.
   - ac_ref: "Doc04 AC-05"
     suite_path: tests/Feature/Conversations/MediaPipelineTest.php
     type: automated
