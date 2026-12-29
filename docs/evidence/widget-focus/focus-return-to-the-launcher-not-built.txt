@@ -1,3 +1,5 @@
+Older than the repair: the return is built now, see focus-returns-to-the-launcher.txt. Kept as the red run.
+
 Not committed as a test, because it is red: "Doc 13 §13: Esc returns focus to the launcher"
 Open with the launcher by keyboard, press Esc, expect focus on the launcher. Run with this branch's code:
 

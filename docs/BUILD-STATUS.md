@@ -638,6 +638,16 @@ on a server that starts fresh for every request and could not see it. The link i
 (`ShareTelegramNav`), a server test repeats what Octane does, and `telegram-screens` + `structure-admin` pass 36/36
 against a real Octane worker.
 
+## LAUNCH PREP — "A NEW VERSION IS HERE" FOLLOWS THE BUILT PAGE FILES (2026-12-29; Doc 07 FR-30)
+
+The build id is `APP_BUILD_ID` when that is set, else a hash of the built page files, else "dev" (`App\Support\BuildId`, read at every
+request). It changes exactly when the pages change; a server-only release disturbs nobody. The two status answers an open inbox asks
+for every 30 seconds carry it now, beside `/inbox/sync`, so a page whose connection never drops finds out too. The banner is as
+before: passive, no forced reload, typed text stays.
+**Proven:** `BuildIdTest` and two tests in `inbox-offline.spec.ts` (Online and Away), red on the old code. `SyncGoldenTest` expected the
+fixed word "dev"; it now expects the id of the built files. Run once by hand: a changed manifest on the server, the banner after 18 s.
+**Not proven:** a real release on the live system. Output: `docs/evidence/build-id/`.
+
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
 Owner ruling: go live with a Telegram-only MVP. Docs 15–17 are paused; the full browser battery and the load
@@ -745,19 +755,20 @@ committed test.
 - Focus enters the panel only when the panel opens, and not while the visitor is in a field of the page around it.
 - Focus stays in the open dialog when its content is replaced or a button is disabled. Tab and Shift+Tab go on from that place.
 - Esc closes the panel wherever focus is in its frame. A closed panel takes no keys.
+- When the panel closes and it had the keyboard, focus goes to the launcher. A page that puts focus in its own field on `close` keeps it.
 - After a sent message or a reply, focus stays in the text field. The Designer's preview leaves the keyboard in the editor.
 - The dialog shows the widget's own keyboard ring (`--ds-focus-ring`), after keyboard use only.
 
-**Proven:** `tests/Browser/widget-focus.spec.ts` (11 tests, two screen sizes) and one step in `designer-widgets.spec.ts`. They are red
-with `main`'s widget code or with their part taken out. All widget and Designer browser tests on the final code: 177 passed, no retries.
+**Proven:** `tests/Browser/widget-focus.spec.ts` (16 tests, two screen sizes) and one step in `designer-widgets.spec.ts`. They are red
+with `main`'s widget code or with their part taken out. All widget and Designer browser tests on the final code: 187 passed, no retries.
 The old focus-trap test in `widget-acceptance.spec.ts`, seen red by chance in CI, is unchanged.
 `widget-panel.spec.ts` B05 and the lightbox test in `widget-composer.spec.ts` now send Esc as a real key press: the dialog can take
 focus itself now, and Playwright's `press()` would focus it first. The two "open the panel" helpers wait until focus is inside.
 
-**Corrected:** frame register row 67 (L07 "focus trapped + returned") said PROVEN. Trapped is proven; returned to the launcher after
-Esc is **not built**. The row is PARTIAL now (register: 68 PROVEN, 5 PARTIAL, 1 BUILT, 1 NOT BUILT), row 4 names only what is tested.
+**Register:** row 67 (L07 "focus trapped + returned") was PARTIAL while the return was not built. It is built and tested now, and the
+row is PROVEN: 36 PROVEN, 35 PARTIAL, 2 NOT PROVEN, 1 BUILT, 1 NOT BUILT.
 
-**Not done:** focus return to the launcher (its own small change later). Only Chromium was used; no screen reader.
+**Not proven:** other browsers than Chromium, and screen readers.
 Output: `docs/evidence/widget-focus/`.
 
 ## FIRST LIVE DAY — TWO BUGS FIXED (2026-12-28; Doc 05 FR-11/BR-03, Doc 09 §4.2, ADR 0026)
@@ -1310,6 +1321,36 @@ passed, 13 skipped, 2 failed. Both are `CustomerExportTest`: the local PHP has n
 **Known limits of the cleaner.** Phone numbers are removed in the two formats of ruling R-D09-1. The first line of a database
 error is kept, except for errors about a value (SQLSTATE class 22), where it is cut at the first quote. In an exception the error code is now under
 `error_code`; `code` is a name the cleaner removes.
+
+## LAUNCH PREP — THE TIMERS START AGAIN BY THEMSELVES (2026-12-29; CLAUDE.md C-09, C-14; ADR 0024, ADR 0027; not a document close-out)
+
+**Now**
+- **Every scheduled command that refuses to overlap names how long its lock may live:** 5 minutes for those of every minute, 10 for those of
+  every five minutes, 55 for the hourly ones, 720 for the weekly one. After a run that was killed, the next ones start again soon. Laravel
+  gives the lock back when a run ends or is told to stop; the number is for a run that was ended without a word.
+- **Nine commands run alone** (`App\Support\Operations\RunsAlone`): `automation:schedule-sweep`, `routing:rescue-sweep`, `sla:timers-sweep`,
+  `sms:circuit-probe`, `sms:release-held`, `sms:sweep-expired`, `sms:sweep-queued-ttl`, `telegram:health-poll`, `telegram:window-sweep`. They
+  take a database lock that ends with their process, as `lanes:work` does, on the same connection (`pgsql`), with keys of their own. A second
+  run ends at once, without an error, with one line in the log (`scheduler.already_running`). This also counts for a run by hand. Only
+  `sla:timers-sweep --rebuild`, the repair by hand, is never skipped.
+- For the other commands `routes/console.php` says in one line each why two runs at once do no harm.
+
+**Why the lock holds on the live system.** It needs a direct connection to the database. `ops:doctor` calls the "-pooler" address of our host a
+`PROBLEM`, and the platform refuses to connect with it (`GuardedPostgresConnector`, ADR 0027). A pooler with another name would not be noticed.
+
+**Proven.** `tests/Integration/ScheduledRunsAloneTest.php` (24): the first run is stopped in the middle, and the second is a real process. For each of
+the nine, what two runs at once would do was shown on the code from before; green now. After a hard kill the next run starts at once. Eleven rules were
+broken on purpose, one at a time; each time a test turned red. The whole server suite (`pest --exclude-group=soak`): 2,873 passed, 13 skipped by their
+own rules, 0 failed; `pest --list-tests` counts 2,886. `make gates` 17/17. That was before the last merge of `main` (a7b37d7); after it: static analysis, the gates again, and the
+tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs/evidence/sweep-locks/`.
+
+**Known limits, and the week-1 list**
+- **`ops:doctor` does not see one timer that stands still;** it sees only that the scheduler lives. Week 1: one line for each timer's last good run.
+  A run that hangs and does not end holds its database lock as long as it lives.
+- `sms:release-held` gets a row lock of its own in week 1. SMS is off now.
+- The longest honest run of each command was read in the code and estimated, not measured with a lot of data.
+- What Laravel Cloud does with a running timer at a deployment is not written in its documents (looked up 2026-12-29). For other
+  languages it says: a stop signal, 30 seconds, then the end.
 
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
