@@ -786,6 +786,7 @@ return [
         'flush_refused_note' => 'ስለ :customer የጻፉት ማስታወሻ አልተቀመጠም። :why',
         'flush_refused_why' => 'አገልጋዩ አልተቀበለውም።',
         'flush_customer' => 'ደንበኛው',
+        'flush_refused_code' => '(:code)',
         'kept_delete_ask' => 'ይህ ጽሑፍ ለዘለቄታው ይሰረዝ? ተመልሶ ሊገኝ አይችልም።',
         'kept_delete_yes' => 'አዎ፣ ሰርዘው',
         'kept_delete_no' => 'አይ፣ አቆየው',

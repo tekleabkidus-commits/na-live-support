@@ -1647,7 +1647,15 @@ function dismissCoach(): void {
             class="flex flex-wrap items-center gap-2 px-3 py-2 text-xs"
             :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
         >
-            <span>{{ refusedLine(failure) }}</span>
+            <span data-testid="flush-failure-line">{{ refusedLine(failure) }}</span>
+            <!-- The stable code stays visible as a reference (C-04) — after the words,
+                 never in their place. -->
+            <span
+                v-if="failure.reason && failure.reason !== 'send_failed'"
+                data-testid="flush-failure-code"
+                class="opacity-70"
+                >{{ offlineLabel('flush_refused_code', { code: failure.reason }) }}</span
+            >
             <KeptDeleteAsk
                 v-if="deleteAsk === failure.id"
                 class="ms-auto"

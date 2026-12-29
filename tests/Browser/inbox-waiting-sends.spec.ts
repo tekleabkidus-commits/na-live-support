@@ -2422,9 +2422,13 @@ test('Doc 07 BR-01: a refused waiting send says whose conversation it was, wheth
     for (const [index, kind] of (['reply', 'note'] as const).entries()) {
         const notice = refused.nth(index);
         await expect(notice).toHaveAttribute('data-mode', kind);
-        await expect(notice).toContainText(THREAD);
-        await expect(notice).toContainText(SAID.forbidden as string);
-        await expect(notice).not.toContainText('forbidden');
+        // The sentence is words for a person. The stable code follows it as a reference,
+        // in its own place (an older test of this page requires the code to stay visible).
+        const line = notice.getByTestId('flush-failure-line');
+        await expect(line).toContainText(THREAD);
+        await expect(line).toContainText(SAID.forbidden as string);
+        await expect(line).not.toContainText('forbidden');
+        await expect(notice.getByTestId('flush-failure-code')).toHaveText('(forbidden)');
     }
     expect(await refused.nth(0).textContent()).not.toBe(await refused.nth(1).textContent());
 

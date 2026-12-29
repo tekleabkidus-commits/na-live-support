@@ -792,6 +792,7 @@ return [
         'flush_refused_note' => 'Your note about :customer was not saved. :why',
         'flush_refused_why' => 'The server refused it.',
         'flush_customer' => 'the customer',
+        'flush_refused_code' => '(:code)',
         'kept_delete_ask' => 'Delete this text for good? It cannot be brought back.',
         'kept_delete_yes' => 'Yes, delete it',
         'kept_delete_no' => 'No, keep it',
