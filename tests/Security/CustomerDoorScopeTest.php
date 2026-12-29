@@ -218,6 +218,43 @@ it('a merged customer is in scope when its SURVIVOR is; the unmerge snapshot mus
     expect(DB::table('customers')->where('id', $merged)->value('merged_into_id'))->toBe($s['in']);
 });
 
+it('a customer merged TWICE: the first address answers for the last survivor, for a viewer who may see that one only', function () {
+    $s = customerDoorScene('Own');
+    $tenantId = $s['tenant']->identifier();
+    $admin = grantAllPermissions(User::factory()->create());
+    $first = enforcedCustomer($tenantId, '2026-06-01 11:00:00+00');
+    $second = enforcedCustomer($tenantId, '2026-06-01 11:10:00+00');
+
+    app(CustomerMerge::class)->execute($second, $first, [], 'fixture merge one', $admin->identifier());
+    expect(app(ScopedCustomer::class)->visible($s['viewer'], $first))->toBeFalse('precondition: the viewer has no link to the middle customer');
+    app(CustomerMerge::class)->execute($s['in'], $second, [], 'fixture merge two', $admin->identifier());
+
+    expect(DB::table('customers')->where('id', $first)->value('merged_into_id'))->toBe($second, 'precondition: two steps, not one')
+        ->and(app(ScopedCustomer::class)->visible($s['viewer'], $first))->toBeTrue('the first address died after the second merge (BR-05)')
+        ->and(app(ScopedCustomer::class)->visible($s['viewer'], $second))->toBeTrue();
+    customerDoorCall($s, 'GET', '{c}/panel', [], $first)->assertOk();
+});
+
+it('the export of a merged customer that the door accepts ends with a file; for a customer outside the scope there is none', function () {
+    $s = customerDoorScene('Own');
+    $tenantId = $s['tenant']->identifier();
+    $admin = grantAllPermissions(User::factory()->create());
+    $merged = enforcedCustomer($tenantId, '2026-06-01 11:00:00+00');
+    app(CustomerMerge::class)->execute($s['in'], $merged, [], 'fixture merge', $admin->identifier());
+
+    Illuminate\Support\Facades\Queue::fake([CustomerExportJob::class]);
+    $exportId = (string) customerDoorCall($s, 'POST', '{c}/export', [], $merged)->assertStatus(202)->json('export_id');
+    (new CustomerExportJob($tenantId, $exportId, $merged, $s['viewer']->identifier()))->handle();
+    bindTenant($s['tenant']);
+    customerDoorCall($s, 'GET', "{c}/export/{$exportId}", [], $merged)->assertOk();
+
+    $refusedId = (string) Str::uuid7();
+    (new CustomerExportJob($tenantId, $refusedId, $s['out'], $s['viewer']->identifier()))->handle();
+    bindTenant($s['tenant']);
+    expect(Illuminate\Support\Facades\Storage::disk((string) config('media.disk'))->exists(CustomerExportJob::storageKey($tenantId, $refusedId)))->toBeFalse()
+        ->and(DB::table('audit_log')->where('action_key', 'customer.exported')->where('entity_id', $s['out'])->count())->toBe(0);
+});
+
 it('a customer with NO ticket is visible to scope All only', function () {
     $s = customerDoorScene('Dept');
     $lonely = enforcedCustomer($s['tenant']->identifier(), '2026-06-01 12:00:00+00');
