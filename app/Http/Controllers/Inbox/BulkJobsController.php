@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Inbox;
 
 use App\Domain\Tickets\Bulk\BulkJobStore;
 use App\Domain\Tickets\Bulk\BulkOperation;
+use App\Domain\Tickets\Storage\TicketScope;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
@@ -24,24 +25,25 @@ use Illuminate\Support\Facades\Log;
  *
  *  - store():  the ID-BASED submit the drawn bar requires ("3 selected ·
  *    Close") — the token door only executes whole views (T-05's shape), so a
- *    partial selection had NO door until this one. Scope needs no gate here
- *    beyond RLS + the tenant existence check in BulkOperation::submit
- *    (C-10: foreign ids read as "do not exist here"): SEC-04 places every
- *    verdict per item, live, inside the owning operations — exactly as the
- *    token path already relies on.
+ *    partial selection had NO door until this one. BulkOperation::submit
+ *    takes only tickets inside the person's scope (Doc 03 FR-03; anything
+ *    else reads as "do not exist here", C-10); SEC-04 places every
+ *    permission verdict per item, live, inside the owning operations.
  *  - index():  the progress read the drawer polls. Requester-bound — jobs
  *    someone else requested are silently omitted, never confirmed (C-10's
  *    posture for a list read).
  *  - cancel(): C15's Stop — latches cancel_requested_at; the running job
  *    observes it live between items.
  *  - retry():  "Retry the N that failed" — a NEW batch over the failed
- *    items' tickets, same action and params.
+ *    items' tickets, same action and params; one that left the person's
+ *    scope since then is left out, so it cannot block the others.
  */
 final class BulkJobsController extends Controller
 {
     public function __construct(
         private readonly BulkOperation $bulk,
         private readonly BulkJobStore $store,
+        private readonly TicketScope $scope,
     ) {}
 
     public function store(Request $request, AuditLogger $audit): JsonResponse
@@ -63,7 +65,7 @@ final class BulkJobsController extends Controller
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage());
         }
 
-        $count = count(array_unique($input['ticket_ids']));
+        $count = DB::table('ticket_bulk_job_items')->where('bulk_job_id', $jobId)->count();
 
         $audit->record(
             actionKey: 'inbox.bulk_submitted',
@@ -74,7 +76,7 @@ final class BulkJobsController extends Controller
             actorId: $user->identifier(),
         );
 
-        return new JsonResponse(['resolved' => $count, 'skipped' => 0, 'bulk_job_ids' => [$jobId]], 201);
+        return new JsonResponse(['resolved' => $count, 'skipped' => count(array_unique($input['ticket_ids'])) - $count, 'bulk_job_ids' => [$jobId]], 201);
     }
 
     public function index(Request $request): JsonResponse
@@ -113,23 +115,25 @@ final class BulkJobsController extends Controller
             }
         }
 
-        /** @var array<string, list<array{number: int, reason: string|null}>> $failures */
+        /** @var array<string, list<array{number: int|null, reason: string|null}>> $failures */
         $failures = [];
         if ($jobIds !== []) {
             // The ticket NUMBER is immutable identity (C-01's per-tenant
             // counter), joined from the owning row — this is a progress read
             // over the bulk module's own tables, not a list read (T-08's
             // read-model rule governs lists; numbers are not list state).
-            /** @var list<object{bulk_job_id: string, number: int, failure_reason: string|null}> $failedRows */
+            /** @var list<object{bulk_job_id: string, ticket_id: string, number: int, failure_reason: string|null}> $failedRows */
             $failedRows = DB::table('ticket_bulk_job_items as i')
                 ->join('tickets as t', 't.id', '=', 'i.ticket_id')
                 ->whereIn('i.bulk_job_id', $jobIds)
                 ->where('i.status', 'failed')
                 ->orderBy('i.position')
-                ->get(['i.bulk_job_id', 't.number', 'i.failure_reason'])
+                ->get(['i.bulk_job_id', 'i.ticket_id', 't.number', 'i.failure_reason'])
                 ->all();
+            // A ticket outside the person's scope by now keeps its reason, not its number (Doc 03 FR-03).
+            $visible = array_flip($this->scope->visibleIds($user, array_map(static fn (object $row): string => $row->ticket_id, $failedRows)));
             foreach ($failedRows as $row) {
-                $failures[$row->bulk_job_id][] = ['number' => (int) $row->number, 'reason' => $row->failure_reason];
+                $failures[$row->bulk_job_id][] = ['number' => isset($visible[$row->ticket_id]) ? (int) $row->number : null, 'reason' => $row->failure_reason];
             }
         }
 
@@ -198,6 +202,8 @@ final class BulkJobsController extends Controller
             ->orderBy('position')
             ->pluck('ticket_id')
             ->all();
+        $failedCount = count($failedTicketIds);
+        $failedTicketIds = $this->scope->visibleIds($user, $failedTicketIds);
 
         if ($failedTicketIds === []) {
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, __('inbox.bulk.nothing_to_retry'));
@@ -221,7 +227,7 @@ final class BulkJobsController extends Controller
             actorId: $user->identifier(),
         );
 
-        return new JsonResponse(['resolved' => count($failedTicketIds), 'skipped' => 0, 'bulk_job_ids' => [$newJobId]], 201);
+        return new JsonResponse(['resolved' => count($failedTicketIds), 'skipped' => $failedCount - count($failedTicketIds), 'bulk_job_ids' => [$newJobId]], 201);
     }
 
     /** @return object{id: string, action: string, params: string|null, status: string}|null */

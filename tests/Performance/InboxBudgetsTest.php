@@ -40,9 +40,11 @@ use Illuminate\Support\Str;
 function syncReaderForPerf(): App\Domain\Inbox\Sync\SyncReader
 {
     return new App\Domain\Inbox\Sync\SyncReader(
-        app(App\Support\Rbac\Scopes\ScopeSets::class),
-        App\Domain\Inbox\Sync\SyncReader::WATERMARK_SECONDS,
-        App\Domain\Inbox\Sync\SyncReader::MAX_EVENTS,
+        scopes: app(App\Support\Rbac\Scopes\ScopeSets::class),
+        verdicts: app(App\Support\Rbac\CapabilityMapProvider::class),
+        customers: app(App\Domain\Customers\Search\CustomerScope::class),
+        watermarkSeconds: App\Domain\Inbox\Sync\SyncReader::WATERMARK_SECONDS,
+        maxEvents: App\Domain\Inbox\Sync\SyncReader::MAX_EVENTS,
     );
 }
 
