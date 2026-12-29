@@ -417,6 +417,13 @@ sweep had it and is fixed above.
 - If the save itself fails after an assignment, the ticket is still parked in the default queue.
 - Old false `routing.engine_error_parked` audit entries stay; the audit log cannot be changed (N-13).
 
+## LAUNCH PREP — THE LANES TEST SEES ONLY ITS OWN LOCK (2026-12-29; test only; ADR 0024)
+
+`LaneSupervisorTest`, "one worker per tenant", asked whether any lane lock exists on the database server. A running stack beside the
+tests holds such locks too. The check now asks for its own tenant's lock in its own database. What it proves is unchanged.
+**Proven:** red before and green after, with a lock held in another database and with another tenant's lock in the same one.
+Output: `docs/evidence/lane-lock-check/`.
+
 ## LAUNCH PREP — FIVE MORE TESTS THAT FAILED BY CHANCE (2026-12-29; test only; Doc 03 §13, Doc 07 EC-08/FR-11, Doc 09 FS-01/AC-03)
 
 **Causes.** `inbox-offline:188` also counted the question every inbox asks by itself 11 seconds after it is live. `rbac:240` read the
@@ -426,6 +433,28 @@ page before it was drawn. `inbox-realtime:534` began to look for the "reconnecti
 
 **Proven.** Four are red when the bad moment is forced and green after the repair. `FailoverDrillTest` was not reproduced in 185
 local tries; the CI log shows the reversed order. Output: `docs/evidence/five-more-unstable-tests/`.
+
+## LAUNCH PREP — THE RG FLAG STAYS WITH THE PERSON (2026-12-29; Doc 08 FR-10 to FR-15, BR-03, EC-04, EC-06; not a document close-out)
+
+**Built** (the interim ruling is in `docs/ANSWERS-FROM-DOC-AUTHOR.md`)
+- **Merge, undo of a merge, unlink:** the flag goes with the person. The surviving profile is flagged if either side was;
+  an unlinked profile has the flag of the profile it came from; an undo looks at the flag of today. Every carried flag
+  has its own history row and audit entry. The answers to the staff member are the same with and without a flag.
+- **Clear and set:** a clear on the surviving profile also clears the profiles merged into it. A set or a clear through the
+  old id of a merged profile goes to the surviving profile; if an undo ends in the same moment, it goes to the restored one.
+  The surviving profile shows the history of all of them.
+- **One at a time:** a merge, an undo and an unlink of the same profile never run together; the second one is refused at
+  the start with a neutral sentence. It is a PostgreSQL session lock, like the one of the lane workers (ADR 0027). A
+  profile cannot be merged into itself.
+- **A failed merge** is undone also after the database connection was lost.
+
+**Proven** — `RgFlagSurvivesTest.php`, `MergeOverlapTest.php` and `MergeLostConnectionTest.php` in
+`tests/Feature/Customers`. The last one ends the real database session inside a chunk (conversations, tickets, identities,
+last step) and looks at both profiles.
+
+**Open** — the new Amharic sentence (`merge.running` in `lang/am/customers.php`) needs a native reader. The lock ends with
+its connection: when the connection is lost, the undo of the failed merge runs without it. No test stops a whole process in
+the middle of a merge.
 
 ## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
 
@@ -598,6 +627,26 @@ violation on Staff (page and two dialogs) or Organization. That walk is NOT a co
 - `widget-csat.spec.ts` is flaky (one of two CI runs on PR #1 failed on it alone). Not disabled, not weakened.
 - The new Amharic text is machine-written and waits for native review.
 
+## LAUNCH PREP — MORE PROOF THAT COMPANIES STAY APART (2026-12-29; tests only; Doc 01 AC-01/AC-02/SEC-06, CLAUDE.md N-01, N-02, N-05, N-13, C-10)
+
+No product code changed.
+
+**Proven now**
+- `TenantTableProtectionTest`: every table and partition with a `tenant_id`, and `tenants` itself, has row-level security enabled and
+  forced, and one tenant policy for reading and writing. It reads the database, not a list, so a new table is checked too. The
+  application's database role cannot bypass it.
+- `CrossTenantDoorsTest`: a staff member of company A sends an id of company B to seven doors and to the bulk door. The answer is the
+  same as for an id that does not exist, and company B never changes. A bulk request leaves such an id out, counts it as skipped and
+  does the rest; with no other id it is refused and nothing changes. The inbox doors count the attempt (C-10).
+- `GrantPhysicsTest`: changing or deleting a row of `audit_log` is refused by the database, tried on the company's own row.
+- `ForgedTenantIdFuzzTest`: all 500 forged requests reach the application, 167 in the body, 167 in the query, 166 in a header.
+  **Corrected:** before, the 167 body requests were refused earlier and skipped, so 333 were checked, not 500.
+- `CrossTenantAccessTest`: says now that its read loop proves something for the ten tables it fills, and checks that they are filled.
+
+**Not proven:** not every public endpoint, so AC-01 stays partial. The door tests prove the outcome with both layers on; each layer
+alone is `TwoLayerIndependenceTest`. The refusal to start with a login that can bypass row-level security is `DatabaseLoginGuardTest`.
+Output, also of each test failing when its protection is taken away: `docs/evidence/isolation-proofs/`.
+
 ## LAUNCH PREP — PASSWORD AND INVITATION MAILS WAIT ENCRYPTED (2026-12-29; CLAUDE.md C-13, Doc 02 SEC-02/FR-17; advisor ruling)
 
 **Now** both mails that carry a secret link are encrypted while they wait on the queue, and stay encrypted if sending fails. Mails
@@ -610,6 +659,14 @@ mail: red with the old mail classes, green with the new ones. Output: `docs/evid
 **Also: a sign-in test that failed by chance.** `LockoutTest` (Doc 02 SEC-05, limit per address) drew its address from a range other
 tests sign in from, so part of the limit could already be used. It now has a range of its own; its checks are unchanged. Forced with
 one earlier sign-in from the same address: red before, green after. That this happened in the red run of `main` is likely, not seen.
+
+## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
+
+In the conversation, a reply the system is still trying to send says "Retrying…" and has no button. A reply that failed for good says
+"Failed" and keeps "Send again". The words are the ones `messaging.php` already had, now also as `inbox.thread.state_retrying`.
+**Proven:** a new test in `tests/Browser/inbox-thread.spec.ts`, red on the old code; it reads what a screen reader says and what the
+eye sees. The state is put into the server's answer: a stored one would be sent by the lanes. Amharic: the key only, not the screen.
+Output: `docs/evidence/retrying-label/`.
 
 ## LAUNCH PREP — FIRST PAGE AFTER LOGIN, AND "REMOVE FROM TEAM" (2026-12-27; Doc 02 FR-11, Doc 11 FR-02; not a document close-out)
 
@@ -822,6 +879,43 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
+## FIRST LIVE DAY — A PARTITION HOLDS NO WRITE RIGHT THAT ITS PARENT LACKS (2026-12-29; CLAUDE.md N-01, Doc 01 C-12; not a document close-out)
+
+**Now**
+- **One rule, read from the catalogue, never from a list of names:** a partition holds no write right for the
+  application role, at table or at column level, that its parent table lacks. The parent is where a table's rights are
+  decided (which columns may be inserted, which updated, no delete).
+- **Migration** `2026_12_29_000200_partition_write_rights_follow_parent`: walks every partition of every partitioned
+  table (`pg_inherits`) and, where a partition's rights differ upwards from its parent's, takes INSERT, UPDATE and DELETE
+  from the application role there. Nothing is given back: every write of the application names the parent, and
+  PostgreSQL then checks the parent's rights alone. `kb_chunks`' two partitions hold exactly their parent's column
+  rights (on purpose, `KbGrantPhysicsTest`) and are left as they are. Reading is not touched (row-level security).
+  `down()` does nothing. No table, column or row changes (C-12).
+- **The three makers** (`EventPartitions`, `MessagePartitions`, `AiDecisionPartitions`) do the same for each month they
+  create.
+
+**Proven** (`tests/Isolation/PartitionWriteRightsTest.php`, 7 tests; red before the repair, 6 of 7):
+- every partition of every partitioned table in the catalogue, table and column level: nothing beyond the parent;
+- the same after each of the three makers has made new months (a fixed month in 2031, removed again); each maker's line
+  taken out alone turns its case red;
+- real statements as the application role on every partition by name (insert, update, delete): refused with
+  "insufficient privilege";
+- a partitioned table made inside the test is walked too and its partition is reported, at table level and at column
+  level alone.
+
+**Which numbers are from which state** (honest): the full suite (GitHub Stage 3's command, every folder, run alone) ran
+on this branch on main `4b6e72ca`: 2838 run against 2838 listed; 2825 passed, 13 skipped, 0 failed. After joining main
+`e6c1bf33` (no file of this change is touched by it): all of `tests/Isolation` with the partition, retention and
+knowledge-base tests, 202 passed, 2 skipped, 0 failed; `make gates` 17 of 17 (run alone); PHPStan no errors;
+`pest --list-tests` 2869. The full suite on the joined state was started after the push; its numbers are in the pull
+request.
+
+**KNOWN LIMITS**
+- The rule is about the application role (`app`). The platform role's rights are not changed.
+- A partition made by hand outside the three makers gets the creating role's default rights; the test then turns red, it
+  does not repair. `tests/Feature/Conversations/RetentionTest.php` has such a helper for one test and removes its
+  partition again.
+
 ## FIRST LIVE DAY — THREE PLACES WHERE WORK STOPPED AND NOBODY WAS TOLD (2026-12-29; Doc 01 outbox/C-06/C-09, Doc 04 T-03/FS-02/FR-15, Doc 06 FR-03; ADR 0037; not a document close-out)
 
 **Why.** The live "durable" Redis does not keep its data on disk. When it loses data or refuses a job, three things stopped
@@ -957,6 +1051,15 @@ Output: `docs/evidence/telegram-inbound/`.
 
 **Proven.** With the two records stored in the other order, the old test gives GitHub's error (2 failed) and the fixed test
 passes. Output: `docs/evidence/ai-test-order/`.
+
+## LAUNCH PREP — THE WIDGET'S FRAME REGISTER, CORRECTED (2026-12-29; Doc 13; documents only, not a document close-out)
+
+`docs/evidence/S13-design/register.md` called 69 of 75 rows PROVEN. The rows were read against the tests they name, not run against each
+claim. Now: **35 PROVEN, 36 PARTIAL, 2 NOT PROVEN, 1 BUILT, 1 NOT BUILT.** Each changed row says in a few words what its test does not
+check; often it is the dark theme. The 69 in the older sections of this file, in `S13-ACCEPTANCE.md` and in the handoff is replaced by this count.
+In `registries/traceability.yaml`, Doc13 AC-01, AC-06 and AC-08 go from covered to partial, and they and AC-10 name their gap; this
+replaces the older "AC-01…AC-08 covered" line. No code and no test was changed. Row 67, corrected with
+pull request 40, is counted in.
 
 ## FIRST LIVE DAY — AFTER A RECONNECT, OLD TICKETS CAN BE ANSWERED AGAIN (2026-12-28; Doc 05 FR-10, Doc 06 BR-07/EC-10, Doc 12 FR-08; not a document close-out)
 
@@ -1166,6 +1269,36 @@ passed, 13 skipped, 2 failed. Both are `CustomerExportTest`: the local PHP has n
 **Known limits of the cleaner.** Phone numbers are removed in the two formats of ruling R-D09-1. The first line of a database
 error is kept, except for errors about a value (SQLSTATE class 22), where it is cut at the first quote. In an exception the error code is now under
 `error_code`; `code` is a name the cleaner removes.
+
+## LAUNCH PREP — THE TIMERS START AGAIN BY THEMSELVES (2026-12-29; CLAUDE.md C-09, C-14; ADR 0024, ADR 0027; not a document close-out)
+
+**Now**
+- **Every scheduled command that refuses to overlap names how long its lock may live:** 5 minutes for those of every minute, 10 for those of
+  every five minutes, 55 for the hourly ones, 720 for the weekly one. After a run that was killed, the next ones start again soon. Laravel
+  gives the lock back when a run ends or is told to stop; the number is for a run that was ended without a word.
+- **Nine commands run alone** (`App\Support\Operations\RunsAlone`): `automation:schedule-sweep`, `routing:rescue-sweep`, `sla:timers-sweep`,
+  `sms:circuit-probe`, `sms:release-held`, `sms:sweep-expired`, `sms:sweep-queued-ttl`, `telegram:health-poll`, `telegram:window-sweep`. They
+  take a database lock that ends with their process, as `lanes:work` does, on the same connection (`pgsql`), with keys of their own. A second
+  run ends at once, without an error, with one line in the log (`scheduler.already_running`). This also counts for a run by hand. Only
+  `sla:timers-sweep --rebuild`, the repair by hand, is never skipped.
+- For the other commands `routes/console.php` says in one line each why two runs at once do no harm.
+
+**Why the lock holds on the live system.** It needs a direct connection to the database. `ops:doctor` calls the "-pooler" address of our host a
+`PROBLEM`, and the platform refuses to connect with it (`GuardedPostgresConnector`, ADR 0027). A pooler with another name would not be noticed.
+
+**Proven.** `tests/Integration/ScheduledRunsAloneTest.php` (24): the first run is stopped in the middle, and the second is a real process. For each of
+the nine, what two runs at once would do was shown on the code from before; green now. After a hard kill the next run starts at once. Eleven rules were
+broken on purpose, one at a time; each time a test turned red. The whole server suite (`pest --exclude-group=soak`): 2,873 passed, 13 skipped by their
+own rules, 0 failed; `pest --list-tests` counts 2,886. `make gates` 17/17. That was before the last merge of `main` (a7b37d7); after it: static analysis, the gates again, and the
+tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs/evidence/sweep-locks/`.
+
+**Known limits, and the week-1 list**
+- **`ops:doctor` does not see one timer that stands still;** it sees only that the scheduler lives. Week 1: one line for each timer's last good run.
+  A run that hangs and does not end holds its database lock as long as it lives.
+- `sms:release-held` gets a row lock of its own in week 1. SMS is off now.
+- The longest honest run of each command was read in the code and estimated, not measured with a lot of data.
+- What Laravel Cloud does with a running timer at a deployment is not written in its documents (looked up 2026-12-29). For other
+  languages it says: a stop signal, 30 seconds, then the end.
 
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 

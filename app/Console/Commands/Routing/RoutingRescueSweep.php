@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands\Routing;
 
 use App\Domain\Routing\Rescue\RescueSweep;
+use App\Support\Operations\RunsAlone;
 use Illuminate\Console\Command;
 
 /**
@@ -15,6 +16,8 @@ use Illuminate\Console\Command;
  */
 final class RoutingRescueSweep extends Command
 {
+    use RunsAlone;
+
     protected $signature = 'routing:rescue-sweep {--limit=500 : due candidates per pass}';
 
     protected $description = 'Sweep routing deadlines: heartbeat-lost rescue flags (FR-16a) and reopen courtesy holds (EC-08)';

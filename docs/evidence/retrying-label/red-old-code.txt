@@ -1,0 +1,36 @@
+The new test on main's code (e6c1bf33)
+
+
+Running 1 test using 1 worker
+
+  ✘  1 [chromium] › tests/Browser/inbox-thread.spec.ts:98:1 › Doc 04 FR-13: a reply that is still being retried says "Retrying…" and has no button; one that failed for good says "Failed" and has it (7.0s)
+
+  1) [chromium] › tests/Browser/inbox-thread.spec.ts:98:1 › Doc 04 FR-13: a reply that is still being retried says "Retrying…" and has no button; one that failed for good says "Failed" and has it
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator: locator('[data-message]').filter({ hasText: 'Thank you for the receipt.' }).getByRole('img', { name: 'Retrying…', exact: true })
+    Expected: "⚠ Retrying…"
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toHaveText" with timeout 5000ms
+      - waiting for locator('[data-message]').filter({ hasText: 'Thank you for the receipt.' }).getByRole('img', { name: 'Retrying…', exact: true })
+
+      119 |
+      120 |     // By role and name: what a screen reader says, and beside it what the eye sees.
+    > 121 |     await expect(retrying.getByRole('img', { name: 'Retrying…', exact: true })).toHaveText(
+          |                                                                                 ^
+      122 |         '⚠ Retrying…',
+      123 |     );
+      124 |     await expect(retrying).not.toContainText('Failed');
+        at /home/user/na-live-support/tests/Browser/inbox-thread.spec.ts:121:81
+
+  1 failed
+    [chromium] › tests/Browser/inbox-thread.spec.ts:98:1 › Doc 04 FR-13: a reply that is still being retried says "Retrying…" and has no button; one that failed for good says "Failed" and has it
+
+What the page showed (Playwright's page snapshot), for the reply that is being retried and for the failed one:
+
+    - img "Failed": ⚠ Failed
+    - img "Failed": ⚠ Failed

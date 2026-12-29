@@ -35,10 +35,39 @@ entries:
     status: partial
     gap: >-
       The direct-SQL half is complete and schema-generated: zero rows cross-tenant on
-      all ten tenant-scoped tables, and writes stamped with another tenant refused by
-      WITH CHECK. The "via every public endpoint touching that table" half is only as
-      complete as the endpoints that exist — Doc 01 ships five ingress probes and no
-      CRUD surface, so it widens as Docs 04-17 add endpoints.
+      the ten tables it fills with rows of the other company, and writes stamped with
+      another tenant refused by WITH CHECK. For the other tables the read loop shows
+      only that nothing came back; their protection is shown by structure in
+      TenantTableProtectionTest. "Via every public endpoint touching that table" is not
+      proven: CrossTenantDoorsTest covers seven doors and the bulk door.
+
+  - ac_ref: "Doc01 AC-01"
+    suite_path: tests/Isolation/TenantTableProtectionTest.php
+    type: automated
+    tier: isolation
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: partial
+    gap: >-
+      Structure, read from the database catalog: every table and partition with a
+      tenant_id, and tenants itself, has row-level security enabled and forced, the
+      column NOT NULL and one tenant policy for reading and writing; the application's
+      role cannot bypass it. Not an attempt on each table.
+
+  - ac_ref: "Doc01 AC-01"
+    suite_path: tests/Isolation/CrossTenantDoorsTest.php
+    type: automated
+    tier: isolation
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: partial
+    gap: >-
+      Seven staff doors and the bulk door answer an id of another company like an id
+      that does not exist, and that company never changes. The outcome with both layers on; each
+      layer alone is TwoLayerIndependenceTest. Not every public endpoint. The C-10
+      metric is asserted for the inbox doors; further doors are decided separately.
 
   - ac_ref: "Doc01 AC-01"
     suite_path: tests/Isolation/TwoLayerIndependenceTest.php
@@ -2631,7 +2660,10 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
+    gap: >-
+      the test checks the normal way only; a send that fails while offline, and the queued
+      sends of FR-22, are not checked.
     justification: >-
       FLIPPED AT THE S13 CLOSE-OUT: the conformance half — the unmodified suite green on the real WebchatAdapter with ZERO core edits (S13 step 1; the capability lie captured RED first) — and the truthful delivery-glyph DOM half — tests/Browser/widget-thread.spec.ts (the visitor's own bubble shows ✓✓ only once the server's page carries it; sabotage (h) red). CI verdict of record: run 33990000043 on f72da6d, Stage 4 429 passed.
   - ac_ref: "Doc13 AC-02"
@@ -2681,7 +2713,10 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
+    gap: >-
+      the dismissal alone is not tested: the 24 h cooldown is active in the same test and
+      is asked first.
     justification: >-
       FLIPPED AT S13 STEP 9 (recorded at the close-out): H01 fires on /deposit with the page-specific message; H02 a dismissal ends the rule on that page across a reload; EC-05 the card defers while a page field has focus (presence only); the cross-rule cooldown in tests/Browser/widget-acceptance.spec.ts (S11's six).
   - ac_ref: "Doc13 AC-07"
@@ -2701,7 +2736,9 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
+    gap: >-
+      the test allows 15 s for the tab hand-over; the document asks for 2 s.
     justification: >-
       FLIPPED AT S13 STEP 8b (recorded at the close-out): the socket dropped mid-chat → polling engages ≤ 10 s on the same cursor endpoint (K01: no banner) → a staff reply lands while polling → reconnect + resubscribe → polling stops; no polling while healthy (NFR-03 by request count); two tabs one socket with hand-over on close (tests/Browser/widget-acceptance.spec.ts, S11's six). The channel-auth precondition: tests/Browser/widget-reverb-auth.spec.ts (the visitor principal from the customer origin; a foreign channel 403).
   - ac_ref: "Doc13 AC-09"
@@ -2722,8 +2759,11 @@ entries:
     environment: ci
     owner: platform-engineering
     status: partial
+    gap: >-
+      the dark axe run covers Home and an empty Messages tab, not every widget screen;
+      the order in which the language is resolved is not tested.
     justification: >-
-      S13: axe (wcag2a/aa) clean light + dark on every widget screen and on the Designer, both widget projects (widget-theme.spec.ts L03 both ways; the panel/designer specs' axe legs); the language chain proven at the switcher (widget-panel.spec.ts B07: Amharic re-renders in real Ethiopic without a remount) and the Designer's completeness gate (designer-widgets.spec.ts J04); text zoom 200 % (widget-acceptance.spec.ts); focus enters the panel only when it opens and stays in it, the host page keeps its keyboard (widget-focus.spec.ts, §13 / EC-05). PARTIAL, stated: focus return to the launcher after Esc is not built; the planned widget-i18n.spec.ts was never written — setLanguage() from the host has no executed browser leg; NVDA/VoiceOver are [OA].
+      S13: axe (wcag2a/aa) clean light + dark on Home and an empty Messages tab and on the Designer, both widget projects (widget-theme.spec.ts L03 both ways; the panel/designer specs' axe legs); the language chain proven at the switcher (widget-panel.spec.ts B07: Amharic re-renders in real Ethiopic without a remount) and the Designer's completeness gate (designer-widgets.spec.ts J04); text zoom 200 % (widget-acceptance.spec.ts); focus enters the panel only when it opens and stays in it, the host page keeps its keyboard (widget-focus.spec.ts, §13 / EC-05). PARTIAL, stated: focus return to the launcher after Esc is not built; the planned widget-i18n.spec.ts was never written — setLanguage() from the host has no executed browser leg; NVDA/VoiceOver are [OA].
   - ac_ref: "Doc14 AC-01"
     suite_path: tests/Unit/Sms/GuardTruthTableTest.php
     type: automated

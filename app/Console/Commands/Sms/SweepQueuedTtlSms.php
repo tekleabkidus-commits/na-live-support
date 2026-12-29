@@ -8,6 +8,7 @@ use App\Domain\Sms\Pipeline\SmsLifecycle;
 use App\Domain\Sms\State\SmsDeliveryState;
 use App\Domain\Sms\State\SmsDeliveryStateMachine;
 use App\Models\SmsMessage;
+use App\Support\Operations\RunsAlone;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\RunsWithinTenant;
 use App\Support\Timers\DueSet;
@@ -23,6 +24,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class SweepQueuedTtlSms extends Command
 {
+    use RunsAlone;
     use RunsWithinTenant;
 
     protected $signature = 'sms:sweep-queued-ttl {--now= : microseconds; defaults to the DB clock}';

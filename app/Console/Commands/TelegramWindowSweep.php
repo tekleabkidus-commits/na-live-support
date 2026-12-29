@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Domain\Telegram\Window\WindowSweep;
+use App\Support\Operations\RunsAlone;
 use App\Support\Tenancy\VisitsActiveTenants;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +26,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class TelegramWindowSweep extends Command
 {
+    use RunsAlone;
     use VisitsActiveTenants;
 
     protected $signature = 'telegram:window-sweep';
