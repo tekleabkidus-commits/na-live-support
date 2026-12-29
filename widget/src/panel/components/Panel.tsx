@@ -5,9 +5,11 @@ import {
     boot,
     config,
     envelope,
+    focusOnOpen,
     helpArticle,
     language,
     notifyPromptOpen,
+    open,
     preChat,
     sheet,
     tab,
@@ -38,6 +40,9 @@ interface Props {
     onPreChatSkip: () => void;
     announcement: string;
 }
+
+const FOCUSABLE =
+    'button:not([disabled]), [href], textarea, input, [tabindex]:not([tabindex="-1"])';
 
 /** B05–B09: a dialog (focus trapped, Esc closes, focus returns to the launcher — the loader's side), header per state, tab bar per config, full sheet under 480 px; K03 the last-resort card. */
 const HelpTab = lazy(() => import('../tabs/Help'));
@@ -80,48 +85,85 @@ export const Panel: FunctionComponent<Props> = (p) => {
         }
     })();
 
+    const onClose = useRef(p.onClose);
+    onClose.current = p.onClose; // a new function on every render: it must not run the effects below again
+
+    // Focus moves into the dialog when it is opened, and at no other time (EC-05): not when the closed panel
+    // loads, not when a message is announced, not in the Designer's preview.
+    useEffect(() => {
+        if (focusOnOpen.value > 0 && document.activeElement === document.body)
+            root.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    }, [focusOnOpen.value]);
+
     useEffect(() => {
         const el = root.current;
         if (!el) return;
-        const first = el.querySelector<HTMLElement>(
-            'button, [href], textarea, input, [tabindex]:not([tabindex="-1"])',
-        );
-        first?.focus();
+        let last: HTMLElement | null = null; // what held focus in the dialog
+        const remember = (e: FocusEvent): void => {
+            last = e.target as HTMLElement;
+        };
+        const lost = (): boolean => document.activeElement === document.body;
+        // §13: when the part that holds focus is replaced (the settings arrive, a menu closes) the browser drops
+        // focus to the page; the dialog takes it. Only while this frame has the keyboard (EC-05).
+        const replaced = new MutationObserver(() => {
+            if (open.value && last && !last.isConnected && lost() && document.hasFocus())
+                el.focus();
+        });
         const trap = (e: KeyboardEvent): void => {
+            if (!open.value) return;
             if (e.key === 'Escape') {
                 e.preventDefault();
                 if (lightbox.value) {
                     lightbox.value = null;
                     return;
                 }
-                p.onClose();
+                onClose.current();
                 return;
             }
             if (e.key !== 'Tab') return;
-            const items = Array.from(
-                el.querySelectorAll<HTMLElement>(
-                    'button:not([disabled]), [href], textarea, input, [tabindex]:not([tabindex="-1"])',
-                ),
-            ).filter((n) => n.offsetParent !== null);
+            const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+                (n) => n.offsetParent !== null,
+            );
             if (items.length === 0) return;
             const firstItem = items[0];
             const lastItem = items[items.length - 1];
-            if (e.shiftKey && document.activeElement === firstItem) {
+            const from = last;
+            if (lost() && from?.isConnected) {
+                // The focused button was disabled: go on from its place.
+                const after = (n: HTMLElement): boolean =>
+                    !!(from.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
+                const next = e.shiftKey
+                    ? (items.filter((n) => n !== from && !after(n)).pop() ?? lastItem)
+                    : (items.find(after) ?? firstItem);
+                e.preventDefault();
+                next?.focus();
+                return;
+            }
+            if (lost()) el.focus();
+            const active = document.activeElement;
+            if (e.shiftKey && (active === firstItem || active === el)) {
                 e.preventDefault();
                 lastItem?.focus();
-            } else if (!e.shiftKey && document.activeElement === lastItem) {
+            } else if (!e.shiftKey && active === lastItem) {
                 e.preventDefault();
                 firstItem?.focus();
             }
         };
-        el.addEventListener('keydown', trap);
-        return () => el.removeEventListener('keydown', trap);
-    }, [p.onClose]);
+        replaced.observe(el, { childList: true, subtree: true });
+        el.addEventListener('focusin', remember);
+        document.addEventListener('keydown', trap); // the frame's document: Esc works wherever focus is in it
+        return () => {
+            replaced.disconnect();
+            el.removeEventListener('focusin', remember);
+            document.removeEventListener('keydown', trap);
+        };
+    }, []);
 
     if (boot.value === 'down') {
         return (
             <div
                 ref={root}
+                tabIndex={-1}
                 class="nlw-panel"
                 role="dialog"
                 aria-modal="true"
@@ -157,6 +199,7 @@ export const Panel: FunctionComponent<Props> = (p) => {
     return (
         <div
             ref={root}
+            tabIndex={-1}
             class="nlw-panel"
             role="dialog"
             aria-modal="true"
