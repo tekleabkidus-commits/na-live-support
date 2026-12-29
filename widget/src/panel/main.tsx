@@ -604,11 +604,12 @@ function openPanel(): void {
 function closePanel(): void {
     opening = false;
     open.value = false;
-    // §13: focus returns to the launcher — only if this frame had the keyboard, never from the page (EC-05)
-    if (document.hasFocus()) launcherFrame({ focus: true });
-    (document.activeElement as HTMLElement | null)?.blur(); // the frame is gone from view: no key may land in it
+    const hadKeyboard = frameKind.value === 'panel' && document.hasFocus();
+    if (frameKind.value === 'panel') (document.activeElement as HTMLElement | null)?.blur(); // the frame is gone from view: no key may land in it
     post('size', { open: false, sheet: false });
     post('event', { name: 'close' });
+    // §13: focus returns to the launcher — after the host's `close` handlers, so the loader sees where they put it
+    if (hadKeyboard) launcherFrame({ focus: true });
 }
 
 /** The loader's frames: the API calls (queued until `ready`), the host facts, route changes, focus state. */
