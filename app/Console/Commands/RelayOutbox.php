@@ -45,7 +45,7 @@ use Illuminate\Database\QueryException;
  * relay must die where FS-01 can see it, and the restart policy remains
  * the second layer, not the first.
  *
- * STOPPING FINISHES THE ROW (ADR 0035). SIGTERM (a deploy) lands between rows, never
+ * STOPPING FINISHES THE ROW (ADR 0036). SIGTERM (a deploy) lands between rows, never
  * inside one: the row the relay is on gets its event, its consumers and its mark, then
  * the process ends with 0. A row that was cut in the middle would still be safe — it is
  * done again on the next start — but it would queue its consumers twice for nothing.
@@ -98,8 +98,11 @@ final class RelayOutbox extends Command
                 // 57P03 "the database system is starting up" and 3D000
                 // "database does not exist" (CI's FRESH initdb window — the
                 // states a warm local volume never shows, which is why two
-                // fixes shipped blind before this enumeration).
-                $notReadyYet = in_array($state, ['42P01', '57P03', '3D000'], true)
+                // fixes shipped blind before this enumeration),
+                // 57P01 "terminating connection due to administrator command"
+                // (a managed database restarts or resizes) — the same list as
+                // lanes:supervise.
+                $notReadyYet = in_array($state, ['42P01', '57P01', '57P03', '3D000'], true)
                     || str_starts_with($state, '08');
                 if (! $notReadyYet || $once) {
                     throw $e;

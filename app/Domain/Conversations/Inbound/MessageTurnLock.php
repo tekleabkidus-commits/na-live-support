@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
  * One worker at a time decides what happens to a customer's message.
  *
  * The decision ("classify, then answer or hand off") can be asked for twice: the relay
- * may queue a consumer again (ADR 0035), the queue redelivers, and the ticketless sweep
+ * may queue a consumer again (ADR 0036), the queue redelivers, and the ticketless sweep
  * sends a message through the door again. Each asker first looks whether the message
  * is already decided (C-09) — but two that look in the same moment both see "not yet".
  * This lock closes that moment: the second one does not start.

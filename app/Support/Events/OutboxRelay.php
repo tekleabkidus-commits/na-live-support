@@ -42,7 +42,7 @@ use Throwable;
  * so the backlog IS the cursor. A relay that crashes and restarts, or two relays running
  * during a deploy, both converge without coordination — there is no watermark to corrupt.
  *
- * QUEUED BEFORE MARKED (ADR 0035, amending ADR 0011): a row is marked relayed only after
+ * QUEUED BEFORE MARKED (ADR 0036, amending ADR 0011): a row is marked relayed only after
  * every one of its consumers was accepted by the queue. A queue that refuses leaves the row
  * in the backlog, so the next pass tries it again — the DUPLICATE side, as chosen above.
  *
@@ -81,7 +81,7 @@ final class OutboxRelay
     /**
      * Relay one batch. Returns the number of rows relayed.
      *
-     * ORDER (ADR 0035). Rows go in UUIDv7 order. When the queue refuses a row, the LATER
+     * ORDER (ADR 0036). Rows go in UUIDv7 order. When the queue refuses a row, the LATER
      * rows of that company wait behind it in this pass and in every next one, so no
      * consumer is queued for a later event before an earlier one of the same company.
      * Other companies go on: the batch is filled up with their rows, so one company's
@@ -166,7 +166,7 @@ final class OutboxRelay
     private const QUEUE_REFUSED = 'queue_refused';
 
     /**
-     * Relay a single row, in three steps that each can be repeated (ADR 0035):
+     * Relay a single row, in three steps that each can be repeated (ADR 0036):
      *
      *   1. append the event to `events` — a repeat writes nothing: the primary key
      *      (id, occurred_at) is the event's own, copied byte-identically (A-33), so the
@@ -271,7 +271,7 @@ final class OutboxRelay
      * the originating request into the consumer.
      *
      * A dispatch that THROWS (queue unreachable) stops here and answers false: the row
-     * is not marked, and the whole list is queued again on the next pass (ADR 0035).
+     * is not marked, and the whole list is queued again on the next pass (ADR 0036).
      * Logged as an error every time, with the attempt number, so a row that is refused
      * again and again is seen. Failures AFTER a successful push (the consumer crashing)
      * are not this method's problem: tries ×3 and the dead-letter machinery own those
@@ -289,7 +289,7 @@ final class OutboxRelay
 
                 dispatch($job);
             } catch (Throwable $e) {
-                Log::error('outbox consumer could not be queued — the row stays in the backlog and is tried again (ADR 0035)', [
+                Log::error('outbox consumer could not be queued — the row stays in the backlog and is tried again (ADR 0036)', [
                     'outbox_id' => $row->id,
                     'event_id' => $row->event_id,
                     'event_name' => $row->name,
