@@ -3448,8 +3448,12 @@ It does not say whether routing tries the ticket again by itself.
 
 1. The dispatcher never tries it again by itself: the ticket leaves the waiting set and stays in its queue. A person, or a
    ticket event (unassign, reopen, transfer, a rule), moves it. This is the safe reading of "never looping".
-2. Later addition, built with the every-minute consistency pass and not here: that pass may send a parked ticket through
-   routing again after a fixed wait of **10 minutes**, at most **3 times**; after that it stays for a person.
+2. A parked ticket is sent through routing again after a fixed wait of **10 minutes**, at most **3 times**; after that
+   it stays for a person. CHANGED THE SAME DAY (advisor with the lead): this is NOT done by a scheduled pass (Doc 11
+   NFR-02 allows no new scheduled routing command without a filed amendment). It is done on an availability event
+   (Doc 11 FR-08 step 5), by `App\Domain\Routing\Dispatch\ParkedRetry`: at most 3 parked tickets of the company per
+   run, the longest-parked first. The limit: no availability event, no retry; the ticket stays visible in Unassigned.
+3. The dispatcher stops a run after **3** engine errors in a row (a technical brake; ADR 0036, second follow-up).
 
 `App\Domain\Routing\Record\ParkedWithError` answers both questions from `routing_decisions`, with no new column:
 `isParked()` / `among()` (parked now) and `streak()` (how many times in a row, and when last).

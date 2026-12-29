@@ -62,3 +62,27 @@ every such ticket: "Engine error — the ticket was not moved to the default que
   leaves the open family. A pass that rebuilds waiting sets from the database asks here and leaves such tickets out.
 - The default department is read only when it is needed. "Held" is recorded only after the placement succeeded.
   A deleted queue counts as no queue.
+
+## Second follow-up — the retry and the brake (2026-12-29; decisions of this session, with the lead)
+
+These are technical limits of the code. No document gives the numbers; they are named constants, not settings.
+
+- **The brake** — `QueueDispatcher::PARKED_IN_A_ROW_LIMIT = 3`. After three routing runs in a row that ended in an
+  engine error, the dispatcher's run stops. Reason: a fault that hits every ticket for a moment then parks three
+  tickets, not the whole waiting set; the rest stay waiting for the next event. The lead named "about 3".
+- **The retry** — `App\Domain\Routing\Dispatch\ParkedRetry`, called by the dispatcher at the end of an availability
+  run, after the waiting set. `WAIT_MINUTES = 10` (database time), `STREAK_LIMIT = 4` (the first failure and three
+  retries; after that the ticket stays for a person), `PER_RUN = 3` (the longest-parked first). Each ticket is taken
+  with a row lock that skips a locked row, checked again, and sent through the **normal pipeline** with the trigger
+  `availability` and a first step `parked_retry`. It routes by the ticket's own data: the queue and department of its
+  newest record that did not end parked, and its conversation's connection — never the default queue it lies in.
+  An RG ticket therefore ends in the RG queue (N-11). The brake counts the waiting set and the retries together.
+- **Which tickets an event looks at:** the due parked tickets of the whole company, on an availability run of any
+  queue. A retry first puts the ticket back in its own place; the agent comes after, on that queue's own event.
+- **No schedule.** Doc 11 NFR-02 and `tests/Security/NoPollingLoopTest.php` are untouched. Rejected: a new scheduled
+  command (needs a filed amendment), and a third purpose on the P-C3 rescue timers.
+- **The limit:** no availability event, no retry. The ticket stays visible in Unassigned.
+- **Cost of the extra query** (measured on the test stack, PostgreSQL 17, existing indexes, no cache key): with 2,000
+  open unassigned tickets, median 11 ms, p95 17 ms; with 20,000, median 161 ms, p95 219 ms. Doc 11 NFR-02 asks 2 s
+  p95 for the reaction. No new index.
+
