@@ -16,6 +16,7 @@ import { useState } from 'preact/hooks';
 import { WidgetApi } from './api';
 import { Launcher } from './components/Launcher';
 import { Panel } from './components/Panel';
+import { releaseStar } from './components/Thread';
 import { strings, t } from './i18n';
 import {
     boot,
@@ -46,6 +47,7 @@ import {
     startPolling,
     stopPolling,
     sync,
+    wake,
 } from './transport/poll';
 import type { ConfigEnvelope, HostFacts, Message, Shortcut } from './types';
 import { ReverbClient } from './transport/reverb';
@@ -238,7 +240,7 @@ function startTransport(cfg: ConfigEnvelope): void {
     // of one visitor share one socket even when the install key differs between them (a rotated key, the harness).
     leader = new TabLeader('nlw.' + (cfg.transport.channels.thread || widgetKey));
     leader.onMessage((msg) => {
-        if ((msg as { type?: string }).type === 'sync') void sync(api);
+        if ((msg as { type?: string }).type === 'sync') void wake(api);
     });
     leader.elect(
         () => {
@@ -290,7 +292,7 @@ function startTransport(cfg: ConfigEnvelope): void {
                         ];
                         announce(t('messages.joined', { name: who }));
                     }
-                    void sync(api).then(() =>
+                    void wake(api).then(() =>
                         leader?.broadcast({ type: 'sync', event, data: null }),
                     );
                 },
@@ -788,9 +790,17 @@ function PanelFrame(): preact.JSX.Element {
             onSend={(text, media) => void send(text, media)}
             onTranscript={() => void downloadTranscript()}
             onTyping={() => void api.typing()}
-            onLoadEarlier={() => void loadEarlier(api)}
+            onLoadEarlier={() => {
+                void loadEarlier(api).then((ok) => {
+                    if (!ok) announce(t('retry.body'));
+                });
+            }}
             onStar={(token, score) => {
-                void api.csat(token, score).then(() => sync(api));
+                void api.csat(token, score).then((ok) => {
+                    if (ok) return sync(api);
+                    releaseStar(token, score);
+                    announce(t('retry.body'));
+                });
             }}
             onShortcut={onShortcut}
             onLanguage={(code) => void setLanguage(code)}

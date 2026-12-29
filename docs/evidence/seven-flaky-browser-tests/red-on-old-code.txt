@@ -1,0 +1,64 @@
+# The new tests on the OLD code (origin/main, 54b6151). Every one is red, for the reason it was written.
+
+=== browser: inbox
+  ✘  1 [chromium] › tests/Browser/inbox-composer.spec.ts:240:1 › FR-16 + FR-29: "just replied — send anyway?" is asked also while the page is reconnecting — nothing goes into the queue unasked (6.8s)
+  ✘  2 [chromium] › tests/Browser/inbox-composer.spec.ts:261:1 › FR-21 + FR-29: a queued "Send & Resolve" that the server half refuses — the reply is sent, and the rollback strip with its retry still comes (30.0s)
+  ✘  3 [chromium] › tests/Browser/inbox-live-list.spec.ts:207:1 › FR-12: a slow answer for the view that was left never shows its tickets under the new view (2.7s)
+  ✘  4 [chromium] › tests/Browser/inbox-offline.spec.ts:336:1 › FR-29: the network goes while the page is already reconnecting — it says OFFLINE within 2 s, and comes back by itself (3.9s)
+  ✘  5 [chromium] › tests/Browser/inbox-realtime.spec.ts:575:1 › FR-10 / FR-29: another session of this person ends — a page that is still signed in goes on without a break; the page of the ended session stops (8.4s)
+    Error: expect(locator).toBeVisible() failed
+    Expected: visible
+    Error: element(s) not found
+    > 251 |     await expect(page.getByTestId('race-dialog')).toBeVisible();
+    Error: expect(locator).toBeVisible() failed
+    Expected: visible
+    Error: element(s) not found
+    > 279 |     await expect(page.getByTestId('transition-rollback')).toBeVisible({ timeout: 40_000 });
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 27
+    + Received  +  4
+    > 230 |     expect(await page.evaluate(() => window.__inboxList.state().order)).toEqual(order);
+    Error: expect(locator).toBeVisible() failed
+    Expected: visible
+    Error: element(s) not found
+    > 346 |     await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 2_000 });
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 0
+    + Received  + 1
+    > 598 |     ).toEqual(['online']);
+  5 failed
+
+=== browser: widget2
+  ✘  1 [widget] › tests/Browser/widget-csat.spec.ts:36:1 › D16: a rating the server could not take is not lost in silence — the same star, pressed again, is sent (15.7s)
+  ✘  2 [widget] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — and a refused "Load earlier" says so and works on the next press (43.3s)
+    Error: expect(locator).toContainText(expected) failed
+    Expected substring: "Something on our side is down"
+    Received string:    "You wrote: [FIXTURE] csat: the line was busyFixture joinedSupport wrote: Done — anything else?How did we do? Tap a star — 1 (poor) to 5 (great)."
+    > 63 |     await expect(panel.getByRole('log')).toContainText('Something on our side is down');
+    Error: more than five reads in three seconds
+    Expected: > 3000
+    Received:   4
+    > 413 |         expect(reads[i + 5]! - reads[i]!, 'more than five reads in three seconds').toBeGreaterThan(
+  2 failed
+
+=== the last step of the ended-session test: the question gets no answer. RED with the 5-second limit taken out
+  ✘  1 [chromium] › tests/Browser/inbox-realtime.spec.ts:575:1 › FR-10 / FR-29: another session of this person ends — a page that is still signed in goes on without a break; the page
+    Error: expect(locator).toBeVisible() failed
+    Error: element(s) not found
+    > 607 |     await expect(stays.getByTestId('reconnecting-pill')).toBeVisible({ timeout: 12_000 });
+  1 failed
+
+=== server tests of this branch on the OLD code (origin/main, 54b6151): 6 red. The others in these files are older tests, or hold a limit that both versions have.
+  ⨯ it ADR 0034: search indexing runs on its own supervised queue — not… 0.06s  
+  ⨯ it T-04: indexing one more change is ONE task for the search server… 0.60s  
+  ⨯ it FR-10: an ended session is announced as exactly that; a changed…  0.05s  
+  ⨯ it FR-25 / T-08: page beacons and ratings from ONE address are coun… 0.24s  
+  ⨯ it SEC-05: a full minute of beacons from one address does not refus… 0.68s  
+  ⨯ it T-08: a full minute of star ratings from one address does not us… 0.69s  
+  The expected [App\Jobs\Inbox\IndexSearchDocuments] job was not pushed.
+  Failed asserting that 6 is identical to 4.
+  Failed asserting that two arrays are identical.
+  Expected response status code [404] but received 429.
+  Failed asserting that 429 is identical to 404.
+  Failed asserting that two arrays are identical.
+  Tests:    6 failed, 44 passed (240 assertions)
