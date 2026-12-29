@@ -701,8 +701,15 @@ with this branch's earlier repair (pull request 20 shows it red on `main`).
 The seven, repeated under load without retries: the four inbox tests 6 of 6 rounds, the form builder 5 of 5, the two widget
 tests 3 of 3 on each of two screen sizes (before the work from 17 and 20 was added). `make gates` 17/17, `make lint` clean.
 Server suite: 2,476 passed, 3 failed, 13 skipped by their own rules; the 3 are the sandbox (no zip extension, a second lanes service).
-Full browser suite on the final code: still running when this was written.
-GitHub's checks on the final code (run 458): still running when this was written.
+Full browser suite on the final code, without retries: 522 passed, 1 failed (`customers-panel.spec.ts:234`), 1 skipped (runs only on request).
+GitHub's checks on the final code: lint, unit and all server tests green; the browser stage was red in both runs, each time by one
+unstable test (run 458 `widget-frames.spec.ts:379`, run 459 `customers-panel.spec.ts:234`).
+
+**Repaired after pull request 23** (tests only; `two-tests-after-the-merge.txt`)
+- `widget-frames.spec.ts:379`, new in pull request 23: the page can show the last message before the live signals arrive, and the
+  test then gave them 3 seconds. It now waits for them. It still needs more than 20 signals and at most five reads in three seconds.
+- `customers-panel.spec.ts:234`, older: the test took the cookies away while the inbox was open. The page noticed, as it should, and
+  reloaded at the moment the test opened the sign-in page. The test now leaves the inbox first. Its checks are unchanged.
 Output: `docs/evidence/seven-flaky-browser-tests/`.
 **F-13b-6 is closed.**
 
@@ -719,6 +726,20 @@ Output: `docs/evidence/seven-flaky-browser-tests/`.
 - **For the owner to decide:** the log cleaner removes everything shaped like an Ethiopian phone number. About 1 in 8,700 random
   trace numbers contains such digits, and `LogScrubberTest` is then red by chance (it was in run 457; that this was the reason there
   fits, but is not proven). Older than this work and a deliberate choice in `ScrubSecrets.php`, so not changed.
+
+## FIRST LIVE DAY — THE LOG CLEANER KEEPS THE TRACE NUMBER (2026-12-29; CLAUDE.md C-14, Doc 02 SEC-08; not a document close-out)
+
+**The bug.** `ScrubSecrets` removes everything that looks like a phone number. About 1 random UUIDv7 in 1,600 has ten digits in a
+row that look like one (`…-a0912345678f`). That log line lost its `trace_id`, and `LogScrubberTest` failed by chance.
+
+**Now** (owner ruling 2026-12-29). A value that is, as a whole, an ID in the standard UUID format is left alone. A phone number in
+any other text is still removed. So is a UUID under a key that names a secret, and a UUID that is a known secret value.
+
+**Proven.** `LogScrubberTest`: 3 planted IDs red on the old code, green now; the other side has its own test. Output:
+`docs/evidence/log-scrubber-ids/`.
+
+**Known limit.** An ID in the middle of a sentence can still lose its digits: only a whole value is safe. The `trace_id` and
+`tenant_id` fields are always whole values.
 
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
