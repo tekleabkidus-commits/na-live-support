@@ -191,3 +191,120 @@ it('§14: every workflow.ui string resolves in en AND am (the bundle ships both;
             ->and(__('workflow.ui.'.$key, [], 'en'))->toBeString();
     }
 });
+
+it('Doc 03 FR-03: the macros page offers sample tickets only from inside the person\'s own ticket scope, and none to a person who may not view tickets', function (): void {
+    [$tenant, , $hidden] = ticketFixture('open');
+    activateTenant($tenant);
+    $agent = inboxScopedActor('Own', 'Macro Samples Own');
+    $agent->role()->first()?->update(['permissions' => ['tickets.view', 'macros.personal.manage']]);
+    [$mine] = inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), 'macro-mine'), 'open', ['assignee_id' => $agent->identifier()]);
+    $lead = ticketActor(['tickets.view', 'macros.personal.manage'], 'Macro Samples All');
+    $writer = ticketActor(['macros.personal.manage'], 'Macro Samples No Tickets');
+
+    $samples = function (User $who): array {
+        app(App\Support\Rbac\CapabilityCacheInvalidator::class)->forgetUser($who);
+        $page = $this->withoutVite()->actingAs($who, 'staff')->get('https://localhost/admin/workflow/macros')->assertOk()->viewData('page');
+
+        return collect($page['props']['sample_tickets'])->pluck('id')->sort()->values()->all();
+    };
+
+    expect($samples($agent))->toBe([$mine->identifier()], 'the page showed the number and subject of a ticket outside the scope')
+        ->and($samples($lead))->toBe(collect([$hidden->identifier(), $mine->identifier()])->sort()->values()->all())
+        ->and($samples($writer))->toBe([]);
+});
+
+/** Two people who may write macros; only the second may also manage the shared ones. */
+function macroPeople(string $suffix): array
+{
+    $agent = ticketActor(['tickets.view', 'macros.personal.manage'], 'Macro Agent '.$suffix);
+    $manager = ticketActor(['tickets.view', 'macros.personal.manage', 'macros.shared.manage', 'automation.rules.view'], 'Macro Manager '.$suffix);
+
+    return [$agent, $manager];
+}
+
+it('Doc 12 FR-14: a team or company macro needs macros.shared.manage — to make one and to change one', function (string $scope): void {
+    [$tenant] = ticketFixture('open');
+    activateTenant($tenant);
+    [$agent, $manager] = macroPeople('Shared '.$scope);
+    $team = asTenant($tenant, function () use ($tenant): string {
+        $id = (string) Illuminate\Support\Str::uuid7();
+        DB::table('teams')->insert(['id' => $id, 'tenant_id' => $tenant->identifier(), 'name' => json_encode(['en' => 'Fixture Team'], JSON_THROW_ON_ERROR)]);
+
+        return $id;
+    });
+    $definition = ['name' => 'Shared text', 'scope' => $scope, 'body' => 'the first text', 'team_id' => $scope === 'team' ? $team : null];
+    $post = fn (User $who, string $path, array $body) => $this->actingAs($who, 'staff')->postJson('https://localhost/admin/workflow/macros'.$path, $body);
+
+    $denied = [];
+    Illuminate\Support\Facades\Event::listen(Illuminate\Log\Events\MessageLogged::class, function ($log) use (&$denied): void {
+        if ($log->message === 'rbac.check_denied') {
+            $denied[] = [$log->context['permission'], $log->context['actor_id']];
+        }
+    });
+    $refused = $post($agent, '', $definition);
+    expect($refused->status())->toBe(403)->and($refused->json('permission'))->toBe('macros.shared.manage');
+    expect($denied)->toBe([['macros.shared.manage', $agent->identifier()]], 'the refusal left no record (Doc 03 FR-11)');
+    $id = $post($manager, '', $definition)->assertOk()->json('id');
+
+    foreach ([['body' => 'changed'], ['active' => false], ['name' => 'changed']] as $change) {
+        $post($agent, '/'.$id, $change)->assertStatus(403);
+    }
+    asTenant($tenant, fn () => expect((array) DB::table('macros')->where('id', $id)->first(['name', 'body', 'active']))
+        ->toBe(['name' => 'Shared text', 'body' => 'the first text', 'active' => true])
+        ->and(DB::table('macros')->count())->toBe(1));
+
+    $post($manager, '/'.$id, ['body' => 'the second text'])->assertOk();
+    asTenant($tenant, fn () => expect(DB::table('macros')->where('id', $id)->value('body'))->toBe('the second text'));
+})->with(['team', 'tenant']);
+
+it('Doc 12 FR-14: a personal macro belongs to its owner — for anybody else it reads as one that does not exist, on the list, in the preview and on a change', function (): void {
+    [$tenant, , $ticket] = ticketFixture('open');
+    activateTenant($tenant);
+    [$agent, $manager] = macroPeople('Personal');
+    $post = fn (User $who, string $path, array $body) => $this->actingAs($who, 'staff')->postJson('https://localhost/admin/workflow/macros'.$path, $body);
+    $own = $post($agent, '', ['name' => 'My text', 'scope' => 'personal', 'body' => 'private words'])->assertOk()->json('id');
+    $shared = $post($manager, '', ['name' => 'Our text', 'scope' => 'tenant', 'body' => 'shared words'])->assertOk()->json('id');
+    $missing = (string) Illuminate\Support\Str::uuid7();
+    $same = fn ($response): array => [$response->status(), array_diff_key((array) $response->json(), ['trace_id' => 1])];
+
+    expect($same($post($manager, '/'.$own, ['body' => 'changed'])))->toBe($same($post($manager, '/'.$missing, ['body' => 'changed'])))
+        ->and($same($post($manager, '/'.$own.'/preview', ['ticket_id' => $ticket->identifier()])))->toBe($same($post($manager, '/'.$missing.'/preview', ['ticket_id' => $ticket->identifier()])))
+        ->and($post($manager, '/'.$own, ['body' => 'changed'])->status())->toBe(422);
+
+    $listed = fn (User $who): array => collect($this->withoutVite()->actingAs($who, 'staff')->get('https://localhost/admin/workflow/macros')->assertOk()->viewData('page')['props']['macros'])->pluck('id')->sort()->values()->all();
+    expect($listed($manager))->toBe([$shared], 'the page showed the text of another person\'s own macro')
+        ->and($listed($agent))->toBe(collect([$own, $shared])->sort()->values()->all());
+
+    // The hub's card counts the same macros as the page behind it.
+    $counts = $this->withoutVite()->actingAs($manager, 'staff')->get('https://localhost/admin/workflow')->assertOk()->viewData('page')['props']['counts'];
+    expect([$counts['macros'], $counts['macros_personal'], $counts['macros_shared']])->toBe([1, 0, 1]);
+
+    $post($agent, '/'.$own, ['body' => 'my new words'])->assertOk();
+    asTenant($tenant, fn () => expect(DB::table('macros')->where('id', $own)->value('body'))->toBe('my new words'));
+});
+
+it('Doc 03 FR-03: the macro preview fills in a ticket only from inside the person\'s own scope; any other ticket answers like one that does not exist', function (): void {
+    [$tenant, , $hidden] = ticketFixture('open');
+    activateTenant($tenant);
+    $agent = inboxScopedActor('Own', 'Macro Preview Own');
+    $agent->role()->first()?->update(['permissions' => ['tickets.view', 'macros.personal.manage']]);
+    $writer = ticketActor(['macros.personal.manage'], 'Macro Preview No Tickets');
+    foreach ([$agent, $writer] as $who) {
+        app(App\Support\Rbac\CapabilityCacheInvalidator::class)->forgetUser($who);
+    }
+    [$mine] = inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), 'preview-mine'), 'open', ['assignee_id' => $agent->identifier()]);
+
+    $preview = function (User $who, string $ticketId): array {
+        $id = $this->actingAs($who, 'staff')->postJson('https://localhost/admin/workflow/macros', ['name' => 'Probe', 'scope' => 'personal', 'body' => '{{customer.name}} {{ticket.number}} {{custom.payout}}'])->assertOk()->json('id');
+        $answer = $this->actingAs($who, 'staff')->postJson('https://localhost/admin/workflow/macros/'.$id.'/preview', ['ticket_id' => $ticketId]);
+
+        return [$answer->status(), $answer->json('text'), $answer->json('variables')];
+    };
+
+    $missing = $preview($agent, (string) Illuminate\Support\Str::uuid7());
+    expect($missing[0])->toBe(200)
+        ->and($preview($agent, $hidden->identifier()))->toBe($missing, 'the preview filled in a ticket outside the scope')
+        ->and($preview($writer, $mine->identifier()))->toBe($missing, 'the preview filled in a ticket for a person who may not view tickets')
+        ->and($preview($agent, ''))->toBe($missing)
+        ->and($preview($agent, $mine->identifier())[2]['ticket.number'])->toBe('#'.$mine->getAttribute('number'));
+});
