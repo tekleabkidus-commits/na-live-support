@@ -1130,7 +1130,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'ticket_id', 'conversation_id', 'queue', 'position'],
             'producers' => ['Doc11/Routing'],
-            'consumers' => ['Doc07/Inbox', 'Doc09/Chatbot', 'Doc15/Reporting', 'Doc13/QueuePositionPush'],
+            'consumers' => ['Doc07/Inbox', 'Doc09/Chatbot', 'Doc15/Reporting', 'Doc13/QueuePositionPush', 'Doc08/SearchIndexer'],
             'description' => 'Doc 11 FR-19/FR-08 step 5: the ticket waits in `queue` at integer `position` (null = placed, not yet ranked); the estimator recomputes on it (T-06).',
         ],
         'routing.starvation_boosted' => [

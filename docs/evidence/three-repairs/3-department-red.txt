@@ -1,0 +1,125 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Tickets\DepartmentFollowsQueueTest
+  ⨯ it placement fills an EMPTY department from the queue — without a s… 1.42s  
+  ⨯ it the emergency path (the engine failed, FS-04) fills the departme… 0.08s  
+  ✓ it a transfer still decides the department                           0.25s  
+  ✓ it Doc 08 BR-03: a ticket placed in the gambling-help queue gets NO… 0.10s  
+  ⨯ it Doc 03 FR-06: with nobody online, a new ticket is visible to the… 0.55s  
+  ⨯ it Doc 03 FR-06: with nobody online, a new ticket is visible to the… 0.49s  
+  ⨯ it the queue placement refreshes the list row and both searches: th… 0.84s  
+  ⨯ it FR-15: routing can now GIVE a new ticket to a department-scoped…  0.21s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Tickets\DepartmentFollowsQueueTest > it placement f…   
+  Failed asserting that null is identical to '01a2c14a-6f46-7161-a20d-66887664ca0c'.
+
+  at tests/Feature/Tickets/DepartmentFollowsQueueTest.php:92
+     88▕     $payments = (string) DB::table('departments')->where('slug', 'payments')->value('id');
+     89▕ 
+     90▕     $ticket = routedTicket();
+     91▕     expect($ticket->getAttribute('queue_id'))->toBe($generalQueue)
+  ➜  92▕         ->and($ticket->department_id)->toBe($general)
+     93▕         ->and(DB::table('outbox')->where('name', 'ticket.transferred')->count())->toBe(0);
+     94▕ 
+     95▕     [, $conversation] = conversationFixture();
+     96▕     $explicit = app(CreateTicket::class)->create(new NewTicket($conversation, TicketSource::Agent, departmentId: $payments));
+
+  1   tests/Feature/Tickets/DepartmentFollowsQueueTest.php:92
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Tickets\DepartmentFollowsQueueTest > it the emergen…   
+  Failed asserting that null is identical to '01a2c14a-6fc6-70b4-9931-a5dae0bb8adc'.
+
+  at tests/Feature/Tickets/DepartmentFollowsQueueTest.php:122
+    118▕     $result = app(RoutingPipeline::class)->route($ticket, 'created', []);
+    119▕ 
+    120▕     expect($result['outcome'])->toBe('parked_error')
+    121▕         ->and($ticket->refresh()->getAttribute('queue_id'))->toBe($generalQueue)
+  ➜ 122▕         ->and($ticket->department_id)->toBe($general);
+    123▕ });
+    124▕ 
+    125▕ it('a transfer still decides the department', function (): void {
+    126▕     departmentScene();
+
+  1   tests/Feature/Tickets/DepartmentFollowsQueueTest.php:122
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Tickets\DepartmentFollowsQueueTest > it Doc 03 FR-0…   
+  Failed asserting that two arrays are identical.
+  -Array &0 [
+  -    0 => '01a2c14a-719a-7107-9635-930c820d4c13',
+  -]
+  +Array &0 []
+  
+
+  at tests/Feature/Tickets/DepartmentFollowsQueueTest.php:169
+    165▕         ->getJson('https://localhost/inbox/list?view=unassigned')->assertOk()->json('rows'), 'ticket_id');
+    166▕     $thread = fn (User $user): int => $this->actingAs($user, 'staff')
+    167▕         ->getJson('https://localhost/inbox/thread/'.$ticket->conversation_id)->getStatusCode();
+    168▕ 
+  ➜ 169▕     expect($list($ours))->toBe([$ticket->identifier()])
+    170▕         ->and($thread($ours))->toBe(200)
+    171▕         ->and($list($theirs))->toBe([])
+    172▕         ->and($thread($theirs))->toBe(404);
+    173▕ })->with(['Dept', 'Team']);
+
+  1   tests/Feature/Tickets/DepartmentFollowsQueueTest.php:169
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Tickets\DepartmentFollowsQueueTest > it Doc 03 FR-0…   
+  Failed asserting that two arrays are identical.
+  -Array &0 [
+  -    0 => '01a2c14a-73c6-724d-a607-613678591f1f',
+  -]
+  +Array &0 []
+  
+
+  at tests/Feature/Tickets/DepartmentFollowsQueueTest.php:169
+    165▕         ->getJson('https://localhost/inbox/list?view=unassigned')->assertOk()->json('rows'), 'ticket_id');
+    166▕     $thread = fn (User $user): int => $this->actingAs($user, 'staff')
+    167▕         ->getJson('https://localhost/inbox/thread/'.$ticket->conversation_id)->getStatusCode();
+    168▕ 
+  ➜ 169▕     expect($list($ours))->toBe([$ticket->identifier()])
+    170▕         ->and($thread($ours))->toBe(200)
+    171▕         ->and($list($theirs))->toBe([])
+    172▕         ->and($thread($theirs))->toBe(404);
+    173▕ })->with(['Dept', 'Team']);
+
+  1   tests/Feature/Tickets/DepartmentFollowsQueueTest.php:169
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Tickets\DepartmentFollowsQueueTest > it the queue p…   
+  Failed asserting that null is identical to '01a2c14a-7588-7220-9522-e43cf8e9e070'.
+
+  at tests/Feature/Tickets/DepartmentFollowsQueueTest.php:197
+    193▕         if (in_array(CustomerSearchIndexer::class, $consumers, true)) {
+    194▕             (new CustomerSearchIndexer($waiting))->handle(app(CustomerSearchDocuments::class));
+    195▕         }
+    196▕ 
+  ➜ 197▕         expect(DB::table('ticket_list_items')->where('ticket_id', $ticket->identifier())->value('department_id'))->toBe($general)
+    198▕             ->and(array_column(app(SearchProxy::class)->search('kudu-new-ticket', $staff)['tickets'], 'id'))->toBe([$ticket->identifier()])
+    199▕             ->and(array_column(app(CustomerSearch::class)->search('Kudu', joinDepartment(customersScopedActor('Dept', 'Fixture Dept Finder'), $general))['hits'], 'id'))->toBe([$ticket->customer_id]);
+    200▕     } finally {
+    201▕         dropCustomersSearchIndex();
+
+  1   tests/Feature/Tickets/DepartmentFollowsQueueTest.php:197
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Tickets\DepartmentFollowsQueueTest > it FR-15: rout…   
+  Failed asserting that null is identical to '01a2c14a-7906-70a5-814c-cac0e09b7115'.
+
+  at tests/Feature/Tickets/DepartmentFollowsQueueTest.php:212
+    208▕     $admin = ticketActor(['org.queues.manage'], 'Fixture Queue Admin');
+    209▕     app(QueueWriter::class)->addMember($generalQueue, $agent->identifier(), $admin->identifier());
+    210▕     app(AgentStatus::class)->set($agent, 'online');
+    211▕ 
+  ➜ 212▕     expect(routedTicket()->assignee_id)->toBe($agent->identifier());
+    213▕ });
+    214▕
+
+  1   tests/Feature/Tickets/DepartmentFollowsQueueTest.php:212
+
+
+  Tests:    6 failed, 2 passed (15 assertions)
+  Duration: 4.04s
+

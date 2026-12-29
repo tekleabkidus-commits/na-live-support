@@ -74,6 +74,15 @@
         "tenant_id",
         "ticket_id"
       ]
+    },
+    {
+      "event": "ticket.waiting",
+      "consumer": "Doc08/SearchIndexer",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "ticket_id"
+      ]
     }
   ]
 }

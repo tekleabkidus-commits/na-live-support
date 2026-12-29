@@ -885,6 +885,15 @@ return [
         'owning_doc' => 'Doc06',
     ],
     [
+        // Doc 11 A-49 (ruling 2026-12-29): tickets:repair-departments gave old tickets the department of
+        // their queue. One entry per chunk, naming its tickets.
+        'action_key' => 'ticket.department_repaired',
+        'entity' => 'ticket',
+        'actor_types' => ['system'],
+        'required_fields' => ['filled', 'ticket_ids'],
+        'owning_doc' => 'Doc11',
+    ],
+    [
         // SEC-03: "escalation reasons always audited with actor + old/new."
         'action_key' => 'ticket.escalated',
         'entity' => 'ticket',
