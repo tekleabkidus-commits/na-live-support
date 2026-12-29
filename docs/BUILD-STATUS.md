@@ -73,18 +73,34 @@ that profile, as CI does), the browser battery, `tests/Performance`, the soak. C
 - `App\Domain\Routing\Record\ParkedWithError`: the queryable parked state (`isParked`, `among`, `streak`).
 - Rulings recorded (docs/ANSWERS-FROM-DOC-AUTHOR.md; ADR 0036, three follow-ups with the constants and the measured cost).
 
+- `park()` never parks a ticket that has an assignee: it is not moved and is in no waiting set; the record ends
+  `assigned` (this run's own assignment was saved) or `manual` (the assignee was there before), with the sentence
+  `routing.record.engine_error_has_holder`. With no live default department nothing is called "parked in the default".
+
 **Changed existing texts and tests:** the sentence `routing.record.engine_error` (lang en/am and
 `fixtures/i18n/r14-queue-doc11.json`); one test title in `tests/Feature/Routing/RgParkFinalityTest.php`;
-`RoutingI18nParityTest` lists the two new keys.
+`RoutingI18nParityTest` lists the new keys (`engine_error_held`, `engine_error_unplaced`, `engine_error_has_holder`,
+`parked_retry`). New sentences, English and Amharic: `engine_error_has_holder`, `parked_retry`.
+`RoutingPipeline::route()` takes one new input flag (`retry_after_engine_error`) for the record's first step.
 
-**Proven** — `tests/Feature/Routing/RgParkFollowUpTest.php` (new) with `RgParkFinalityTest`, `DispatcherTest` and
-`RoutingI18nParityTest`: 28 passed (987 assertions) on this branch on top of main e0ea37f. Red first: the new tests
-were run against the reviewed code before the change and failed there. PHPStan: no errors. Pint: clean on tracked
-files. `pest --list-tests`: 2,538 tests load. Full server suite: 2,501 passed, 13 skipped, 0 failed — run on the
-same six commits BEFORE they were moved onto main e0ea37f; on the moved state only the files above were run here.
-CI runs the whole set on the pull request. Gates: 17 of 17 (15 in the app container, the two bundle-size gates on the host).
+**Proven** — `RgParkFollowUpTest` and `RgParkRetryTest` (new) with `RgParkFinalityTest`, `DispatcherTest`,
+`RoutingI18nParityTest` and `tests/Security/NoPollingLoopTest.php` (untouched): 59 passed (1,249 assertions). Among
+them: one test on two real database connections (a ticket row another session holds is skipped without waiting),
+the ten-minute edge by database time, the queue page door for a member and a non-member, and faults that hit every
+ticket (after the fault ends every ticket is with an agent or waiting in its set — two fixture agents cannot hold 20
+tickets, so the tests say "with an agent or waiting", not "served"). Red first: the tests were run against the code
+before each change, or with the one part switched off, and failed there. One honest gap: the dispatcher's own
+removal after an `assigned`/`manual` run cannot fail alone, because its stale check drops the same member on the
+next step. Full server suite on this branch with main 8e1909d merged in: 2,559 passed, 13 skipped, 0 failed.
+`pest --list-tests`: 2,575. PHPStan: no errors. Pint: clean on tracked files. Gates: 17 of 17 (15 in the app
+container, the two bundle-size gates on the host). Measured: the retry's due-list query with 20,000 open unassigned
+tickets seeded: median 161 ms, p95 219 ms (2,000: 11 ms / 17 ms); the pass-over read with 100 parked tickets at the
+head: median 1.7 ms, p95 2.4 ms.
 
-**Not done:** trying a parked ticket again later, and an alert for an engine error — both are other jobs.
+**Not run here:** the browser battery, `tests/Performance`, the soak. CI runs its own set on the pull request.
+
+**Not done:** an alert for an engine error; a "needs a person" mark on the list row — both are other jobs.
+**Limits:** no availability event, no retry. The three accepted limits of the pass-over design are in ADR 0036.
 
 ## TELEGRAM-ONLY MVP LAUNCH — THE FIVE LAUNCH FIXES (2026-12-27)
 
