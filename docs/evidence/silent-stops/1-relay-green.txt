@@ -1,0 +1,20 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+  [30;42;1m PASS [39;49;22m[39m Tests\Isolation\OutboxQueueRefusalTest[39m
+  [32;1m✓[39;22m[90m [39m[90mit does not mark a row relayed when the queue refused its consumer,[39m[90m…[39m [90m1.66s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit queues ALL consumers again when only a later one was refused — a[39m[90m…[39m [90m0.13s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit holds the later events of the SAME company behind a refused row,[39m[90m…[39m [90m0.16s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit finishes the row it is on when told to stop, and leaves the rest[39m[90m…[39m [90m0.13s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit outbox:relay stops clean on SIGTERM instead of being killed in t[39m[90m…[39m [90m0.34s[39m  
+
+  [30;43;1m WARN [39;49;22m[39m Tests\Isolation\OutboxChaosTest[39m
+  [32;1m✓[39;22m[90m [39m[90mit never publishes an event for a write that rolled back (T-03)[39m[90m     [39m [90m0.05s[39m  
+  [33;1m-[39;22m[90m [39m[90mit refuses to publish outside a transaction (T-03)[39m[90m [39m[33m→ The test harne[39m[90m…[39m [90m0.03s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit delivers a committed event even though the relay crashed before[39m[90m… [39m [90m0.11s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit produces one event, not two, when a crashed relay re-processes t[39m[90m…[39m [90m0.13s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit relays in UUIDv7 order, which is causal order without a wall clo[39m[90m…[39m [90m0.13s[39m  
+  [32;1m✓[39;22m[90m [39m[90mit reports lag from the OLDEST unrelayed row, so a stuck row is vis[39m[90m…[39m [90m0.11s[39m  
+
+  [90mTests:[39m    [33;1m1 skipped[39;22m[90m,[39m[39m [39m[32;1m10 passed[39;22m[90m (66 assertions)[39m
+  [90mDuration:[39m [39m3.07s[39m
+

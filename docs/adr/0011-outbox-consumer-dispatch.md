@@ -32,6 +32,9 @@ an edit to relay logic.
 - The relay stays ordering-agnostic: dispatch happens after append+mark, adds no new
   failure mode to relaying itself (a dispatch failure parks in the queue's dead-letter
   path, it does not un-relay the row).
+  - **Note, 2026-12-29.** Amended by ADR 0037: the relay now queues the consumers BEFORE
+    it marks the row, and a row whose consumers the queue did not take stays unrelayed
+    and is tried again. The sentence above no longer holds.
 - Inline ephemeral consumers (RealtimePusher) are unchanged and remain legitimate for
   ephemeral work; this ADR is the durable path.
 - FS-02's "catches up from the backlog" is satisfied by queue durability plus

@@ -1,0 +1,29 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+  [39;41;1m FAIL [39;49;22m[39m Tests\Feature\Routing\QueueWaitCacheFaultTest[39m
+  [31;1m⨯[39;22m[90m [39m[90mit answers the longest band when the fast cache is away, instead of[39m[90m…[39m [90m1.63s[39m  
+
+  [30;42;1m PASS [39;49;22m[39m Tests\Isolation\OutboxQueueRefusalTest[39m
+  [32;1m✓[39;22m[90m [39m[90mit outbox:relay stays alive when the database ends its connection ([39m[90m…[39m [90m3.40s[39m  
+  [31m────────────────────────────────────────────────────────────────────────────[39m  
+  [41;1m FAILED [49;22m [1mTests\Feature\Routing\QueueWaitCacheFaultTest[22m [90m>[39m i… [41;1m RedisException [49;22m  
+[39;1m  fixture: the fast cache is away[39;22m
+
+  at [32mtests/Feature/Routing/QueueWaitCacheFaultTest.php[39m:[32m42[39m
+     38▕ 
+     39▕         public function connection($name = null)
+     40▕         {
+     41▕             if ($name === 'volatile') {
+  ➜  42▕                 throw new RedisException('fixture: the fast cache is away');
+     43▕             }
+     44▕ 
+     45▕             return $this->real->connection($name);
+     46▕         }
+
+  [33m1   [39m[39;1mtests/Feature/Routing/QueueWaitCacheFaultTest.php[39;22m:[39;1m42[39;22m
+  [33m2   [39m[39;1mapp/Domain/Routing/Estimator/Counters.php[39;22m:[39;1m64[39;22m
+
+
+  [90mTests:[39m    [31;1m1 failed[39;22m[90m,[39m[39m [39m[32;1m1 passed[39;22m[90m (5 assertions)[39m
+  [90mDuration:[39m [39m5.10s[39m
+
