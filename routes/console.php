@@ -118,5 +118,19 @@ Schedule::command('sms:sweep-queued-ttl')->everyMinute()->withoutOverlapping();
 // FR-09's quiet half: the hourly missing-DLR-rate health signal.
 Schedule::command('sms:missing-dlr-rate')->hourly()->withoutOverlapping();
 
+// Doc 09 FR-07 / Doc 06 FR-11: a customer message whose "ai" job was lost has no ticket and
+// nobody is told. Every minute such a message (60 s old, no ticket, no decision) goes through
+// the classify door again. A deadline check on rows, not a poll of a queue.
+// OFF until somebody switches it on (TICKETLESS_SWEEP_SCHEDULED=true): on a live system
+// run `conversations:ticketless-sweep --dry-run` by hand first and look at the number.
+// withoutOverlapping(5): the mark of a run that was killed is gone after 5 minutes, not 24 hours.
+Schedule::command('conversations:ticketless-sweep')->everyMinute()->withoutOverlapping(5)
+    ->when(static fn (): bool => config()->boolean('ai.ticketless_sweep.scheduled'));
+
 // ADR 0026: the scheduler's sign of life for `ops:doctor` (it runs on another machine there).
 Schedule::call(static fn () => App\Support\Operations\Heartbeat::beat(App\Support\Operations\Heartbeat::SCHEDULER))->everyMinute()->name('platform:heartbeat');
+
+// Doc 18 NFR-03: `ops:doctor` every minute, with an email when a problem starts and when it ends.
+// LAST on purpose: it asks outside services, and everything above has run before it waits for them.
+// The lock ends by itself after five minutes: a deploy that kills a run must not silence the next ones.
+Schedule::command('ops:doctor --scheduled')->everyMinute()->withoutOverlapping(5);

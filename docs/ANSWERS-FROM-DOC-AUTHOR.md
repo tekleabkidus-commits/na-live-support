@@ -3438,3 +3438,36 @@ somebody opens the ticket by hand. EC-08 is unchanged for replies written in the
 
 No ruling was needed for the other cases: FR-01's source list has no owner phone message, FR-08 and EC-09 say "customer
 message". So an owner phone message never creates a ticket and never reopens a closed one.
+
+## RULING THROUGH THE ADVISOR — is a ticket parked after an engine error tried again? (2026-12-29; Doc 11 FS-04, ADR 0036)
+
+**The question.** Doc 11 FS-04 says such a ticket is "never lost, never looping" and that the state is "queryable".
+It does not say whether routing tries the ticket again by itself.
+
+**Ruling (advisor, for the owner, on a technical point where the document is silent; the owner is told).**
+
+1. The dispatcher never tries it again by itself: it PASSES THE TICKET OVER (changed the same day, advisor with the
+   lead: the ticket stays in the waiting set, so it stays on the queue's screen, in its place). A person, or a
+   ticket event (unassign, reopen, transfer, a rule), moves it. This is the safe reading of "never looping".
+2. Trying a parked ticket again by itself (a fixed wait of **10 minutes**, at most **3 times**, on an availability
+   event, never by a scheduled pass: Doc 11 NFR-02) is ruled but NOT built with the parking repair; it is its own
+   later change. Until then a parked ticket waits for a person or a ticket event.
+3. The dispatcher stops a run after **3** engine errors in a row (a technical brake; ADR 0036, second follow-up).
+
+`App\Domain\Routing\Record\ParkedWithError` answers from `routing_decisions`, with no new column:
+`isParked()` / `among()` (parked now) and `streak()` (how many times in a row, and when last).
+
+## OWNER RULING — a reply that failed rings the author's bell and marks the row (2026-12-29; Doc 07 FR-09/FR-26, Doc 04 FR-13, Doc 06 BR-04)
+
+Given by the owner's lead session, which the owner allowed on 2026-12-29 to answer in the owner's name.
+
+**The question.** Doc 04 FR-13 shows a failed reply inside the conversation only. An agent who has left it never learns about it.
+Doc 07 FR-26's list of bells and FR-09's list of row parts do not name this case.
+
+**Ruling.** Both lists are extended: a bell for the person who wrote the reply, and a mark on the ticket's row, in lists of resolved
+tickets too. A ticket that was resolved together with the failed reply stays resolved. Doc 06 BR-04 ("the customer always received
+something") is not met in that case; it stays an open owner decision in `docs/BUILD-STATUS.md`.
+
+**How it is built (engineering, not part of the ruling):** the mark goes away when the reply is sent again, or when staff write a
+newer reply after the failure. A disabled author gets no bell. A failure belongs to the ticket the reply answered, by the same
+rule as the reply clocks.

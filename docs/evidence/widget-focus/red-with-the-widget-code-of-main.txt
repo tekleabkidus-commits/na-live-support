@@ -1,0 +1,40 @@
+tests/Browser/widget-focus.spec.ts and designer-widgets.spec.ts (J09) with the widget code of main, desktop, no retries: all red
+
+  ✘  1 [widget] › tests/Browser/widget-focus.spec.ts:59:1 › §13: the settings replace the focused button — focus stays in the dialog, Tab and Shift+Tab cycle inside, axe is clean (1.7s)
+  ✘  2 [widget] › tests/Browser/widget-focus.spec.ts:82:1 › §13: Esc closes the panel after the settings replaced the focused button, and after a menu closed (6.4s)
+  ✘  3 [widget] › tests/Browser/widget-focus.spec.ts:106:1 › §13: opened with the launcher, the panel has the keyboard: focus is inside it and Esc closes it (5.7s)
+  ✘  4 [widget] › tests/Browser/widget-focus.spec.ts:196:1 › EC-05/N-17: a page field keeps the keyboard while the closed panel loads (6.3s)
+    Error: after the settings arrived
+    Expected: true
+    Received: false
+    > 67 |     expect(await focusInside(page), 'after the settings arrived').toBe(true);
+    Error: expect(locator).toHaveAttribute(expected) failed
+    Expected: "true"
+    Received: "false"
+    > 92 |     await expect(frame).toHaveAttribute('aria-hidden', 'true');
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: true
+    Received: false
+    > 116 |     await expect.poll(() => focusInside(page)).toBe(true);
+    Error: expect(locator).toBeFocused() failed
+    Expected: focused
+    Received: inactive
+    > 53 |     await expect(page.locator('#host-input')).toBeFocused();
+  4 failed
+
+  ✘  1 [chromium] › tests/Browser/designer-widgets.spec.ts:76:1 › J09 + J01–J03: the list, create (key ONCE), the editor chrome, the inline contrast refusal with the suggestion applied at 36 px, the preview both themes both frames receiving the draft (7.5s)
+  ✘  2 [widget] › tests/Browser/widget-focus.spec.ts:121:1 › §13: a message sent with Enter or with the button, and a staff reply, do not move focus out of the text field or the dialog (8.4s)
+  ✘  3 [widget] › tests/Browser/widget-focus.spec.ts:213:1 › EC-05/N-17: a page field keeps the keyboard when a staff reply arrives (14.3s)
+    Error: expect(locator).toBeFocused() failed
+    Expected: focused
+    Received: inactive
+    > 109 |     await expect(page.getByTestId('wd-brand-custom')).toBeFocused();
+    Error: expect(locator).toBeFocused() failed
+    Expected: focused
+    Received: inactive
+    > 129 |     await expect(field).toBeFocused();
+    Error: expect(locator).toBeFocused() failed
+    Expected: focused
+    Received: inactive
+    > 53 |     await expect(page.locator('#host-input')).toBeFocused();
+  3 failed

@@ -65,7 +65,8 @@ use Illuminate\Support\Facades\DB;
  *     created_at: string,
  *     updated_at: string|null,
  *     tags: string,
- *     older_channel_activity: bool
+ *     older_channel_activity: bool,
+ *     reply_failed: bool
  * }
  */
 final class TicketListItems
@@ -76,7 +77,7 @@ final class TicketListItems
         'assignee_id', 'department_id', 'customer_id', 'customer_display_name',
         'channel', 'channel_unreachable', 'subject', 'snippet', 'snippet_kind',
         'language', 'ticket_created_at', 'last_activity_at', 'last_message_created_at',
-        'window_expires_at', 'updated_at', 'tags',
+        'window_expires_at', 'updated_at', 'tags', 'reply_failed',
     ];
 
     /**
@@ -134,6 +135,7 @@ final class TicketListItems
             'channel' => $row->channel,
             'dual_channel' => (bool) $row->dual_channel,
             'older_channel_activity' => (bool) $row->older_channel_activity,
+            'reply_failed' => (bool) $row->reply_failed,
         ];
     }
 
@@ -180,6 +182,7 @@ final class TicketListItems
             'last_message_created_at' => $truth->lastPublic->created_at ?? null,
             'window_expires_at' => $truth->conversation->reply_window_expires_at ?? null,
             'tags' => $truth->tagsJson,
+            'reply_failed' => $truth->replyFailed,
             'updated_at' => DB::raw('clock_timestamp()'),
         ];
 

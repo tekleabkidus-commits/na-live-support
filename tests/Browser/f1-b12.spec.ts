@@ -1350,6 +1350,11 @@ test.describe('B9-S12 — CSAT', () => {
             'one survey per resolution event',
         );
         await expect(page.getByTestId('wf-csat-events')).toContainText('csat.sent');
+        // ADR 0035: the two Telegram drawings say that no survey is sent there yet.
+        await expect(page.getByTestId('wf-csat-not-sent')).toHaveText([
+            'Not sent on Telegram yet. Website chat only.',
+            'Not sent on Telegram yet. Website chat only.',
+        ]);
         await expect(page.getByTestId('wf-csat-absences')).toContainText('No incentive, no nudge');
         await expect(page.getByTestId('wf-csat-consequence')).toHaveCount(0);
         const cooldown = page.getByTestId('wf-csat-cooldown');

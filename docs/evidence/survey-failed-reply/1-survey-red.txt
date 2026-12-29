@@ -1,0 +1,83 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Feature\Csat\CaptureTest
+  ✓ it FR-25: the 1-tap score lands, prompts for a comment, and an in-w… 1.48s  
+  ✓ it EC-11: an hour-73 tap records NOTHING, answers the polite window… 0.09s  
+  ✓ it closing rows 2/4: an AI-resolver score lands csat_scored on the…  0.07s  
+
+   FAIL  Tests\Feature\Csat\TriggerMatrixTest
+  ✓ it FR-24: a human resolution arms ONE survey (idempotent on the res… 0.08s  
+  ✓ it FR-24 cooldown: the SAME customer resolved again within csat.coo… 0.07s  
+  ✓ it FR-24 RG suppression (Doc 08 FR-15's contract): an RG-flagged pl… 0.32s  
+  ✓ it RIDER 4: an ai.resolved conversation with NO ticket arms a CONVE… 0.07s  
+  ⨯ it ADR 0035: a resolved TELEGRAM ticket gets no survey — no row, no… 0.07s  
+  ⨯ it ADR 0035: a TELEGRAM conversation the AI resolved gets no survey… 0.06s  
+  ⨯ it ADR 0035: the ADAPTER says whether a score can be taken — the we… 0.03s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Csat\TriggerMatrixTest > it ADR 0035: a resolved TE…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    'armed' => false,
+  -    'reason' => 'channel_cannot_score',
+  +    'armed' => true,
+  +    'survey_id' => '01a2c148-4fd8-733a-953d-2bd10436c0fd',
+   ]
+  
+
+  at tests/Feature/Csat/TriggerMatrixTest.php:103
+     99▕     DB::table('conversations')->where('id', $conversationId)->update(['channel' => 'telegram']);
+    100▕ 
+    101▕     $verdict = app(SurveyArmer::class)->armFromEvent(publishTicketResolved($tenant, $ticket));
+    102▕ 
+  ➜ 103▕     expect($verdict)->toBe(['armed' => false, 'reason' => 'channel_cannot_score'])
+    104▕         ->and(DB::table('surveys')->count())->toBe(0)
+    105▕         ->and(DB::table('outbox')->where('name', 'csat.sent')->count())->toBe(0)
+    106▕         ->and(csatPromptCount($conversationId))->toBe(0);
+    107▕
+
+  1   tests/Feature/Csat/TriggerMatrixTest.php:103
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Csat\TriggerMatrixTest > it ADR 0035: a TELEGRAM co…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    'armed' => false,
+  -    'reason' => 'channel_cannot_score',
+  +    'armed' => true,
+  +    'survey_id' => '01a2c148-501f-707c-8f03-d318ef5106e6',
+   ]
+  
+
+  at tests/Feature/Csat/TriggerMatrixTest.php:126
+    122▕         'tenant_id' => $tenant->identifier(), 'conversation_id' => $conversation->identifier(),
+    123▕         'decision_id' => (string) Illuminate\Support\Str::uuid7(),
+    124▕     ]));
+    125▕ 
+  ➜ 126▕     expect(app(SurveyArmer::class)->armFromEvent($aiEventId))->toBe(['armed' => false, 'reason' => 'channel_cannot_score'])
+    127▕         ->and(DB::table('surveys')->count())->toBe(0)
+    128▕         ->and(csatPromptCount($conversation->identifier()))->toBe(0);
+    129▕ });
+    130▕
+
+  1   tests/Feature/Csat/TriggerMatrixTest.php:126
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Csat\TriggerMatrixTest > it ADR 0035: the ADAPTER s…   
+  Failed asserting that false is true.
+
+  at tests/Feature/Csat/TriggerMatrixTest.php:134
+    130▕ 
+    131▕ it('ADR 0035: the ADAPTER says whether a score can be taken — the website chat says yes, Telegram does not', function (): void {
+    132▕     $registry = app(App\Domain\Conversations\Adapters\AdapterRegistry::class);
+    133▕ 
+  ➜ 134▕     expect($registry->adapter('webchat') instanceof App\Domain\Conversations\Adapters\TakesSurveyScore)->toBeTrue()
+    135▕         ->and($registry->adapter('telegram') instanceof App\Domain\Conversations\Adapters\TakesSurveyScore)->toBeFalse();
+    136▕ });
+    137▕
+
+  1   tests/Feature/Csat/TriggerMatrixTest.php:134
+
+
+  Tests:    3 failed, 7 passed (49 assertions)
+  Duration: 2.46s
+
