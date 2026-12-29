@@ -21,7 +21,11 @@ final class SlaTimersSweep extends Command
 
     protected $description = 'Sweep due SLA warning/breach timers (Doc 12 FR-10/T-04)';
 
-    /** `--rebuild` is a repair by hand: it only puts candidates back from the rows, and must never be skipped. */
+    /**
+     * `--rebuild` is a repair by hand: it only puts candidates back from the rows, and must never be skipped.
+     * Beside the sweep it does no harm: it sends no event and marks nothing as warned or breached, so at
+     * worst the next sweep looks once more at a clock that was told already.
+     */
     protected function mustRunAlone(InputInterface $input): bool
     {
         return ! (bool) $input->getOption('rebuild');
