@@ -52,6 +52,7 @@ final class ComposeOutbound
         private readonly EventPublisher $events,
         private readonly AdapterRegistry $registry,
         private readonly \App\Domain\Customers\Blocking\CustomerSendGuard $customerGuard,
+        private readonly OutboundLanes $lanes,
     ) {}
 
     /**
@@ -66,7 +67,15 @@ final class ComposeOutbound
         ?string $idempotencyKey = null,
         array $channelMeta = [],
     ): Message {
-        return $this->composeOnce($conversation, $authorType, $authorId, $kind, $body, $idempotencyKey, $channelMeta)->message;
+        $result = $this->composeOnce($conversation, $authorType, $authorId, $kind, $body, $idempotencyKey, $channelMeta);
+
+        if (! $result->created) {
+            // A repeated Send for a reply that still waits and is in no lane puts it back
+            // (the lane is a list on the queue cache, and the cache can lose it).
+            $this->pushAgain($conversation, $result->message);
+        }
+
+        return $result->message;
     }
 
     /**
@@ -174,33 +183,6 @@ final class ComposeOutbound
     }
 
     /**
-     * A repeat found its row still QUEUED: its lane push may never have happened (the
-     * queue was down right after the commit, and the caller was told "server error").
-     * Push it again, with the later parts of a split text that still wait behind it.
-     * A second lane entry for the same row is safe — the worker sends a row once
-     * (EnqueueOutboundLane's own contract). A row that left the queue is not pushed.
-     */
-    public function pushAgain(Conversation $conversation, Message $stored): bool
-    {
-        if ($stored->delivery_state !== DeliveryState::Queued->value) {
-            return false;
-        }
-
-        $position = $stored->splitPosition()['index'] ?? 0;
-        $later = [];
-        foreach ($this->messages->splitParts($stored) as $part) {
-            if (($part->splitPosition()['index'] ?? 0) > $position && $part->delivery_state === DeliveryState::Queued->value) {
-                $later[] = $part->identifier();
-            }
-        }
-
-        EnqueueOutboundLane::dispatch($conversation->identifier(), $stored->identifier(), $later)
-            ->onQueue($this->registry->outboundFamily($conversation->channel));
-
-        return true;
-    }
-
-    /**
      * Is `$body` the text this stored send carries? A key belongs to one exact text, so a
      * door that sees a known key with another text must not answer "sent". Exact for a
      * long text that left as several parts. A part that was edited or deleted since no
@@ -218,6 +200,54 @@ final class ComposeOutbound
 
         return array_map(static fn (Message $part): ?string => $part->body, $parts)
             === $this->texts($conversation, (string) $stored->kind, $body);
+    }
+
+    /**
+     * A repeated Send for a reply that is still `queued` and in NO lane puts that same row
+     * back (with the later parts of its split text that still wait). The lane is a list on
+     * the queue cache; when the cache lost it — or the queue was down right after the commit,
+     * and the caller was told "server error" — the row waited for ever and pressing Send
+     * again did nothing. No new row, no new key, no event: T-03 holds, and the lane worker
+     * still decides the send from the row's state — a row that was sent is never sent again.
+     *
+     * Only what is MISSING from the lane goes back. Outside every transaction of the
+     * look-up: the lane is on the queue cache, not in the database.
+     *
+     * @return bool false when the row no longer waits (it left the queue) — nothing is pushed
+     */
+    public function pushAgain(Conversation $conversation, Message $original): bool
+    {
+        if ($original->delivery_state !== DeliveryState::Queued->value) {
+            return false;
+        }
+
+        $inLane = $this->lanes->entries($conversation->identifier());
+        $missing = [];
+
+        foreach ($this->messages->splitParts($original) as $part) {
+            if ($part->delivery_state === DeliveryState::Queued->value && ! in_array($part->identifier(), $inLane, true)) {
+                $missing[] = $part->identifier();
+            }
+        }
+
+        if ($missing === []) {
+            return true;
+        }
+
+        // Part 1 still waits in the lane and only later parts are gone: each goes back to
+        // its own place, so no other reply ends up between the parts of one text.
+        if ($missing[0] !== $original->identifier()) {
+            foreach ($missing as $partId) {
+                $this->lanes->putInOrder($conversation->identifier(), $partId);
+            }
+
+            return true;
+        }
+
+        EnqueueOutboundLane::dispatch($conversation->identifier(), array_shift($missing), $missing)
+            ->onQueue($this->registry->outboundFamily($conversation->channel));
+
+        return true;
     }
 
     /**

@@ -660,7 +660,7 @@ A queued outbound was canceled PRE-SEND (FR-13; EC-04's blocked-between-compose-
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`, `reason`
 - **Producers:** Doc04/DeliveryStateMachine
-- **Consumers:** Doc07/Realtime
+- **Consumers:** Doc07/Realtime, Doc07/ListProjector
 
 ## `message.deleted`
 
@@ -696,7 +696,7 @@ A send reached failed_final — non-retryable class immediately, or the FR-13 ba
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`, `reason`
 - **Producers:** Doc04/DeliveryStateMachine
-- **Consumers:** Doc07/Realtime, Doc15/Reporting, Doc18/Alerting
+- **Consumers:** Doc07/Realtime, Doc15/Reporting, Doc18/Alerting, Doc07/ListProjector
 
 ## `message.queued`
 
@@ -705,7 +705,7 @@ An outbound message entered `queued` (FR-12 compose, or a failed_final manual re
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`
 - **Producers:** Doc04/ComposeOutbound, Doc04/DeliveryStateMachine
-- **Consumers:** Doc07/Realtime, Doc06/TicketRouting
+- **Consumers:** Doc07/Realtime, Doc06/TicketRouting, Doc07/ListProjector
 
 ## `message.received`
 

@@ -1,0 +1,280 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Ai\Pipeline;
+
+use App\Jobs\Ai\ClassifyInboundMessage;
+use App\Jobs\Ai\ResumeHandoff;
+use App\Support\Tenancy\TenantContext;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * Finds a customer's message that nobody is going to look at, and sends it through the
+ * normal door again (Doc 09 FR-07; Doc 06 FR-11).
+ *
+ * WHY IT CAN HAPPEN. A conversation's first ticket is made in one place: the job
+ * ClassifyInboundMessage (queue "ai") hands the conversation to a human. A job lives in the
+ * queue cache; when the cache loses its data the message stays in the thread with no job
+ * and no ticket. With AI switched off that is EVERY first message.
+ *
+ * WHAT IT TAKES — for the bound tenant, in database time (C-11):
+ *   the NEWEST customer message of an active conversation (a burst is decided at its tail,
+ *   Doc 04 EC-01), not quarantined, customer not blocked, between 60 seconds and 24 hours
+ *   old, whose conversation has NO ticket of any kind, and
+ *
+ *   (a) that has no classify decision and no reply after it
+ *       → ClassifyInboundMessage for its own `message.received` event: the door itself.
+ *         AI on and the chatbot allowed here: the door answers and makes NO ticket.
+ *         AI off, or not allowed: the door hands off, which makes the ticket.
+ *   (b) whose classify decision says "hand off" (handoff_path, bypass_handoff, rg_override)
+ *       → ResumeHandoff: the decided route, run again by its own executor.
+ *   In both cases only when NOBODY ANSWERED after the message: not the AI, not an agent,
+ *   not the account owner on the phone (see ANSWERED). One exception: a decided
+ *   responsible-gambling handoff is carried out also after an answer (N-11).
+ *
+ * WHAT IT LEAVES:
+ *   - a conversation that has ANY ticket. Reopening an old one is TicketReopenConsumer's
+ *     door (Doc 06 BR-05: reopen beats duplicate); a handoff here would make a duplicate;
+ *   - a message somebody answered. The AI's decision rows are written by a job of their
+ *     own (PersistAiDecisions), which can be lost like any other; a reply after the
+ *     message proves the door was used, so the AI never answers one message twice;
+ *   - a message older than 24 hours: the first run must not open tickets for old chats.
+ *
+ * SAFE TO RUN TWICE (C-09). The sweep writes nothing itself. Both jobs look again under
+ * the message's turn lock and change nothing when the message is decided or the chat has
+ * a ticket or an answer (stillWaits). A message rests after it was sent through (10
+ * minutes, then longer, at most MAX_SENDS_PER_MESSAGE times a day), so a slow queue is
+ * not filled with copies; that memory is a cache entry and may be lost — the jobs are
+ * what makes a copy harmless.
+ */
+final class TicketlessSweep
+{
+    public const OLDER_THAN_SECONDS = 60;
+
+    public const NEWER_THAN_HOURS = 24;
+
+    public const RESEND_AFTER_SECONDS = 600;
+
+    /** Which tenants have a customer message in the window at all (the walk's candidate list). */
+    public const TENANTS_WITH_RECENT_MESSAGES = <<<'SQL'
+        SELECT tenant_id FROM conversations
+         WHERE state = 'active'
+           AND last_customer_message_at > now() - interval '24 hours'
+           AND last_customer_message_at < now() - interval '60 seconds'
+        SQL;
+
+    private const CANDIDATES = <<<'SQL'
+        SELECT c.id AS conversation_id, m.id AS message_id, d.id AS decision_id, e.id AS event_id
+          FROM conversations c
+          JOIN customers cu ON cu.id = c.customer_id AND NOT cu.blocked
+          JOIN LATERAL (
+                SELECT x.id, x.created_at
+                  FROM messages x
+                 WHERE x.conversation_id = c.id
+                   AND x.created_at > now() - make_interval(hours => :hours)
+                   AND x.direction = 'in' AND x.author_type = 'customer' AND NOT x.quarantined
+                   AND x.deleted_at IS NULL
+                 ORDER BY x.created_at DESC, x.id DESC
+                 LIMIT 1) m ON true
+          LEFT JOIN LATERAL (
+                SELECT x.id, x.action
+                  FROM ai_decisions x
+                 WHERE x.message_id = m.id AND x.task = 'classify_message'
+                   AND x.created_at > m.created_at - interval '5 minutes'
+                   AND x.request_payload->'refresh' IS NULL
+                 ORDER BY x.created_at, x.id
+                 LIMIT 1) d ON true
+          LEFT JOIN LATERAL (
+                SELECT x.id
+                  FROM events x
+                 WHERE x.name = 'message.received'
+                   AND x.occurred_at > m.created_at - interval '5 minutes'
+                   AND x.payload->>'message_id' = m.id::text
+                 LIMIT 1) e ON true
+         WHERE c.state = 'active'
+           AND c.last_customer_message_at > now() - make_interval(hours => :hours)
+           AND m.created_at < now() - make_interval(secs => :seconds)
+           AND NOT EXISTS (SELECT 1 FROM tickets k WHERE k.conversation_id = c.id)
+           AND CASE WHEN d.action = 'rg_override' THEN true
+                    WHEN d.id IS NOT NULL THEN d.action IN ('handoff_path', 'bypass_handoff') AND NOT (%1$s)
+                    ELSE e.id IS NOT NULL AND NOT (%1$s)
+               END
+         ORDER BY m.created_at, m.id
+         LIMIT :limit
+        SQL;
+
+    /**
+     * "Somebody answered after this message" — the AI, an agent in the inbox, or the
+     * account owner typing on the phone (that one is stored as an INBOUND row with the
+     * author `agent`). Notes are not answers. The notice "this kind of message is not
+     * supported" is not an answer either.
+     *
+     * Wants the aliases `c` (conversation: id) and `m` (message: created_at).
+     */
+    private const ANSWERED = <<<'SQL'
+        EXISTS (
+            SELECT 1 FROM messages a
+             WHERE a.conversation_id = c.id AND a.created_at > m.created_at
+               AND a.kind <> 'note' AND NOT a.is_internal AND a.deleted_at IS NULL
+               AND ((a.direction = 'out' AND a.author_type IN ('ai', 'agent')
+                     AND coalesce(a.client_idempotency_key, '') NOT LIKE 'unsupported:%')
+                 OR (a.direction = 'in' AND a.author_type = 'agent')))
+        SQL;
+
+    /** The same question for ONE message, asked by the jobs under the message's lock. */
+    private const STILL_WAITS = <<<'SQL'
+        SELECT 1
+          FROM messages m
+          JOIN conversations c ON c.id = m.conversation_id AND c.state = 'active'
+          JOIN customers cu ON cu.id = c.customer_id AND NOT cu.blocked
+         WHERE m.id = :message AND m.created_at > now() - interval '25 hours'
+           AND m.deleted_at IS NULL AND NOT m.quarantined
+           AND NOT EXISTS (SELECT 1 FROM tickets k WHERE k.conversation_id = c.id)
+           AND (CAST(:rg AS boolean) OR NOT (%1$s))
+        SQL;
+
+    /** A message is sent through at most this often in a day; the gap doubles each time. */
+    public const MAX_SENDS_PER_MESSAGE = 6;
+
+    /** Rows read in one pass, so that messages that rest do not hide the ones behind them. */
+    private const SCAN = 1000;
+
+    public function __construct(private readonly TenantContext $context) {}
+
+    /**
+     * One pass for the bound tenant.
+     *
+     * @return int how many messages were sent through the door (with $dryRun: would be)
+     */
+    public function sweep(int $limit, bool $dryRun = false): int
+    {
+        $tenantId = $this->context->tenantId();
+
+        /** @var list<object{conversation_id: string, message_id: string, decision_id: ?string, event_id: ?string}> $rows */
+        $rows = DB::select(sprintf(self::CANDIDATES, self::ANSWERED), [
+            'hours' => self::NEWER_THAN_HOURS,
+            'seconds' => self::OLDER_THAN_SECONDS,
+            'limit' => self::SCAN,
+        ]);
+
+        // A dry run counts every message found (it is the number a person wants to see
+        // before the first real run), without the limit and without the rests.
+        if ($dryRun) {
+            return count($rows);
+        }
+
+        $sent = 0;
+
+        foreach ($rows as $row) {
+            if ($sent >= max(1, $limit)) {
+                break;
+            }
+
+            if ($this->rests($tenantId, $row->message_id)) {
+                continue;
+            }
+
+            // The tenant is named, not taken from the air: on the sync driver the job
+            // before this one has already come and gone through the context.
+            if ($row->decision_id !== null) {
+                $job = new ResumeHandoff($row->decision_id);
+            } else {
+                $job = new ClassifyInboundMessage((string) $row->event_id);
+                $job->onlyIfStillWaiting = true;
+            }
+            $job->tenantId = $tenantId;
+
+            try {
+                dispatch($job);
+            } catch (Throwable $e) {
+                // The queue did not take it: no rest is noted, the next pass tries again.
+                Log::error('ticketless sweep: the queue did not take a message', [
+                    'message_id' => $row->message_id,
+                    'exception' => $e::class,
+                    'message' => $e->getMessage(),
+                ]);
+
+                continue;
+            }
+
+            $this->noteSent($tenantId, $row->message_id);
+            $sent++;
+        }
+
+        if ($sent > 0) {
+            // Each one is a message whose first job was lost, or whose handoff stopped half-way.
+            Log::warning('customer messages without a ticket were sent through the door again', [
+                'metric' => 'conversations.ticketless_swept',
+                'count' => $sent,
+            ]);
+        }
+
+        return $sent;
+    }
+
+    /**
+     * Asked by both jobs, under the message's turn lock, right before they act: is this
+     * message still waiting? No — when the chat has a ticket by now, when somebody answered
+     * in the meantime, when the chat is not active or the customer is blocked, when the
+     * message was removed.
+     *
+     * $responsibleGambling: a decided RG handoff is carried out also after an answer.
+     * Nothing takes a flagged player out of the RG queue (N-11); an agent's answer does not
+     * make the RG ticket.
+     */
+    public static function stillWaits(string $messageId, bool $responsibleGambling = false): bool
+    {
+        return DB::select(sprintf(self::STILL_WAITS, self::ANSWERED), ['message' => $messageId, 'rg' => $responsibleGambling ? 'true' : 'false']) !== [];
+    }
+
+    /**
+     * C-07: tenant-prefixed, with a TTL, never the truth. Invalidation: none needed — the
+     * entries only space out repeats: 10 minutes after the first send, then 20, 40, … and
+     * at most MAX_SENDS_PER_MESSAGE in a day, so a handoff that fails again and again is
+     * not run every few minutes for ever. A cache that is away means "send": the jobs
+     * look again themselves.
+     */
+    private function rests(string $tenantId, string $messageId): bool
+    {
+        try {
+            if (Cache::has($this->key($tenantId, $messageId, 'rest'))) {
+                return true;
+            }
+
+            $sends = Cache::get($this->key($tenantId, $messageId, 'sends'), 0);
+
+            return is_numeric($sends) && (int) $sends >= self::MAX_SENDS_PER_MESSAGE;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    private function noteSent(string $tenantId, string $messageId): void
+    {
+        try {
+            $before = Cache::get($this->key($tenantId, $messageId, 'sends'), 0);
+            $sends = (is_numeric($before) ? (int) $before : 0) + 1;
+
+            Cache::put($this->key($tenantId, $messageId, 'sends'), $sends, self::NEWER_THAN_HOURS * 3600);
+            Cache::put($this->key($tenantId, $messageId, 'rest'), 1, self::RESEND_AFTER_SECONDS * 2 ** ($sends - 1));
+
+            if ($sends === self::MAX_SENDS_PER_MESSAGE) {
+                Log::error('ticketless sweep: a message still has no ticket after the last try of the day — a person must look', [
+                    'message_id' => $messageId,
+                    'sends' => $sends,
+                ]);
+            }
+        } catch (Throwable) {
+            // Without the note the next pass sends again; the jobs make that harmless.
+        }
+    }
+
+    private function key(string $tenantId, string $messageId, string $what): string
+    {
+        return sprintf('t:%s:ticketless-sweep:%s:%s', $tenantId, $what, $messageId);
+    }
+}

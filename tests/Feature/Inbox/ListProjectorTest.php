@@ -329,7 +329,7 @@ it('FS-02/ADR 0011 drill: kill the consumer mid-upsert — no trace; re-drive co
     expect(listItemState($ticket->identifier()))->toBe($state);
 });
 
-it('registers the projector for its 37 events in the ConsumerRegistry (ADR 0011 — an entry, never a relay edit)', function (): void {
+it('registers the projector for its 40 events in the ConsumerRegistry (ADR 0011 — an entry, never a relay edit)', function (): void {
     $expected = [
         'message.received', 'message.sent', 'note.mentioned',
         'ticket.created', 'ticket.status_changed', 'ticket.assigned', 'ticket.assignee_deactivated',
@@ -345,11 +345,13 @@ it('registers the projector for its 37 events in the ConsumerRegistry (ADR 0011 
         'sla.warned', 'sla.breached',
         // Doc 08 FR-01: the row shows the customer's name, so it follows the events that change it.
         'customer.updated', 'customer.identity.unlinked', 'customer.unmerged',
+        // Doc 07 FR-09/FR-26 (2026-12-29): a reply that did not go out — the mark, and what clears it.
+        'message.failed', 'message.queued', 'message.canceled',
         // Doc 05 FR-09/SEC-04: the bell for a support account that does not work.
         'telegram.connection.notified',
     ];
 
-    expect(count($expected))->toBe(37);
+    expect(count($expected))->toBe(40);
     foreach ($expected as $event) {
         // in_array, NOT toContain($class, $message) — the S22 variadic-needle
         // trap, dodged by name (again).

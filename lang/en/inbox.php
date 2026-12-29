@@ -21,6 +21,7 @@ return [
         'sla_warning' => 'SLA warning on my ticket',
         'window_closing' => 'Reply window closing on my ticket',
         'bulk_completed' => 'Bulk operation completed',
+        'reply_failed' => 'A reply I wrote was not sent',
     ],
     'feature' => [
         'voice_recording' => 'Composer voice recording',
@@ -129,6 +130,7 @@ return [
     ],
     'row' => [
         'unassigned' => 'Unassigned',
+        'reply_failed' => 'Reply failed',
         'draft' => 'Draft in progress',
         'unread' => ':count unread',
         'dual_channel' => '2 channels',
@@ -400,6 +402,7 @@ return [
         'row_sla_warning' => 'SLA warning on :number',
         'row_window_closing' => 'Reply window closing on :number',
         'row_bulk_completed' => 'Bulk update finished — :ok done, :failed skipped',
+        'row_reply_failed' => 'Your reply on :number failed — open it to see why',
         'row_connection_paused' => 'Telegram account :account is paused — replies cannot be sent',
         'row_connection_revoked' => 'Telegram account :account is disconnected — messages do not arrive',
         'row_connection_pending' => 'Telegram account :account is waiting for confirmation — its messages do not arrive',

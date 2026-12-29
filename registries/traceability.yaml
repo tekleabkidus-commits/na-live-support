@@ -104,9 +104,13 @@ entries:
       Proven: an event is never published for a rolled-back write; a committed event
       survives a relay that never ran; re-processing the same row yields ONE event
       (enforced by the events primary key, so duplicate delivery cannot become duplicate
-      effect); relay order is UUIDv7 order with no wall clock. NOT proven: the queue-push
-      half. Docs 04-17 own the consumers, so there is no queue leg to crash yet — the
-      relay currently appends to `events`, which is what reporting replays from.
+      effect); relay order is UUIDv7 order with no wall clock. The QUEUE-PUSH half (ADR
+      0037, tests/Isolation/OutboxQueueRefusalTest.php): a queue that refuses leaves the
+      row unrelayed and it is queued on the next pass; a partly queued row queues all its
+      consumers again (C-09); later events of the same company wait behind a refused row;
+      a stop finishes the current row. NOT proven: a real kill -9 of the relay process
+      between the push and the mark (the row is then done again, by the same code path),
+      and a job the queue accepted and then lost — see BUILD-STATUS.
 
   # ── Doc 01 AC-05: concurrent provisioning ──────────────────────────────────
   - ac_ref: "Doc01 AC-05"
@@ -2614,7 +2618,7 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     gap: >-
       EXECUTED (S12 step 12): both resolution paths incl. RIDER 4's
       conversation-anchored ai.resolved arming, idempotent on the resolution
@@ -2625,7 +2629,9 @@ entries:
       limit, edit-window hard close
       (tests/Security/CsatSingleResponseTest.php); single-response row physics
       at step 2b (tests/Isolation/SlaGrantPhysicsTest.php). csat.sent|
-      received|expired events catalogued for Doc 15.
+      received|expired events catalogued for Doc 15. 2026-12-29 (ADR 0035): on
+      Telegram the capture is NOT BUILT, so no survey is sent there
+      (TriggerMatrixTest).
   - ac_ref: "Doc12 AC-09"
     suite_path: tests/Security/WebhookEgressTest.php
     type: automated
