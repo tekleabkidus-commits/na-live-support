@@ -59,7 +59,7 @@ it('§14: routing.* and org.* have FULL en↔am parity — both directions, no e
 it('§14: the destructive tier is PRESENT in both languages — typed confirmations, delete buttons, the RG replacement, both stopped states', function () {
     foreach (['en', 'am'] as $locale) {
         $org = routingFlat($locale, 'org');
-        foreach (['wizard.type_label', 'wizard.type_mismatch', 'wizard.execute', 'wizard.rg_label', 'wizard.rg_blocked', 'wizard.stopped_operator_gone', 'wizard.stopped_permission_lost', 'queues.qdelete_button', 'queues.deactivate_button'] as $key) {
+        foreach (['wizard.type_label', 'wizard.type_mismatch', 'wizard.execute', 'wizard.rg_label', 'wizard.rg_blocked', 'wizard.stopped_operator_gone', 'wizard.stopped_permission_lost', 'wizard.stopped_open_tickets_must_finish_first', 'queues.qdelete_button', 'queues.deactivate_button'] as $key) {
             // Flat dotted keys — toHaveKey would dot-traverse, so existence is asserted directly.
             expect(array_key_exists($key, $org))->toBeTrue("the destructive-tier key {$key} must exist in {$locale}");
         }
