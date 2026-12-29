@@ -72,7 +72,7 @@ final class QueueDispatcher
                     $passed++;
                 }
                 if ($ticketId === null && $page === $this->scanPages - 1) {
-                    Log::error('routing: the head of a waiting set holds only tickets parked with an error — the queue needs a person', ['queue_id' => $queueId, 'parked_passed' => $passed]);
+                    Log::error('routing: the head of a waiting set holds only tickets parked with an error — the queue needs a person', ['queue' => $queueId, 'parked_passed' => $passed]);
                 }
             }
             if ($ticketId === null) {
