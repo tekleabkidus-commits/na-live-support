@@ -1,0 +1,194 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Inbox\FailedReplyTest
+  ✓ it the author gets ONE bell for a failed reply — a second delivery…  1.37s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.05s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.05s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.05s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.06s  
+  ✓ it no bell when the reply was sent again before the event arrived    0.06s  
+  ✓ it the row is marked, and the mark goes away when the reply is sent… 0.08s  
+  ✓ it a reply WRITTEN AFTER the failure clears the mark; one that was…  0.78s  
+  ✓ it a failed message of the AI or the system puts no mark on the row… 0.05s  
+  ✓ it a failed message of the AI or the system puts no mark on the row… 0.05s  
+  ✓ it an old failure from before this change (no database time on it)…  0.07s  
+  ✓ it SEND AND RESOLVE: the ticket stays resolved, the author gets the… 0.19s  
+  ✓ it a long reply split in two: when the SECOND part fails, the row i… 0.67s  
+  ✓ it the live update of the row carries the mark, so an open list sho… 0.07s  
+  ✓ it N-01: a failure in one company marks nothing and rings nobody in… 0.08s  
+  ⨯ it a reply the owner types on the PHONE after the failure clears th… 0.78s  
+  ⨯ it a newer reply that was CANCELED before it left brings the mark b… 0.08s  
+  ⨯ it a ticket that did not exist when the reply was written never get… 0.14s  
+  ⨯ it an old failure with NO time on it is cleared by any newer reply   0.09s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it a reply the owner types…    
+  Failed asserting that true is false.
+
+  at tests/Feature/Inbox/FailedReplyTest.php:278
+    274▕         'customer_id' => (string) $conversation->getAttribute('customer_id'), 'kind' => 'text',
+    275▕     ]));
+    276▕     deliverToInbox('message.received');
+    277▕ 
+  ➜ 278▕     expect(isMarked($old))->toBeFalse();
+    279▕ });
+    280▕ 
+    281▕ it('a newer reply that was CANCELED before it left brings the mark back', function (): void {
+    282▕     [, $conversation, $ticket] = ticketFixture('open');
+
+  1   tests/Feature/Inbox/FailedReplyTest.php:278
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it a newer reply that was C…   
+  Failed asserting that false is true.
+
+  at tests/Feature/Inbox/FailedReplyTest.php:291
+    287▕ 
+    288▕     app(DeliveryStateMachine::class)->transition($newer, DeliveryState::Canceled, null, 'conversation_blocked');
+    289▕     deliverToInbox('message.canceled');
+    290▕ 
+  ➜ 291▕     expect(isMarked($ticket))->toBeTrue();
+    292▕ });
+    293▕ 
+    294▕ it('a ticket that did not exist when the reply was written never gets its failure', function (): void {
+    295▕     [$tenant, $conversation, $spam] = ticketFixture('open');
+
+  1   tests/Feature/Inbox/FailedReplyTest.php:291
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it a ticket that did not ex…   
+  Failed asserting that true is false.
+
+  at tests/Feature/Inbox/FailedReplyTest.php:303
+    299▕ 
+    300▕     app(ListProjector::class)->recomputeTicket($newer->identifier());
+    301▕     app(ListProjector::class)->recomputeTicket($spam->identifier());
+    302▕ 
+  ➜ 303▕     expect(isMarked($newer))->toBeFalse()->and(isMarked($spam))->toBeTrue();
+    304▕ });
+    305▕ 
+    306▕ it('an old failure with NO time on it is cleared by any newer reply', function (): void {
+    307▕     [, $conversation, $ticket] = ticketFixture('open');
+
+  1   tests/Feature/Inbox/FailedReplyTest.php:303
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\FailedReplyTest > it an old failure with NO t…   
+  Failed asserting that true is false.
+
+  at tests/Feature/Inbox/FailedReplyTest.php:314
+    310▕     app(ListProjector::class)->recomputeTicket($ticket->identifier());
+    311▕     expect(isMarked($ticket))->toBeTrue();
+    312▕ 
+    313▕     newerReply($conversation, $author);
+  ➜ 314▕     expect(isMarked($ticket))->toBeFalse();
+    315▕ });
+    316▕
+
+  1   tests/Feature/Inbox/FailedReplyTest.php:314
+
+
+  Tests:    4 failed, 15 passed (36 assertions)
+  Duration: 4.88s
+
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Tickets\DepartmentRepairTest
+  ✓ it fills open and closed tickets, leaves the others alone and says…  1.42s  
+  ✓ it refreshes every copy: the list row, a department's own cached li… 1.67s  
+  ✓ it finishes the work of a run that stopped after the tickets were f… 0.08s  
+  ✓ it visits every company, a SUSPENDED one too, each with its own dep… 0.21s  
+  ⨯ it refreshes the customer search also when a live event corrected t… 0.10s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Tickets\DepartmentRepairTest > it refreshes the cus…   
+  The expected [App\Jobs\Customers\RefreshCustomerSearch] job was not pushed.
+Failed asserting that false is true.
+
+  at vendor/laravel/framework/src/Illuminate/Support/Testing/Fakes/QueueFake.php:153
+    149▕         if (is_numeric($callback)) {
+    150▕             return $this->assertPushedTimes($job, $callback);
+    151▕         }
+    152▕ 
+  ➜ 153▕         PHPUnit::assertTrue(
+    154▕             $this->pushed($job, $callback)->count() > 0,
+    155▕             "The expected [{$job}] job was not pushed."
+    156▕         );
+    157▕     }
+
+      [2m+2 vendor frames [22m
+  3   tests/Feature/Tickets/DepartmentRepairTest.php:195
+
+
+  Tests:    1 failed, 4 passed (39 assertions)
+  Duration: 3.53s
+
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Security\TicketDepartmentOneDoorTest
+  ✓ it can see a planted department writer — the positive control with…  1.23s  
+  ✓ it can see a planted department writer — the positive control with…  0.03s  
+  ✓ it can see a planted department writer — the positive control with…  0.03s  
+  ✓ it can see a planted department writer — the positive control with…  0.02s  
+  ✓ it can see a planted department writer — the positive control with…  0.03s  
+  ⨯ it can see a planted department writer — the positive control with…  0.03s  
+  ⨯ it can see a planted department writer — the positive control with…  0.02s  
+  ⨯ it can see a planted department writer — the positive control with…  0.02s  
+  ✓ it can see a planted department writer — the positive control with…  0.03s  
+  ✓ it does not take a read, or another table, for a writer with datase… 0.02s  
+  ✓ it does not take a read, or another table, for a writer with datase… 0.03s  
+  ✓ it does not take a read, or another table, for a writer with datase… 0.02s  
+  ✓ it exactly four files under app/ write tickets.department_id: creat… 0.31s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Security\TicketDepartmentOneDoorTest > it can see a planted…   
+  Failed asserting that false is true.
+
+  at tests/Security/TicketDepartmentOneDoorTest.php:58
+     54▕     return $writers;
+     55▕ }
+     56▕ 
+     57▕ it('can see a planted department writer — the positive control', function (string $planted): void {
+  ➜  58▕     expect(writesTicketDepartmentId('<?php '.$planted))->toBeTrue();
+     59▕ })->with([
+     60▕     'query builder' => ["DB::table('tickets')->where('id', \$id)->update(['department_id' => \$d]);"],
+     61▕     'model query' => ['Ticket::query()->whereKey($id)->update(["department_id" => $d]);'],
+     62▕     'one model' => ["\$ticket->forceFill(['department_id' => \$d])->save();"],
+
+  1   tests/Security/TicketDepartmentOneDoorTest.php:58
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Security\TicketDepartmentOneDoorTest > it can see a planted…   
+  Failed asserting that false is true.
+
+  at tests/Security/TicketDepartmentOneDoorTest.php:58
+     54▕     return $writers;
+     55▕ }
+     56▕ 
+     57▕ it('can see a planted department writer — the positive control', function (string $planted): void {
+  ➜  58▕     expect(writesTicketDepartmentId('<?php '.$planted))->toBeTrue();
+     59▕ })->with([
+     60▕     'query builder' => ["DB::table('tickets')->where('id', \$id)->update(['department_id' => \$d]);"],
+     61▕     'model query' => ['Ticket::query()->whereKey($id)->update(["department_id" => $d]);'],
+     62▕     'one model' => ["\$ticket->forceFill(['department_id' => \$d])->save();"],
+
+  1   tests/Security/TicketDepartmentOneDoorTest.php:58
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Security\TicketDepartmentOneDoorTest > it can see a planted…   
+  Failed asserting that false is true.
+
+  at tests/Security/TicketDepartmentOneDoorTest.php:58
+     54▕     return $writers;
+     55▕ }
+     56▕ 
+     57▕ it('can see a planted department writer — the positive control', function (string $planted): void {
+  ➜  58▕     expect(writesTicketDepartmentId('<?php '.$planted))->toBeTrue();
+     59▕ })->with([
+     60▕     'query builder' => ["DB::table('tickets')->where('id', \$id)->update(['department_id' => \$d]);"],
+     61▕     'model query' => ['Ticket::query()->whereKey($id)->update(["department_id" => $d]);'],
+     62▕     'one model' => ["\$ticket->forceFill(['department_id' => \$d])->save();"],
+
+  1   tests/Security/TicketDepartmentOneDoorTest.php:58
+
+
+  Tests:    3 failed, 10 passed (13 assertions)
+  Duration: 1.91s
+

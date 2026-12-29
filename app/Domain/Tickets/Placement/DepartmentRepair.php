@@ -24,23 +24,23 @@ final class DepartmentRepair
 
     public function __construct(private readonly AuditLogger $audit) {}
 
-    /** @return int tickets filled in this chunk; 0 = nothing left to fill */
-    public function fillChunk(): int
+    /** @return array{filled: int, customer_ids: list<string>} this chunk; filled 0 = nothing left to fill */
+    public function fillChunk(): array
     {
-        return DB::transaction(function (): int {
+        return DB::transaction(function (): array {
             /** @var list<string> $ids */
             $ids = $this->fillable()->orderBy('t.id')->limit(self::CHUNK)->pluck('t.id')->all();
             if ($ids === []) {
-                return 0;
+                return ['filled' => 0, 'customer_ids' => []];
             }
 
             // IS NULL again, in the statement itself: a transfer that ran meanwhile wins.
             $marks = implode(',', array_fill(0, count($ids), '?'));
-            /** @var list<object{id: string}> $filled */
+            /** @var list<object{id: string, customer_id: string|null}> $filled */
             $filled = DB::select(
                 "UPDATE tickets SET department_id = q.department_id FROM queues q
                   WHERE q.id = tickets.queue_id AND NOT q.is_rg AND tickets.department_id IS NULL AND tickets.id IN ({$marks})
-              RETURNING tickets.id",
+              RETURNING tickets.id, tickets.customer_id",
                 $ids,
             );
             if ($filled !== []) {
@@ -49,7 +49,7 @@ final class DepartmentRepair
                 ]);
             }
 
-            return count($filled);
+            return ['filled' => count($filled), 'customer_ids' => array_values(array_unique(array_filter(array_column($filled, 'customer_id'))))];
         });
     }
 

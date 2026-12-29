@@ -18,6 +18,19 @@ const DEPARTMENT_ID_DOORS = [
     'app/Domain/Tickets/Transfer/TransferTicket.php',
 ];
 
+/** A variable handed to a write on tickets, that got the column in an array literal or as an added key. */
+function preparesDepartmentId(string $code, string $ticket): bool
+{
+    preg_match_all('/'.$ticket.'[^;]*->(?:update|insert|create|fill|forceFill|upsert)\s*\(\s*\$(\w+)/s', $code, $writes);
+    foreach (array_unique($writes[2]) as $name) {
+        if (preg_match('/\$'.$name.'\s*=\s*\[[^;]*[\'"]department_id[\'"]\s*=>|\$'.$name.'\[[\'"]department_id[\'"]\]\s*=[^=>]/s', $code) === 1) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 function writesTicketDepartmentId(string $source): bool
 {
     $code = '';
@@ -34,7 +47,8 @@ function writesTicketDepartmentId(string $source): bool
 
     return preg_match('/'.$ticket.'[^;]*->(update|insert|create|fill|forceFill|upsert)\s*\([^;]*[\'"]department_id[\'"]\s*=>/s', $code) === 1
         || preg_match('/Ticket::(query\(\)->)?(create|insert)\s*\([^;]*[\'"]department_id[\'"]\s*=>/s', $code) === 1
-        || preg_match('/\$update\s*=\s*\[[^;]*[\'"]department_id[\'"]\s*=>/s', $code) === 1 && preg_match('/'.$ticket.'/', $code) === 1
+        || preparesDepartmentId($code, $ticket)
+        || preg_match('/\$ticket->setAttribute\(\s*[\'"]department_id[\'"]/', $code) === 1
         || preg_match('/\$ticket->department_id\s*=[^=>]/', $code) === 1
         || preg_match('/UPDATE\s+tickets\s[^;]*SET\s[^;]*department_id\s*=/is', $code) === 1;
 }
@@ -62,6 +76,9 @@ it('can see a planted department writer — the positive control', function (str
     'one model' => ["\$ticket->forceFill(['department_id' => \$d])->save();"],
     'attribute' => ['$ticket->department_id = $d;'],
     'prepared array' => ["\$update = ['department_id' => \$d]; Ticket::query()->whereKey(\$id)->update(\$update);"],
+    'array under another name' => ["\$values = ['department_id' => \$d]; Ticket::query()->whereKey(\$id)->update(\$values);"],
+    'key added to an array' => ["\$update['department_id'] = \$d; Ticket::query()->whereKey(\$id)->update(\$update);"],
+    'setAttribute' => ["\$ticket->setAttribute('department_id', \$d); \$ticket->save();"],
     'raw SQL' => ["DB::statement('UPDATE tickets SET department_id = ? WHERE id = ?', [\$d, \$id]);"],
 ]);
 

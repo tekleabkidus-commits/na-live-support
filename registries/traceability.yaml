@@ -2590,7 +2590,7 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     gap: >-
       EXECUTED (S12 step 12): both resolution paths incl. RIDER 4's
       conversation-anchored ai.resolved arming, idempotent on the resolution

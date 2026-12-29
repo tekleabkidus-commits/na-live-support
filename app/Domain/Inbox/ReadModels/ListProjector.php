@@ -9,6 +9,7 @@ use App\Domain\Inbox\Realtime\ViewDeltaPusher;
 use App\Domain\Inbox\Views\SavedViewFilters;
 use App\Domain\Inbox\Views\SavedViews;
 use App\Domain\Inbox\Views\ViewVariants;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -104,14 +105,13 @@ final class ListProjector
             return;
         }
 
-        // A staff reply failed: mark its ticket. A reply entered the lane (sent again, or a newer one): the
-        // rows of the conversation that carry the mark are read again. Neither changes what search finds.
-        if (in_array($name, ['message.failed', 'message.queued'], true)) {
+        // A staff reply failed, entered the lane (sent again, or a newer one) or was canceled in it: the rows that
+        // carry the mark, and those that should, are read again. None of this changes what search finds.
+        if (in_array($name, ['message.failed', 'message.queued', 'message.canceled'], true)) {
             $conversationId = self::str($payload, 'conversation_id');
             /** @var list<string> $marked */
             $marked = DB::table('ticket_list_items')->where('conversation_id', $conversationId)->where('reply_failed', true)->pluck('ticket_id')->all();
-            $failedOn = $name === 'message.failed' ? $this->failedReplyOf($payload)['ticket_id'] ?? null : null;
-            foreach (array_unique([...$marked, ...($failedOn === null ? [] : [$failedOn])]) as $ticketId) {
+            foreach (array_unique([...$marked, ...$this->failedReplies->ticketsIn($conversationId)]) as $ticketId) {
                 $this->recomputeTicket($ticketId);
             }
 
@@ -125,11 +125,13 @@ final class ListProjector
         }
 
         // Doc 05 FR-10: a customer message can end the "channel unreachable" mark of EVERY ticket of
-        // the conversation, not only the open one — rows still showing it are read again.
+        // the conversation, not only the open one — rows still showing it are read again. A reply from
+        // the owner's phone (Doc 05 FR-11) ends the "reply failed" mark the same way.
         if ($name === 'message.received') {
             /** @var list<string> $marked */
             $marked = DB::table('ticket_list_items')->where('conversation_id', self::str($payload, 'conversation_id'))
-                ->where('channel_unreachable', true)->whereNotIn('ticket_id', $affected)->pluck('ticket_id')->all();
+                ->whereNotIn('ticket_id', $affected)
+                ->where(fn (Builder $row): Builder => $row->where('channel_unreachable', true)->orWhere('reply_failed', true))->pluck('ticket_id')->all();
             foreach ($marked as $ticketId) {
                 $this->recomputeTicket($ticketId);
             }

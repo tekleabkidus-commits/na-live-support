@@ -182,3 +182,15 @@ it('visits every company, a SUSPENDED one too, each with its own departments (N-
         cleanupTenants(array_map(fn (Tenant $t): string => $t->identifier(), array_values($tenants)));
     }
 });
+
+it('refreshes the customer search also when a live event corrected the list row first', function (): void {
+    $tenantId = createTenant()->identifier();
+    [$general, $generalQueue] = repairQueue('Fixture General');
+    $ticket = oldTicket($generalQueue);
+    // A customer message arrived between the fill and the refresh: the row is right already.
+    DB::table('ticket_list_items')->where('ticket_id', $ticket->identifier())->update(['department_id' => $general]);
+
+    expect(repairDepartments($tenantId))->toContain('filled 1, refreshed 0');
+
+    Queue::assertPushed(RefreshCustomerSearch::class, fn (RefreshCustomerSearch $job): bool => $job->customerId === $ticket->customer_id);
+});

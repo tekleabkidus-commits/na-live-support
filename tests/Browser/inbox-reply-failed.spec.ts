@@ -62,15 +62,16 @@ test('FR-09: the row of a ticket whose reply failed says so in words, a row with
 test('FR-26: the bell names the ticket whose reply failed, and opens it in place', async ({
     page,
 }) => {
-    // The server's own answer, with the category of ONE row changed: no seeded person has this bell.
+    // The server's own answer, reduced to the seeded #4801 row with its category changed. The specs that ran
+    // before may have left REAL bells of this kind, for other tickets.
     await page.route('**/inbox/notifications', async (route) => {
         const response = await route.fetch();
-        const body = (await response.json()) as { notifications: { category: string }[] };
-        for (const line of body.notifications) {
-            if (line.category === 'notify.inbox.assignment') {
-                line.category = 'notify.inbox.reply_failed';
-            }
-        }
+        const body = (await response.json()) as {
+            notifications: { category: string; ticket_number: number | string | null }[];
+        };
+        body.notifications = body.notifications
+            .filter((line) => line.category === 'notify.inbox.assignment' && Number(line.ticket_number) === 4801)
+            .map((line) => ({ ...line, category: 'notify.inbox.reply_failed' }));
         await route.fulfill({ response, json: body });
     });
     await page.goto('/inbox');

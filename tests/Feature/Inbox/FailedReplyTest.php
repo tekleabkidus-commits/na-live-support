@@ -258,3 +258,58 @@ it('N-01: a failure in one company marks nothing and rings nobody in another', f
         expect((bool) isMarked($theirs))->toBeFalse()->and(failedReplyBells())->toBe([]);
     });
 });
+
+it('a reply the owner types on the PHONE after the failure clears the mark, on every ticket that carries it', function (): void {
+    [$tenant, $conversation, $old] = ticketFixture('open');
+    $failed = waitingReply($conversation, User::factory()->create());
+    failReply($failed);
+    app(TicketTransitionService::class)->transition($old->refresh(), TicketStatus::Resolved, TransitionContext::staff(ticketActor(['tickets.view', 'tickets.status.change', 'tickets.resolve'], 'Fixture Resolver')));
+    inboxTicketRow($tenant->identifier(), $conversation->refresh()); // the open ticket is another one now
+    expect(isMarked($old))->toBeTrue();
+
+    // Doc 05 FR-11: it comes IN from the channel, written by staff, and has no delivery state.
+    $phone = waitingReply($conversation, null, ['direction' => 'in', 'delivery_state' => null]);
+    DB::transaction(fn () => app(App\Support\Events\EventPublisher::class)->publish('message.received', [
+        'tenant_id' => $tenant->identifier(), 'message_id' => $phone->identifier(), 'conversation_id' => $conversation->identifier(),
+        'customer_id' => (string) $conversation->getAttribute('customer_id'), 'kind' => 'text',
+    ]));
+    deliverToInbox('message.received');
+
+    expect(isMarked($old))->toBeFalse();
+});
+
+it('a newer reply that was CANCELED before it left brings the mark back', function (): void {
+    [, $conversation, $ticket] = ticketFixture('open');
+    $author = User::factory()->create();
+    failReply(waitingReply($conversation, $author));
+    $newer = newerReply($conversation, $author);
+    expect(isMarked($ticket))->toBeFalse();
+
+    app(DeliveryStateMachine::class)->transition($newer, DeliveryState::Canceled, null, 'conversation_blocked');
+    deliverToInbox('message.canceled');
+
+    expect(isMarked($ticket))->toBeTrue();
+});
+
+it('a ticket that did not exist when the reply was written never gets its failure', function (): void {
+    [$tenant, $conversation, $spam] = ticketFixture('open');
+    failReply(waitingReply($conversation, User::factory()->create()));
+    app(TicketTransitionService::class)->transition($spam->refresh(), TicketStatus::Spam, TransitionContext::staff(ticketActor(['tickets.view', 'tickets.status.change', 'tickets.spam.mark'], 'Fixture Spam Marker'), 'fixture spam'));
+    [$newer] = inboxTicketRow($tenant->identifier(), $conversation->refresh());
+
+    app(ListProjector::class)->recomputeTicket($newer->identifier());
+    app(ListProjector::class)->recomputeTicket($spam->identifier());
+
+    expect(isMarked($newer))->toBeFalse()->and(isMarked($spam))->toBeTrue();
+});
+
+it('an old failure with NO time on it is cleared by any newer reply', function (): void {
+    [, $conversation, $ticket] = ticketFixture('open');
+    $author = User::factory()->create();
+    waitingReply($conversation, $author, ['delivery_state' => 'failed_final', 'delivery_error' => json_encode(['reason' => 'blocked_by_user', 'attempts' => 1])]);
+    app(ListProjector::class)->recomputeTicket($ticket->identifier());
+    expect(isMarked($ticket))->toBeTrue();
+
+    newerReply($conversation, $author);
+    expect(isMarked($ticket))->toBeFalse();
+});

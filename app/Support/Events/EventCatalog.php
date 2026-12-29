@@ -347,7 +347,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'message_id', 'conversation_id', 'reason'],
             'producers' => ['Doc04/DeliveryStateMachine'],
-            'consumers' => ['Doc07/Realtime'],
+            'consumers' => ['Doc07/Realtime', 'Doc07/ListProjector'],
             'description' => 'A queued outbound was canceled PRE-SEND (FR-13; EC-04\'s blocked-between-compose-and-send is the first producer).',
         ],
         'conversation.lane_skipped' => [

@@ -24,7 +24,8 @@ use Throwable;
  * Safe to run twice, and after an interruption: a filled ticket is not empty any more, and a copy
  * is refreshed as long as the list row differs from its ticket. The search jobs are queued BEFORE
  * the row is corrected, and wait a minute: a run that stops in between leaves the row different,
- * so the next run queues them again.
+ * so the next run queues them again. The customer search is also queued right after each fill,
+ * because a live event may correct the row before this command reaches it.
  *
  * EVERY company, a suspended one too: its tickets must be right on the day it comes back.
  */
@@ -53,10 +54,15 @@ final class TicketDepartmentsRepair extends Command
             try {
                 $this->withinTenant($tenantId, function () use ($tenantId, $repair, $projector): void {
                     $filled = 0;
-                    while (($chunk = $repair->fillChunk()) > 0) {
-                        $filled += $chunk;
+                    /** @var array<string, true> $queued customers whose search refresh is queued already */
+                    $queued = [];
+                    while (($chunk = $repair->fillChunk())['filled'] > 0) {
+                        $filled += $chunk['filled'];
+                        foreach ($chunk['customer_ids'] as $customerId) {
+                            $this->refreshCustomer($tenantId, $customerId, $queued);
+                        }
                     }
-                    $refreshed = $this->refreshCopies($tenantId, $projector);
+                    $refreshed = $this->refreshCopies($tenantId, $projector, $queued);
                     $left = $repair->leftAlone();
 
                     $this->line(sprintf(
@@ -76,8 +82,20 @@ final class TicketDepartmentsRepair extends Command
         return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }
 
-    /** @return int tickets whose list row did not carry the ticket's department */
-    private function refreshCopies(string $tenantId, ListProjector $projector): int
+    /** @param array<string, true> $queued */
+    private function refreshCustomer(string $tenantId, string $customerId, array &$queued): void
+    {
+        if (! isset($queued[$customerId])) {
+            dispatch(new RefreshCustomerSearch($tenantId, $customerId))->delay(self::SEARCH_DELAY_SECONDS);
+            $queued[$customerId] = true;
+        }
+    }
+
+    /**
+     * @param  array<string, true>  $queued
+     * @return int tickets whose list row did not carry the ticket's department
+     */
+    private function refreshCopies(string $tenantId, ListProjector $projector, array $queued): int
     {
         $refreshed = 0;
         $after = '00000000-0000-0000-0000-000000000000';
@@ -94,7 +112,7 @@ final class TicketDepartmentsRepair extends Command
             foreach ($stale as $ticket) {
                 dispatch(new IndexSearchDocuments($tenantId, $ticket->id))->delay(self::SEARCH_DELAY_SECONDS);
                 if ($ticket->customer_id !== null) {
-                    dispatch(new RefreshCustomerSearch($tenantId, $ticket->customer_id))->delay(self::SEARCH_DELAY_SECONDS);
+                    $this->refreshCustomer($tenantId, $ticket->customer_id, $queued);
                 }
                 $projector->recomputeTicket($ticket->id);
                 $after = $ticket->id;

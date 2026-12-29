@@ -1,0 +1,48 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Feature\Inbox\FailedReplyTest
+  ✓ it the author gets ONE bell for a failed reply — a second delivery…  1.29s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.06s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.05s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.06s  
+  ✓ it nobody's bell rings for a message no person wrote, for a note, o… 0.10s  
+  ✓ it no bell when the reply was sent again before the event arrived    0.06s  
+  ✓ it the row is marked, and the mark goes away when the reply is sent… 0.07s  
+  ✓ it a reply WRITTEN AFTER the failure clears the mark; one that was…  0.83s  
+  ✓ it a failed message of the AI or the system puts no mark on the row… 0.05s  
+  ✓ it a failed message of the AI or the system puts no mark on the row… 0.06s  
+  ✓ it an old failure from before this change (no database time on it)…  0.19s  
+  ✓ it SEND AND RESOLVE: the ticket stays resolved, the author gets the… 0.41s  
+  ✓ it a long reply split in two: when the SECOND part fails, the row i… 0.95s  
+  ✓ it the live update of the row carries the mark, so an open list sho… 0.09s  
+  ✓ it N-01: a failure in one company marks nothing and rings nobody in… 0.21s  
+  ✓ it a reply the owner types on the PHONE after the failure clears th… 1.14s  
+  ✓ it a newer reply that was CANCELED before it left brings the mark b… 0.16s  
+  ✓ it a ticket that did not exist when the reply was written never get… 0.23s  
+  ✓ it an old failure with NO time on it is cleared by any newer reply   0.10s  
+
+   PASS  Tests\Security\TicketDepartmentOneDoorTest
+  ✓ it can see a planted department writer — the positive control with…  0.05s  
+  ✓ it can see a planted department writer — the positive control with…  0.03s  
+  ✓ it can see a planted department writer — the positive control with…  0.03s  
+  ✓ it can see a planted department writer — the positive control with…  0.04s  
+  ✓ it can see a planted department writer — the positive control with…  0.06s  
+  ✓ it can see a planted department writer — the positive control with…  0.04s  
+  ✓ it can see a planted department writer — the positive control with…  0.04s  
+  ✓ it can see a planted department writer — the positive control with…  0.06s  
+  ✓ it can see a planted department writer — the positive control with…  0.07s  
+  ✓ it does not take a read, or another table, for a writer with datase… 0.07s  
+  ✓ it does not take a read, or another table, for a writer with datase… 0.06s  
+  ✓ it does not take a read, or another table, for a writer with datase… 0.03s  
+  ✓ it exactly four files under app/ write tickets.department_id: creat… 0.25s  
+
+   PASS  Tests\Feature\Tickets\DepartmentRepairTest
+  ✓ it fills open and closed tickets, leaves the others alone and says…  0.14s  
+  ✓ it refreshes every copy: the list row, a department's own cached li… 1.60s  
+  ✓ it finishes the work of a run that stopped after the tickets were f… 0.14s  
+  ✓ it visits every company, a SUSPENDED one too, each with its own dep… 0.27s  
+  ✓ it refreshes the customer search also when a live event corrected t… 0.11s  
+
+  Tests:    37 passed (89 assertions)
+  Duration: 9.28s
+

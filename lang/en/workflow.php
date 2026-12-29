@@ -961,7 +961,7 @@ return [
             'trigger' => 'Trigger',
             'trigger_body' => 'ticket resolved by a person, or resolved by the AI (Doc 06 FR-06, Doc 09 FR-09) — one survey per resolution event',
             'suppressed' => 'Suppressed',
-            'suppressed_body' => 'same customer within the cooldown · customer is RG-flagged (Doc 08 FR-15 suppression contract) — no prompt, and csat.sent is not emitted',
+            'suppressed_body' => 'same customer within the cooldown · customer is RG-flagged (Doc 08 FR-15 suppression contract) · the channel cannot bring the answer back: no survey is sent on Telegram yet — no prompt, and csat.sent is not emitted',
             'capture' => 'Capture',
             'capture_body' => 'one tap 1–5; optional comment; exactly one response per survey — an edit within 1 h replaces it',
             'low_score' => 'Low score',

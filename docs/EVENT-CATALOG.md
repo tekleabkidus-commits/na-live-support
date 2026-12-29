@@ -660,7 +660,7 @@ A queued outbound was canceled PRE-SEND (FR-13; EC-04's blocked-between-compose-
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`, `reason`
 - **Producers:** Doc04/DeliveryStateMachine
-- **Consumers:** Doc07/Realtime
+- **Consumers:** Doc07/Realtime, Doc07/ListProjector
 
 ## `message.deleted`
 
