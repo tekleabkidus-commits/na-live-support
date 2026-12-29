@@ -1,0 +1,43 @@
+The same tests with parts of the repair taken out on purpose (desktop, no retries)
+
+1) out: the has-the-keyboard check, the page-field check at opening, the blur at closing, the frame-wide key listener, the place of a disabled button
+  ✓   1 [widget] › tests/Browser/widget-focus.spec.ts:59:1 › §13: the settings replace the focused button — focus stays in the dialog, Tab and Shift+Tab cycle inside, axe is clean (2.2s)
+  ✓   2 [widget] › tests/Browser/widget-focus.spec.ts:82:1 › §13: Esc closes the panel after the settings replaced the focused button, and after a menu closed (1.6s)
+  ✓   3 [widget] › tests/Browser/widget-focus.spec.ts:106:1 › §13: opened with the launcher, the panel has the keyboard: focus is inside it and Esc closes it (876ms)
+  ✘   4 [widget] › tests/Browser/widget-focus.spec.ts:121:1 › §13: a message sent with Enter or with the button, and a staff reply, do not move focus out of the text field or the dialog (15.4s)
+  ✘   5 [widget] › tests/Browser/widget-focus.spec.ts:156:5 › EC-05/N-17: on host.html, a page field keeps the keyboard when the settings arrive (7.1s)
+  ✘   6 [widget] › tests/Browser/widget-focus.spec.ts:156:5 › EC-05/N-17: on hostile.html, a page field keeps the keyboard when the settings arrive (7.2s)
+  ✘   7 [widget] › tests/Browser/widget-focus.spec.ts:172:1 › EC-05/N-17: a page field keeps the keyboard when the host page opens the panel (6.4s)
+  ✘   8 [widget] › tests/Browser/widget-focus.spec.ts:183:1 › §13: a closed panel takes no keys — nothing typed after Esc is written or sent (6.0s)
+  ✓   9 [widget] › tests/Browser/widget-focus.spec.ts:196:1 › EC-05/N-17: a page field keeps the keyboard while the closed panel loads (1.3s)
+  ✓  10 [widget] › tests/Browser/widget-focus.spec.ts:213:1 › EC-05/N-17: a page field keeps the keyboard when a staff reply arrives (9.9s)
+    Error: the control before the disabled button
+    Expected: focused
+    Received: inactive
+    > 148 |     await expect(field, 'the control before the disabled button').toBeFocused();
+    Error: expect(locator).toBeFocused() failed
+    Expected: focused
+    Received: inactive
+    > 53 |     await expect(page.locator('#host-input')).toBeFocused();
+    Error: expect(locator).toBeFocused() failed
+    Expected: focused
+    Received: inactive
+    > 53 |     await expect(page.locator('#host-input')).toBeFocused();
+    Error: expect(locator).toBeFocused() failed
+    Expected: focused
+    Received: inactive
+    > 53 |     await expect(page.locator('#host-input')).toBeFocused();
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+    > 191 |     await expect(panel.locator(':focus')).toHaveCount(0);
+  5 failed
+  5 passed (1.0m)
+
+2) out: only the frame-wide key listener
+  ✘  1 [widget] › tests/Browser/widget-focus.spec.ts:121:1 › §13: a message sent with Enter or with the button, and a staff reply, do not move focus out of the text field or the dialog (15.5s)
+    Error: the control before the disabled button
+    Expected: focused
+    Received: inactive
+    > 148 |     await expect(field, 'the control before the disabled button').toBeFocused();
+  1 failed
