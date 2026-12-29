@@ -1,0 +1,16 @@
+Each bad moment was forced on the local stack, with the test from before and with the repaired one.
+
+inbox-offline:188   the page's own question, 11 s after it is live, falls into the test's window
+  before: 2 of 8 "Expected: 3, Received: 4" (as in CI run 466); 1 more failed while the test data was being written
+  after:  8 passed (1.7m)
+rbac:240            the page code runs 1.5 s later
+  before: Expected value: "mixed", Received array: [] (as in CI run 467)
+  after:  1 passed
+inbox-realtime:534  the console command returns 4 s later
+  before: getByTestId('reconnecting-pill') toBeVisible: element(s) not found
+  after:  1 passed
+FailoverDrillTest   not reproduced in 185 local tries; CI run 495 shows "healthy, down" instead of "down, healthy"
+  after:  4 passed (15 assertions)
+SimulationParityTest AC-03   the database reads the table directly, and the first record was moved behind the second
+  before: Undefined array key "policy" (as in another session's full run); Tests: 1 failed, 1 passed (3 assertions)
+  after:  Tests: 2 passed (9 assertions); without forcing 3 times 2 passed
