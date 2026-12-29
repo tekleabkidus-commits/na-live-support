@@ -434,6 +434,28 @@ page before it was drawn. `inbox-realtime:534` began to look for the "reconnecti
 **Proven.** Four are red when the bad moment is forced and green after the repair. `FailoverDrillTest` was not reproduced in 185
 local tries; the CI log shows the reversed order. Output: `docs/evidence/five-more-unstable-tests/`.
 
+## LAUNCH PREP — THE RG FLAG STAYS WITH THE PERSON (2026-12-29; Doc 08 FR-10 to FR-15, BR-03, EC-04, EC-06; not a document close-out)
+
+**Built** (the interim ruling is in `docs/ANSWERS-FROM-DOC-AUTHOR.md`)
+- **Merge, undo of a merge, unlink:** the flag goes with the person. The surviving profile is flagged if either side was;
+  an unlinked profile has the flag of the profile it came from; an undo looks at the flag of today. Every carried flag
+  has its own history row and audit entry. The answers to the staff member are the same with and without a flag.
+- **Clear and set:** a clear on the surviving profile also clears the profiles merged into it. A set or a clear through the
+  old id of a merged profile goes to the surviving profile; if an undo ends in the same moment, it goes to the restored one.
+  The surviving profile shows the history of all of them.
+- **One at a time:** a merge, an undo and an unlink of the same profile never run together; the second one is refused at
+  the start with a neutral sentence. It is a PostgreSQL session lock, like the one of the lane workers (ADR 0027). A
+  profile cannot be merged into itself.
+- **A failed merge** is undone also after the database connection was lost.
+
+**Proven** — `RgFlagSurvivesTest.php`, `MergeOverlapTest.php` and `MergeLostConnectionTest.php` in
+`tests/Feature/Customers`. The last one ends the real database session inside a chunk (conversations, tickets, identities,
+last step) and looks at both profiles.
+
+**Open** — the new Amharic sentence (`merge.running` in `lang/am/customers.php`) needs a native reader. The lock ends with
+its connection: when the connection is lost, the undo of the failed merge runs without it. No test stops a whole process in
+the middle of a merge.
+
 ## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
 
 Owner ruling: show the Telegram customer's name in the inbox list and in the open ticket; a name typed by staff

@@ -40,14 +40,22 @@ final class RgFlagRepository
      * insert-only by grant, so an export run twice a year apart still
      * contains the same early rows.
      *
+     * A merged profile's rows are part of the survivor's history while the merge stands: whoever
+     * reviews the flag sees why each side had one. An undo separates them again by itself.
+     *
      * @return list<object{id: string, action: string, source: string, actor_id: ?string, reason: string, excerpt_ref: ?string, created_at: string}>
      */
     public function history(string $customerId): array
     {
         /** @var list<object{id: string, action: string, source: string, actor_id: ?string, reason: string, excerpt_ref: ?string, created_at: string}> $rows */
         $rows = DB::select(
-            'SELECT id, action, source, actor_id, reason, excerpt_ref, created_at::text AS created_at
-               FROM rg_flag_history WHERE customer_id = ? ORDER BY created_at ASC, id ASC',
+            'WITH RECURSIVE profiles AS (
+                 SELECT ?::uuid AS id
+                 UNION
+                 SELECT c.id FROM customers c JOIN profiles p ON c.merged_into_id = p.id
+             )
+             SELECT id, action, source, actor_id, reason, excerpt_ref, created_at::text AS created_at
+               FROM rg_flag_history WHERE customer_id IN (SELECT id FROM profiles) ORDER BY created_at ASC, id ASC',
             [$customerId],
         );
 

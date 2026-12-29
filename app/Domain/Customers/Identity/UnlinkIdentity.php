@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Domain\Customers\Identity;
 
+use App\Domain\Customers\Merge\MergeLock;
+use App\Domain\Customers\Merge\MergeRunning;
+use App\Domain\Customers\Rg\RgFlagService;
 use App\Domain\Customers\Rollups\CustomerRollups;
 use App\Models\Customer;
 use App\Support\Audit\AuditActor;
@@ -37,6 +40,8 @@ final class UnlinkIdentity
         private readonly CustomerRollups $rollups,
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly RgFlagService $rg,
+        private readonly MergeLock $lock,
     ) {}
 
     /**
@@ -48,9 +53,20 @@ final class UnlinkIdentity
             throw new InvalidArgumentException('an unlink requires a reason (FR-10/SEC-02)');
         }
 
-        $set = $this->moveSet->for($identityId);
-        if ($set === null) {
-            throw new RuntimeException('identity not found');
+        $customerId = ($this->moveSet->for($identityId) ?? throw new RuntimeException('identity not found'))['identity']->customer_id;
+
+        return $this->lock->hold([$customerId], fn (): array => $this->unlinkLocked($identityId, $customerId, $reason, $actorId));
+    }
+
+    /**
+     * @return array{new_customer_id: string, moved_conversations: int, moved_tickets: int}
+     */
+    private function unlinkLocked(string $identityId, string $customerId, string $reason, string $actorId): array
+    {
+        // Again, under the lock: a merge that ended just before may have moved the identity.
+        $set = $this->moveSet->for($identityId) ?? throw new RuntimeException('identity not found');
+        if ($set['identity']->customer_id !== $customerId) {
+            throw new MergeRunning;
         }
 
         return DB::transaction(function () use ($set, $reason, $actorId): array {
@@ -80,6 +96,7 @@ final class UnlinkIdentity
                 'customer_id' => $shellId,
                 'created_source' => 'staff',
             ]);
+            $this->rg->carry($identity->customer_id, $shellId, $actorId, 'unlink');
             $this->events->publish('customer.identity.unlinked', [
                 'tenant_id' => $this->context->tenantId(),
                 'customer_id' => $identity->customer_id,
