@@ -10,6 +10,7 @@ use App\Domain\Conversations\Adapters\DeliverablePayload;
 use App\Domain\Conversations\Adapters\OutboundMessage;
 use App\Domain\Conversations\Adapters\SendState;
 use App\Domain\Conversations\Storage\MessageRepository;
+use App\Domain\Customers\Blocking\CustomerSendGuard;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Support\Audit\AuditActor;
@@ -61,6 +62,7 @@ final class LaneWorker
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
         private readonly ChannelHealthTracker $health,
+        private readonly CustomerSendGuard $customerGuard,
     ) {}
 
     /** One round-robin cycle over every active lane. Returns attempted sends. */
@@ -111,7 +113,9 @@ final class LaneWorker
         // EC-04/BR-02: blocked between compose and send. A pristine queued row
         // cancels (FR-13: canceled is pre-send only); a mid-retry row has already
         // been send-attempted, so its legal exit is failed_final — same reason.
-        if ($conversation->state === 'blocked') {
+        // The customer-level guard as well (Doc 08 T-06's second belt, the one the compose
+        // door asks): a reply that waited here while the customer was blocked does not go.
+        if ($conversation->state === 'blocked' || $this->customerGuard->refuses((string) $conversation->customer_id)) {
             $this->machine->transition(
                 $message,
                 $state === 'queued' ? DeliveryState::Canceled : DeliveryState::FailedFinal,

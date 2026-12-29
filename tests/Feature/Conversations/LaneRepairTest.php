@@ -292,3 +292,142 @@ test('lanes:work runs the repair: one cycle of the real command brings a lost re
     expect(repairSentBodies($adapter))->toBe(['found by the worker'])
         ->and($reply->refresh()->delivery_state)->toBe('sent');
 });
+
+/*
+|--------------------------------------------------------------------------
+| After the review: never out of order (FR-15), and nothing hidden
+|--------------------------------------------------------------------------
+*/
+
+/** Only this conversation's lane list is lost; the index and the other lanes stay. */
+function wipeOneLane(Conversation $conversation): void
+{
+    Redis::connection('durable')->command('del', [sprintf('t:%s:lane:%s', app(TenantContext::class)->tenantId(), $conversation->identifier())]);
+}
+
+test('FR-15: a lost reply is NOT sent after a newer reply of the same chat has gone — it is marked failed for a person to decide', function () {
+    [$adapter, $repo] = repairLaneFixture();
+    $conversation = repairLaneConversation($repo, 'chat-overtaken');
+    $now = CarbonImmutable::now('UTC');
+
+    $lost = repairLaneCompose($conversation, 'the first answer');
+    wipeLanes($conversation);
+    $newer = repairLaneCompose($conversation, 'the second answer');
+    app(LaneWorker::class)->processOnce($now);
+    expect(repairSentBodies($adapter))->toBe(['the second answer']);
+
+    expect(app(LaneRepair::class)->repair($now->addMinutes(3)))->toBe(0)
+        ->and(laneEntries($conversation))->toBe([], 'a reply was put back behind a newer one that the customer already has');
+
+    app(LaneWorker::class)->processOnce($now->addMinutes(3));
+
+    expect(repairSentBodies($adapter))->toBe(['the second answer'])
+        ->and($lost->refresh()->delivery_state)->toBe('failed_final')
+        ->and($lost->delivery_error['reason'])->toBe('overtaken')
+        ->and($newer->refresh()->delivery_state)->toBe('sent');
+
+    // Somebody is told: the failure is an event like every other final failure.
+    $failed = Illuminate\Support\Facades\DB::table('outbox')->where('name', 'message.failed')->where('payload->message_id', $lost->identifier())->first();
+    expect($failed)->not->toBeNull()
+        ->and(json_decode($failed->payload, true)['reason'])->toBe('overtaken');
+
+    // "Send again" is the normal manual retry (FR-13: failed_final → queued), open for this row.
+    app(DeliveryStateMachine::class)->transition($lost, App\Domain\Conversations\Outbound\DeliveryState::Queued);
+    expect($lost->refresh()->delivery_state)->toBe('queued');
+});
+
+test('FR-15: a lost reply goes back IN FRONT of a newer one that still waits in the lane', function () {
+    [, $repo] = repairLaneFixture();
+    $conversation = repairLaneConversation($repo, 'chat-insert');
+    $now = CarbonImmutable::now('UTC');
+
+    $older = repairLaneCompose($conversation, 'one');
+    wipeLanes($conversation);
+    $newer = repairLaneCompose($conversation, 'two');
+    expect(laneEntries($conversation))->toBe([$newer->identifier()]);
+
+    expect(app(LaneRepair::class)->repair($now->addMinutes(3)))->toBe(1)
+        ->and(laneEntries($conversation))->toBe([$older->identifier(), $newer->identifier()]);
+});
+
+test('FR-15: a newer lost reply does not go back before an older one that waits for its retry', function () {
+    [$adapter, $repo] = repairLaneFixture();
+    $conversation = repairLaneConversation($repo, 'chat-behind-retry');
+    $now = CarbonImmutable::now('UTC');
+
+    $older = repairLaneCompose($conversation, 'retry me');
+    $at = $now;
+    for ($attempt = 1; $attempt <= 4; $attempt++) {
+        $adapter->scriptResult(SendResult::failed(new AdapterError(DeliveryFailureReason::NetworkError)));
+        app(LaneWorker::class)->processOnce($at);
+        $at = $at->addSeconds(DeliveryStateMachine::BACKOFF_SECONDS[$attempt - 1]);
+    }
+    $nextAttemptAt = CarbonImmutable::parse($older->refresh()->delivery_error['next_attempt_at']);
+    $newer = repairLaneCompose($conversation, 'after it');
+    wipeLanes($conversation);
+
+    $early = $nextAttemptAt->subSecond();
+    $older->forceFill(['updated_at' => $early->subMinutes(5)])->save();
+    $newer->forceFill(['updated_at' => $early->subMinutes(5)])->save();
+    $repair = app(LaneRepair::class);
+
+    expect($repair->repair($early))->toBe(0)
+        ->and(laneEntries($conversation))->toBe([], 'the newer reply went back while the older one still waits for its retry');
+
+    expect($repair->repair($nextAttemptAt->addSecond()))->toBe(2)
+        ->and(laneEntries($conversation))->toBe([$older->identifier(), $newer->identifier()]);
+});
+
+test('more than 200 waiting replies that need nothing do not hide a lost one behind them', function () {
+    [, $repo] = repairLaneFixture();
+    $busy = repairLaneConversation($repo, 'chat-busy');
+    $now = CarbonImmutable::now('UTC');
+
+    // 201 replies that are in their lane (a channel that is down for a while).
+    for ($i = 0; $i <= LaneRepair::BATCH; $i++) {
+        repairLaneCompose($busy, 'waiting '.$i);
+    }
+
+    $other = repairLaneConversation($repo, 'chat-behind-the-batch');
+    $lost = repairLaneCompose($other, 'lost');
+    wipeOneLane($other);
+
+    expect(app(LaneRepair::class)->repair($now->addMinutes(3)))->toBe(1)
+        ->and(laneEntries($other))->toBe([$lost->identifier()]);
+});
+
+test('a lane that kept its rows and lost its index entry is found again', function () {
+    [$adapter, $repo] = repairLaneFixture();
+    $conversation = repairLaneConversation($repo, 'chat-no-index');
+    $now = CarbonImmutable::now('UTC');
+
+    $reply = repairLaneCompose($conversation, 'in a lane nobody visits');
+    Redis::connection('durable')->command('del', [sprintf('t:%s:lanes', app(TenantContext::class)->tenantId())]);
+
+    app(LaneWorker::class)->processOnce($now);
+    expect($adapter->sent)->toHaveCount(0);
+
+    // Nothing is put back (the row IS in its lane), but the lane is in the index again.
+    expect(app(LaneRepair::class)->repair($now->addMinutes(3)))->toBe(0)
+        ->and(laneEntries($conversation))->toBe([$reply->identifier()]);
+
+    app(LaneWorker::class)->processOnce($now->addMinutes(3));
+
+    expect(repairSentBodies($adapter))->toBe(['in a lane nobody visits']);
+});
+
+test('a reply that waits in a lane is not sent to a customer who was blocked in the meantime (Doc 08 T-06, the customer-level guard)', function () {
+    [$adapter, $repo] = repairLaneFixture();
+    $conversation = repairLaneConversation($repo, 'chat-blocked-customer');
+    $now = CarbonImmutable::now('UTC');
+
+    $reply = repairLaneCompose($conversation, 'must not go');
+    // The customer is blocked and the cascade has not reached this conversation yet.
+    Illuminate\Support\Facades\DB::table('customers')->where('id', $conversation->customer_id)->update(['blocked' => true]);
+
+    app(LaneWorker::class)->processOnce($now);
+
+    expect($adapter->sent)->toHaveCount(0)
+        ->and($reply->refresh()->delivery_state)->toBe('canceled')
+        ->and(laneEntries($conversation))->toBe([]);
+});

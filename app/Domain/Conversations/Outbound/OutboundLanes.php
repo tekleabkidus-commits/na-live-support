@@ -49,6 +49,37 @@ final class OutboundLanes
         return is_array($entries) ? array_values(array_filter($entries, 'is_string')) : [];
     }
 
+    /**
+     * Put a row back where it belongs: in front of the first entry that was written after
+     * it (UUIDv7 ids sort by time, C-11), else at the tail. For LaneRepair only — a normal
+     * push is always the newest row. Also (re)writes the index entry.
+     */
+    public function putInOrder(string $conversationId, string $messageId): void
+    {
+        $connection = $this->redis->connection(self::CONNECTION);
+        $placed = false;
+
+        foreach ($this->entries($conversationId) as $entry) {
+            if (strcmp($entry, $messageId) > 0) {
+                $placed = (int) $connection->command('linsert', [$this->laneKey($conversationId), 'before', $entry, $messageId]) > 0;
+
+                break;
+            }
+        }
+
+        if (! $placed) {
+            $connection->command('rpush', [$this->laneKey($conversationId), $messageId]);
+        }
+
+        $connection->command('sadd', [$this->indexKey(), $conversationId]);
+    }
+
+    /** A lane that holds rows must be in the index, or the worker never visits it. Safe to repeat. */
+    public function ensureIndexed(string $conversationId): void
+    {
+        $this->redis->connection(self::CONNECTION)->command('sadd', [$this->indexKey(), $conversationId]);
+    }
+
     public function peekHead(string $conversationId): ?string
     {
         $head = $this->redis->connection(self::CONNECTION)
