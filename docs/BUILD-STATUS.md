@@ -17,7 +17,7 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 09 | AI System (Chatbot, Copilot, Supervisor) | **CLOSED/ACCEPTED — advisor closure ruling filed at `docs/S09-ACCEPTANCE.md` (8e82a7a; register 71/23/0 recounted from rows; CI 32951395795 green on 4ab1135; post-close fix folded). Was: BUILT — S09 close-out below (steps 1–14, commits `b5feecf`…`78349a1`). Final 94-id self-audit: 71 DONE / 23 PARTIAL / 0 NOT DONE — every PARTIAL a pre-agreed bucket cited BY NAME ([D10]/[D11]/[D12]/[D13]/[D15]/[D18]/[D19]/[B8]/[OA]); sabotage ledger 16/16 item-by-item; [D09] Doc 08 FR-14 + EC-06 CLOSED, SEC-03 + EC-03 carries DISCHARGED; FR-21 family 7→9 by filed amendment; five countersigned core-edit packets landed (SEC-03 scrubber, SCHEMA AMENDMENT 3, QuotaMeter::headroom, FR-15 metadata, Doc 07 slot fills + Doc 08 chip + Doc 07 bell arms). `ai.providers.manage` NOT seeded — awaits the owner's sign-off row (this section).** | S09 | **AC-01 PARTIAL [D12/D19]; AC-02/03/04/05/06/07/08/09 COVERED; AC-10 PARTIAL [OA]** (traceability rows, all automated) | canonical DOC 09 SUITES command below; governance incident #16 (key stays in service by owner ruling; ROTATE before production — standing row) |
 | 10 | Knowledge Base | **CLOSED/ACCEPTED — advisor closure ruling filed at `docs/S10-ACCEPTANCE.md` (this row's commit; recount 89/89 family-exact, 78/8/0 to the digit, no false DONE; FR-18 + US-04 [D13] flipped DONE at S13's P-KB-VIEWED landing → 80/6/0; ledger 13/13; [D10] 7/7; core edits all countersigned-before-landing; the two owed CI verdicts read once and DISCHARGED under the Option-A ruling — green on Doc 10's own terms, the Doc 07 retry-green 0i pair handed to Doc 07's window as a named finding). Was: BUILT — the S10 STEP 14 close-out section below (steps 0–13b, batches A–D, close-out `03cdfea`)** | S10 | AC-01/02/04/05/06/07/09/10 COVERED; AC-03 PARTIAL [D19]; AC-08 PARTIAL [D15] (traceability rows, all automated) | canonical DOC 10 SUITES command below; standing owner rows 0c (key rotation) + 0d (Addis AI DPA) restated in the acceptance |
 | 11 | Departments, Teams, Queues & Routing | **CLOSED AND ACCEPTED — advisor acceptance at docs/S11-ACCEPTANCE.md (1dc3620); verdict of record CI run 33440243050 on 6492dc9, all stages green. Final register 87 DONE / 3 PARTIAL [D19] / 0 NOT DONE, recounted from rows** | S11 | 10 PLANNED traceability rows (Doc11 AC-01…AC-10, status partial, each naming its flipping step) | canonical DOC 11 SUITES command in the plan §8 |
-| 12 | Automation, SLA, Forms & Custom Fields | **CLOSED AND ACCEPTED — advisor acceptance at docs/S12-ACCEPTANCE.md (f037bc8); final CI verdict of record run 33641590086 GREEN on a86d022, all seven stages. Final register 97 ids: 88 DONE / 9 PARTIAL-with-bucket / 0 NOT DONE, recounted from rows; ledger 10/10; closing set 12/12; core edits 7-for-7 countersigned-before-landing + P-CLS/P-NAV landed under countersign; riders 1-5 + event-family amendments 1-2 confirmed. Was: BUILT — S12 close-out below (close 121a10b, final tree a86d022).** | S12 | 9 PLANNED traceability rows (AC-01…AC-09, flipping per step) | canonical DOC 12 SUITES command in the plan §8 |
+| 12 | Automation, SLA, Forms & Custom Fields | **CLOSED AND ACCEPTED — advisor acceptance at docs/S12-ACCEPTANCE.md (f037bc8); final CI verdict of record run 33641590086 GREEN on a86d022, all seven stages. Final register 97 ids: 88 DONE / 9 PARTIAL-with-bucket / 0 NOT DONE, recounted from rows (since 2026-12-29: 86 DONE / 11 PARTIAL, the survey on Telegram is not built); ledger 10/10; closing set 12/12; core edits 7-for-7 countersigned-before-landing + P-CLS/P-NAV landed under countersign; riders 1-5 + event-family amendments 1-2 confirmed. Was: BUILT — S12 close-out below (close 121a10b, final tree a86d022).** | S12 | 9 PLANNED traceability rows (AC-01…AC-09, flipping per step) | canonical DOC 12 SUITES command in the plan §8 |
 | 13 | Web Chat Widget | **CLOSED AND ACCEPTED — advisor acceptance at docs/S13-ACCEPTANCE.md (this row's commit); verdicts of record: Batch C run 33990000043 (f72da6d), 13b run 34155857302, 13c run 34180127974 (#320), all green on Doc 13's own terms (S10 Option-A), billing annotation none. Final registers recounted from rows by the advisor: 96 ids 72 DONE / 24 PARTIAL / 0 NOT DONE (every PARTIAL bucketed); 75 frames 69 PROVEN / 4 PARTIAL / 1 BUILT / 1 NOT BUILT; ledger 12/12; closing set 15/15; ten core-edit packets under countersign, P-STREAM refused, zero landed-then-escalated. Named findings carried by owner window (D07-N1/N2, D09-N1/N2 + risk row, F-13b-5/6, the AC-03 soak class, F-C4); Doc 13's own: two 0i-class sightings (threshold 3-in-10). Detail below.** |
 | 14 | SMS Notification Module | **BUILT — S14 close-out below (steps 1–14, four batches, commits `54a1cb2`…the close SHA). Final 90-id self-audit: 64 DONE / 26 PARTIAL / 0 NOT DONE — every PARTIAL in a pre-agreed bucket BY NAME ([OA]/[B14-batch]/[D15]/[D16]/[D17]/[D18]/[D19]); sabotage ledger 14/14; the [D14] closing set 16/16 dispositioned; six countersigned core-edit packets landed (P-DLR-AUTH, P-SCRUB-LIVE, P-EXPIRED-CARD, P-TIMELINE-SMS, P-NAV-SMS, P-QUOTA-SMS) + the three filed amendments. R-D14-1 stands: GeezSMS is the gateway of record as an `http_generic` mapping; the rows only a real gateway can prove ride [OA] (unblocker = GeezSMS credentials + a public callback URL); everything else proven against `docker/mocks/sms` named as a FIXTURE, never called the gateway. The full local browser battery is WAIVED by R-D14-8 (it restarts the owner's PC) — CI Stage 4 on the close SHA is its verdict-bearer** | S14 | AC-01…AC-06, AC-08…AC-10 covered; AC-07 PARTIAL [D19] (dev-scale drill in scope, 8,000 at L2 is Doc 19's) | was "NOT STARTED — needs Ethiopian gateway sandbox" since S0; CLOSED/ACCEPTED at acceptance (R-D14-4.16) |
 | 15 | Reporting, Analytics & Dashboards | NOT STARTED | — | — | |
@@ -630,15 +630,14 @@ code: all green. Each guard removed alone turns a test red. Output: `docs/eviden
 - The SLA time shown in the ticket list can be one event late after a customer's message (older than this fix; the order of
   that event's consumers is pinned by `ReopenConsumerDrillTest`).
 
-## FIRST LIVE DAYS — THREE REPAIRS: SURVEY, FAILED REPLY, DEPARTMENT (2026-12-29; Doc 12 FR-24/FR-25, Doc 07 FR-09/FR-26, Doc 04 FR-13, Doc 11 A-49, Doc 03 FR-06, Doc 08 BR-03; ADR 0035; not a document close-out)
+## FIRST LIVE DAYS — TWO REPAIRS: SURVEY, FAILED REPLY (2026-12-29; Doc 12 FR-24/FR-25, Doc 07 FR-09/FR-26, Doc 04 FR-13; ADR 0035; not a document close-out)
 
 **1. No survey where the customer cannot answer it.** On Telegram the "how did we do?" question went out as plain text without
 buttons, and nothing listened for an answer. Now the question goes out only on a channel that can bring the answer back
 (`TakesSurveyScore`, ADR 0035): the web chat. **Doc 12 FR-25/T-08/EC-11 on Telegram: NOT BUILT** (buttons, the tap, the "too
 late" answer). Until it is, a Telegram-only company has no customer score, for people and for the AI (Doc 15 BR-05). The survey
 settings screen now says so. In the tables below Doc 12 FR-24, FR-25, US-07, T-08, EC-11, AC-08 and Doc 09 FR-09 went from DONE to
-PARTIAL. The totals accepted at the close of Docs 9 and 12 are left as they were written; counted from the rows
-today, Doc 12 has 86 DONE / 11 PARTIAL, and Doc 09 has one DONE less.
+PARTIAL, and the totals there are corrected.
 
 **2. A failed reply is visible outside the conversation.** The person who wrote it gets a bell (`notify.inbox.reply_failed`), and
 the ticket's row says "Reply failed" in every list, a list of resolved tickets too. The mark goes away when the reply is sent
@@ -649,37 +648,20 @@ leaves, the mark comes back. A disabled author gets no bell.
   listens to the built-in lists only; this is older than this change.
 - The migration `2026_12_29_000100_inbox_reply_failed` adds one column. It must run before the new code, as in every deploy.
 
-**3. A ticket in a queue belongs to the queue's department.** A placed ticket had no department, so staff who may see only their
-department did not see it. Placement now fills an EMPTY department and never changes a set one. Old tickets are repaired by
-`tickets:repair-departments`. **It was not run on the live system**; that needs the owner's yes after the deploy.
-The gambling-help queue (`queues.is_rg`) is left out, in both places.
-
-Rulings: `docs/ANSWERS-FROM-DOC-AUTHOR.md` (2026-12-29). Evidence, red and green, and seven deliberate breaks that each turn a
-test red: `docs/evidence/three-repairs/`. An independent review of the first version found twelve more faults: nine are
-repaired (`5-review-red.txt`, `5-review-green.txt`), three are written down here as limits.
+Ruling: `docs/ANSWERS-FROM-DOC-AUTHOR.md` (2026-12-29). Evidence, red and green, and five deliberate breaks that each turn a test
+red: `docs/evidence/survey-failed-reply/`. Two reviews of the first version found more faults; they are repaired
+(`4-review-red.txt`, `4-review-green.txt`) or written down here as limits.
 
 **OPEN OWNER DECISION — a ticket resolved with a reply that never arrived.** Doc 06 BR-04 says "no silent resolves; the customer
 always received something". After "send and resolve" with a failed reply the ticket stays resolved, so BR-04 is NOT met in this
 case. The author sees the bell and the mark. Two other ways were not built: the system opens the ticket again; or the ticket is
 resolved only after the reply has left.
 
-**NEXT JOB — staff without the permission can still guess that a ticket is about gambling help** (Doc 08 BR-03: "unpermitted staff
-must not be able to infer a flag exists"). Recorded, not repaired here:
-- the list can be filtered by queue, and the automation webhook sends the queue;
-- since repair 3 every other queued ticket has a department, so an EMPTY department is itself a hint. It is in the data of the open
-  ticket, in the department filter of a saved view, and in the webhook;
-- a ticket that got a department and is moved to the gambling-help queue later keeps that department;
-- staff who work the gambling-help queue need a role with scope All, because its tickets carry no department.
+**NOT IN THIS CHANGE — the department of a queued ticket** (Doc 11 A-49, Doc 03 FR-06). Routing still leaves it empty, so staff who may
+see only their department do not see these tickets. A first version is on the branch `claude/queue-gives-department`. It was taken
+out, because it could show gambling-help tickets to staff without the permission (Doc 08 BR-03). It needs a new, approved plan.
 
 **Found on the way, NOT fixed here**
-- **A reply-time rule or an automation that asks for a DEPARTMENT is not reliable for new tickets.** Routing, the clocks and the
-  automations handle the new ticket side by side. If the clocks come first, the department is still empty and the rule does not
-  match. Before repair 3 it never matched; now it depends on which one is faster (`InstanceArmer`, `EventContext`).
-- In the search, a MESSAGE keeps the department its ticket had when the message went into the search. Placement and the repair
-  correct the ticket and the customer, not the messages. So department staff find such a ticket, but not by the words of its
-  messages from before; this can include the message that opened a new ticket.
-- A ticket somebody takes before the routing has run can stay without a queue, and so without a department.
-- An automation's assign action with a department stored in it is not changed by repair 3.
 - The widget's switch for the survey (`behavior.csat`) does nothing.
 - After a failed "send and resolve" the reply clocks go on.
 - The number on the bell changes only when the page is loaded or the bell is opened.
@@ -1927,7 +1909,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 
 ## SESSION-12 (Doc 12) — STEP 15: CLOSE-OUT (protocol step 6; batch D complete; commit = this section's SHA, GROUNDED BY THE OWNER before the advisor recount)
 
-**Register (97 ids, family-exact against the plan's §1: FR 25 / NFR 6 / US 7 / BR 7 / T 9 / SEC 6 / EC 14 / FS 5 / SS 4 / AC 9 / R 5): **88 DONE / 9 PARTIAL / 0 NOT DONE**.** Every DONE row names at least one test FILE in the tree that names the id in its own `it()` text and ran in this step's battery; every PARTIAL cites a pre-agreed bucket BY NAME (plan §6); no NOT DONE row. Ten ids that no test names literally are dispositioned by STATED COMPOSITION over named executed legs (US-01/03/07, T-01, R-01) or as PARTIAL in a bucket (NFR-01, SEC-04, SS-01, SS-04, R-02) — each note says which.
+**Register (97 ids, family-exact against the plan's §1: FR 25 / NFR 6 / US 7 / BR 7 / T 9 / SEC 6 / EC 14 / FS 5 / SS 4 / AC 9 / R 5): **88 DONE / 9 PARTIAL / 0 NOT DONE**.** **Counted again 2026-12-29: 86 DONE / 11 PARTIAL / 0 NOT DONE** (FR-24, FR-25, US-07, T-08, EC-11, AC-08 went to PARTIAL, ADR 0035). Every DONE row names at least one test FILE in the tree that names the id in its own `it()` text and ran in this step's battery; every PARTIAL cites a pre-agreed bucket BY NAME (plan §6); no NOT DONE row. Ten ids that no test names literally are dispositioned by STATED COMPOSITION over named executed legs (US-01/03/07, T-01, R-01) or as PARTIAL in a bucket (NFR-01, SEC-04, SS-01, SS-04, R-02) — each note says which.
 
 | Id | Status | Proving test file(s) — executed in the step-15 battery | Note |
 |---|---|---|---|
@@ -2719,7 +2701,7 @@ The command names files later steps create (the record-note precedent): figures 
 | AC-10 | PARTIAL **[OA]** | metering + quota proven (QuotaEnforcementTest); the monthly invoice reconciliation is the owner's calendar |
 | R-01 … R-06 | DONE (mitigations) | trap fixtures, calibration loop, red-team + runbook, ladder + AI-off operability, quotas + caps, the triad's data products ([D15] renders) |
 
-**Count: 72 DONE / 22 PARTIAL / 0 NOT DONE (FR-12 flipped at S11 step 8; was 71/23)** — the 22 PARTIAL ids, each in a pre-agreed bucket: FR-02 [OA], FR-09 [D12], FR-10 [D10], FR-13 [D11], FR-14 [B8], FR-17 [D15/D12/D16], FR-18 [B8/OA], FR-20 [D10/D15], NFR-01 [D19/OA], NFR-02 [D19], NFR-03 [D19/OA], NFR-07 [D19], T-04 [D13], T-05 [D10], T-08 [D12], SEC-01 [D18], EC-06 [D10], SS-01 [D15/OA], SS-02 [D10], SS-04 [D15], AC-01 [D12/D19], AC-10 [OA]. No PARTIAL without a bucket; no NOT DONE.
+**Count: 72 DONE / 22 PARTIAL / 0 NOT DONE (FR-12 flipped at S11 step 8; was 71/23)** **2026-12-29: FR-09, which went to DONE at S12, is PARTIAL again, as counted here (no survey on Telegram, ADR 0035).** — the 22 PARTIAL ids, each in a pre-agreed bucket: FR-02 [OA], FR-09 [D12], FR-10 [D10], FR-13 [D11], FR-14 [B8], FR-17 [D15/D12/D16], FR-18 [B8/OA], FR-20 [D10/D15], NFR-01 [D19/OA], NFR-02 [D19], NFR-03 [D19/OA], NFR-07 [D19], T-04 [D13], T-05 [D10], T-08 [D12], SEC-01 [D18], EC-06 [D10], SS-01 [D15/OA], SS-02 [D10], SS-04 [D15], AC-01 [D12/D19], AC-10 [OA]. No PARTIAL without a bucket; no NOT DONE.
 
 ### Sabotage ledger — 16/16 item-by-item (captures under `docs/evidence/S09-step*/sabotage-*`)
 1 hash unasserted → step 3 red · 2 enum validation removed → step 3 red · 3 index-time strip disabled → step 5 red · 4 allowlist widened → step 3 red · 5 preemption de-prioritized → step 7 red · 6 RG generated text → step 7 red · 7 Copilot auto-send → step 10 red · 8 citation dropped → step 9 red · 9 switch scope leak → step 8 red · 10 disclosure exempted for one language → step 12a red · 11 egress guard removed → step 1 red · 12 quota post-call → step 8 red · 13 redaction bypassed → step 3 red · 14 digit validator disabled → step 10 red · 15 scrubber stubbed → step 1 red · 16 flipped_at wall-clock → step 8 red after the hardened control (the first attempt stayed green and is filed as INVALID-GREEN-01).
