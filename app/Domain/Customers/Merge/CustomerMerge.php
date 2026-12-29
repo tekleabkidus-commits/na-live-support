@@ -13,31 +13,27 @@ use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use PDOException;
 use Symfony\Component\Uid\UuidV7;
 use Throwable;
 
 /**
- * FR-11/FR-12's merge — T-03's CHUNKED SAGA WITH COMPENSATION, built so the
- * pair is NEVER left half-merged (FS-02):
+ * FR-11/FR-12's merge, ONE DATABASE TRANSACTION (ADR 0044), so the pair is NEVER left half-merged
+ * (FS-02): everybody else sees the two profiles as they were, or merged. Whatever goes wrong on the way
+ * — an error, a killed process, a lost connection — the database takes all of it back by itself.
  *
- * SNAPSHOT FIRST, AS THE DURABLE SAGA LOG: the full re-pointing map (every
- * conversation/ticket/note/identity id, the field diff with chosen values,
- * the survivor's pre-merge values, the merged row whole, the linked_work
- * flags to apply) is INSERTED before any chunk moves — AC-03's byte-identical
- * undo is only reachable if this payload is exhaustive, and compensation
- * needs no separate log because it is IDEMPOTENT OVER THE LISTS: restore
- * each listed object to the merged customer wherever it currently points at
- * the survivor. A chunk that never ran is a no-op to compensate.
+ * THE ORDER OF THE LOCKS, the same in InboundPersister: the two profiles first, then the chats, then the
+ * tickets; and THEN the plan, so that nothing arrives between the plan and the move. The profiles are
+ * locked FOR NO KEY UPDATE: a new ticket holds its chat while its foreign key looks at the profile, and the
+ * stronger FOR UPDATE would make the two wait for each other.
  *
- * CHUNKS RUN IN SEPARATE TRANSACTIONS (batches of 500 — NFR-02's 10k-scale
- * posture; one giant transaction is exactly what chunking exists to avoid),
- * with per-chunk progress over Reverb user.{requester} through Doc 04's one
- * door (the TicketBulkJob idiom). A crash between chunks → compensate():
- * every pointer restored, applied flags cleared, undone_at stamped on the
- * snapshot (undone_at non-null = "this snapshot's re-pointing was REVERSED",
- * by undo or by compensation — documented here because it is the one
- * app-updatable column, by the countersigned grant). T-08's chaos test kills
- * between chunks via the $onChunk hook and proves the restoration.
+ * The SNAPSHOT holds the full re-pointing map (every conversation/ticket/note/identity id, the field diff
+ * with chosen values, the survivor's pre-merge values, the merged row whole, the linked_work flags):
+ * AC-03's byte-identical undo is only reachable if this payload is exhaustive. undone_at is the one
+ * app-updatable column (the countersigned grant); only the undo sets it.
+ *
+ * The steps still run in batches of 500 and still report their progress (user.{requester}, Doc 04's one
+ * door), but the messages leave after the COMMIT, all together.
  *
  * FR-12's linked_work flags are applied at FINALIZE through a COLUMN write +
  * NotesWriter::addSystemNote (Doc 06's public system-note door) — linked_work
@@ -56,6 +52,15 @@ use Throwable;
 final class CustomerMerge
 {
     private const CHUNK = 500;
+
+    /** A deadlock (40P01) is tried again; three times in all. */
+    private const TRIES = 3;
+
+    /**
+     * A chat of these two people never waits longer than this for a merge. 5 s is not to be raised without a
+     * look at SyncReader: the inbox catch-up leaves 10 s for events that are saved late.
+     */
+    private const LIMITS = ['lock_timeout' => '2s', 'statement_timeout' => '5s', 'transaction_timeout' => '5s'];
 
     public function __construct(
         private readonly TenantContext $context,
@@ -88,6 +93,72 @@ final class CustomerMerge
      */
     private function run(string $survivorId, string $mergedId, array $fieldChoices, string $reason, string $actorId, ?callable $onChunk): string
     {
+        $snapshotId = (string) new UuidV7;
+        $atCommit = false;
+
+        try {
+            DB::transaction(function () use ($snapshotId, $survivorId, $mergedId, $fieldChoices, $reason, $actorId, $onChunk, &$atCommit): void {
+                $atCommit = false;
+                $this->merge($snapshotId, $survivorId, $mergedId, $fieldChoices, $reason, $actorId, $onChunk);
+                $atCommit = true;
+            }, self::TRIES);
+        } catch (PDOException $e) {
+            // Before the COMMIT nothing is saved. The answer to the COMMIT itself can be lost although it is
+            // saved: then the snapshot's row tells.
+            if (! $atCommit || ! $this->isSaved($snapshotId, $survivorId, $mergedId, $e)) {
+                throw new MergeNotDone($e);
+            }
+        }
+
+        try {
+            $this->rollups->recompute($survivorId);
+        } catch (Throwable $e) {
+            report($e); // the merge IS saved; RollupConsumer computes the counters again from customer.merged
+        }
+
+        return $snapshotId;
+    }
+
+    /** When the database cannot be asked, nobody knows, and the first error goes on as it is. */
+    private function isSaved(string $snapshotId, string $survivorId, string $mergedId, PDOException $error): bool
+    {
+        try {
+            // A plain query first: on a dead connection it makes Laravel connect again, a BEGIN cannot.
+            DB::select('SELECT 1');
+
+            return DB::transaction(function () use ($snapshotId, $survivorId, $mergedId): bool {
+                // The lost session may still be saving: this waits until it has let go of the profiles.
+                $this->limit();
+                DB::select('SELECT id FROM customers WHERE id IN (?, ?) ORDER BY id FOR SHARE', [$survivorId, $mergedId]);
+
+                return DB::table('customer_merge_snapshots')->where('id', $snapshotId)->exists();
+            });
+        } catch (PDOException) {
+            throw $error;
+        }
+    }
+
+    /** SET LOCAL ends with the transaction. Inside a caller's transaction nothing is set: it is not ours to end. */
+    private function limit(): void
+    {
+        if (DB::transactionLevel() > 1) {
+            return;
+        }
+        foreach (self::LIMITS as $name => $limit) {
+            DB::statement("SET LOCAL {$name} = '{$limit}'");
+        }
+    }
+
+    /**
+     * @param  array<string, 'survivor'|'merged'>  $fieldChoices
+     * @param  callable(string): void|null  $onChunk
+     */
+    private function merge(string $snapshotId, string $survivorId, string $mergedId, array $fieldChoices, string $reason, string $actorId, ?callable $onChunk): void
+    {
+        $this->limit();
+        DB::select('SELECT id FROM customers WHERE id IN (?, ?) ORDER BY id FOR NO KEY UPDATE', [$survivorId, $mergedId]);
+        DB::select('SELECT id FROM conversations WHERE customer_id = ? ORDER BY id FOR UPDATE', [$mergedId]);
+
         $plan = $this->planner->build($survivorId, $mergedId);
         [$survivorId, $mergedId] = [$plan['survivor']->id, $plan['merged']->id];
 
@@ -105,7 +176,6 @@ final class CustomerMerge
         $survivorPinned = DB::table('customer_notes')->where('customer_id', $survivorId)->where('pinned', true)->exists();
         $unpinOnMove = ($mergedPinned !== null && $survivorPinned) ? $mergedPinned : null;
 
-        $snapshotId = (string) new UuidV7;
         $payload = [
             'requested_by' => $actorId,
             'reason' => $reason,
@@ -139,78 +209,25 @@ final class CustomerMerge
             'expires_at' => DB::raw("clock_timestamp() + interval '30 days'"),
         ]);
 
-        try {
-            $this->repointChunked('conversations', 'customer_id', $plan['conversations'], $survivorId, $actorId, $onChunk);
-            $this->repointChunked('tickets', 'customer_id', $plan['tickets'], $survivorId, $actorId, $onChunk);
-            $this->chunkDone('notes_files', $actorId, $onChunk, function () use ($plan, $survivorId, $unpinOnMove): void {
-                DB::transaction(function () use ($plan, $survivorId, $unpinOnMove): void {
-                    if ($unpinOnMove !== null) {
-                        DB::table('customer_notes')->where('id', $unpinOnMove)->update(['pinned' => false, 'updated_at' => now()]);
-                    }
-                    if ($plan['notes'] !== []) {
-                        DB::table('customer_notes')->whereIn('id', $plan['notes'])->update(['customer_id' => $survivorId]);
-                    }
-                    // Files ride their conversations (media hangs off messages) —
-                    // the conversations chunk already carried them (T-03's
-                    // "files/notes" slot, stated).
-                });
-            });
-            $this->repointChunked('customer_identities', 'customer_id', $plan['identities'], $survivorId, $actorId, $onChunk);
-
-            $this->finalize($snapshotId, $survivorId, $mergedId, $plan, $applied, $reason, $actorId);
-        } catch (Throwable $e) {
-            $this->compensate($snapshotId);
-
-            throw $e;
+        $this->repoint('conversations', $plan['conversations'], $survivorId, $actorId, $onChunk);
+        $this->repoint('tickets', $plan['tickets'], $survivorId, $actorId, $onChunk);
+        if ($unpinOnMove !== null) {
+            DB::table('customer_notes')->where('id', $unpinOnMove)->update(['pinned' => false, 'updated_at' => now()]);
         }
+        if ($plan['notes'] !== []) {
+            DB::table('customer_notes')->whereIn('id', $plan['notes'])->update(['customer_id' => $survivorId]);
+        }
+        // Files ride their conversations (media hangs off messages) — the conversations step already
+        // carried them (T-03's "files/notes" slot, stated).
+        $this->stepDone('notes_files', $actorId, $onChunk);
+        $this->repoint('customer_identities', $plan['identities'], $survivorId, $actorId, $onChunk);
 
-        return $snapshotId;
+        $this->finalize($snapshotId, $survivorId, $mergedId, $plan, $applied, $reason, $actorId);
     }
 
     /**
-     * FS-02's restoration, IDEMPOTENT OVER THE SNAPSHOT LISTS — callable
-     * mid-crash, after a partial chunk, or on a re-driven job: every listed
-     * object pointing at the survivor goes back to the merged customer;
-     * applied flags clear; the snapshot is stamped reversed.
-     */
-    public function compensate(string $snapshotId): void
-    {
-        // A plain query first, before any transaction. When the connection was lost inside a chunk, this
-        // query makes Laravel connect again. A BEGIN cannot: on the dead connection it answers "There is
-        // already an active transaction", which Laravel does not read as a lost connection.
-        if (DB::table('customer_merge_snapshots')->where('id', $snapshotId)->doesntExist()) {
-            return;
-        }
-
-        $snapshot = DB::transaction(function () use ($snapshotId): ?object {
-            $snapshot = $this->restore($snapshotId);
-            if ($snapshot !== null) {
-                // A flag set on the survivor while the chunks ran may come from a conversation that goes
-                // back now, so the merged profile gets it as well. An older one is the survivor's own.
-                /** @var array{requested_by: string} $payload */
-                $payload = json_decode($snapshot->payload, true, 512, JSON_THROW_ON_ERROR);
-                $this->rg->carry($snapshot->survivor_id, $snapshot->merged_id, $payload['requested_by'], 'merge_compensated', setAfter: $snapshot->created_at);
-            }
-
-            return $snapshot;
-        });
-        if ($snapshot === null) {
-            return;
-        }
-
-        // Compensation is a SYSTEM act; a staff undo runs restore() through
-        // UnmergeCustomer and writes ITS OWN attribution — one restoration
-        // machinery, two honest audit trails.
-        $this->audit->record('customer.merge_compensated', 'customer', $snapshot->survivor_id, AuditActor::System, ['snapshot_id' => $snapshot->id]);
-
-        $this->rollups->recompute($snapshot->survivor_id);
-        $this->rollups->recompute($snapshot->merged_id);
-    }
-
-    /**
-     * The shared restoration (undo AND compensation): idempotent over the
-     * snapshot lists; stamps undone_at; NO audit, NO rollups — callers own
-     * attribution and recompute.
+     * The undo's restoration (UnmergeCustomer), over the snapshot lists; stamps undone_at; NO audit,
+     * NO rollups — the caller owns attribution and recompute.
      *
      * @return object{id: string, survivor_id: string, merged_id: string, payload: string, created_at: string}|null
      */
@@ -245,22 +262,17 @@ final class CustomerMerge
     }
 
     /** @param list<string> $ids */
-    private function repointChunked(string $table, string $column, array $ids, string $survivorId, string $actorId, ?callable $onChunk): void
+    private function repoint(string $table, array $ids, string $survivorId, string $actorId, ?callable $onChunk): void
     {
         foreach (array_chunk($ids, self::CHUNK) as $batch) {
-            DB::transaction(function () use ($table, $column, $batch, $survivorId): void {
-                DB::table($table)->whereIn('id', $batch)->update([$column => $survivorId]);
-            });
+            DB::table($table)->whereIn('id', $batch)->update(['customer_id' => $survivorId]);
         }
-        $this->chunkDone($table, $actorId, $onChunk, null);
+        $this->stepDone($table, $actorId, $onChunk);
     }
 
-    private function chunkDone(string $name, string $actorId, ?callable $onChunk, ?callable $work): void
+    private function stepDone(string $name, string $actorId, ?callable $onChunk): void
     {
-        if ($work !== null) {
-            $work();
-        }
-        // NFR-02's progress: per-chunk over user.{requester}, Doc 04's one door.
+        // NFR-02's progress: over user.{requester}, Doc 04's one door. The queue connection waits for the COMMIT.
         $this->realtime->toUser($actorId, 'customer.merge.progress', ['chunk' => $name]);
         if ($onChunk !== null) {
             $onChunk($name);
@@ -271,49 +283,44 @@ final class CustomerMerge
      * @param array<string, mixed> $applied */
     private function finalize(string $snapshotId, string $survivorId, string $mergedId, array $plan, array $applied, string $reason, string $actorId): void
     {
-        DB::transaction(function () use ($snapshotId, $survivorId, $mergedId, $plan, $applied, $reason, $actorId): void {
-            /** @var list<string> $tagsUnion */
-            $tagsUnion = $plan['tags_union'];
-            $tags = '{'.implode(',', $tagsUnion).'}';
-            DB::table('customers')->where('id', $survivorId)->update($applied + ['tags' => $tags]);
+        /** @var list<string> $tagsUnion */
+        $tagsUnion = $plan['tags_union'];
+        $tags = '{'.implode(',', $tagsUnion).'}';
+        DB::table('customers')->where('id', $survivorId)->update($applied + ['tags' => $tags]);
 
-            /** @var list<string> $toFlag */
-            $toFlag = $plan['linked_work_to_flag'];
-            if ($toFlag !== []) {
-                DB::table('tickets')->whereIn('id', $toFlag)->update(['linked_work' => true]);
-                // FR-12's system note on each flagged ticket's conversation —
-                // Doc 06's public system-note door, consumed not edited.
-                /** @var list<object{id: string, conversation_id: string}> $flagged */
-                $flagged = DB::table('tickets')->whereIn('id', $toFlag)->get(['id', 'conversation_id'])->all();
-                $notes = app(\App\Domain\Conversations\Notes\NotesWriter::class);
-                foreach ($flagged as $ticket) {
-                    /** @var \App\Models\Conversation $conversation */
-                    $conversation = \App\Models\Conversation::query()->findOrFail($ticket->conversation_id);
-                    $notes->addSystemNote($conversation, __('customers.merge.linked_work_note'));
-                }
+        /** @var list<string> $toFlag */
+        $toFlag = $plan['linked_work_to_flag'];
+        if ($toFlag !== []) {
+            DB::table('tickets')->whereIn('id', $toFlag)->update(['linked_work' => true]);
+            // FR-12's system note on each flagged ticket's conversation —
+            // Doc 06's public system-note door, consumed not edited.
+            /** @var list<object{id: string, conversation_id: string}> $flagged */
+            $flagged = DB::table('tickets')->whereIn('id', $toFlag)->get(['id', 'conversation_id'])->all();
+            $notes = app(\App\Domain\Conversations\Notes\NotesWriter::class);
+            foreach ($flagged as $ticket) {
+                /** @var \App\Models\Conversation $conversation */
+                $conversation = \App\Models\Conversation::query()->findOrFail($ticket->conversation_id);
+                $notes->addSystemNote($conversation, __('customers.merge.linked_work_note'));
             }
+        }
 
-            // Flagged on either side = flagged after the merge. Read here, not from the plan: the flag
-            // can be set while the chunks run.
-            $this->rg->carry($mergedId, $survivorId, $actorId, 'merge');
+        // Flagged on either side = flagged after the merge.
+        $this->rg->carry($mergedId, $survivorId, $actorId, 'merge');
 
-            DB::table('customers')->where('id', $mergedId)->update(['merged_into_id' => $survivorId]);
+        DB::table('customers')->where('id', $mergedId)->update(['merged_into_id' => $survivorId]);
 
-            $this->events->publish('customer.merged', [
-                'tenant_id' => $this->context->tenantId(),
-                'survivor_id' => $survivorId,
-                'merged_id' => $mergedId,
-                'snapshot_id' => $snapshotId,
-            ]);
-            $this->audit->record('customer.merged', 'customer', $survivorId, AuditActor::Staff, [
-                'reason' => $reason,
-                'snapshot_id' => $snapshotId,
-                'merged_id' => $mergedId,
-                'moved_conversations' => is_countable($plan['conversations']) ? count($plan['conversations']) : 0,
-                'moved_tickets' => is_countable($plan['tickets']) ? count($plan['tickets']) : 0,
-            ], actorId: $actorId);
-        });
-
-        $this->rollups->recompute($survivorId);
+        $this->events->publish('customer.merged', [
+            'tenant_id' => $this->context->tenantId(),
+            'survivor_id' => $survivorId,
+            'merged_id' => $mergedId,
+            'snapshot_id' => $snapshotId,
+        ]);
+        $this->audit->record('customer.merged', 'customer', $survivorId, AuditActor::Staff, [
+            'reason' => $reason,
+            'snapshot_id' => $snapshotId,
+            'merged_id' => $mergedId,
+            'moved_conversations' => is_countable($plan['conversations']) ? count($plan['conversations']) : 0,
+            'moved_tickets' => is_countable($plan['tickets']) ? count($plan['tickets']) : 0,
+        ], actorId: $actorId);
     }
 }
