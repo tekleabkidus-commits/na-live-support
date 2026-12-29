@@ -28,6 +28,11 @@ use Illuminate\Support\Str;
  * table with a tenant_id is covered the moment it migrates, with nobody remembering
  * to add it here. A future module that adds a tenant table WITHOUT a tenant_id column
  * fails RlsCoverageTest instead.
+ *
+ * WHAT THE READ LOOP PROVES. Rows of tenant B are seeded in ten tables (seedRowsForTenant). For those ten, "0 rows"
+ * means invisible. For every other table it only means empty, and the loop proves nothing by itself: there the
+ * protection is proven by structure, in TenantTableProtectionTest (row-level security enabled, forced, and a tenant
+ * policy on every table and partition).
  * ────────────────────────────────────────────────────────────────────────────────
  */
 
@@ -80,7 +85,13 @@ it('returns zero rows for direct SQL against another tenant, on every tenant-sco
     // Seed one row for tenant B in every table we can reach, so the assertions below
     // are about invisibility rather than about emptiness.
     $seeded = seedRowsForTenant($b);
-    expect($seeded)->not->toBeEmpty();
+    expect($seeded)->toHaveCount(10);
+    asTenant($b, function () use ($seeded, $bId): void {
+        foreach ($seeded as $table) {
+            expect(DB::table($table)->where($table === 'tenants' ? 'id' : 'tenant_id', $bId)->count())
+                ->toBeGreaterThan(0, "no row of tenant B in \"{$table}\": the loop below would prove nothing there");
+        }
+    });
 
     bindTenant($a);
 

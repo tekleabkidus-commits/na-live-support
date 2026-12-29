@@ -41,7 +41,38 @@ it('denies the app role UPDATE on audit_log (N-13: append-only by grants, not di
     expect(appHasPrivilege('audit_log', 'UPDATE'))->toBeFalse(
         'SEV-1: the app role can UPDATE audit_log — an editable audit trail is a diary, not a record',
     );
+
+    // A grant on single columns is not seen by has_table_privilege().
+    /** @var list<object{ok: bool}> $columns */
+    $columns = DB::connection('pgsql_migrator')
+        ->select("SELECT has_any_column_privilege('app', 'audit_log', 'UPDATE') AS ok");
+    expect($columns[0]->ok)->toBeFalse('SEV-1: the app role can UPDATE a column of audit_log');
 });
+
+it('refuses an app UPDATE and DELETE on an audit_log row of its own company, by attempt (N-13)', function (): void {
+    // The company's OWN row on purpose: on a foreign row, row-level security alone would answer "0 rows" and a
+    // missing grant rule would stay unseen.
+    $tenant = createTenant();
+    $id = (string) Illuminate\Support\Str::uuid7();
+    DB::table('audit_log')->insert([
+        'id' => $id, 'tenant_id' => $tenant->identifier(),
+        'action_key' => 'tenant.state_changed', 'entity' => 'tenant',
+        'entity_id' => $tenant->identifier(), 'actor_type' => 'system',
+        'payload' => json_encode(['old_state' => 'provisioning', 'new_state' => 'provisioning']),
+    ]);
+    $before = DB::table('audit_log')->where('id', $id)->sole();
+
+    foreach (["UPDATE audit_log SET entity = 'changed' WHERE id = ?", 'DELETE FROM audit_log WHERE id = ?'] as $sql) {
+        // DB::transaction() inside the test's transaction is a savepoint: the next attempt starts clean.
+        expect(fn () => DB::transaction(fn () => DB::statement($sql, [$id])))
+            ->toThrow(Illuminate\Database\QueryException::class, 'permission denied for table audit_log');
+    }
+    expect(DB::table('audit_log')->where('id', $id)->sole())->toEqual($before);
+});
+
+it('denies the app role TRUNCATE on audit_log and tickets (N-05, N-13)', function (string $table): void {
+    expect(appHasPrivilege($table, 'TRUNCATE'))->toBeFalse("SEV-1: the app role can empty {$table}");
+})->with(['audit_log', 'tickets']);
 
 it('denies the app role SELECT on the tenant_keys hash column (SEC-03: match a hash, never read one)', function () {
     /** @var list<object{ok: bool}> $rows */
