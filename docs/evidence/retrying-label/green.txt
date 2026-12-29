@@ -1,0 +1,33 @@
+The files whose page this change touches, final code on main 77353269, one worker, no retries.
+The download test (inbox-thread.spec.ts, review A/H) fails on this machine with main's code too: second part.
+
+Running 22 tests using 1 worker
+  ✓   1 [chromium] › tests/Browser/inbox-composer.spec.ts:83:1 › AC-05, THE 50-SEQUENCE HEURISTIC: every scripted reply-intent flip into note mode lands the FULL differentiation — surface color DELTA, dashed border, the banner, and the send label flips to "Add note" (6.8s)
+  ✓   2 [chromium] › tests/Browser/inbox-composer.spec.ts:113:1 › FR-17/FR-21: a NOTE sends through the note door (bubble renders as a note); a reply through Send & Pending flips the ticket; the ILLEGAL then-edge reports the rollback strip with the one-tap retry (1.7s)
+  ✓   3 [chromium] › tests/Browser/inbox-composer.spec.ts:140:1 › FR-20: the CLOSING strip renders on the seeded closing-window thread; FR-22: typing raises the draft chip and persists the draft server-side (1.4s)
+  ✓   4 [chromium] › tests/Browser/inbox-composer.spec.ts:167:1 › FR-20 REAL DATA (the step-12 gap-closed proof): the PAUSED card names the connection account from the live payload; the blocked_by_user card renders from the latest delivery_error — no seam props (1.4s)
+  ✓   5 [chromium] › tests/Browser/inbox-composer.spec.ts:186:1 › FR-16 (sabotage #8's proof): the collision strip renders on a colleague-typing signal — their draft NEVER shows — and a colleague reply raises the NON-BLOCKING send-race confirm; "send anyway" sends (1.5s)
+  ✓   6 [chromium] › tests/Browser/inbox-composer.spec.ts:240:1 › FR-16 + FR-29: "just replied — send anyway?" is asked also while the page is reconnecting — nothing goes into the queue unasked (5.2s)
+  ✓   7 [chromium] › tests/Browser/inbox-composer.spec.ts:262:1 › FR-21 + FR-29: a queued "Send & Resolve" that the server half refuses — the reply is sent, and the rollback strip with its retry still comes (7.1s)
+  ✓   8 [chromium] › tests/Browser/inbox-reply-failed.spec.ts:47:1 › FR-09: the row of a ticket whose reply failed says so in words, a row without a failure does not (1.8s)
+  ✓   9 [chromium] › tests/Browser/inbox-reply-failed.spec.ts:62:1 › FR-26: the bell names the ticket whose reply failed, and opens it in place (1.3s)
+  ✓  10 [chromium] › tests/Browser/inbox-thread.spec.ts:83:1 › DOC 05 AC-07 — THE CLOSING PROOF, FIRST: the fixture thread holds a delivery_state=delivered telegram message, and the DOM renders NO delivered glyph across ALL states (sabotage #7 red here) (1.3s)
+  ✓  11 [chromium] › tests/Browser/inbox-thread.spec.ts:98:1 › Doc 04 FR-13: a reply that is still being retried says "Retrying…" and has no button; one that failed for good says "Failed" and has it (1.3s)
+  ✓  12 [chromium] › tests/Browser/inbox-thread.spec.ts:131:1 › FR-14: ticket boundary ("#4800 closed · #4801 opened"), the AC-08 handoff card (collapsible, AI-accented, "customer already saw"), bulk-collapsed system events, the note bubble, axe-clean (2.2s)
+  ✓  13 [chromium] › tests/Browser/inbox-thread.spec.ts:164:1 › US-03 (Doc 05 closing row): the owner-phone reply renders MARKED, with the snapshotted display name (1.1s)
+  ✓  14 [chromium] › tests/Browser/inbox-thread.spec.ts:175:1 › EC-10: the 45-line message clamps at 40 with "show more"; expanding reveals the tail (1.2s)
+  ✓  15 [chromium] › tests/Browser/inbox-thread.spec.ts:186:1 › B12-S01: the lightbox — clean photo opens WITH description + download; the INFECTED attachment gets the block notice, NO download, NO description (SEC-04 absence) (1.3s)
+  ✓  16 [chromium] › tests/Browser/inbox-thread.spec.ts:206:1 › repair (Doc 04 T-04/SEC-04): a stored CLEAN file has an open button; the viewer links to the staff door, and the door answers a fresh signed link — the thread answer carries no storage key (1.4s)
+  ✘  17 [chromium] › tests/Browser/inbox-thread.spec.ts:244:1 › review A/H: Download SAVES the file under a real name and the inbox tab stays — the raw file never replaces the inbox (media lives on another host) (30.0s)
+  ✓  18 [chromium] › tests/Browser/inbox-thread.spec.ts:269:1 › review G: a file the browser cannot play says so AND keeps its Download (1.9s)
+  ✓  19 [chromium] › tests/Browser/inbox-thread.spec.ts:282:1 › B12-S02: the edited marker opens preserved history for the capability holder (Super Admin fixture); revisions render oldest truth (1.4s)
+  ✓  20 [chromium] › tests/Browser/inbox-thread.spec.ts:293:1 › FR-15: deep links /inbox/t/{ticket} open the thread; a FOREIGN id and a REAL out-of-scope id land the SAME 404-pattern page with "search instead" (EC-01, sabotage #15 red here) (1.9s)
+  ✓  21 [chromium] › tests/Browser/inbox-thread.spec.ts:338:1 › §9 print (SEC-05): the print page carries the watermark (user + timestamp) and the PUBLIC transcript — the internal note NEVER prints (sabotage #20 red here) (1.3s)
+  ✓  22 [chromium] › tests/Browser/inbox-thread.spec.ts:358:1 › THE R-26 FOURTH-SIBLING CONSEQUENCE (countersign verify): Read Only opens a thread — the markRead 403 is SILENT (zero alerts), unread stays session-local (1.2s)
+  1 failed
+  21 passed (1.5m)
+
+== main's code, without the change
+Running 1 test using 1 worker
+  ✘  1 [chromium] › tests/Browser/inbox-thread.spec.ts:211:1 › review A/H: Download SAVES the file under a real name and the inbox tab stays — the raw file never replaces the inbox (media lives on another host) (30.0s)
+  1 failed

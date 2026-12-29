@@ -76,7 +76,7 @@ const deliveryGlyph = computed((): { glyph: string; state: string; label: string
         sending: { glyph: '…', label: props.t.state_sending ?? '' },
         sent: { glyph: '✓', label: props.t.state_sent ?? '' },
         delivered: { glyph: '✓✓', label: props.t.state_sent ?? '' },
-        failed_retryable: { glyph: '⚠', label: props.t.state_failed ?? '' },
+        failed_retryable: { glyph: '⚠', label: props.t.state_retrying ?? '' },
         failed_final: { glyph: '⚠', label: props.t.state_failed ?? '' },
         canceled: { glyph: '⊘', label: props.t.state_canceled ?? '' },
     };

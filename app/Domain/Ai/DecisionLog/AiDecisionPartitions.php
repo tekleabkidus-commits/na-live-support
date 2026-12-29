@@ -92,6 +92,9 @@ final class AiDecisionPartitions
                 USING (tenant_id = current_setting('app.tenant_id')::uuid)
                 WITH CHECK (tenant_id = current_setting('app.tenant_id')::uuid)
             SQL);
-        $connection->statement("REVOKE DELETE ON {$name} FROM app");
+        // The parent decides which columns the application role may write; a
+        // partition carries no write right of its own (PartitionWriteRightsTest
+        // walks every partition in the catalogue for this).
+        $connection->statement("REVOKE INSERT, UPDATE, DELETE ON {$name} FROM app");
     }
 }

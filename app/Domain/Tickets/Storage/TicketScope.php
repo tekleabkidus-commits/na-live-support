@@ -65,6 +65,31 @@ final class TicketScope
     }
 
     /**
+     * The tickets inside the user's view scope right now — for a door that lists or counts.
+     *
+     * @return \Illuminate\Database\Eloquent\Builder<Ticket>
+     */
+    public function query(User $user): \Illuminate\Database\Eloquent\Builder
+    {
+        return $this->scopes->apply(Ticket::query(), 'tickets', $user, self::columns());
+    }
+
+    /**
+     * Which of these tickets the user may see, in the order given. A ticket outside the scope
+     * and one that does not exist are both simply missing from the answer (C-10).
+     *
+     * @param  list<string>  $ticketIds
+     * @return list<string>
+     */
+    public function visibleIds(User $user, array $ticketIds): array
+    {
+        /** @var list<string> $visible */
+        $visible = $this->query($user)->whereIn('id', $ticketIds)->pluck('id')->all();
+
+        return array_values(array_intersect($ticketIds, $visible));
+    }
+
+    /**
      * ScopeSets::objectVisible() is declared over `Builder<Model>`, and a
      * `Builder<Ticket>` is NOT a subtype of it under PHPStan's generics. Narrowing
      * happens here, in the one consumer, rather than by widening Doc 03's signature
