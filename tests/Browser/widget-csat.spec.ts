@@ -64,4 +64,8 @@ test('D16: a rating the server could not take is not lost in silence — the sam
     await stars.nth(4).click();
     await expect.poll(() => answers.length, { timeout: 10000 }).toBe(2);
     expect(answers[1]).toBeLessThan(300);
+    // taken now: one more press on the same star sends nothing
+    await stars.nth(4).click();
+    await page.waitForTimeout(1000);
+    expect(answers).toHaveLength(2);
 });
