@@ -23,8 +23,9 @@ use Throwable;
  * THE RULES. None of them sends anything a second time.
  *
  *  1. AFTER A QUIET PERIOD (no good answer for QUIET_SECONDS) the next call first sends
- *     one PING. If the PING fails, a new client is built, and only then the call is sent
- *     — once. So "the cache was away while this process was idle" costs nothing.
+ *     one PING, which waits PING_SECONDS at most. If the PING fails, a new client is
+ *     built, and only then the call is sent — once. So "the connection broke while this
+ *     process was idle" costs one or two seconds, not a failed call.
  *  2. BEFORE a pipeline or transaction starts: if the client says it is not connected, a
  *     new client is built. Nothing was sent yet.
  *  3. When a pipeline or transaction FAILS: a new client is built for the NEXT call, and
@@ -41,6 +42,9 @@ use Throwable;
 final class RenewingPhpRedisConnection extends PhpRedisConnection
 {
     public const WATCH_LOST = 'The Redis connection was lost while a WATCH was open: the transaction is not run without its guard.';
+
+    /** The PING of rule 1 waits this long for its answer, not the connection's read time limit. */
+    public const PING_SECONDS = 1.0;
 
     /** No good answer for longer than this: PING before the next call. */
     public const QUIET_SECONDS = 2.0;
@@ -174,7 +178,15 @@ final class RenewingPhpRedisConnection extends PhpRedisConnection
 
         $this->busy++;
 
+        // The PING has its own, short time limit; a real command keeps the connection's.
+        // A PING that is slower than that only costs a new client.
+        $asked = $this->client;
+        $usual = null;
+
         try {
+            $usual = $asked->getOption(Redis::OPT_READ_TIMEOUT);
+            $asked->setOption(Redis::OPT_READ_TIMEOUT, self::PING_SECONDS);
+
             // Through Laravel's command(): it builds a new client when this one is broken.
             parent::command('ping');
             $this->lastGoodAnswerAt = $this->now();
@@ -183,8 +195,26 @@ final class RenewingPhpRedisConnection extends PhpRedisConnection
             if ($this->watching) {
                 $this->watchLost = true;
             }
+
+            // A client that did not answer in time is not used again, whatever it says
+            // of itself: its late answer would be read as the answer to the next command.
+            if ($this->client === $asked) {
+                try {
+                    $asked->close();
+                } catch (Throwable) {
+                    // Already closed.
+                }
+            }
         } finally {
             $this->busy--;
+
+            try {
+                if ($usual !== null) {
+                    $asked->setOption(Redis::OPT_READ_TIMEOUT, $usual);
+                }
+            } catch (Throwable) {
+                // The client is gone; its successor has the connection's own limit.
+            }
         }
 
         // A new client now, if Laravel could not build one — or, when the cache is still

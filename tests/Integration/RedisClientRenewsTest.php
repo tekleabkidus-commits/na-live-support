@@ -362,10 +362,10 @@ it('a WEB WORKER (Octane) queues the Telegram webhook again by itself after the 
         $seconds = (hrtime(true) - $began) / 1e9;
         fwrite(STDERR, sprintf("WEBHOOK after a SILENT break: %d after %.1f s, jobs added: %d\n", $silent, $seconds, $queued() - $atStart));
 
-        // Two connections learn of it one after the other (the queue's and Horizon's):
-        // twice the read time limit of 5 seconds, plus the work itself.
+        // Two connections learn of it one after the other (the queue's and Horizon's), each
+        // by a PING that waits 1 second at most.
         expect($silent)->toBe(202, 'the webhook after a silent break was not accepted')
-            ->and($seconds)->toBeLessThan(15.0, 'a web worker waited too long on a connection that never answers')
+            ->and($seconds)->toBeLessThan(4.0, 'a web worker waited too long on a connection that never answers')
             ->and($queued() - $atStart)->toBe(1);
     } finally {
         @unlink($cutFile.'.deaf');
@@ -389,8 +389,8 @@ it('after a QUIET period the first call works although the connection broke WITH
     $second = 100.0;
 
     try {
-        // A client that does not wait for ever for an answer (1 second).
-        config(['database.redis.durable.read_timeout' => 1]);
+        // A real command may wait 3 seconds for its answer here; the PING only 1.
+        config(['database.redis.durable.read_timeout' => 3]);
         /** @var App\Support\Redis\RenewingPhpRedisConnection $connection */
         $connection = connectionThrough('durable', $port);
         $connection->useClock(static function () use (&$second): float {
@@ -422,8 +422,14 @@ it('after a QUIET period the first call works although the connection broke WITH
         // takes a new client, and only then sends the caller's work — once.
         $second = 103.0;
 
-        expect($call())->toBe('ok', "the first {$how} after a quiet, silent break failed")
-            ->and((int) $connection->get($key))->toBe(2, 'the call after the break was not carried out exactly once');
+        $began = hrtime(true);
+        expect($call())->toBe('ok', "the first {$how} after a quiet, silent break failed");
+        $waited = (hrtime(true) - $began) / 1e9;
+
+        expect((int) $connection->get($key))->toBe(2, 'the call after the break was not carried out exactly once')
+            ->and($waited)->toBeLessThan(2.0, 'the PING waited as long as a real command')
+            // The new client gives a real command its full time again.
+            ->and((float) $connection->client()->getOption(\Redis::OPT_READ_TIMEOUT))->toBe(3.0);
 
         $connection->del($key);
     } finally {
@@ -506,4 +512,33 @@ it('no wait of a worker is longer than the read time limit of its Redis connecti
         }
     }
     expect($blocking)->toBe([]);
+});
+
+it('the short time limit is for the PING only: after it a real command has its full time again', function (): void {
+    $original = config('database.redis.durable');
+    [$start, $port] = redisForwarder('durable');
+    $forwarder = $start();
+    $second = 100.0;
+
+    try {
+        config(['database.redis.durable.read_timeout' => 3]);
+        /** @var App\Support\Redis\RenewingPhpRedisConnection $connection */
+        $connection = connectionThrough('durable', $port);
+        $connection->useClock(static function () use (&$second): float {
+            return $second;
+        });
+        $client = $connection->client();
+
+        // A quiet period, a healthy server: the PING is answered.
+        $second = 103.0;
+        $connection->get('renew-probe:none');
+
+        expect($connection->client())->toBe($client, 'a healthy client was thrown away')
+            ->and((float) $client->getOption(\Redis::OPT_READ_TIMEOUT))->toBe(3.0, 'the PING left its short time limit on the client');
+    } finally {
+        $forwarder->stop(0);
+        config(['database.redis.durable' => $original]);
+        app()->forgetInstance('redis');
+        Redis::clearResolvedInstance('redis');
+    }
 });

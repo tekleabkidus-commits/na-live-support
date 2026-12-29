@@ -75,15 +75,19 @@ Laravel renews itself.
 - A call made while the cache is away fails. A call that is cut in the middle fails.
   Neither is repeated.
 - A connection that broke without a word within 2 seconds of its last good answer
-  still fails one call (after the client's read timeout); it is renewed for the next.
-- After a silent break the `PING` of rule 1 waits for the client's read time limit
-  before the new client is built: the first call is slow, not lost.
+  still fails one call (after the read time limit of 5 seconds); it is renewed for the
+  next.
+- The `PING` of rule 1 has its own time limit of 1 second; the client's usual limit is
+  put back after it, also when it fails. A `PING` that is slower than that only costs a
+  new client. A client that did not answer the `PING` in time is closed and not used
+  again.
 - **Time limits.** No connection had one, so PHP's 60 seconds counted and a silent break
   held a web worker for a minute. `config/database.php` now gives every connection
   `timeout` 2 s (to open) and `read_timeout` 5 s (for an answer), from
   `REDIS_CONNECT_TIMEOUT` / `REDIS_READ_TIMEOUT` with these defaults. In the Octane run
-  the webhook after a silent break was accepted after 10 seconds: two connections (the
-  queue's and Horizon's) each wait their 5 seconds. Before: no answer within 45 seconds.
+  the webhook after a silent break was accepted after 2.0 seconds: two connections (the
+  queue's and Horizon's) each wait 1 second for their `PING`. Before: no answer within
+  45 seconds.
 - Nothing waits on Redis in a blocking command (`block_for` is null; the application
   has no blocking pop and no subscribe). A test holds that, and that a `block_for`
   somebody adds stays under the read time limit.
