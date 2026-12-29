@@ -62,16 +62,31 @@ test('FR-09: the row of a ticket whose reply failed says so in words, a row with
 test('FR-26: the bell names the ticket whose reply failed, and opens it in place', async ({
     page,
 }) => {
-    // The server's own answer, reduced to the seeded #4801 row with its category changed. The specs that ran
-    // before may have left REAL bells of this kind, for other tickets.
+    // No seeded person has this bell, so one line is added to the server's own answer. It is built from the
+    // ticket's row in the list: the bell shows the newest 50, and what earlier specs left there pushes any
+    // seeded line out.
     await page.route('**/inbox/notifications', async (route) => {
-        const response = await route.fetch();
-        const body = (await response.json()) as {
-            notifications: { category: string; ticket_number: number | string | null }[];
+        const list = await page.request.get('/inbox/list?view=my_open&limit=100');
+        const { rows } = (await list.json()) as {
+            rows: { number: number; ticket_id: string; conversation_id: string }[];
         };
-        body.notifications = body.notifications
-            .filter((line) => line.category === 'notify.inbox.assignment' && Number(line.ticket_number) === 4801)
-            .map((line) => ({ ...line, category: 'notify.inbox.reply_failed' }));
+        const ticket = rows.find((row) => Number(row.number) === 4801);
+        const response = await route.fetch();
+        const body = (await response.json()) as { notifications: object[] };
+        body.notifications = [
+            {
+                id: 'fixture-reply-failed',
+                category: 'notify.inbox.reply_failed',
+                ticket_id: ticket?.ticket_id,
+                conversation_id: ticket?.conversation_id,
+                ticket_number: ticket?.number,
+                actor_name: null,
+                payload: {},
+                read_at: null,
+                created_at: new Date().toISOString(),
+            },
+            ...body.notifications,
+        ];
         await route.fulfill({ response, json: body });
     });
     await page.goto('/inbox');
