@@ -247,6 +247,16 @@ return [
         |
         */
 
+        /*
+        | TIME LIMITS (ADR 0043). Without them PHP's default of 60 seconds counts, and a
+        | connection that broke without a word holds a web worker for a minute. A
+        | connection is opened within `timeout` seconds or not at all; an answer comes
+        | within `read_timeout` seconds or the client is given up and a new one is built.
+        | Nothing here waits on Redis in a blocking command (the queue's block_for is
+        | null). Whoever adds one must keep its wait UNDER read_timeout
+        | (tests/Integration/RedisClientRenewsTest.php holds that).
+        */
+
         'volatile' => [
             'url' => env('REDIS_VOLATILE_URL'),
             'scheme' => env('REDIS_VOLATILE_SCHEME'), // `tls` on a managed Valkey (ADR 0028)
@@ -255,6 +265,8 @@ return [
             'password' => env('REDIS_VOLATILE_PASSWORD'),
             'port' => env('REDIS_VOLATILE_PORT', '6379'),
             'database' => '0',
+            'timeout' => (float) env('REDIS_CONNECT_TIMEOUT', 2.0),
+            'read_timeout' => (float) env('REDIS_READ_TIMEOUT', 5.0),
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
@@ -269,6 +281,8 @@ return [
             'password' => env('REDIS_DURABLE_PASSWORD'),
             'port' => env('REDIS_DURABLE_PORT', '6380'),
             'database' => '0',
+            'timeout' => (float) env('REDIS_CONNECT_TIMEOUT', 2.0),
+            'read_timeout' => (float) env('REDIS_READ_TIMEOUT', 5.0),
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
@@ -288,6 +302,8 @@ return [
             'password' => env('REDIS_VOLATILE_PASSWORD'),
             'port' => env('REDIS_VOLATILE_PORT', '6379'),
             'database' => '0',
+            'timeout' => (float) env('REDIS_CONNECT_TIMEOUT', 2.0),
+            'read_timeout' => (float) env('REDIS_READ_TIMEOUT', 5.0),
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),

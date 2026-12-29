@@ -249,6 +249,11 @@ Laravel Cloud never shows a secret again after you save it.
 Make the three database passwords in your password manager. Only letters and digits, at least 32
 of them, all three different. The command in step 5 refuses anything weaker.
 
+**Time limits of the two caches — nothing to set.** Every connection to a cache is opened within
+2 seconds or not at all, and waits at most 5 seconds for an answer; then it is given up and a new
+one is built. These are built-in defaults. Only if a cache host needs other values, add
+`REDIS_CONNECT_TIMEOUT` and `REDIS_READ_TIMEOUT` (seconds) to the plain settings.
+
 ---
 
 ## 5. The first deploy

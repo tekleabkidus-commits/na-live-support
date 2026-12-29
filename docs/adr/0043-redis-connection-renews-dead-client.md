@@ -76,8 +76,17 @@ Laravel renews itself.
   Neither is repeated.
 - A connection that broke without a word within 2 seconds of its last good answer
   still fails one call (after the client's read timeout); it is renewed for the next.
-- After a silent break the `PING` of rule 1 waits for the client's read timeout before
-  the new client is built: the first call is slow, not lost.
+- After a silent break the `PING` of rule 1 waits for the client's read time limit
+  before the new client is built: the first call is slow, not lost.
+- **Time limits.** No connection had one, so PHP's 60 seconds counted and a silent break
+  held a web worker for a minute. `config/database.php` now gives every connection
+  `timeout` 2 s (to open) and `read_timeout` 5 s (for an answer), from
+  `REDIS_CONNECT_TIMEOUT` / `REDIS_READ_TIMEOUT` with these defaults. In the Octane run
+  the webhook after a silent break was accepted after 10 seconds: two connections (the
+  queue's and Horizon's) each wait their 5 seconds. Before: no answer within 45 seconds.
+- Nothing waits on Redis in a blocking command (`block_for` is null; the application
+  has no blocking pop and no subscribe). A test holds that, and that a `block_for`
+  somebody adds stays under the read time limit.
 - A call that fails is not repeated here. Whether to repeat is the caller's decision.
 - Redis Cluster connections are not changed (none is configured).
 - Reverb's own asynchronous Redis client is not changed. It exists only with

@@ -269,7 +269,7 @@ it('a WEB WORKER (Octane) queues the Telegram webhook again by itself after the 
     commitFixtures();
 
     $original = config('database.redis.durable');
-    [$start, $port] = redisForwarder('durable');
+    [$start, $port, $cutFile] = redisForwarder('durable');
     $forwarder = $start();
     $httpPort = freePort();
     $adminPort = freePort();
@@ -288,11 +288,11 @@ it('a WEB WORKER (Octane) queues the Telegram webhook again by itself after the 
     $server->start();
 
     $update = 0;
-    $post = static function () use ($httpPort, $key, $secret, &$update): int {
+    $post = static function (int $patience = 10) use ($httpPort, $key, $secret, &$update): int {
         $update++;
 
         try {
-            return Illuminate\Support\Facades\Http::timeout(10)->withHeaders(['X-Telegram-Bot-Api-Secret-Token' => $secret, 'X-Forwarded-Proto' => 'https'])
+            return Illuminate\Support\Facades\Http::timeout($patience)->withHeaders(['X-Telegram-Bot-Api-Secret-Token' => $secret, 'X-Forwarded-Proto' => 'https'])
                 ->post("http://127.0.0.1:{$httpPort}/api/webhooks/telegram/{$key}", [
                     'update_id' => $update,
                     'message' => ['message_id' => $update, 'date' => 1_754_000_000, 'chat' => ['id' => 900_000_779, 'type' => 'private'],
@@ -348,7 +348,27 @@ it('a WEB WORKER (Octane) queues the Telegram webhook again by itself after the 
         expect($first)->toBe(202, 'the first webhook after a quiet break was refused')
             ->and($queued() - $atStart)->toBe(1)
             ->and($server->getPid())->toBe($pid);
+
+        // 5. THE SILENT BREAK: the server's connections to the cache stay open and nothing
+        // ever answers on them. A web worker must not hang on that for a minute: it gives
+        // up after its read time limit, takes new connections, and accepts the webhook.
+        sleep(3);
+        touch($cutFile.'.deaf');
+        usleep(400_000);
+        unlink($cutFile.'.deaf');
+        $atStart = $queued();
+        $began = hrtime(true);
+        $silent = $post(patience: 45);
+        $seconds = (hrtime(true) - $began) / 1e9;
+        fwrite(STDERR, sprintf("WEBHOOK after a SILENT break: %d after %.1f s, jobs added: %d\n", $silent, $seconds, $queued() - $atStart));
+
+        // Two connections learn of it one after the other (the queue's and Horizon's):
+        // twice the read time limit of 5 seconds, plus the work itself.
+        expect($silent)->toBe(202, 'the webhook after a silent break was not accepted')
+            ->and($seconds)->toBeLessThan(15.0, 'a web worker waited too long on a connection that never answers')
+            ->and($queued() - $atStart)->toBe(1);
     } finally {
+        @unlink($cutFile.'.deaf');
         $server->stop(10);
         $forwarder->stop(0);
         Redis::connection('durable')->del($queueKey, $queueKey.':notify');
@@ -461,4 +481,29 @@ it('WATCH: a transaction is NOT run on a new client that does not hold the watch
         app()->forgetInstance('redis');
         Redis::clearResolvedInstance('redis');
     }
+});
+
+it('no wait of a worker is longer than the read time limit of its Redis connection (a blocking pop would be cut)', function (): void {
+    $readTimeout = (float) config('database.redis.durable.read_timeout');
+    $blockFor = config('queue.connections.redis.block_for');
+
+    expect((float) config('database.redis.durable.timeout'))->toBeGreaterThan(0.0)->toBeLessThanOrEqual(5.0)
+        ->and($readTimeout)->toBeGreaterThan(0.0)->toBeLessThanOrEqual(10.0)
+        ->and((float) config('database.redis.volatile.read_timeout'))->toBeGreaterThan(0.0)
+        ->and((float) config('database.redis.default.read_timeout'))->toBeGreaterThan(0.0)
+        // Horizon's own connection is a copy of `durable`.
+        ->and((float) config('database.redis.horizon.read_timeout'))->toBe($readTimeout);
+
+    // The queue does not use a blocking pop today (block_for is null). If somebody sets
+    // one, it must stay under the read time limit, or every idle worker would be cut.
+    expect($blockFor === null || (float) $blockFor < $readTimeout)->toBeTrue('block_for is not under the read time limit of the durable connection');
+
+    // And nothing in the application waits on Redis in a blocking command.
+    $blocking = [];
+    foreach (Symfony\Component\Finder\Finder::create()->files()->in(app_path())->name('*.php') as $file) {
+        if (preg_match('/->(blpop|brpop|bzpopmin|bzpopmax|blmove|brpoplpush|subscribe|psubscribe|xread)\(/i', $file->getContents()) === 1) {
+            $blocking[] = $file->getRelativePathname();
+        }
+    }
+    expect($blocking)->toBe([]);
 });
