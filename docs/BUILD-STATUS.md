@@ -399,6 +399,16 @@ Output: `docs/evidence/publish-outside-transaction/`.
 - If the database fails exactly while the `kb.feedback.anomaly` event is saved, that visitor raises no event until the next
   day: the "first refusal today" mark is in Redis.
 
+## LAUNCH PREP — "THE LATEST ENTRY" WHEN TWO SHARE A SECOND (2026-12-29; CLAUDE.md C-11, Doc 08 EC-11/SEC-04, Doc 10 FR-07, Doc 09 SEC-05)
+
+**Fault.** The audit log keeps whole seconds. Four places read "the latest entry" by that time only, so with two entries in one
+second they could take the earlier one: who changed a customer last, who handed in an article, who asked for an erasure, and the
+list of recent AI switch changes. The first one also never had a name to show: the message "… saved this field a second before you"
+began without one. **Now** all four also sort by id, which grows with time, and that message names the colleague.
+
+**Proven.** One test each, with two entries in the same second: red before, green after. Output:
+`docs/evidence/latest-entry-same-second/`.
+
 ## LAUNCH PREP — CONNECT A TELEGRAM BOT FROM THE SCREEN (2026-12-27; Doc 05; not a document close-out)
 
 Owner ruling: launch blocker. The Bots page had a token box and no submit, Confirm and Reject did nothing, and no

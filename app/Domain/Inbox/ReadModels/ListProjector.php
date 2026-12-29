@@ -453,7 +453,7 @@ final class ListProjector
     private function kbSubmitterOf(string $variantId, string $actorId): ?string
     {
         /** @var object{actor_id: string|null}|null $row */
-        $row = DB::table('audit_log')->where('action_key', 'kb.variant.submitted')->where('entity_id', $variantId)->orderByDesc('occurred_at')->first(['actor_id']);
+        $row = DB::table('audit_log')->where('action_key', 'kb.variant.submitted')->where('entity_id', $variantId)->orderByDesc('occurred_at')->orderByDesc('id')->first(['actor_id']);
 
         return $row === null || ! is_string($row->actor_id) || $row->actor_id === '' || $row->actor_id === $actorId ? null : $row->actor_id;
     }

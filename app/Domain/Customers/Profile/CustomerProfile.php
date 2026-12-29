@@ -107,15 +107,21 @@ final class CustomerProfile
             }
 
             // A16 (EC-11's toast, the frame's own bar): the loser is told BY
-            // NAME — the previous writer's audit label, read BEFORE our own
+            // NAME — the previous writer of the audit log, read BEFORE our own
             // entry lands (server-side; no audit.view door is opened to the
-            // client, only the colleague's display label rides the response).
+            // client, only the colleague's display name rides the response).
             $isConflict = $expectedUpdatedAt !== null && $expectedUpdatedAt !== $current->updated_at;
             $conflictWith = null;
             if ($isConflict) {
                 /** @var ?string $conflictWith */
-                $conflictWith = DB::table('audit_log')->where('action_key', 'customer.updated')
-                    ->where('entity_id', $customerId)->orderByDesc('occurred_at')->value('actor_label');
+                $conflictWith = DB::table('audit_log')
+                    ->leftJoin('users', 'users.id', '=', 'audit_log.actor_id')
+                    ->where('audit_log.action_key', 'customer.updated')
+                    ->where('audit_log.entity_id', $customerId)
+                    ->orderByDesc('audit_log.occurred_at')
+                    ->orderByDesc('audit_log.id')
+                    ->selectRaw('COALESCE(audit_log.actor_label, users.name) AS name')
+                    ->value('name');
             }
 
             DB::table('customers')->where('id', $customerId)->update($writes + ['updated_at' => DB::raw('clock_timestamp()')]);
