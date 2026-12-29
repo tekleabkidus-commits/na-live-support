@@ -3504,11 +3504,47 @@ the same key at the same moment are repaired on the server **and** by a lock bet
 - The sign-out control itself is built elsewhere; this part provides `signOutWarning()` and `clearOfflineStore()`.
   Until that control calls them, I(1) is **not live** for a real sign-out.
 
-**Not ruled — provisional choices, reported to the owner (2026-12-29):**
+**Not ruled — provisional choices, reported to the owner (2026-12-29). The advisor session relayed them as "accepted
+for the pilot as built"; the owner has not answered them in the building session:**
 
 - Rows stored by the page from before this repair have no owner. They are never sent; they are counted, deleted and
   reported ("N queued replies could not be recovered"). No agent works on the product yet, so no real text is affected.
 - A direct press of Send that gets a server error keeps the text in the reply box (as before). It does not go into the
-  waiting list by itself; only a send that was already waiting is retried by the page.
+  waiting list by itself; only a send that was already waiting is retried by the page. Since the review round the
+  reply box says so ("Not sent — …"), and a send whose box the agent has left meanwhile does go to the waiting list.
 - A stopped send stops the person's whole waiting list (every conversation) for at most ten minutes — the order is kept.
+  A NEW reply in a conversation that has nothing waiting is sent at once, directly.
 - Time during which the browser was offline or asleep counts towards the ten minutes.
+
+**After the lead session's review of this change (2026-12-29). These are review points, relayed by the advisor
+session — engineering, not owner rulings. How each is built:**
+
+- **A note is never a customer-reply draft (N-04).** The text of a draft save is bound when its timer starts, in reply
+  mode; a note that is being written is never saved as a draft and never handed to another tab. A text begun as a
+  reply and then added as a note leaves no reply draft of it behind (page: it names the saved beginning; server: the
+  note door clears a reply draft that is the note's text).
+- **A late reply keeps the newer draft (Doc 04 FR-20).** The page tells the reply door what it had saved as the draft
+  of the sent text (`stale_draft`; the state it asked the server to save, from the moment the save starts). The door
+  then clears the draft only when it is the sent text or that state. A request without the field clears as before.
+- **One text, once.** When the waiting list has sent a reply, a reply box that shows exactly that text lets go of it —
+  the box on screen and a box opened later — and the half-written draft of a waiting reply is not loaded again.
+  After a send was handed to the waiting list by a box the agent had left, the same words typed again are a new message.
+- **"Put the text back" loses nothing.** A box that takes no customer reply now (reply window closed, connection
+  paused, blocked) takes no kept reply; the workspace shows the text, and it stays kept.
+- **"Your first text was already sent" is said only when it was.** Sent or delivered: said. Still in the queue: pushed
+  onto its lane again and called "still on its way". Failed for good or cancelled: nothing is said.
+- **The two sign-out functions name the person.** `clearOfflineStore(ownerUserId)` and
+  `signOutWarning(ownerUserId, t)` work on any page and throw when no person is named; the call order is
+  warning → show it → clear → sign out. The sign-out control itself is built by another session.
+- **The sent text is taken out of the box only when it is still the agent's unbroken beginning** of what the box holds
+  (on a new line), and never when the agent emptied the box since.
+- **A refused waiting send is said in words:** whose conversation, reply or note, and the server's own sentence.
+  "Delete this text" asks first.
+- **The question about a kept reply** takes the keyboard on the answer that changes nothing ("Decide later", also
+  Escape), keys pressed there run no inbox shortcut, and a line in the reply box leads back to the question.
+
+**One open question for the owner from this round.** An older test of the inbox (`inbox-offline.spec.ts`, "a queued
+send the server REFUSES on flush is reported visibly") requires the short technical code of the refusal (for example
+`forbidden`) to be visible. The review asked for "no machine code". Built for now: the sentence in words, and the code
+after it in brackets, in its own place. To decide: keep the code as a reference, or remove it (the older test would
+then be changed by the owner's ruling).

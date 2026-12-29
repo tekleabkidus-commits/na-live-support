@@ -1788,7 +1788,10 @@ entries:
       30 s, Retry-After), set aside WITH its text after 10 minutes; a resolved ticket or an earlier
       sign-in asks the agent first; another person's waiting send is never shown and never sent;
       one flush across two tabs, and any online tab sends; a refused text can be put back, and
-      is never lost when its conversation has no reply box (34 tests; 30 red before their repair,
+      is never lost when its conversation has no reply box — or a reply box that takes no reply
+      now; what the agent types while a send is on its way is neither lost nor cut; a note is
+      never saved as a reply draft, and a late reply keeps the draft of the newer text (61 tests,
+      each red before its repair except those that guard behaviour that was already right;
       docs/evidence/reply-faults-waiting-sends/).
       Server halves: tests/Feature/Inbox/ComposerEndpointTest.php (replay, key reuse, owner check),
       tests/Isolation/IdempotencyKeyRaceTest.php (two database sessions, one row).
