@@ -300,7 +300,7 @@ it('A-37 (the D8 guard ruling), BOTH DIRECTIONS EXECUTED: a same-state transitio
 */
 
 /** Posts to a composer door as the given staff user. */
-function composerPost(Tests\TestCase $test, App\Models\User $actor, App\Models\Conversation $conversation, string $door, array $payload): Illuminate\Testing\TestResponse
+function composerDoorPost(Tests\TestCase $test, App\Models\User $actor, App\Models\Conversation $conversation, string $door, array $payload): Illuminate\Testing\TestResponse
 {
     return $test->actingAs($actor, 'staff')->postJson('https://localhost/inbox/thread/'.$conversation->identifier().'/'.$door, $payload);
 }
@@ -324,12 +324,12 @@ it('FR-29: a repeated Send & Resolve under the same key is answered 201 with the
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
     $payload = ['body' => 'Done.', 'idempotency_key' => 'fixture-key-r1', 'then' => 'resolve'];
 
-    $first = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $first = composerDoorPost($this, $actor, $conversation, 'reply', $payload);
     $first->assertStatus(201);
     expect($first->json('replayed'))->toBeFalse();
     $before = composerWrites($tenant);
 
-    $again = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $again = composerDoorPost($this, $actor, $conversation, 'reply', $payload);
 
     $again->assertStatus(201);
     expect($again->json('message_id'))->toBe($first->json('message_id'))
@@ -351,12 +351,12 @@ it('FR-29: a repeated reply that carries confirm_reopen does NOT reopen the tick
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
     $payload = ['body' => 'Done.', 'idempotency_key' => 'fixture-key-r2', 'then' => 'resolve'];
 
-    $first = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $first = composerDoorPost($this, $actor, $conversation, 'reply', $payload);
     $first->assertStatus(201);
     $before = composerWrites($tenant);
 
     // What a page does after it was (wrongly) asked "reopen and send?" for its own reply.
-    $again = composerPost($this, $actor, $conversation, 'reply', $payload + ['confirm_reopen' => true]);
+    $again = composerDoorPost($this, $actor, $conversation, 'reply', $payload + ['confirm_reopen' => true]);
 
     $again->assertStatus(201);
     expect($again->json('message_id'))->toBe($first->json('message_id'))
@@ -374,12 +374,12 @@ it('FR-21: a repeated reply never runs the status change again — it says, tran
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
     $payload = ['body' => 'Need your account number.', 'idempotency_key' => 'fixture-key-r3', 'then' => 'pending_customer'];
 
-    composerPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
+    composerDoorPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
     // The ticket moves on: back to open (the customer wrote, or a colleague changed it).
-    composerPost($this, $actor, $conversation, 'transition', ['to' => 'open'])->assertOk();
+    composerDoorPost($this, $actor, $conversation, 'transition', ['to' => 'open'])->assertOk();
     $before = composerWrites($tenant);
 
-    $again = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $again = composerDoorPost($this, $actor, $conversation, 'reply', $payload);
 
     $again->assertStatus(201);
     expect($again->json('replayed'))->toBeTrue()
@@ -398,14 +398,14 @@ it('FR-22: a repeated reply writes nothing — a newer draft survives it', funct
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
     $payload = ['body' => 'First answer.', 'idempotency_key' => 'fixture-key-r4'];
 
-    composerPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
+    composerDoorPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
     $this->actingAs($actor, 'staff')->patchJson(
         'https://localhost/inbox/thread/'.$conversation->identifier().'/draft',
         ['body' => 'the next thought, half typed'],
     )->assertOk();
     $outbox = composerWrites($tenant)['outbox'];
 
-    $again = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $again = composerDoorPost($this, $actor, $conversation, 'reply', $payload);
 
     $again->assertStatus(201);
     expect($again->json('replayed'))->toBeTrue()
@@ -421,13 +421,13 @@ it('BR-02: a repeated reply is answered even after the conversation was blocked;
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
     $payload = ['body' => 'Sent before the block.', 'idempotency_key' => 'fixture-key-r5'];
 
-    $first = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $first = composerDoorPost($this, $actor, $conversation, 'reply', $payload);
     $first->assertStatus(201);
     asTenant($tenant, fn () => app(App\Domain\Conversations\Storage\ConversationRepository::class)->block($conversation->refresh()));
     $before = composerWrites($tenant)['messages'];
 
-    $again = composerPost($this, $actor, $conversation, 'reply', $payload);
-    $new = composerPost($this, $actor, $conversation, 'reply', ['body' => 'A new one.', 'idempotency_key' => 'fixture-key-r5b']);
+    $again = composerDoorPost($this, $actor, $conversation, 'reply', $payload);
+    $new = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'A new one.', 'idempotency_key' => 'fixture-key-r5b']);
 
     $again->assertStatus(201);
     expect($again->json('message_id'))->toBe($first->json('message_id'))
@@ -440,10 +440,10 @@ it('BR-02: a repeated reply is answered even after the conversation was blocked;
 it('T-03: a known key with a DIFFERENT text is refused 422 idempotency_key_reused — never answered with the old message, never a second row', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
 
-    composerPost($this, $actor, $conversation, 'reply', ['body' => 'First text', 'idempotency_key' => 'fixture-key-r6'])->assertStatus(201);
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'First text', 'idempotency_key' => 'fixture-key-r6'])->assertStatus(201);
     $before = composerWrites($tenant);
 
-    $changed = composerPost($this, $actor, $conversation, 'reply', ['body' => 'Changed text', 'idempotency_key' => 'fixture-key-r6']);
+    $changed = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Changed text', 'idempotency_key' => 'fixture-key-r6']);
 
     $changed->assertStatus(422);
     expect($changed->json('code'))->toBe('idempotency_key_reused')
@@ -459,10 +459,10 @@ it('T-03: a key that belongs to a colleague\'s message is refused 422 idempotenc
     grantPermissions($other, ['tickets.view', 'conversations.view', 'tickets.reply', 'tickets.note'], 'S31 Other Role');
     $payload = ['body' => 'Same text', 'idempotency_key' => 'fixture-key-r7'];
 
-    composerPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
+    composerDoorPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
     $before = composerWrites($tenant);
 
-    $theirs = composerPost($this, $other, $conversation, 'reply', $payload);
+    $theirs = composerDoorPost($this, $other, $conversation, 'reply', $payload);
 
     $theirs->assertStatus(422);
     expect($theirs->json('code'))->toBe('idempotency_key_reused')
@@ -475,10 +475,10 @@ it('T-03: a key that belongs to a colleague\'s message is refused 422 idempotenc
 it('Doc 06 EC-08 is unchanged for a NEW send: a new key on a resolved ticket still gets the question', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
 
-    composerPost($this, $actor, $conversation, 'reply', ['body' => 'Done.', 'idempotency_key' => 'fixture-key-r8', 'then' => 'resolve'])->assertStatus(201);
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Done.', 'idempotency_key' => 'fixture-key-r8', 'then' => 'resolve'])->assertStatus(201);
     $before = composerWrites($tenant)['messages'];
 
-    $new = composerPost($this, $actor, $conversation, 'reply', ['body' => 'One more thing', 'idempotency_key' => 'fixture-key-r8b']);
+    $new = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'One more thing', 'idempotency_key' => 'fixture-key-r8b']);
 
     $new->assertStatus(409);
     expect($new->json('code'))->toBe('reopen_confirmation_required')
@@ -508,11 +508,11 @@ it('FR-29 for notes: a note posted twice under one key is ONE note — same id, 
     asTenant($tenant, fn () => App\Models\User::factory()->create(['tenant_id' => $tenantId, 'name' => 'fixture.lead']));
     $payload = ['body' => 'Please look, @fixture.lead', 'idempotency_key' => 'fixture-note-key-1'];
 
-    $first = composerPost($this, $actor, $conversation, 'note', $payload);
+    $first = composerDoorPost($this, $actor, $conversation, 'note', $payload);
     $first->assertStatus(201);
     // In the testing environment a 2xx on this route WITHOUT its audit row and without
     // the no-op declaration is a 500 (DeclareAuditAction): the 201 is the proof.
-    $again = composerPost($this, $actor, $conversation, 'note', $payload);
+    $again = composerDoorPost($this, $actor, $conversation, 'note', $payload);
     $again->assertStatus(201);
 
     expect($again->json('message_id'))->toBe($first->json('message_id'))
@@ -535,11 +535,11 @@ it('FR-29 for notes: a note posted twice under one key is ONE note — same id, 
 it('T-03 for notes: a note key with a different text or a different author is refused 422 idempotency_key_reused; a note key never answers the reply door', function (): void {
     [$tenant, $conversation, $actor, $other] = composerPair();
 
-    $note = composerPost($this, $actor, $conversation, 'note', ['body' => 'internal one', 'idempotency_key' => 'fixture-note-key-2']);
+    $note = composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'internal one', 'idempotency_key' => 'fixture-note-key-2']);
     $note->assertStatus(201);
 
-    $changed = composerPost($this, $actor, $conversation, 'note', ['body' => 'internal changed', 'idempotency_key' => 'fixture-note-key-2']);
-    $theirs = composerPost($this, $other, $conversation, 'note', ['body' => 'internal one', 'idempotency_key' => 'fixture-note-key-2']);
+    $changed = composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'internal changed', 'idempotency_key' => 'fixture-note-key-2']);
+    $theirs = composerDoorPost($this, $other, $conversation, 'note', ['body' => 'internal one', 'idempotency_key' => 'fixture-note-key-2']);
 
     $changed->assertStatus(422);
     $theirs->assertStatus(422);
@@ -550,7 +550,7 @@ it('T-03 for notes: a note key with a different text or a different author is re
     });
 
     // The same key at the REPLY door is a new public message — a note is never its answer.
-    $reply = composerPost($this, $actor, $conversation, 'reply', ['body' => 'internal one', 'idempotency_key' => 'fixture-note-key-2']);
+    $reply = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'internal one', 'idempotency_key' => 'fixture-note-key-2']);
     $reply->assertStatus(201);
     expect($reply->json('replayed'))->toBeFalse()
         ->and($reply->json('message_id'))->not->toBe($note->json('message_id'));
@@ -563,8 +563,8 @@ it('T-03 for notes: a note key with a different text or a different author is re
 it('a note without a key behaves as before — two posts are two notes, each audited', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
 
-    $one = composerPost($this, $actor, $conversation, 'note', ['body' => 'the same words']);
-    $two = composerPost($this, $actor, $conversation, 'note', ['body' => 'the same words']);
+    $one = composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'the same words']);
+    $two = composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'the same words']);
 
     $one->assertStatus(201);
     $two->assertStatus(201);
@@ -579,7 +579,7 @@ it('SEC-03: the reply door refuses a waiting send that ANOTHER person queued —
     $before = composerWrites($tenant);
     $payload = ['body' => 'Queued earlier', 'idempotency_key' => 'fixture-key-o1', 'queued_by' => $other->identifier(), 'then' => 'resolve'];
 
-    $refused = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $refused = composerDoorPost($this, $actor, $conversation, 'reply', $payload);
     $unknown = $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/thread/'.Illuminate\Support\Str::uuid7().'/reply', $payload);
 
     $refused->assertStatus(409);
@@ -593,7 +593,7 @@ it('SEC-03: the note door refuses a waiting note that ANOTHER person queued — 
     [$tenant, $conversation, $actor, $other] = composerPair();
     $before = composerWrites($tenant, 'conversation.note_added');
 
-    $refused = composerPost($this, $actor, $conversation, 'note', ['body' => 'Queued note', 'idempotency_key' => 'fixture-key-o2', 'queued_by' => $other->identifier()]);
+    $refused = composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'Queued note', 'idempotency_key' => 'fixture-key-o2', 'queued_by' => $other->identifier()]);
 
     $refused->assertStatus(409);
     expect($refused->json('code'))->toBe('queued_send_owner_mismatch')
@@ -607,10 +607,10 @@ it('SEC-03: the refusal comes BEFORE the permission check — a second person wi
     $before = composerWrites($tenant);
     $payload = ['body' => 'Queued by the first person', 'idempotency_key' => 'fixture-key-o4', 'queued_by' => $actor->identifier()];
 
-    $reply = composerPost($this, $viewer, $conversation, 'reply', $payload);
-    $note = composerPost($this, $viewer, $conversation, 'note', $payload);
+    $reply = composerDoorPost($this, $viewer, $conversation, 'reply', $payload);
+    $note = composerDoorPost($this, $viewer, $conversation, 'note', $payload);
     // The same person's OWN send without the right is still simply forbidden.
-    $own = composerPost($this, $viewer, $conversation, 'reply', ['body' => 'mine', 'queued_by' => $viewer->identifier()]);
+    $own = composerDoorPost($this, $viewer, $conversation, 'reply', ['body' => 'mine', 'queued_by' => $viewer->identifier()]);
 
     $reply->assertStatus(409);
     $note->assertStatus(409);
@@ -624,9 +624,9 @@ it('SEC-03 and N-02: queued_by equal to the signed-in person, or absent, sends a
     $foreign = createTenant()->identifier();
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
 
-    $mine = composerPost($this, $actor, $conversation, 'reply', ['body' => 'one', 'queued_by' => $actor->identifier()]);
-    $plain = composerPost($this, $actor, $conversation, 'reply', ['body' => 'two']);
-    $smuggled = composerPost($this, $actor, $conversation, 'reply', ['body' => 'three', 'tenant_id' => $foreign]);
+    $mine = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'one', 'queued_by' => $actor->identifier()]);
+    $plain = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'two']);
+    $smuggled = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'three', 'tenant_id' => $foreign]);
 
     $mine->assertStatus(201);
     $plain->assertStatus(201);
@@ -640,14 +640,14 @@ it('SEC-03 and N-02: queued_by equal to the signed-in person, or absent, sends a
 it('FR-29: a changed text under a NEW key is a new message, and the answer says whether the earlier text arrived', function (): void {
     [$tenant, $conversation, $actor, $other] = composerPair();
 
-    $first = composerPost($this, $actor, $conversation, 'reply', ['body' => 'First text', 'idempotency_key' => 'fixture-key-s1']);
+    $first = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'First text', 'idempotency_key' => 'fixture-key-s1']);
     $first->assertStatus(201);
     $changedPayload = ['body' => 'Changed text', 'idempotency_key' => 'fixture-key-s2', 'supersedes' => 'fixture-key-s1'];
-    $changed = composerPost($this, $actor, $conversation, 'reply', $changedPayload);
-    $unknown = composerPost($this, $actor, $conversation, 'reply', ['body' => 'Third', 'idempotency_key' => 'fixture-key-s3', 'supersedes' => 'fixture-unknown-key']);
-    composerPost($this, $other, $conversation, 'reply', ['body' => 'Theirs', 'idempotency_key' => 'fixture-key-s4'])->assertStatus(201);
-    $colleague = composerPost($this, $actor, $conversation, 'reply', ['body' => 'Fourth', 'idempotency_key' => 'fixture-key-s5', 'supersedes' => 'fixture-key-s4']);
-    $repeat = composerPost($this, $actor, $conversation, 'reply', $changedPayload);
+    $changed = composerDoorPost($this, $actor, $conversation, 'reply', $changedPayload);
+    $unknown = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Third', 'idempotency_key' => 'fixture-key-s3', 'supersedes' => 'fixture-unknown-key']);
+    composerDoorPost($this, $other, $conversation, 'reply', ['body' => 'Theirs', 'idempotency_key' => 'fixture-key-s4'])->assertStatus(201);
+    $colleague = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Fourth', 'idempotency_key' => 'fixture-key-s5', 'supersedes' => 'fixture-key-s4']);
+    $repeat = composerDoorPost($this, $actor, $conversation, 'reply', $changedPayload);
 
     $arrived = ['key' => 'fixture-key-s1', 'arrived' => true, 'message_id' => $first->json('message_id')];
     $changed->assertStatus(201);
@@ -666,11 +666,11 @@ it('FR-29: a changed text under a NEW key is a new message, and the answer says 
 it('FR-29 for notes: a changed note under a new key is a new note and the answer says the first one arrived; a reply key tells the note door nothing', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
 
-    $first = composerPost($this, $actor, $conversation, 'note', ['body' => 'First note', 'idempotency_key' => 'fixture-note-s1']);
+    $first = composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'First note', 'idempotency_key' => 'fixture-note-s1']);
     $first->assertStatus(201);
-    $changed = composerPost($this, $actor, $conversation, 'note', ['body' => 'Changed note', 'idempotency_key' => 'fixture-note-s2', 'supersedes' => 'fixture-note-s1']);
-    composerPost($this, $actor, $conversation, 'reply', ['body' => 'A reply', 'idempotency_key' => 'fixture-reply-s3'])->assertStatus(201);
-    $crossed = composerPost($this, $actor, $conversation, 'note', ['body' => 'Third note', 'idempotency_key' => 'fixture-note-s4', 'supersedes' => 'fixture-reply-s3']);
+    $changed = composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'Changed note', 'idempotency_key' => 'fixture-note-s2', 'supersedes' => 'fixture-note-s1']);
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'A reply', 'idempotency_key' => 'fixture-reply-s3'])->assertStatus(201);
+    $crossed = composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'Third note', 'idempotency_key' => 'fixture-note-s4', 'supersedes' => 'fixture-reply-s3']);
 
     $changed->assertStatus(201);
     expect($first->json())->toHaveKey('superseded')
@@ -684,8 +684,8 @@ it('C-04: an over-long text is refused as JSON the page can read (422), never as
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
     $before = composerWrites($tenant);
 
-    $reply = composerPost($this, $actor, $conversation, 'reply', ['body' => str_repeat('a', 16385), 'idempotency_key' => 'fixture-key-v1']);
-    $note = composerPost($this, $actor, $conversation, 'note', ['body' => str_repeat('a', 16385), 'idempotency_key' => 'fixture-key-v2']);
+    $reply = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => str_repeat('a', 16385), 'idempotency_key' => 'fixture-key-v1']);
+    $note = composerDoorPost($this, $actor, $conversation, 'note', ['body' => str_repeat('a', 16385), 'idempotency_key' => 'fixture-key-v2']);
 
     expect([$reply->getStatusCode(), $reply->json('code')])->toBe([422, 'validation_failed'])
         ->and([$note->getStatusCode(), $note->json('code')])->toBe([422, 'validation_failed'])
@@ -698,12 +698,12 @@ it('T-03: a repeat of a reply whose lane push was lost puts it onto its lane aga
     $lane = App\Jobs\Conversations\EnqueueOutboundLane::class;
     $payload = ['body' => 'Pushed again when still queued', 'idempotency_key' => 'fixture-key-l1'];
 
-    $first = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $first = composerDoorPost($this, $actor, $conversation, 'reply', $payload);
     $first->assertStatus(201);
     Illuminate\Support\Facades\Queue::assertPushed($lane, 1);
 
     // The answer was a 500 after the commit (the queue was down): the page sends again.
-    $again = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $again = composerDoorPost($this, $actor, $conversation, 'reply', $payload);
     $again->assertStatus(201);
     expect($again->json('replayed'))->toBeTrue()
         ->and($again->json('message_id'))->toBe($first->json('message_id'));
@@ -712,21 +712,21 @@ it('T-03: a repeat of a reply whose lane push was lost puts it onto its lane aga
 
     // Once it has left the queue, a repeat pushes nothing.
     asTenant($tenant, fn () => DB::table('messages')->where('id', $first->json('message_id'))->update(['delivery_state' => 'sent']));
-    composerPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
+    composerDoorPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
     Illuminate\Support\Facades\Queue::assertPushed($lane, 2);
 });
 
 it('FR-29 ruling D: after TWO changes of a text the page names every key it never got an answer for — the one that arrived is found', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
-    composerPost($this, $actor, $conversation, 'reply', ['body' => 'First text', 'idempotency_key' => 'fixture-key-d1'])->assertStatus(201);
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'First text', 'idempotency_key' => 'fixture-key-d1'])->assertStatus(201);
 
-    $third = composerPost($this, $actor, $conversation, 'reply', [
+    $third = composerDoorPost($this, $actor, $conversation, 'reply', [
         'body' => 'Third text', 'idempotency_key' => 'fixture-key-d3', 'supersedes' => ['fixture-key-d2', 'fixture-key-d1'],
     ]);
-    $none = composerPost($this, $actor, $conversation, 'reply', [
+    $none = composerDoorPost($this, $actor, $conversation, 'reply', [
         'body' => 'Fourth text', 'idempotency_key' => 'fixture-key-d4', 'supersedes' => ['fixture-key-dx', 'fixture-key-dy'],
     ]);
-    $tooMany = composerPost($this, $actor, $conversation, 'reply', [
+    $tooMany = composerDoorPost($this, $actor, $conversation, 'reply', [
         'body' => 'Fifth text', 'idempotency_key' => 'fixture-key-d5', 'supersedes' => array_fill(0, 9, 'fixture-key-dz'),
     ]);
 
@@ -743,8 +743,8 @@ it('C-04: a text that is too long in BYTES (Amharic, three bytes a letter) is re
     $before = composerWrites($tenant);
     $long = str_repeat('ሰ', 6000); // 6,000 letters, 18,000 bytes
 
-    $note = composerPost($this, $actor, $conversation, 'note', ['body' => $long, 'idempotency_key' => 'fixture-key-b1']);
-    $reply = composerPost($this, $actor, $conversation, 'reply', ['body' => $long, 'idempotency_key' => 'fixture-key-b2']);
+    $note = composerDoorPost($this, $actor, $conversation, 'note', ['body' => $long, 'idempotency_key' => 'fixture-key-b1']);
+    $reply = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => $long, 'idempotency_key' => 'fixture-key-b2']);
 
     expect([$note->getStatusCode(), $note->json('code')])->toBe([422, 'validation_failed'])
         ->and([$reply->getStatusCode(), $reply->json('code')])->toBe([422, 'validation_failed'])
