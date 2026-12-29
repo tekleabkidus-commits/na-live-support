@@ -11,7 +11,9 @@ use App\Support\Flags\FeatureRegistry;
 use App\Support\I18n\TelemetricTranslator;
 use App\Support\Rbac\EffectivePermissions;
 use App\Support\Rbac\ResolvedEffectivePermissions;
+use App\Support\Redis\RenewingPhpRedisConnector;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Redis\RedisManager;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Translation\Translator;
 use Laravel\Sanctum\Sanctum;
@@ -23,6 +25,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // ADR 0043: every Redis connection is built by a connector whose connections
+        // renew a dead client in pipeline() and transaction() too. Under the driver name
+        // `phpredis`, so nothing else has to name it.
+        $this->callAfterResolving('redis', static function (RedisManager $redis): void {
+            $redis->extend('phpredis', fn (): RenewingPhpRedisConnector => new RenewingPhpRedisConnector);
+        });
+
         // Stateless by construction: it reads the CURRENT request from the
         // container on every call and caches nothing, so a long-lived instance
         // cannot serve one request's tenant to the next. See the class docblock

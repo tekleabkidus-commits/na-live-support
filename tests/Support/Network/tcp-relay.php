@@ -7,10 +7,15 @@ declare(strict_types=1);
 | <host>:<port> and back. Stopping this process is "the server is away" for its clients;
 | starting it again is "the server is back" — with the REAL server behind it untouched.
 |
-| php tcp-relay.php <listen-port> <target-host> <target-port>
+| php tcp-relay.php <listen-port> <target-host> <target-port> [<cut-file>]
+|
+| While the file <cut-file> exists, a request of a client is still passed on to the server,
+| and then the client is cut off WITHOUT the answer: "the server carried it out, the client
+| never heard of it".
 */
 
 [$listenPort, $targetHost, $targetPort] = [(int) $argv[1], (string) $argv[2], (int) $argv[3]];
+$cutFile = $argv[4] ?? null;
 
 $server = stream_socket_server("tcp://127.0.0.1:{$listenPort}", $errno, $error);
 if ($server === false) {
@@ -55,6 +60,12 @@ while (true) {
 
             $data = fread($socket, 65536);
             if ($data === '' || $data === false) {
+                fclose($client);
+                fclose($upstream);
+                unset($pairs[$key]);
+            } elseif ($socket === $client && $cutFile !== null && file_exists($cutFile)) {
+                fwrite($upstream, $data);
+                usleep(200_000);
                 fclose($client);
                 fclose($upstream);
                 unset($pairs[$key]);
