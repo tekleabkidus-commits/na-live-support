@@ -2601,7 +2601,9 @@ entries:
       limit, edit-window hard close
       (tests/Security/CsatSingleResponseTest.php); single-response row physics
       at step 2b (tests/Isolation/SlaGrantPhysicsTest.php). csat.sent|
-      received|expired events catalogued for Doc 15.
+      received|expired events catalogued for Doc 15. 2026-12-29 (ADR 0035): on
+      Telegram the capture is NOT BUILT, so no survey is sent there
+      (TriggerMatrixTest).
   - ac_ref: "Doc12 AC-09"
     suite_path: tests/Security/WebhookEgressTest.php
     type: automated

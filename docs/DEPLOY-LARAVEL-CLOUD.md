@@ -339,6 +339,8 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
 - Run `php artisan ops:doctor` once a day in the pilot, and always after a deploy.
 - **A new version:** press **Deploy**. Customers do not notice it. The deploy runs the table updates.
 - **Logs** are kept for 7 days on the Growth plan.
+- **Once, after the version of 2026-12-29:** `php artisan tickets:repair-departments` gives old tickets the department of their
+  queue. It prints one line per company, and `finished: N tenant(s), 0 failed` at the end. It can be run again without harm.
 
 | What you see | What to do |
 |---|---|

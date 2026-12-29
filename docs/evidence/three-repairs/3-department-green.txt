@@ -1,0 +1,33 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Feature\Tickets\DepartmentFollowsQueueTest
+  ✓ it placement fills an EMPTY department from the queue — without a s… 1.54s  
+  ✓ it the emergency path (the engine failed, FS-04) fills the departme… 0.08s  
+  ✓ it a transfer still decides the department                           0.32s  
+  ✓ it Doc 08 BR-03: a ticket placed in the gambling-help queue gets NO… 0.12s  
+  ✓ it Doc 03 FR-06: with nobody online, a new ticket is visible to the… 0.78s  
+  ✓ it Doc 03 FR-06: with nobody online, a new ticket is visible to the… 0.71s  
+  ✓ it the queue placement refreshes the list row and both searches: th… 1.56s  
+  ✓ it FR-15: routing can now GIVE a new ticket to a department-scoped…  0.22s  
+
+   PASS  Tests\Feature\Tickets\DepartmentRepairTest
+  ✓ it fills open and closed tickets, leaves the others alone and says…  0.22s  
+  ✓ it refreshes every copy: the list row, a department's own cached li… 1.43s  
+  ✓ it finishes the work of a run that stopped after the tickets were f… 0.11s  
+  ✓ it visits every company, a SUSPENDED one too, each with its own dep… 0.24s  
+
+   PASS  Tests\Security\TicketDepartmentOneDoorTest
+  ✓ it can see a planted department writer — the positive control with…  0.03s  
+  ✓ it can see a planted department writer — the positive control with…  0.04s  
+  ✓ it can see a planted department writer — the positive control with…  0.03s  
+  ✓ it can see a planted department writer — the positive control with…  0.04s  
+  ✓ it can see a planted department writer — the positive control with…  0.03s  
+  ✓ it can see a planted department writer — the positive control with…  0.03s  
+  ✓ it does not take a read, or another table, for a writer with datase… 0.03s  
+  ✓ it does not take a read, or another table, for a writer with datase… 0.03s  
+  ✓ it does not take a read, or another table, for a writer with datase… 0.03s  
+  ✓ it exactly four files under app/ write tickets.department_id: creat… 0.28s  
+
+  Tests:    22 passed (73 assertions)
+  Duration: 7.98s
+
