@@ -97,6 +97,16 @@ test('J09 + J01–J03: the list, create (key ONCE), the editor chrome, the inlin
     await expect(light.locator('.nlw-greeting')).toBeVisible({ timeout: 20000 });
     await expect(dark.locator('.nlw-greeting')).toBeVisible({ timeout: 20000 });
     expect(await dark.locator('html').getAttribute('data-theme')).toBe('dark');
+    // a preview that loads while the operator types leaves the keyboard in the editor's field
+    await page.getByTestId('wd-brand-custom').focus();
+    const reload = page.waitForResponse((r) => r.url().includes('/preview?theme=light'));
+    await page
+        .getByTestId('wd-preview-light')
+        .evaluate((el: HTMLIFrameElement) => el.contentWindow!.location.reload());
+    await reload;
+    await expect(light.locator('.nlw-greeting')).toBeVisible({ timeout: 20000 });
+    await page.waitForTimeout(500); // longer than the panel's first effects take
+    await expect(page.getByTestId('wd-brand-custom')).toBeFocused();
     await page.getByTestId('wd-preview-mobile').click();
     await expect(page.getByTestId('wd-preview')).toHaveAttribute('data-frame', 'mobile');
     await page.getByTestId('wd-preview-desktop').click();
@@ -202,7 +212,9 @@ test('J04–J05: Content (am incomplete gate, shortcuts builder, tab toggles) an
     await expect(
         page.getByTestId('wd-history').locator('.wd-history-row[data-status=live]'),
     ).toContainText('v3');
-    const patched = page.waitForResponse((r) => r.url().includes('/admin/widgets/api/') && r.request().method() === 'PATCH');
+    const patched = page.waitForResponse(
+        (r) => r.url().includes('/admin/widgets/api/') && r.request().method() === 'PATCH',
+    );
     await page.getByTestId('wd-test-mode').locator('input').check();
     expect((await patched).ok()).toBe(true);
     await page.goto('/admin/widgets');
@@ -212,7 +224,9 @@ test('J04–J05: Content (am incomplete gate, shortcuts builder, tab toggles) an
 
     // J06: Install — the shown-once line, the CSP block, the domains through the matcher, the secret
     await page.goto(`/admin/widgets/${id}/edit?tab=install`);
-    await expect(page.getByTestId('wd-snippet')).toContainText(/\/w\/[a-z0-9]{12}\.[a-f0-9]{64}\.js/); // RIDER 2: the drawn snippet, at any time
+    await expect(page.getByTestId('wd-snippet')).toContainText(
+        /\/w\/[a-z0-9]{12}\.[a-f0-9]{64}\.js/,
+    ); // RIDER 2: the drawn snippet, at any time
     expect(await page.getByTestId('wd-snippet-shown-once').count()).toBe(0);
     await expect(page.getByTestId('wd-csp')).toContainText('script-src');
     await expect(page.getByTestId('wd-csp')).toContainText('frame-src');

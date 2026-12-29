@@ -15,6 +15,7 @@ async function openPanel(page: import('@playwright/test').Page) {
     const panel = page.frameLocator('iframe#nlw-panel');
     await expect(panel.locator('[role=dialog]')).toHaveCount(1);
     await expect(panel.locator('.nlw-greeting')).toBeVisible();
+    await expect(panel.locator('[role=dialog] :focus')).toHaveCount(1); // opening moves focus inside (§13): the last step of it
     return panel;
 }
 
@@ -30,7 +31,7 @@ test('B05/B06 + §13: the panel is a modal dialog with a persona header, three t
         .locator('[role=dialog]')
         .evaluate((el) => el.contains(el.ownerDocument.activeElement));
     expect(focusedInside).toBe(true);
-    await panel.locator('[role=dialog]').press('Escape');
+    await page.keyboard.press('Escape'); // to whatever has focus: press() on the dialog would focus it first
     await expect
         .poll(() => page.locator('iframe#nlw-panel').getAttribute('aria-hidden'))
         .toBe('true');

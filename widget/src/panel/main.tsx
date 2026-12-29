@@ -22,6 +22,7 @@ import {
     boot,
     config,
     envelope,
+    focusOnOpen,
     frameKind,
     helpArticle,
     host,
@@ -581,7 +582,12 @@ function dismissProactive(): void {
     post('launcher-size', { card: false });
 }
 
+let opening = false;
 function openPanel(): void {
+    if (!open.value) {
+        opening = true;
+        post('focus-probe'); // EC-05: the host may open it while the visitor types — the answer is `focus-state`
+    }
     open.value = true;
     if (proactive.value) {
         proactive.value = null;
@@ -596,7 +602,9 @@ function openPanel(): void {
 }
 
 function closePanel(): void {
+    opening = false;
     open.value = false;
+    (document.activeElement as HTMLElement | null)?.blur(); // the frame is gone from view: no key may land in it
     post('size', { open: false, sheet: false });
     post('event', { name: 'close' });
 }
@@ -635,6 +643,10 @@ function onLoaderMessage(ev: MessageEvent): void {
     }
     if (data.type === 'focus-state' && frameKind.value === 'panel') {
         const typing = !!(data.data as { typing?: boolean } | null)?.typing;
+        if (opening) {
+            opening = false;
+            if (!typing) focusOnOpen.value += 1;
+        }
         if (!pendingProactive) return;
         if (typing) {
             window.setTimeout(() => post('focus-probe'), 1500); // re-ask until the field loses focus

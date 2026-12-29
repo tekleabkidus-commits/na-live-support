@@ -42,6 +42,9 @@ export const sheet = computed(
     () => (hostViewport.value ? hostViewport.value.width : window.innerWidth) < 480,
 );
 
+/** §13 / EC-05: counts the openings after which the panel takes focus — not while a field of the host page has it. */
+export const focusOnOpen = signal(0);
+
 export const tabsShown = computed(() => {
     const c = config.value?.config.content.tabs;
     return c ? c.home || c.help : true; // B09: with Home and Help both off there is no tab bar
