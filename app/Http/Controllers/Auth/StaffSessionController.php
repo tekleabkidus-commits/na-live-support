@@ -268,6 +268,10 @@ final class StaffSessionController extends Controller
             // remember cookie withheld from attempt() is issued here (FR-13).
             // FR-13: issued with the absolute limit as its life.
             app(RememberLimit::class)->signIn($user);
+        } else {
+            // FR-13: this person did not ask to be remembered. Remember
+            // cookies an earlier person left in this browser go.
+            app(RememberLimit::class)->forget();
         }
 
         return $this->establisher->establish($request, $user);
@@ -281,17 +285,7 @@ final class StaffSessionController extends Controller
         // out": there is nobody to sign out, and that is a success — the
         // person wanted to be signed out and is.
         if (! $user instanceof User) {
-            // Nothing changed, so there is nothing to audit: the session's
-            // end was not this request's doing (DeclareAuditAction's
-            // documented noop path).
-            $request->attributes->set('audit.noop', true);
-            app(RememberLimit::class)->forget();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-
-            return $request->expectsJson()
-                ? new JsonResponse(['status' => 'signed_out'])
-                : redirect('/');
+            return $this->signOutWithNobodySignedIn($request);
         }
 
         // FR-12/FR-13: "Remember me" ends FIRST — before the session is
@@ -317,6 +311,47 @@ final class StaffSessionController extends Controller
         $this->withinTenant($user->tenantId(), static function (): void {
             auth('staff')->logout();
         });
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return $request->expectsJson()
+            ? new JsonResponse(['status' => 'signed_out'])
+            : redirect('/');
+    }
+
+    /**
+     * "Sign out" pressed when the session had already ended (FR-11). The
+     * person wanted to be signed out and is: a success. What the browser may
+     * still hold is "Remember me" — both its cookies are dropped, and when
+     * they still name their owner, that person's "Remember me" ends (FR-13).
+     */
+    private function signOutWithNobodySignedIn(Request $request): JsonResponse|RedirectResponse
+    {
+        $remember = app(RememberLimit::class);
+        $owner = $remember->owner($request);
+        $token = $remember->presentedToken($request);
+        $ended = false;
+
+        if ($owner !== null && $token !== null) {
+            $this->withinTenant($owner['tenant_id'], function () use ($owner, $token, $request, &$ended): void {
+                $user = User::query()->find($owner['user_id']);
+                $stored = $user instanceof User ? (string) $user->getRememberToken() : '';
+                if (! $user instanceof User || $stored === '' || ! hash_equals($stored, $token)) {
+                    return;
+                }
+
+                $this->revoker->endRememberMe($user->tenantId(), $user->identifier());
+                $this->recorder->loggedOut($user, $request);
+                $ended = true;
+            });
+        }
+        if (! $ended) {
+            // Nothing changed on the server, so there is nothing to audit
+            // (DeclareAuditAction's documented noop path).
+            $request->attributes->set('audit.noop', true);
+        }
+
+        $remember->forget();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 

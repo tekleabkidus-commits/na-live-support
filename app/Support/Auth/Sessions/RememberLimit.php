@@ -30,6 +30,9 @@ final class RememberLimit
 {
     public const COOKIE = 'na_remember_since';
 
+    /** Session mark: the remember cookie started this session for a request nobody made (EnforceSessionLifetime ends it). */
+    public const STARTED_BY_THE_PAGE = 'auth.remember_started_by_the_page';
+
     public function __construct(private readonly SessionLifetimePolicy $policy) {}
 
     /**
@@ -48,7 +51,7 @@ final class RememberLimit
 
         Cookie::queue(cookie(
             name: self::COOKIE,
-            value: $user->identifier().'|'.CarbonImmutable::now()->getTimestamp(),
+            value: $user->tenantId().'|'.$user->identifier().'|'.CarbonImmutable::now()->getTimestamp(),
             minutes: $minutes,
             secure: true,
             httpOnly: true,
@@ -65,11 +68,11 @@ final class RememberLimit
         }
 
         $parts = explode('|', $value);
-        if (count($parts) !== 2 || ! hash_equals($user->identifier(), $parts[0]) || ! ctype_digit($parts[1])) {
+        if (count($parts) !== 3 || ! hash_equals($user->identifier(), $parts[1]) || ! ctype_digit($parts[2])) {
             return null;
         }
 
-        $since = CarbonImmutable::createFromTimestampUTC((int) $parts[1]);
+        $since = CarbonImmutable::createFromTimestampUTC((int) $parts[2]);
 
         // A time in the future was not written by signIn().
         return $since->greaterThan(CarbonImmutable::now()) ? null : $since;
@@ -87,8 +90,44 @@ final class RememberLimit
             return;
         }
 
+        // FR-11: the remember cookie answers a PERSON. A request the page made
+        // by itself must not start a session; this one is ended at once.
+        if (\App\Http\Middleware\EnforceSessionLifetime::askedByThePage($request)) {
+            $request->session()->put(self::STARTED_BY_THE_PAGE, true);
+        }
+
         $since = $this->since($request, $user) ?? CarbonImmutable::createFromTimestampUTC(0);
         $request->session()->put(SessionLifetimePolicy::ESTABLISHED_AT, $since->toIso8601String());
+    }
+
+    /**
+     * Whose "Remember me" this browser holds — read from the sign-in-time
+     * cookie, which needs no session and no tenant hint. Used by sign-out when
+     * nobody is signed in any more.
+     *
+     * @return array{tenant_id: string, user_id: string}|null
+     */
+    public function owner(Request $request): ?array
+    {
+        $value = $request->cookie(self::COOKIE);
+        $parts = is_string($value) ? explode('|', $value) : [];
+
+        return count($parts) === 3 && $parts[0] !== '' && $parts[1] !== ''
+            ? ['tenant_id' => $parts[0], 'user_id' => $parts[1]]
+            : null;
+    }
+
+    /** The token inside this request's remember cookie, or null. */
+    public function presentedToken(Request $request): ?string
+    {
+        $guard = auth('staff');
+        $value = $guard instanceof SessionGuard ? $request->cookies->get($guard->getRecallerName()) : null;
+        if (! is_string($value) || $value === '') {
+            return null;
+        }
+        $recaller = new \Illuminate\Auth\Recaller($value);
+
+        return $recaller->valid() ? $recaller->token() : null;
     }
 
     /** The browser drops both cookies of "Remember me". */

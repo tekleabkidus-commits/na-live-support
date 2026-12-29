@@ -201,17 +201,18 @@ test('item 5: sign-out works for a person who ticked "Remember me", and the reme
     context,
 }) => {
     await openInbox(page, true);
-    const before = (await context.cookies()).find((c) => c.name.startsWith('remember_'));
-    expect(before, 'the remember cookie was issued at sign-in').toBeTruthy();
+    // Both cookies of "Remember me": the remember cookie and the sign-in-time cookie.
+    const held = (await context.cookies()).filter(
+        (c) => c.name.startsWith('remember_') || c.name === 'na_remember_since',
+    );
+    expect(held, 'both remember cookies were issued at sign-in').toHaveLength(2);
 
     await page.getByTestId('profile-menu').click();
     await page.getByTestId('account-sign-out').click();
     await page.waitForURL((url) => url.pathname.startsWith('/login'));
 
     // Put the OLD remember cookie back, as a thief holding a copy would.
-    if (before) {
-        await context.addCookies([before]);
-    }
+    await context.addCookies(held);
     await page.goto('/inbox');
     await expect(page).toHaveURL(/\/login/);
 });
@@ -369,4 +370,55 @@ test("FR-11 ruling: an inbox left open — only the page's own requests, nobody 
 
     await page.goto('/inbox');
     await expect(page).toHaveURL(/\/login/);
+});
+
+test('second review 4: while a sign-out is on its way the page does not reload itself — the waiting replies are deleted and the person lands on the sign-in page', async ({
+    page,
+    context,
+}) => {
+    await queueOneReply(page, context);
+    await page.route('**/inbox/thread/*/reply', (route) =>
+        route.request().method() === 'POST' ? route.abort() : route.continue(),
+    );
+    await context.setOffline(false);
+
+    // The sign-out answer is slow; meanwhile the page hears that its session ended.
+    await page.route('**/logout', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+        await route.continue();
+    });
+    await page.getByTestId('profile-menu').click();
+    await page.getByTestId('account-sign-out').click();
+    await page.getByTestId('account-sign-out-anyway').click();
+    await page.route('**/inbox/sync**', (route) => route.fulfill({ status: 401, body: '{}' }));
+    await page.evaluate(() => {
+        window.__inboxOffline.setJitterMax(0);
+        window.__inboxOffline.drop();
+    });
+
+    await page.waitForURL((url) => url.pathname.startsWith('/login'), { timeout: 15_000 });
+    const stores = await page.evaluate(async () =>
+        (await indexedDB.databases()).map((d) => d.name),
+    );
+    expect(stores).not.toContain('inbox-send-queue');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.goto('/inbox');
+    await expect(page).toHaveURL(/\/login/);
+});
+
+test("second review 5: a button pressed without mouse or key (a screen reader, voice control) is the person's action — its request is not marked as the page's own", async ({
+    page,
+}) => {
+    await openInbox(page);
+    // Longer than the time a request can still follow the last touch.
+    await page.waitForTimeout(11_000);
+
+    const listRequest = page.waitForRequest((request) =>
+        new URL(request.url()).pathname.startsWith('/inbox/list'),
+    );
+    // A click EVENT only: no pointer, no key — what assistive software sends.
+    await page.evaluate(() =>
+        document.querySelector<HTMLElement>('[data-view="unassigned"]')?.click(),
+    );
+    expect((await listRequest).headers()['x-background-request']).toBeUndefined();
 });

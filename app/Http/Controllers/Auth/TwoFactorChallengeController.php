@@ -187,6 +187,8 @@ final class TwoFactorChallengeController extends Controller
                 app(\App\Support\Auth\Sessions\RememberLimit::class)->signIn($user);
             } else {
                 auth('staff')->login($user);
+                // FR-13: remember cookies an earlier person left in this browser go.
+                app(\App\Support\Auth\Sessions\RememberLimit::class)->forget();
             }
 
             return app(Pipeline::class)

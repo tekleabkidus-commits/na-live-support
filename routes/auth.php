@@ -132,10 +132,14 @@ Route::middleware(['guest:staff', 'throttle:auth-ip'])->group(function (): void 
         ->name('auth.invitation.resend');
 });
 
+// Sign-out needs no signed-in person (FR-12/FR-13): when the session has run
+// out, the browser may still hold "Remember me", and Sign out must end that.
+// The CSRF check of the web group stays.
+Route::post('logout', [StaffSessionController::class, 'destroy'])
+    ->middleware('audit:auth.logout')
+    ->name('auth.logout');
+
 Route::middleware('auth:staff')->group(function (): void {
-    Route::post('logout', [StaffSessionController::class, 'destroy'])
-        ->middleware('audit:auth.logout')
-        ->name('auth.logout');
 
     // FR-12: profile → Security. The PAGE is a shell — the sessions table and
     // its actions go through /api/staff/security/* (routes/api.php), which

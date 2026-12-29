@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { signingOut } from '@/lib/sessionState';
 import SignedOutBar from '@/Components/Account/SignedOutBar.vue';
 // B1-S01 — the inbox shell (S07 step 8). Doc 07 FR-01/FR-02/FR-03, AC-01.
 //
@@ -298,7 +299,11 @@ onMounted(() => {
         onSynced: live.onSynced,
         listen: live.listen,
         onCaughtUp: live.onCaughtUp,
-        onSignedOut: () => window.location.reload(),
+        // Not while the person's own sign-out is on its way: that one clears
+        // the device and opens the sign-in page itself (SEC-03).
+        onSignedOut: () => {
+            if (!signingOut.value) window.location.reload();
+        },
         announce: announceOffline,
         onFlushed: (conversationId) => {
             if (activeThread.value === conversationId) {

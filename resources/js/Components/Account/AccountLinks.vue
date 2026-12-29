@@ -6,6 +6,7 @@
 // replies still waiting to be sent is told before they are deleted.
 // (The offline code is loaded only at the click, so admin screens do not
 // carry it.)
+import { signingOut } from '@/lib/sessionState';
 import { ref } from 'vue';
 import { useAccountNav } from './accountNav';
 
@@ -41,6 +42,7 @@ async function signOut(confirmed = false): Promise<void> {
             if (waiting.value > 0) return; // the person decides (template below)
         }
         waiting.value = 0;
+        signingOut.value = true; // the page must not reload itself meanwhile
         const response = await fetch('/logout', {
             method: 'POST',
             headers: { Accept: 'application/json', 'X-XSRF-TOKEN': xsrfToken() },
@@ -63,6 +65,7 @@ async function signOut(confirmed = false): Promise<void> {
         failed.value = true;
     } finally {
         busy.value = false;
+        signingOut.value = false; // only reached when the person stays on this page
     }
 }
 </script>

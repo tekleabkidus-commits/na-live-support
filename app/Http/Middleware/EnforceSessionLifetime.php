@@ -70,22 +70,32 @@ final class EnforceSessionLifetime
         $establishedAt = $this->timestamp($session->get(SessionLifetimePolicy::ESTABLISHED_AT));
         $lastActivityAt = $this->timestamp($session->get(SessionLifetimePolicy::LAST_ACTIVITY_AT));
 
-        if ($this->policy->hasExpired($establishedAt, $lastActivityAt, $now)) {
+        // FR-11: a session the remember cookie started for a request NOBODY
+        // made is not a sign-in. It ends here like an idle one; "Remember me"
+        // itself stays, for the person.
+        $startedByThePage = $session->pull(RememberLimit::STARTED_BY_THE_PAGE) === true;
+        $byThePage = self::askedByThePage($request);
+
+        if ($startedByThePage || $this->policy->hasExpired($establishedAt, $lastActivityAt, $now)) {
             // FR-13: "Remember me" lives to the ABSOLUTE limit of the full
             // sign-in and not longer. It ends here — before any page is told —
             // when that limit is what expired; and it may start no new session
             // in the rest of this request unless it can still show a full
             // sign-in inside the limit (RememberLimit). An idle expiry leaves
             // a remember cookie that can show that able to sign in again.
-            if ($this->policy->exceededAbsolute($establishedAt, $now)) {
-                $this->revoker->endRememberMe($user->tenantId(), $user->identifier());
-            }
             $guard = auth('staff');
             $since = $this->remember->since($request, $user);
-            if ($since === null || $this->policy->exceededAbsolute($since, $now)) {
-                if ($guard instanceof \Illuminate\Auth\SessionGuard) {
-                    $request->cookies->remove($guard->getRecallerName());
-                }
+            $backed = $since !== null && ! $this->policy->exceededAbsolute($since, $now);
+            if (! $startedByThePage && $this->policy->exceededAbsolute($establishedAt, $now)) {
+                $this->revoker->endRememberMe($user->tenantId(), $user->identifier());
+            }
+            // The rest of THIS request must not sign in again by the remember
+            // cookie when the page asked by itself, or when the cookie cannot
+            // show a full sign-in inside the limit.
+            if (($byThePage || ! $backed) && $guard instanceof \Illuminate\Auth\SessionGuard) {
+                $request->cookies->remove($guard->getRecallerName());
+            }
+            if (! $backed) {
                 $this->remember->forget();
             }
 
@@ -146,7 +156,7 @@ final class EnforceSessionLifetime
         // above like any other, and stops here: it moves neither the idle
         // clock nor the devices screen's "last active". The one exception is
         // a session with no activity mark yet — the clock must start.
-        if ($lastActivityAt !== null && $this->pageAskedByItself($request)) {
+        if ($lastActivityAt !== null && $byThePage) {
             return $next($request);
         }
 
@@ -169,7 +179,7 @@ final class EnforceSessionLifetime
      * OWN session alive, exactly as before this rule — it gains nothing over
      * clicking — so the mark needs no protection.
      */
-    private function pageAskedByItself(Request $request): bool
+    public static function askedByThePage(Request $request): bool
     {
         return $request->headers->get(self::BACKGROUND_HEADER) === '1'
             || $request->routeIs(...self::BACKGROUND_ROUTES)

@@ -6,6 +6,15 @@ import { ref } from 'vue';
 export const signedOut = ref(false);
 
 /**
+ * True while the person's own "Sign out" is on its way to the server. The
+ * session ends on the server BEFORE the answer arrives, and the page hears of
+ * it at once (live feed, a refused poll). It must not reload itself then: the
+ * sign-out still has to remove this person's work from the device (Doc 07
+ * SEC-03) and open the sign-in page.
+ */
+export const signingOut = ref(false);
+
+/**
  * True when an answer means "you are not signed in": 401, an expired page
  * token (419), or — what the web doors really do — a redirect that ended on
  * the sign-in page.
@@ -47,7 +56,9 @@ export const BACKGROUND_REQUEST: Readonly<Record<string, string>> = { 'X-Backgro
  * it within this time is theirs.
  */
 const QUIET_AFTER_MS = 10_000;
-const INPUTS = ['pointerdown', 'keydown', 'input', 'wheel', 'touchmove'] as const;
+// 'click' is in the list for people who press a button with no pointer and no
+// key: a screen reader, voice control and switch access send only the click.
+const INPUTS = ['pointerdown', 'keydown', 'click', 'input', 'wheel', 'touchmove'] as const;
 let lastInputAt = 0;
 let marking = false;
 

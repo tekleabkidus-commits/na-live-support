@@ -26,6 +26,17 @@ use Symfony\Component\HttpFoundation\Cookie;
 |--------------------------------------------------------------------------
 */
 
+// The REAL session store for every test in this file. The suite's default
+// (array) keeps no session from one request to the next, so a "browser" that
+// carries its cookies would sign in through the remember cookie every time.
+// Set before anything resolves the session, so the guard uses the same store.
+beforeEach(function (): void {
+    config(['session.driver' => 'tenant-redis']);
+    app('session')->forgetDrivers();
+    app()->forgetInstance('session.store');
+    app('auth')->forgetGuards();
+});
+
 /** @return array{0: App\Models\Tenant, 1: User} */
 function signInRepairUser(string $email, array $attributes = []): array
 {
@@ -52,6 +63,14 @@ function signInRepairForget(): void
     // that it already tried the remember cookie once, and a second request in
     // the same process would then never try it again — a false "signed out".
     app('auth')->forgetGuards();
+    // The test framework keeps every cookie a test ever handed it and sends
+    // them all again with the next request — also the ones a test took out of
+    // its "browser". Emptied here, so a request carries exactly what the test
+    // gives it.
+    $case = test()->target ?? test();
+    foreach (['unencryptedCookies', 'defaultCookies'] as $kept) {
+        (new ReflectionProperty($case, $kept))->setValue($case, []);
+    }
 }
 
 /** The stored remember token, read on the test's own connection under the user's tenant. */
@@ -148,7 +167,7 @@ it('a guest answer and a refused answer carry NO tenant hint — only a signed-i
 
 it('FR-13: sign-out works for a person who ticked "Remember me" — no error, and the old remember cookie is dead afterwards', function (): void {
     [, $user] = signInRepairUser('remembered-out@fixture.example');
-    [$recallerName, $recaller, $hint] = signInRepairRemembered('remembered-out@fixture.example');
+    [$recallerName, $recaller, $hint, $since] = signInRepairRemembered('remembered-out@fixture.example');
 
     $before = signInRepairToken($user);
     expect($before)->not->toBe('');
@@ -166,7 +185,9 @@ it('FR-13: sign-out works for a person who ticked "Remember me" — no error, an
     expect(signInRepairToken($user))->not->toBe($before, 'sign-out left the remember token as it was');
 
     signInRepairForget();
+    // A copy of EVERYTHING the browser held — also the sign-in-time cookie.
     test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
+        ->withUnencryptedCookie(RememberLimit::COOKIE, $since)
         ->withUnencryptedCookie($recallerName, (string) $recaller->getValue())
         ->withUnencryptedCookie(TenantHint::COOKIE, (string) $hint->getValue())
         ->get('https://localhost/security')
@@ -204,7 +225,7 @@ it('FR-12/FR-13: after a forced sign-out EVERYWHERE the old remember cookie sign
 
 it('FR-12: signing ONE device out also ends "Remember me" — the remember cookie that device holds signs nobody in', function (): void {
     [, $user] = signInRepairUser('one-device@fixture.example');
-    [$recallerName, $recaller, $hint] = signInRepairRemembered('one-device@fixture.example');
+    [$recallerName, $recaller, $hint, $since] = signInRepairRemembered('one-device@fixture.example');
 
     // Another device of the same person is live; the person signs it out
     // through the REAL devices-screen door.
@@ -221,7 +242,9 @@ it('FR-12: signing ONE device out also ends "Remember me" — the remember cooki
         ->assertOk()->assertJsonPath('status', 'revoked');
     signInRepairForget();
 
+    // The device presents EVERYTHING it holds — also the sign-in-time cookie.
     test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
+        ->withUnencryptedCookie(RememberLimit::COOKIE, $since)
         ->withUnencryptedCookie($recallerName, (string) $recaller->getValue())
         ->withUnencryptedCookie(TenantHint::COOKIE, (string) $hint->getValue())
         ->get('https://localhost/security')
@@ -289,7 +312,9 @@ function signInRepairVisit(array &$jar, string $method = 'GET', string $uri = '/
     signInRepairForget();
     $browser = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->withUnencryptedCookies($jar);
     $response = match (true) {
-        $json => $browser->getJson('https://localhost'.$uri),
+        // withCredentials: the framework's JSON test requests send NO cookies without it.
+        $json && $method === 'POST' => $browser->withCredentials()->postJson('https://localhost'.$uri),
+        $json => $browser->withCredentials()->getJson('https://localhost'.$uri),
         $method === 'POST' => $browser->post('https://localhost'.$uri),
         default => $browser->get('https://localhost'.$uri),
     };
@@ -320,10 +345,6 @@ function signInRepairClock(CarbonImmutable $now): void
  */
 function signInRepairRememberedJar(string $email, CarbonImmutable $at): array
 {
-    // The REAL session store (the suite's default keeps no session between
-    // requests): the browser's session is carried from request to request.
-    config(['session.driver' => 'tenant-redis']);
-    app('session')->forgetDrivers();
     signInRepairClock($at);
     signInRepairForget();
     $login = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
@@ -515,4 +536,74 @@ it('FR-11: "Sign out" on a session that has already ended answers a normal succe
     expect($out->getStatusCode())->toBe(200, 'sign-out on an ended session did not answer a success: '.($out->exception?->getMessage() ?? ''));
     $out->assertJsonPath('status', 'signed_out');
     expect(auth('staff')->check())->toBeFalse();
+});
+
+// ── Second review of 2026-12-29 ─────────────────────────────────────────────
+
+it('FR-11/FR-13: with "Remember me", a page that only asks by itself is signed out at the idle limit — the remember cookie answers a person, never the page', function (): void {
+    signInRepairUser('remember-quiet@fixture.example');
+    $start = CarbonImmutable::parse('2026-12-29T08:00:00Z');
+    $jar = signInRepairRememberedJar('remember-quiet@fixture.example', $start);
+
+    foreach ([2, 4, 6] as $hour) {
+        signInRepairClock($start->addHours($hour));
+        signInRepairVisit($jar, 'POST', '/inbox/status/heartbeat', true)->assertOk();
+    }
+
+    // The idle limit: the page's own heartbeat finds the session idle and ends it…
+    signInRepairClock($start->addHours(8)->addMinute());
+    expect(signInRepairVisit($jar, 'POST', '/inbox/status/heartbeat', true)->isOk())->toBeFalse('the heartbeat that found the idle session was answered as signed in');
+    // …and no later request of the page starts a new one, with or without the old session cookie.
+    expect(signInRepairVisit($jar, 'POST', '/inbox/status/heartbeat', true)->isOk())->toBeFalse('the page signed itself in again with the remember cookie');
+    expect(signInRepairVisit($jar, 'GET', '/inbox/sync', true)->isOk())->toBeFalse();
+    unset($jar[(string) config('session.cookie')]);
+    expect(signInRepairVisit($jar, 'POST', '/inbox/status/heartbeat', true)->isOk())->toBeFalse('the page signed itself in again with the remember cookie');
+    expect(auth('staff')->check())->toBeFalse();
+
+    // POSITIVE CONTROL: the PERSON comes back, and "Remember me" lets them in (FR-13).
+    signInRepairVisit($jar)->assertOk();
+});
+
+it('FR-12/FR-13: "Sign out" works with no signed-in person left — both remember cookies are dropped and the remember cookie is dead', function (): void {
+    [, $user] = signInRepairUser('out-late@fixture.example');
+    $jar = signInRepairRememberedJar('out-late@fixture.example', CarbonImmutable::parse('2026-12-29T08:00:00Z'));
+    $copy = $jar;
+    $before = signInRepairToken($user);
+    $guard = auth('staff');
+    assert($guard instanceof SessionGuard);
+    $recallerName = $guard->getRecallerName();
+
+    // Thirteen hours later: the session and the tenant hint have run out in the browser.
+    signInRepairClock(CarbonImmutable::parse('2026-12-29T21:00:00Z'));
+    unset($jar[(string) config('session.cookie')], $jar[TenantHint::COOKIE]);
+
+    $out = signInRepairVisit($jar, 'POST', '/logout', true);
+    expect($out->getStatusCode())->toBe(200, 'sign-out did not answer a success: '.($out->exception?->getMessage() ?? ''));
+    expect($jar)->not->toHaveKey($recallerName)->not->toHaveKey(RememberLimit::COOKIE);
+    expect(signInRepairToken($user))->not->toBe($before, 'sign-out left the remember token as it was');
+
+    // A copy of everything the browser ever held signs nobody in.
+    signInRepairVisit($copy)->assertRedirect('https://localhost/login');
+    expect(auth('staff')->user())->toBeNull();
+});
+
+it('FR-13: a full sign-in WITHOUT "Remember me" drops the remember cookies the browser still holds', function (): void {
+    signInRepairUser('shared-browser@fixture.example');
+    $jar = signInRepairRememberedJar('shared-browser@fixture.example', CarbonImmutable::parse('2026-12-29T08:00:00Z'));
+    $guard = auth('staff');
+    assert($guard instanceof SessionGuard);
+    $recallerName = $guard->getRecallerName();
+    expect($jar)->toHaveKey($recallerName)->toHaveKey(RememberLimit::COOKIE);
+
+    // The next sign-in in this browser does not tick "Remember me".
+    unset($jar[(string) config('session.cookie')]);
+    signInRepairForget();
+    $login = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
+        ->withUnencryptedCookies([$recallerName => $jar[$recallerName], RememberLimit::COOKIE => $jar[RememberLimit::COOKIE]])
+        ->post('https://localhost/login', ['email' => 'shared-browser@fixture.example', 'password' => 'the-correct-password']);
+
+    $cleared = collect($login->baseResponse->headers->getCookies())
+        ->filter(fn (Cookie $c): bool => $c->getExpiresTime() !== 0 && $c->getExpiresTime() < CarbonImmutable::now()->getTimestamp())
+        ->map(fn (Cookie $c): string => $c->getName())->values()->all();
+    expect($cleared)->toContain($recallerName)->toContain(RememberLimit::COOKIE);
 });
