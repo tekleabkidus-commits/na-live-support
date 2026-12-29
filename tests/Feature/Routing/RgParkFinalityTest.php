@@ -252,7 +252,7 @@ it('FS-04 unchanged for a NORMAL ticket: an engine error still parks it in the d
     Log::shouldHaveReceived('error')->withArgs(static fn (string $message): bool => str_contains($message, 'engine error parked a ticket'))->once();
 })->with(['position step' => 'position', 'assignment step' => 'assignment']);
 
-it('Doc 08 BR-03: the record text of a held ticket is NEUTRAL — it never says the ticket is a responsible-gaming case, in English or Amharic', function () {
+it('the record text of a ticket that was not moved names no reason — no RG word, in English or Amharic', function () {
     $s = rgParkScene();
     $ticket = rgParkTicket(rgFlag: true);
     rgParkAgentOnline($s, $s['rg']);

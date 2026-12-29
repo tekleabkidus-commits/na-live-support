@@ -217,6 +217,8 @@ MAIL_PORT=465
 MAIL_USERNAME=resend
 MAIL_FROM_ADDRESS=              an address of your verified domain
 MAIL_FROM_NAME="Na Live Support"
+OPS_ALERT_EMAIL=                your own address: you get an email when something stops, and when it works again;
+                                set it BEFORE the deployment, or deploy again after it
 
 TELEGRAM_WEBHOOK_BASE=https://support.yourcompany.com
 EGRESS_OFF=ai,sms
@@ -354,7 +356,18 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
 
 ## 8. Every day
 
-- Run `php artisan ops:doctor` once a day in the pilot, and always after a deploy.
+- **You get an email when something stops,** and one when it works again. The scheduler runs `ops:doctor` every minute
+  and writes to `OPS_ALERT_EMAIL` for each `PROBLEM`, not for a `WARNING`. When the setting is empty, nobody is told.
+  Set it **before** a deployment, or deploy again after it: the platform reads its settings only then.
+  A message, a chat or a disconnected phone that nobody repairs within 24 hours becomes a `WARNING`, without a second email. When the
+  same parts go on and off all the time, you get four emails and then one an hour about all of it.
+- **Ask from outside too.** When the scheduler or the fast cache stops, no email can come. So give this address to an
+  outside uptime checker (every minute, alarm on any answer that is not 200):
+  `https://support.yourcompany.com/health/platform`. It answers only `ok`, or `bad` with code 503, when the workers, the
+  event relay, the send lines, the scheduler, the database or a cache stopped, or when no event moves. Then run
+  `ops:doctor`. It answers one address 60 times a minute at most (then code 429).
+  Do **not** use this address as the health check of Laravel Cloud (step 3): it would restart a web server that is fine.
+- Run `php artisan ops:doctor` by hand always after a deploy, and when you want to read the warnings.
 - **A new version:** press **Deploy**. Customers do not notice it. The deploy runs the table updates.
 - **Logs** are kept for 7 days on the Growth plan.
 
@@ -362,7 +375,7 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
 |---|---|
 | Photos stay "scanning" | `ops:doctor`, line `virus scanner`. Usual cause: the monthly number of scans is used up. Such a photo is never let through; after 15 minutes staff see a mark, and the customer must send it again. |
 | A customer cannot send a file | Files over 10 MB are refused, because the scanner cannot take them. The customer is told. |
-| Replies do not leave | `ops:doctor`, line `message lanes` |
+| Replies do not leave | `ops:doctor`, lines `message lanes` and `waiting replies` |
 | Nothing changes on the screen by itself | line `live updates` |
 | Page says 426 | The site was opened without https |
 

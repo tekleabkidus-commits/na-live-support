@@ -14,6 +14,11 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         channels: __DIR__.'/../routes/channels.php',
         health: '/up',
+        // Doc 18 FR-04: for an outside uptime checker. In no route group: it has no session, no
+        // company and no sign-in. `/up` only says that the web server answers.
+        then: static function (): void {
+            Illuminate\Support\Facades\Route::get('/health/platform', App\Http\Controllers\PlatformHealthController::class)->name('health.platform');
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         // Doc 01 T-05's HTTP binding, and the FR-05 state matrix. Both take a

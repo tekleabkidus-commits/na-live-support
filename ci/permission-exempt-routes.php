@@ -16,6 +16,7 @@ declare(strict_types=1);
 */
 
 return [
+    'health.platform' => 'Asked by an outside uptime checker (Doc 18 FR-04/FR-19), which has no account: answers the one word "ok" or "bad", never any data.',
     '/' => 'The front door: login-gated, shows nothing, only redirects to the first page the person\'s own permissions open (LandingPage)',
 
     /*

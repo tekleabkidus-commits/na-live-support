@@ -43,6 +43,11 @@ final class GuardedPostgresConnector extends PostgresConnector
             throw new RuntimeException('The application database login can bypass tenant isolation. Set DB_APP_USERNAME and DB_APP_PASSWORD to the restricted "app" login (ADR 0027).');
         }
 
+        // Only `ops:doctor` sets this (App\Support\Operations\Limits): seconds for one query.
+        if (is_int($config['statement_timeout'] ?? null)) {
+            $pdo->exec('SET statement_timeout TO '.$config['statement_timeout'] * 1000);
+        }
+
         return $pdo;
     }
 
