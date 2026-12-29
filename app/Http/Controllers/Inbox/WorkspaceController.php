@@ -160,6 +160,10 @@ final class WorkspaceController extends Controller
             // FR-31/T-06 (step 13): the optimistic claim patches the row with
             // the actor's own id before the server answers — it needs to know it.
             'userId' => $user->identifier(),
+            // Doc 07 SEC-03 (owner ruling 2026-12-29): the browser's waiting replies are
+            // bound to the sign-in they were written under. The same on every load of one
+            // sign-in, different after a new one — and neither the session nor its time.
+            'sessionMark' => hash('sha256', 'inbox-session-mark|'.$user->identifier().'|'.$this->signedInAt($request)),
             'tabBadges' => $this->tabBadges($request, $user, $initialThread['conversation_id'] ?? null),
             // Doc 11 SEAM (FR-05): the queue-view TYPE renders against the
             // fixture rows in the browser proof; membership/config are
@@ -331,5 +335,15 @@ final class WorkspaceController extends Controller
             'port' => is_numeric($port) ? (int) $port : 443,
             'scheme' => config('reverb.apps.apps.0.options.scheme') === 'http' ? 'http' : 'https',
         ];
+    }
+
+    /** When this sign-in began — stamped once by the session establisher (Doc 02 FR-11). */
+    private function signedInAt(Request $request): string
+    {
+        $stamp = $request->hasSession() ? $request->session()->get(\App\Support\Auth\Sessions\SessionLifetimePolicy::ESTABLISHED_AT) : null;
+
+        // Without a stamp no two page loads may look like one sign-in: the page then asks
+        // before it sends an old waiting reply, which is the safe side.
+        return is_string($stamp) && $stamp !== '' ? $stamp : (string) \Illuminate\Support\Str::uuid7();
     }
 }
