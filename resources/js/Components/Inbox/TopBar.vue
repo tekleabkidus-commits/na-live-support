@@ -10,6 +10,7 @@ import { ref } from 'vue';
 import NotificationBell from './NotificationBell.vue';
 import HealthIndicator from './HealthIndicator.vue';
 import StatusControl from './StatusControl.vue';
+import type { ConnectionAlert } from '../Telegram/ConnectionAlerts.vue';
 
 defineProps<{
     tenantName: string;
@@ -31,6 +32,7 @@ defineProps<{
 
 const emit = defineEmits<{
     (e: 'staleness', payload: { stale: number | null; pending: boolean }): void;
+    (e: 'connection-alerts', alerts: ConnectionAlert[]): void;
     (e: 'set-density', value: 'comfortable' | 'compact'): void;
     (e: 'open-thread', payload: { ticketId: string; conversationId: string | null }): void;
     (e: 'mute', until: string | null): void;
@@ -105,6 +107,7 @@ function toggleDensity(value: 'comfortable' | 'compact'): void {
             :initial="agentStatus"
             :away-idle-minutes="awayIdleMinutes"
             @staleness="(p) => emit('staleness', p)"
+            @connection-alerts="(alerts) => emit('connection-alerts', alerts)"
         />
 
         <div class="relative shrink-0">

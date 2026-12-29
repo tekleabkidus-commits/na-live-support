@@ -547,10 +547,19 @@ test('FR-11 / SEC-01: another session of the same person ends — the list under
         const seen = new Set<string>();
         (window as unknown as { orders: Set<string> }).orders = seen;
         setInterval(() => seen.add(window.__inboxList.state().order.join()), 20);
+        // The pill can come and go while the console command below is still ending.
+        const watch = window as unknown as { pillSeen: boolean };
+        watch.pillSeen = false;
+        new MutationObserver(() => {
+            watch.pillSeen ||= !!document.querySelector('[data-testid="reconnecting-pill"]');
+        }).observe(document.body, { childList: true, subtree: true });
     });
     customersWrite([{ chat: waiting, text: `still waiting ${waiting}` }]);
     await expect.poll(() => railCount(page), ARRIVES).toBe(before + 1);
 
+    const seenBefore = await page.evaluate(
+        () => (window as unknown as { pillSeen: boolean }).pillSeen,
+    );
     // Every ended session (a sign-in too many, a sign-out on another computer) tells ALL pages
     // of the person to check their rights. That signal is queued: on a busy server it arrives
     // when the page is long open and listening.
@@ -558,7 +567,10 @@ test('FR-11 / SEC-01: another session of the same person ends — the list under
         COMPANY,
         `app(App\\Support\\Realtime\\LiveConnections::class)->recheck($t, (string) App\\Models\\User::query()->where('email','${email('one')}')->value('id'));`,
     );
-    await expect(page.getByTestId('reconnecting-pill')).toBeVisible({ timeout: 5_000 });
+    const pillSeen = () =>
+        page.evaluate(() => (window as unknown as { pillSeen: boolean }).pillSeen);
+    expect(seenBefore, 'the pill was there before the signal').toBe(false);
+    await expect.poll(pillSeen, { timeout: 5_000 }).toBe(true);
     await expect(page.getByTestId('reconnecting-pill')).toBeHidden({ timeout: 15_000 });
     await page.waitForTimeout(1_500); // and the quiet refresh that follows
     await expect(page.getByTestId('resort-affordance')).toBeVisible(ARRIVES);
