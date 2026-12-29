@@ -188,7 +188,14 @@ test('FR-29: a SOCKET drop with live network shows the amber reconnecting pill w
 test('EC-08: 429-on-connect is HONORED — the client backs off instead of hammering, and lands when the server stops shedding', async ({
     page,
 }) => {
+    test.setTimeout(60_000);
     await openThread(page, 'Yonas Tesfaye');
+    // A freshly opened inbox asks once more by itself, 11 s after its live connection is up
+    // (SETTLED_MS). That question is no retry: let it pass, then count the retries alone.
+    await expect
+        .poll(() => page.evaluate(() => window.__inboxLive()?.status), { timeout: 15_000 })
+        .toBe('up');
+    await page.waitForTimeout(12_000);
     await page.evaluate(() => window.__inboxOffline.setJitterMax(0));
 
     const syncTimes: number[] = [];
