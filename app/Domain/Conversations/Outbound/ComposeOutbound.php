@@ -164,7 +164,17 @@ final class ComposeOutbound
             }
         }
 
-        if ($missing === [] || $missing[0] !== $original->identifier()) {
+        if ($missing === []) {
+            return;
+        }
+
+        // Part 1 still waits in the lane and only later parts are gone: each goes back to
+        // its own place, so no other reply ends up between the parts of one text.
+        if ($missing[0] !== $original->identifier()) {
+            foreach ($missing as $partId) {
+                $this->lanes->putInOrder($conversation->identifier(), $partId);
+            }
+
             return;
         }
 

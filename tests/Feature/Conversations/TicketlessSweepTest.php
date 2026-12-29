@@ -686,3 +686,42 @@ it('a message that never gets its ticket is tried with a growing rest, and at mo
         looseDone($tenantId);
     }
 });
+
+it('"is this message still waiting?" — the question both jobs ask — says no for every reason on its own', function (): void {
+    $company = looseCompany();
+    $tenantId = $company['tenant'];
+    $ticket = static fn (array $loose): bool => DB::table('tickets')->insert([
+        'id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $loose['conversation']->identifier(),
+        'customer_id' => $loose['customer'], 'number' => random_int(1, 2_000_000_000), 'status' => 'closed', 'priority' => 'normal', 'source' => 'agent',
+    ]);
+    $waits = static fn (array $loose, bool $rg = false): bool => App\Domain\Ai\Pipeline\TicketlessSweep::stillWaits($loose['message'], $rg);
+
+    $plain = looseMessage($tenantId);
+    $ticketed = looseMessage($tenantId);
+    $ticket($ticketed);
+    $byPhone = looseMessage($tenantId);
+    looseAnswer($tenantId, $byPhone['conversation'], 'phone');
+    $byAgent = looseMessage($tenantId);
+    looseAnswer($tenantId, $byAgent['conversation'], 'agent');
+    $noted = looseMessage($tenantId);
+    DB::table('messages')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $noted['conversation']->identifier(), 'direction' => 'in', 'author_type' => 'agent', 'kind' => 'note', 'body' => '[FIXTURE] a note', 'is_internal' => true]);
+    $quarantined = looseMessage($tenantId, quarantined: true);
+    $blockedCustomer = looseMessage($tenantId);
+    DB::table('customers')->where('id', $blockedCustomer['customer'])->update(['blocked' => true]);
+    $blockedChat = looseMessage($tenantId);
+    DB::table('conversations')->where('id', $blockedChat['conversation']->identifier())->update(['state' => 'blocked']);
+    $removed = looseMessage($tenantId);
+    DB::table('messages')->where('id', $removed['message'])->update(['deleted_at' => DB::raw('now()')]);
+
+    expect($waits($plain))->toBeTrue()
+        ->and($waits($noted))->toBeTrue('an internal note is not an answer to the customer')
+        ->and($waits($ticketed))->toBeFalse('the chat has a ticket')
+        ->and($waits($ticketed, true))->toBeFalse('the chat has a ticket (RG)')
+        ->and($waits($byPhone))->toBeFalse('the account owner answered from the phone')
+        ->and($waits($byAgent))->toBeFalse('an agent answered')
+        ->and($waits($byPhone, true))->toBeTrue('N-11: an answer does not stop a decided RG handoff')
+        ->and($waits($quarantined))->toBeFalse('the message is quarantined')
+        ->and($waits($blockedCustomer))->toBeFalse('the customer is blocked')
+        ->and($waits($blockedChat))->toBeFalse('the chat is blocked')
+        ->and($waits($removed))->toBeFalse('the message was removed');
+});
