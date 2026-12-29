@@ -63,8 +63,10 @@ final class WorkflowScreensController extends Controller
 
     // ── hub ──────────────────────────────────────────────────────────────
 
-    public function hub(Request $request): Response
+    public function hub(Request $request, PaletteReader $palette): Response
     {
+        $macros = fn (): \Illuminate\Database\Query\Builder => $palette->readable($this->user($request))->where('active', true);
+
         return Inertia::render('Workflow/Hub', [
             'copy' => __('workflow.ui'),
             'can' => $this->capabilities->for($this->user($request), 'Workflow/Hub'),
@@ -73,15 +75,15 @@ final class WorkflowScreensController extends Controller
                 'rules' => DB::table('automation_rules')->count(),
                 'policies' => DB::table('sla_policies')->where('active', true)->count(),
                 'forms' => DB::table('forms')->where('active', true)->count(),
-                'macros' => DB::table('macros')->where('active', true)->count(),
+                'macros' => $macros()->count(),
                 // SESSION-F1 [B12] B9-S13 M01 — the card sub-lines, read-only
                 'rules_active' => DB::table('automation_rules')->where('active', true)->count(),
                 'policies_default_calendar' => DB::table('sla_policies')->where('active', true)->whereIn('calendar_id', DB::table('business_calendars')->where('is_tenant_default', true)->select('id'))->count(),
                 'calendars' => DB::table('business_calendars')->where('active', true)->count(),
                 'timezone' => $this->tenantTimezone(),
-                'macros_personal' => DB::table('macros')->where('active', true)->where('scope', 'personal')->count(),
-                'macros_team' => DB::table('macros')->where('active', true)->where('scope', 'team')->count(),
-                'macros_shared' => DB::table('macros')->where('active', true)->where('scope', 'tenant')->count(),
+                'macros_personal' => $macros()->where('scope', 'personal')->count(),
+                'macros_team' => $macros()->where('scope', 'team')->count(),
+                'macros_shared' => $macros()->where('scope', 'tenant')->count(),
                 'fields_ticket' => DB::table('field_definitions')->where('active', true)->where('entity', 'ticket')->count(),
                 'fields_customer' => DB::table('field_definitions')->where('active', true)->where('entity', 'customer')->count(),
                 'fields_retired' => DB::table('field_definitions')->where('active', false)->count(),
@@ -462,7 +464,7 @@ final class WorkflowScreensController extends Controller
         foreach ($palette->search($user) as $row) {
             $rows[] = $row;
         }
-        $mine = DB::table('macros')->where('active', true)->get();
+        $mine = $palette->readable($user)->where('active', true)->get();
 
         return Inertia::render('Workflow/Macros', [
             'copy' => __('workflow.ui'),
@@ -487,6 +489,10 @@ final class WorkflowScreensController extends Controller
 
     public function createMacro(Request $request, MacroWriter $writer): JsonResponse
     {
+        if ($request->input('scope', 'personal') !== 'personal' && ($refusal = $this->refuseSharedMacros($request)) !== null) {
+            return $refusal;
+        }
+
         return $this->door(function () use ($request, $writer): array {
             $user = $this->user($request);
             /** @var array{name: string, scope: string, kind?: string, body: string, owner_id?: ?string, team_id?: ?string, bundled_actions?: list<array{type: string, value: mixed}>} $definition */
@@ -505,9 +511,17 @@ final class WorkflowScreensController extends Controller
         });
     }
 
-    public function updateMacro(Request $request, string $macroId, MacroWriter $writer): JsonResponse
+    public function updateMacro(Request $request, string $macroId, MacroWriter $writer, PaletteReader $palette): JsonResponse
     {
-        return $this->door(function () use ($request, $macroId, $writer): array {
+        $scope = \Illuminate\Support\Str::isUuid($macroId) ? $palette->readable($this->user($request))->where('id', $macroId)->value('scope') : null;
+        if ($scope !== null && $scope !== 'personal' && ($refusal = $this->refuseSharedMacros($request)) !== null) {
+            return $refusal;
+        }
+
+        return $this->door(function () use ($request, $macroId, $writer, $scope): array {
+            if ($scope === null) {
+                throw new InvalidArgumentException('unknown macro');
+            }
             $changes = [];
             foreach (['name', 'body', 'kind', 'active', 'bundled_actions'] as $key) {
                 if ($request->has($key)) {
@@ -518,6 +532,23 @@ final class WorkflowScreensController extends Controller
 
             return ['ok' => true];
         });
+    }
+
+    /**
+     * Doc 12 FR-14: team and company macros need macros.shared.manage. The route's key covers a
+     * person's own macros; which one is asked for shows only in the request or on the macro.
+     */
+    private function refuseSharedMacros(Request $request): ?JsonResponse
+    {
+        $key = 'macros.shared.manage';
+        $user = $this->user($request);
+        $verdict = app(CapabilityMapProvider::class)->verdictFor($user, $key);
+        if ($verdict->allowed) {
+            return null;
+        }
+        app(\App\Support\Rbac\DeniedCheckRecorder::class)->record(permission: $key, source: $verdict->source, actorId: $user->identifier());
+
+        return ProblemDetails::response(ErrorCode::Forbidden, 403, self::s(__('rbac.denied', ['permission' => $key])), extra: ['permission' => $key]);
     }
 
     public function previewMacro(Request $request, string $macroId, PaletteReader $palette): JsonResponse
