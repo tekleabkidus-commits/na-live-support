@@ -7,6 +7,7 @@ namespace App\Domain\Inbox\Sync;
 use App\Domain\Inbox\ReadModels\ListReadModel;
 use App\Models\TicketListItem;
 use App\Models\User;
+use App\Support\Rbac\CapabilityMapProvider;
 use App\Support\Rbac\Scopes\ScopeSets;
 use Illuminate\Support\Facades\DB;
 
@@ -44,8 +45,11 @@ use Illuminate\Support\Facades\DB;
  * SCOPE (A-31): ticket/message events are served only when their subject is
  * visible through the SAME ScopeSets predicate the lists hydrate with
  * (joined via ticket_list_items) — reconnect delivery equals list/thread
- * visibility, proven by the golden's scope-excluded case. Tenant-wide
- * workspace events (channel health, connection state) pass untouched.
+ * visibility, proven by the golden's scope-excluded case. An event with no
+ * ticket or conversation reaches everybody only when COMPANY_WIDE names it;
+ * a kind nobody listed is not sent (the safe default). An event that tells of
+ * the responsible-gambling flag needs customers.rg_flag.view on top of the
+ * scope (Doc 08 BR-03: absence, never a hint).
  *
  * SABOTAGE #10's TARGET: break the ordering (or drop the watermark) and the
  * reconnect goldens go red.
@@ -61,8 +65,25 @@ final class SyncReader
     /** Ticket/message-shaped events that scope-filter via their subject row. */
     private const SUBJECT_KEYS = ['ticket_id', 'source_ticket_id', 'origin_ticket_id', 'conversation_id'];
 
+    /**
+     * The only events without a ticket or conversation that go to every holder of tickets.view:
+     * channel health and connection state (A-31's workspace events) and a changed setting's key.
+     */
+    private const COMPANY_WIDE = [
+        'channel.health.changed',
+        'telegram.connection.active', 'telegram.connection.paused', 'telegram.connection.revoked',
+        'tenant.setting_changed',
+    ];
+
+    /** Kinds that exist only because of the flag. */
+    private const RG_EVENTS = ['customer.rg_flag.set', 'customer.rg_flag.cleared', 'ai.rg.flagged'];
+
+    /** Reasons by which an otherwise ordinary event tells of the flag. */
+    private const RG_REASONS = ['rg_risk', 'rg_flagged', 'rg_suppressed'];
+
     public function __construct(
         private readonly ScopeSets $scopes,
+        private readonly CapabilityMapProvider $verdicts,
         private readonly int $watermarkSeconds = self::WATERMARK_SECONDS,
         private readonly int $maxEvents = self::MAX_EVENTS,
     ) {}
@@ -143,7 +164,8 @@ final class SyncReader
      * A-31: subject-scoped events pass only when the viewer's list scope
      * admits their row; unknown subjects (no list row yet) are DROPPED for
      * subject-shaped events — the projector will row them and the next sync
-     * serves their later events; tenant-wide events pass.
+     * serves their later events; an event with no subject passes only when
+     * COMPANY_WIDE lists it.
      *
      * @param  list<object{id: string, name: string, schema_version: int, payload: string, occurred_at: string}>  $rows
      * @return list<object{id: string, name: string, schema_version: int, payload: string, occurred_at: string}>
@@ -151,9 +173,13 @@ final class SyncReader
     private function scopeFilter(array $rows, User $viewer): array
     {
         $subjects = [];
+        $tellsOfRg = [];
         foreach ($rows as $row) {
             /** @var array<string, mixed> $payload */
             $payload = json_decode($row->payload, true, 64, JSON_THROW_ON_ERROR);
+            if (in_array($row->name, self::RG_EVENTS, true) || in_array($payload['reason'] ?? null, self::RG_REASONS, true)) {
+                $tellsOfRg[$row->id] = true;
+            }
             foreach (self::SUBJECT_KEYS as $key) {
                 if (isset($payload[$key]) && is_string($payload[$key])) {
                     $subjects[$row->id] = ['key' => $key, 'value' => $payload[$key]];
@@ -162,9 +188,9 @@ final class SyncReader
             }
         }
 
-        if ($subjects === []) {
-            return $rows;
-        }
+        // Asked only when there is something to hide, and always fresh: the key bypasses the
+        // capability cache (Doc 03 R-04, Doc 08 NFR-06).
+        $seesRg = $tellsOfRg !== [] && $this->verdicts->verdictFor($viewer, 'customers.rg_flag.view')->allowed;
 
         $ticketIds = [];
         $conversationIds = [];
@@ -184,13 +210,16 @@ final class SyncReader
         $this->scopes->apply($visibleQuery, 'tickets', $viewer, ListReadModel::columns());
 
         /** @var list<object{ticket_id: string, conversation_id: string}> $visibleRows */
-        $visibleRows = $visibleQuery->get(['ticket_id', 'conversation_id'])->all();
+        $visibleRows = $subjects === [] ? [] : $visibleQuery->get(['ticket_id', 'conversation_id'])->all();
         $visibleTickets = array_flip(array_column($visibleRows, 'ticket_id'));
         $visibleConversations = array_flip(array_column($visibleRows, 'conversation_id'));
 
-        return array_values(array_filter($rows, function (object $row) use ($subjects, $visibleTickets, $visibleConversations): bool {
+        return array_values(array_filter($rows, function (object $row) use ($subjects, $tellsOfRg, $seesRg, $visibleTickets, $visibleConversations): bool {
+            if (isset($tellsOfRg[$row->id]) && ! $seesRg) {
+                return false;
+            }
             if (! isset($subjects[$row->id])) {
-                return true; // tenant-wide workspace event
+                return in_array($row->name, self::COMPANY_WIDE, true) || in_array($row->name, self::RG_EVENTS, true);
             }
             $subject = $subjects[$row->id];
 

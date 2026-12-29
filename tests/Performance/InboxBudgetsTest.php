@@ -41,6 +41,7 @@ function syncReaderForPerf(): App\Domain\Inbox\Sync\SyncReader
 {
     return new App\Domain\Inbox\Sync\SyncReader(
         app(App\Support\Rbac\Scopes\ScopeSets::class),
+        app(App\Support\Rbac\CapabilityMapProvider::class),
         App\Domain\Inbox\Sync\SyncReader::WATERMARK_SECONDS,
         App\Domain\Inbox\Sync\SyncReader::MAX_EVENTS,
     );
