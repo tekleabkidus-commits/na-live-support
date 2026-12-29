@@ -3,7 +3,7 @@
 **Status:** accepted
 **Date:** 2026-12-29
 **Owner trigger:** repair job "the merge as one transaction (way A)", decided by the advisor session for the owner.
-**Touches:** Doc 08 FR-11, FR-12, NFR-02, T-03, T-08, FS-02, §9; CLAUDE.md C-06.
+**Touches:** Doc 08 FR-11 to FR-15, NFR-02, T-03, T-08, FS-02, §9; Doc 04 FR-10; CLAUDE.md C-06.
 
 ## Context
 
@@ -28,7 +28,8 @@ when the process dies or the connection is lost. There is no compensation any mo
 2. **Limits**, set for this transaction only: 2 s for a lock, 5 s for a statement, 5 s for the whole. A chat of these
    two people never waits longer than that. The 5 s stay well below the 10 s that the inbox catch-up (`SyncReader`)
    leaves for events that are saved late; who wants to raise the one must look at the other.
-3. **A deadlock is tried again**, three times in all.
+3. **A deadlock is tried again**, three times in all. The same holds for the undo, for an RG flag and its clear, for an
+   incoming message and for the offline form of the widget: they lock the same rows.
 4. **A lost answer.** A connection can break after the database has saved the merge and before it could say so. The
    program then connects again, waits for the profiles and looks for the merge's own record. It is there: the merge
    is done. It is not there: the staff member reads "Nothing was changed. Please try again." (409, with the trace id

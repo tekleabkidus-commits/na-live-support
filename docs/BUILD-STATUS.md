@@ -456,6 +456,30 @@ last step) and looks at both profiles.
 its connection: when the connection is lost, the undo of the failed merge runs without it. No test stops a whole process in
 the middle of a merge.
 
+## LAUNCH PREP — A MERGE OF TWO CUSTOMERS IS ONE STEP FOR THE DATABASE (2026-12-29; Doc 08 FR-11/FR-13/NFR-02/T-03/FS-02, Doc 04 FR-10; ADR 0044; not a document close-out)
+
+**Built**
+- **The merge is one database transaction.** Everybody else sees the two profiles as they were, or merged. When anything
+  fails, also when the process dies, the database takes all of it back. The compensation of the old saga is gone, and with
+  it the audit key `customer.merge_compensated`.
+- **It has limits of its own** (2 s for a lock, 5 s for the whole). A merge that cannot be done says one sentence:
+  "The merge could not be done right now. Nothing was changed. Please try again." When only the answer of the database got
+  lost, the program looks whether the merge is saved.
+- **A new chat opens on the profile that is live at that moment.** The door of an incoming message waits for a merge or an
+  undo of this profile and follows it. A chat that exists already is stored with the same statements as before.
+- **A deadlock is tried again**, three times in all: the merge, its undo, an RG flag and its clear, an incoming message and
+  the offline form of the website widget (which is not switched on: Wave 2).
+
+**Proven** — `MergeOneTransactionTest.php` (real other processes and connections: a killed process, a lost answer to the
+COMMIT, a new ticket, a first message, a flag and routing at the same moment, the relay, the limits),
+`DeadlockIsTriedAgainTest.php`, `MergeSagaTest.php` and `MergeLostConnectionTest.php` in `tests/Feature/Customers`; one test
+each in `DeadLetterTest.php` and `WidgetOfflineFormTest.php`. This replaces the last two sentences of the RG section above.
+
+**NOT DONE** — the step drawer of Doc 08 §9 (a progress list during the merge) is not built; ADR 0044 says why it would
+show nothing. The time of NFR-02 at the formal size stays with Doc 19.
+
+**Open** — the new Amharic sentence (`merge.not_done` in `lang/am/customers.php`) needs a native reader.
+
 ## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
 
 Owner ruling: show the Telegram customer's name in the inbox list and in the open ticket; a name typed by staff

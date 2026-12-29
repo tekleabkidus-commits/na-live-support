@@ -42,6 +42,9 @@ use Symfony\Component\Uid\UuidV7;
  */
 final class RgFlagService
 {
+    /** A deadlock (40P01) is tried again; three times in all. */
+    public const TRIES = 3;
+
     public function __construct(
         private readonly TenantContext $context,
         private readonly EventPublisher $events,
@@ -96,7 +99,7 @@ final class RgFlagService
             );
 
             return $history->id;
-        });
+        }, self::TRIES);
     }
 
     /** @return string|null the history row id; null = no-change (flag was not set — the door's A-37 noop) */
@@ -131,7 +134,7 @@ final class RgFlagService
             }
 
             return $historyId;
-        });
+        }, self::TRIES);
     }
 
     /** @param array<string, mixed>|null $carried */
