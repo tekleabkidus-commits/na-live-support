@@ -163,7 +163,7 @@ final class WorkspaceController extends Controller
             // Doc 07 SEC-03 (owner ruling 2026-12-29): the browser's waiting replies are
             // bound to the sign-in they were written under. The same on every load of one
             // sign-in, different after a new one — and neither the session nor its time.
-            'sessionMark' => hash('sha256', 'inbox-session-mark|'.$user->identifier().'|'.$this->signedInAt($request)),
+            'sessionMark' => hash_hmac('sha256', 'inbox-session-mark|'.$user->identifier().'|'.$this->signedInAt($request), config()->string('app.key')),
             'tabBadges' => $this->tabBadges($request, $user, $initialThread['conversation_id'] ?? null),
             // Doc 11 SEAM (FR-05): the queue-view TYPE renders against the
             // fixture rows in the browser proof; membership/config are

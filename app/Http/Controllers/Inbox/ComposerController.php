@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Inbox;
 
 use App\Domain\Conversations\Drafts\DraftStore;
 use App\Domain\Conversations\Notes\NotesWriter;
+use App\Domain\Conversations\Outbound\BodyTooLong;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
 use App\Domain\Conversations\Outbound\MessageNotFailed;
 use App\Domain\Conversations\Outbound\RetryOutbound;
@@ -77,7 +78,7 @@ final class ComposerController extends Controller
 
     public function reply(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string, idempotency_key?: string, queued_by?: string, supersedes?: string, then?: string, confirm_reopen?: bool, ai_artifact_id?: string}|JsonResponse $input */
+        /** @var array{body: string, idempotency_key?: string, queued_by?: string, supersedes?: string|list<string>, then?: string, confirm_reopen?: bool, ai_artifact_id?: string}|JsonResponse $input */
         $input = $this->validInput($request, [
             'body' => ['required', 'string', 'max:16384'],
             'idempotency_key' => ['sometimes', 'string', 'max:64'],
@@ -85,9 +86,9 @@ final class ComposerController extends Controller
             // COMPARED with the signed-in person, by RefuseForeignQueuedSend in front of
             // this door (routes/web.php). Never a tenant (N-02).
             'queued_by' => ['sometimes', 'string', 'max:64'],
-            // The key of the text this one replaces, when the page never learned
-            // whether that one arrived (answered in `superseded`).
-            'supersedes' => ['sometimes', 'string', 'max:64'],
+            // The keys of the texts this one replaces, when the page never learned
+            // whether they arrived (answered in `superseded`). One key, or a short list.
+            ...self::supersedesRules(),
             'then' => ['sometimes', 'string', 'in:resolve,pending_customer'],
             'confirm_reopen' => ['sometimes', 'boolean'],
             // Doc 09 FR-15/FR-16 (countersigned packet): the Copilot artifact this body came from.
@@ -106,7 +107,7 @@ final class ComposerController extends Controller
 
         $key = $input['idempotency_key'] ?? null;
         $then = $input['then'] ?? null;
-        $supersedes = $input['supersedes'] ?? null;
+        $supersedes = self::keys($input['supersedes'] ?? null);
 
         // FR-29: a key the server already knows is answered BEFORE anything can
         // refuse or change — the message is in the thread whatever happened since.
@@ -150,6 +151,8 @@ final class ComposerController extends Controller
 
         try {
             $composed = $this->compose->composeOnce($conversation, 'agent', $user->identifier(), 'text', $input['body'], $key, $channelMeta);
+        } catch (BodyTooLong) {
+            return $this->tooLong();
         } catch (DomainException $e) {
             return ProblemDetails::response(ErrorCode::ConversationBlocked, 422, $e->getMessage());
         }
@@ -214,11 +217,15 @@ final class ComposerController extends Controller
      * message, and nothing written. Refused when the key was used by another author
      * or for another text — "sent" would be a lie about the text the page holds.
      */
-    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, ?string $then, ?string $supersedes): JsonResponse
+    /** @param  list<string>  $supersedes */
+    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, ?string $then, array $supersedes): JsonResponse
     {
         if ($known->getAttribute('author_id') !== $user->identifier() || ! $this->compose->carriesText($conversation, $known, $body)) {
             return ProblemDetails::response(ErrorCode::IdempotencyKeyReused, 422, (string) __(ErrorCode::IdempotencyKeyReused->titleI18nKey()));
         }
+        // "Sent" must be true: if the first attempt wrote the row but never reached the
+        // lane (the answer then was a server error), the row goes onto its lane now.
+        $this->compose->pushAgain($conversation, $known);
 
         return new JsonResponse([
             'message_id' => $known->identifier(),
@@ -235,7 +242,7 @@ final class ComposerController extends Controller
      * 422 validation_failed). Laravel's own answer outside `api/*` is a redirect; a
      * waiting send would take that for "no clear answer" and try again for ten minutes.
      *
-     * @param  array<string, list<string>>  $rules
+     * @param  array<string, list<mixed>>  $rules
      * @return array<string, mixed>|JsonResponse
      */
     private function validInput(Request $request, array $rules): array|JsonResponse
@@ -264,20 +271,72 @@ final class ComposerController extends Controller
      * must be told when the customer (or the note list) now holds both. Only a message
      * of the same door, in this conversation, by the signed-in person counts.
      *
+     * The page names every key it never got a clear answer for (the newest last);
+     * the answer is the newest one that arrived, or "none arrived".
+     *
+     * @param  list<string>  $keys
      * @return array{key: string, arrived: bool, message_id: string|null}|null
      */
-    private function superseded(Conversation $conversation, User $user, ?string $key, bool $note): ?array
+    private function superseded(Conversation $conversation, User $user, array $keys, bool $note): ?array
     {
-        if ($key === null) {
+        if ($keys === []) {
             return null;
         }
 
-        $earlier = $note
-            ? $this->messages->findNoteByIdempotencyKey($conversation, $key)
-            : $this->messages->findByIdempotencyKey($conversation, $key);
-        $arrived = $earlier !== null && $earlier->getAttribute('author_id') === $user->identifier();
+        foreach (array_reverse($keys) as $key) {
+            $earlier = $note
+                ? $this->messages->findNoteByIdempotencyKey($conversation, $key)
+                : $this->messages->findByIdempotencyKey($conversation, $key);
+            if ($earlier !== null && $earlier->getAttribute('author_id') === $user->identifier()) {
+                return ['key' => $key, 'arrived' => true, 'message_id' => $earlier->identifier()];
+            }
+        }
 
-        return ['key' => $key, 'arrived' => $arrived, 'message_id' => $arrived ? $earlier->identifier() : null];
+        return ['key' => $keys[count($keys) - 1], 'arrived' => false, 'message_id' => null];
+    }
+
+    /**
+     * `supersedes`: one key, or a short list of keys (the newest last).
+     *
+     * @return array<string, list<mixed>>
+     */
+    private static function supersedesRules(): array
+    {
+        return [
+            'supersedes' => ['sometimes', static function (string $attribute, mixed $value, \Closure $fail): void {
+                $fits = is_string($value)
+                    ? strlen($value) <= 64
+                    : is_array($value) && array_is_list($value) && count($value) <= 8;
+                if (! $fits) {
+                    $fail((string) __('validation.max.array', ['attribute' => $attribute, 'max' => 8]));
+                }
+            }],
+            'supersedes.*' => ['string', 'max:64'],
+        ];
+    }
+
+    /**
+     * `supersedes` as the page sends it — one key or a short list — as a list.
+     *
+     * @return list<string>
+     */
+    private static function keys(mixed $supersedes): array
+    {
+        return array_values(array_filter(
+            is_array($supersedes) ? $supersedes : [$supersedes],
+            static fn (mixed $key): bool => is_string($key) && $key !== '',
+        ));
+    }
+
+    /** The text, or one part of it, is longer than one message may be (bytes): C-04, 422. */
+    private function tooLong(): JsonResponse
+    {
+        return ProblemDetails::response(
+            ErrorCode::ValidationFailed,
+            422,
+            (string) __(ErrorCode::ValidationFailed->titleI18nKey()),
+            errors: ['body' => [(string) __('validation.max.string', ['attribute' => 'body', 'max' => MessageRepository::MAX_BODY_BYTES])]],
+        );
     }
 
     /**
@@ -348,12 +407,12 @@ final class ComposerController extends Controller
      */
     public function note(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string, idempotency_key?: string, queued_by?: string, supersedes?: string}|JsonResponse $input */
+        /** @var array{body: string, idempotency_key?: string, queued_by?: string, supersedes?: string|list<string>}|JsonResponse $input */
         $input = $this->validInput($request, [
             'body' => ['required', 'string', 'max:16384'],
             'idempotency_key' => ['sometimes', 'string', 'max:64'],
             'queued_by' => ['sometimes', 'string', 'max:64'],
-            'supersedes' => ['sometimes', 'string', 'max:64'],
+            ...self::supersedesRules(),
         ]);
         if ($input instanceof JsonResponse) {
             return $input;
@@ -366,8 +425,12 @@ final class ComposerController extends Controller
             return $this->notFound();
         }
 
+        if (strlen($input['body']) > MessageRepository::MAX_BODY_BYTES) {
+            return $this->tooLong(); // a note is one row: its bytes are the table's limit
+        }
+
         $key = $input['idempotency_key'] ?? null;
-        $superseded = fn (): ?array => $this->superseded($conversation, $user, $input['supersedes'] ?? null, true);
+        $superseded = fn (): ?array => $this->superseded($conversation, $user, self::keys($input['supersedes'] ?? null), true);
 
         if ($key === null) {
             $note = $this->notes->addNote($conversation, $user, $input['body']);

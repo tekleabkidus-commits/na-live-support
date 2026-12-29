@@ -124,6 +124,13 @@ final class ComposeOutbound
             }
 
             $texts = $this->texts($conversation, $kind, $body);
+            foreach ($texts as $text) {
+                // The table counts BYTES (messages_body_size_check). Said here, as a refusal
+                // the caller can answer — never a failed insert it would take for a server error.
+                if ($text !== null && strlen($text) > MessageRepository::MAX_BODY_BYTES) {
+                    throw new BodyTooLong('body_too_long: one message holds at most '.MessageRepository::MAX_BODY_BYTES.' bytes.');
+                }
+            }
             $total = count($texts);
             $splitId = $total > 1 ? (string) Str::uuid7() : null;
             $parts = [];
@@ -164,6 +171,33 @@ final class ComposeOutbound
             ->onQueue($this->registry->outboundFamily($conversation->channel));
 
         return new ComposeResult($message, true);
+    }
+
+    /**
+     * A repeat found its row still QUEUED: its lane push may never have happened (the
+     * queue was down right after the commit, and the caller was told "server error").
+     * Push it again, with the later parts of a split text that still wait behind it.
+     * A second lane entry for the same row is safe — the worker sends a row once
+     * (EnqueueOutboundLane's own contract). A row that left the queue is not pushed.
+     */
+    public function pushAgain(Conversation $conversation, Message $stored): bool
+    {
+        if ($stored->delivery_state !== DeliveryState::Queued->value) {
+            return false;
+        }
+
+        $position = $stored->splitPosition()['index'] ?? 0;
+        $later = [];
+        foreach ($this->messages->splitParts($stored) as $part) {
+            if (($part->splitPosition()['index'] ?? 0) > $position && $part->delivery_state === DeliveryState::Queued->value) {
+                $later[] = $part->identifier();
+            }
+        }
+
+        EnqueueOutboundLane::dispatch($conversation->identifier(), $stored->identifier(), $later)
+            ->onQueue($this->registry->outboundFamily($conversation->channel));
+
+        return true;
     }
 
     /**

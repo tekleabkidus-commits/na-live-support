@@ -22,6 +22,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class MessageRepository
 {
+    /** One row's text, in BYTES — the table's own limit (messages_body_size_check). */
+    public const MAX_BODY_BYTES = 16384;
+
     /**
      * Persist one normalized inbound message (FR-10 step 4's row half — the caller
      * owns the transaction that also writes the outbox event). Media items become

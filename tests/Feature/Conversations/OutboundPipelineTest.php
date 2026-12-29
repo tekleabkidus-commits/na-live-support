@@ -305,3 +305,20 @@ test('FR-13: manual retry re-enters queued from failed_final and sends on the ne
 
     expect($message->refresh()->delivery_state)->toBe('sent');
 });
+
+test('T-03: composeOnce takes the key lock BEFORE it looks the key up — two requests at the same moment cannot both find nothing', function () {
+    [$conversation] = outboundFixture();
+    Queue::fake();
+    $order = [];
+    DB::listen(function ($query) use (&$order): void {
+        if (str_contains($query->sql, 'pg_advisory_xact_lock')) {
+            $order[] = 'lock';
+        } elseif (str_starts_with(ltrim($query->sql), 'select') && str_contains($query->sql, 'client_idempotency_key')) {
+            $order[] = 'look';
+        }
+    });
+
+    app(ComposeOutbound::class)->composeOnce($conversation, 'agent', null, 'text', 'in order', 'fixture-key-p9');
+
+    expect($order)->toBe(['lock', 'look']);
+});

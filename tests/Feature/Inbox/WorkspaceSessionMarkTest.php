@@ -46,7 +46,9 @@ it('SEC-03: the inbox page gets a sessionMark that is the same for one sign-in, 
         ->and($markAgain)->toBe($markA)
         ->and($markB)->not->toBe($markA)
         ->and($markA)->not->toContain($actor->identifier())
-        ->and($markA)->not->toContain($first->toIso8601String());
+        ->and($markA)->not->toContain($first->toIso8601String())
+        // Keyed: who knows the person and the sign-in time still cannot compute it.
+        ->and($markA)->not->toBe(hash('sha256', 'inbox-session-mark|'.$actor->identifier().'|'.$first->toIso8601String()));
 });
 
 /** @return array{0: App\Models\Tenant, 1: string, 2: App\Models\Conversation, 3: App\Models\Ticket, 4: App\Models\User} */

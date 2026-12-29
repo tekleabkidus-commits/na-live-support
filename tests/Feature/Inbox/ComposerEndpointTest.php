@@ -691,3 +691,62 @@ it('C-04: an over-long text is refused as JSON the page can read (422), never as
         ->and([$note->getStatusCode(), $note->json('code')])->toBe([422, 'validation_failed'])
         ->and(composerWrites($tenant))->toBe($before);
 });
+
+it('T-03: a repeat of a reply whose lane push was lost puts it onto its lane again — and a reply that has left the queue is not pushed twice', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    Illuminate\Support\Facades\Queue::fake();
+    $lane = App\Jobs\Conversations\EnqueueOutboundLane::class;
+    $payload = ['body' => 'Pushed again when still queued', 'idempotency_key' => 'fixture-key-l1'];
+
+    $first = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $first->assertStatus(201);
+    Illuminate\Support\Facades\Queue::assertPushed($lane, 1);
+
+    // The answer was a 500 after the commit (the queue was down): the page sends again.
+    $again = composerPost($this, $actor, $conversation, 'reply', $payload);
+    $again->assertStatus(201);
+    expect($again->json('replayed'))->toBeTrue()
+        ->and($again->json('message_id'))->toBe($first->json('message_id'));
+    Illuminate\Support\Facades\Queue::assertPushed($lane, 2);
+    Illuminate\Support\Facades\Queue::assertPushed($lane, fn ($job): bool => $job->messageId === $first->json('message_id'));
+
+    // Once it has left the queue, a repeat pushes nothing.
+    asTenant($tenant, fn () => DB::table('messages')->where('id', $first->json('message_id'))->update(['delivery_state' => 'sent']));
+    composerPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
+    Illuminate\Support\Facades\Queue::assertPushed($lane, 2);
+});
+
+it('FR-29 ruling D: after TWO changes of a text the page names every key it never got an answer for — the one that arrived is found', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    composerPost($this, $actor, $conversation, 'reply', ['body' => 'First text', 'idempotency_key' => 'fixture-key-d1'])->assertStatus(201);
+
+    $third = composerPost($this, $actor, $conversation, 'reply', [
+        'body' => 'Third text', 'idempotency_key' => 'fixture-key-d3', 'supersedes' => ['fixture-key-d2', 'fixture-key-d1'],
+    ]);
+    $none = composerPost($this, $actor, $conversation, 'reply', [
+        'body' => 'Fourth text', 'idempotency_key' => 'fixture-key-d4', 'supersedes' => ['fixture-key-dx', 'fixture-key-dy'],
+    ]);
+    $tooMany = composerPost($this, $actor, $conversation, 'reply', [
+        'body' => 'Fifth text', 'idempotency_key' => 'fixture-key-d5', 'supersedes' => array_fill(0, 9, 'fixture-key-dz'),
+    ]);
+
+    $third->assertStatus(201);
+    $none->assertStatus(201);
+    expect($third->json('superseded.arrived'))->toBeTrue()
+        ->and($third->json('superseded.key'))->toBe('fixture-key-d1')
+        ->and($none->json('superseded.arrived'))->toBeFalse()
+        ->and([$tooMany->getStatusCode(), $tooMany->json('code')])->toBe([422, 'validation_failed']);
+});
+
+it('C-04: a text that is too long in BYTES (Amharic, three bytes a letter) is refused at once as 422 — never a server error the waiting list would retry for ten minutes', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $before = composerWrites($tenant);
+    $long = str_repeat('ሰ', 6000); // 6,000 letters, 18,000 bytes
+
+    $note = composerPost($this, $actor, $conversation, 'note', ['body' => $long, 'idempotency_key' => 'fixture-key-b1']);
+    $reply = composerPost($this, $actor, $conversation, 'reply', ['body' => $long, 'idempotency_key' => 'fixture-key-b2']);
+
+    expect([$note->getStatusCode(), $note->json('code')])->toBe([422, 'validation_failed'])
+        ->and([$reply->getStatusCode(), $reply->json('code')])->toBe([422, 'validation_failed'])
+        ->and(composerWrites($tenant))->toBe($before);
+});
