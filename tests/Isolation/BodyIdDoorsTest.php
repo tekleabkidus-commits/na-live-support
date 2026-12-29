@@ -15,7 +15,7 @@ use Illuminate\Support\Str;
 
 /**
  * Doc 01 SEC-06 / C-10: these doors look the row up first. An id from the request that the company does not have is
- * refused in one way, 422, and nothing is written. The company's own id succeeds.
+ * refused in one way and nothing is written. The company's own id succeeds.
  */
 
 /** @return array<string, string> one company with a row of every kind these doors name */
@@ -108,7 +108,7 @@ function bodyIdRequest(string $door, array $own, string $id): array
         'business hours' => ['POST', $rule.'hours/calendars', ['name' => 'Fixture', 'timezone' => 'Africa/Addis_Ababa', 'weekdays' => $week, 'department_id' => $id], 'department', 'unknown department'],
         'new SLA policy' => ['POST', $rule.'sla/policies', ['name' => 'Fixture', 'targets' => ['urgent' => ['first_response_s' => 600]], 'clock_mode' => 'business_hours', 'calendar_id' => $id], 'calendar', 'unknown calendar'],
         'SLA policy' => ['POST', $rule.'sla/policies/'.$own['policy'], ['clock_mode' => 'business_hours', 'calendar_id' => $id], 'calendar', 'unknown calendar'],
-        'publish a form' => ['POST', $rule.'forms/'.$id.'/publish', ['schema' => minimalFormSchema()], 'form', 'unknown form'],
+        'publish a form' => ['POST', $rule.'forms/'.$id.'/publish', ['schema' => minimalFormSchema()], 'form', 'not found'],
     };
 }
 
@@ -131,7 +131,8 @@ it('refuses an id that the company does not have in one way and writes nothing',
     [$unknown, $foreign] = [$ask((string) Str::uuid7()), $ask($other[$kind])];
 
     expect($foreign)->toBe($unknown)
-        ->and($foreign[0])->toBe(422)
+        // The form stands in the address, every other id in the body (C-10).
+        ->and($foreign[0])->toBe($door === 'publish a form' ? 404 : 422)
         ->and(bodyIdFoundIn($own['tenant'], $other[$kind]))->toBe([])
         ->and(bodyIdContent($own['tenant']))->toBe($ownBefore)
         ->and(bodyIdContent($other['tenant']))->toBe($otherBefore)
@@ -220,4 +221,86 @@ it('a deleted department is not there either', function (): void {
 
     $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/t/'.$own['ticket'].'/transfer', ['department_id' => $gone])
         ->assertStatus(422)->assertJsonPath('refusal_code', 'department_not_found');
+});
+
+/** Every door of the workflow and organization screens with an id in the address. @return array<string, string> route => kind of the row */
+function addressIdDoors(): array
+{
+    return [
+        'org.screens.department.update' => 'department', 'org.screens.department.reorder' => 'department', 'org.screens.department.access' => 'department',
+        'org.screens.queue.update' => 'queue', 'org.screens.queue.deactivate' => 'queue',
+        'org.screens.queue.member.add' => 'queue', 'org.screens.queue.member.remove' => 'queue',
+        'org.screens.team.member.add' => 'team', 'org.screens.team.member.remove' => 'team',
+        'workflow.rules.update' => 'rule', 'workflow.rules.activate' => 'rule', 'workflow.rules.deactivate' => 'rule', 'workflow.rules.reorder' => 'rule',
+        'workflow.keyword_sets.update' => 'keyword set', 'workflow.destinations.update' => 'destination', 'workflow.sla.update' => 'policy',
+        'workflow.hours.update' => 'calendar', 'workflow.hours.holiday.add' => 'calendar', 'workflow.hours.holiday.remove' => 'holiday',
+        'workflow.macros.update' => 'macro', 'workflow.macros.preview' => 'macro',
+        'workflow.fields.update' => 'field', 'workflow.fields.deactivate' => 'field', 'workflow.fields.reactivate' => 'field',
+        'workflow.forms.update' => 'form', 'workflow.forms.publish' => 'form',
+    ];
+}
+
+/** @return array<string, string> bodyIdCompany() with the rows of the workflow screens */
+function addressIdCompany(): array
+{
+    $rows = bodyIdCompany();
+    $add = static function (string $kind, string $table, array $values) use (&$rows): void {
+        $rows[$kind] = (string) Str::uuid7();
+        DB::table($table)->insert(['id' => $rows[$kind], 'tenant_id' => $rows['tenant']] + $values);
+    };
+    $add('rule', 'automation_rules', ['name' => 'Fixture Rule', 'trigger' => 'ticket.created', 'position' => 900]);
+    $add('keyword set', 'automation_keyword_sets', ['name' => 'Fixture Words']);
+    $add('destination', 'automation_webhook_destinations', ['name' => 'Fixture Destination', 'url' => 'https://fixture.example/hook', 'host' => 'fixture.example', 'created_by' => User::factory()->create()->identifier()]);
+    $add('holiday', 'business_calendar_holidays', ['calendar_id' => $rows['calendar'], 'date' => '2026-01-07', 'name' => 'Fixture Holiday']);
+    $add('macro', 'macros', ['name' => 'Fixture Macro', 'scope' => 'tenant', 'kind' => 'macro', 'body' => 'Fixture']);
+    $add('field', 'field_definitions', ['entity' => 'ticket', 'key' => 'fixture_field', 'label' => '{"en":"Fixture"}', 'type' => 'text', 'position' => 900]);
+
+    return $rows;
+}
+
+it('answers 404 to an address with an id that the company does not have, whatever the body says, and writes nothing', function (): void {
+    config(['app.debug' => false]);
+    $other = addressIdCompany();
+    $own = addressIdCompany();
+    $actor = bodyIdActor($own, 'All');
+    $bodies = [[], ['user_id' => $actor->identifier(), 'position' => 1, 'name' => 'Fixture', 'date' => '2026-01-08', 'schema' => minimalFormSchema()]];
+    $ask = function (string $route, string $id, array $body) use ($own, $actor): array {
+        $parameter = Illuminate\Support\Facades\Route::getRoutes()->getByName($route)?->parameterNames()[0];
+        $answer = $this->actingAs($actor, 'staff')->postJson('https://localhost'.route($route, [$parameter => $id], false), $body);
+        bindTenant($own['tenant']);
+
+        return [$answer->getStatusCode(), array_diff_key((array) json_decode((string) $answer->getContent(), true), ['trace_id' => true])];
+    };
+    $otherBefore = bodyIdContent($other['tenant']);
+    $ownBefore = bodyIdContent($own['tenant']);
+
+    foreach (addressIdDoors() as $route => $kind) {
+        foreach ($bodies as $body) {
+            $unknown = $ask($route, (string) Str::uuid7(), $body);
+            expect($unknown[0])->toBe(404, $route)
+                ->and($unknown[1]['code'])->toBe('resource_not_found', $route)
+                ->and($ask($route, $other[$kind], $body))->toBe($unknown, $route)
+                ->and($ask($route, 'not-an-id', $body))->toBe($unknown, $route);
+        }
+    }
+    expect(bodyIdContent($own['tenant']))->toBe($ownBefore)
+        ->and(bodyIdContent($other['tenant']))->toBe($otherBefore);
+
+    // The company's own row is there: the door goes on to the body.
+    foreach (addressIdDoors() as $route => $kind) {
+        expect($ask($route, $own[$kind], ['name' => ['not', 'a', 'name']])[0])->not->toBe(404, $route);
+    }
+});
+
+it('a personal macro of a colleague is not there for another person', function (): void {
+    $own = addressIdCompany();
+    $colleague = User::factory()->create();
+    DB::table('macros')->where('id', $own['macro'])->update(['scope' => 'personal', 'owner_id' => $colleague->identifier()]);
+    $actor = bodyIdActor($own, 'All');
+
+    foreach (['workflow.macros.update', 'workflow.macros.preview'] as $route) {
+        $this->actingAs($actor, 'staff')->postJson('https://localhost'.route($route, ['macroId' => $own['macro']], false), ['name' => 'Fixture'])->assertNotFound();
+        bindTenant($own['tenant']);
+    }
+    expect(DB::table('macros')->where('id', $own['macro'])->value('name'))->toBe('Fixture Macro');
 });
