@@ -140,6 +140,22 @@ new data 28 / 28 (`docs/evidence/launch-telegram/down-bot-fixture.txt`).
   conversation, not two (Doc 05 FR-11/EC-04). Replies follow the line used last.
 - `tenant:provision-retry` still queues on `default`, which nothing reads.
 
+## REPAIR — THE AGENT CAN SEE (2026-12-29; Doc 07 FR-14/FR-28/FS-02/NFR-07, Doc 04 T-04/SEC-04, C-07, C-10; not a document close-out)
+
+Three faults that stopped an agent from seeing the work. Each was confirmed in the code, given a
+test that failed on the old code, then repaired.
+
+| # | Fault | Repair | Proven by |
+|---|---|---|---|
+| 1 | Customer attachments could not be opened: the thread answer carried a `storage_key` and no `url`, and only photos had an open button | Staff media door `GET /inbox/media/{message}/{index}` (`Inbox/MediaController`): permission `conversations.view`, the viewer's ticket scope, one 404 for missing / other company / out of scope / deleted / quarantined / not clean; the signed link is made at the click (`MediaStore::signedUrl`). The thread answer names the door as `url` for clean stored items only. File, voice and video get an open button | `StaffMediaDoorTest` (6), `inbox-thread.spec.ts` "repair (Doc 04 T-04/SEC-04)" |
+| 2 | The status dot said Online after the server had set the agent Away for a lost heartbeat | The heartbeat answer carries `status`, `reason`, `set_by_name`; the page shows it with a "Go online" button and beats at once when the tab is visible again (`StatusNotificationsController::heartbeat`, `StatusControl.vue`) | `StatusNotificationsTest` "repair (FR-28)", `inbox-status.spec.ts` "repair (FR-28)" |
+| 3 | Lists and counts were empty (or one row long) after the fast cache lost its data | `ViewRecovery`: a built marker beside each base, per-user and saved view; a view with no marker is reconciled against the direct query on the read (list endpoint, rail counts). `inbox:consistency-check` still alerts and exits non-zero on drift, and now repairs the view | `ViewCacheLossTest` (6), `InboxResilienceTest` FS-02 |
+
+**Not proven / open:**
+- The browser loads a photo or video from the media host through the door's redirect. The door, the redirect and the link are tested; the media host itself is not exercised by a browser test.
+- A scoped view variant that the cache evicts alone, while its index survives, can be re-created partly by the projector. `ViewVariants::ensure` rebuilds a MISSING variant; it does not detect a partial one, and the hourly check does not cover variants. Not changed here (outside the listed items).
+- `inbox:views-rebuild` is still not scheduled. It is no longer needed for recovery; it stays a manual bulk tool.
+
 ## SESSION-03 (S19) launch incident note
 
 SESSION-03 launch ran in concurrent sessions; `ba014d9` contains cross-verified

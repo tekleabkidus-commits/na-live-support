@@ -790,6 +790,17 @@ final class InboxBrowserSeeder extends Seeder
             'kind' => 'document', 'scan_status' => 'infected',
         ]], JSON_THROW_ON_ERROR)]);
 
+        // The staff media door (Doc 04 T-04): a STORED clean file with a real
+        // storage key and real bytes on the media disk — the thread answer
+        // gives it the door as its url and the door signs it at the click.
+        $storedKey = sprintf('t/%s/conversations/%s/fixture-door/0.pdf', $tenantId, $conversationId);
+        \Illuminate\Support\Facades\Storage::disk(is_string($disk = config('media.disk')) ? $disk : 'media')
+            ->put($storedKey, '%PDF-1.4 fixture');
+        $insert(['kind' => 'document', 'body' => null, 'media' => json_encode([[
+            'kind' => 'document', 'scan_status' => 'clean', 'storage_key' => $storedKey,
+            'mime' => 'application/pdf', 'bytes' => 16,
+        ]], JSON_THROW_ON_ERROR)]);
+
         // EC-10: a 45-line message (clamps at 40).
         $insert(['body' => implode("\n", array_map(fn (int $line): string => "long message line {$line}", range(1, 45))), 'language' => 'en']);
 

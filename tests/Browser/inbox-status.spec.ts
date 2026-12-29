@@ -66,6 +66,7 @@ declare global {
     interface Window {
         __inboxStatus: {
             startCountdown: () => void;
+            beat: () => Promise<void>;
             current: () => { status: string; setByName: string | null; countdown: number | null };
             refresh: () => Promise<void>;
         };
@@ -146,4 +147,42 @@ test('FR-28: a supervisor FORCE renders with attribution — "set by …" appear
     await page.getByTestId('agent-status').click();
     await page.locator('[data-status-option="online"]').click();
     await expect(page.getByTestId('agent-status')).toContainText('Online');
+});
+
+test('repair (FR-28): after the server set the agent Away for a lost heartbeat, the next heartbeat makes the dot TRUE and offers "Go online" — one tap brings the agent back', async ({
+    page,
+}) => {
+    await openInbox(page);
+
+    await page.getByTestId('agent-status').click();
+    await page.locator('[data-status-option="online"]').click();
+    await expect(page.getByTestId('agent-status')).toContainText('Online');
+    await expect(page.getByTestId('status-dropped-notice')).toHaveCount(0);
+
+    // The page "slept": its heartbeat key died and a routing read set the
+    // agent Away server-side (the REAL AgentStatus service, the real key).
+    artisan(
+        'tinker',
+        '--execute',
+        `
+        $tenant = \\Illuminate\\Support\\Facades\\DB::connection('pgsql_platform')->table('tenants')->where('name','Fixture Operator A')->first();
+        app(\\App\\Support\\Tenancy\\TenantContext::class)->bind($tenant->id, \\App\\Support\\Tenancy\\ResolutionSource::Console);
+        app(\\App\\Support\\Tenancy\\RlsSession::class)->set($tenant->id);
+        $agent = \\App\\Models\\User::query()->where('email','agent@fixture.example')->firstOrFail();
+        \\Illuminate\\Support\\Facades\\Redis::connection('volatile')->del('t:'.$tenant->id.':agent_heartbeat:'.$agent->identifier());
+        app(\\App\\Domain\\Inbox\\Status\\AgentStatus::class)->current($agent->identifier());
+        `,
+    );
+
+    // The page wakes and beats — the same function the 30 s timer calls.
+    await page.evaluate(async () => window.__inboxStatus.beat());
+
+    await expect(page.getByTestId('agent-status')).toContainText('Away');
+    const notice = page.getByTestId('status-dropped-notice');
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText('You will not get new tickets');
+
+    await page.getByTestId('status-go-online').click();
+    await expect(page.getByTestId('agent-status')).toContainText('Online');
+    await expect(notice).toHaveCount(0);
 });

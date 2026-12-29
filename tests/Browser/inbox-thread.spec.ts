@@ -170,6 +170,37 @@ test('B12-S01: the lightbox — clean photo opens WITH description + download; t
     await page.getByTestId('lightbox-close').click();
 });
 
+test('repair (Doc 04 T-04/SEC-04): a stored CLEAN file has an open button; the viewer links to the staff door, and the door answers a fresh signed link — never a storage key in the page', async ({
+    page,
+}) => {
+    await openThreadFixture(page);
+
+    const attachment = page.locator('[data-role="media-attachment"][data-kind="document"]').first();
+    await expect(attachment).toBeVisible();
+    await attachment.click();
+    await expect(page.getByTestId('media-lightbox')).toBeVisible();
+
+    const download = page.getByTestId('lightbox-download');
+    await expect(download).toBeVisible();
+    const href = await download.getAttribute('href');
+    expect(href, 'the viewer must link to the staff door').toMatch(
+        /^\/inbox\/media\/[0-9a-f-]{36}\/0$/,
+    );
+
+    // The door, asked with the agent's own session: a redirect to a signed
+    // link for the stored file, and never cached.
+    const door = await page.request.get(href ?? '', { maxRedirects: 0 });
+    expect(door.status()).toBe(302);
+    expect(door.headers()['location']).toContain('fixture-door/0.pdf');
+    expect(door.headers()['cache-control']).toContain('no-store');
+
+    // A message that does not exist answers the plain 404.
+    const missing = await page.request.get('/inbox/media/01900000-0000-7000-8000-00000000dead/0', {
+        maxRedirects: 0,
+    });
+    expect(missing.status()).toBe(404);
+});
+
 test('B12-S02: the edited marker opens preserved history for the capability holder (Super Admin fixture); revisions render oldest truth', async ({
     page,
 }) => {
