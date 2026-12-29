@@ -77,9 +77,10 @@ for (const theme of ['light', 'dark'] as const) {
                 theme,
             );
 
-            const banner = page.locator('[data-connection-alert="paused_unconfirmed"]');
+            const banner = page.locator('[data-connection-alert="paused_unconfirmed"]', {
+                hasText: 'Fixture VIP Account',
+            });
             await expect(banner).toBeVisible();
-            await expect(banner).toContainText('Fixture VIP Account');
             await expect(banner.getByRole('link')).toHaveAttribute(
                 'href',
                 '/admin/telegram/connections',
@@ -136,4 +137,30 @@ test('an open inbox turns red by itself after ten minutes, and the bell says whi
 
     await row.click();
     await page.waitForURL('**/admin/telegram/bots');
+});
+
+test('somebody who is not online sees it too — but an empty chair asks nothing, so it is still signed out', async ({
+    page,
+}) => {
+    await login(page);
+    await page.clock.install();
+    await page.goto('/inbox');
+    await dismissCoachMarks(page);
+    await page.getByTestId('agent-status').click();
+    await page.locator('[data-status-option="offline"]').click();
+    await page.clock.runFor(31_000); // the check that follows this click
+    waitingSince('fixture-conn-pending', 11);
+
+    const asked: string[] = [];
+    page.on('request', (request) => {
+        if (request.url().includes('/inbox/status')) asked.push(request.url());
+    });
+    await page.clock.runFor(95_000);
+    expect(asked, 'every request keeps the session alive (Doc 02 FR-11)').toEqual([]);
+
+    await page.mouse.move(200, 200);
+    await page.mouse.move(260, 260);
+    await page.clock.runFor(31_000);
+    await expect(page.locator('[data-connection-alert="pending"]')).toBeVisible();
+    expect(asked).toHaveLength(1);
 });

@@ -612,7 +612,7 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
   waiting for confirmation longer than 10 minutes. Bell for the holders of `telegram.bots.manage`: `telegram.connection.notified` was
   published but nobody listened. `telegram:connection-watch` runs every minute for the 10-minute bell. Bell only, no email (owner ruling).
 
-**Proven.** `InboundRepairTest` (31), `ConnectionAlertsTest` (15), `telegram-connection-alerts.spec.ts` (5, real browser, watch
+**Proven.** `InboundRepairTest` (31), `ConnectionAlertsTest` (15), `telegram-connection-alerts.spec.ts` (6, real browser, watch
 command → outbox → relay → bell). Old code: 41 of 46 red. The other five hold on the old code for another reason (it has no
 banner, and the edit fault hid the delete fault). Each main guard removed alone turns a test red.
 Output: `docs/evidence/telegram-inbound/`.
