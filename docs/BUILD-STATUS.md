@@ -255,6 +255,43 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
+
+**Built**
+- **Catch-up after a lost connection (`GET /inbox/sync`):** an event without a ticket or conversation is sent to
+  everybody only when it is on a short list in `SyncReader` (channel health, Telegram connection state, a changed
+  setting). A new kind that nobody listed is not sent. An event that names two tickets (merge, undo of a merge, split)
+  is sent only when both are in the person's scope. The events of the gambling-help flag, and those that give it as
+  their reason, go only to a person with `customers.rg_flag.view`, asked fresh each time. A flag event names a customer
+  and no ticket; it is sent only when that customer is in the person's customer scope.
+- **Group actions (`POST /inbox/bulk`, "Retry the ones that failed", and "select all"):** each ticket passes the same
+  scope check as a single action, when the person clicks and again when the item runs, for all seven actions. A ticket
+  outside the scope is treated like one that does not exist: it is left out and the others are done; when nothing is
+  left, the answer is a refusal. The progress list shows no number for a ticket that is outside the scope by now.
+  The progress box shows how many tickets were left out, also after a retry, and it ends when nothing is left to do.
+- **"Select all":** the browser sends the name of a list and the filters in use; the server works out the rest for that
+  person. It now also works in "My open", "Mentions" and "Following", where it always answered "empty" before, and it
+  takes only what the filter bar shows. In a queue list it still answers "empty", as before.
+- **Gambling-help queue:** group "assign" and group "transfer" never take a ticket out of it, for anybody. A group
+  assign or transfer makes the same checks in the same order for every ticket, and a person without
+  `customers.rg_flag.view` reads one and the same reason on every ticket that was refused.
+  One ticket at a time, by a permitted person, stays possible (Doc 11 BR-02).
+- **Macros:** team and company macros need `macros.shared.manage`, to make one and to change one. A personal macro is
+  read, previewed and changed only by its owner. The sample tickets and the preview keep to the person's own scope.
+  The number on the workflow start page counts the same macros as the page behind it.
+
+**Proven** — `tests/Feature/Tickets/BulkScopeTest.php`, new tests in `tests/Feature/Inbox/SyncGoldenTest.php` and
+`tests/Feature/Workflow/ScreensTest.php`, one each in `tests/Browser/inbox-filter-bar.spec.ts` and `inbox-bulk.spec.ts`. The test of every repair was red on the old
+code. Deliberate breaks of the new code turned a test red. In the review two places had no test (the scope filter of
+"select all", the record of a refused shared macro); both have one now, and breaking them turns it red.
+
+**For the reader of the code** — a ticket that leaves the scope between the click and the run shows "Moved out of your
+scope while this was running" in the progress list; for assign and transfer only to a person with
+`customers.rg_flag.view`.
+
+**Open** — three new Amharic sentences need a native reader (`reason_group_not_changed`, `left_out`, `nothing_changed`
+in `lang/am/inbox.php`).
+
 ## LAUNCH PREP — THE INBOX UPDATES BY ITSELF (2026-12-28; Doc 07 FR-04, FR-29, T-02, T-07, EC-08; ADR 0033; not a document close-out)
 
 Owner order: new messages, new tickets, counts, and status or owner changes must appear without a refresh; plus the

@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace App\Domain\Inbox\Selection;
 
 use App\Domain\Inbox\ReadModels\ViewZsets;
+use App\Domain\Inbox\Realtime\ViewHash;
+use App\Domain\Inbox\Views\SavedViewFilters;
+use App\Domain\Inbox\Views\ViewVariants;
 use App\Domain\Tickets\Bulk\BulkOperation;
+use App\Domain\Tickets\Storage\TicketScope;
 use App\Models\User;
 use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\RlsSession;
@@ -42,15 +46,79 @@ final class SelectionTokens
         private readonly TenantContext $context,
         private readonly ViewZsets $zsets,
         private readonly BulkOperation $bulk,
+        private readonly TicketScope $scope,
+        private readonly ViewHash $viewHash,
+        private readonly ViewVariants $variants,
     ) {}
+
+    /**
+     * The members of the named view this person may see (Doc 07 BR-03 for the count,
+     * Doc 03 FR-03 for the action), inside the filter bar's filters when it is in use (FR-24).
+     *
+     * @param  array<string, mixed>  $filters
+     * @return list<string>
+     */
+    private function members(User $user, string $view, array $filters): array
+    {
+        $key = $this->storedKey($user, $view);
+        if ($key === null) {
+            return [];
+        }
+
+        /** @var list<string> $ids */
+        $ids = $this->zsets->allIds($key);
+        if ($filters !== []) {
+            /** @var list<string> $shown */
+            $shown = SavedViewFilters::sql(DB::table('ticket_list_items as li'), $filters)->whereIn('li.ticket_id', $ids)->pluck('li.ticket_id')->all();
+            $ids = array_values(array_intersect($ids, $shown));
+        }
+
+        return $this->scope->visibleIds($user, $ids);
+    }
+
+    /**
+     * The browser sends the NAME of a view; the stored key is derived here for this person,
+     * exactly as the list itself does (ListController). Anything else is no view: null.
+     */
+    private function storedKey(User $user, string $view): ?string
+    {
+        $filters = null;
+        if (str_starts_with($view, 'saved:')) {
+            $savedId = substr($view, 6);
+            $raw = Str::isUuid($savedId)
+                ? DB::table('inbox_saved_views')->where('id', $savedId)->whereNull('deleted_at')->value('filters')
+                : null;
+            if (! is_string($raw)) {
+                return null;
+            }
+            /** @var array<string, mixed> $filters */
+            $filters = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
+            $key = $this->viewHash->savedZsetKeyForViewer($savedId, $user);
+        } elseif (in_array($view, [...ViewHash::PER_USER_VIEWS, ...ViewHash::SHARED_VIEWS], true)) {
+            $key = $this->viewHash->zsetKeyForViewer($view, $user);
+        } else {
+            return null;
+        }
+
+        if (! str_contains($key, ':scope:')) {
+            return $key;
+        }
+        [$base, $signature] = explode(':scope:', $key, 2);
+
+        return $this->variants->ensure($base, $signature, $filters);
+    }
 
     /**
      * @param  array<string, mixed>  $filterSnapshot
      * @return array{id: string, count: int, open_windows: int}
      */
-    public function mint(User $user, string $viewKey, array $filterSnapshot = []): array
+    public function mint(User $user, string $view, array $filterSnapshot = []): array
     {
-        $count = $this->zsets->count($viewKey);
+        if (! SavedViewFilters::validate($filterSnapshot)) {
+            throw new DomainException('view_filters_invalid');
+        }
+        $ids = $this->members($user, $view, $filterSnapshot);
+        $count = count($ids);
         if ($count === 0) {
             throw new DomainException('empty_selection');
         }
@@ -60,7 +128,7 @@ final class SelectionTokens
             'id' => $id,
             'tenant_id' => $this->context->tenantId(),
             'user_id' => $user->identifier(),
-            'view_hash' => $viewKey,
+            'view_hash' => $view,
             'filter_snapshot' => json_encode($filterSnapshot, JSON_THROW_ON_ERROR),
             'item_count' => $count,
         ]);
@@ -68,8 +136,6 @@ final class SelectionTokens
         // C16's drawn consequence line ("Customers on 41 of these still have
         // an open reply window") — SERVER truth at mint, compared in DB time
         // (C-11): the client never derives window state.
-        /** @var list<string> $ids */
-        $ids = $this->zsets->allIds($viewKey);
         $openWindows = DB::table('ticket_list_items')
             ->whereIn('ticket_id', $ids)
             ->whereRaw('window_expires_at > clock_timestamp()')
@@ -84,7 +150,7 @@ final class SelectionTokens
      */
     public function execute(User $user, string $tokenId, string $action, array $params = []): array
     {
-        /** @var object{id: string, user_id: string, view_hash: string, item_count: int}|null $token */
+        /** @var object{id: string, user_id: string, view_hash: string, filter_snapshot: string, item_count: int}|null $token */
         $token = DB::table('inbox_selection_tokens')->where('id', $tokenId)->first();
 
         // SEC-06 user binding — a foreign token answers exactly like a
@@ -105,8 +171,9 @@ final class SelectionTokens
 
         // T-05: resolve at EXECUTION from the live view — membership drift
         // since minting is REPORTED, never silently absorbed.
-        /** @var list<string> $currentIds */
-        $currentIds = $this->zsets->allIds($token->view_hash);
+        /** @var array<string, mixed> $filters */
+        $filters = json_decode($token->filter_snapshot, true, 16, JSON_THROW_ON_ERROR);
+        $currentIds = $this->members($user, $token->view_hash, $filters);
         $resolved = count($currentIds);
         $skipped = max(0, $token->item_count - $resolved);
 

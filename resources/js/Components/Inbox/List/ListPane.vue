@@ -212,7 +212,7 @@ async function selectAllInView(): Promise<void> {
             Accept: 'application/json',
             'X-XSRF-TOKEN': xsrf?.[1] ? decodeURIComponent(xsrf[1]) : '',
         },
-        body: JSON.stringify({ view_key: props.view }),
+        body: JSON.stringify({ view_key: props.view, filters: activeFilters.value ?? {} }),
     });
     if (response.ok) {
         const body = (await response.json()) as {

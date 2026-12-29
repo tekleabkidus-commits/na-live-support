@@ -252,6 +252,87 @@ test('C15 all-ok: the bar\'s Priority arms the HOUSE palette for the whole selec
     await expect(drawer).toHaveCount(0);
 });
 
+test('C15 left out: the drawer counts the tickets that the server left out, and when nothing is left the drawer says so and ends', async ({
+    page,
+}) => {
+    await openUnassigned(page);
+    // "Some left out" is the real answer of the door; "all left out" is the select-all door's answer.
+    const drawer = page.getByTestId('bulk-progress-drawer');
+    const leftOut = page.getByTestId('bulk-progress-left-out');
+    const run = async (): Promise<void> => {
+        await selectRow(page, headRow(3).id);
+        await selectRow(page, headRow(4).id);
+        await page.getByTestId('bulk-priority').click();
+        await page.locator('[data-testid="action-palette-item"]', { hasText: 'Normal' }).click();
+        await expect(drawer).toBeVisible();
+    };
+
+    await page.route('**/inbox/bulk', async (route) => {
+        // One more ticket than the page shows, one that does not exist here.
+        const body = route.request().postDataJSON() as { ticket_ids: string[] };
+        body.ticket_ids.push('00000000-0000-7000-8000-000000000001');
+        await route.continue({ postData: JSON.stringify(body) });
+    });
+    await run();
+    await expect(leftOut).toHaveText('1 left out — no longer in your list');
+    await expect(page.getByTestId('bulk-progress-announcer')).toContainText(
+        '1 left out — no longer in your list',
+        { timeout: 30_000 },
+    );
+    await expect(page.getByTestId('bulk-progress-done')).toHaveText('2 of 2 done', {
+        timeout: 30_000,
+    });
+    await page.getByTestId('bulk-progress-close').click();
+    await page.unroute('**/inbox/bulk');
+
+    await page.route('**/inbox/bulk', (route) =>
+        route.fulfill({ json: { resolved: 0, skipped: 2, bulk_job_ids: [] } }),
+    );
+    // A live region speaks only what changes after it is on the page: note its text on arrival.
+    await page.evaluate(() => {
+        new MutationObserver((_, observer) => {
+            const region = document.querySelector('[data-testid="bulk-progress-announcer"]');
+            if (!region) return;
+            document.body.dataset.announcedOnArrival = region.textContent?.trim() ?? '';
+            observer.disconnect();
+        }).observe(document.body, { childList: true, subtree: true });
+    });
+    await run();
+    await expect(page.getByTestId('bulk-progress-title')).toHaveText('No tickets were changed');
+    await expect(leftOut).toHaveText('2 left out — no longer in your list');
+    await expect(page.getByTestId('bulk-progress-announcer')).toHaveText(
+        '2 left out — no longer in your list',
+    );
+    await expect(page.locator('body')).toHaveAttribute('data-announced-on-arrival', '');
+    // Nothing runs: no Stop, no bar that never moves.
+    await expect(page.getByTestId('bulk-progress-stop')).toHaveCount(0);
+    await expect(page.getByTestId('bulk-progress-done')).toHaveCount(0);
+    await page.getByTestId('bulk-progress-close').click();
+    await expect(drawer).toHaveCount(0);
+    await page.unroute('**/inbox/bulk');
+
+    // "Retry" says it too, and also when the server finds nothing left to retry.
+    await selectRow(page, headRow(3).id);
+    await selectRow(page, headRow(4).id);
+    await page.getByTestId('bulk-close').click();
+    await page.getByTestId('bulk-confirm-go').click();
+    const retry = page.getByTestId('bulk-progress-retry');
+    await page.route('**/retry', async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), skipped: 1 } });
+    });
+    await expect(retry).toBeVisible({ timeout: 30_000 });
+    await retry.click();
+    await expect(leftOut).toHaveText('1 left out — no longer in your list');
+    await page.unroute('**/retry');
+    await page.route('**/retry', (route) => route.fulfill({ status: 422, json: {} }));
+    await expect(retry).toBeVisible({ timeout: 30_000 });
+    await retry.click();
+    await expect(leftOut).toHaveText('2 left out — no longer in your list');
+    await expect(retry).toHaveCount(0);
+    await page.getByTestId('bulk-progress-close').click();
+});
+
 test('C15 failures + retry, then C16 over the 50 line: close refuses per item with the reason NAMED on the row by ticket number; Retry re-batches exactly the failed; "select all" mints the server count and the wide close is TYPED, not clicked; the drawer is the 375 sheet', async ({
     page,
 }) => {
