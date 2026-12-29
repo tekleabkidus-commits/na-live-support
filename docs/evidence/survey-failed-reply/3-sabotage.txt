@@ -1,25 +1,19 @@
-## A placement also writes the gambling-help department
-  ⨯ it Doc 08 BR-03: a ticket placed in the gambling-help queue gets NO… 0.11s
-  Tests:    1 failed, 7 passed (27 assertions)
-## B the repair also fills gambling-help tickets
-  ⨯ it fills open and closed tickets, leaves the others alone and says…  1.69s
-  Tests:    1 failed, 3 passed (25 assertions)
-## C an already waiting reply clears the mark
+## A an already waiting reply clears the mark
   ⨯ it a reply WRITTEN AFTER the failure clears the mark; one that was…  0.83s
   ⨯ it an old failure from before this change (no database time on it)…  0.10s
   Tests:    2 failed, 13 passed (26 assertions)
-## D a disabled author is rung
+## B a disabled author is rung
   ⨯ it nobody's bell rings for a message no person wrote, for a note, o… 0.09s
   Tests:    1 failed, 14 passed (29 assertions)
-## E the failure goes to the newest ticket
+## C the failure goes to the newest ticket
   ⨯ it SEND AND RESOLVE: the ticket stays resolved, the author gets the… 0.25s
   Tests:    1 failed, 14 passed (25 assertions)
-## F message.queued does not reach the projector
+## D message.queued does not reach the projector
   ⨯ it the row is marked, and the mark goes away when the reply is sent… 0.14s
   ⨯ it a reply WRITTEN AFTER the failure clears the mark; one that was…  0.83s
   ⨯ it SEND AND RESOLVE: the ticket stays resolved, the author gets the… 0.26s
   Tests:    3 failed, 12 passed (29 assertions)
-## G the survey goes to every channel
+## E the survey goes to every channel
   ⨯ it ADR 0035: a resolved TELEGRAM ticket gets no survey — no row, no… 0.06s
   ⨯ it ADR 0035: a TELEGRAM conversation the AI resolved gets no survey… 0.05s
   Tests:    2 failed, 5 passed (27 assertions)

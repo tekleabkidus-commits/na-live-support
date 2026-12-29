@@ -19,12 +19,6 @@ use Illuminate\Support\Facades\DB;
  * either column (R-19a). PlaceInQueueOneDoorTest is the static sweep with a positive
  * control: no other file under app/ writes queue_id.
  *
- * PLACEMENT FILLS an empty department_id with the queue's own department (ruling
- * of 2026-12-29, extending A-49): staff with the scope Team or Department see a ticket through
- * that column only. It never CHANGES one: that is a transfer, TransferTicket's act with its own
- * event and audit entry. The queue marked is_rg is left out: its department would tell staff
- * without the RG permission who is flagged (Doc 08 BR-03).
- *
  * actor null = routing (system); a User = a staff queue change (Doc 06 FR-22's queue
  * half, called by TransferTicket when a transfer names a queue).
  */
@@ -39,13 +33,6 @@ final class PlaceInQueue
                 'queue_id' => $queueId,
                 'updated_at' => DB::raw('clock_timestamp()'),
             ]);
-
-            /** @var object{department_id: string, is_rg: bool}|null $queue */
-            $queue = DB::table('queues')->where('id', $queueId)->first(['department_id', 'is_rg']);
-            if ($queue !== null && ! $queue->is_rg) {
-                Ticket::query()->whereKey($ticket->identifier())->whereNull('department_id')
-                    ->update(['department_id' => $queue->department_id]);
-            }
             $ticket->refresh();
 
             // FR-19: "ticket.waiting {queue, position}" — position null = placed, not yet

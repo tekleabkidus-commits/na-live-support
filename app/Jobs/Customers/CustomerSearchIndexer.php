@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
  * the customers_index is fed from FR-22 events — the seven the catalog names
  * Doc08/SearchIndexer on — plus the ticket-family events that change a
  * customer's SCOPE arrays (created/assigned/assignee_deactivated/
- * transferred/waiting), because a reassigned-away agent keeping a customer in their
+ * transferred), because a reassigned-away agent keeping a customer in their
  * search results would be a scope leak (AC-07's whole subject). The
  * RollupConsumer precedent: a Doc 08 consumer on ticket events resolves the
  * customer from the TICKET ROW (truth), never the payload.

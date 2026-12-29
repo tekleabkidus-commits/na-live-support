@@ -3439,24 +3439,9 @@ somebody opens the ticket by hand. EC-08 is unchanged for replies written in the
 No ruling was needed for the other cases: FR-01's source list has no owner phone message, FR-08 and EC-09 say "customer
 message". So an owner phone message never creates a ticket and never reopens a closed one.
 
-## OWNER RULING — a ticket belongs to the department of its queue (2026-12-29; Doc 03 FR-06, Doc 11 A-49, Doc 08 BR-03)
-
-Given by the owner's lead session, which the owner allowed on 2026-12-29 to answer in the owner's name.
-
-**The question.** Routing put tickets into a queue and left their department empty, so staff with scope "department" did not see
-them. No line says whether the placement may write the department.
-
-**Ruling.** Placement in a queue FILLS an empty department with the queue's department. It never changes a set one; only a
-transfer does. A ticket placed in the gambling-help queue gets NO department, because Doc 08 BR-03 says "unpermitted staff must
-not be able to infer a flag exists". A ticket that already has a department and is later moved to that queue keeps it for now;
-that is part of the next job named in `docs/BUILD-STATUS.md`. Old tickets, closed ones too, get the same repair.
-
-**How it is built (engineering, not part of the ruling):** the gambling-help queue is recognised by `queues.is_rg`, never by its
-name. The write is in `PlaceInQueue`, the repair in `DepartmentRepair`.
-
 ## OWNER RULING — a reply that failed rings the author's bell and marks the row (2026-12-29; Doc 07 FR-09/FR-26, Doc 04 FR-13, Doc 06 BR-04)
 
-Given by the owner's lead session, as above.
+Given by the owner's lead session, which the owner allowed on 2026-12-29 to answer in the owner's name.
 
 **The question.** Doc 04 FR-13 shows a failed reply inside the conversation only. An agent who has left it never learns about it.
 Doc 07 FR-26's list of bells and FR-09's list of row parts do not name this case.
