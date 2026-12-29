@@ -75,6 +75,14 @@ const infected = (): boolean => props.media.scan_status === 'infected';
                 @error="failed = true"
             ></video>
 
+            <audio
+                v-else-if="(media.kind === 'voice' || media.kind === 'audio') && !failed"
+                data-testid="lightbox-audio"
+                :src="media.url"
+                controls
+                @error="failed = true"
+            ></audio>
+
             <p v-if="failed" data-testid="lightbox-failed" class="text-sm text-white">
                 {{ t.media_failed }}
             </p>
@@ -93,6 +101,8 @@ const infected = (): boolean => props.media.scan_status === 'infected';
                 data-testid="lightbox-download"
                 :href="media.url"
                 download
+                target="_blank"
+                rel="noopener noreferrer"
                 class="mt-3 rounded border border-white/40 px-2 py-1 text-xs text-white"
             >
                 {{ t.lightbox_download }}
