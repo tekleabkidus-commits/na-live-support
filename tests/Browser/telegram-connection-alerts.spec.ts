@@ -5,10 +5,11 @@ import { dismissCoachMarks } from './support/coach';
 
 /*
  * Doc 05 FR-09/SEC-04 — a support account that does not work is loud: the red
- * banner in the inbox and on the Bots page, and the bell. The accounts are
- * TelegramBrowserSeeder's: 'Fixture VIP Account' is paused and was never
- * confirmed, 'Pending Fixture Account' waits for confirmation. The bell half
- * is the real way: scheduled command → outbox → relay → inbox consumer.
+ * banner in the inbox and on the Bots page, and the bell. But an account that
+ * nobody ever accepted may be a stranger's: the staff never see it, and the
+ * people who manage bots get a neutral line and a way to reject it. The
+ * accounts are TelegramBrowserSeeder's; `accepted` says who was confirmed once.
+ * The bell half is the real way: scheduled command → outbox → relay → consumer.
  */
 
 const PASSWORD = 'browser-fixture-password';
@@ -34,27 +35,42 @@ function artisan(...args: string[]): string {
     );
 }
 
-/** The database stamps the start of a wait; the platform role moves it for the test. */
+/** What the app role may not touch, the platform role sets up for the test. */
+function platform(sql: string): void {
+    artisan('tinker', '--execute', `DB::connection('pgsql_platform')->statement("${sql}");`);
+}
+
 function waitingSince(connection: string, minutes: number): void {
-    artisan(
-        'tinker',
-        '--execute',
-        `DB::connection('pgsql_platform')->update("UPDATE telegram_business_connections SET last_state_changed_at = clock_timestamp() - make_interval(mins => ?) WHERE connection_id = ?", [${minutes}, '${connection}']);`,
+    platform(
+        `UPDATE telegram_business_connections SET last_state_changed_at = clock_timestamp() - make_interval(mins => ${minutes}) WHERE connection_id = '${connection}'`,
+    );
+}
+
+/** Whether an admin has confirmed this account at some time. */
+function accepted(connection: string, yes: boolean): void {
+    platform(
+        `UPDATE telegram_business_connections SET confirmed_at = ${yes ? 'clock_timestamp()' : 'NULL'} WHERE connection_id = '${connection}'`,
     );
 }
 
 test.beforeAll(() => {
     artisan('db:seed', '--class=Database\\Seeders\\BrowserFixtureSeeder', '--force');
     artisan('db:seed', '--class=Database\\Seeders\\TelegramBrowserSeeder', '--force');
+    accepted('fixture-conn-paused', true);
 });
 
 test.beforeEach(() => {
     artisan('auth:session-inspect', 'clear-throttle');
     waitingSince('fixture-conn-pending', 0);
+    accepted('fixture-conn-pending', false);
 });
 
 // The other browser files know this account as one that has only just been connected.
-test.afterAll(() => waitingSince('fixture-conn-pending', 0));
+test.afterAll(() => {
+    waitingSince('fixture-conn-pending', 0);
+    accepted('fixture-conn-pending', false);
+    accepted('fixture-conn-paused', false);
+});
 
 async function login(page: Page): Promise<void> {
     await page.goto('/login');
@@ -77,7 +93,7 @@ for (const theme of ['light', 'dark'] as const) {
                 theme,
             );
 
-            const banner = page.locator('[data-connection-alert="paused_unconfirmed"]', {
+            const banner = page.locator('[data-connection-alert="paused"]', {
                 hasText: 'Fixture VIP Account',
             });
             await expect(banner).toBeVisible();
@@ -93,7 +109,9 @@ for (const theme of ['light', 'dark'] as const) {
             expect(r).toBeGreaterThan((b ?? 0) + 15);
 
             // An account that was connected a moment ago is normal.
-            await expect(page.locator('[data-connection-alert="pending"]')).toHaveCount(0);
+            await expect(page.getByTestId('connection-alerts')).not.toContainText(
+                'Pending Fixture Account',
+            );
 
             const axe = await new AxeBuilder({ page })
                 .include('[data-testid="connection-alerts"]')
@@ -104,7 +122,7 @@ for (const theme of ['light', 'dark'] as const) {
     }
 }
 
-test('an open inbox turns red by itself after ten minutes, and the bell says which account waits', async ({
+test('an open inbox turns red by itself when our own account comes back unconfirmed, and the bell says which one', async ({
     page,
 }) => {
     test.setTimeout(120_000);
@@ -114,12 +132,12 @@ test('an open inbox turns red by itself after ten minutes, and the bell says whi
     // The half-minute signal only runs for somebody who is online.
     await page.getByTestId('agent-status').click();
     await page.locator('[data-status-option="online"]').click();
-    await expect(page.locator('[data-connection-alert="pending"]')).toHaveCount(0);
+    await expect(page.locator('[data-connection-alert="reconnected"]')).toHaveCount(0);
 
-    waitingSince('fixture-conn-pending', 11);
+    accepted('fixture-conn-pending', true); // no ten minutes for an account that is ours
     artisan('telegram:connection-watch');
 
-    await expect(page.locator('[data-connection-alert="pending"]')).toContainText(
+    await expect(page.locator('[data-connection-alert="reconnected"]')).toContainText(
         'Pending Fixture Account',
         { timeout: 45_000 },
     );
@@ -149,7 +167,7 @@ test('somebody who is not online sees it too — but an empty chair asks nothing
     await page.getByTestId('agent-status').click();
     await page.locator('[data-status-option="offline"]').click();
     await page.clock.runFor(31_000); // the check that follows this click
-    waitingSince('fixture-conn-pending', 11);
+    accepted('fixture-conn-pending', true);
 
     const asked: string[] = [];
     page.on('request', (request) => {
@@ -161,6 +179,67 @@ test('somebody who is not online sees it too — but an empty chair asks nothing
     await page.mouse.move(200, 200);
     await page.mouse.move(260, 260);
     await page.clock.runFor(31_000);
-    await expect(page.locator('[data-connection-alert="pending"]')).toBeVisible();
+    await expect(page.locator('[data-connection-alert="reconnected"]')).toBeVisible();
     expect(asked).toHaveLength(1);
+});
+
+test("a stranger's account is a neutral line on the Bots page only, and can be rejected", async ({
+    page,
+}) => {
+    const stranger = `Fixture Stranger ${Date.now()}`;
+    platform(
+        `INSERT INTO telegram_business_connections (id, tenant_id, bot_id, connection_id, account_user_id, account_name, user_chat_id, state, can_reply, last_state_changed_at) SELECT gen_random_uuid(), tenant_id, bot_id, 'fixture-stranger-${Date.now()}', 900000099, '${stranger}', 900000099, 'paused', false, clock_timestamp() - interval '11 minutes' FROM telegram_business_connections WHERE connection_id = 'fixture-conn-pending'`,
+    );
+    await login(page);
+    await page.goto('/inbox');
+    await expect(page.locator('[data-connection-alert="paused"]').first()).toBeVisible();
+    await expect(page.getByTestId('connection-alerts')).not.toContainText(stranger);
+
+    for (const theme of ['light', 'dark']) {
+        await page.goto('/admin/telegram/bots');
+        await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+        const line = page.locator('[data-connection-alert="unaccepted"]', { hasText: stranger });
+        await expect(line).toBeVisible();
+        const [r, g] = await line.evaluate((el) =>
+            (getComputedStyle(el).backgroundColor.match(/\d+/g) ?? []).map(Number),
+        );
+        expect(r, 'not red').toBeLessThanOrEqual((g ?? 0) + 15);
+        const axe = await new AxeBuilder({ page })
+            .include('[data-testid="connection-alerts"]')
+            .withTags(['wcag2a', 'wcag2aa'])
+            .analyze();
+        expect(axe.violations.map((v) => v.id)).toEqual([]);
+    }
+
+    await page
+        .locator('[data-connection-alert="unaccepted"]', { hasText: stranger })
+        .getByRole('link')
+        .click();
+    const row = page.locator('tr[data-connection]', { hasText: stranger });
+    await row.locator('[data-action="reject-paused"]').click();
+    await expect(row).toHaveCount(0);
+    await page.goto('/admin/telegram/bots');
+    await expect(page.getByTestId('connection-alerts')).not.toContainText(stranger);
+});
+
+test('a parked message whose account is not connected says so, and stays on the page', async ({
+    page,
+}) => {
+    const text = `parked ${Date.now()}`;
+    artisan(
+        'tinker',
+        '--execute',
+        `$c = DB::connection('pgsql_platform')->table('telegram_business_connections')->where('connection_id', 'fixture-conn-pending')->first(); $job = new App\\Jobs\\Telegram\\RouteTelegramUpdate($c->bot_id, ['update_id' => 1, 'business_message' => ['message_id' => 1, 'date' => 1754700000, 'business_connection_id' => 'fixture-gone', 'chat' => ['id' => 555, 'type' => 'private'], 'from' => ['id' => 555, 'is_bot' => false, 'first_name' => 'Fixture'], 'text' => '${text}']]); $job->tenantId = $c->tenant_id; $job->failed(new RuntimeException('${text}'));`,
+    );
+    await login(page);
+    await page.goto('/conversations/dead-letters');
+    const row = page.locator('[data-testid^="dead-letter-row-"]', { hasText: text });
+    const id = (await row.getAttribute('data-testid'))!.replace('dead-letter-row-', '');
+    await page.getByTestId(`dead-letter-redrive-${id}`).click();
+    await page.getByTestId(`dead-letter-confirm-yes-${id}`).click();
+
+    await expect(page.getByTestId(`dead-letter-conflict-${id}`)).toContainText(
+        'is not connected and confirmed',
+    );
+    await expect(row).toBeVisible();
 });

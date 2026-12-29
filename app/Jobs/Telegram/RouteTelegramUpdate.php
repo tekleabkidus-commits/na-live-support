@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs\Telegram;
 
 use App\Domain\Conversations\Adapters\AdapterRegistry;
+use App\Domain\Conversations\Inbound\DeadLetterLineClosed;
 use App\Domain\Conversations\Inbound\DeadLetters;
 use App\Domain\Conversations\Inbound\InboundEntryPoints;
 use App\Domain\Conversations\Revisions\MessageEditing;
@@ -12,6 +13,7 @@ use App\Domain\Conversations\Storage\ConversationRepository;
 use App\Domain\Telegram\Api\TelegramApi;
 use App\Domain\Telegram\Api\TelegramApiError;
 use App\Domain\Telegram\Api\TelegramTransportError;
+use App\Domain\Telegram\Connections\AccountLines;
 use App\Domain\Telegram\Connections\ConnectionLifecycle;
 use App\Domain\Telegram\Direct\CallbackNonce;
 use App\Domain\Telegram\Direct\DeepLinkResolver;
@@ -23,7 +25,6 @@ use App\Support\Events\CausationTrace;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantAware;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
@@ -69,8 +70,8 @@ final class RouteTelegramUpdate implements ShouldQueue
     /** Doc 04 FS-05: ×3 like the step after it, then the dead-letter page. */
     public int $tries = 3;
 
-    /** @var list<int> seconds before the second and the third try */
-    public array $backoff = [5, 30];
+    /** @var list<int> seconds before the second and the third try: long enough for a database restart */
+    public array $backoff = [5, 120];
 
     /**
      * When the webhook took the update in, in DB time (C-11). Not a constructor property: a job
@@ -220,9 +221,7 @@ final class RouteTelegramUpdate implements ShouldQueue
     }
 
     /**
-     * SEC-04: a business message routes when its connection is active, or paused after an admin
-     * confirmed it (EC-03: "inbound still flows"). A read-only grant is saved as paused before
-     * anybody has seen the account, so paused alone is not enough (owner ruling 2026-12-29).
+     * SEC-04/EC-03: a business message routes when its connection takes in messages.
      * A direct message (no business_connection_id) always routes.
      *
      * @param  array<string, mixed>  $update
@@ -241,12 +240,7 @@ final class RouteTelegramUpdate implements ShouldQueue
             return true;
         }
 
-        return DB::table('telegram_business_connections')
-            ->where('bot_id', $this->botId)
-            ->where('connection_id', $connectionId)
-            ->where(static fn (Builder $q): Builder => $q->where('state', 'active')
-                ->orWhere(static fn (Builder $paused): Builder => $paused->where('state', 'paused')->whereNotNull('confirmed_at')))
-            ->exists();
+        return app(AccountLines::class)->takesInMessages($this->botId, $connectionId);
     }
 
     /** @param array<string, mixed> $update */
@@ -290,7 +284,8 @@ final class RouteTelegramUpdate implements ShouldQueue
         if ($conversation === null) {
             return; // Telegram numbers messages per chat: without the chat the number means nothing
         }
-        $lines = $this->linesOfSameAccount($payload['business_connection_id'] ?? null);
+        $connectionId = $payload['business_connection_id'] ?? null;
+        $lines = is_string($connectionId) ? app(AccountLines::class)->idsOf($this->botId, $connectionId) : [];
 
         foreach ($ids as $externalId) {
             if (! is_scalar($externalId)) {
@@ -307,28 +302,6 @@ final class RouteTelegramUpdate implements ShouldQueue
                 $editing->customerDeleted($message); // FR-12: the existing door
             }
         }
-    }
-
-    /**
-     * Message numbers belong to the support ACCOUNT, and a reconnect gives the account a new
-     * connection id: every id this account has had on this bot names the same line.
-     *
-     * @return list<string>
-     */
-    private function linesOfSameAccount(mixed $connectionId): array
-    {
-        if (! is_string($connectionId)) {
-            return [];
-        }
-
-        /** @var list<string> $lines */
-        $lines = DB::table('telegram_business_connections')
-            ->where('bot_id', $this->botId)
-            ->whereIn('account_user_id', DB::table('telegram_business_connections')
-                ->where('bot_id', $this->botId)->where('connection_id', $connectionId)->select('account_user_id'))
-            ->pluck('connection_id')->all();
-
-        return $lines === [] ? [$connectionId] : $lines;
     }
 
     /**
@@ -359,15 +332,26 @@ final class RouteTelegramUpdate implements ShouldQueue
     }
 
     /**
-     * The job a parked payload came from.
+     * The job a parked payload came from. If the account has reconnected since, its message goes in
+     * on the connection of today, so that the reply leaves on a live line.
      *
      * @param  array<string, mixed>  $payload
+     *
+     * @throws DeadLetterLineClosed when the first step would only drop the message (SEC-04)
      */
     public static function fromParked(string $botId, array $payload): self
     {
         /** @var array<string, mixed> $update */
         $update = is_array($payload['update'] ?? null) ? $payload['update'] : [];
         $receivedAt = $payload['received_at'] ?? null;
+
+        foreach (['business_message', 'edited_business_message'] as $kind) {
+            $connectionId = is_array($update[$kind] ?? null) ? ($update[$kind]['business_connection_id'] ?? null) : null;
+            if (is_string($connectionId) && $connectionId !== '') {
+                $update[$kind]['business_connection_id'] = app(AccountLines::class)->openIdFor($botId, $connectionId)
+                    ?? throw new DeadLetterLineClosed('the support account of this message is not connected and confirmed');
+            }
+        }
 
         return new self($botId, $update, is_string($receivedAt) ? $receivedAt : null);
     }

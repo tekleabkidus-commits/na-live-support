@@ -98,10 +98,10 @@ final class ContentLine
             return self::say('contact', [$name, $contact['phone_number'] ?? null]);
         }
         if (is_array($poll = $message['poll'] ?? null)) {
-            return self::say('poll', [self::withItems($poll['question'] ?? null, $poll['options'] ?? null)]);
+            return self::write('poll', self::withItems($poll['question'] ?? null, $poll['options'] ?? null));
         }
         if (is_array($checklist = $message['checklist'] ?? null)) {
-            return self::say('checklist', [self::withItems($checklist['title'] ?? null, $checklist['tasks'] ?? null)]);
+            return self::write('checklist', self::withItems($checklist['title'] ?? null, $checklist['tasks'] ?? null));
         }
         if (is_array($dice = $message['dice'] ?? null)) {
             return self::say('dice', [trim(self::text($dice['emoji'] ?? null).' '.self::text($dice['value'] ?? null))]);
@@ -110,7 +110,7 @@ final class ContentLine
         return isset($message['story']) ? self::say('story') : null;
     }
 
-    /** "Question (one / two)" */
+    /** "Question (one / two)": every item is cut by itself, never the list (Telegram limits it). */
     private static function withItems(mixed $title, mixed $items): string
     {
         $texts = [];
@@ -135,7 +135,9 @@ final class ContentLine
             return '';
         }
 
-        return mb_substr(trim((string) preg_replace('/\s+/u', ' ', (string) $value)), 0, self::MAX_PART);
+        $line = trim((string) preg_replace('/\s+/u', ' ', (string) $value));
+
+        return mb_strlen($line) > self::MAX_PART ? mb_substr($line, 0, self::MAX_PART).'…' : $line;
     }
 
     /** @param list<mixed> $details */
@@ -143,7 +145,12 @@ final class ContentLine
     {
         $parts = array_filter(array_map(self::text(...), $details), static fn (string $part): bool => $part !== '');
 
-        return (string) __('telegram.content.'.$kind, ['details' => implode(', ', $parts)], self::language());
+        return self::write($kind, implode(', ', $parts));
+    }
+
+    private static function write(string $kind, string $details): string
+    {
+        return (string) __('telegram.content.'.$kind, ['details' => $details], self::language());
     }
 
     private static function language(): string

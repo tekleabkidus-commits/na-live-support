@@ -291,6 +291,18 @@ it('FR-21: a customer message never replaces a staff reply that went out on anot
     expect($reply->refresh()->body)->toBe('staff reply, corrected');
 });
 
+it('FR-12: after a reconnect an edit still edits the old message, and creates no second one', function (): void {
+    $bot = repairBot();
+    repairConfirmed($bot);
+    repairRoute($bot, ['business_message' => repairMessage(['text' => 'send 500'], number: 42, connection: 'conn-repair-1')]);
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, repairGrant(enabled: false));
+    repairConfirmed($bot, 'conn-repair-new');
+
+    repairRoute($bot, ['edited_business_message' => ['edit_date' => 1754700200] + repairMessage(['text' => 'send 50'], number: 42, connection: 'conn-repair-new')]);
+
+    expect(Message::query()->pluck('body')->all())->toBe(['send 50']);
+});
+
 it('FR-12: a delete marks the message of ITS chat, never the same number in another chat', function (): void {
     $bot = repairBot();
     repairConfirmed($bot);
@@ -331,7 +343,7 @@ it('FS-05: both inbound steps are tried three times with growing pauses', functi
             ->and($pauses)->toHaveCount(2, $job::class.' does not wait between its tries')
             ->and($pauses)->toBe($growing)
             ->and($pauses[0])->toBeGreaterThan(0)
-            ->and($pauses[1])->toBeGreaterThan($pauses[0]);
+            ->and($pauses[1])->toBeGreaterThanOrEqual(120, $job::class.': a database restart can take longer than half a minute');
     }
 });
 
@@ -388,4 +400,134 @@ it('FR-09: an OLDER connection update that is tried again later does not undo a 
     bindTenant($bot->tenant_id);
 
     expect(repairState())->toBe('active');
+});
+
+/** The queue's own job, as the worker shows it to a try that is not the first. */
+function repairAttempt(NormalizeInbound $job, int $attempt): NormalizeInbound
+{
+    return $job->setJob(new class($attempt) extends Illuminate\Queue\Jobs\FakeJob
+    {
+        public function __construct(private readonly int $attempt) {}
+
+        public function attempts(): int
+        {
+            return $this->attempt;
+        }
+
+        public function uuid(): string
+        {
+            return '01a2c176-0000-7000-8000-00000000fa11';
+        }
+    });
+}
+
+/** A receipt photo whose first try saved the message and then lost Redis. */
+function repairInterrupted(TelegramBot $bot): NormalizeInbound
+{
+    Queue::fake([ConfirmBatchTail::class, App\Jobs\Conversations\FetchInboundMedia::class]);
+    $job = new NormalizeInbound('telegram', $bot->id, ['bot' => $bot->id, 'owner_phone' => false, 'update' => ['update_id' => 779, 'message' => repairMessage([
+        'photo' => [['file_id' => 'fixture-receipt', 'file_unique_id' => 'u1', 'width' => 10, 'height' => 10, 'file_size' => 100]], 'caption' => 'my receipt',
+    ], number: 61)]]);
+    $cache = app(App\Domain\Conversations\Realtime\RealtimePusher::class);
+    app()->bind(App\Domain\Conversations\Realtime\RealtimePusher::class, static fn () => throw new RuntimeException('redis away'));
+    expect(static fn () => app()->call([repairAttempt($job, 1), 'handle']))->toThrow(RuntimeException::class, 'redis away');
+    app()->bind(App\Domain\Conversations\Realtime\RealtimePusher::class, static fn () => $cache);
+    Queue::assertNotPushed(App\Jobs\Conversations\FetchInboundMedia::class);
+
+    return $job;
+}
+
+it('FS-05: a try that saved the message and then failed is FINISHED by the next one — the photo is fetched', function (): void {
+    $bot = repairBot();
+    $job = repairInterrupted($bot);
+
+    app()->call([repairAttempt($job, 2), 'handle']);
+
+    $message = Message::query()->sole();
+    Queue::assertPushed(App\Jobs\Conversations\FetchInboundMedia::class, 1);
+    Queue::assertPushed(ConfirmBatchTail::class, static fn (ConfirmBatchTail $tail): bool => $tail->messageId === $message->identifier());
+    // One message, one event: nobody answers it twice.
+    expect(DB::table('outbox')->where('name', 'message.received')->count())->toBe(1)
+        ->and(DB::table('message_revisions')->count())->toBe(0);
+});
+
+it('FS-05: "Re-drive" finishes such a message too', function (): void {
+    $bot = repairBot();
+    $job = repairInterrupted($bot);
+    repairAttempt($job, 3)->failed(new RuntimeException('redis away'));
+    bindTenant($bot->tenant_id);
+
+    app(DeadLetters::class)->redrive(MessageDeadLetter::query()->sole()->identifier(), User::factory()->create());
+    bindTenant($bot->tenant_id);
+
+    Queue::assertPushed(App\Jobs\Conversations\FetchInboundMedia::class, 1);
+});
+
+it('EC-01: a finished old message does not become the end of the burst again, and a stored photo is not fetched twice', function (): void {
+    $bot = repairBot();
+    $job = repairInterrupted($bot);
+    $old = Message::query()->sole();
+    repairRoute($bot, ['message' => repairMessage(['text' => 'are you there?'], number: 62)]);
+    DB::table('messages')->where('id', $old->identifier())->update(['media' => json_encode([['scan_status' => 'clean'] + $old->media[0]])]);
+
+    app()->call([repairAttempt($job, 2), 'handle']);
+
+    Queue::assertNotPushed(ConfirmBatchTail::class, static fn (ConfirmBatchTail $tail): bool => $tail->messageId === $old->identifier());
+    Queue::assertNotPushed(App\Jobs\Conversations\FetchInboundMedia::class);
+    $newest = Message::query()->where('body', 'are you there?')->sole();
+    expect(app(App\Domain\Conversations\Inbound\BatchTailHint::class)->confirm($old->conversation_id, $newest->identifier()))->toBeTrue();
+});
+
+/** A customer message that never got past the first step. */
+function repairParked(TelegramBot $bot): MessageDeadLetter
+{
+    (new RouteTelegramUpdate($bot->id, ['update_id' => 780, 'business_message' => repairMessage(['text' => 'kept'], connection: 'conn-repair-1')]))
+        ->failed(new RuntimeException('database away'));
+    bindTenant($bot->tenant_id);
+
+    return MessageDeadLetter::query()->sole();
+}
+
+it('FS-05: a parked message of an account that reconnected is re-driven on the account\'s connection of today', function (): void {
+    $bot = repairBot();
+    repairConfirmed($bot);
+    $letter = repairParked($bot);
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, repairGrant(enabled: false));
+    repairConfirmed($bot, 'conn-repair-new');
+
+    app(DeadLetters::class)->redrive($letter->identifier(), User::factory()->create());
+    bindTenant($bot->tenant_id);
+
+    expect(Message::query()->pluck('body')->all())->toBe(['kept'])
+        ->and(DB::table('conversations')->value('business_connection_id'))->toBe('conn-repair-new', 'the reply must leave on the live line');
+});
+
+it('FS-05: a parked message whose account is not connected is refused with a clear text and stays on the page', function (): void {
+    $bot = repairBot();
+    repairConfirmed($bot);
+    $letter = repairParked($bot);
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, repairGrant(enabled: false));
+    // Another account is not the same line.
+    repairConfirmed($bot, 'conn-repair-2', 800901);
+
+    $operator = grantPermissions(User::factory()->create(), ['tickets.reply'], 'Repair Operator');
+    $answer = test()->actingAs($operator, 'staff')->postJson('https://localhost/api/staff/conversations/dead-letters/'.$letter->identifier().'/redrive');
+    bindTenant($bot->tenant_id);
+
+    $answer->assertStatus(409);
+    expect($answer->json('code'))->toBe('dead_letter_line_closed')
+        ->and($answer->json('detail'))->toBe((string) __('messaging.dead_letters.line_closed'))
+        ->and($letter->refresh()->status)->toBe(MessageDeadLetter::STATUS_PARKED)
+        ->and(Message::query()->count())->toBe(0);
+});
+
+it('a long poll keeps every answer, and a value that is cut says so', function (): void {
+    $bot = repairBot();
+    $answers = array_map(static fn (int $i): array => ['text' => $i.str_repeat('a', 90)], range(1, 10));
+    repairRoute($bot, ['message' => repairMessage(['poll' => ['question' => 'Which game?', 'options' => $answers]])]);
+    repairRoute($bot, ['message' => repairMessage(['venue' => ['title' => str_repeat('b', 400), 'address' => 'Bole']], number: 7002)]);
+
+    [$poll, $venue] = Message::query()->orderBy('id')->pluck('body')->all();
+    expect($poll)->toContain('10'.str_repeat('a', 90))
+        ->and($venue)->toContain(str_repeat('b', 50))->toContain('…')->toContain('Bole');
 });

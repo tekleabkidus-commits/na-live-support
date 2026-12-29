@@ -295,23 +295,23 @@ final class MessageRepository
      *
      * A channel may number its messages per chat, so the same number in another chat is another
      * message. One conversation can also hold several lines (Doc 05 FR-11), each with numbers of
-     * its own: an adapter that REPORTS a line is matched on it — the key's presence decides, never
-     * the channel's name (N-20). An outbound row without a line matches nothing there: a customer's
-     * message must never replace a staff reply.
+     * its own: a message whose adapter REPORTS a line is matched on every name of that line. An
+     * outbound row without a line matches nothing there: a customer's message must never replace a
+     * staff reply.
      *
-     * @param  array<string, mixed>  $channelMeta
+     * @param  list<string>|array{null}|null  $lines  the names of its line; [null] = it came in on the
+     *                                                endpoint itself; null = this channel has no lines
      */
-    public function findByExternalMessageId(Conversation $conversation, string $externalMessageId, array $channelMeta): ?Message
+    public function findByExternalMessageId(Conversation $conversation, string $externalMessageId, ?array $lines = null): ?Message
     {
         $query = Message::query()
             ->where('conversation_id', $conversation->identifier())
             ->where('external_message_id', $externalMessageId);
 
-        if (array_key_exists('connection_id', $channelMeta)) {
-            $query->whereRaw(
-                "channel_meta->>'connection_id' IS NOT DISTINCT FROM ?::text AND (direction = 'in' OR channel_meta->>'connection_id' IS NOT NULL)",
-                [$channelMeta['connection_id']],
-            );
+        if ($lines === [null]) {
+            $query->where('direction', 'in')->whereRaw("channel_meta->>'connection_id' IS NULL");
+        } elseif ($lines !== null) {
+            $query->whereIn(DB::raw("channel_meta->>'connection_id'"), $lines);
         }
 
         return $query->orderBy('id')->first();
