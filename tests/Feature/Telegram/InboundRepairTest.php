@@ -478,20 +478,22 @@ it('EC-01: a finished old message does not become the end of the burst again, an
     expect(app(App\Domain\Conversations\Inbound\BatchTailHint::class)->confirm($old->conversation_id, $newest->identifier()))->toBeTrue();
 });
 
-/** A customer message that never got past the first step. */
-function repairParked(TelegramBot $bot): MessageDeadLetter
+/** A customer message that never got past the first, or the second, step. */
+function repairParked(TelegramBot $bot, string $step): MessageDeadLetter
 {
-    (new RouteTelegramUpdate($bot->id, ['update_id' => 780, 'business_message' => repairMessage(['text' => 'kept'], connection: 'conn-repair-1')]))
-        ->failed(new RuntimeException('database away'));
+    $update = ['update_id' => 780, 'business_message' => repairMessage(['text' => 'kept'], connection: 'conn-repair-1')];
+    $job = $step === 'router' ? new RouteTelegramUpdate($bot->id, $update)
+        : repairAttempt(new NormalizeInbound('telegram', $bot->id, ['bot' => $bot->id, 'owner_phone' => false, 'update' => $update]), 3);
+    $job->failed(new RuntimeException('database away'));
     bindTenant($bot->tenant_id);
 
     return MessageDeadLetter::query()->sole();
 }
 
-it('FS-05: a parked message of an account that reconnected is re-driven on the account\'s connection of today', function (): void {
+it('FS-05: a parked message of an account that reconnected is re-driven on the account\'s connection of today', function (string $step): void {
     $bot = repairBot();
     repairConfirmed($bot);
-    $letter = repairParked($bot);
+    $letter = repairParked($bot, $step);
     app(ConnectionLifecycle::class)->applyUpdate($bot->id, repairGrant(enabled: false));
     repairConfirmed($bot, 'conn-repair-new');
 
@@ -500,12 +502,12 @@ it('FS-05: a parked message of an account that reconnected is re-driven on the a
 
     expect(Message::query()->pluck('body')->all())->toBe(['kept'])
         ->and(DB::table('conversations')->value('business_connection_id'))->toBe('conn-repair-new', 'the reply must leave on the live line');
-});
+})->with(['router', 'normalizer']);
 
-it('FS-05: a parked message whose account is not connected is refused with a clear text and stays on the page', function (): void {
+it('FS-05: a parked message whose account is not connected is refused with a clear text and stays on the page', function (string $step): void {
     $bot = repairBot();
     repairConfirmed($bot);
-    $letter = repairParked($bot);
+    $letter = repairParked($bot, $step);
     app(ConnectionLifecycle::class)->applyUpdate($bot->id, repairGrant(enabled: false));
     // Another account is not the same line.
     repairConfirmed($bot, 'conn-repair-2', 800901);
@@ -519,7 +521,7 @@ it('FS-05: a parked message whose account is not connected is refused with a cle
         ->and($answer->json('detail'))->toBe((string) __('messaging.dead_letters.line_closed'))
         ->and($letter->refresh()->status)->toBe(MessageDeadLetter::STATUS_PARKED)
         ->and(Message::query()->count())->toBe(0);
-});
+})->with(['router', 'normalizer']);
 
 it('a long poll keeps every answer, and a value that is cut says so', function (): void {
     $bot = repairBot();

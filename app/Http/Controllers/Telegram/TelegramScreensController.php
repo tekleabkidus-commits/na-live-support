@@ -58,6 +58,9 @@ final class TelegramScreensController
     {
         /** @var list<array<string, mixed>> $raw */
         $raw = DB::table('telegram_business_connections as c')->join('telegram_bots as b', 'b.id', '=', 'c.bot_id')
+            // The confirm gate takes the first that waits: our own account, before one nobody knows.
+            ->orderByRaw("(c.state = 'pending' AND EXISTS (SELECT 1 FROM telegram_business_connections k
+                WHERE k.account_user_id = c.account_user_id AND (k.confirmed_at IS NOT NULL OR k.state = 'active'))) DESC")
             ->orderByDesc('c.created_at')
             ->get(['c.id', 'c.connection_id', 'c.account_name', 'c.account_username', 'c.state', 'c.confirmed_at', 'c.can_reply', 'c.last_inbound_at', 'c.sends_blocked_count', 'b.username as bot_username'])
             ->map(static fn (object $c): array => [

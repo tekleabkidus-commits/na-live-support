@@ -245,6 +245,19 @@ it('SEC-04: our own account that comes back and waits stays red, and rings, with
     }
 })->with(['may reply' => [true, 'reconnected'], 'read only' => [false, 'paused_unconfirmed']]);
 
+it('SEC-04: the confirm gate shows our own account first, whoever came later', function (bool $strangerLast): void {
+    [, $bot, $manager] = alertFixture();
+    acceptedAccount($bot, $manager);
+    app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(enabled: false));
+    $waiting = [alertGrant(connection: 'conn-alert-new'), alertGrant(connection: 'conn-stranger', owner: 800951)];
+    foreach ($strangerLast ? $waiting : array_reverse($waiting) as $grant) {
+        app(ConnectionLifecycle::class)->applyUpdate($bot->id, $grant);
+    }
+
+    $props = test()->actingAs($manager, 'staff')->get('https://localhost/admin/telegram/connections')->assertOk()->viewData('page')['props'];
+    expect($props['pending']['connection_id'])->toBe('conn-alert-new');
+})->with(['the stranger last' => [true], 'the stranger first' => [false]]);
+
 it('FR-09: no bell says "disconnected" or "paused" about an account that was never accepted', function (): void {
     [$tenant, $bot, $manager] = alertFixture();
     $lifecycle = app(ConnectionLifecycle::class);

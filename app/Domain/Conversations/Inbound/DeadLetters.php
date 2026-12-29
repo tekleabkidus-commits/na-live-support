@@ -124,7 +124,7 @@ final class DeadLetters
      * if the status flip committed, so a lost race parks nothing twice.
      *
      * @throws DeadLetterNotParked when the row is not (or no longer) parked
-     * @throws DeadLetterLineClosed when the channel's first step would only drop it; it stays parked
+     * @throws DeadLetterLineClosed when its account is not connected now; it stays parked
      */
     public function redrive(string $deadLetterId, User $actor): MessageDeadLetter
     {
@@ -140,8 +140,9 @@ final class DeadLetters
             }
 
             // Parked before NormalizeInbound: start at the step that failed.
-            $job = $this->entryPoints->jobFor($letter->channel, $letter->channel_ref_id, $letter->payload)
-                ?? new NormalizeInbound($letter->channel, $letter->channel_ref_id, $letter->payload, $letter->claimant);
+            $payload = $this->entryPoints->refresh($letter->channel, $letter->channel_ref_id, $letter->payload);
+            $job = $this->entryPoints->jobFor($letter->channel, $letter->channel_ref_id, $payload)
+                ?? new NormalizeInbound($letter->channel, $letter->channel_ref_id, $payload, $letter->claimant);
 
             // DB time, never the app clock (C-11) — the house idiom.
             MessageDeadLetter::query()->whereKey($letter->identifier())->update([

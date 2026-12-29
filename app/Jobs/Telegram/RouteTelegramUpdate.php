@@ -332,12 +332,9 @@ final class RouteTelegramUpdate implements ShouldQueue
     }
 
     /**
-     * The job a parked payload came from. If the account has reconnected since, its message goes in
-     * on the connection of today, so that the reply leaves on a live line.
+     * The job a parked payload came from.
      *
      * @param  array<string, mixed>  $payload
-     *
-     * @throws DeadLetterLineClosed when the first step would only drop the message (SEC-04)
      */
     public static function fromParked(string $botId, array $payload): self
     {
@@ -345,15 +342,33 @@ final class RouteTelegramUpdate implements ShouldQueue
         $update = is_array($payload['update'] ?? null) ? $payload['update'] : [];
         $receivedAt = $payload['received_at'] ?? null;
 
+        return new self($botId, $update, is_string($receivedAt) ? $receivedAt : null);
+    }
+
+    /**
+     * If the account has reconnected since a payload was parked — by this job or by the normalizer,
+     * both keep the update — its message goes in on the connection of today: the reply must leave on
+     * a live line, and the chat must not move back to a dead one.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     *
+     * @throws DeadLetterLineClosed when the account does not take in messages now (SEC-04)
+     */
+    public static function onLineOfToday(string $botId, array $payload): array
+    {
+        $update = is_array($payload['update'] ?? null) ? $payload['update'] : [];
+
         foreach (['business_message', 'edited_business_message'] as $kind) {
             $connectionId = is_array($update[$kind] ?? null) ? ($update[$kind]['business_connection_id'] ?? null) : null;
             if (is_string($connectionId) && $connectionId !== '') {
                 $update[$kind]['business_connection_id'] = app(AccountLines::class)->openIdFor($botId, $connectionId)
                     ?? throw new DeadLetterLineClosed('the support account of this message is not connected and confirmed');
+                $payload['update'] = $update;
             }
         }
 
-        return new self($botId, $update, is_string($receivedAt) ? $receivedAt : null);
+        return $payload;
     }
 
     /** @param array<array-key, mixed> $callback */
