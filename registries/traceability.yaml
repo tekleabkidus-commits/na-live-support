@@ -2675,7 +2675,10 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
+    gap: >-
+      the dismissal alone is not tested: the 24 h cooldown is active in the same test and
+      is asked first.
     justification: >-
       FLIPPED AT S13 STEP 9 (recorded at the close-out): H01 fires on /deposit with the page-specific message; H02 a dismissal ends the rule on that page across a reload; EC-05 the card defers while a page field has focus (presence only); the cross-rule cooldown in tests/Browser/widget-acceptance.spec.ts (S11's six).
   - ac_ref: "Doc13 AC-07"
@@ -2695,7 +2698,9 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
+    gap: >-
+      the test allows 15 s for the tab hand-over; the document asks for 2 s.
     justification: >-
       FLIPPED AT S13 STEP 8b (recorded at the close-out): the socket dropped mid-chat → polling engages ≤ 10 s on the same cursor endpoint (K01: no banner) → a staff reply lands while polling → reconnect + resubscribe → polling stops; no polling while healthy (NFR-03 by request count); two tabs one socket with hand-over on close (tests/Browser/widget-acceptance.spec.ts, S11's six). The channel-auth precondition: tests/Browser/widget-reverb-auth.spec.ts (the visitor principal from the customer origin; a foreign channel 403).
   - ac_ref: "Doc13 AC-09"
@@ -2716,6 +2721,9 @@ entries:
     environment: ci
     owner: platform-engineering
     status: partial
+    gap: >-
+      the dark axe run covers Home and an empty Messages tab, not every widget screen;
+      the order in which the language is resolved is not tested.
     justification: >-
       S13: axe (wcag2a/aa) clean light + dark on every widget screen and on the Designer, both widget projects (widget-theme.spec.ts L03 both ways; the panel/designer specs' axe legs); the language chain proven at the switcher (widget-panel.spec.ts B07: Amharic re-renders in real Ethiopic without a remount) and the Designer's completeness gate (designer-widgets.spec.ts J04); text zoom 200 % (widget-acceptance.spec.ts). PARTIAL, stated: the planned widget-i18n.spec.ts was never written — setLanguage() from the host has no executed browser leg; NVDA/VoiceOver are [OA].
   - ac_ref: "Doc14 AC-01"
