@@ -35,6 +35,7 @@ final class UnmergeCustomer
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
         private readonly RgFlagService $rg,
+        private readonly MergeLock $lock,
     ) {}
 
     /**
@@ -81,6 +82,14 @@ final class UnmergeCustomer
         }
 
         $snapshot = $this->snapshot($snapshotId);
+        $this->lock->hold([$snapshot->survivor_id, $snapshot->merged_id], function () use ($snapshotId, $reason, $actorId): void {
+            $this->undoLocked($snapshotId, $reason, $actorId);
+        });
+    }
+
+    private function undoLocked(string $snapshotId, string $reason, string $actorId): void
+    {
+        $snapshot = $this->snapshot($snapshotId); // again: it may have been undone before the lock was ours
 
         if ($snapshot->undone_at !== null) {
             throw new InvalidArgumentException('this merge was already reversed');

@@ -1,0 +1,137 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Domain\Customers\Merge\CustomerMerge;
+use App\Domain\Customers\Merge\MergeLock;
+use App\Domain\Customers\Merge\UnmergeCustomer;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+
+/*
+|--------------------------------------------------------------------------
+| Doc 08 FR-11/FR-13/EC-04 — one merge or undo at a time for a profile
+|--------------------------------------------------------------------------
+|
+| The second request runs on a second database connection, as it does in real life. It cannot see this
+| test's rows (they are not committed), and does not need to: the lock is asked for before anything is read.
+*/
+
+beforeEach(function (): void {
+    legacyIdentityShapeEnforce();
+    config(['database.connections.pgsql_second' => config('database.connections.pgsql')]);
+});
+
+afterEach(function (): void {
+    DB::purge('pgsql_second');
+});
+
+/** @return array{a: string, b: string, c: string, actor: string} three profiles with one conversation each */
+function overlapScene(): array
+{
+    $tenantId = createTenant()->identifier();
+    $ids = [];
+    foreach (['a', 'b', 'c'] as $name) {
+        $ids[$name] = enforcedCustomer($tenantId, '2026-05-01 10:00:00+00');
+        anchoredConversation($tenantId, $ids[$name], 'chat-'.$name);
+    }
+
+    return $ids + ['actor' => User::factory()->create()->identifier()];
+}
+
+/** What another person's request does at this moment. Returns the refusal, or null when it went through. */
+function secondRequest(callable $work): ?string
+{
+    $default = DB::getDefaultConnection();
+    DB::setDefaultConnection('pgsql_second');
+    try {
+        $work();
+
+        return null;
+    } catch (InvalidArgumentException $e) {
+        return $e->getMessage();
+    } finally {
+        DB::setDefaultConnection($default);
+    }
+}
+
+function mergedInto(string $id): ?string
+{
+    return DB::table('customers')->where('id', $id)->value('merged_into_id');
+}
+
+it('a profile is never merged into itself, however its id is written', function (): void {
+    ['a' => $a, 'actor' => $actor] = overlapScene();
+
+    expect(fn () => app(CustomerMerge::class)->execute($a, strtoupper($a), [], 'fixture: itself', $actor))
+        ->toThrow(InvalidArgumentException::class, 'itself');
+
+    expect(mergedInto($a))->toBeNull()
+        ->and(DB::table('customer_merge_snapshots')->count())->toBe(0);
+});
+
+it('while a merge runs, a second one with either profile is refused, and the first one ends as if nothing happened', function (string $survivor, string $merged): void {
+    $s = overlapScene();
+    $refusal = null;
+
+    app(CustomerMerge::class)->execute($s['a'], $s['b'], [], 'fixture: first', $s['actor'], function (string $chunk) use ($s, $survivor, $merged, &$refusal): void {
+        if ($chunk === 'conversations') {
+            $refusal = secondRequest(fn () => app(CustomerMerge::class)->execute(strtoupper($s[$survivor]), $s[$merged], [], 'fixture: second', $s['actor']));
+        }
+    });
+
+    expect($refusal)->toBe(__('customers.merge.running'))
+        ->and(mergedInto($s['b']))->toBe($s['a'])
+        ->and(mergedInto($s['a']))->toBeNull()
+        ->and(mergedInto($s['c']))->toBeNull()
+        ->and(DB::table('conversations')->where('customer_id', $s['a'])->count())->toBe(2)
+        ->and(DB::table('customer_merge_snapshots')->count())->toBe(1);
+})->with([
+    'the same again' => ['a', 'b'],
+    'the opposite direction' => ['b', 'a'],
+    'the merged profile into a third one' => ['c', 'b'],
+    'the survivor into a third one' => ['c', 'a'],
+    'a third one into the survivor' => ['a', 'c'],
+]);
+
+it('while somebody else merges one of the two profiles, a merge cannot be undone — and afterwards it can', function (string $busy): void {
+    $s = overlapScene();
+    $snapshot = app(CustomerMerge::class)->execute($s['a'], $s['b'], [], 'fixture: first', $s['actor']);
+    $undo = fn () => app(UnmergeCustomer::class)->undo($snapshot, 'fixture: undo', $s['actor']);
+
+    $refusal = secondRequest(fn () => app(MergeLock::class)->hold([$s[$busy]], function () use ($undo): void {
+        DB::setDefaultConnection('pgsql');
+        try {
+            $undo();
+        } finally {
+            DB::setDefaultConnection('pgsql_second');
+        }
+    }));
+    expect($refusal)->toBe(__('customers.merge.running'))->and(mergedInto($s['b']))->toBe($s['a']);
+
+    $undo();
+    expect(mergedInto($s['b']))->toBeNull();
+})->with(['a', 'b']);
+
+it('a merge that failed, was refused or has ended holds nothing any more', function (): void {
+    $s = overlapScene();
+    $free = fn (): ?string => secondRequest(fn () => app(MergeLock::class)->hold([$s['a'], $s['b'], $s['c']], fn () => null));
+    $merge = fn (string $survivor, string $merged, ?callable $onChunk = null) => app(CustomerMerge::class)->execute($s[$survivor], $s[$merged], [], 'fixture', $s['actor'], $onChunk);
+
+    expect(fn () => $merge('a', 'b', fn () => throw new RuntimeException('chaos')))->toThrow(RuntimeException::class, 'chaos');
+    expect($free())->toBeNull();
+
+    // Refused at its second profile: the first one is given back.
+    $refused = secondRequest(fn () => app(MergeLock::class)->hold([$s['b']], function () use ($merge): void {
+        DB::setDefaultConnection('pgsql');
+        try {
+            $merge('a', 'b');
+        } finally {
+            DB::setDefaultConnection('pgsql_second');
+        }
+    }));
+    expect($refused)->toBe(__('customers.merge.running'))->and($free())->toBeNull();
+
+    $merge('a', 'b');
+    expect($free())->toBeNull();
+});

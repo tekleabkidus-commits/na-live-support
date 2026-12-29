@@ -40,10 +40,6 @@ final class MergePlan
      */
     public function build(string $survivorId, string $mergedId): array
     {
-        if ($survivorId === $mergedId) {
-            throw new InvalidArgumentException('a customer cannot merge into itself');
-        }
-
         /** @var object{id: string, display_name: ?string, language: ?string, language_source: ?string, country: ?string, country_source: ?string, tags: string, merged_into_id: ?string}|null $survivor */
         $survivor = DB::table('customers')->where('id', $survivorId)->first();
         /** @var object{id: string, display_name: ?string, language: ?string, language_source: ?string, country: ?string, country_source: ?string, tags: string, merged_into_id: ?string}|null $merged */
@@ -51,6 +47,11 @@ final class MergePlan
 
         if ($survivor === null || $merged === null) {
             throw new InvalidArgumentException('customer not found');
+        }
+        // The ids as the database writes them: the caller's may differ in case.
+        [$survivorId, $mergedId] = [$survivor->id, $merged->id];
+        if ($survivorId === $mergedId) {
+            throw new InvalidArgumentException('a customer cannot merge into itself');
         }
         if ($survivor->merged_into_id !== null || $merged->merged_into_id !== null) {
             throw new InvalidArgumentException('a tombstone cannot take part in a merge — undo its own merge first (EC-04)');

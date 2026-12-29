@@ -65,6 +65,7 @@ final class CustomerMerge
         private readonly AuditLogger $audit,
         private readonly RealtimePusher $realtime,
         private readonly RgFlagService $rg,
+        private readonly MergeLock $lock,
     ) {}
 
     /**
@@ -78,7 +79,17 @@ final class CustomerMerge
             throw new InvalidArgumentException('a merge requires a reason (SEC-02)');
         }
 
+        return $this->lock->hold([$survivorId, $mergedId], fn (): string => $this->run($survivorId, $mergedId, $fieldChoices, $reason, $actorId, $onChunk));
+    }
+
+    /**
+     * @param  array<string, 'survivor'|'merged'>  $fieldChoices
+     * @param  callable(string): void|null  $onChunk
+     */
+    private function run(string $survivorId, string $mergedId, array $fieldChoices, string $reason, string $actorId, ?callable $onChunk): string
+    {
         $plan = $this->planner->build($survivorId, $mergedId);
+        [$survivorId, $mergedId] = [$plan['survivor']->id, $plan['merged']->id];
 
         // Resolve the field choices against the live diff.
         $applied = [];
