@@ -1252,6 +1252,23 @@ the end. The whole server suite after the last change (`pest --exclude-group=soa
 - **The details in the emails are in English only,** and the Amharic part says so. Only the sentences about Telegram errors are in both.
 - The Amharic text of the email needs a check by a native speaker.
 
+## A TEST ALERT THAT STOPS NOTHING (2026-12-29; Doc 18 NFR-03, ADR 0026; not a document close-out)
+
+**Now.** `php artisan ops:doctor --test-alert` asks the next scheduled run for one test email. It sends nothing itself: only a run of the scheduler shows that
+the alerts of the scheduler arrive. That run sends it last, by the same path and to the same address (`OPS_ALERT_EMAIL`) as a real alert.
+- The note for it holds no company data and is gone after 10 minutes. While one waits, a second one is refused. The next time somebody asks, the command says
+  how the last one of that day ended: no run took it, the mail server has not confirmed it, or it was handed over.
+- Nothing is remembered as told, and it is not one of the emails of the hour. With a real problem open, the real alert goes first.
+- No address, a wrong address or `MAIL_MAILER=log`: the command says so and leaves no note.
+
+**Proven.** 13 tests in `OpsAlertsTest`. The option is new, so there was no old behaviour to be red against; the tests for three faults that a review found were red first.
+Fourteen rules were broken on purpose, one at a time; each time a test turned red. On the local stack, with the real scheduler and a local mailbox: the email came
+53 seconds after it was asked for, and without a scheduler the command said so after 10 minutes. The whole server suite (`pest --exclude-group=soak`): 3,007 passed,
+14 skipped by their own rules, 0 failed; `pest --list-tests` counts 3,021. `make gates` 17/17. Output: `docs/evidence/test-alert/`.
+
+**Known limits.** One note, one try: a test email that the mail server refuses is not sent again. While a slow mail server takes the test, the next run waits, so
+a new problem can be told a minute later. Tried on the local stack only.
+
 ## FIRST LIVE DAY — THE LOG CLEANER KEEPS THE TRACE NUMBER (2026-12-29; CLAUDE.md C-14, Doc 02 SEC-08; not a document close-out)
 
 **The bug.** `ScrubSecrets` removes everything that looks like a phone number. About 1 random UUIDv7 in 1,600 has ten digits in a
