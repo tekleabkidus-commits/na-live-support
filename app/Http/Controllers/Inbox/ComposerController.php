@@ -26,6 +26,7 @@ use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The composer's doors (S07 step 11).
@@ -76,12 +77,13 @@ final class ComposerController extends Controller
 
     public function reply(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string, idempotency_key?: string, queued_by?: string, supersedes?: string, then?: string, confirm_reopen?: bool, ai_artifact_id?: string} $input */
-        $input = $request->validate([
+        /** @var array{body: string, idempotency_key?: string, queued_by?: string, supersedes?: string, then?: string, confirm_reopen?: bool, ai_artifact_id?: string}|JsonResponse $input */
+        $input = $this->validInput($request, [
             'body' => ['required', 'string', 'max:16384'],
             'idempotency_key' => ['sometimes', 'string', 'max:64'],
             // Who put this send into the browser's waiting list — a user id, only ever
-            // COMPARED with the signed-in person. Never a tenant (N-02).
+            // COMPARED with the signed-in person, by RefuseForeignQueuedSend in front of
+            // this door (routes/web.php). Never a tenant (N-02).
             'queued_by' => ['sometimes', 'string', 'max:64'],
             // The key of the text this one replaces, when the page never learned
             // whether that one arrived (answered in `superseded`).
@@ -91,12 +93,12 @@ final class ComposerController extends Controller
             // Doc 09 FR-15/FR-16 (countersigned packet): the Copilot artifact this body came from.
             'ai_artifact_id' => ['sometimes', 'uuid'],
         ]);
+        if ($input instanceof JsonResponse) {
+            return $input;
+        }
 
         /** @var User $user */
         $user = $request->user();
-        if ($this->queuedByAnother($user, $input['queued_by'] ?? null)) {
-            return $this->ownerMismatch();
-        }
         $conversation = $this->resolveScoped($user, $conversationId);
         if ($conversation === null) {
             return $this->notFound();
@@ -229,19 +231,31 @@ final class ComposerController extends Controller
     }
 
     /**
-     * SEC-03 (owner ruling 2026-12-29): a waiting send says who queued it. When that is
-     * not the signed-in person — another person signed in on the same browser — the
-     * door refuses before it looks at anything else, so nothing leaves under the wrong
-     * name and the answer says nothing about the conversation.
+     * The two send doors answer invalid input as a problem the page can READ (C-04,
+     * 422 validation_failed). Laravel's own answer outside `api/*` is a redirect; a
+     * waiting send would take that for "no clear answer" and try again for ten minutes.
+     *
+     * @param  array<string, list<string>>  $rules
+     * @return array<string, mixed>|JsonResponse
      */
-    private function queuedByAnother(User $user, ?string $queuedBy): bool
+    private function validInput(Request $request, array $rules): array|JsonResponse
     {
-        return $queuedBy !== null && $queuedBy !== $user->identifier();
-    }
+        try {
+            /** @var array<string, mixed> $input */
+            $input = $request->validate($rules);
 
-    private function ownerMismatch(): JsonResponse
-    {
-        return ProblemDetails::response(ErrorCode::QueuedSendOwnerMismatch, 409, (string) __(ErrorCode::QueuedSendOwnerMismatch->titleI18nKey()));
+            return $input;
+        } catch (ValidationException $e) {
+            /** @var array<string, list<string>> $errors */
+            $errors = $e->errors();
+
+            return ProblemDetails::response(
+                ErrorCode::ValidationFailed,
+                422,
+                (string) __(ErrorCode::ValidationFailed->titleI18nKey()),
+                errors: $errors,
+            );
+        }
     }
 
     /**
@@ -334,19 +348,19 @@ final class ComposerController extends Controller
      */
     public function note(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string, idempotency_key?: string, queued_by?: string, supersedes?: string} $input */
-        $input = $request->validate([
+        /** @var array{body: string, idempotency_key?: string, queued_by?: string, supersedes?: string}|JsonResponse $input */
+        $input = $this->validInput($request, [
             'body' => ['required', 'string', 'max:16384'],
             'idempotency_key' => ['sometimes', 'string', 'max:64'],
             'queued_by' => ['sometimes', 'string', 'max:64'],
             'supersedes' => ['sometimes', 'string', 'max:64'],
         ]);
+        if ($input instanceof JsonResponse) {
+            return $input;
+        }
 
         /** @var User $user */
         $user = $request->user();
-        if ($this->queuedByAnother($user, $input['queued_by'] ?? null)) {
-            return $this->ownerMismatch();
-        }
         $conversation = $this->resolveScoped($user, $conversationId);
         if ($conversation === null) {
             return $this->notFound();

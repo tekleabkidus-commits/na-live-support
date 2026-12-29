@@ -600,6 +600,26 @@ it('SEC-03: the note door refuses a waiting note that ANOTHER person queued — 
         ->and(composerWrites($tenant, 'conversation.note_added'))->toBe($before);
 });
 
+it('SEC-03: the refusal comes BEFORE the permission check — a second person without the right to reply or to note is answered queued_send_owner_mismatch, not forbidden', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $viewer = inboxScopedActor('All', 'S31 Viewer');
+    grantPermissions($viewer, ['tickets.view', 'conversations.view'], 'S31 Viewer Role');
+    $before = composerWrites($tenant);
+    $payload = ['body' => 'Queued by the first person', 'idempotency_key' => 'fixture-key-o4', 'queued_by' => $actor->identifier()];
+
+    $reply = composerPost($this, $viewer, $conversation, 'reply', $payload);
+    $note = composerPost($this, $viewer, $conversation, 'note', $payload);
+    // The same person's OWN send without the right is still simply forbidden.
+    $own = composerPost($this, $viewer, $conversation, 'reply', ['body' => 'mine', 'queued_by' => $viewer->identifier()]);
+
+    $reply->assertStatus(409);
+    $note->assertStatus(409);
+    $own->assertStatus(403);
+    expect($reply->json('code'))->toBe('queued_send_owner_mismatch')
+        ->and($note->json('code'))->toBe('queued_send_owner_mismatch')
+        ->and(composerWrites($tenant))->toBe($before);
+});
+
 it('SEC-03 and N-02: queued_by equal to the signed-in person, or absent, sends as before; a tenant id in the body is never read', function (): void {
     $foreign = createTenant()->identifier();
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
@@ -658,4 +678,16 @@ it('FR-29 for notes: a changed note under a new key is a new note and the answer
         ->and($changed->json('message_id'))->not->toBe($first->json('message_id'))
         ->and($changed->json('superseded'))->toBe(['key' => 'fixture-note-s1', 'arrived' => true, 'message_id' => $first->json('message_id')])
         ->and($crossed->json('superseded'))->toBe(['key' => 'fixture-reply-s3', 'arrived' => false, 'message_id' => null]);
+});
+
+it('C-04: an over-long text is refused as JSON the page can read (422), never as a redirect it would take for "no clear answer"', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $before = composerWrites($tenant);
+
+    $reply = composerPost($this, $actor, $conversation, 'reply', ['body' => str_repeat('a', 16385), 'idempotency_key' => 'fixture-key-v1']);
+    $note = composerPost($this, $actor, $conversation, 'note', ['body' => str_repeat('a', 16385), 'idempotency_key' => 'fixture-key-v2']);
+
+    expect([$reply->getStatusCode(), $reply->json('code')])->toBe([422, 'validation_failed'])
+        ->and([$note->getStatusCode(), $note->json('code')])->toBe([422, 'validation_failed'])
+        ->and(composerWrites($tenant))->toBe($before);
 });
