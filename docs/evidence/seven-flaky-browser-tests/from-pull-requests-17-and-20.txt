@@ -1,0 +1,30 @@
+# What came from pull requests 17 and 20, and that each check guards something.
+
+== The four offline tests with THIS branch's offline.ts from before (commit bb9a45a): the server's wait time was forgotten
+  ✓  1 [chromium] › tests/Browser/inbox-offline.spec.ts:336:1 › FR-29: the network goes while the page is already reconnecting — it says OFFLINE within 2 s, and comes back by itself 
+  ✓  2 [chromium] › tests/Browser/inbox-offline.spec.ts:378:1 › FR-29: the internet goes away while the page is ALREADY reconnecting — the offline banner within 2 s, the page comes b
+  ✓  3 [chromium] › tests/Browser/inbox-offline.spec.ts:436:1 › FR-29: the internet goes away in the MIDDLE of a reconnect attempt and returns — the old attempt decides nothing any m
+  ✘  4 [chromium] › tests/Browser/inbox-offline.spec.ts:489:1 › EC-08: a server that said "not before 6 seconds" is not asked earlier because the internet went away and came back (1.9s
+    Error: expect(received).toBeGreaterThanOrEqual(expected)
+    Expected: >= 5900
+    Received:    99
+    > 528 |     expect((askedAgain[0] ?? 0) - (heardNotBefore.at(-1) ?? 0)).toBeGreaterThanOrEqual(5_900);
+  1 failed
+  3 passed (27.7s)
+
+== New offline.ts, only the 'old attempts decide nothing' checks taken out
+  ✘  1 [chromium] › tests/Browser/inbox-offline.spec.ts:436:1 › FR-29: the internet goes away in the MIDDLE of a reconnect attempt and returns — the old attempt decides nothing any m
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 2
+    Received: 3
+    > 478 |     expect(asked).toBe(askedAtTheCut);
+  1 failed
+
+== A widget that forgets a star that WAS accepted
+  ✘  1 [widget] › tests/Browser/widget-csat.spec.ts:36:1 › D16: a rating the server could not take is not lost in silence — the same star, pressed again, is sent (6.7s)
+    Error: expect(received).toHaveLength(expected)
+    Expected length: 2
+    Received length: 3
+    Received array:  [429, 200, 200]
+    > 70 |     expect(answers).toHaveLength(2);
+  1 failed

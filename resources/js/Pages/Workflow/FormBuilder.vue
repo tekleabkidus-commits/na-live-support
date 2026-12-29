@@ -388,7 +388,12 @@ async function refreshPreview(): Promise<void> {
 async function openPublish(): Promise<void> {
     publishing.value = true;
     preview.value = null;
-    await refreshPreview();
+    try {
+        await refreshPreview();
+    } finally {
+        // No answer: the page behind says why. The dialog would say "Checking…" for ever.
+        if (preview.value === null) publishing.value = false;
+    }
 }
 async function publish(): Promise<void> {
     refusal.value = '';
@@ -434,7 +439,7 @@ function fixRequiredHidden(b: Block): void {
     if (!f) return;
     f.required = false;
     f.required_when_visible = true;
-    refreshPreview();
+    void openPublish(); // checked again from zero: the old block list is not the answer any more
 }
 const usageEntries = computed(() => {
     const u = preview.value?.usage ?? props.usage;

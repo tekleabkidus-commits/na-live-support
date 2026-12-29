@@ -284,6 +284,13 @@ export class LiveFeed {
         this.socket = new LiveSocket(this.options.address, {
             authorize: this.authorize,
             onEvent: (channel, event, data) => {
+                if (
+                    event === ACCESS_CHANGED &&
+                    (data as { reason?: string } | null)?.reason === 'session_ended'
+                ) {
+                    void this.stillSignedIn(channel);
+                    return;
+                }
                 if (event === ACCESS_CHANGED) {
                     // SEC-01, the second protection: stop hearing anything NOW, whether or not
                     // the server also manages to close us. Every tab asks again, from zero.
@@ -300,6 +307,16 @@ export class LiveFeed {
             onClosed: () => this.hangUp('lost'),
         });
         this.apply();
+    }
+
+    /**
+     * SEC-01: one of this person's sessions ended — ours, or another one. The server signs our
+     * own channel once more or it does not; anything but a clear yes ends the connection.
+     */
+    private async stillSignedIn(channel: string): Promise<void> {
+        const socket = this.socket;
+        if (socket === null || (await socket.mayStillHear(channel))) return;
+        if (this.socket === socket) this.hangUp('access');
     }
 
     private report(): void {

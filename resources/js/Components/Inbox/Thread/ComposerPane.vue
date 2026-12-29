@@ -278,6 +278,20 @@ const queuedHere = computed(() => connection.queuedFor(props.conversationId));
 async function send(then: string | null = null, confirmReopen = false): Promise<void> {
     if (body.value.trim() === '' || sending.value) return;
 
+    // FR-16: a colleague replied since typing began → non-blocking confirm. Asked BEFORE the
+    // queue below: a queued reply goes out by itself, so later there is nobody left to ask.
+    if (
+        raceBy.value !== null &&
+        !raceConfirmOpen.value &&
+        mode.value === 'reply' &&
+        !confirmReopen
+    ) {
+        pendingThen.value = then;
+        raceConfirmOpen.value = true;
+        return;
+    }
+    raceConfirmOpen.value = false;
+
     // FR-29: offline/reconnecting → the send is QUEUED, visibly, with its
     // idempotency key minted at queue time; the composer clears the way a
     // real send would (the chip carries the text now — BR-01, no lying).
@@ -291,21 +305,10 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
         });
         body.value = '';
         currentSendKey.value = null;
+        if (mode.value === 'reply') raceBy.value = null; // answered, like after a direct send
+        transitionFailure.value = null;
         return;
     }
-
-    // FR-16: a colleague replied since typing began → non-blocking confirm.
-    if (
-        raceBy.value !== null &&
-        !raceConfirmOpen.value &&
-        mode.value === 'reply' &&
-        !confirmReopen
-    ) {
-        pendingThen.value = then;
-        raceConfirmOpen.value = true;
-        return;
-    }
-    raceConfirmOpen.value = false;
 
     sending.value = true;
     transitionFailure.value = null;
@@ -376,6 +379,17 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
         sending.value = false;
     }
 }
+
+// The same refusal, for a reply that waited in the queue first (offline.ts flushQueue).
+watch(
+    () => connection.refusedTransitions[props.conversationId],
+    (refused) => {
+        if (!refused) return;
+        transitionFailure.value = refused;
+        delete connection.refusedTransitions[props.conversationId];
+    },
+    { immediate: true },
+);
 
 // B12-A01 AC-05: the one-tap retry.
 async function retryTransition(): Promise<void> {

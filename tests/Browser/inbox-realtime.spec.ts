@@ -334,6 +334,19 @@ test('T-07: with no WebSocket at all the page still learns what happened — fro
     await page.routeWebSocket(/\/app\//, (socket) => socket.close());
     const chat = newChat();
     customersWrite([{ chat, text: `slow road ${chat}` }]);
+    // The ticket reaches the lists through the queue. Without a WebSocket a page that opens
+    // before that sees it at its next look, 20 s later: this test starts with a ticket that IS
+    // in the list, and measures the slow road with the message that follows.
+    await expect
+        .poll(
+            () =>
+                inCompany(
+                    COMPANY,
+                    `echo DB::table('ticket_list_items')->whereIn('conversation_id', DB::table('conversations')->where('external_chat_id','${chat}')->select('id'))->count();`,
+                ),
+            ARRIVES,
+        )
+        .toBe('1');
     await page.goto('/login');
     await page.locator('#login-email').fill(email('one'));
     await page.locator('#login-password').fill(PASSWORD);
@@ -557,6 +570,42 @@ test('FR-11 / SEC-01: another session of the same person ends — the list under
     await page.getByTestId('inbox-topbar').hover();
     await expect(row(page, `still waiting ${waiting}`)).toBeVisible();
     await expect(row(page, `already here ${here}`)).toBeVisible();
+});
+
+test('FR-10 / FR-29: another session of this person ends — a page that is still signed in goes on without a break; the page of the ended session stops', async ({
+    browser,
+}) => {
+    const [stays, ends] = [await signIn(browser, 'two'), await signIn(browser, 'two')];
+    // Its session is gone; nobody closed its connection (LiveConnections: a close can fail).
+    await ends.context().clearCookies();
+    await stays.evaluate(() => {
+        const seen = new Set<string>();
+        (window as unknown as { states: Set<string> }).states = seen;
+        setInterval(() => seen.add(window.__inboxOffline.state().state), 20);
+    });
+    const asked = stays.waitForRequest((r) => r.url().endsWith('/broadcasting/auth'));
+
+    // What a sign-in too many sends to every page of the person — the newest one included.
+    inCompany(
+        COMPANY,
+        `App\\Events\\Realtime\\AccessChanged::dispatch($t, (string) App\\Models\\User::query()->where('email','${email('two')}')->value('id'), 'session_ended');`,
+    );
+    await expect(ends).toHaveURL(/\/login/, { timeout: 15_000 });
+    await asked; // it did hear the signal, and asked the server
+    await stays.waitForTimeout(1_000);
+    expect(
+        await stays.evaluate(() => [...(window as unknown as { states: Set<string> }).states]),
+    ).toEqual(['online']);
+    expect((await live(stays))?.status).toBe('up');
+
+    // The question gets no answer at all: then the page stops listening, and does not wait for ever.
+    await stays.route('**/broadcasting/auth', () => undefined);
+    inCompany(
+        COMPANY,
+        `App\\Events\\Realtime\\AccessChanged::dispatch($t, (string) App\\Models\\User::query()->where('email','${email('two')}')->value('id'), 'session_ended');`,
+    );
+    await expect(stays.getByTestId('reconnecting-pill')).toBeVisible({ timeout: 12_000 });
+    await stays.unroute('**/broadcasting/auth');
 });
 
 test('T-02: an answer that is older than a live change does not undo it', async ({ browser }) => {

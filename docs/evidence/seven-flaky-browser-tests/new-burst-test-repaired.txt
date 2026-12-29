@@ -1,0 +1,35 @@
+# The new burst test was unstable itself (CI run 452: 'no burst', 0 signals).
+# With the sign-in of the live connection held back 7 seconds: old version red, new version green.
+  ✓  1 [widget] › widget-slownew.spec.ts:3:5 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — and a refused "
+  ✘  2 [widget] › widget-slowold.spec.ts:3:5 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — and a refused "
+    Error: no burst: this would prove nothing
+    Received:   0
+    > 36 |     expect(frames, 'no burst: this would prove nothing').toBeGreaterThan(20);
+  1 failed
+  1 passed (52.1s)
+
+# The new version, repeated, with inbox tests at the same time
+  ✓  1 [widget] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — 
+  ✓  2 [widget] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — 
+  ✓  3 [widget] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — 
+  ✓  4 [widget] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each — 
+  4 passed (1.3m)
+  ✓  1 [widget-375] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each 
+  ✓  2 [widget-375] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each 
+  ✓  3 [widget-375] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each 
+  ✓  4 [widget-375] › tests/Browser/widget-frames.spec.ts:379:1 › row 20 · NFR-01: a burst of live signals costs a read a second, not one each 
+  4 passed (1.4m)
+  ✓  1 [chromium] › tests/Browser/inbox-composer.spec.ts:113:1 › FR-17/FR-21: a NOTE sends through the note door (bubble renders as a note); a r
+  ✓  2 [chromium] › tests/Browser/inbox-composer.spec.ts:186:1 › FR-16 (sabotage #8's proof): the collision strip renders on a colleague-typing 
+  ✓  3 [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the
+  ✓  4 [chromium] › tests/Browser/inbox-composer.spec.ts:113:1 › FR-17/FR-21: a NOTE sends through the note door (bubble renders as a note); a r
+  ✓  5 [chromium] › tests/Browser/inbox-composer.spec.ts:186:1 › FR-16 (sabotage #8's proof): the collision strip renders on a colleague-typing 
+  ✓  6 [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the
+  6 passed (1.8m)
+  ✓  1 [chromium] › tests/Browser/inbox-composer.spec.ts:113:1 › FR-17/FR-21: a NOTE sends through the note door (bubble renders as a note); a r
+  ✓  2 [chromium] › tests/Browser/inbox-composer.spec.ts:186:1 › FR-16 (sabotage #8's proof): the collision strip renders on a colleague-typing 
+  ✓  3 [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the
+  ✓  4 [chromium] › tests/Browser/inbox-composer.spec.ts:113:1 › FR-17/FR-21: a NOTE sends through the note door (bubble renders as a note); a r
+  ✓  5 [chromium] › tests/Browser/inbox-composer.spec.ts:186:1 › FR-16 (sabotage #8's proof): the collision strip renders on a colleague-typing 
+  ✓  6 [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the
+  6 passed (1.6m)
