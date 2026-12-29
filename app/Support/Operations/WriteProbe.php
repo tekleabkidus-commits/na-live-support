@@ -14,18 +14,50 @@ use Illuminate\Support\Str;
  */
 final class WriteProbe
 {
-    /** The row becomes so big that the file of the table must grow: only then does a full disk refuse it. */
-    public const BIG = 100_000;
+    /** Only when the file of the table must grow does a full disk refuse the row. */
+    private const GROWTH = 80_000;
 
-    public static function run(int $bytes = 1): void
+    /** One small row. */
+    public static function small(): void
     {
-        $connection = DB::connection();
-        $connection->beginTransaction();
+        self::takenBack(static fn () => self::insert(1));
+    }
+
+    /**
+     * So many rows that the file grows. Mostly one: more only when Postgres has cleaned up inside
+     * the file and kept the space, which is then used first. The space is finite, so this ends.
+     */
+    public static function big(): void
+    {
+        self::takenBack(static function (): void {
+            $before = self::size();
+            do {
+                self::insert(100_000);
+            } while (self::size() - $before < self::GROWTH);
+        });
+    }
+
+    /** @param callable(): void $write */
+    private static function takenBack(callable $write): void
+    {
+        DB::connection()->beginTransaction();
         try {
-            // Random, or Postgres would make it small.
-            $connection->insert('INSERT INTO cache (key, value, expiration) VALUES (?, ?, 0)', ['platform:doctor:'.Str::random(12), Str::random($bytes)]);
+            $write();
         } finally {
-            $connection->rollBack();
+            DB::connection()->rollBack();
         }
+    }
+
+    private static function insert(int $bytes): void
+    {
+        // Random, or Postgres would make it small.
+        DB::insert('INSERT INTO cache (key, value, expiration) VALUES (?, ?, 0)', ['platform:doctor:'.Str::random(12), Str::random($bytes)]);
+    }
+
+    private static function size(): int
+    {
+        $size = DB::scalar("SELECT pg_total_relation_size('cache')");
+
+        return is_numeric($size) ? (int) $size : 0;
     }
 }

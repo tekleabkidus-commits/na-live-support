@@ -37,7 +37,7 @@ final class ProcessChecks
             ...$this->running(),
             new Check('events move', $this->eventsMove(...), ''),
             new Check('saving', static function (): string {
-                WriteProbe::run();
+                WriteProbe::small();
 
                 return 'works';
             }, ''),

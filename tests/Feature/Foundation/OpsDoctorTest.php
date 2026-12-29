@@ -78,6 +78,21 @@ describe('database', function (): void {
             ->and(DB::table('cache')->count())->toBe(0);
     });
 
+    it('makes the file grow each time, also when it has free space inside', function (): void {
+        $owner = DB::connection('pgsql_migrator');
+        $owner->statement('TRUNCATE cache');
+        foreach (range(1, 4) as $time) {
+            diagnose(DatabaseChecks::class, 'saving to the database');
+        }
+        $owner->statement('VACUUM (TRUNCATE false) cache'); // the space of the four stays in the file
+        $size = static fn (): int => (int) $owner->scalar("SELECT pg_total_relation_size('cache')");
+        $before = $size();
+        expect($before)->toBeGreaterThan(300_000)
+            ->and(diagnose(DatabaseChecks::class, 'saving to the database'))->toBe(['OK', 'works'])
+            ->and($size() - $before)->toBeGreaterThanOrEqual(80_000)
+            ->and($owner->table('cache')->count())->toBe(0);
+    });
+
     it('says it when the database can only be read', function (): void {
         DB::statement('SET TRANSACTION READ ONLY');
         [$status, $says] = diagnose(DatabaseChecks::class, 'saving to the database');

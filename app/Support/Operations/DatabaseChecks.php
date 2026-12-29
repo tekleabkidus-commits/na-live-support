@@ -65,7 +65,7 @@ final class DatabaseChecks
     private function saving(): string
     {
         try {
-            WriteProbe::run(WriteProbe::BIG);
+            WriteProbe::big();
         } catch (QueryException $e) {
             throw match ((string) $e->getCode()) {
                 '25006' => Finding::problem('The database can only be read (read-only), so nothing can be saved. Usual causes: its storage is full, or its provider works on it. Look at the page of the database at the provider.'),
