@@ -144,3 +144,62 @@ test('EC-02: a selected row that LEAVES the view stays selected in the "no longe
     await page.locator(`[data-tray-id="${firstId}"]`).click();
     await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
 });
+
+for (const [what, change] of [
+    [
+        'another list',
+        async (page: Page) => {
+            await page.locator('[data-view="my_open"]').first().click();
+            await expect
+                .poll(() => page.evaluate(() => window.__inboxList.state().viewKey))
+                .toBe('my_open');
+        },
+    ],
+    [
+        'another filter',
+        async (page: Page) => {
+            await page.locator('[data-filter="priority"]').click();
+            await expect(page.locator('[data-ticket]', { hasText: 'Kidist Haile' })).toHaveCount(0);
+        },
+    ],
+    [
+        'a cleared selection',
+        async (page: Page) => {
+            await page.getByTestId('clear-selection').click();
+        },
+    ],
+    [
+        'another mark',
+        async (page: Page) => {
+            await page.locator('[data-role="row-select"]').nth(1).click();
+        },
+    ],
+] as const) {
+    test(`FR-13/T-05: a late answer to "select all" selects nothing after ${what}`, async ({
+        page,
+    }) => {
+        await openUnassigned(page);
+        let answer = (): void => {};
+        const held = new Promise<void>((resolve) => (answer = resolve));
+        await page.route('**/inbox/selections', async (route) => {
+            await held;
+            await route.continue();
+        });
+
+        await page.locator('[data-role="row-select"]').first().click();
+        const asked = page.waitForResponse('**/inbox/selections');
+        await page.getByTestId('select-all-in-view').click();
+        await change(page);
+        const marked = await page.evaluate(() => window.__inboxList.state().selected);
+        answer();
+        await (await asked).finished();
+        await page.waitForTimeout(300); // the page has read the answer by now
+
+        expect(await page.evaluate(() => window.__inboxList.state().selected)).toEqual(marked);
+        if (marked.length === 0) {
+            await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
+        } else {
+            await expect(page.getByTestId('bulk-count')).toHaveText(`${marked.length} selected`);
+        }
+    });
+}
