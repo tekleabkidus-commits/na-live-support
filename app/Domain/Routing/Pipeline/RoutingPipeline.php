@@ -274,6 +274,7 @@ final class RoutingPipeline
      */
     private function park(Ticket $ticket, RoutingDecisionRecord $record, Throwable $e): array
     {
+        /** @var array{department_id: string, queue_id: string}|null $default */
         $default = null;
         $defaultAsked = false;
         // The default is read only when it is needed: a failing read of it must not cost an RG ticket its queue.
@@ -309,6 +310,7 @@ final class RoutingPipeline
                     Log::error('routing: the RG check FAILED while parking a ticket after an engine error — nobody could tell whether this is a responsible-gaming case; a ticket that had a queue was not moved (N-11)', ['ticket_id' => $ticket->identifier(), 'had_queue' => $hadQueue, 'error' => $rgError->getMessage()]);
                 }
             }
+            /** @var array{queue_id: string, department_id: string}|null $target */
             $target = $rgTarget ?? ($rgCheckFailed && $parked !== null ? $parked : $askDefault());
             if ($target !== null && ($parked['queue_id'] ?? null) !== $target['queue_id']) {
                 $this->placement->place($ticket, $target['queue_id'], null, 'routing:engine_error');
