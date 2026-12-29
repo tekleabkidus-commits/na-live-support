@@ -1,4 +1,4 @@
-Three real browsers signed in on the same stack, scheduler on, the new file run five times across a minute change.
+Three real browsers signed in on the same stack, scheduler on, the new file run five times; runs 2 to 5 cross a minute change.
 B's one closed connection is from 10:56:01, before the first run: the sign-in of C pushed out an older session of the same person (FR-10).
 
 10:55:59.624 A one, ordinary sign-in inbox status up
