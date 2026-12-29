@@ -138,7 +138,6 @@ final class RecordReader
             'assign' => isset($in['by']) ? 'assign.claimed' : null,
             'wait' => 'wait',
             'engine_error' => 'engine_error',
-            'parked_retry' => 'parked_retry',
             'courtesy_hold' => 'courtesy_hold',
             'manual_reassign' => 'manual_reassign',
             'rescue_return' => 'rescue_return',

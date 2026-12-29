@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\DB;
  *
  * A parked ticket STAYS a member of its queue's waiting set (it keeps its place; RoutingPipeline::park() adds one
  * that was in no set at the end), so it is on the queue's screen and in its count. QueueDispatcher asks here and
- * PASSES IT OVER, so availability events do not try it again (only ParkedRetry does, bounded). A pass that
+ * PASSES IT OVER, so availability events do not try it again: a person, or a ticket event, moves it. A pass that
  * rebuilds the waiting set from the database puts such a ticket in like every other open unassigned ticket.
  */
 final class ParkedWithError
@@ -89,55 +89,5 @@ final class ParkedWithError
         }
 
         return ['times' => $times, 'last_at' => $times > 0 ? $rows[0]->at : null];
-    }
-
-    /**
-     * The tickets a retry may try now, the longest-parked first: parked with an error now, the newest parked
-     * record at least $minutes old (database time, C-11), and fewer than $streakLimit parked runs in a row.
-     * The limit on the streak is what bounds the number of records a ticket that always fails can get.
-     *
-     * @param  ?string  $onlyTicketId  ask for this one ticket only (the re-check under the row lock)
-     * @return list<string>
-     */
-    public function due(int $minutes, int $streakLimit, int $limit, ?string $onlyTicketId = null): array
-    {
-        /** @var list<object{id: string}> $rows */
-        $rows = DB::select(
-            "SELECT t.id
-               FROM tickets t
-               JOIN LATERAL (SELECT d.outcome, d.at FROM routing_decisions d
-                              WHERE d.ticket_id = t.id
-                              ORDER BY d.at DESC, d.id DESC
-                              LIMIT 1) newest ON true
-              WHERE t.assignee_id IS NULL
-                AND (?::uuid IS NULL OR t.id = ?::uuid)
-                AND t.status IN ('".implode("','", self::OPEN_FAMILY)."')
-                AND newest.outcome = 'parked_error'
-                AND newest.at <= clock_timestamp() - make_interval(mins => ?)
-                AND (SELECT count(*) FROM (SELECT d.outcome FROM routing_decisions d
-                                            WHERE d.ticket_id = t.id
-                                            ORDER BY d.at DESC, d.id DESC
-                                            LIMIT ?) run
-                      WHERE run.outcome = 'parked_error') < ?
-              ORDER BY newest.at ASC, t.id ASC
-              LIMIT ?",
-            [$onlyTicketId, $onlyTicketId, $minutes, $streakLimit, $streakLimit, $limit],
-        );
-
-        return array_map(static fn (object $row): string => $row->id, $rows);
-    }
-
-    /**
-     * Where the ticket was by its own routing: the queue and department of its newest record that did NOT end parked.
-     *
-     * @return array{queue_id: ?string, department_id: ?string}|null
-     */
-    public function ownPlace(string $ticketId): ?array
-    {
-        /** @var object{queue_id: ?string, department_id: ?string}|null $row */
-        $row = DB::table('routing_decisions')->where('ticket_id', $ticketId)->where('outcome', '!=', 'parked_error')
-            ->orderByDesc('at')->orderByDesc('id')->first(['queue_id', 'department_id']);
-
-        return $row === null ? null : ['queue_id' => $row->queue_id, 'department_id' => $row->department_id];
     }
 }

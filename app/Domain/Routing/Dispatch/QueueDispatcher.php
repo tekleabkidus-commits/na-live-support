@@ -14,11 +14,12 @@ use Illuminate\Support\Facades\Log;
 /**
  * Doc 11 FR-08 step 5 / T-03 / NFR-02 / FS-02 / EC-01 / EC-03 — THE PER-QUEUE DISPATCHER, a
  * pure event reaction: an availability event (agent online, slot freed, membership change)
- * names the queues to run; for each, pop the ZSET HEAD (read-then-commit: head() reads,
- * remove() only after the pipeline reports `assigned`) → the pipeline attempts assignment
+ * names the queues to run; for each, take the FIRST member of the ZSET that is not parked with an error
+ * (read-then-commit: nothing is removed before the pipeline reports `assigned`) → the pipeline attempts assignment
  * (optimistic; race → next candidate inside the pipeline) → on `waiting` the ticket stays
  * (and the loop stops: nobody routable); on `assigned` remove and continue with the next
- * head while agents remain; on `parked_error` (FS-04) the ticket STAYS in the set and is passed over from then on, counted as skipped — at most
+ * member while agents remain; on `parked_error` (FS-04) the ticket STAYS in the set and is passed over from then
+ * on, counted as skipped — at most
  * PARKED_IN_A_ROW_LIMIT errors in a row, then stop. No polling loop anywhere (NoPollingLoopTest).
  */
 final class QueueDispatcher
@@ -39,7 +40,6 @@ final class QueueDispatcher
         private readonly WaitingSets $waiting,
         private readonly RoutingPipeline $pipeline,
         private readonly RoutableAgents $routable,
-        private readonly ParkedRetry $retry,
         private readonly ParkedWithError $parked,
         private readonly int $scanPage = self::SCAN_PAGE,
         private readonly int $scanPages = self::SCAN_PAGES,
@@ -109,9 +109,6 @@ final class QueueDispatcher
             }
             break;   // waiting: stop — the next availability event re-runs
         }
-
-        // FS-04 "never lost": after the waiting set, tickets parked by an earlier engine error are tried again (ParkedRetry).
-        $this->retry->run($parkedInARow);
 
         return ['assigned' => $assigned, 'waiting' => $this->waiting->depth($queueId), 'skipped' => $skipped];
     }

@@ -51,7 +51,8 @@ use Throwable;
  * assignBySystem — both Doc 06 doors. FS-04: any engine exception parks the ticket in the
  * department default with an error record, an audit row and an error log line (never lost, never looping,
  * queryable; nothing sends an alert today) —
- * except that parking never diverts an RG ticket (N-11 wins, ADR 0036; see park()).
+ * except that parking never diverts an RG ticket (N-11 wins, ADR 0036; see park()), and a ticket that HAS an
+ * assignee is never parked: it is not moved and the record says so.
  */
 final class RoutingPipeline
 {
@@ -76,27 +77,21 @@ final class RoutingPipeline
     ) {}
 
     /**
-     * @param  array{explicit_department_id?: ?string, explicit_queue_id?: ?string, connection_id?: ?string, explicit_assignee_id?: ?string, retry_after_engine_error?: bool}  $inputs
+     * @param  array{explicit_department_id?: ?string, explicit_queue_id?: ?string, connection_id?: ?string, explicit_assignee_id?: ?string}  $inputs
      * @return array{record_id: string, outcome: string, queue_id: ?string, department_id: ?string, assigned_to: ?string}
      */
     public function route(Ticket $ticket, string $trigger, array $inputs = []): array
     {
         $record = new RoutingDecisionRecord($this->context, $this->events, $ticket->identifier(), (string) $ticket->conversation_id, $trigger);
-        $retry = ($inputs['retry_after_engine_error'] ?? false) === true;
-        if ($retry) {
-            $record->step('parked_retry', [], 'retry after an engine error', 'parked_retry');
-        }
         try {
-            // The retry calls this under its row lock, INSIDE a transaction. There the run gets its own savepoint: a
-            // real SQL error is rolled back to it, so the transaction is healthy again and park() can save the record.
-            return $retry ? DB::transaction(fn (): array => $this->run($ticket, $record, $inputs)) : $this->run($ticket, $record, $inputs);
+            return $this->run($ticket, $record, $inputs);
         } catch (Throwable $e) {
             return $this->park($ticket, $record, $e);
         }
     }
 
     /**
-     * @param  array{explicit_department_id?: ?string, explicit_queue_id?: ?string, connection_id?: ?string, explicit_assignee_id?: ?string, retry_after_engine_error?: bool}  $inputs
+     * @param  array{explicit_department_id?: ?string, explicit_queue_id?: ?string, connection_id?: ?string, explicit_assignee_id?: ?string}  $inputs
      * @return array{record_id: string, outcome: string, queue_id: ?string, department_id: ?string, assigned_to: ?string}
      */
     private function run(Ticket $ticket, RoutingDecisionRecord $record, array $inputs): array
@@ -374,10 +369,7 @@ final class RoutingPipeline
             $held => ['ENGINE ERROR — the ticket was not moved to the default queue (FS-04); queryable', 'engine_error_held'],
             default => ['ENGINE ERROR — parked in the department default (FS-04); queryable', null],
         };
-        // This run saved an assignment and the ticket has no assignee now: the assignment was rolled back (a retry runs in
-        // a savepoint). The record keeps its earlier "assigned" step, so this step says that it was undone.
-        $undone = in_array('assign.ok', array_column($record->steps(), 'code'), true) ? ['assignment_rolled_back' => true] : [];
-        $record->step('engine_error', ['error_class' => $e::class, 'held' => $held && ! $unplaced] + $undone, $text, $code);
+        $record->step('engine_error', ['error_class' => $e::class, 'held' => $held && ! $unplaced], $text, $code);
         $this->audit->record('routing.engine_error_parked', 'ticket', $ticket->identifier(), AuditActor::System, [
             'ticket_id' => $ticket->identifier(), 'default_queue_id' => $default['queue_id'] ?? null, 'error_class' => $e::class,
             'parked_queue_id' => $parked['queue_id'] ?? null, 'rg_held' => $rgHeld, 'rg_check_failed' => $rgCheckFailed,
