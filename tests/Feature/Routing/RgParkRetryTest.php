@@ -441,7 +441,7 @@ it('a retry whose assignment was saved and then rolled back leaves NO ghost: the
         $after = $count();
         $newest = DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->orderByDesc('at')->orderByDesc('id')->first(['outcome', 'record']);
         $steps = array_column((array) (json_decode((string) $newest?->record, true)['steps'] ?? []), 'code');
-        expect($steps)->toContain('assign.ok', 'precondition: this retry did save its assignment before the failure')
+        expect(in_array('assign.ok', $steps, true))->toBeTrue('precondition: this retry did save its assignment before the failure')
             ->and($newest?->outcome)->toBe('parked_error')
             ->and(DB::table('tickets')->where('id', $ticket->identifier())->value('assignee_id'))->toBeNull('the rolled-back assignment is still on the ticket')
             ->and($after['load'])->toBe($before['load'], 'the agent carries load for a ticket they do not hold')
