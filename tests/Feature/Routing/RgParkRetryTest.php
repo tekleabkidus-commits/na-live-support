@@ -39,13 +39,29 @@ function retryWait(?int $waitMinutes): void
     app()->forgetInstance(ParkedRetry::class);
     app()->forgetInstance(QueueDispatcher::class);
     if ($waitMinutes !== null) {
-        app()->bind(ParkedRetry::class, static fn ($app): ParkedRetry => new ParkedRetry($app->make(ParkedWithError::class), $app->make(RoutingPipeline::class), $waitMinutes));
+        app()->bind(ParkedRetry::class, static fn ($app): ParkedRetry => new ParkedRetry($app->make(ParkedWithError::class), $app->make(RoutingPipeline::class), $app->make(App\Domain\Routing\Waiting\WaitingSets::class), $waitMinutes));
     }
 }
 
 function retryRecords(Ticket $ticket): int
 {
     return DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->count();
+}
+
+/**
+ * The queues whose waiting set (= whose screen) still holds the ticket although it does not lie in them.
+ *
+ * @param  array<string, mixed>  $s
+ * @return list<string>
+ */
+function retryOtherScreens(array $s, Ticket $ticket): array
+{
+    $liesIn = rgParkQueueOf($ticket);
+
+    return array_values(array_filter(
+        [$s['general'], $s['paymentsQueue'], $s['rg']],
+        static fn (string $queue): bool => $queue !== $liesIn && app(App\Domain\Routing\Waiting\WaitingSets::class)->position($queue, $ticket->identifier()) !== null,
+    ));
 }
 
 /** A ticket waiting in $queue's department, then parked by a run in which every assignment fails. */
@@ -115,7 +131,8 @@ it('the retry routes by the ticket\'s OWN data: a ticket that waited in the paym
     app(QueueDispatcher::class)->run($s['general']);   // an event of ANOTHER queue
 
     expect(rgParkQueueOf($ticket))->toBe($s['paymentsQueue'], "the ticket lay in {$liesIn} and did not come back to its own queue")
-        ->and(app(ParkedWithError::class)->isParked($ticket->identifier()))->toBeFalse();
+        ->and(app(ParkedWithError::class)->isParked($ticket->identifier()))->toBeFalse()
+        ->and(retryOtherScreens($s, $ticket))->toBe([], 'the ticket is still in the waiting set of a queue it does not lie in');
 });
 
 it('N-11: the retry of an RG ticket can only end in the RG queue', function (string $case) {
@@ -132,7 +149,8 @@ it('N-11: the retry of an RG ticket can only end in the RG queue', function (str
     app(QueueDispatcher::class)->run($s['paymentsQueue']);
 
     expect(rgParkQueueOf($ticket))->toBe($s['rg'])
-        ->and(app(ParkedWithError::class)->isParked($ticket->identifier()))->toBeFalse();
+        ->and(app(ParkedWithError::class)->isParked($ticket->identifier()))->toBeFalse()
+        ->and(retryOtherScreens($s, $ticket))->toBe([], 'the ticket is still in the waiting set of a queue it does not lie in');
 })->with(['held in the RG queue', 'flagged while parked in an ordinary queue']);
 
 it('one run tries at most ParkedRetry::PER_RUN parked tickets, the longest-parked first; a ticket somebody took is not touched', function () {
@@ -175,8 +193,9 @@ it('the brake counts the waiting set and the retries TOGETHER: three engine erro
     }
     rgParkAgentOnline($s, $s['general']);
     rgParkBreak('assignment');
-    app(QueueDispatcher::class)->run($s['general']);   // the brake: three parked, two still waiting
-    expect(app(App\Domain\Routing\Waiting\WaitingSets::class)->depth($s['general']))->toBe(2, 'precondition: two tickets still wait');
+    app(QueueDispatcher::class)->run($s['general']);   // the brake: three parked, two not yet tried
+    $members = app(App\Domain\Routing\Waiting\WaitingSets::class)->head($s['general'], 10);
+    expect($members)->toHaveCount(5)->and(app(ParkedWithError::class)->among($members))->toHaveCount(3, 'precondition: three parked, two not yet tried');
     $before = DB::table('routing_decisions')->where('outcome', 'parked_error')->count();
 
     retryWait(0);   // the engine stays broken; the three parked tickets are due

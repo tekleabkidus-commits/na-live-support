@@ -53,13 +53,13 @@ every such ticket: "Engine error — the ticket was not moved to the default que
 
 ## Follow-up (same day, after review)
 
-- **Never looping.** A ticket parked with an error is taken out of its queue's waiting set (by `park()` and by
-  `QueueDispatcher`), and the dispatcher goes on with the next ticket. The parked ticket stays in its queue, where
-  people see it. This holds for every queue.
+- **Never looping.** The dispatcher does not try a ticket parked with an error again: it passes it over and goes on
+  with the next ticket (how: see "Third follow-up" below). The parked ticket stays in its queue, where people see
+  it. This holds for every queue.
 - **Queryable.** `App\Domain\Routing\Record\ParkedWithError` is the one way to ask "is this ticket parked with an
   error now": its newest routing decision record ended `parked_error`, and it is still unassigned and open. The state
   clears by itself when a person takes the ticket, when a later routing run writes a newer record, or when the ticket
-  leaves the open family. A pass that rebuilds waiting sets from the database asks here and leaves such tickets out.
+  leaves the open family.
 - The default department is read only when it is needed. "Held" is recorded only after the placement succeeded.
   A deleted queue counts as no queue.
 
@@ -85,4 +85,23 @@ These are technical limits of the code. No document gives the numbers; they are 
 - **Cost of the extra query** (measured on the test stack, PostgreSQL 17, existing indexes, no cache key): with 2,000
   open unassigned tickets, median 11 ms, p95 17 ms; with 20,000, median 161 ms, p95 219 ms. Doc 11 NFR-02 asks 2 s
   p95 for the reaction. No new index.
+
+## Third follow-up — a parked ticket stays in the waiting set and is passed over (2026-12-29; advisor with the lead)
+
+- **One source for the screen.** A queue's screen and its count are its waiting set. So a ticket parked with an error
+  is a member of the waiting set of the queue it lies in: one that already waited **keeps its place** (the oldest
+  case first), one that was in no set is added **at the end** (no position rule is run; that step may be the broken
+  one). The depth and the customer's wait band count it: it does wait.
+- **Order of the writes in `park()`:** placement, audit row, record — and only then the waiting set. A failure of the
+  set write is logged and does not hide the record; a later routing run or `routing:rebuild` repairs the set. A
+  ticket that parking moved leaves its old queue's set (the dispatcher's stale check also drops it).
+- **Never looping, by passing over.** `QueueDispatcher` reads the set in pages (`SCAN_PAGE = 50`, at most
+  `SCAN_PAGES = 10` per step), asks `ParkedWithError::among()` which members are parked in this queue now, and
+  routes the first one that is not. Nothing is removed on an error, so a fault cannot empty a set. When all 500
+  members looked at are parked, the step stops with one error log line: such a queue needs a person.
+- **Rebuild** (`routing:rebuild`) needs no change: it puts every open unassigned ticket of a queue in its set.
+- **Retry:** when a retry moves the ticket to its own queue, it leaves the set of the queue it lay in.
+- **Cost of the pass-over read** (measured, test stack): no parked ticket at the head 0.4 ms; 100 parked at the head
+  median 1.7 ms, p95 2.4 ms; 500 (the bound) median 7.2 ms, p95 8.2 ms.
+- **Not in this change:** a small neutral mark "needs a person" on the list row (it names no reason, Doc 08 BR-03).
 

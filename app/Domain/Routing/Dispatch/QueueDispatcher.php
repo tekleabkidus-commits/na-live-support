@@ -6,8 +6,10 @@ namespace App\Domain\Routing\Dispatch;
 
 use App\Domain\Routing\Eligibility\RoutableAgents;
 use App\Domain\Routing\Pipeline\RoutingPipeline;
+use App\Domain\Routing\Record\ParkedWithError;
 use App\Domain\Routing\Waiting\WaitingSets;
 use App\Models\Ticket;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Doc 11 FR-08 step 5 / T-03 / NFR-02 / FS-02 / EC-01 / EC-03 — THE PER-QUEUE DISPATCHER, a
@@ -27,11 +29,19 @@ final class QueueDispatcher
      */
     public const PARKED_IN_A_ROW_LIMIT = 3;
 
+    /** How far one step looks for a ticket that is not parked: SCAN_PAGES pages of SCAN_PAGE members. Beyond that the queue needs a person. */
+    public const SCAN_PAGE = 50;
+
+    public const SCAN_PAGES = 10;
+
     public function __construct(
         private readonly WaitingSets $waiting,
         private readonly RoutingPipeline $pipeline,
         private readonly RoutableAgents $routable,
         private readonly ParkedRetry $retry,
+        private readonly ParkedWithError $parked,
+        private readonly int $scanPage = self::SCAN_PAGE,
+        private readonly int $scanPages = self::SCAN_PAGES,
     ) {}
 
     /** @return array{assigned: int, waiting: int, skipped: int} */
@@ -40,15 +50,34 @@ final class QueueDispatcher
         $assigned = 0;
         $skipped = 0;
         $parkedInARow = 0;
+        $passed = 0;
         for ($i = 0; $i < $maxAssignments; $i++) {
             if ($this->routable->forQueue($queueId) === []) {
                 break;   // FR-08 step 5: nobody to assign to — the tickets wait for the next event
             }
-            $head = $this->waiting->head($queueId, 1);
-            if ($head === []) {
+            // FS-04 "never looping": a ticket parked with an error stays in the set (people see it on the queue's
+            // screen, in its place) and is PASSED OVER here. $passed counts the parked members before the next candidate.
+            $ticketId = null;
+            for ($page = 0; $page < $this->scanPages && $ticketId === null; $page++) {
+                $members = $this->waiting->slice($queueId, $passed, $this->scanPage);
+                if ($members === []) {
+                    break;
+                }
+                $parkedHere = $this->parked->among($members, $queueId);
+                foreach ($members as $member) {
+                    if (! in_array($member, $parkedHere, true)) {
+                        $ticketId = $member;
+                        break;
+                    }
+                    $passed++;
+                }
+                if ($ticketId === null && $page === $this->scanPages - 1) {
+                    Log::error('routing: the head of a waiting set holds only tickets parked with an error — the queue needs a person', ['queue_id' => $queueId, 'parked_passed' => $passed]);
+                }
+            }
+            if ($ticketId === null) {
                 break;
             }
-            $ticketId = $head[0];
             $ticket = Ticket::query()->find($ticketId);
             $placedIn = $ticket instanceof Ticket ? $ticket->getAttribute('queue_id') : null;
             if (! $ticket instanceof Ticket || $ticket->assignee_id !== null || ! is_string($placedIn) || $placedIn !== $queueId
@@ -68,11 +97,8 @@ final class QueueDispatcher
                 continue;
             }
             if ($result['outcome'] === 'parked_error') {
-                // FS-04 "never looping": a ticket whose routing failed must not stay at the head, or every later
-                // event would try the same ticket again and the tickets behind it would never be served. It leaves
-                // the waiting set (it stays in its queue, visible to people; ParkedWithError answers for it) and
-                // the loop goes on with the next head.
-                $this->waiting->remove($queueId, $ticketId);
+                // FS-04 "never looping": the pipeline has parked it (record saved, THEN put in the set of the queue it
+                // lies in). Nothing is removed here; the next step passes it over and goes on with the ticket behind it.
                 $skipped++;
                 if (++$parkedInARow >= self::PARKED_IN_A_ROW_LIMIT) {
                     break;   // the brake: the fault is not this one ticket's — leave the rest waiting

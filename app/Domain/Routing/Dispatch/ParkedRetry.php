@@ -6,6 +6,7 @@ namespace App\Domain\Routing\Dispatch;
 
 use App\Domain\Routing\Pipeline\RoutingPipeline;
 use App\Domain\Routing\Record\ParkedWithError;
+use App\Domain\Routing\Waiting\WaitingSets;
 use App\Models\Ticket;
 use Illuminate\Support\Facades\DB;
 
@@ -35,6 +36,7 @@ final class ParkedRetry
     public function __construct(
         private readonly ParkedWithError $parked,
         private readonly RoutingPipeline $pipeline,
+        private readonly WaitingSets $waiting,
         private readonly int $waitMinutes = self::WAIT_MINUTES,
     ) {}
 
@@ -63,12 +65,18 @@ final class ParkedRetry
                 $own = $this->parked->ownPlace($ticketId);
                 $connection = DB::table('conversations')->where('id', $ticket->conversation_id)->value('channel_ref_id');
 
-                return $this->pipeline->route($ticket, 'availability', [
+                $layIn = $ticket->getAttribute('queue_id');
+                $result = $this->pipeline->route($ticket, 'availability', [
                     'explicit_department_id' => $own['department_id'] ?? null,
                     'explicit_queue_id' => $own['queue_id'] ?? null,
                     'connection_id' => is_string($connection) ? $connection : null,
                     'retry_after_engine_error' => true,
-                ])['outcome'];
+                ]);
+                if ($result['outcome'] !== 'parked_error' && is_string($layIn) && $result['queue_id'] !== $layIn) {
+                    $this->waiting->remove($layIn, $ticketId);   // it went to its own queue: never on two screens
+                }
+
+                return $result['outcome'];
             });
             if ($outcome === null) {
                 continue;

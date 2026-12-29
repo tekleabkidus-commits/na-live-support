@@ -20,8 +20,9 @@ use Illuminate\Support\Facades\DB;
  *     a rescue) — if that run fails again, the newest record is `parked_error` again, or
  *   - the ticket leaves the open family (resolved, closed, spam, merged).
  *
- * A parked ticket is NOT a member of its queue's waiting set (QueueDispatcher and
- * RoutingPipeline::park() take it out), so availability events do not try it again. A pass that
+ * A parked ticket STAYS a member of its queue's waiting set (it keeps its place; RoutingPipeline::park() adds one
+ * that was in no set at the end), so it is on the queue's screen and in its count. QueueDispatcher asks here and
+ * PASSES IT OVER, so availability events do not try it again (only ParkedRetry does, bounded). A pass that
  * rebuilds the waiting set from the database must ask here and leave such a ticket out.
  */
 final class ParkedWithError
@@ -37,9 +38,9 @@ final class ParkedWithError
 
     /**
      * @param  list<string>  $ticketIds
-     * @return list<string> those of the given tickets that are parked with an error now
+     * @return list<string> those of the given tickets that are parked with an error now (and, when a queue is named, lie in it)
      */
-    public function among(array $ticketIds): array
+    public function among(array $ticketIds, ?string $lyingInQueueId = null): array
     {
         if ($ticketIds === []) {
             return [];
@@ -51,6 +52,7 @@ final class ParkedWithError
             "SELECT t.id
                FROM tickets t
               WHERE t.id IN ({$marks})
+                AND (?::uuid IS NULL OR t.queue_id = ?::uuid)
                 AND t.assignee_id IS NULL
                 AND t.status IN ('".implode("','", self::OPEN_FAMILY)."')
                 AND (SELECT d.outcome FROM routing_decisions d
@@ -58,7 +60,7 @@ final class ParkedWithError
                       ORDER BY d.at DESC, d.id DESC
                       LIMIT 1) = 'parked_error'
               ORDER BY t.id",
-            $ticketIds,
+            [...$ticketIds, $lyingInQueueId, $lyingInQueueId],
         );
 
         return array_map(static fn (object $row): string => $row->id, $rows);

@@ -293,11 +293,13 @@ final class RoutingPipeline
         $rgHeld = false;
         $rgCheckFailed = false;
         $hadQueue = false;
+        $cameFrom = null;
         $unplaced = false;
         try {
             $current = $this->currentQueue($ticket);
             $parked = $current === null ? null : ['queue_id' => $current['queue_id'], 'department_id' => $current['department_id']];
             $hadQueue = $parked !== null;
+            $cameFrom = $parked['queue_id'] ?? null;
             $rgTarget = null;
             if ($current !== null && $current['is_rg']) {
                 $rgTarget = $parked;
@@ -331,13 +333,6 @@ final class RoutingPipeline
                 // the audit row then carries no default; the parking itself is done
             }
         }
-        try {
-            if (is_string($parked['queue_id'] ?? null)) {
-                $this->waiting->remove($parked['queue_id'], $ticket->identifier());   // FS-04 "never looping": a parked ticket is not at the head of the waiting set
-            }
-        } catch (Throwable) {
-            // the waiting set may be the broken part; the dispatcher removes the member when it meets it
-        }
         // ONE text for both cases (kept for the RG team / check failed): two texts would tell the cases apart.
         $held = $rgHeld || ($rgCheckFailed && $hadQueue);   // a ticket with no queue went to the default: the default text is the true one
         // A THIRD true sentence when the parking itself failed: the ticket is where it was (the same text for every ticket).
@@ -353,6 +348,21 @@ final class RoutingPipeline
         ]);
         Log::error('routing: engine error parked a ticket (FS-04)', ['ticket_id' => $ticket->identifier(), 'error' => $e->getMessage()]);
         $recordId = $record->close('parked_error', $parked['queue_id'] ?? null, $parked['department_id'] ?? null, null);
+        // Only NOW, after the placement and the record are saved: the parked ticket is a member of the waiting set of the
+        // queue it lies in — it KEEPS its place if it was one, else it goes to the end — so it is on that queue's screen
+        // and in its count. The dispatcher passes it over (ParkedWithError). A ticket that was moved leaves its old set.
+        // A failure here must not hide the record: it is logged, and a later routing run or a rebuild repairs the set.
+        try {
+            $liesIn = $unplaced ? $cameFrom : ($parked['queue_id'] ?? null);
+            if (is_string($liesIn)) {
+                $this->waiting->keepOrAddLast($liesIn, $ticket->identifier());
+            }
+            if (is_string($cameFrom) && $cameFrom !== $liesIn) {
+                $this->waiting->remove($cameFrom, $ticket->identifier());
+            }
+        } catch (Throwable $setError) {
+            Log::error('routing: a parked ticket could not be put in its waiting set', ['ticket_id' => $ticket->identifier(), 'error' => $setError->getMessage()]);
+        }
 
         return ['record_id' => $recordId, 'outcome' => 'parked_error', 'queue_id' => $parked['queue_id'] ?? null, 'department_id' => $parked['department_id'] ?? null, 'assigned_to' => null];
     }

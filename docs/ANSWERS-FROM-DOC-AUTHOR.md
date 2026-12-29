@@ -3446,7 +3446,8 @@ It does not say whether routing tries the ticket again by itself.
 
 **Ruling (advisor, for the owner, on a technical point where the document is silent; the owner is told).**
 
-1. The dispatcher never tries it again by itself: the ticket leaves the waiting set and stays in its queue. A person, or a
+1. The dispatcher never tries it again by itself: it PASSES THE TICKET OVER (changed the same day, advisor with the
+   lead: the ticket stays in the waiting set, so it stays on the queue's screen, in its place). A person, or a
    ticket event (unassign, reopen, transfer, a rule), moves it. This is the safe reading of "never looping".
 2. A parked ticket is sent through routing again after a fixed wait of **10 minutes**, at most **3 times**; after that
    it stays for a person. CHANGED THE SAME DAY (advisor with the lead): this is NOT done by a scheduled pass (Doc 11

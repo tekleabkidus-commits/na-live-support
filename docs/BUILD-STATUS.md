@@ -56,17 +56,22 @@ that profile, as CI does), the browser battery, `tests/Performance`, the soak. C
 ## FOLLOW-UP — ENGINE-ERROR PARKING: NEVER LOOPING, TRUE SENTENCES (2026-12-29; Doc 11 FS-04, CLAUDE.md N-11, Doc 08 BR-03; ADR 0036 follow-up; not a document close-out)
 
 **Built** (review points on the parking repair above)
-- `QueueDispatcher`: when the routing of the first waiting ticket ends in an engine error, that ticket leaves the
-  waiting set and the dispatcher goes on to the next one. One failing ticket no longer keeps the head of a queue.
-- `RoutingPipeline::park()`: asks for the default queue only when it needs it; the parked ticket is taken out of the
-  waiting set; a deleted queue no longer counts as the ticket's queue.
+- `QueueDispatcher`: a ticket parked with an error is passed over and the dispatcher goes on to the next one. One
+  failing ticket no longer keeps the head of a queue. It stays in the waiting set, in its place, so it is on the
+  queue's screen and in its count. At most 500 members are looked at per step; a run stops after 3 errors in a row.
+- `RoutingPipeline::park()`: asks for the default queue only when it needs it; after the record is saved it makes the
+  ticket a member of the waiting set of the queue it lies in (at the end, if it was in none); a deleted queue no
+  longer counts as the ticket's queue.
+- `ParkedRetry`: on an availability event, at most 3 due parked tickets of the company are sent through the normal
+  pipeline again (10 minutes wait, at most 3 retries per ticket), by the ticket's own data. No schedule. The limit:
+  no availability event, no retry; the ticket stays visible in its queue and in Unassigned.
 - Three true record sentences, English and Amharic: parked in the default queue (`routing.record.engine_error`),
   not moved to the default queue (`engine_error_held`), could not be placed and stays where it was
   (`engine_error_unplaced`). None names a reason (Doc 08 BR-03); the stored text carries no ADR number.
 - The words "the team is alerted" are removed from these sentences: an engine error writes the error record, the
   audit row and the error log; nothing sends an alert today.
 - `App\Domain\Routing\Record\ParkedWithError`: the queryable parked state (`isParked`, `among`, `streak`).
-- Ruling recorded (docs/ANSWERS-FROM-DOC-AUTHOR.md): a parked ticket is not tried again by itself.
+- Rulings recorded (docs/ANSWERS-FROM-DOC-AUTHOR.md; ADR 0036, three follow-ups with the constants and the measured cost).
 
 **Changed existing texts and tests:** the sentence `routing.record.engine_error` (lang en/am and
 `fixtures/i18n/r14-queue-doc11.json`); one test title in `tests/Feature/Routing/RgParkFinalityTest.php`;
