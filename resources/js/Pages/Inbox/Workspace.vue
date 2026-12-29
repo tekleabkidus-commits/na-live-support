@@ -41,6 +41,9 @@ import ThreadPane from '../../Components/Inbox/Thread/ThreadPane.vue';
 import CopilotTab from '../../Components/Ai/CopilotTab.vue';
 import ComposerAiActions from '../../Components/Ai/ComposerAiActions.vue';
 import TopBar from '../../Components/Inbox/TopBar.vue';
+import ConnectionAlerts, {
+    type ConnectionAlert,
+} from '../../Components/Telegram/ConnectionAlerts.vue';
 import ViewsRail from '../../Components/Inbox/ViewsRail.vue';
 import { runCommand } from '../../lib/commands';
 import { attachShortcuts } from '../../lib/shortcuts';
@@ -114,6 +117,8 @@ const props = defineProps<{
         mobile: Record<string, string>;
     };
     tenantName: string;
+    connectionAlerts?: ConnectionAlert[];
+    connectionAlertsLink?: string;
     views: ViewRow[];
     savedViews: { id: string; name: string; own: boolean; shared: boolean }[];
     prefs: Record<string, unknown>;
@@ -755,6 +760,8 @@ const projectorStale = ref<{ stale: number | null; pending: boolean }>({
     // heartbeat answers, an aged-but-idle stack must not banner.
     pending: false,
 });
+// Doc 05 FR-09/SEC-04: the page's answer first, then every heartbeat's.
+const liveConnectionAlerts = ref<ConnectionAlert[]>(props.connectionAlerts ?? []);
 function onStaleness(payload: { stale: number | null; pending: boolean }): void {
     projectorStale.value = payload;
 }
@@ -1508,11 +1515,14 @@ function dismissCoach(): void {
                 status: t.status,
             }"
             @staleness="onStaleness"
+            @connection-alerts="(alerts) => (liveConnectionAlerts = alerts)"
             @set-density="setDensity"
             @open-thread="onBellThread"
             @mute="(until) => prefsStore.setMutedUntil(until)"
             @open-palette="paletteOpen = true"
         />
+        <!-- Doc 05 FR-09/SEC-04: support accounts that do not work. -->
+        <ConnectionAlerts :alerts="liveConnectionAlerts" :link-text="connectionAlertsLink ?? ''" />
         <!-- S09 step 12 (countersigned packet) / AC-08 "bannered": renders ONLY when a kill switch is actually OFF. -->
         <p
             v-if="aiOff.length > 0"

@@ -7,6 +7,9 @@
 import { computed, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import ArchiveBotDialog from '../../../Components/Telegram/ArchiveBotDialog.vue';
+import ConnectionAlerts, {
+    type ConnectionAlert,
+} from '../../../Components/Telegram/ConnectionAlerts.vue';
 import HealthRollupPill from '../../../Components/Telegram/HealthRollupPill.vue';
 import TelegramScreen from '../../../Components/Telegram/TelegramScreen.vue';
 import { useTelegramAdmin } from '../../../Components/Telegram/telegramAdmin';
@@ -23,6 +26,8 @@ type Bot = {
 
 const props = defineProps<{
     bots: Bot[];
+    connectionAlerts?: ConnectionAlert[];
+    connectionAlertsLink?: string;
     loading?: boolean;
     t: Record<string, string>; // server-localized strings (en/am)
     nav: Record<string, string>;
@@ -127,6 +132,13 @@ async function archive(cascade: boolean): Promise<void> {
         </template>
 
         <div class="max-w-[1100px]">
+            <!-- FR-09/SEC-04: support accounts that do not work -->
+            <ConnectionAlerts
+                class="mt-4"
+                :alerts="connectionAlerts ?? []"
+                :link-text="canConnections ? (connectionAlertsLink ?? '') : ''"
+            />
+
             <!-- A07 — empty state -->
             <div
                 v-if="isEmpty && !loading"

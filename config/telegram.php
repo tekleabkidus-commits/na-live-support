@@ -23,4 +23,7 @@ return [
 
     'timeout_seconds' => 30,
     'connect_timeout_seconds' => 10,
+
+    // SEC-04: a support account that waits this long for an admin to confirm it is an alert.
+    'pending_alert_minutes' => 10,
 ];

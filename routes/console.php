@@ -86,6 +86,9 @@ Schedule::command('telegram:window-sweep')->everyFiveMinutes()->withoutOverlappi
 // cadence per the document; event-driven health rides Doc 04's tracker.
 Schedule::command('telegram:health-poll')->everyFiveMinutes()->withoutOverlapping();
 
+// Doc 05 SEC-04: "alert after 10 min" — every minute, so the bell is at most a minute late.
+Schedule::command('telegram:connection-watch')->everyMinute()->withoutOverlapping();
+
 // Doc 07 NFR-07/SS-04 (S07 step 15): the read-model consistency checker —
 // every view ZSET compared against its direct scoped query, hourly, with
 // drift ALERTING through the command's own non-zero exit + error log (the

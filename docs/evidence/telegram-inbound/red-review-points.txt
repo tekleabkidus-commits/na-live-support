@@ -1,0 +1,517 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Telegram\InboundRepairTest
+  ✓ it EC-03: a PAUSED connection that an admin confirmed still takes i… 3.97s  
+  ✓ it SEC-04: a paused connection that nobody ever confirmed does NOT…  0.19s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.18s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.16s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.17s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.17s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.20s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.21s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.29s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.18s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.16s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.17s  
+  ✓ it a long caption is kept whole, as it is for a photo                0.19s  
+  ✓ it N-06: a contact card is plain text — it is never marked as verif… 0.18s  
+  ✓ it C-08: the line is written in the default language of the company  0.18s  
+  ✓ it a contact name cannot break out of its line                       0.16s  
+  ✓ it a service message is not customer content: no message, no conver… 0.13s  
+  ✓ it a service message is not customer content: no message, no conver… 0.15s  
+  ✓ it a service message is not customer content: no message, no conver… 0.19s  
+  ✓ it a service message is not customer content: no message, no conver… 0.15s  
+  ✓ it FR-21: the same message number in ANOTHER chat is a new message,… 0.19s  
+  ✓ it FR-21: the same number on another support account in the SAME ch… 0.20s  
+  ✓ it FR-12: an edit still edits, in its own chat only                  0.20s  
+  ✓ it FR-21: a message that is tried again late never puts old text ba… 0.29s  
+  ✓ it FR-21: a customer message never replaces a staff reply that went… 0.30s  
+  ⨯ it FR-12: after a reconnect an edit still edits the old message, an… 0.24s  
+  ✓ it FR-12: a delete marks the message of ITS chat, never the same nu… 0.22s  
+  ✓ it FR-12: a delete still finds its message after the same account r… 0.22s  
+  ⨯ it FS-05: both inbound steps are tried three times with growing pau… 0.05s  
+  ✓ it FS-05: an update whose FIRST step keeps failing is parked with i… 0.25s  
+  ✓ it FS-05: a parked update that is not a message goes back through t… 0.13s  
+  ✓ it FR-09: an OLDER connection update that is tried again later does… 0.13s  
+  ⨯ it FS-05: a try that saved the message and then failed is FINISHED…  0.15s  
+  ⨯ it FS-05: "Re-drive" finishes such a message too                     0.18s  
+  ✓ it EC-01: a finished old message does not become the end of the bur… 0.20s  
+  ⨯ it FS-05: a parked message of an account that reconnected is re-dri… 0.17s  
+  ⨯ it FS-05: a parked message whose account is not connected is refuse… 0.24s  
+  ⨯ it a long poll keeps every answer, and a value that is cut says so   0.17s  
+
+   FAIL  Tests\Feature\Telegram\ConnectionAlertsTest
+  ✓ it FR-09: a paused and a disconnected connection each ring the bell… 0.21s  
+  ✓ it FS-04: a connection that keeps switching rings once more as "uns… 0.25s  
+  ✓ it SEC-04: a connection waiting for confirmation longer than 10 min… 0.35s  
+  ⨯ it SEC-04: a paused connection nobody confirmed gets the 10-minute…  0.37s  
+  ✓ it the check runs every minute                                       0.06s  
+  ✓ it the red banner shows every connection that does not work, to eve… 0.36s  
+  ⨯ it SEC-04: an account nobody ever accepted is not shown to the staf… 0.21s  
+  ⨯ it SEC-04: an account nobody ever accepted is not shown to the staf… 0.16s  
+  ⨯ it SEC-04/EC-01: a read-only account nobody accepted can be rejecte… 0.19s  
+  ⨯ it SEC-04: our own account that comes back and waits stays red, and… 0.21s  
+  ⨯ it SEC-04: our own account that comes back and waits stays red, and… 0.41s  
+  ⨯ it FR-09: no bell says "disconnected" or "paused" about an account…  0.15s  
+  ✓ it the banner ends when the same account is connected again, or its… 0.36s  
+  ✓ it an account nobody accepted, and that is gone, is nobody's proble… 0.19s  
+  ⨯ it a new connection that waits is shown even if we never heard that… 0.19s  
+  ✓ it an account that moved to another bot of the company is not "disc… 0.21s  
+  ✓ it SEC-04: an account that was disconnected and comes back under it… 0.32s  
+  ✓ it an open inbox of somebody who is not online, or may only read, l… 0.20s  
+  ✓ it C-08: the banner names the account and speaks the language of th… 0.24s  
+  ✓ it an inbox that is already open learns it from its half-minute sig… 0.21s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FR-12: after a reco…   
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    0 => 'send 50',
+  +    0 => 'send 500',
+  +    1 => 'send 50',
+   ]
+  
+
+  at tests/Feature/Telegram/InboundRepairTest.php:303
+    299▕     repairConfirmed($bot, 'conn-repair-new');
+    300▕ 
+    301▕     repairRoute($bot, ['edited_business_message' => ['edit_date' => 1754700200] + repairMessage(['text' => 'send 50'], number: 42, connection: 'conn-repair-new')]);
+    302▕ 
+  ➜ 303▕     expect(Message::query()->pluck('body')->all())->toBe(['send 50']);
+    304▕ });
+    305▕ 
+    306▕ it('FR-12: a delete marks the message of ITS chat, never the same number in another chat', function (): void {
+    307▕     $bot = repairBot();
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:303
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FS-05: both inbound…   
+  App\Jobs\Telegram\RouteTelegramUpdate: a database restart can take longer than half a minute
+Failed asserting that 30 is equal to 120 or is greater than 120.
+
+  at tests/Feature/Telegram/InboundRepairTest.php:346
+    342▕         expect(property_exists($job, 'tries') ? $job->tries : 1)->toBe(3, $job::class)
+    343▕             ->and($pauses)->toHaveCount(2, $job::class.' does not wait between its tries')
+    344▕             ->and($pauses)->toBe($growing)
+    345▕             ->and($pauses[0])->toBeGreaterThan(0)
+  ➜ 346▕             ->and($pauses[1])->toBeGreaterThanOrEqual(120, $job::class.': a database restart can take longer than half a minute');
+    347▕     }
+    348▕ });
+    349▕ 
+    350▕ it('FS-05: an update whose FIRST step keeps failing is parked with its full payload, and re-drive runs the first step again', function (): void {
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:346
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FS-05: a try that s…   
+  The expected [App\Jobs\Conversations\FetchInboundMedia] job was pushed 0 times instead of 1 time.
+Failed asserting that 0 is identical to 1.
+
+  at vendor/laravel/framework/src/Illuminate/Support/Testing/Fakes/QueueFake.php:170
+    166▕     public function assertPushedTimes($job, $times = 1)
+    167▕     {
+    168▕         $count = $this->pushed($job)->count();
+    169▕ 
+  ➜ 170▕         PHPUnit::assertSame(
+    171▕             $times, $count,
+    172▕             sprintf(
+    173▕                 "The expected [{$job}] job was pushed {$count} %s instead of {$times} %s.",
+    174▕                 Str::plural('time', $count),
+
+      [2m+3 vendor frames [22m
+  4   tests/Feature/Telegram/InboundRepairTest.php:447
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FS-05: "Re-drive" f…   
+  The expected [App\Jobs\Conversations\FetchInboundMedia] job was pushed 0 times instead of 1 time.
+Failed asserting that 0 is identical to 1.
+
+  at vendor/laravel/framework/src/Illuminate/Support/Testing/Fakes/QueueFake.php:170
+    166▕     public function assertPushedTimes($job, $times = 1)
+    167▕     {
+    168▕         $count = $this->pushed($job)->count();
+    169▕ 
+  ➜ 170▕         PHPUnit::assertSame(
+    171▕             $times, $count,
+    172▕             sprintf(
+    173▕                 "The expected [{$job}] job was pushed {$count} %s instead of {$times} %s.",
+    174▕                 Str::plural('time', $count),
+
+      [2m+3 vendor frames [22m
+  4   tests/Feature/Telegram/InboundRepairTest.php:463
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FS-05: a parked mes…   
+  Failed asserting that two arrays are identical.
+  -Array &0 [
+  -    0 => 'kept',
+  -]
+  +Array &0 []
+  
+
+  at tests/Feature/Telegram/InboundRepairTest.php:501
+    497▕ 
+    498▕     app(DeadLetters::class)->redrive($letter->identifier(), User::factory()->create());
+    499▕     bindTenant($bot->tenant_id);
+    500▕ 
+  ➜ 501▕     expect(Message::query()->pluck('body')->all())->toBe(['kept'])
+    502▕         ->and(DB::table('conversations')->value('business_connection_id'))->toBe('conn-repair-new', 'the reply must leave on the live line');
+    503▕ });
+    504▕ 
+    505▕ it('FS-05: a parked message whose account is not connected is refused with a clear text and stays on the page', function (): void {
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:501
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FS-05: a parked mes…   
+  Expected response status code [409] but received 200.
+Failed asserting that 200 is identical to 409.
+
+  at tests/Feature/Telegram/InboundRepairTest.php:517
+    513▕     $operator = grantPermissions(User::factory()->create(), ['tickets.reply'], 'Repair Operator');
+    514▕     $answer = test()->actingAs($operator, 'staff')->postJson('https://localhost/api/staff/conversations/dead-letters/'.$letter->identifier().'/redrive');
+    515▕     bindTenant($bot->tenant_id);
+    516▕ 
+  ➜ 517▕     $answer->assertStatus(409);
+    518▕     expect($answer->json('code'))->toBe('dead_letter_line_closed')
+    519▕         ->and($answer->json('detail'))->toBe((string) __('messaging.dead_letters.line_closed'))
+    520▕         ->and($letter->refresh()->status)->toBe(MessageDeadLetter::STATUS_PARKED)
+    521▕         ->and(Message::query()->count())->toBe(0);
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it a long poll keeps e…   
+  Expected: Poll: Which game? (1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa / 2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa / 3aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa / 4aaaa
+
+  To contain: 10aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  at tests/Feature/Telegram/InboundRepairTest.php:531
+    527▕     repairRoute($bot, ['message' => repairMessage(['poll' => ['question' => 'Which game?', 'options' => $answers]])]);
+    528▕     repairRoute($bot, ['message' => repairMessage(['venue' => ['title' => str_repeat('b', 400), 'address' => 'Bole']], number: 7002)]);
+    529▕ 
+    530▕     [$poll, $venue] = Message::query()->orderBy('id')->pluck('body')->all();
+  ➜ 531▕     expect($poll)->toContain('10'.str_repeat('a', 90))
+    532▕         ->and($venue)->toContain(str_repeat('b', 50))->toContain('…')->toContain('Bole');
+    533▕ });
+    534▕
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:531
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it SEC-04: a paused…   
+  the unknown account rings only as "waiting", the accepted one as "paused"
+Failed asserting that two arrays are equal.
+   Array (
+  -    'paused' => 1
+  +    'paused' => 2
+       'pending' => 1
+   )
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:165
+    161▕         bindTenant($tenant);
+    162▕         deliverAlerts($tenant);
+    163▕ 
+    164▕         expect(array_count_values(array_map(fn (array $b): string => (string) $b[1], bells($manager))))
+  ➜ 165▕             ->toEqual(['paused' => 1, 'pending' => 1], 'the unknown account rings only as "waiting", the accepted one as "paused"');
+    166▕     } finally {
+    167▕         cleanupTenants([$tenant->identifier()]);
+    168▕     }
+    169▕ });
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:165
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it SEC-04: an accou…   
+  Failed asserting that two arrays are identical.
+  -Array &0 []
+  +Array &0 [
+  +    0 => 'pending',
+  +]
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:203
+    199▕     app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: $canReply));
+    200▕     expect(bannerStates($tenant, $manager, '/admin/telegram/bots'))->toBe([], 'the first ten minutes are normal');
+    201▕     tenMinutesLater();
+    202▕ 
+  ➜ 203▕     expect(bannerStates($tenant, $agent))->toBe([])
+    204▕         ->and(bannerStates($tenant, $manager))->toBe([])
+    205▕         ->and(bannerStates($tenant, $viewer, '/admin/telegram/bots'))->toBe([])
+    206▕         ->and(bannerStates($tenant, $manager, '/admin/telegram/bots'))->toBe(['unaccepted']);
+    207▕ })->with(['may reply' => [true], 'read only' => [false]]);
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:203
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it SEC-04: an accou…   
+  the first ten minutes are normal
+Failed asserting that two arrays are identical.
+  -Array &0 []
+  +Array &0 [
+  +    0 => 'paused_unconfirmed',
+  +]
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:200
+    196▕     [$tenant, $bot, $manager, $agent] = alertFixture();
+    197▕     $viewer = grantPermissions(User::factory()->create(), ['telegram.bots.view'], 'Bot Viewer');
+    198▕     // A stranger adds our public bot to his own phone, under a name he chose.
+    199▕     app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: $canReply));
+  ➜ 200▕     expect(bannerStates($tenant, $manager, '/admin/telegram/bots'))->toBe([], 'the first ten minutes are normal');
+    201▕     tenMinutesLater();
+    202▕ 
+    203▕     expect(bannerStates($tenant, $agent))->toBe([])
+    204▕         ->and(bannerStates($tenant, $manager))->toBe([])
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:200
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it SEC-04/EC-01: a…    
+  Failed asserting that two arrays are equal.
+   Array (
+  -    'conn-alert-1' => false
+  -    'conn-stranger' => true
+   )
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:217
+    213▕     app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: false, connection: 'conn-stranger', owner: 800951));
+    214▕ 
+    215▕     $props = test()->actingAs($manager, 'staff')->get('https://localhost/admin/telegram/connections')->assertOk()->viewData('page')['props'];
+    216▕     bindTenant($tenant);
+  ➜ 217▕     expect(array_column($props['connections'], 'can_reject', 'connection_id'))->toEqual(['conn-alert-1' => false, 'conn-stranger' => true]);
+    218▕ 
+    219▕     test()->actingAs($manager, 'staff')->postJson('https://localhost/api/staff/admin/telegram/connections/conn-stranger/reject')->assertOk();
+    220▕     bindTenant($tenant);
+    221▕     test()->actingAs($manager, 'staff')->postJson('https://localhost/api/staff/admin/telegram/connections/conn-alert-1/reject')->assertStatus(422);
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:217
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it SEC-04: our own…    
+  Failed asserting that two arrays are identical.
+  -Array &0 [
+  -    0 => 'reconnected',
+  -]
+  +Array &0 []
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:235
+    231▕     // Connected again on the phone: a new connection id, and nobody has confirmed it yet.
+    232▕     app(ConnectionLifecycle::class)->applyUpdate($bot->id, alertGrant(canReply: $canReply, connection: 'conn-alert-new'));
+    233▕ 
+    234▕     expect(config('telegram.pending_alert_minutes'))->toBe(10)
+  ➜ 235▕         ->and(bannerStates($tenant, $agent))->toBe([$state])
+    236▕         ->and(bannerStates($tenant, $manager, '/admin/telegram/bots'))->toBe([$state]);
+    237▕     try {
+    238▕         runScheduledCommand('telegram:connection-watch');
+    239▕         runScheduledCommand('telegram:connection-watch');
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:235
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it SEC-04: our own…    
+  Failed asserting that 0 is identical to 1.
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:242
+    238▕         runScheduledCommand('telegram:connection-watch');
+    239▕         runScheduledCommand('telegram:connection-watch');
+    240▕         bindTenant($tenant);
+    241▕         deliverAlerts($tenant);
+  ➜ 242▕         expect(array_count_values(array_map(static fn (array $b): string => (string) $b[1], bells($manager)))['pending'] ?? 0)->toBe(1);
+    243▕     } finally {
+    244▕         cleanupTenants([$tenant->identifier()]);
+    245▕     }
+    246▕ })->with(['may reply' => [true, 'reconnected'], 'read only' => [false, 'paused_unconfirmed']]);
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:242
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it FR-09: no bell s…   
+  Failed asserting that two arrays are identical.
+  -Array &0 []
+  +Array &0 [
+  +    0 => Array &1 [
+  +        0 => 'notify.telegram.connection_state',
+  +        1 => 'revoked',
+  +    ],
+  +    1 => Array &2 [
+  +        0 => 'notify.telegram.connection_state',
+  +        1 => 'paused',
+  +    ],
+  +    2 => Array &3 [
+  +        0 => 'notify.telegram.connection_state',
+  +        1 => 'revoked',
+  +    ],
+  +]
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:258
+    254▕     $lifecycle->applyUpdate($bot->id, alertGrant(canReply: false, connection: 'conn-alert-2', owner: 800951));
+    255▕     $lifecycle->applyUpdate($bot->id, alertGrant(enabled: false, connection: 'conn-alert-2', owner: 800951));
+    256▕     deliverAlerts($tenant);
+    257▕ 
+  ➜ 258▕     expect(bells($manager))->toBe([]);
+    259▕ });
+    260▕ 
+    261▕ it('the banner ends when the same account is connected again, or its bot is archived', function (): void {
+    262▕     [$tenant, $bot, $manager, $agent] = alertFixture();
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:258
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it a new connection…   
+  Failed asserting that two arrays are identical.
+  -Array &0 [
+  -    0 => 'reconnected',
+  -]
+  +Array &0 []
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:302
+    298▕     $lifecycle->applyUpdate($bot->id, alertGrant());
+    299▕     $lifecycle->confirm('conn-alert-1', $manager->identifier());
+    300▕     $lifecycle->applyUpdate($bot->id, alertGrant(connection: 'conn-alert-new'));
+    301▕ 
+  ➜ 302▕     expect(bannerStates($tenant, $agent))->toBe(['reconnected']);
+    303▕ });
+    304▕ 
+    305▕ it('an account that moved to another bot of the company is not "disconnected"', function (): void {
+    306▕     [$tenant, $bot, $manager, $agent] = alertFixture();
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:302
+
+
+  Tests:    15 failed, 43 passed (175 assertions)
+  Duration: 15.94s
+
+
+# Second review round: a letter parked by the second step, and the order of the confirm gate:
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Telegram\InboundRepairTest
+  ✓ it EC-03: a PAUSED connection that an admin confirmed still takes i… 2.81s  
+  ✓ it SEC-04: a paused connection that nobody ever confirmed does NOT…  0.16s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.18s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.17s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.15s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.12s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.16s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.17s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.15s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.16s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.16s  
+  ✓ it content Doc 05 maps to nothing arrives as one readable line, not… 0.14s  
+  ✓ it a long caption is kept whole, as it is for a photo                0.14s  
+  ✓ it N-06: a contact card is plain text — it is never marked as verif… 0.13s  
+  ✓ it C-08: the line is written in the default language of the company  0.15s  
+  ✓ it a contact name cannot break out of its line                       0.13s  
+  ✓ it a service message is not customer content: no message, no conver… 0.11s  
+  ✓ it a service message is not customer content: no message, no conver… 0.12s  
+  ✓ it a service message is not customer content: no message, no conver… 0.13s  
+  ✓ it a service message is not customer content: no message, no conver… 0.11s  
+  ✓ it FR-21: the same message number in ANOTHER chat is a new message,… 0.17s  
+  ✓ it FR-21: the same number on another support account in the SAME ch… 0.19s  
+  ✓ it FR-12: an edit still edits, in its own chat only                  0.19s  
+  ✓ it FR-21: a message that is tried again late never puts old text ba… 0.24s  
+  ✓ it FR-21: a customer message never replaces a staff reply that went… 0.29s  
+  ✓ it FR-12: after a reconnect an edit still edits the old message, an… 0.20s  
+  ✓ it FR-12: a delete marks the message of ITS chat, never the same nu… 0.19s  
+  ✓ it FR-12: a delete still finds its message after the same account r… 0.18s  
+  ✓ it FS-05: both inbound steps are tried three times with growing pau… 0.04s  
+  ✓ it FS-05: an update whose FIRST step keeps failing is parked with i… 0.22s  
+  ✓ it FS-05: a parked update that is not a message goes back through t… 0.12s  
+  ✓ it FR-09: an OLDER connection update that is tried again later does… 0.14s  
+  ✓ it FS-05: a try that saved the message and then failed is FINISHED…  0.16s  
+  ✓ it FS-05: "Re-drive" finishes such a message too                     0.20s  
+  ✓ it EC-01: a finished old message does not become the end of the bur… 0.19s  
+  ✓ it FS-05: a parked message of an account that reconnected is re-dri… 0.17s  
+  ⨯ it FS-05: a parked message of an account that reconnected is re-dri… 0.18s  
+  ✓ it FS-05: a parked message whose account is not connected is refuse… 0.23s  
+  ⨯ it FS-05: a parked message whose account is not connected is refuse… 0.22s  
+  ✓ it a long poll keeps every answer, and a value that is cut says so   0.15s  
+
+   FAIL  Tests\Feature\Telegram\ConnectionAlertsTest
+  ✓ it FR-09: a paused and a disconnected connection each ring the bell… 0.20s  
+  ✓ it FS-04: a connection that keeps switching rings once more as "uns… 0.23s  
+  ✓ it SEC-04: a connection waiting for confirmation longer than 10 min… 0.30s  
+  ✓ it SEC-04: a paused connection nobody confirmed gets the 10-minute…  0.29s  
+  ✓ it the check runs every minute                                       0.04s  
+  ✓ it the red banner shows every connection that does not work, to eve… 0.32s  
+  ✓ it SEC-04: an account nobody ever accepted is not shown to the staf… 0.29s  
+  ✓ it SEC-04: an account nobody ever accepted is not shown to the staf… 0.34s  
+  ✓ it SEC-04/EC-01: a read-only account nobody accepted can be rejecte… 0.19s  
+  ✓ it SEC-04: our own account that comes back and waits stays red, and… 0.42s  
+  ✓ it SEC-04: our own account that comes back and waits stays red, and… 0.41s  
+  ⨯ it SEC-04: the confirm gate shows our own account first, whoever ca… 0.18s  
+  ✓ it SEC-04: the confirm gate shows our own account first, whoever ca… 0.19s  
+  ✓ it FR-09: no bell says "disconnected" or "paused" about an account…  0.13s  
+  ✓ it the banner ends when the same account is connected again, or its… 0.28s  
+  ✓ it an account nobody accepted, and that is gone, is nobody's proble… 0.19s  
+  ✓ it a new connection that waits is shown even if we never heard that… 0.19s  
+  ✓ it an account that moved to another bot of the company is not "disc… 0.18s  
+  ✓ it SEC-04: an account that was disconnected and comes back under it… 0.34s  
+  ✓ it an open inbox of somebody who is not online, or may only read, l… 0.21s  
+  ✓ it C-08: the banner names the account and speaks the language of th… 0.21s  
+  ✓ it an inbox that is already open learns it from its half-minute sig… 0.20s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FS-05: a parked mes…   
+  the reply must leave on the live line
+Failed asserting that two strings are identical.
+  -'conn-repair-new'
+  +'conn-repair-1'
+  
+
+  at tests/Feature/Telegram/InboundRepairTest.php:504
+    500▕     app(DeadLetters::class)->redrive($letter->identifier(), User::factory()->create());
+    501▕     bindTenant($bot->tenant_id);
+    502▕ 
+    503▕     expect(Message::query()->pluck('body')->all())->toBe(['kept'])
+  ➜ 504▕         ->and(DB::table('conversations')->value('business_connection_id'))->toBe('conn-repair-new', 'the reply must leave on the live line');
+    505▕ })->with(['router', 'normalizer']);
+    506▕ 
+    507▕ it('FS-05: a parked message whose account is not connected is refused with a clear text and stays on the page', function (string $step): void {
+    508▕     $bot = repairBot();
+
+  1   tests/Feature/Telegram/InboundRepairTest.php:504
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\InboundRepairTest > it FS-05: a parked mes…   
+  Expected response status code [409] but received 200.
+Failed asserting that 200 is identical to 409.
+
+  at tests/Feature/Telegram/InboundRepairTest.php:519
+    515▕     $operator = grantPermissions(User::factory()->create(), ['tickets.reply'], 'Repair Operator');
+    516▕     $answer = test()->actingAs($operator, 'staff')->postJson('https://localhost/api/staff/conversations/dead-letters/'.$letter->identifier().'/redrive');
+    517▕     bindTenant($bot->tenant_id);
+    518▕ 
+  ➜ 519▕     $answer->assertStatus(409);
+    520▕     expect($answer->json('code'))->toBe('dead_letter_line_closed')
+    521▕         ->and($answer->json('detail'))->toBe((string) __('messaging.dead_letters.line_closed'))
+    522▕         ->and($letter->refresh()->status)->toBe(MessageDeadLetter::STATUS_PARKED)
+    523▕         ->and(Message::query()->count())->toBe(0);
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Telegram\ConnectionAlertsTest > it SEC-04: the conf…   
+  Failed asserting that two strings are identical.
+  -'conn-alert-new'
+  +'conn-stranger'
+  
+
+  at tests/Feature/Telegram/ConnectionAlertsTest.php:258
+    254▕         app(ConnectionLifecycle::class)->applyUpdate($bot->id, $grant);
+    255▕     }
+    256▕ 
+    257▕     $props = test()->actingAs($manager, 'staff')->get('https://localhost/admin/telegram/connections')->assertOk()->viewData('page')['props'];
+  ➜ 258▕     expect($props['pending']['connection_id'])->toBe('conn-alert-new');
+    259▕ })->with(['the stranger last' => [true], 'the stranger first' => [false]]);
+    260▕ 
+    261▕ it('FR-09: no bell says "disconnected" or "paused" about an account that was never accepted', function (): void {
+    262▕     [$tenant, $bot, $manager] = alertFixture();
+
+  1   tests/Feature/Telegram/ConnectionAlertsTest.php:258
+
+
+  Tests:    3 failed, 59 passed (220 assertions)
+  Duration: 14.70s
+

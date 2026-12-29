@@ -26,6 +26,33 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## LAUNCH PREP — AN ENGINE ERROR NEVER TAKES A TICKET AWAY FROM THE RG TEAM (2026-12-29; CLAUDE.md N-11, Doc 11 BR-02/FS-04, Doc 08 BR-03; ADR 0036; not a document close-out)
+
+**The rule.** Doc 11 FS-04 says: when the routing engine fails on a ticket, park the ticket in the default queue.
+N-11 says: responsible-gambling (RG) routing is final. Where the two meet, **N-11 wins** (ADR 0036).
+
+**Built** (`RoutingPipeline::park()` only; the normal routing run is not changed)
+- A ticket in the company's RG queue (`queues.is_rg`) is not moved by parking.
+- A ticket that the RG check (`RgIntake`) names an RG case is parked in the RG queue.
+- If the RG check itself fails, a ticket that has a queue is not moved. A ticket with no queue goes to the default
+  queue so that it is not lost; the audit row says `rg_check_failed` and the error log says it in clear words.
+- Every other ticket parks in the default queue as before.
+- The error record, the audit row `routing.engine_error_parked` and the error log are written in every case. The
+  audit row gains `parked_queue_id`, `rg_held`, `rg_check_failed` (now required fields in the audit registry).
+- The text staff read for a held ticket is neutral, English and Amharic (`routing.record.engine_error_held`): it
+  does not say why the ticket is held (Doc 08 BR-03). The reason is in the audit row.
+
+**Proven** — `tests/Feature/Routing/RgParkFinalityTest.php`, 11 tests: an error in the position step and in the
+assignment step, for a ticket already in the RG queue and for a new RG ticket; the RG check failing, with and
+without a queue; a normal ticket; the neutral text. **11 of 11 red on the old code, 11 of 11 green now.**
+Full server suite (`pest --exclude-group=soak`, in the app container): 2,491 passed, 13 skipped by their own
+rules, 0 failed. PHPStan: no errors. Pint: clean on tracked files. `make gates`: 17 of 17 — 15 ran inside the app
+container; the two bundle-size gates ran on the host after a real front-end build, because the container has no
+build tools. No gate file changed. Output: `docs/evidence/rg-park-finality/`.
+
+**Not run here:** the embeddings sidecar (its model host is not reachable from this sandbox; the stack ran without
+that profile, as CI does), the browser battery, `tests/Performance`, the soak. CI runs its own set on the pull request.
+
 ## TELEGRAM-ONLY MVP LAUNCH — THE FIVE LAUNCH FIXES (2026-12-27)
 
 **Owner ruling:** go live with Telegram only. Docs 15–17 are paused. The full browser battery and
@@ -268,6 +295,17 @@ three missing server parts and six extra points. No CI gate was changed.
   drawn behaviour (FR-11). The numbers change at once.
 - The other limits, and the one deviation from FR-29, are in ADR 0033.
 
+## LAUNCH PREP — AN OLDER ANSWER FROM THE SERVER NO LONGER REPLACES A NEWER ONE (2026-12-29; Doc 07 EC-07, T-07, FR-30)
+
+**Fault.** The inbox can have two questions to `/inbox/sync` on their way at once: one of its own and the one of a reconnect.
+When the older one was answered last, it put back the clock, the place in the news, the counts and the build notice until the next
+answer; no news was lost. **Now** each question has a number and an answer older than one already applied changes nothing
+(`resources/js/lib/offline.ts`).
+
+**Proven.** A new test forces that order: red on all four points before, green after. The unstable test `inbox-offline:259` also waits
+until the page is online before it cuts the connection; its check is unchanged. Output: `docs/evidence/older-sync-answer/`.
+**Not proven:** that this order caused the red GitHub runs. Their clock values fit it, but their logs hold no request times.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
@@ -313,6 +351,16 @@ sweep had it and is fixed above.
 - If a worker dies between the assignment and the save, the ticket has its agent but no decision row.
 - If the save itself fails after an assignment, the ticket is still parked in the default queue.
 - Old false `routing.engine_error_parked` audit entries stay; the audit log cannot be changed (N-13).
+
+## LAUNCH PREP — FIVE MORE TESTS THAT FAILED BY CHANCE (2026-12-29; test only; Doc 03 §13, Doc 07 EC-08/FR-11, Doc 09 FS-01/AC-03)
+
+**Causes.** `inbox-offline:188` also counted the question every inbox asks by itself 11 seconds after it is live. `rbac:240` read the
+page before it was drawn. `inbox-realtime:534` began to look for the "reconnecting" pill when it could already be gone.
+`FailoverDrillTest` sorted two events by a time they share. `SimulationParityTest` took "the first" of two records without an order.
+**Now** each test waits for the right moment or sorts by id (C-11); every check is as strict as before.
+
+**Proven.** Four are red when the bad moment is forced and green after the repair. `FailoverDrillTest` was not reproduced in 185
+local tries; the CI log shows the reversed order. Output: `docs/evidence/five-more-unstable-tests/`.
 
 ## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
 
@@ -389,6 +437,16 @@ Output: `docs/evidence/publish-outside-transaction/`.
   "already sent?" is older than this work and is not locked.
 - If the database fails exactly while the `kb.feedback.anomaly` event is saved, that visitor raises no event until the next
   day: the "first refusal today" mark is in Redis.
+
+## LAUNCH PREP — "THE LATEST ENTRY" WHEN TWO SHARE A SECOND (2026-12-29; CLAUDE.md C-11, Doc 08 EC-11/SEC-04, Doc 10 FR-07, Doc 09 SEC-05)
+
+**Fault.** The audit log keeps whole seconds. Four places read "the latest entry" by that time only, so with two entries in one
+second they could take the earlier one: who changed a customer last, who handed in an article, who asked for an erasure, and the
+list of recent AI switch changes. The first one also never had a name to show: the message "… saved this field a second before you"
+began without one. **Now** all four also sort by id, which grows with time, and that message names the colleague.
+
+**Proven.** One test each, with two entries in the same second: red before, green after. Output:
+`docs/evidence/latest-entry-same-second/`.
 
 ## LAUNCH PREP — CONNECT A TELEGRAM BOT FROM THE SCREEN (2026-12-27; Doc 05; not a document close-out)
 
@@ -665,6 +723,57 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
+## FIRST LIVE DAY — A CUSTOMER'S TELEGRAM MESSAGE IS NOT LOST ON THE WAY IN (2026-12-29; Doc 05 FR-07…FR-12, EC-03, SEC-04, FS-04; Doc 04 FR-08, FR-21, FS-05; not a document close-out)
+
+**Now**
+- **A paused connection takes in customer messages** (EC-03), if an admin confirmed the account before. A read-only account that
+  nobody confirmed is also saved as "paused"; it stays blocked like a pending one (SEC-04; owner ruling).
+- **Contact card, location, live location, venue, poll, checklist, dice, story and any other content** is one readable line in the
+  thread, in the company's default language. Doc 05 FR-13 maps none of them, so they are stored as plain text. A phone number in a
+  contact card is text only, never verified and never saved to the profile (N-06). Service messages ("someone pinned…") are dropped.
+- **Edits and deletes are looked for in their own conversation**, and on their own support account. Telegram counts messages per chat;
+  the old code could overwrite another customer's message. A sent reply now remembers the account it went out on
+  (`channel_meta.connection_id`), so a customer's message can never replace a staff reply.
+- **A late retry never brings old text back**: Telegram's `edit_date` is stored; an older text is not shown,
+  but it is kept in the message history (BR-03).
+  After a reconnect the account has a new connection id; edits and deletes still find the old message (`AccountLines`).
+- **The first step (`RouteTelegramUpdate`) has three tries**, 5 s and 120 s apart, like `NormalizeInbound` now. A final failure is
+  written to the dead-letter page with the whole update, if the database can be reached then; "Re-drive" starts again at the
+  step that failed (`InboundEntryPoints`).
+- **A try that saved the message and then failed is finished by the next one**: the photo is fetched, the live signal sent. No
+  second automatic answer, and an old message does not become the "last of the burst" again.
+- **"Re-drive" of a message whose account reconnected** goes in on the account's connection of today. If the account is not
+  connected and confirmed, it is refused with a text and the message stays on the page.
+- A connection update that is tried again late does not undo a newer one. New nullable column
+  `telegram_business_connections.update_received_at` (add-only).
+- **An account of ours that does not work is loud.** Red banner in the inbox (everyone) and on the Bots page: paused,
+  disconnected, or connected again and not yet confirmed (at once, no 10 minutes).
+- **An account no admin ever accepted** is not shown to the staff (SEC-04). After 10 minutes the holders of `telegram.bots.manage` get a bell and a neutral line on the Bots page, and
+  Reject on the Connections page works for a read-only one too. No "paused" or "disconnected" bell for it (review of PR 28).
+- Bell for the holders of `telegram.bots.manage`: `telegram.connection.notified` was
+  published but nobody listened. `telegram:connection-watch` runs every minute for the 10-minute bell. Bell only, no email (owner ruling).
+
+**Proven.** `InboundRepairTest` (40), `ConnectionAlertsTest` (22), `telegram-connection-alerts.spec.ts` (8, real browser, watch
+command → outbox → relay → bell). Old code: 41 of the first 46 red; the other five hold on the old code for another reason (it
+has no banner, and the edit fault hid the delete fault). The review points: 18 red before their repair, all green after it. Each main guard removed alone turns a test red.
+Whole server suite after the merge of main: 2566 passed, 0 failed, 13 skipped (none of the skips is from this job). `make gates` with them: 17 of 17.
+Output: `docs/evidence/telegram-inbound/`.
+
+**Known limits**
+- Messages that arrive on a PENDING account are still not kept (item 6 of the job; waits for the owner's second yes).
+- After a short fault the pauses can put two messages of one customer in the wrong order. `channel_occurred_at` is stored but not
+  used for the order.
+- If the database is away for more than about two minutes, the last try and the dead letter fail together and the update is
+  LOST: the failed-jobs list is in the same database, and Telegram has already been told that we have the message.
+- Our own words in a contact, location or poll line decide which language the message is taken for.
+- A paused account that comes back under the SAME connection id is not confirmed again. Whether Telegram reuses an id is not known.
+- With pauses between tries, a DELETE can overtake its original message; the message then shows as not deleted.
+- A reply sent before this change has no account recorded; correcting it from the owner's phone shows as a new message.
+- The banner of an account the company stopped using on purpose cannot be dismissed on a screen. Needs an owner decision (a
+  "Remove" button on the Connections page).
+- The banner of a disconnected account stays until the account is connected again or its bot is archived.
+- An open inbox learns a change within half a minute, on the page's own 30-second question about the agent's status.
+
 ## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
 
 `ClassifyPipelineTest` failed in one GitHub run on 1b7c781 and passed in the other. One message has two records in
@@ -775,6 +884,21 @@ any other text is still removed. So is a UUID under a key that names a secret, a
 
 **Known limit.** An ID in the middle of a sentence can still lose its digits: only a whole value is safe. The `trace_id` and
 `tenant_id` fields are always whole values.
+
+## LAUNCH PREP — THE LOG CLEANER AND EXCEPTIONS (2026-12-29; CLAUDE.md C-13, C-14, Doc 02 SEC-08; not a document close-out)
+
+**Now.** An exception is written to the log as plain texts, and every text passes the log cleaner: class, message, error code,
+`file:line`, the places in its trace, and up to five earlier exceptions. A failed query is logged with its statement, its error
+code and the name of its connection, without its values. The rules for `trace_id`, `tenant_id` and whole IDs are unchanged.
+
+**Proven.** 9 new tests in `LogScrubberTest`, all red with the cleaner from before and green now. They use real PostgreSQL
+errors and Laravel Cloud's own log formatter. The complete server suite ran locally before the last merge of `main`: 2,491
+passed, 13 skipped, 2 failed. Both are `CustomerExportTest`: the local PHP has no `zip` extension, GitHub's has it. Output:
+`docs/evidence/log-scrubber-exceptions/`.
+
+**Known limits of the cleaner.** Phone numbers are removed in the two formats of ruling R-D09-1. The first line of a database
+error is kept, except for errors about a value (SQLSTATE class 22), where it is cut at the first quote. In an exception the error code is now under
+`error_code`; `code` is a name the cleaner removes.
 
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 

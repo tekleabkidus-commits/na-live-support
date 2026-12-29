@@ -133,6 +133,9 @@ enum ErrorCode: string
      */
     case DeadLetterNotParked = 'dead_letter_not_parked';
 
+    /** Doc 04 FS-05 / Doc 05 SEC-04: the account of the parked message is not connected now. */
+    case DeadLetterLineClosed = 'dead_letter_line_closed';
+
     /** Doc 04 FR-13: only a failed(final) message can be retried by hand. */
     case MessageNotFailed = 'message_not_failed';
 

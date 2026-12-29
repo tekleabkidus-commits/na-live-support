@@ -15,6 +15,29 @@ return [
         'webhook_silent' => 'የቴሌግራም ዌብሁክ በዝምታ ተሰብሯል — ዝማኔዎች እየተከማቹ ነው',
     ],
 
+    // What an agent reads for content that Doc 05 FR-13 maps to no message kind.
+    'content' => [
+        'contact' => 'የእውቂያ መረጃ፦ :details',
+        'location' => 'አካባቢ፦ :details',
+        'live_location' => 'ቀጥታ አካባቢ፦ :details',
+        'venue' => 'ቦታ፦ :details',
+        'poll' => 'የድምፅ መስጫ ጥያቄ፦ :details',
+        'checklist' => 'የሥራ ዝርዝር፦ :details',
+        'dice' => 'የጨዋታ ውርወራ፦ :details',
+        'story' => 'የተጋራ ስቶሪ። በቴሌግራም ብቻ ነው የሚታየው።',
+        'other' => 'ይህ መልእክት በቴሌግራም ብቻ የሚታይ ይዘት አለው።',
+    ],
+
+    // The red banner for a support account that does not work (FR-09, SEC-04).
+    'alerts' => [
+        'paused' => 'የቴሌግራም አካውንት :account (@:bot) ለጊዜው ቆሟል። የደንበኞች መልእክቶች ይደርሳሉ፣ ነገር ግን ምላሽ መላክ አይቻልም። በድጋፍ ስልኩ ላይ ለቦቱ ምላሽ የመስጠት ፈቃድ ይስጡ።',
+        'paused_unconfirmed' => 'የቴሌግራም አካውንት :account (@:bot) አልተረጋገጠም፣ ምላሽ የመስጠት ፈቃድም የለውም። የደንበኞቹ መልእክቶች ወደዚህ አይደርሱም። ለቦቱ ምላሽ የመስጠት ፈቃድ ይስጡ፣ ከዚያ አካውንቱን ያረጋግጡ።',
+        'reconnected' => 'የቴሌግራም አካውንት :account (@:bot) እንደገና ተገናኝቷል፣ ግን አልተረጋገጠም። የደንበኞቹ መልእክቶች ወደዚህ አይደርሱም። አስተዳዳሪ አሁን ማረጋገጥ አለበት።',
+        'unaccepted' => 'አንድ ሰው የቴሌግራም አካውንት :account ከ @:bot ጋር አገናኝቷል። ማንም አልተቀበለውም፣ ስለዚህ መልእክቶቹ አይገቡም። አካውንቱን የማያውቁት ከሆነ ውድቅ ያድርጉት።',
+        'revoked' => 'የቴሌግራም አካውንት :account (@:bot) ተቋርጧል። የደንበኞች መልእክቶች አይደርሱም፣ ምላሽ መላክም አይቻልም። አካውንቱን እንደገና ያገናኙ።',
+        'open' => 'የድጋፍ አካውንቶችን ክፈት',
+    ],
+
     'state' => [
         'pending' => 'በመጠበቅ ላይ',
         'active' => 'ንቁ',
