@@ -124,6 +124,54 @@ test('T-03: recomposing with the same idempotency key finds the ORIGINAL row —
         ->and(DB::table('outbox')->where('name', 'message.queued')->count())->toBe(1);
 });
 
+test('T-03: composeOnce says whether THIS call created the row — a repeat answers created=false, publishes no second event and pushes no second lane job', function () {
+    [$conversation] = outboundFixture();
+    Queue::fake();
+
+    $first = app(ComposeOutbound::class)->composeOnce($conversation, 'agent', null, 'text', 'once', 'fixture-key-p1');
+    $second = app(ComposeOutbound::class)->composeOnce($conversation, 'agent', null, 'text', 'once', 'fixture-key-p1');
+
+    expect($first->created)->toBeTrue()
+        ->and($second->created)->toBeFalse()
+        ->and($second->message->identifier())->toBe($first->message->identifier())
+        ->and(DB::table('outbox')->where('name', 'message.queued')->count())->toBe(1);
+    Queue::assertPushed(EnqueueOutboundLane::class, 1);
+});
+
+test('T-03: only an OUTBOUND row answers an outbound key — a note that carries the same key is not the original', function () {
+    [$conversation] = outboundFixture();
+    Queue::fake();
+
+    $note = App\Models\Message::query()->create([
+        'conversation_id' => $conversation->identifier(),
+        'direction' => 'in',
+        'author_type' => 'system',
+        'kind' => 'note',
+        'body' => 'internal',
+        'is_internal' => true,
+        'client_idempotency_key' => 'fixture-key-p2',
+    ]);
+
+    $sent = app(ComposeOutbound::class)->compose($conversation, 'agent', null, 'text', 'public', 'fixture-key-p2');
+
+    expect($sent->identifier())->not->toBe($note->identifier())
+        ->and($sent->kind)->toBe('text')
+        ->and($sent->direction)->toBe('out')
+        ->and(DB::table('outbox')->where('name', 'message.queued')->count())->toBe(1);
+});
+
+test('T-03: a key is scoped to its conversation — the same key in another conversation is a new send', function () {
+    [$conversation] = outboundFixture();
+    [, $other] = conversationFixture();
+    Queue::fake();
+
+    $first = app(ComposeOutbound::class)->compose($conversation, 'agent', null, 'text', 'once', 'fixture-key-p3');
+    $second = app(ComposeOutbound::class)->compose($other, 'agent', null, 'text', 'once', 'fixture-key-p3');
+
+    expect($second->identifier())->not->toBe($first->identifier())
+        ->and(DB::table('outbox')->where('name', 'message.queued')->count())->toBe(2);
+});
+
 test('BR-02: composing INTO a blocked conversation refuses with conversation_blocked — automations included', function () {
     [$conversation] = outboundFixture();
     app(ConversationRepository::class)->block($conversation);

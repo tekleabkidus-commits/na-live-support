@@ -25,9 +25,12 @@ use Illuminate\Support\Str;
  *
  * T-03's outbound half: a caller-supplied idempotency key finds the ORIGINAL row
  * on retry — an offline composer reconciling (§9) or a double-clicked send never
- * writes a sibling. Uniqueness is this lookup + the compose path's single door,
- * not a DB unique (the messages migration records why a partitioned unique
- * cannot span retries across a month boundary).
+ * writes a sibling. Uniqueness is a transaction-level advisory lock on tenant +
+ * conversation + key, taken around the lookup AND the insert, plus the compose path's
+ * single door — not a DB unique (the messages migration records why a partitioned
+ * unique cannot span retries across a month boundary). Two requests with one key at
+ * the same moment therefore write one row: the second waits, then finds the first.
+ * A caller that is inside its own transaction holds the lock until that one ends.
  *
  * BR-02's early half: composing INTO a blocked conversation refuses immediately
  * with `conversation_blocked` — automations included, no exceptions. (EC-04 —
@@ -63,6 +66,24 @@ final class ComposeOutbound
         ?string $idempotencyKey = null,
         array $channelMeta = [],
     ): Message {
+        return $this->composeOnce($conversation, $authorType, $authorId, $kind, $body, $idempotencyKey, $channelMeta)->message;
+    }
+
+    /**
+     * compose(), and whether THIS call created the message: a repeat under a known key
+     * answers the original with created=false and writes, publishes and pushes nothing.
+     *
+     * @param  array<string, mixed>  $channelMeta
+     */
+    public function composeOnce(
+        Conversation $conversation,
+        string $authorType,
+        ?string $authorId,
+        string $kind,
+        ?string $body,
+        ?string $idempotencyKey = null,
+        array $channelMeta = [],
+    ): ComposeResult {
         if ($kind === 'note') {
             throw new DomainException('notes are not deliverable and never compose as outbound (SEC-07/BR-01) — use the notes path.');
         }
@@ -91,15 +112,17 @@ final class ComposeOutbound
             throw new DomainException('blank_variable: the body carries unresolved variable pills — resolve or remove them before sending (Doc 12 T-06/BR-04).');
         }
 
-        if ($idempotencyKey !== null) {
-            $original = $this->messages->findByIdempotencyKey($conversation, $idempotencyKey);
+        $parts = DB::transaction(function () use ($conversation, $authorType, $authorId, $kind, $body, $idempotencyKey, $channelMeta): array|Message {
+            if ($idempotencyKey !== null) {
+                // T-03: lock, THEN look, THEN write — one session at a time per key.
+                $this->messages->lockIdempotencyKey($conversation, $idempotencyKey);
+                $original = $this->messages->findByIdempotencyKey($conversation, $idempotencyKey);
 
-            if ($original instanceof Message) {
-                return $original; // T-03: the retry finds the original, never a sibling
+                if ($original instanceof Message) {
+                    return $original; // the retry finds the original, never a sibling
+                }
             }
-        }
 
-        $parts = DB::transaction(function () use ($conversation, $authorType, $authorId, $kind, $body, $idempotencyKey, $channelMeta): array {
             $texts = $this->texts($conversation, $kind, $body);
             $total = count($texts);
             $splitId = $total > 1 ? (string) Str::uuid7() : null;
@@ -125,6 +148,10 @@ final class ComposeOutbound
             return $parts;
         });
 
+        if ($parts instanceof Message) {
+            return new ComposeResult($parts, false);
+        }
+
         $message = array_shift($parts);
 
         // afterCommit by bus default (C-06): the lane learns of the row only
@@ -136,7 +163,27 @@ final class ComposeOutbound
         )
             ->onQueue($this->registry->outboundFamily($conversation->channel));
 
-        return $message;
+        return new ComposeResult($message, true);
+    }
+
+    /**
+     * Is `$body` the text this stored send carries? A key belongs to one exact text, so a
+     * door that sees a known key with another text must not answer "sent". Exact for a
+     * long text that left as several parts. A part that was edited or deleted since no
+     * longer holds the original text: then the question cannot be answered, and is not asked.
+     */
+    public function carriesText(Conversation $conversation, Message $stored, string $body): bool
+    {
+        $parts = $this->messages->splitParts($stored);
+
+        foreach ($parts as $part) {
+            if ($part->getAttribute('edited_at') !== null || $part->getAttribute('deleted_at') !== null) {
+                return true;
+            }
+        }
+
+        return array_map(static fn (Message $part): ?string => $part->body, $parts)
+            === $this->texts($conversation, (string) $stored->kind, $body);
     }
 
     /**

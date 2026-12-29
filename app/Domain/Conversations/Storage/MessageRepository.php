@@ -134,14 +134,37 @@ final class MessageRepository
     }
 
     /**
-     * A prior outbound row for this idempotency key, if one exists (T-03: retries
-     * must find the original, never write a sibling).
+     * Doc 04 T-03: ONE session at a time may look up and insert under a key. Two requests
+     * with one key at the same moment (two inbox tabs sending the same waiting reply) would
+     * otherwise both find nothing and both write.
+     *
+     * Transaction-scoped: PostgreSQL releases it at commit or rollback, so nothing leaks.
+     * The single-number advisory space, apart from the lane worker's two-number tenant lock.
+     * A hash collision only makes two unrelated sends wait for each other once.
+     */
+    public function lockIdempotencyKey(Conversation $conversation, string $key): void
+    {
+        if (DB::transactionLevel() === 0) {
+            throw new \LogicException('the idempotency lock needs an open transaction — it is released at commit.');
+        }
+
+        DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
+            'idem:'.$conversation->getAttribute('tenant_id').':'.$conversation->identifier().':'.$key,
+        ]);
+    }
+
+    /**
+     * The OUTBOUND message sent under this key, part 1 of a split text (T-03: retries
+     * must find the original, never write a sibling). Never a note.
      */
     public function findByIdempotencyKey(Conversation $conversation, string $key): ?Message
     {
         return Message::query()
             ->where('conversation_id', $conversation->identifier())
+            ->where('direction', 'out')
             ->where('client_idempotency_key', $key)
+            ->orderBy('created_at')
+            ->orderBy('id')
             ->first();
     }
 
