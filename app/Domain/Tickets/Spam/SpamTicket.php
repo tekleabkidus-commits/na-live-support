@@ -60,11 +60,21 @@ final class SpamTicket
     /** @throws TicketNotActionable when the bound guard refuses (N-11): one neutral answer, no reason */
     public function mark(Ticket $ticket, User $actor, string $reason, bool $blockConversation = false): Ticket
     {
-        $this->guard->permit($ticket, Move::Spam, $actor);   // N-11 / Doc 11 BR-02: spam takes a ticket out of every queue
+        // N-11 / Doc 11 BR-02: the guard is ASKED before anything is written and ANSWERS last — after the
+        // machine's own refusals (legality, permission, reason), so those read the same for every ticket (Doc 08 BR-03).
+        $refusal = null;
+        try {
+            $this->guard->permit($ticket, Move::Spam, $actor);
+        } catch (TicketNotActionable $refused) {
+            $refusal = $refused;
+        }
 
-        return DB::transaction(function () use ($ticket, $actor, $reason, $blockConversation): Ticket {
+        return DB::transaction(function () use ($ticket, $actor, $reason, $blockConversation, $refusal): Ticket {
             // The machine: legality (new|open → spam), tickets.spam.mark, the reason.
             $this->transitions->transition($ticket, TicketStatus::Spam, TransitionContext::staff($actor, $reason));
+            if ($refusal !== null) {
+                throw $refusal;   // the transaction undoes the step above
+            }
 
             Ticket::query()->whereKey($ticket->identifier())->update([
                 'spam_marked_by' => $actor->identifier(),
