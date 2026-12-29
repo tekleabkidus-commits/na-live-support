@@ -627,6 +627,15 @@ Output: `docs/evidence/telegram-inbound/`.
 - The banner of a disconnected account stays until the account is connected again or its bot is archived.
 - An open inbox learns a change within half a minute.
 
+## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
+
+`ClassifyPipelineTest` failed in one GitHub run on 1b7c781 and passed in the other. One message has two records in
+`ai_decisions`: the classification and the hand-over. Both carry the same `created_at` inside a test, and two cases took
+"the first" without naming which one. Both now ask for the classification and require exactly one. No product code changed.
+
+**Proven.** With the two records stored in the other order, the old test gives GitHub's error (2 failed) and the fixed test
+passes. Output: `docs/evidence/ai-test-order/`.
+
 ## FIRST LIVE DAY — AFTER A RECONNECT, OLD TICKETS CAN BE ANSWERED AGAIN (2026-12-28; Doc 05 FR-10, Doc 06 BR-07/EC-10, Doc 12 FR-08; not a document close-out)
 
 **The bug.** A disconnect marks the open tickets `channel_unreachable`. `ChannelUnreachableWriter::clear()` existed, but nothing

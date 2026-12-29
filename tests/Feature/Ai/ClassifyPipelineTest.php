@@ -72,7 +72,7 @@ it('FR-06/FR-07: the consumer classifies the burst and records the decision row 
 
     (new ClassifyInboundMessage($eventId))->handle(app(App\Domain\Ai\Pipeline\InboundClassification::class));
 
-    $decision = DB::table('ai_decisions')->where('message_id', $messageId)->first();
+    $decision = DB::table('ai_decisions')->where('message_id', $messageId)->where('task', 'classify_message')->sole();
     expect($decision)->not->toBeNull()
         ->and($decision->task)->toBe('classify_message')
         ->and($decision->intent)->toBe('withdrawals')
@@ -101,7 +101,7 @@ it('EC-01: only the confirmed batch TAIL classifies — a superseded arrival is 
 
     (new ClassifyInboundMessage(classifyEvent($tenantId, $conversation->identifier(), $tail, $customerId)))
         ->handle(app(App\Domain\Ai\Pipeline\InboundClassification::class));
-    $decision = DB::table('ai_decisions')->where('message_id', $tail)->first();
+    $decision = DB::table('ai_decisions')->where('message_id', $tail)->where('task', 'classify_message')->sole();
     expect($decision)->not->toBeNull();
 
     // The burst reached the model as ONE block covering both parts.
