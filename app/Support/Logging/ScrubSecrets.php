@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Support\Logging;
 
 use App\Support\Secrets\LiveSecretValues;
+use Illuminate\Database\QueryException;
 use Monolog\LogRecord;
 use Monolog\Processor\ProcessorInterface;
+use Monolog\Utils;
+use Throwable;
 
 /**
  * Redacts secret-shaped context off every log record (Doc 02 SEC-08; C-13).
@@ -47,12 +50,19 @@ use Monolog\Processor\ProcessorInterface;
  * AND to the message string, since a token is a token wherever it lands.
  * tests/Security/TelegramScrubberPatternsTest.php proves both with planted
  * positive controls on the rendered sink.
+ *
+ * EXCEPTIONS AND FAILED QUERIES (C-13). An exception becomes an array of plain texts here, and
+ * they are cleaned like every other text. A failed query is logged with its statement (`sql`)
+ * and its error code, never with its values.
  */
 final class ScrubSecrets implements ProcessorInterface
 {
     public const REDACTED = '[scrubbed]';
 
     private const MAX_DEPTH = 8;
+
+    /** An exception is written with at most this many earlier ones; with them it stays inside MAX_DEPTH. */
+    private const MAX_PREVIOUS = 5;
 
     /** Substring matches, on the normalised key. */
     private const NEEDLES = [
@@ -99,9 +109,10 @@ final class ScrubSecrets implements ProcessorInterface
      */
     private const VALUE_PATTERNS = [
         '~https?://api\.telegram\.org/file/\S+~i',
-        '/\b\d{6,12}:[A-Za-z0-9_-]{30,}(?![A-Za-z0-9_-])/',
-        // Email addresses — the standard shape, every depth + the message.
-        '/[A-Za-z0-9._%+-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}/u',
+        '/(?<!\d)\d{6,12}:[A-Za-z0-9_-]{30,}(?![A-Za-z0-9_-])/',
+        // Email addresses — the standard shape, every depth + the message. No `u` flag: with it one damaged
+        // character made the whole text empty.
+        '/[A-Za-z0-9._%+-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}/',
         // E.164 phones, separator-tolerant: "+251912345678", "+251-900001234",
         // "+251 91 234 5678" — 7..15 total digits per the ITU bound.
         '/\+\d{1,3}(?:[\s-]?\d){6,12}(?!\d)/',
@@ -184,9 +195,71 @@ final class ScrubSecrets implements ProcessorInterface
             if (is_string($value)) {
                 $values[$key] = $this->scrubValue($value);
             }
+
+            if ($value instanceof Throwable) {
+                $values[$key] = $this->describe($value, 0);
+            }
         }
 
         return $values;
+    }
+
+    /**
+     * What a log line says about an exception. `error_code`, not `code`: a record can pass this processor
+     * twice (SecurityLogTap), and `code` is a secret's name. The trace is places only, never arguments.
+     *
+     * @return array<string, mixed>
+     */
+    private function describe(Throwable $e, int $earlier): array
+    {
+        $trace = [];
+        foreach ($e->getTrace() as $frame) {
+            if (isset($frame['file'], $frame['line'])) {
+                $trace[] = $frame['file'].':'.$frame['line'];
+            }
+        }
+
+        $about = [
+            'class' => Utils::getClass($e),
+            'message' => $this->scrubValue($e->getMessage()),
+            'error_code' => $e->getCode(),
+            'file' => $e->getFile().':'.$e->getLine(),
+            'trace' => $trace,
+        ];
+        if ($e instanceof QueryException) {
+            $about['connection'] = $e->getConnectionName();
+            $about['sql'] = $this->scrubValue($e->getSql());
+        }
+        if (($previous = $e->getPrevious()) !== null) {
+            $about['previous'] = $earlier < self::MAX_PREVIOUS ? $this->describe($previous, $earlier + 1) : self::REDACTED;
+        }
+
+        return $about;
+    }
+
+    /**
+     * Cuts a failed query's text where values can begin. That is the statement Laravel adds with the values
+     * filled in; everything after PostgreSQL's first line (DETAIL and CONTEXT repeat rows and parameters);
+     * and in class 22, "data exception", the first quote: there PostgreSQL quotes the value itself.
+     * A connection that failed (`SQLSTATE[08006] [7]`) ran no query, and each line is one attempt: kept.
+     */
+    private function withoutQueryValues(string $value): string
+    {
+        $ends = [];
+        foreach ([
+            '/ \(Connection: .*?SQL: /s' => false,
+            '/SQLSTATE\[(?:22\w{3}\][^"\r\n]*+(?=["\r\n])|(?!08006\] \[)\w+\][^\r\n]*+(?=[\r\n]))/' => true,
+        ] as $pattern => $keepMatch) {
+            $found = preg_match($pattern, $value, $match, PREG_OFFSET_CAPTURE);
+            if ($found === false) {
+                return self::REDACTED; // too large to read: nothing of it is known to be safe
+            }
+            if ($found === 1) {
+                $ends[] = $match[0][1] + ($keepMatch ? strlen($match[0][0]) : 0);
+            }
+        }
+
+        return $ends === [] ? $value : rtrim(substr($value, 0, min($ends))).' '.self::REDACTED;
     }
 
     /** NFR-06 + SEC-03: redact secret/PII value shapes wherever they appear. */
@@ -205,6 +278,8 @@ final class ScrubSecrets implements ProcessorInterface
         if (preg_match(self::WHOLE_UUID, $value) === 1) {
             return $value;
         }
+
+        $value = $this->withoutQueryValues($value);
 
         $allowlist = $this->valueAllowlist();
 
