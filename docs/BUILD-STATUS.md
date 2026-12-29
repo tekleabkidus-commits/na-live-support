@@ -346,6 +346,16 @@ sweep had it and is fixed above.
 - If the save itself fails after an assignment, the ticket is still parked in the default queue.
 - Old false `routing.engine_error_parked` audit entries stay; the audit log cannot be changed (N-13).
 
+## LAUNCH PREP — FIVE MORE TESTS THAT FAILED BY CHANCE (2026-12-29; test only; Doc 03 §13, Doc 07 EC-08/FR-11, Doc 09 FS-01/AC-03)
+
+**Causes.** `inbox-offline:188` also counted the question every inbox asks by itself 11 seconds after it is live. `rbac:240` read the
+page before it was drawn. `inbox-realtime:534` began to look for the "reconnecting" pill when it could already be gone.
+`FailoverDrillTest` sorted two events by a time they share. `SimulationParityTest` took "the first" of two records without an order.
+**Now** each test waits for the right moment or sorts by id (C-11); every check is as strict as before.
+
+**Proven.** Four are red when the bad moment is forced and green after the repair. `FailoverDrillTest` was not reproduced in 185
+local tries; the CI log shows the reversed order. Output: `docs/evidence/five-more-unstable-tests/`.
+
 ## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
 
 Owner ruling: show the Telegram customer's name in the inbox list and in the open ticket; a name typed by staff
