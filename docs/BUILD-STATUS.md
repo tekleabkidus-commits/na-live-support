@@ -140,6 +140,45 @@ new data 28 / 28 (`docs/evidence/launch-telegram/down-bot-fixture.txt`).
   conversation, not two (Doc 05 FR-11/EC-04). Replies follow the line used last.
 - `tenant:provision-retry` still queues on `default`, which nothing reads.
 
+## REPAIR — WAITING REPLIES AND NOTES: SENT ONCE, NEVER LOST, NEVER UNDER ANOTHER NAME (2026-12-29; Doc 07 FR-29/FR-21/BR-01/BR-02/FS-05/SEC-03/R-04, Doc 04 T-03/FR-17/FR-20, Doc 06 EC-08, C-04; owner rulings C–I; not a document close-out)
+
+Five of the six reply faults the owner listed (numbers 2 to 6). Each was confirmed in the code, given a
+test that failed on the old code, then repaired. Fault 1 ("a colleague just replied", Doc 07 FR-16) is
+**not** in this change: the owner ruled a second pull request for it, after this one.
+The rulings are filed in `docs/ANSWERS-FROM-DOC-AUTHOR.md` ("OWNER RULING — waiting replies and notes").
+
+| # | Fault (owner's list) | Real? | Repair | Proven by |
+|---|---|---|---|---|
+| 2 | A waiting internal note can be saved twice, also with two inbox tabs | YES | A note carries the same key as a reply, stored in `messages.client_idempotency_key`; a repeat answers the first note and writes nothing (no row, event, audit entry or mention — a declared audit no-op). One lock per key on the server; one lock per person in the browser (Web Locks), so one tab sends | `ComposerEndpointTest` FR-29 note rows, `NoteIsolationTest`, `IdempotencyKeyRaceTest`, `NotesTypingDraftsTest` lock order; browser W-02, W-04, W-13, W-17, E-01 |
+| 3 | The customer can get the same reply twice when the agent presses Send again after the connection broke | YES | The key belongs to the exact text of one conversation and mode, and follows it into the waiting list. A changed text is a new message that names the keys it replaces; the agent is told "your first text was already sent" when it was (ruling D). The key look-up and the insert are under one lock; a repeat pushes a still-queued reply onto its lane again | `OutboundPipelineTest` T-03 rows, `IdempotencyKeyRaceTest`, `ComposerEndpointTest` ruling D rows; browser W-01, W-03, W-05, W-22, W-26, E-02 |
+| 4 | A waiting reply is thrown away after a short server error, and its text is gone | YES | 500/502/503/504, 429 and "no clear answer" keep the send and the order; retry after 2, 4, 8, 16 s, then every 30 s, `Retry-After` honoured; after 10 minutes it is set aside WITH its text and the later sends go on (ruling E). The inbox stays usable and says "The server is not answering — N replies are waiting and will send by themselves" (ruling F, en + am). A really refused send keeps its text with a "Put the text back in the reply box" button | browser W-06, W-07, W-08, W-11, W-12, W-16, W-19, W-20, W-21, W-23, W-24 |
+| 5 | A "send and resolve" that did arrive is shown as "not sent" | YES | A repeat of a known key returns the stored message and changes nothing by itself; if the ticket is not in the asked status the existing strip "Reply sent — the status change was refused" is shown with its retry button (ruling H) | `ComposerEndpointTest` ruling H rows; browser E-03, E-04 |
+| 6 | A waiting reply must never be sent under another person's name after a new sign-in on the same browser | YES | Every waiting row carries its writer and a mark of the sign-in (an HMAC the server gives the page; never the session id). Another person never sees or sends it; the writer is ASKED after a new sign-in (ruling I.3); both doors refuse a send queued by somebody else with 409 `queued_send_owner_mismatch`, before the permission check (ruling I.4, `RefuseForeignQueuedSend`). Ruling G: a reply whose ticket was resolved meanwhile is neither sent nor deleted — the Doc 06 EC-08 question is asked | `ComposerEndpointTest` SEC-03 rows, `WorkspaceSessionMarkTest`; browser W-09, W-10, W-14, W-15, W-18, W-25, W-27, E-05, E-06, E-07 |
+
+Also repaired on the way (each with its own red test): invalid input on the reply and note doors answers
+RFC 9457 JSON instead of a redirect (C-04); a text longer than one row in bytes (Amharic) answers 422
+`validation_failed` instead of a failed insert.
+
+**Red then green (local; evidence in `docs/evidence/reply-faults-waiting-sends/`):**
+- Browser, `tests/Browser/inbox-waiting-sends.spec.ts` (new, 34 tests): the first 26 on main's page — 25 failed, 1 passed (E-03 is a proof of the server's answer; it is red against the old server in Pest). The 8 added after the independent review, on the page before the review repairs — 5 failed, 3 passed (those 3 guard behaviour that was already right: W-20, W-21, W-22). On the repaired page: **34 passed**, before and after the merge of main `1cfef09`.
+- Server: every new test red first (`server-red-on-old-code.txt`), then green; after the merge the 8 touched test files give **71 passed (504 assertions)**. The lock order (lock BEFORE look-up) is proven by statement order and by a mutation that swaps the two lines (both new tests red, `lock-order-red`).
+- `make gates`: **17 passed, 0 failed, 0 skipped**. `make lint`: exit 0 (Pint, PHPStan "No errors", ESLint 0 errors, vue-tsc clean).
+- An independent review (4 reviewers, 4 verifiers) ran on the finished change; its confirmed findings are repaired in two extra commits, each with a red test.
+
+**Three status rows corrected (they said DONE and were not, or over-claimed):** Doc 07 SEC-03 → PARTIAL; Doc 04 FR-20 → PARTIAL (no 2 s local draft save exists); Doc 07 FR-29 and R-04 → the "idempotent sends" claim dated and bounded (also the Doc 04 T-03 row and the SESSION-07 step 13 text).
+
+**Not done / not proven / open — read this before relying on it:**
+- **Ruling I(1), sign-out, is NOT live end to end.** This change provides `clearOfflineStore()` (deletes every kept text of the person, and a late answer cannot bring one back) and `signOutWarning()` (the count and the translated sentence "N replies are waiting and will be deleted."). The sign-out control is built by another session and must call both. Until then nothing deletes the kept texts at sign-out; rulings I(2)–I(4) hold without it.
+- **Fault 1 is not built** (second pull request). "A colleague is typing" is not built, by ruling.
+- Provisional choices, NOT ruled, to be confirmed by the owner: (a) waiting rows stored by the page from before this repair have no owner — they are never sent, they are counted, deleted and reported ("N queued replies could not be recovered"); (b) a DIRECT press of Send that gets a server error keeps the text in the reply box as before and is not put into the waiting list; (c) one stopped send stops the person's whole waiting list for up to 10 minutes (order kept); (d) time the browser was offline or asleep counts towards the 10 minutes; (e) sign-out deletes only the rows of the person who signs out — hidden rows of a person who never returns stay on the device, unreadable to others through the page.
+- Two requests with one key at the same moment: the one that waits for the lock can, for a moment, show "the status change was refused" although the first one did resolve the ticket (the retry button then succeeds as a no-op). Low; not repaired.
+- A repeat after the agent LOST the permission or the scope answers 403/404 like any request — the page then keeps the text and says so.
+- The first-send strip still shows the server's `transition.detail` as raw English when a status change is refused on the FIRST send (the repeat path is translated).
+- The retry steps and the 10-minute limit are code constants. No setting was asked for; none is registered.
+- The Amharic strings of this change are machine-written and wait in the native-review queue.
+- Local browser runs, not from this change: `inbox-realtime.spec.ts:575` fails on this machine also with main's own server and page; `inbox-thread.spec.ts:211` (arrived with main; download from the media host) fails on this machine. The GitHub run decides for both.
+- Local wide server run after the merge: 1008 passed, 3 failed — all three are this machine's (the lane worker that runs here for the browser tests; a helper file outside the selection); run again in the right setting: 9 passed (`after-merge-of-main.txt`).
+
 ## REPAIR — THE AGENT CAN SEE (2026-12-29; Doc 07 FR-14/FR-28/FS-02/NFR-07, Doc 04 T-04/SEC-04, C-07, C-10; not a document close-out)
 
 Three faults that stopped an agent from seeing the work. Each was confirmed in the code, given a
@@ -3600,6 +3639,14 @@ and needs a ruling**). Doors 7/7 (43 asserts), gates 13/13 at commit.
   stops in place (order preserved); a REFUSAL is removed + surfaced
   visibly (BR-01 — proven: a 403'd queued send banners its stable code
   and never blocks the send behind it). Boot flush covers the reload case.
+  **CORRECTED 2026-12-29 — two sentences above were over-claims.** "No
+  duplicate on retry is physics" was NOT true for an internal note (no
+  key), for a reply sent directly and then queued (a new key), and for two
+  requests with one key at the same moment (look-up and insert were not
+  under one lock). "A REFUSAL is removed" also removed the TEXT, and any
+  answer that was not "sent" (a short server error too) counted as a
+  refusal. Both are repaired: see "REPAIR — WAITING REPLIES AND NOTES" at
+  the top of this file.
 - **T-06 command objects** (`lib/commands.ts`): optimistic-apply paired
   with rollback, every consumer surfaces refusals (NFR-06's enforcement
   point) — the claim (optimistic assignee patch, rollback names the race
@@ -4078,7 +4125,7 @@ claimed from a summary; each one-liner names its executed proof.**
 | FR-26 | DONE | Bell with the enumerated event set, deep links, mark-all-read, quick mute; categories REGISTERED |
 | FR-27 | DONE | Leader plays once (sabotage #5), OS-focus respected, FR-27 defaults; FS-04 silent downgrade + one-time hint |
 | FR-28 | DONE | Online/Away/Offline with registered `inbox.away.idle_minutes`, 60 s cancelable countdown, heartbeat-loss system-away, force WITH attribution; `agent.status_changed` emitted — **ANNOTATED at the S11 close: the seam CLOSED at S11 step 6 (`AvailabilityConsumer` is its first durable consumer — the dispatcher's only trigger)** |
-| FR-29 | DONE | Amber pill ≤2 s, read-only cache, visible queued chips flushing IN ORDER with idempotency keys (AC-07 golden) |
+| FR-29 | DONE — **CORRECTED 2026-12-29: the "idempotency keys" part was over-claimed until this date** | Amber pill ≤2 s, read-only cache, visible queued chips flushing IN ORDER with idempotency keys (AC-07 golden). Until 2026-12-29 a note had no key, the key did not follow a reply into the waiting list, two requests with one key at the same moment could both insert, and any answer that was not "sent" deleted the waiting text. Repaired: `inbox-waiting-sends.spec.ts` (34), `ComposerEndpointTest`, `IdempotencyKeyRaceTest` — see "REPAIR — WAITING REPLIES AND NOTES" at the top, with its open limits. |
 | FR-30 | DONE | Version skew → passive refresh toast, never forced mid-composition (build id in handshake) |
 | FR-31 | DONE | Every binding end-to-end + overlay parity FROM the one map + input guards + no-conflict set (AC-08) |
 | NFR-01 | **PARTIAL** | Lighthouse budget structure DELIVERED (`make lhci`, real authed login); script-size binds; **TTI measured 1977 ms vs the 1500 ms spec under simulated fast-3G on dev hardware — flagged, not hidden**; the number binds under ENFORCE on Doc 19's L1 profile (pre-agreed §12 bucket) |
@@ -4111,7 +4158,7 @@ claimed from a summary; each one-liner names its executed proof.**
 | T-08 | **PARTIAL** | Lighthouse stage + soak structure DELIVERED (step 15); the L2 event-stream replay harness at scale is Doc 19's (the bucket the plan named) |
 | SEC-01 | DONE | Channel auth with Doc 03 scope at subscribe + re-auth on change (ViewChannelAuthTest) |
 | SEC-02 | DONE | The proxy is the ONLY search path; client-sent scope has NO code path (sabotage #2 + the no-client-key assert) |
-| SEC-03 | DONE | Wide mutations audited: selection execution, id-based bulk submit + stop (step 14's registry rows), view share/unshare, force-status |
+| SEC-03 | PARTIAL — **CORRECTED 2026-12-29 (was DONE; the old evidence, "wide mutations audited", is about something else than Doc 07 SEC-03's text)** | The only message text the page keeps on the device is the waiting-send list (IndexedDB, `lib/sendQueue.ts`). It is bound to the person and the sign-in: hidden from and never sent by another person, asked before an old one is sent, refused by the server for another person (`inbox-waiting-sends.spec.ts` E-05/E-06/E-07, `ComposerEndpointTest` SEC-03 rows); `clearOfflineStore()` deletes the person's kept texts and `signOutWarning()` counts them (W-15, W-18, W-25). **NOT LIVE: no sign-out control calls them yet (built by another session).** NOT BUILT: local IndexedDB drafts — drafts are server-side only. See "REPAIR — WAITING REPLIES AND NOTES" at the top. |
 | SEC-04 | DONE | Notification content = name + number only (NotificationContentTest; sabotage #19) |
 | SEC-05 | DONE | The print page: watermark, PUBLIC transcript, notes NEVER print (sabotage #20); tickets.export surface mounted (Doc 06 closing row) |
 | SEC-06 | DONE | Token single-use latch + user binding (sabotage #4); per-execution mint |
@@ -4149,7 +4196,7 @@ claimed from a summary; each one-liner names its executed proof.**
 | R-01 | DONE | Checker + rebuild + fallback designed in from day one — and exercised in anger this very session |
 | R-02 | DONE | FR-11 batching shipped as the product commitment; resort-frequency telemetry is a beta-operational follow-on (noted) |
 | R-03 | DONE | Route budgets in CI (blocking gate + lhci); tabs lazy by manifest (the gate prints the lazy set every run) |
-| R-04 | DONE | Leader election + idempotent sends + EC-03 fixtures; dual-tab soak rides the structure (SOAK_TABS noted in the harness) |
+| R-04 | DONE — **CORRECTED 2026-12-29: "idempotent sends" was true only for a reply sent directly, in one tab** | Leader election + idempotent sends + EC-03 fixtures; dual-tab soak rides the structure (SOAK_TABS noted in the harness). Since 2026-12-29 it also holds for notes, for waiting sends and across two tabs (one lock per person in the browser, one lock per key on the server): `inbox-waiting-sends.spec.ts` W-13/W-17/W-23, `IdempotencyKeyRaceTest`. |
 | R-05 | DONE | The two-level mobile contract is the deliberate scope; no native-shell creep |
 
 ### The sabotage ledger — 22 items reconciled item-by-item against the plan's enumerated list (amendments #21 A-33, #22 A-35 — both FILED before shipping)
@@ -7186,7 +7233,7 @@ remainder is stated and bucketed. A false DONE is a Sev-1.
 | FR-17 | DONE | Notes gated, one sanctioned writer, `note.mentioned` emitted; consumer is Doc 07/18's (bucket) |
 | FR-18 | DONE | Staff→adapter typing ≤1 per 4 s, capability-gated; customer→staff relay |
 | FR-19 | DONE | Presence channel `conversation.{id}` with scope-on-subscribe |
-| FR-20 | DONE | Per user per conversation, 2 s local / 10 s server cadence contract, cleared on send |
+| FR-20 | PARTIAL — **CORRECTED 2026-12-29 (was DONE)** | Per user per conversation, saved through the server door a moment after the last keystroke, cleared on send. NOT BUILT: the 2 s LOCAL save — the page has no local draft store (`grep -rn indexedDB resources/js` finds only the waiting-send list, `lib/sendQueue.ts`). |
 | FR-21 | DONE | Customer edits/deletes as revisions/tombstones, originals retained; **plus the step-9c idempotency boundary** (identical redelivery is not an edit) |
 | FR-22 | DONE | Staff edit/delete capability- and `telegram.message.delete`-gated, every one audited |
 | FR-23 | DONE | AI-authored messages refuse post-send edit, absolutely |
@@ -7214,7 +7261,7 @@ remainder is stated and bucketed. A false DONE is a Sev-1.
 | BR-06 | DONE | EXIF stripped at store for customer photo/sticker, proven byte-level on a GPS-tagged fixture |
 | T-01 | DONE | Partitioned `messages` on Doc 01 conventions; repository-only writes; ADR 0003 grants |
 | T-02 | DONE | Existing five families consumed (none duplicated) + Redis lane lists + lane workers |
-| T-03 | DONE | Inbound `dedupe_key` + outbound client idempotency key on the row; retry finds the original |
+| T-03 | DONE — **NOTE 2026-12-29** | Inbound `dedupe_key` + outbound client idempotency key on the row; retry finds the original. Until 2026-12-29 "retry finds the original" could be beaten by two requests at the same moment (look-up and insert were not under one lock) and did not cover notes; repaired (`IdempotencyKeyRaceTest`, `OutboundPipelineTest` and `NotesTypingDraftsTest` lock-order rows). |
 | T-04 | DONE | Streamed download, in-stream cap, clamd sidecar, tenant-prefixed S3, ≤3 thumbs, 10-min signed URLs |
 | T-05 | DONE | `media.needs_transcript`/`needs_ocr` after `media.stored`; `transcript_ref`/`ocr_ref` slots; provider-agnostic |
 | T-06 | DONE | Reverb auth enforces Doc 03 scope on subscribe; `v:1` payload versioning (closes inherited row 2) |
