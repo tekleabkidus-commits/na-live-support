@@ -49,6 +49,8 @@ final class AccessChanged implements ShouldBroadcast
     /** @return array{v: int, reason?: string} */
     public function broadcastWith(): array
     {
-        return ['v' => 1] + ($this->reason === null ? [] : ['reason' => $this->reason]);
+        // isset, not `=== null`: a signal queued by the version before has no `reason` at all, and
+        // reading it would fail the job — the page would never hear that its rights changed.
+        return ['v' => 1] + (isset($this->reason) ? ['reason' => $this->reason] : []);
     }
 }

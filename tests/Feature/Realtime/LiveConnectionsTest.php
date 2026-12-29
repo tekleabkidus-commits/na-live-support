@@ -270,3 +270,12 @@ it('FR-10: an ended session is announced as exactly that; a changed right is not
     expect(Event::dispatched(AccessChanged::class)->map(fn (array $call): array => $call[0]->broadcastWith())->all())
         ->toBe([['v' => 1, 'reason' => 'session_ended'], ['v' => 1]]);
 });
+
+it('SEC-01: a signal that the version before put in the queue still arrives after an update', function (): void {
+    $class = AccessChanged::class;
+    $queued = sprintf('O:%d:"%s":2:{s:8:"tenantId";s:1:"t";s:6:"userId";s:1:"u";}', strlen($class), $class);
+    $event = unserialize($queued);
+
+    expect($event)->toBeInstanceOf($class)
+        ->and($event->broadcastWith())->toBe(['v' => 1]);
+});
