@@ -380,7 +380,6 @@ it('a WEB WORKER (Octane) queues the Telegram webhook again by itself after the 
                 @posix_kill((int) basename(dirname($cmdline)), SIGKILL);
             }
         }
-        @unlink(public_path('frankenphp-worker.php'));
         @unlink(sys_get_temp_dir().'/octane-renew-'.$httpPort.'.json');
         $forwarder->stop(0);
         Redis::connection('durable')->del($queueKey, $queueKey.':notify');
