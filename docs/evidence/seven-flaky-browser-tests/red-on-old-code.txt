@@ -47,3 +47,18 @@
     Error: element(s) not found
     > 607 |     await expect(stays.getByTestId('reconnecting-pill')).toBeVisible({ timeout: 12_000 });
   1 failed
+
+=== server tests of this branch on the OLD code (origin/main, 54b6151): 6 red. The others in these files are older tests, or hold a limit that both versions have.
+  ⨯ it ADR 0034: search indexing runs on its own supervised queue — not… 0.06s  
+  ⨯ it T-04: indexing one more change is ONE task for the search server… 0.60s  
+  ⨯ it FR-10: an ended session is announced as exactly that; a changed…  0.05s  
+  ⨯ it FR-25 / T-08: page beacons and ratings from ONE address are coun… 0.24s  
+  ⨯ it SEC-05: a full minute of beacons from one address does not refus… 0.68s  
+  ⨯ it T-08: a full minute of star ratings from one address does not us… 0.69s  
+  The expected [App\Jobs\Inbox\IndexSearchDocuments] job was not pushed.
+  Failed asserting that 6 is identical to 4.
+  Failed asserting that two arrays are identical.
+  Expected response status code [404] but received 429.
+  Failed asserting that 429 is identical to 404.
+  Failed asserting that two arrays are identical.
+  Tests:    6 failed, 44 passed (240 assertions)

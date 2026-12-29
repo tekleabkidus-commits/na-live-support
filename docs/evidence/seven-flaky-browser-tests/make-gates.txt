@@ -22,6 +22,6 @@ Running 17 gates (registries/gates.yaml order):
 -----------------------------------------------------------------
 Gate summary: 17 passed, 0 failed, 0 skipped.
 
-real	0m47.508s
-user	0m1.961s
-sys	0m0.855s
+real	0m36.295s
+user	0m1.480s
+sys	0m0.603s
