@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Domain\Customers\Identity\UnlinkIdentity;
 use App\Domain\Customers\Merge\CustomerMerge;
 use App\Domain\Customers\Rg\RgFlagRepository;
 use App\Domain\Customers\Rg\RgFlagService;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\Uid\UuidV7;
 
 /*
 |--------------------------------------------------------------------------
@@ -194,4 +196,34 @@ it('merge: a clear on the survivor also answers the assistant\'s flag on the mer
     expect($queue)->toHaveCount(1)
         ->and($queue[0]['cleared_at'])->not->toBeNull()
         ->and($queue[0]['clear_reason'])->toBe('fixture: false positive');
+});
+
+function rgIdentity(string $customerId): string
+{
+    $id = (string) new UuidV7;
+    $value = 'tg-'.$id;
+    DB::table('customer_identities')->insert([
+        'id' => $id, 'tenant_id' => DB::table('customers')->where('id', $customerId)->value('tenant_id'), 'customer_id' => $customerId,
+        'channel' => 'telegram', 'external_user_id' => $value, 'type' => 'telegram', 'value' => $value,
+        'source' => 'channel_auto', 'metadata' => '{}', 'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    return $id;
+}
+
+it('unlink: the new profile has the flag of the profile the identity came from, and none when there was none', function (): void {
+    [$flagged, $plain, $actor] = rgPair();
+    $original = rgSet($flagged, 'fixture: asked for a limit');
+
+    $moved = app(UnlinkIdentity::class)->unlink(rgIdentity($flagged), 'fixture: shared account', $actor);
+    $other = app(UnlinkIdentity::class)->unlink(rgIdentity($plain), 'fixture: shared account', $actor);
+
+    expect(rgIsSet($moved['new_customer_id']))->toBeTrue('the new profile lost the flag')
+        ->and(rgIsSet($flagged))->toBeTrue()
+        ->and(rgIsSet($other['new_customer_id']))->toBeFalse();
+
+    $row = DB::table('rg_flag_history')->where('customer_id', $moved['new_customer_id'])->sole();
+    expect($row->reason)->toBe('fixture: asked for a limit')
+        ->and(json_decode((string) $row->excerpt_ref, true))->toEqual(['via' => 'unlink', 'from_customer_id' => $flagged, 'from_history_id' => $original])
+        ->and(DB::table('audit_log')->where('action_key', 'customer.rg_flag.set')->where('entity_id', $moved['new_customer_id'])->count())->toBe(1);
 });

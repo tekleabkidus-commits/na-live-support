@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Customers\Identity;
 
+use App\Domain\Customers\Rg\RgFlagService;
 use App\Domain\Customers\Rollups\CustomerRollups;
 use App\Models\Customer;
 use App\Support\Audit\AuditActor;
@@ -37,6 +38,7 @@ final class UnlinkIdentity
         private readonly CustomerRollups $rollups,
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly RgFlagService $rg,
     ) {}
 
     /**
@@ -80,6 +82,7 @@ final class UnlinkIdentity
                 'customer_id' => $shellId,
                 'created_source' => 'staff',
             ]);
+            $this->rg->carry($identity->customer_id, $shellId, $actorId, 'unlink');
             $this->events->publish('customer.identity.unlinked', [
                 'tenant_id' => $this->context->tenantId(),
                 'customer_id' => $identity->customer_id,
