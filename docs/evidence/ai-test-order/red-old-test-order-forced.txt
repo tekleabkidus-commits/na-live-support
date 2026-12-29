@@ -1,0 +1,16 @@
+$ pest ClassifyPipelineTest   (old test; probe: the two records of one message stored in the other order)
+   FAIL  Tests\Feature\Ai\ClassifyPipelineTest
+  ⨯ it FR-06/FR-07: the consumer classifies the burst and records the d… 1.18s
+  ⨯ it EC-01: only the confirmed batch TAIL classifies — a superseded a… 0.09s
+  ✓ it C-09: a redelivered event changes nothing — one decision, howeve… 0.08s
+  ✓ it FR-11 (Doc 04): a quarantined inbound gets NO classification — n… 0.04s
+  ✓ it T-06: the two-stage RG confirmation runs ONLY past the screening… 0.08s
+  ✓ it FR-07 (filed interpretation, S09 step 14): a second customer mes… 0.54s
+   FAILED  Tests\Feature\Ai\ClassifyPipelineTest > it FR-06/FR-07: the consu…
+  Failed asserting that two strings are identical.
+  -'classify_message'
+  +'chatbot_turn'
+  at tests/Feature/Ai/ClassifyPipelineTest.php:79
+   FAILED  Tests\Feature\Ai\ClassifyPipelineTest > it EC-01:…  ErrorException
+  at tests/Feature/Ai/ClassifyPipelineTest.php:113
+  Tests:    2 failed, 4 passed (15 assertions)

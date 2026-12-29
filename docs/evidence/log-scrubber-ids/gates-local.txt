@@ -1,0 +1,36 @@
+Running 17 gates (registries/gates.yaml order):
+-----------------------------------------------------------------
+  registry-check            PASS
+  string-lint               PASS
+  no-channel-conditionals   PASS
+  migration-safety          PASS
+  permission-mapping        PASS
+  audit-coverage            PASS
+  traceability              PASS
+  isolation-suite           PASS
+         WARN  Tests\Isolation\OctaneConnectionLifecycleTest
+         WARN  Tests\Isolation\OutboxChaosTest
+  log-scrubber              PASS
+  event-catalog             PASS
+  gate-skip-guard           PASS
+  adapter-conformance       PASS
+  ticket-status-writer      PASS
+  bundle-budget             FAIL
+      ci/bundle-budget.sh: line 37: python3: command not found
+  widget-bundle-budget      FAIL
+      ci/widget-bundle-budget.sh: line 30: node: command not found
+  widget-vocabulary         PASS
+  sms-no-free-text          PASS
+FAILED: bundle-budget widget-bundle-budget
+-----------------------------------------------------------------
+Gate summary: 15 passed, 2 failed, 0 skipped.
+
+The two gates that need python3 and node, run on the host:
+bundle-budget: initial JS for the inbox route: 147.0 KB gz (budget 350 KB)
+bundle-budget: PASS (source: build)
+bundle-budget: measured from the host build
+bundle-budget exit=0
+  lazy    help     1568 B gz (dynamic import of the core)
+  lazy    forms    1406 B gz (dynamic import of the core)
+widget-bundle-budget: PASS (loader 3526 B, core 26052 B gz; help/forms lazy)
+widget-bundle-budget exit=0

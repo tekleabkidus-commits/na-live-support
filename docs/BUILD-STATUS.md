@@ -592,6 +592,15 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
+## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
+
+`ClassifyPipelineTest` failed in one GitHub run on 1b7c781 and passed in the other. One message has two records in
+`ai_decisions`: the classification and the hand-over. Both carry the same `created_at` inside a test, and two cases took
+"the first" without naming which one. Both now ask for the classification and require exactly one. No product code changed.
+
+**Proven.** With the two records stored in the other order, the old test gives GitHub's error (2 failed) and the fixed test
+passes. Output: `docs/evidence/ai-test-order/`.
+
 ## FIRST LIVE DAY — AFTER A RECONNECT, OLD TICKETS CAN BE ANSWERED AGAIN (2026-12-28; Doc 05 FR-10, Doc 06 BR-07/EC-10, Doc 12 FR-08; not a document close-out)
 
 **The bug.** A disconnect marks the open tickets `channel_unreachable`. `ChannelUnreachableWriter::clear()` existed, but nothing
@@ -708,6 +717,20 @@ and of the scheduler). Two independent readings of the code found faults in the 
 - A Telegram account that never allowed the bot to answer, and that nobody confirmed, has no line: a stranger can make one.
 - One line speaks for all companies: while it is open, a second company with the same fault gives no second email.
 - The Amharic text of the email needs a check by a native speaker.
+
+## FIRST LIVE DAY — THE LOG CLEANER KEEPS THE TRACE NUMBER (2026-12-29; CLAUDE.md C-14, Doc 02 SEC-08; not a document close-out)
+
+**The bug.** `ScrubSecrets` removes everything that looks like a phone number. About 1 random UUIDv7 in 1,600 has ten digits in a
+row that look like one (`…-a0912345678f`). That log line lost its `trace_id`, and `LogScrubberTest` failed by chance.
+
+**Now** (owner ruling 2026-12-29). A value that is, as a whole, an ID in the standard UUID format is left alone. A phone number in
+any other text is still removed. So is a UUID under a key that names a secret, and a UUID that is a known secret value.
+
+**Proven.** `LogScrubberTest`: 3 planted IDs red on the old code, green now; the other side has its own test. Output:
+`docs/evidence/log-scrubber-ids/`.
+
+**Known limit.** An ID in the middle of a sentence can still lose its digits: only a whole value is safe. The `trace_id` and
+`tenant_id` fields are always whole values.
 
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
