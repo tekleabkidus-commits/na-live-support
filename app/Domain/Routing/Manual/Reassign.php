@@ -8,13 +8,15 @@ use App\Domain\Routing\Record\RoutingDecisionRecord;
 use App\Domain\Routing\RoutingRefused;
 use App\Domain\Routing\Waiting\WaitingSets;
 use App\Domain\Tickets\Assignment\AssignTicket;
+use App\Domain\Tickets\Guards\Move;
+use App\Domain\Tickets\Guards\MoveGuard;
+use App\Domain\Tickets\Guards\TicketNotActionable;
 use App\Domain\Tickets\Storage\TicketScope;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
-use App\Support\Rbac\CapabilityMapProvider;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 
@@ -37,18 +39,19 @@ use Illuminate\Support\Facades\DB;
  * The record: trigger=manual, outcome=manual, `manual_by` in the step — the timeline
  * expandable's "assigned by Dawit" (FR-17). SEC-06: when the ticket's queue is the RG
  * queue the audit entry is the HIGH-VISIBILITY class and only RG-permitted staff
- * (`customers.rg_flag.view`, RgFinality's own rule) may act — BR-02's one exception.
+ * (RgFinality's own rule, asked through the one MoveGuard) may act — BR-02's one exception.
+ * The refusal is the scope refusal, word for word: it never says why.
  */
 final class Reassign
 {
     public function __construct(
         private readonly TenantContext $context,
         private readonly TicketScope $scope,
-        private readonly CapabilityMapProvider $maps,
         private readonly AssignTicket $assign,
         private readonly WaitingSets $waiting,
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly MoveGuard $guard,
     ) {}
 
     /** @return array{record_id: string, old_assignee_id: ?string, new_assignee_id: string, from_queue_is_rg: bool} */
@@ -61,8 +64,11 @@ final class Reassign
         $queueId = $ticket->getAttribute('queue_id');
         $queueId = is_string($queueId) ? $queueId : null;
         $fromRg = $queueId !== null && (bool) DB::table('queues')->where('id', $queueId)->value('is_rg');
-        if ($fromRg && ! $this->maps->verdictFor($supervisor, 'customers.rg_flag.view')->allowed) {
-            throw new RoutingRefused('rg_staff_required', 'RG-queue tickets are moved by RG-permitted staff only (BR-02/SEC-06)');
+        try {
+            // N-11 / BR-02: the one guard. Its refusal is one calm answer that never names the reason (Doc 08 BR-03).
+            $this->guard->permit($ticket, Move::StaffAssign, $supervisor);
+        } catch (TicketNotActionable) {
+            throw new RoutingRefused('operation_refused', 'this action is not available for this ticket');
         }
 
         $old = $ticket->assignee_id;
@@ -71,7 +77,7 @@ final class Reassign
         $record->strategy(null, null);
 
         $recordId = DB::transaction(function () use ($ticket, $target, $supervisor, $record, $queueId, $old, $fromRg): string {
-            $this->assign->assign($ticket, $target, $supervisor);   // Doc 06's door: target scope, FR-05, ticket.assigned
+            $this->assign->assign($ticket, $target, $supervisor, callerAudits: true);   // Doc 06's door: target scope, FR-05, ticket.assigned
             $departmentId = $ticket->fresh()?->getAttribute('department_id');
             $id = $record->close('manual', $queueId, is_string($departmentId) ? $departmentId : null, $target->identifier());
             $this->audit->record('routing.manual_reassign', 'ticket', $ticket->identifier(), AuditActor::Staff, [

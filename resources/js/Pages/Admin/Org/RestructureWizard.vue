@@ -777,7 +777,8 @@ onUnmounted(() => {
                         <p
                             v-if="
                                 progress?.state === 'stopped_operator_gone' ||
-                                progress?.state === 'stopped_permission_lost'
+                                progress?.state === 'stopped_permission_lost' ||
+                                progress?.state === 'stopped_open_tickets_must_finish_first'
                             "
                             class="m-0 rounded-lg border p-2.5 text-[11.5px] leading-relaxed"
                             :style="{
@@ -790,7 +791,9 @@ onUnmounted(() => {
                             {{
                                 progress.state === 'stopped_operator_gone'
                                     ? t.stopped_operator_gone
-                                    : t.stopped_permission_lost
+                                    : progress.state === 'stopped_permission_lost'
+                                      ? t.stopped_permission_lost
+                                      : t.stopped_open_tickets_must_finish_first
                             }}
                         </p>
                     </div>

@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Tickets\Spam;
 
 use App\Domain\Conversations\Actions\ConversationBlocking;
+use App\Domain\Tickets\Guards\Move;
+use App\Domain\Tickets\Guards\MoveGuard;
+use App\Domain\Tickets\Guards\TicketNotActionable;
 use App\Domain\Tickets\Transitions\TicketStatus;
 use App\Domain\Tickets\Transitions\TicketTransitionService;
 use App\Domain\Tickets\Transitions\TransitionContext;
@@ -51,10 +54,14 @@ final class SpamTicket
         private readonly ConversationBlocking $blocking,
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly MoveGuard $guard,
     ) {}
 
+    /** @throws TicketNotActionable when the bound guard refuses (N-11): one neutral answer, no reason */
     public function mark(Ticket $ticket, User $actor, string $reason, bool $blockConversation = false): Ticket
     {
+        $this->guard->permit($ticket, Move::Spam, $actor);   // N-11 / Doc 11 BR-02: spam takes a ticket out of every queue
+
         return DB::transaction(function () use ($ticket, $actor, $reason, $blockConversation): Ticket {
             // The machine: legality (new|open → spam), tickets.spam.mark, the reason.
             $this->transitions->transition($ticket, TicketStatus::Spam, TransitionContext::staff($actor, $reason));

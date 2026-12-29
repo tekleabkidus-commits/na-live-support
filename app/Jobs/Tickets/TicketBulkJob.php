@@ -9,6 +9,8 @@ use App\Domain\Tickets\Assignment\AlreadyClaimed;
 use App\Domain\Tickets\Assignment\AssigneeOutOfScope;
 use App\Domain\Tickets\Assignment\AssignTicket;
 use App\Domain\Tickets\Creation\SequenceContention;
+use App\Domain\Tickets\Guards\Move;
+use App\Domain\Tickets\Guards\MoveGuard;
 use App\Domain\Tickets\Priority\ChangePriority;
 use App\Domain\Tickets\Resolution\ResolveTicket;
 use App\Domain\Tickets\Spam\SpamTicket;
@@ -95,6 +97,7 @@ final class TicketBulkJob implements ShouldQueue
         RealtimePusher $realtime,
         EventPublisher $events,
         AuditLogger $audit,
+        MoveGuard $guard,
     ): void {
         /** @var object{id: string, requested_by: string, action: string, params: string|null, total: int, status: string}|null $job */
         $job = DB::table('ticket_bulk_jobs')->where('id', $this->bulkJobId)->first();
@@ -143,11 +146,17 @@ final class TicketBulkJob implements ShouldQueue
                 /** @var Ticket $ticket */
                 $ticket = Ticket::query()->findOrFail($item->ticket_id);
 
+                if (in_array($job->action, ['resolve', 'close'], true)) {
+                    // Doc 11 BR-02 (interim ruling): the guard decides whether a group action may end this ticket; its refusal names no reason.
+                    $guard->permit($ticket, Move::BulkEnd, $actor);
+                }
+
                 // THE LIVE CHECK IS INSIDE EACH CALL (SEC-04/EC-12) — see the class
                 // docblock. This match holds routing only, never judgement.
                 match ($job->action) {
-                    'assign' => $assign->assign($ticket, $this->userParam($params, 'assignee_id'), $actor),
-                    'transfer' => $transfer->transfer($ticket, $this->stringParam($params, 'department_id'), $actor),
+                    // Doc 11 BR-02: a group action names its OWN move — the single reassign's exception does not reach it.
+                    'assign' => $assign->assign($ticket, $this->userParam($params, 'assignee_id'), $actor, move: Move::BulkAssign),
+                    'transfer' => $transfer->transfer($ticket, $this->stringParam($params, 'department_id'), $actor, move: Move::BulkTransfer),
                     'tag' => $tags->add($ticket, $this->listParam($params, 'tags'), $actor),
                     'priority' => $priority->change($ticket, $this->stringParam($params, 'priority'), $actor),
                     'resolve' => $resolve->resolve($ticket, $actor, isset($params['note']) && is_string($params['note']) ? $params['note'] : null),

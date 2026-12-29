@@ -152,6 +152,10 @@ final class SupervisorOpsController extends Controller
         if (in_array($e->refusalCode, ['queue_not_found', 'queue_out_of_scope', 'ticket_out_of_scope', 'agent_not_found', 'pull_in_not_found'], true)) {
             return $this->notFound();
         }
+        if ($e->refusalCode === 'operation_refused') {
+            // One calm answer with no reason and no refusal_code in it (Doc 08 BR-03).
+            return ProblemDetails::response(ErrorCode::OperationRefused, 409, (string) __(ErrorCode::OperationRefused->titleI18nKey()));
+        }
 
         return ProblemDetails::response(ErrorCode::RoutingRefused, 422, $e->getMessage(), extra: ['refusal_code' => $e->refusalCode]);
     }

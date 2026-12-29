@@ -6,6 +6,7 @@ namespace App\Domain\Org\Restructure;
 
 use App\Domain\Routing\Pipeline\PositionInQueue;
 use App\Domain\Routing\Waiting\WaitingSets;
+use App\Domain\Tickets\Guards\Move;
 use App\Domain\Tickets\Placement\PlaceInQueue;
 use App\Domain\Tickets\Transfer\TransferTicket;
 use App\Models\Ticket;
@@ -49,14 +50,22 @@ final class ChunkedMover
      * Move every ticket the query names into `$targetQueueId` (same or another department).
      *
      * @param  callable(int $chunk, int $total): void|null  $betweenChunks  the isolation drill's hook
+     * @param  ?string  $rgReplacementQueueId  N-11 / FR-01: when the deleted structure holds the is_rg queue, the tickets that sit
+     *                                         in it go to THIS queue (the wizard-validated replacement) and nowhere else
      * @return array{moved: int, chunks: int}
      */
-    public function move(string $wizard, string $targetId, \Illuminate\Database\Query\Builder $tickets, string $targetQueueId, User $actor, string $requiredPermission, ?callable $betweenChunks = null): array
+    public function move(string $wizard, string $targetId, \Illuminate\Database\Query\Builder $tickets, string $targetQueueId, User $actor, string $requiredPermission, ?callable $betweenChunks = null, ?string $rgReplacementQueueId = null): array
     {
         /** @var object{id: string, department_id: string}|null $target */
         $target = DB::table('queues')->where('id', $targetQueueId)->whereNull('deleted_at')->where('is_active', true)->first(['id', 'department_id']);
         if ($target === null) {
             throw new RestructureRefused('target_queue_invalid', 'the target queue must be live and active');
+        }
+        $ordinaryTarget = $target;
+        /** @var object{id: string, department_id: string}|null $replacement */
+        $replacement = $rgReplacementQueueId === null ? null : DB::table('queues')->where('id', $rgReplacementQueueId)->whereNull('deleted_at')->where('is_active', true)->first(['id', 'department_id']);
+        if ($rgReplacementQueueId !== null && $replacement === null) {
+            throw new RestructureRefused('target_queue_invalid', 'the replacement queue must be live and active');
         }
         $total = (clone $tickets)->count();
         $chunkTotal = max(1, (int) ceil($total / self::CHUNK));
@@ -79,7 +88,7 @@ final class ChunkedMover
 
                 break;
             }
-            $movedInChunk = DB::transaction(function () use ($ids, $target, $actor): int {
+            $movedInChunk = DB::transaction(function () use ($ids, $ordinaryTarget, $replacement, $actor): int {
                 $n = 0;
                 foreach ($ids as $id) {
                     $ticket = Ticket::query()->find($id);
@@ -88,9 +97,13 @@ final class ChunkedMover
                     }
                     $from = $ticket->getAttribute('queue_id');
                     $from = is_string($from) ? $from : null;
+                    // N-11: a ticket that sits in the is_rg queue goes to the replacement is_rg queue — the one system case the guard allows.
+                    $special = $replacement !== null && $from !== null && (bool) DB::table('queues')->where('id', $from)->value('is_rg');
+                    $target = $special ? $replacement : $ordinaryTarget;
+                    $move = $special ? Move::QueueReplacement : Move::Restructure;
                     $fresh = $ticket->department_id !== $target->department_id
-                        ? $this->transfer->transfer($ticket, $target->department_id, $actor, $target->id)   // Doc 06 FR-22: department + queue in one act
-                        : $this->place->place($ticket, $target->id, $actor, 'restructure');
+                        ? $this->transfer->transfer($ticket, $target->department_id, $actor, $target->id, $move)   // Doc 06 FR-22: department + queue in one act
+                        : $this->place->place($ticket, $target->id, $actor, 'restructure', $move);
                     // EC-06: the mirror migrates with the row.
                     if ($from !== null) {
                         $this->waiting->remove($from, $id);

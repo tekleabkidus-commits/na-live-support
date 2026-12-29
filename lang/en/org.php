@@ -192,6 +192,7 @@ return [
         'close' => 'Close',
         'stopped_operator_gone' => 'Stopped: the operator account is gone. Nothing else was moved.',
         'stopped_permission_lost' => 'Stopped: the operator lost permission mid-run. Nothing else was moved.',
+        'stopped_open_tickets_must_finish_first' => 'Stopped: this department still has open tickets that must be finished first. Nothing was moved.',
         'back' => 'Back',
         'next' => 'Next',
         'cancel' => 'Cancel',

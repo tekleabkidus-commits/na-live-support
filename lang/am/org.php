@@ -191,6 +191,7 @@ return [
         'close' => 'ዝጋ',
         'stopped_operator_gone' => 'ቆሟል፦ የአስኪያጁ መለያ የለም። ሌላ ምንም አልተዛወረም።',
         'stopped_permission_lost' => 'ቆሟል፦ አስኪያጁ በሂደቱ መካከል ፈቃድ አጥቷል። ሌላ ምንም አልተዛወረም።',
+        'stopped_open_tickets_must_finish_first' => 'ቆሟል፦ ይህ ክፍል መጀመሪያ መጠናቀቅ ያለባቸው ክፍት ትኬቶች አሉት። ምንም አልተዛወረም።',
         'back' => 'ተመለስ',
         'next' => 'ቀጥል',
         'cancel' => 'ሰርዝ',
