@@ -71,6 +71,18 @@ final class LiveConnections
     }
 
     /**
+     * One of the user's sessions ended; their rights did not change. Each open page asks the
+     * server whether it is still signed in, and stops listening when it is not.
+     *
+     * Not recheck(): the signal is queued, so it also reaches the page whose own sign-in pushed
+     * out the oldest session (FR-10) — which then went read-only seconds after it opened.
+     */
+    public function sessionEnded(string $tenantId, string $userId): void
+    {
+        AccessChanged::dispatch($tenantId, $userId, AccessChanged::SESSION_ENDED);
+    }
+
+    /**
      * Ask the WebSocket server to disconnect these users, all at the same time.
      *
      * @param  list<string>  $userIds

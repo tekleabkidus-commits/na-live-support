@@ -1766,6 +1766,8 @@ entries:
       compressed — the mechanics under proof are duration-independent (stated in the
       spec header). FS-05 recovery + the reload case ride
       tests/Browser/inbox-store-recovery.spec.ts (sabotage #17 red->restored).
+      ALREADY RECONNECTING when the network goes (2026-12-28): the same spec — banner <=2s, one
+      return, the waiting reply posted once, a 429's Retry-After kept (red on the old code).
       WITH THE REAL WEBSOCKET SERVER (2026-12-28, ADR 0033): tests/Browser/inbox-realtime.spec.ts —
       the server drops the connection, then the whole network goes; the pill, the random delay, the
       sync, and every message exactly once (FR-29/EC-08); the ids of a sync slice are read from the

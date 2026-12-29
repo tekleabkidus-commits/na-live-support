@@ -2,7 +2,15 @@ import type { FunctionComponent } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { t } from '../i18n';
-import { config, earlierCursor, envelope, language, messages } from '../state';
+import {
+    config,
+    earlierCursor,
+    earlierFailed,
+    envelope,
+    language,
+    loadingEarlier,
+    messages,
+} from '../state';
 import type { Message } from '../types';
 
 function dayLabel(iso: string): string {
@@ -217,9 +225,10 @@ export const Thread: FunctionComponent<{
                     type="button"
                     class="nlw-btn nlw-load-earlier"
                     data-role="load-earlier"
+                    aria-disabled={loadingEarlier.value}
                     onClick={onLoadEarlier}
                 >
-                    {t('messages.load_earlier')}
+                    {t(earlierFailed.value ? 'retry.action' : 'messages.load_earlier')}
                 </button>
             ) : null}
             {list.map((m) => {
@@ -247,7 +256,8 @@ export const Thread: FunctionComponent<{
 // One score per token+value, including a press whose click is then cancelled
 // and a remount of the same star during that gesture. A different star still
 // sends (the 1 h edit window). Keyboard activation is click-only, so both
-// events share this guard.
+// events share this guard. A score that did not arrive is released again
+// (releaseStar), so that pressing the same star sends it.
 const postedStars = new Set<string>();
 function postStar(
     token: string,
@@ -259,6 +269,13 @@ function postStar(
     postedStars.add(key);
     onStar(token, score);
 }
+export function releaseStar(token: string, score: number): void {
+    postedStars.delete(token + '\0' + String(score));
+}
+
+// The star whose pointerdown has just sent: the click of that SAME press never sends, also when
+// the answer was a refusal and came before the finger was lifted. A keyboard click has detail 0.
+let pressed: string | null = null;
 
 /** D16/D17: the CSAT star row inline — a radiogroup; the thread simply carries on after it (BR-04). */
 export const StarRow: FunctionComponent<{
@@ -278,9 +295,14 @@ export const StarRow: FunctionComponent<{
                     class="nlw-star"
                     onPointerDown={(event) => {
                         if (event.button !== 0) return;
+                        pressed = token + '\0' + String(n);
                         postStar(token, n, onStar);
                     }}
-                    onClick={() => postStar(token, n, onStar)}
+                    onClick={(event) => {
+                        const samePress = event.detail > 0 && pressed === token + '\0' + String(n);
+                        pressed = null;
+                        if (!samePress) postStar(token, n, onStar);
+                    }}
                 >
                     ★
                 </button>

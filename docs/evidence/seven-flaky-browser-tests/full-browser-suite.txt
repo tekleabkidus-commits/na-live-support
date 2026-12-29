@@ -1,0 +1,25 @@
+# Full browser suite on this branch, sandbox, no retries, 520 tests, one after another
+  ✘  383 [widget] › tests/Browser/widget-composer.spec.ts:93:1 › G06/D15: a pasted screenshot is a card with a thumbnail, a size and Remove; sent, it is the photo bubble that opens the themed li
+  ✘  459 [widget-375] › tests/Browser/widget-composer.spec.ts:93:1 › G06/D15: a pasted screenshot is a card with a thumbnail, a size and Remove; sent, it is the photo bubble that opens the theme
+  2 failed
+  1 skipped
+  517 passed (40.6m)
+
+# The 2 failures were the sandbox: no virus scanner was started, and the stand-in for the outgoing proxy refused a
+# request form that the real proxy accepts. Same test, same code, with both put right:
+  ✓  1 [widget] › tests/Browser/widget-composer.spec.ts:93:1 › G06/D15: a pasted screenshot is a card with a thumbnail, a size and Remove; sent, it is the photo bubble that opens the themed ligh
+  ✓  2 [widget-375] › tests/Browser/widget-composer.spec.ts:93:1 › G06/D15: a pasted screenshot is a card with a thumbnail, a size and Remove; sent, it is the photo bubble that opens the themed 
+  2 passed (18.1s)
+
+# The 1 skipped test is the 8-hour memory test, which only runs when asked for (as on main).
+
+# The seven, in that full run
+  ✓   80 [chromium] › tests/Browser/f1-b12.spec.ts:1227:5 › B9-S11 — form builder › §K K05 + K06: the publish dialog lists the SchemaValidator’s blocks with 
+  ✓  143 [chromium] › tests/Browser/inbox-composer.spec.ts:113:1 › FR-17/FR-21: a NOTE sends through the note door (bubble renders as a note); a reply through Send 
+  ✓  146 [chromium] › tests/Browser/inbox-composer.spec.ts:186:1 › FR-16 (sabotage #8's proof): the collision strip renders on a colleague-typing signal — their d
+  ✓  201 [chromium] › tests/Browser/inbox-realtime.spec.ts:328:1 › T-07: with no WebSocket at all the page still learns what happened — from the ids in the sync a
+  ✓  236 [chromium] › tests/Browser/inbox-store-recovery.spec.ts:170:1 › B12-A01 AC-07 (reload case): a queued send survives a full RELOAD and flushes on the next o
+  ✓  391 [widget] › tests/Browser/widget-csat.spec.ts:7:1 › D16/D17: the star row arrives after resolve; a star scores; the visitor keeps typing in the same thread 
+  ✓  403 [widget] › tests/Browser/widget-frames.spec.ts:126:1 › row 20 · D19 fold: the tail renders first; "Load earlier messages" walks the cursor to the start; p
+  ✓  467 [widget-375] › tests/Browser/widget-csat.spec.ts:7:1 › D16/D17: the star row arrives after resolve; a star scores; the visitor keeps typing in the same thr
+  ✓  479 [widget-375] › tests/Browser/widget-frames.spec.ts:126:1 › row 20 · D19 fold: the tail renders first; "Load earlier messages" walks the cursor to the star

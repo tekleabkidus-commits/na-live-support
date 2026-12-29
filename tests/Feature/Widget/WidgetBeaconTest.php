@@ -54,3 +54,24 @@ it('T-08: a panel error beacon with a stack is SCRUBBED before sampling; the sam
     $sample = DB::table('widget_beacon_samples')->where('widget_id', $widget->getKey())->value('sample');
     expect($sample)->not->toBeNull()->not->toContain('+251900001234')->not->toContain('fixture@fixture.example')->toContain('TypeError');
 })->group('widget');
+
+it('FR-25 / T-08: page beacons and ratings from ONE address are counted apart — beacons never refuse a rating, and the rating door keeps its own limit', function (): void {
+    [, , $key] = widgetFixture();
+    resetWidgetClient();
+    // One address for all of it: a phone network puts many visitors behind one. A new one per run,
+    // because the counters outlive the test by a minute.
+    $address = sprintf('198.18.%d.%d', random_int(0, 255), random_int(1, 254));
+    $post = fn (string $door, array $body) => test()->withServerVariables(['REMOTE_ADDR' => $address])
+        ->withHeaders(['X-Tenant-Key' => $key, 'Origin' => WIDGET_ORIGIN])->postJson('/api/widget/v1/'.$door, $body);
+    $rate = fn (int $n) => $post('csat', ['token' => "not-a-survey-token-{$n}", 'score' => 5]);
+
+    foreach (range(1, 40) as $ignored) {
+        $post('beacon', ['kind' => 'load'])->assertStatus(204);
+    }
+    $rate(1)->assertStatus(404); // reached the door: the token is unknown, not the visitor refused
+
+    foreach (range(2, 30) as $n) {
+        $rate($n)->assertStatus(404);
+    }
+    $rate(31)->assertStatus(429);
+})->group('widget');
