@@ -313,6 +313,25 @@ function onPageHide(event: BeforeUnloadEvent): void {
 }
 onMounted(() => window.addEventListener('beforeunload', onPageHide));
 onBeforeUnmount(() => window.removeEventListener('beforeunload', onPageHide));
+// The page goes (reload, close) while a reply is still on its way: its text is saved as
+// the draft now — the send's start held the usual save back — so it is in the box when
+// the agent comes back. `keepalive`: the request outlives the page. Sent again from this
+// tab it is the same send (lib/sendSeries.ts), and the server then clears this draft.
+function onPageGone(): void {
+    if (!alive || flying === null || mode.value !== 'reply' || body.value !== flying) return;
+    void fetch(`/inbox/thread/${props.conversationId}/draft`, {
+        method: 'PATCH',
+        keepalive: true,
+        headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-XSRF-TOKEN': xsrf(),
+        },
+        body: JSON.stringify({ body: flying }),
+    }).catch(() => undefined);
+}
+onMounted(() => window.addEventListener('pagehide', onPageGone));
+onBeforeUnmount(() => window.removeEventListener('pagehide', onPageGone));
 
 // ── FR-29 (step 13): the offline mirror + queue path ───────────────────────
 // The live-text mirror is FS-05's preserve half: recovery snapshots it BEFORE

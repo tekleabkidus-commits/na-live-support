@@ -2871,6 +2871,52 @@ for (const how of ['the agent leaves and comes back', 'in the same box'] as cons
     });
 }
 
+// R-10
+test('Doc 04 FR-20 (review): a reply that was typed and sent at once is not lost when the page is reloaded while the send is still on its way — and sent again it is the same send', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    const conversation = await openThread(page, THREAD);
+    const reply = `typed, sent at once, then the page was reloaded ${RUN}`;
+    // The send hangs INSIDE the page and never leaves it. (Not page.route: a request the
+    // test holds is dropped with the page, and with it every request the page makes while
+    // it goes.) What the page tried to send is kept where a reload does not clear it.
+    await page.evaluate(() => {
+        const real = window.fetch.bind(window);
+        window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+            if (!String(input).endsWith('/reply')) return real(input, init);
+            sessionStorage.setItem('test-hung-send', String(init?.body ?? ''));
+            return new Promise<Response>(() => undefined);
+        }) as typeof window.fetch;
+    });
+    const input = page.getByTestId('composer-input');
+
+    await input.fill(reply);
+    await page.getByTestId('composer-send').click();
+    await expect
+        .poll(() => page.evaluate(() => sessionStorage.getItem('test-hung-send')))
+        .not.toBeNull();
+    const hung = JSON.parse(
+        (await page.evaluate(() => sessionStorage.getItem('test-hung-send'))) ?? '{}',
+    ) as Posted;
+    expect(hung.body).toBe(reply);
+
+    await reload(page);
+    // The text was saved as the draft when the page went: it is in the box again.
+    await expect.poll(() => savedDraft(page, conversation)).toBe(reply);
+    await openRow(page, THREAD);
+    await expect(input).toHaveValue(reply);
+
+    // Sent again (the server answers now): the same send, under the same key.
+    await page.getByTestId('composer-send').click();
+    await expect(input).toHaveValue('');
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+    expect(of(sent, reply)).toHaveLength(1);
+    expect(of(sent, reply)[0]?.key).toBe(hung.idempotency_key);
+    await noDraftLeft(page, conversation);
+});
+
 // ── Guards of this pull request that had no test of their own ───────────────────────────────
 
 // P-1
