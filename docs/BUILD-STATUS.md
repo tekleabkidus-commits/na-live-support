@@ -635,12 +635,18 @@ code: all green. Each guard removed alone turns a test red. Output: `docs/eviden
 **1. No survey where the customer cannot answer it.** On Telegram the "how did we do?" question went out as plain text without
 buttons, and nothing listened for an answer. Now the question goes out only on a channel that can bring the answer back
 (`TakesSurveyScore`, ADR 0035): the web chat. **Doc 12 FR-25/T-08/EC-11 on Telegram: NOT BUILT** (buttons, the tap, the "too
-late" answer). Until it is, a Telegram-only company has no customer score, for people and for the AI (Doc 15 BR-05).
+late" answer). Until it is, a Telegram-only company has no customer score, for people and for the AI (Doc 15 BR-05). The survey
+settings screen now says so. In the tables below Doc 12 FR-24, FR-25, US-07, T-08, EC-11, AC-08 and Doc 09 FR-09 went from DONE to
+PARTIAL. The totals accepted at the close of Docs 9 and 12 are left as they were written; counted from the rows
+today, Doc 12 has 86 DONE / 11 PARTIAL, and Doc 09 has one DONE less.
 
 **2. A failed reply is visible outside the conversation.** The person who wrote it gets a bell (`notify.inbox.reply_failed`), and
 the ticket's row says "Reply failed" in every list, a list of resolved tickets too. The mark goes away when the reply is sent
-again, or when staff write a newer reply after the failure. A disabled author gets no bell.
+again, or when staff write a newer reply after the failure, on the owner's phone too. If that newer reply is canceled before it
+leaves, the mark comes back. A disabled author gets no bell.
 - Limit: replies that failed BEFORE this version get no bell, and their row shows the mark only after the next change on that ticket.
+- Limit: in a SAVED list (resolved tickets are seen only there) an open page shows the mark after the list is loaded again. The page
+  listens to the built-in lists only; this is older than this change.
 - The migration `2026_12_29_000100_inbox_reply_failed` adds one column. It must run before the new code, as in every deploy.
 
 **3. A ticket in a queue belongs to the queue's department.** A placed ticket had no department, so staff who may see only their
@@ -649,7 +655,8 @@ department did not see it. Placement now fills an EMPTY department and never cha
 The gambling-help queue (`queues.is_rg`) is left out, in both places.
 
 Rulings: `docs/ANSWERS-FROM-DOC-AUTHOR.md` (2026-12-29). Evidence, red and green, and seven deliberate breaks that each turn a
-test red: `docs/evidence/three-repairs/`.
+test red: `docs/evidence/three-repairs/`. An independent review of the first version found twelve more faults: nine are
+repaired (`5-review-red.txt`, `5-review-green.txt`), three are written down here as limits.
 
 **OPEN OWNER DECISION — a ticket resolved with a reply that never arrived.** Doc 06 BR-04 says "no silent resolves; the customer
 always received something". After "send and resolve" with a failed reply the ticket stays resolved, so BR-04 is NOT met in this
@@ -665,8 +672,12 @@ must not be able to infer a flag exists"). Recorded, not repaired here:
 - staff who work the gambling-help queue need a role with scope All, because its tickets carry no department.
 
 **Found on the way, NOT fixed here**
-- In the search, an old MESSAGE keeps the department its ticket had when the message came; the repair corrects the ticket and the
-  customer, not the messages. So department staff find such a ticket, but not by the words of its old messages.
+- **A reply-time rule or an automation that asks for a DEPARTMENT is not reliable for new tickets.** Routing, the clocks and the
+  automations handle the new ticket side by side. If the clocks come first, the department is still empty and the rule does not
+  match. Before repair 3 it never matched; now it depends on which one is faster (`InstanceArmer`, `EventContext`).
+- In the search, a MESSAGE keeps the department its ticket had when the message went into the search. Placement and the repair
+  correct the ticket and the customer, not the messages. So department staff find such a ticket, but not by the words of its
+  messages from before; this can include the message that opened a new ticket.
 - A ticket somebody takes before the routing has run can stay without a queue, and so without a department.
 - An automation's assign action with a department stored in it is not changed by repair 3.
 - The widget's switch for the survey (`behavior.csat`) does nothing.
@@ -1943,8 +1954,8 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | FR-21 | DONE | Feature/Forms/TelegramFlowTest.php, Contract/Forms/DualRenderConformanceTest.php |  |
 | FR-22 | DONE | Feature/Forms/FormPublishTest.php, Feature/Forms/SubmissionSnapshotTest.php |  |
 | FR-23 | DONE | Feature/Automation/DoorArmsTest.php, Feature/Forms/FormPublishTest.php | FormPublishTest's FR-23 seeder leg (three forms published + three example rules born inactive; presence wins on re-seed) |
-| FR-24 | DONE | Feature/Csat/TriggerMatrixTest.php | **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
-| FR-25 | DONE | Feature/Csat/CaptureTest.php, Security/CsatSingleResponseTest.php | [D13 seam, S13 close] the B3-S03 star row is RENDERED by the widget — `widget-csat.spec` D16/D17 (radiogroup after resolve; the thread continues). **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
+| FR-24 | PARTIAL | Feature/Csat/TriggerMatrixTest.php | **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
+| FR-25 | PARTIAL | Feature/Csat/CaptureTest.php, Security/CsatSingleResponseTest.php | [D13 seam, S13 close] the B3-S03 star row is RENDERED by the widget — `widget-csat.spec` D16/D17 (radiogroup after resolve; the thread continues). **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
 | NFR-01 | PARTIAL [D19] | — | no timing leg taken — the compiled-tree + async-chain STRUCTURE is proven (EngineOrderTest, ActionsTest); the ≤20 ms p99 @200 rules and ≤2 s p95 figures are Doc 19's L2 obligation, stated plainly |
 | NFR-02 | PARTIAL [D19] | Feature/Sla/TimerTest.php | TimerTest proves next-fire-at re-verification + the FS-02 late-not-early shape; the ±30 s accuracy MEASUREMENT under load is [D19] |
 | NFR-03 | PARTIAL [D19] | Feature/Automation/DryRunParityTest.php | DryRunParityTest replays the recorded corpus at dev scale; the 7-day/50k/≤10 s figure is [D19] |
@@ -1957,7 +1968,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | US-04 | DONE | Feature/Forms/TelegramFlowTest.php |  |
 | US-05 | DONE | Feature/Fields/ValueStorageTest.php |  |
 | US-06 | DONE | Feature/Automation/LogElisionTest.php |  |
-| US-07 | DONE | — | TriggerMatrixTest: one-tap prompt + the cooldown re-survey suppression (its FR-24 legs) **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
+| US-07 | PARTIAL | — | TriggerMatrixTest: one-tap prompt + the cooldown re-survey suppression (its FR-24 legs) **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
 | BR-01 | DONE | Feature/Automation/EngineOrderTest.php |  |
 | BR-02 | DONE | Feature/Automation/DoorArmsTest.php, Feature/Automation/ActionsTest.php, Security/AutomationNoBypassTest.php |  |
 | BR-03 | DONE | Feature/Sla/SnapshotImmutabilityTest.php, Feature/Automation/ActionsTest.php, Feature/Hours/CalendarTest.php, Isolation/SlaGrantPhysicsTest.php |  |
@@ -1972,7 +1983,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | T-05 | DONE | Feature/Sla/SnapshotImmutabilityTest.php |  |
 | T-06 | DONE | Feature/Macros/ResolverParityTest.php, Feature/Workflow/ScreensTest.php, Security/MacroNoBlankSendTest.php |  |
 | T-07 | DONE | Feature/Forms/TelegramFlowTest.php, Feature/Forms/SubmissionSnapshotTest.php, Contract/Forms/DualRenderConformanceTest.php |  |
-| T-08 | DONE | Feature/Csat/CaptureTest.php | [D13 seam, S13 close] the widget posts the survey through Doc 12's `POST csat` as built (D13-D03). **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
+| T-08 | PARTIAL | Feature/Csat/CaptureTest.php | [D13 seam, S13 close] the widget posts the survey through Doc 12's `POST csat` as built (D13-D03). **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
 | T-09 | DONE | Contract/Forms/DualRenderConformanceTest.php |  |
 | SEC-01 | DONE | Feature/Automation/RuleDefinitionTest.php, Security/ActivatorFloorTest.php, Isolation/AutomationGrantPhysicsTest.php |  |
 | SEC-02 | DONE | Isolation/AutomationGrantPhysicsTest.php, Security/WebhookEgressTest.php |  |
@@ -1990,7 +2001,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | EC-08 | DONE | Feature/Fields/LifecycleTest.php, Feature/Fields/DefinitionMatrixTest.php, Isolation/AutomationGrantPhysicsTest.php |  |
 | EC-09 | DONE | Feature/Macros/BundledActionHonestyTest.php, Feature/Fields/CustomerDefinitionsSourceTest.php, Feature/Fields/LifecycleTest.php |  |
 | EC-10 | DONE | Feature/Automation/ScheduleSweepTest.php, Feature/Hours/CalendarTest.php |  |
-| EC-11 | DONE | Feature/Csat/CaptureTest.php | **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
+| EC-11 | PARTIAL | Feature/Csat/CaptureTest.php | **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
 | EC-12 | DONE | Feature/Automation/EngineOrderTest.php |  |
 | EC-13 | DONE | Feature/Automation/ExternalArmsTest.php, Isolation/AutomationGrantPhysicsTest.php |  |
 | EC-14 | DONE | Feature/Automation/ConditionTreeTest.php, Feature/Fields/LifecycleTest.php, Feature/Forms/FormPublishTest.php |  |
@@ -2010,7 +2021,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | AC-05 | DONE | Feature/Macros/PaletteBudgetTest.php, Feature/Macros/BundledActionHonestyTest.php, Feature/Macros/ResolverParityTest.php |  |
 | AC-06 | DONE | Feature/Fields/LifecycleTest.php, Feature/Fields/DefinitionMatrixTest.php |  |
 | AC-07 | DONE | Contract/Forms/DualRenderConformanceTest.php |  |
-| AC-08 | DONE | Feature/Csat/TriggerMatrixTest.php, Feature/Csat/CaptureTest.php, Security/CsatSingleResponseTest.php | **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
+| AC-08 | PARTIAL | Feature/Csat/TriggerMatrixTest.php, Feature/Csat/CaptureTest.php, Security/CsatSingleResponseTest.php | **2026-12-29 (ADR 0035): on Telegram NOT BUILT; no survey is sent there.** |
 | AC-09 | DONE | Security/ActivatorFloorTest.php, Security/WebhookEgressTest.php | ActivatorFloorTest + WebhookEgressTest (SEC-02: SSRF rules, url immutable, no direct egress, signed) + ExternalArmsTest EC-13 drill + LogElisionTest; traceability automated/covered |
 | R-01 | DONE | — | matched-count + last-run + revision indicator on the rules list (ScreensTest props; Playwright J2); revision history kept (RuleDefinitionTest) |
 | R-02 | DONE | — | the property library + snapshot physics REAL (SlaClockTest, SnapshotImmutabilityTest, SlaGrantPhysicsTest); the human-readable dispute record is the instance rows — its render is [B12-batch] — **FLIPPED at SESSION-F1 (was: PARTIAL [B12-batch]):** the SLA policies screen redrawn to B9-S07 (register G01–G08: the live example en + am from the clock library, the EC-03 diagram, the FR-11 chip strip, the BR-03 face); the dispute record's human render is the instance rows on the execution detail page (M02, `Pages/Workflow/Execution.vue`); deviations D08/D09/D15–D18 filed |
@@ -2639,7 +2650,7 @@ The command names files later steps create (the record-note precedent): figures 
 | FR-06 | DONE | ClassifyPipelineTest (taxonomy, batch-tail, persist-first) |
 | FR-07 | DONE | TurnDecision — ClassifyPipelineTest incl. the step-14 filed interpretation (any open ticket → no second handoff) |
 | FR-08 | DONE | ChatbotTurnTest + ActionSchemaTest (closed enum, context layers, FR-27 render) |
-| FR-09 | DONE | **2026-12-29 (ADR 0035): on Telegram the survey half is NOT BUILT.** resolve + 24 h post_resolution (ChatbotTurnTest); the 1-tap CSAT survey LANDED S12 step 12 — armed on ai.resolved, conversation-anchored (RIDER 4), token-bound capture, csat_scored on the resolving decision (tests/Feature/Csat/TriggerMatrixTest.php + CaptureTest; closing row 2 FLIPPED) |
+| FR-09 | PARTIAL | **2026-12-29 (ADR 0035): on Telegram the survey half is NOT BUILT.** resolve + 24 h post_resolution (ChatbotTurnTest); the 1-tap CSAT survey LANDED S12 step 12 — armed on ai.resolved, conversation-anchored (RIDER 4), token-bound capture, csat_scored on the resolving decision (tests/Feature/Csat/TriggerMatrixTest.php + CaptureTest; closing row 2 FLIPPED) |
 | FR-10 | DONE ([D10] CLOSED at S10 step 6) | RetrievalTest + AC-02 over fixture-seeded chunks (published-only, AI-usable, language chain, internal = Copilot-only); LIVE Doc 10 articles feed retrieval through the publish-event consumer — PublishPipelineTest (publish → chunks → swap → the chatbot serves the new version with its version pin; unpublish retires) |
 | FR-11 | DONE | SimulationParityTest (AC-03) + ThresholdPublisher (BR-07) + the Backoffice sliders/simulation (BackofficeConfigTest, ai-backoffice.spec) |
 | FR-12 | DONE — **[D11] FLIPPED at S11 step 8 (P-C4 countersigned):** the handoff template interpolates Doc 11's live band phrase (`QueueWaitVariable`, bands only — SEC-05; ONE line in `HandoffDecision`, the six ChatbotTurnTest pins moved with the interpolation named) | every trigger (ChatbotTurnTest) + the FR-11 packet via createFromHandoff + FR-28 template + decision_id |
