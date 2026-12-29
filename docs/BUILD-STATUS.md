@@ -866,7 +866,9 @@ behind the test's forwarder on its own port; reads as the `app` role, row level 
   "nothing is dropped inside a transaction" → test 4 red. Test 2 was green before and after (it replaces a skip).
 - By reading, not by a test of their own: the Octane web worker and the scheduler.
 
-FULL-SUITE-LINE
+**Numbers** (this branch on main `4d86e172`): full suite (GitHub Stage 3's command, every folder, run alone): 2927 run
+against 2927 listed; 2914 passed, 13 skipped, 0 failed (one skip fewer than before: the replaced test). `make gates`
+(alone): 17 of 17. PHPStan: no errors. Pint: pass.
 
 **KNOWN LIMITS**
 - A query made while the database is away fails; it is not repeated.
