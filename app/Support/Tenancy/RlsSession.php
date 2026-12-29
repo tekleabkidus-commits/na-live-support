@@ -7,6 +7,7 @@ namespace App\Support\Tenancy;
 use Illuminate\Database\Connection;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\DetectsLostConnections;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use PDO;
 use Throwable;
@@ -66,6 +67,9 @@ final class RlsSession
      * and tests/Isolation/RlsCoverageTest.php asserts the two agree.
      */
     public const VARIABLE = 'app.tenant_id';
+
+    /** PostgreSQL: "current transaction is aborted" */
+    private const BROKEN_TRANSACTION = '25P02';
 
     /** @var array<int, true> connections (by object id) on which a set or clear is running */
     private array $applying = [];
@@ -195,7 +199,15 @@ final class RlsSession
             return;
         }
 
-        $this->apply($written['value'], $connection);
+        try {
+            $this->apply($written['value'], $connection);
+        } catch (QueryException $e) {
+            // The transaction around it is broken already, so what the caller asks now fails as well:
+            // that error is the one to show. The write is remembered for the end of that transaction.
+            if ($connection->transactionLevel() === 0 || (string) $e->getCode() !== self::BROKEN_TRANSACTION) {
+                throw $e;
+            }
+        }
     }
 
     /**

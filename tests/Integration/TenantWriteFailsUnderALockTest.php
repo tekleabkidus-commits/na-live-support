@@ -394,3 +394,113 @@ it('N-01: a transaction that ends does not bring the company from before it back
     }
 })->with(['a good write' => false, 'a write in a broken transaction' => true])
     ->with(['rollback', 'rollback, then the next transaction', 'savepoint', 'commit']);
+
+it('N-01: a CLEAR inside a transaction stays a clear after its rollback', function (): void {
+    $old = createTenant()->identifier();
+    commitFixtures();
+    $db = DB::connection('pgsql');
+    try {
+        bindTenant($old);
+        $db->beginTransaction();
+        app(App\Support\Tenancy\TenantContext::class)->clear();
+        app(RlsSession::class)->clear();
+        $db->rollBack();
+
+        expect(tenantsSeenNow())->toBe(['rows' => [], 'error' => '22P02'])
+            ->and(app(RlsSession::class)->current())->toBe('');
+    } finally {
+        cleanupTenants([$old]);
+    }
+});
+
+it('a connection that is lost inside a transaction: the caller sees that error, and the next query reads the bound company', function (): void {
+    [$old, $new] = [createTenant()->identifier(), createTenant()->identifier()];
+    commitFixtures();
+    $db = DB::connection('pgsql');
+    config(['database.connections.pgsql_second' => config('database.connections.pgsql')]);
+    try {
+        bindTenant($old);
+        $error = null;
+        try {
+            $db->transaction(function () use ($db, $new): void {
+                bindTenant($new);
+                DB::connection('pgsql_second')->scalar('SELECT pg_terminate_backend(?, 5000)', [$db->scalar('SELECT pg_backend_pid()')]);
+                $db->table('tenants')->where('name', 'the query of the caller')->count();
+            });
+        } catch (Throwable $e) {
+            $error = $e;
+        }
+
+        // The framework's own rollback on the lost connection names the loss; no write of ours is in it.
+        expect($error?->getMessage())->toContain('no connection to the server')->not->toContain('set_config')
+            ->and($db->transactionLevel())->toBe(0)
+            ->and(tenantsSeenNow())->toBe(['rows' => [$new], 'error' => null]);
+    } finally {
+        DB::purge('pgsql_second');
+        cleanupTenants([$old, $new]);
+    }
+});
+
+it('a broken outer transaction keeps its own error: the write that is made again does not take its place', function (): void {
+    [$old, $new] = [createTenant()->identifier(), createTenant()->identifier()];
+    commitFixtures();
+    $db = DB::connection('pgsql');
+    try {
+        bindTenant($old);
+        $db->beginTransaction();
+        $db->beginTransaction();
+        bindTenant($new);
+        try {
+            $db->statement('SELECT 1 / 0');
+        } catch (Illuminate\Database\QueryException) {
+        }
+        $db->commit(); // the framework only counts down here: the outer one is broken now
+
+        expect(fn () => $db->table('tenants')->where('name', 'the query of the caller')->count())
+            ->toThrow(Illuminate\Database\QueryException::class, 'the query of the caller');
+
+        $db->rollBack();
+        expect(tenantsSeenNow())->toBe(['rows' => [$new], 'error' => null]);
+    } finally {
+        while ($db->transactionLevel() > 0) {
+            $db->rollBack();
+        }
+        cleanupTenants([$old, $new]);
+    }
+});
+
+it('only a write of the company inside a transaction costs a statement, and it costs one', function (): void {
+    [$old, $new] = [createTenant()->identifier(), createTenant()->identifier()];
+    commitFixtures();
+    $db = DB::connection('pgsql');
+    $asked = [];
+    DB::listen(static function ($event) use (&$asked): void {
+        $asked[] = $event->connectionName;
+    });
+    $around = function (string $connection, bool $write, bool $commit) use (&$asked, $new): int {
+        $db = DB::connection($connection);
+        $db->beginTransaction();
+        if ($write) {
+            bindTenant($new);
+        }
+        $commit ? $db->commit() : $db->rollBack();
+        $asked = [];
+        $db->select('SELECT 1');
+        $db->select('SELECT 1');
+
+        return count($asked) - 2;
+    };
+    try {
+        bindTenant($old);
+        expect($around('pgsql', write: false, commit: false))->toBe(0)
+            ->and($around('pgsql', write: false, commit: true))->toBe(0)
+            ->and($around('pgsql', write: true, commit: false))->toBe(1)
+            ->and($around('pgsql', write: true, commit: true))->toBe(1)
+            ->and($around('pgsql', write: false, commit: false))->toBe(0)
+            // The platform connection carries no company, and gets none.
+            ->and($around('pgsql_platform', write: false, commit: false))->toBe(0)
+            ->and(DB::connection('pgsql_platform')->scalar("SELECT coalesce(current_setting('app.tenant_id', true), '')"))->toBe('');
+    } finally {
+        cleanupTenants([$old, $new]);
+    }
+});
