@@ -349,6 +349,47 @@ Red then green for this round (local; outputs in `third-round-server.txt`, `thir
 - `make gates` (alone, final state): **17 passed, 0 failed, 0 skipped**. Pint PASS, PHPStan "No errors", ESLint 0 errors, vue-tsc clean.
 - R-10 holds the send inside the page: a request held by the test tool is dropped together with the page, and with it the save the page makes while it goes.
 
+**Last small round: after the lead session's third review (2026-12-29, same pull request)**
+
+Six points, each with a test that failed first. An independent read-only review of the first version of this round
+found gaps in it; those got failing tests too and were repaired in the same round (points marked "review").
+The larger rebuild is still **not** in this pull request; **known limits of the waiting reply are recorded and
+belong to the planned rebuild**.
+
+| Point | What was wrong | Repair | Proven by |
+|---|---|---|---|
+| S1 | The key of a text lived too long: the same words typed again into the emptied box were taken for the earlier send — the server answered with the message it had, the box emptied, and nothing new went out | A text the agent **begins in an empty box** (typing, paste, macro, Copilot insert; empty as the server sees a text) is a new text: the key the box knew ends, the next send gets its own key and names the ended one, so the agent is told when that one had arrived. A text that **comes back by itself** (the saved draft, the other tab, a kept text, Doc 06 EC-08's question) keeps its key (`endSeries`, `reviveSeries`, `settleEnded` in `resources/js/lib/sendSeries.ts`) | browser S-1a, S-1b (reply, note), S-1d (a blank left in the box), S-1e (a note begun in between — review), S-1f, S-1g (review), S-1h (the open question — review), S-1i (the other tab — review) |
+| S2 | The waiting text, the sent text and the saved draft were compared letter by letter, but the server stores a text without the blanks at its ends: a reply that ended in a blank could wait to be sent **and** stand in the reply box | The three places compare the text as the server stores it; the sent part is also taken out of a box that was filled from the draft and typed on below | browser S-2a, S-2b, S-2c (review) |
+| S3 | The late answer of an earlier reply took away the key of the reply sent after it | A send lets go of its own key only. A text begun meanwhile no longer names a send that was answered or that the waiting list took, nor what that send had already named | browser S-3, S-3b (review), S-3c (review); guard S-1c |
+| S4 | A page that was closed while the answer was on its way back saved the text as a draft although the reply had arrived | That one draft save names the reply's key (`unless_sent`). The draft door, under the same lock as the reply (Doc 04 T-03), stores nothing when a reply of this author with that key exists in the conversation; a draft that lands first is cleared by the reply itself | Pest "FR-20 (third review, S4)"; browser S-4 (the page half; the server half is the Pest test) |
+| S5 | "Not sent" from an earlier try stayed on the screen after the reply was sent | The line goes when the send is answered "sent"; a late "sent" of another try clears it only when the box became empty | browser S-5, S-5b (review), S-5c (review) |
+| S6 | Two conditions of `DraftStore::clearSent` (whose draft, which conversation) had no test of their own | tests only | Pest two "FR-20 (third review, S6)" tests — shown red with each condition removed |
+
+Red then green for this round (local; outputs in `last-round-server.txt`, `last-round-browser-red.txt`,
+`last-round-final.txt`):
+- Server: 3 new tests. The S4 test failed on the earlier code; the two S6 tests pass on it (they pin what was right)
+  and were shown red with the person condition removed (2 failed) and with the conversation condition removed
+  (1 failed). After the repair `ComposerEndpointTest`: **36 passed (289 assertions)**.
+- Browser: 19 new tests. 17 were red first: 7 on the earlier head (`b3fd384`), 5 on the first version of this round
+  (`c5f7428`), 5 on its second version (`d03aff1`). The 2 guards (S-1c, S-1f) passed from the start; S-1f and S-3 were
+  shown red with their repair switched off. After the repairs: **118 passed, 0 failed** for
+  `inbox-waiting-sends.spec.ts` + `inbox-offline.spec.ts` + `inbox-composer.spec.ts`.
+- Final state (this branch joined with main `66ffa99`; code state `bdabae1`; every run on that state, one after the
+  other; `last-round-final.txt`):
+  - `pest --list-tests`: **3201 listed**, exit 0 (3198 without the soak group).
+  - `pest --exclude-group=soak` (GitHub Stage 3's command): **3198 run of 3198 listed — 3174 passed, 14 skipped,
+    10 failed**. All 10 are this machine's: they need the live-connection server, the TLS chain or the SMS sidecar,
+    which do not run here. (The local lane worker was stopped for the run; `LaneSupervisorTest` passed.) GitHub's
+    Stage 3 runs all of it in the full stack.
+  - `make gates` (alone): **17 passed, 0 failed, 0 skipped**. Pint PASS, PHPStan "No errors", ESLint 0 errors, vue-tsc clean.
+  - Browser: the three reply files **118 passed, 0 failed**; `ai-copilot.spec.ts` + `inbox-store-recovery.spec.ts` +
+    `inbox-customer-switch.spec.ts` **16 passed**. The other browser files were not run here; GitHub's Stage 4 runs them.
+- Not proven by a test: that the lock in the draft door (S4) keeps a reply and a draft save apart when they arrive at
+  the same moment — it is read in the code; a test would need two connections at once. The browser test S-4 proves
+  what the closing page sends; that the server then stores nothing is the Pest test.
+- Joined with main three times in this round (`8297ee1`, `8c59308`, `66ffa99`). Main's own change to
+  `resources/js/lib/offline.ts` (the build id, merged there) is kept as it is.
+
 **Three status rows corrected (they said DONE and were not, or over-claimed):** Doc 07 SEC-03 → PARTIAL; Doc 04 FR-20 → PARTIAL (no 2 s local draft save exists); Doc 07 FR-29 and R-04 → the "idempotent sends" claim dated and bounded (also the Doc 04 T-03 row and the SESSION-07 step 13 text).
 
 **Not done / not proven / open — read this before relying on it:**
