@@ -16,10 +16,17 @@ use App\Models\Ticket;
  * remove() only after the pipeline reports `assigned`) → the pipeline attempts assignment
  * (optimistic; race → next candidate inside the pipeline) → on `waiting` the ticket stays
  * (and the loop stops: nobody routable); on `assigned` remove and continue with the next
- * head while agents remain; on `parked_error` (FS-04) remove, count it as skipped and continue. No polling loop anywhere (NoPollingLoopTest).
+ * head while agents remain; on `parked_error` (FS-04) remove, count it as skipped and continue — at most PARKED_IN_A_ROW_LIMIT in a row, then stop. No polling loop anywhere (NoPollingLoopTest).
  */
 final class QueueDispatcher
 {
+    /**
+     * THE BRAKE (a technical limit of this code, not a rule of a document; ADR 0036 follow-up): after this many
+     * routing runs IN A ROW that ended in an engine error, the run stops. A fault that hits every ticket for
+     * a moment then parks this many tickets, not the whole queue; the rest stay waiting for the next event.
+     */
+    public const PARKED_IN_A_ROW_LIMIT = 3;
+
     public function __construct(
         private readonly WaitingSets $waiting,
         private readonly RoutingPipeline $pipeline,
@@ -31,6 +38,7 @@ final class QueueDispatcher
     {
         $assigned = 0;
         $skipped = 0;
+        $parkedInARow = 0;
         for ($i = 0; $i < $maxAssignments; $i++) {
             if ($this->routable->forQueue($queueId) === []) {
                 break;   // FR-08 step 5: nobody to assign to — the tickets wait for the next event
@@ -54,6 +62,7 @@ final class QueueDispatcher
             if ($result['outcome'] === 'assigned' || $result['outcome'] === 'manual') {
                 $this->waiting->remove($queueId, $ticketId);   // FS-02: removal ONLY after the commit
                 $assigned++;
+                $parkedInARow = 0;
 
                 continue;
             }
@@ -64,6 +73,9 @@ final class QueueDispatcher
                 // the loop goes on with the next head.
                 $this->waiting->remove($queueId, $ticketId);
                 $skipped++;
+                if (++$parkedInARow >= self::PARKED_IN_A_ROW_LIMIT) {
+                    break;   // the brake: the fault is not this one ticket's — leave the rest waiting
+                }
 
                 continue;
             }

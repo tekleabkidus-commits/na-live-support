@@ -243,3 +243,35 @@ it('the three engine-error sentences say only what is true: none claims that som
         }
     }
 });
+
+it('THE BRAKE: when the routing of every ticket fails, one run parks QueueDispatcher::PARKED_IN_A_ROW_LIMIT tickets and stops — the rest stay waiting', function () {
+    $s = rgParkScene();
+    $tickets = [];
+    for ($i = 0; $i < 6; $i++) {
+        $tickets[] = $ticket = rgParkTicket(false);
+        expect(app(RoutingPipeline::class)->route($ticket, 'created')['outcome'])->toBe('waiting');
+    }
+    rgParkAgentOnline($s, $s['general']);
+    app()->instance(AssignmentStrategy::class, new class implements AssignmentStrategy
+    {
+        public function name(): string
+        {
+            return 'fails-for-all';
+        }
+
+        public function order(string $queueId, array $routable, array $ticket): array
+        {
+            throw new LogicException('assignment step broken for every ticket (fixture)');
+        }
+    });
+    app()->forgetInstance(RoutingPipeline::class);
+    app()->forgetInstance(QueueDispatcher::class);
+
+    $result = app(QueueDispatcher::class)->run($s['general']);
+
+    $ids = array_map(static fn (Ticket $t): string => $t->identifier(), $tickets);
+    expect(QueueDispatcher::PARKED_IN_A_ROW_LIMIT)->toBe(3)
+        ->and($result['skipped'])->toBe(3)
+        ->and(app(ParkedWithError::class)->among($ids))->toHaveCount(3)
+        ->and(app(WaitingSets::class)->head($s['general'], 10))->toBe(array_slice($ids, 3), 'the tickets behind the brake are still waiting, in order');
+});
