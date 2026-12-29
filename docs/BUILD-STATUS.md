@@ -122,6 +122,8 @@ queue writer (`PlaceInQueue`) asks too.
   general sentence, en + am).
 - The guard answers last: a door's own refusals (permission, status) read the same for every ticket.
 - A rule action that sets the status to spam asks the guard, as the staff door does.
+- An auto-close timer (Doc 06 FR-07) leaves the candidate list only after the commit, and only if it is still the same
+  timer; an act that is undone keeps it.
 - An RG intake that meets no active `is_rg` queue is written down: record step, audit row `routing.rg_queue_missing`,
   one error log line with a fixed code.
 - `tests/Security/MoveGuardSweepTest.php` reads the source: every writer of a ticket's holder, department or merge
@@ -129,15 +131,16 @@ queue writer (`PlaceInQueue`) asks too.
 - Three rulings are **interim** (merge, spam, group resolve/close): each is one condition in `RgGuard`.
   Further cases are decided separately (owner questions 24 to 26, 28).
 
-**Proven (run in this session, on the state joined with main 3649ffe4).** Each guard test was seen red first, with the
-guard switched to "permits everything" (54 failed, 72 passed) or against the code before the repair (the list is in the
-pull request text). Every test that GitHub's Stage 3 command runs (`pest --exclude-group=soak`): **3,093 passed, 14
-skipped, 0 failed** = 3,107 run, 3,107 listed; `pest --list-tests` shows 3,110 with the 3 soak tests. To save time the
+**Proven (run in this session, on the state joined with main 8297ee17).** Each guard test was seen red first, with the
+guard switched to "permits everything" (55 failed, 77 passed) or against the code before the repair (the list is in the
+pull request text). Every test that GitHub's Stage 3 command runs (`pest --exclude-group=soak`): **3,128 passed, 14
+skipped, 0 failed** = 3,142 run, 3,142 listed; `pest --list-tests` shows 3,145 with the 3 soak tests. To save time the
 run was split into four parts at the same time, each with its own Postgres and Redis, and the timing tests alone after
 them; the parts were checked against the full list, each test exactly once. PHPStan (max): no errors. Pint: clean.
 Gates: **17 of 17** (15 in the container; the two bundle gates on the host after a build). No gate file changed.
 
-**Not run here:** the browser battery and the 3 soak tests.
+**Browser:** `restructure-wizard.spec.ts` was run here against the local stack: 5 passed.
+**Not run here:** the rest of the browser battery and the 3 soak tests.
 
 **Not built here:** a database-level check (ADR 0039 reserved, its own later change).
 
