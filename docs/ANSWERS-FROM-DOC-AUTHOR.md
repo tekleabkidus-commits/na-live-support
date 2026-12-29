@@ -3486,7 +3486,7 @@ audited clear action of a person with the permission takes a flag away.**
   flagged at that moment, or if it was flagged before the merge and nobody cleared the flag on the surviving profile after
   the merge. A flag that was cleared after the merge does not come back.
 - **Clear:** a clear on the surviving profile also covers the profiles merged into it, each with its own history row and
-  audit entry.
+  audit entry. A clear through the old id of a merged profile is the same clear.
 - **What people see:** the answers of merge, undo and unlink are the same with and without a flag (BR-03).
 
 A carried flag gets its own history row and audit entry. They name the person who merged, undid or unlinked, keep the
