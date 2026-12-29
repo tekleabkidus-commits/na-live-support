@@ -1,0 +1,149 @@
+THE TESTS ON THE OLD CODE
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Foundation\OpsAlertsTest
+  ⨯ it runs every minute, before everything else and beside it, with a…  1.83s  
+  ⨯ it tells about a silent database soon, although each program asks…  39.41s  
+  ⨯ it is started by the scheduler before a silent database holds the…  20.10s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest > it runs every minute, be…   
+  Expected: '/usr/local/bin/php' 'artisan' partitions:maintain
+
+  To contain: ops:doctor --scheduled
+
+  at tests/Feature/Foundation/OpsAlertsTest.php:865
+    861▕ });
+    862▕ 
+    863▕ it('runs every minute, before everything else and beside it, with a lock that ends by itself', function (): void {
+    864▕     $first = app(Schedule::class)->events()[0];
+  ➜ 865▕     expect($first->command)->toContain('ops:doctor --scheduled')
+    866▕         ->and($first->expression)->toBe('* * * * *')
+    867▕         ->and($first->withoutOverlapping)->toBeTrue()
+    868▕         ->and($first->expiresAt)->toBe(5)
+    869▕         ->and($first->runInBackground)->toBeTrue();
+
+  1   tests/Feature/Foundation/OpsAlertsTest.php:865
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest > it tells about a silent…    
+  Failed asserting that 39.374486489 is less than 25.0.
+
+  at tests/Feature/Foundation/OpsAlertsTest.php:882
+    878▕     fclose($silent);
+    879▕ 
+    880▕     expect($run->getExitCode())->toBe(0, $run->getOutput().$run->getErrorOutput())
+    881▕         ->and(implode("\n", json_decode($run->getOutput(), true)))->toContain('- database: ')
+  ➜ 882▕         ->and($seconds)->toBeLessThan(25.0);
+    883▕ });
+    884▕ 
+    885▕ it('is started by the scheduler before a silent database holds the other commands', function (): void {
+    886▕     $silent = stream_socket_server('tcp://127.0.0.1:0');
+
+  1   tests/Feature/Foundation/OpsAlertsTest.php:882
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest > it is started by the sch…   
+  Failed asserting that 0 is greater than 0.
+
+  at tests/Feature/Foundation/OpsAlertsTest.php:901
+    897▕     $said = $run->getOutput();
+    898▕     $run->stop(0);
+    899▕     fclose($silent); // what was started already ends now
+    900▕ 
+  ➜ 901▕     expect(preg_match_all("/Running \\[(.*?)\\]/", $said, $started))->toBeGreaterThan(0, $said.$run->getErrorOutput())
+    902▕         ->and($started[1][0])->toContain('ops:doctor --scheduled');
+    903▕ });
+    904▕
+
+  1   tests/Feature/Foundation/OpsAlertsTest.php:901
+
+
+  Tests:    3 failed (5 assertions)
+  Duration: 61.41s
+
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Rbac\RbacStorageTest
+  ✓ it enforces one role per user as PHYSICS: a single column exists an… 1.72s  
+  ✓ it keeps role names unique per tenant among LIVE roles, and frees t… 0.23s  
+  ✓ it refuses a hard DELETE from the app role on all three rbac tables… 0.05s  
+  ✓ it enables AND forces RLS with a tenant policy on all three rbac ta… 0.04s  
+  ✓ it allows at most one LIVE override per user and permission, and fr… 0.06s  
+  ✓ it rejects garbage effect and revoke_cause values at the schema lay… 0.04s  
+  ✓ it refuses self-approval on pending grants BY TABLE CONSTRAINT, and… 0.05s  
+  ✓ it requires a subject: a role pending grant without a role, or with… 0.05s  
+  ✓ it logs and IGNORES orphan DB keys — never enforces them (T-01, FS-… 0.17s  
+  ✓ it reports a healthy catalog as empty — the check is quiet when not… 0.05s  
+  ⨯ it does not hold the start of a program for long when the database… 30.05s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Rbac\RbacStorageTest > it does not hold the start o…   
+  Failed asserting that 30.017594135 is less than 8.0.
+
+  at tests/Feature/Rbac/RbacStorageTest.php:236
+    232▕     DB::purge('pgsql_platform');
+    233▕     try {
+    234▕         $from = hrtime(true);
+    235▕         expect(app(CatalogBootCheck::class)->run())->toBe([])
+  ➜ 236▕             ->and((hrtime(true) - $from) / 1e9)->toBeLessThan(8.0)
+    237▕             ->and($said)->toContain('rbac.catalog.check_unavailable')
+    238▕             // The short wait is for this check only.
+    239▕             ->and(config('database.connections.pgsql_platform'))->toBe($silently);
+    240▕     } finally {
+
+  1   tests/Feature/Rbac/RbacStorageTest.php:236
+
+
+  Tests:    1 failed, 10 passed (176 assertions)
+  Duration: 32.59s
+
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Rbac\RbacStorageTest
+  ⨯ it says in every kind of process that the check could not be made,… 26.56s  
+  ⨯ it says in every kind of process that the check could not be made,… 25.09s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Rbac\RbacStorageTest > it…  ProcessTimedOutException   
+  The process "'/usr/local/bin/php' 'artisan' 'list'" exceeded the timeout of 25 seconds.
+
+  at vendor/symfony/process/Process.php:1225
+    1221▕ 
+    1222▕         if (null !== $this->timeout && $this->timeout < microtime(true) - $this->starttime) {
+    1223▕             $this->stop(0);
+    1224▕ 
+  ➜ 1225▕             throw new ProcessTimedOutException($this, ProcessTimedOutException::TYPE_GENERAL);
+    1226▕         }
+    1227▕ 
+    1228▕         if (null !== $this->idleTimeout && $this->idleTimeout < microtime(true) - $this->lastOutputTime) {
+    1229▕             $this->stop(0);
+
+      +3 vendor frames 
+  4   tests/Feature/Rbac/RbacStorageTest.php:259
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Rbac\RbacStorageTest > it…  ProcessTimedOutException   
+  The process "'/usr/local/bin/php' 'public/index.php'" exceeded the timeout of 25 seconds.
+
+  at vendor/symfony/process/Process.php:1225
+    1221▕ 
+    1222▕         if (null !== $this->timeout && $this->timeout < microtime(true) - $this->starttime) {
+    1223▕             $this->stop(0);
+    1224▕ 
+  ➜ 1225▕             throw new ProcessTimedOutException($this, ProcessTimedOutException::TYPE_GENERAL);
+    1226▕         }
+    1227▕ 
+    1228▕         if (null !== $this->idleTimeout && $this->idleTimeout < microtime(true) - $this->lastOutputTime) {
+    1229▕             $this->stop(0);
+
+      +3 vendor frames 
+  4   tests/Feature/Rbac/RbacStorageTest.php:259
+
+
+  Tests:    2 failed (0 assertions)
+  Duration: 51.72s
+
+
+ONE RULE BROKEN ON PURPOSE EACH TIME
+the alarm is the first command:   Tests:    2 failed, 1 passed (6 assertions)
+it runs in the background:   Tests:    1 failed, 2 passed (10 assertions)
+the start check has a limit:   Tests:    1 failed, 10 passed (176 assertions)
+the limit is for this check only:   Tests:    1 failed, 10 passed (178 assertions)
