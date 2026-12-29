@@ -1,0 +1,19 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Feature\Csat\CaptureTest
+  ✓ it FR-25: the 1-tap score lands, prompts for a comment, and an in-w… 1.48s  
+  ✓ it EC-11: an hour-73 tap records NOTHING, answers the polite window… 0.09s  
+  ✓ it closing rows 2/4: an AI-resolver score lands csat_scored on the…  0.08s  
+
+   PASS  Tests\Feature\Csat\TriggerMatrixTest
+  ✓ it FR-24: a human resolution arms ONE survey (idempotent on the res… 0.07s  
+  ✓ it FR-24 cooldown: the SAME customer resolved again within csat.coo… 0.07s  
+  ✓ it FR-24 RG suppression (Doc 08 FR-15's contract): an RG-flagged pl… 0.29s  
+  ✓ it RIDER 4: an ai.resolved conversation with NO ticket arms a CONVE… 0.05s  
+  ✓ it ADR 0035: a resolved TELEGRAM ticket gets no survey — no row, no… 0.07s  
+  ✓ it ADR 0035: a TELEGRAM conversation the AI resolved gets no survey… 0.05s  
+  ✓ it ADR 0035: the ADAPTER says whether a score can be taken — the we… 0.03s  
+
+  Tests:    10 passed (56 assertions)
+  Duration: 2.34s
+
