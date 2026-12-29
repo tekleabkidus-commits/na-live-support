@@ -124,6 +124,8 @@ function rowCopy(row: BellRow): string {
             return (props.t.row_sla_warning ?? '').replace(':number', number);
         case 'notify.inbox.window_closing':
             return (props.t.row_window_closing ?? '').replace(':number', number);
+        case 'notify.inbox.reply_failed':
+            return (props.t.row_reply_failed ?? '').replace(':number', number);
         case 'notify.inbox.bulk_completed':
             return (props.t.row_bulk_completed ?? '')
                 .replace(':ok', String(row.payload.ok ?? 0))

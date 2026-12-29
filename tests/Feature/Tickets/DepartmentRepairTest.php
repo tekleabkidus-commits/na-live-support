@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Domain\Customers\Search\CustomerSearch;
-use App\Domain\Customers\Search\CustomerSearchDocuments;
 use App\Domain\Inbox\ReadModels\ListProjector;
 use App\Domain\Inbox\ReadModels\ViewZsets;
 use App\Domain\Inbox\Realtime\ViewHash;

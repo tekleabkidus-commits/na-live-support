@@ -374,6 +374,13 @@ const SENTIMENT_HUES: Record<string, string> = {
                 <!-- Line 2 -->
                 <span class="mt-0.5 flex items-center gap-1.5">
                     <span
+                        v-if="row.reply_failed"
+                        data-role="reply-failed"
+                        class="shrink-0 text-xs font-semibold"
+                        :style="{ color: 'var(--ds-danger-text)' }"
+                        >! {{ t.reply_failed }}</span
+                    >
+                    <span
                         data-role="snippet"
                         class="min-w-0 flex-1 truncate text-xs"
                         :class="unread > 0 ? 'font-semibold' : ''"

@@ -1,0 +1,75 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Inbox\ReadModels;
+
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Which staff replies never reached the customer, and which ticket they belong to — read from the
+ * messages every time, never counted from events (the projector's posture, C-09).
+ *
+ * A failure stops counting when somebody deals with it: the reply is sent again (it leaves
+ * `failed_final`), or staff WRITE a newer reply after it failed. A reply that was already waiting
+ * in the lane does not count as dealing with it: its author did not know.
+ *
+ * Staff replies only: a note never leaves the platform (N-04), and nobody "wrote" an AI or system
+ * message.
+ */
+final class FailedReplies
+{
+    /** The ticket's row shows the mark. */
+    public function onTicket(string $ticketId, string $conversationId): bool
+    {
+        // failed_final_at is the database's own time (C-11). A failure from before it was
+        // recorded has only the worker's failed_at; with neither, no newer reply can clear it.
+        /** @var list<object{created_at: string}> $failures */
+        $failures = DB::select(
+            <<<'SQL'
+                SELECT m.created_at
+                  FROM messages m
+                 WHERE m.conversation_id = ? AND m.direction = 'out' AND m.author_type = 'agent' AND NOT m.is_internal
+                   AND m.delivery_state = 'failed_final' AND m.deleted_at IS NULL
+                   AND NOT EXISTS (
+                       SELECT 1 FROM messages n
+                        WHERE n.conversation_id = m.conversation_id AND n.direction = 'out' AND n.author_type = 'agent'
+                          AND NOT n.is_internal AND n.delivery_state <> 'canceled' AND n.deleted_at IS NULL
+                          AND n.created_at > COALESCE(m.delivery_error->>'failed_final_at', m.delivery_error->>'failed_at')::timestamptz)
+                SQL,
+            [$conversationId],
+        );
+
+        foreach ($failures as $failure) {
+            if ($this->ticketOf($conversationId, $failure->created_at) === $ticketId) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The ticket a reply answered: the one that was there when it was written and was not yet done
+     * — SlaLifecycleConsumer::ticketAnsweredBy's rule, so the clocks and the mark never name two
+     * different tickets. Without one, the conversation's open or newest ticket.
+     */
+    public function ticketOf(string $conversationId, string $writtenAt): ?string
+    {
+        /** @var string|null $answered */
+        $answered = DB::table('tickets')->where('conversation_id', $conversationId)->where('created_at', '<=', $writtenAt)
+            ->where(fn (Builder $ticket): Builder => $ticket->whereIn('status', SystemViews::OPEN_FAMILY)
+                ->orWhere(fn (Builder $done): Builder => $done->whereIn('status', ['resolved', 'closed'])->where('resolved_at', '>=', $writtenAt)))
+            ->orderByDesc('created_at')->value('id');
+        if ($answered !== null) {
+            return $answered;
+        }
+
+        /** @var string|null $current */
+        $current = DB::table('conversations')->where('id', $conversationId)->value('open_ticket_id')
+            ?? DB::table('tickets')->where('conversation_id', $conversationId)->orderByDesc('created_at')->orderByDesc('id')->value('id');
+
+        return $current;
+    }
+}

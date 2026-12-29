@@ -319,6 +319,25 @@
         "conversation_id",
         "message_id"
       ]
+    },
+    {
+      "event": "message.failed",
+      "consumer": "Doc07/ListProjector",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "conversation_id",
+        "message_id"
+      ]
+    },
+    {
+      "event": "message.queued",
+      "consumer": "Doc07/ListProjector",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "conversation_id"
+      ]
     }
   ]
 }

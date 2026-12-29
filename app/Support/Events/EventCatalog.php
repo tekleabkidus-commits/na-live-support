@@ -317,7 +317,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'message_id', 'conversation_id'],
             'producers' => ['Doc04/ComposeOutbound', 'Doc04/DeliveryStateMachine'],
-            'consumers' => ['Doc07/Realtime', 'Doc06/TicketRouting'],
+            'consumers' => ['Doc07/Realtime', 'Doc06/TicketRouting', 'Doc07/ListProjector'],
             'description' => 'An outbound message entered `queued` (FR-12 compose, or a failed_final manual retry re-entering — FR-13).',
         ],
         'message.sent' => [
@@ -340,7 +340,7 @@ final class EventCatalog
             // maps to messaging.fail.* guidance — a stable identifier, not text.
             'payload' => ['tenant_id', 'message_id', 'conversation_id', 'reason'],
             'producers' => ['Doc04/DeliveryStateMachine'],
-            'consumers' => ['Doc07/Realtime', 'Doc15/Reporting', 'Doc18/Alerting'],
+            'consumers' => ['Doc07/Realtime', 'Doc15/Reporting', 'Doc18/Alerting', 'Doc07/ListProjector'],
             'description' => 'A send reached failed_final — non-retryable class immediately, or the FR-13 backoff exhausted (×5). Retryable interim failures are event-silent by design.',
         ],
         'message.canceled' => [

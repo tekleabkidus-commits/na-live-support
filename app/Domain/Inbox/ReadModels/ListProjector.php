@@ -50,6 +50,7 @@ final class ListProjector
         // S09 packet 2 (countersigned core edit): the ai.* bell arms resolve
         // their recipients by live verdict — never a cached holder list.
         private readonly \App\Support\Rbac\CapabilityMapProvider $verdicts,
+        private readonly FailedReplies $failedReplies,
     ) {}
 
     /**
@@ -97,6 +98,20 @@ final class ListProjector
             // The Doc 05 writer already flipped tickets.channel_unreachable in
             // its own transaction; re-sync every affected ticket from truth.
             foreach ($this->rescueAffectedTickets($payload) as $ticketId) {
+                $this->recomputeTicket($ticketId);
+            }
+
+            return;
+        }
+
+        // A staff reply failed: mark its ticket. A reply entered the lane (sent again, or a newer one): the
+        // rows of the conversation that carry the mark are read again. Neither changes what search finds.
+        if (in_array($name, ['message.failed', 'message.queued'], true)) {
+            $conversationId = self::str($payload, 'conversation_id');
+            /** @var list<string> $marked */
+            $marked = DB::table('ticket_list_items')->where('conversation_id', $conversationId)->where('reply_failed', true)->pluck('ticket_id')->all();
+            $failedOn = $name === 'message.failed' ? $this->failedReplyOf($payload)['ticket_id'] ?? null : null;
+            foreach (array_unique([...$marked, ...($failedOn === null ? [] : [$failedOn])]) as $ticketId) {
                 $this->recomputeTicket($ticketId);
             }
 
@@ -380,6 +395,11 @@ final class ListProjector
             // those are the mention row's channel). The author never
             // self-notifies.
             'message.sent' => $this->publicReplyRows($payload),
+            // A reply did not go out → the person who wrote it (ruling 2026-12-29, extending FR-26). Not when
+            // it was already sent again, and not to an account that is switched off.
+            'message.failed' => ($f = $this->failedReplyOf($payload)) !== null && $f['bell_to'] !== null
+                ? [[$f['bell_to'], 'notify.inbox.reply_failed', $f['ticket_id'], []]]
+                : [],
             // Window closing → the open ticket's assignee (Doc 05 FR-22;
             // the per-category opt-in layer is Doc 16's surface).
             'telegram.window.closing' => ($t = $this->windowClosingTarget($payload)) !== null
@@ -506,6 +526,28 @@ final class ListProjector
             fn (string $userId): array => [$userId, 'notify.inbox.follower', $ticketId, ['kind' => 'reply']],
             $this->followersExcept($ticketId, [is_string($message->author_id) ? $message->author_id : '']),
         );
+    }
+
+    /**
+     * The staff reply a message.failed names, while it is still failed, with its ticket.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array{ticket_id: string, bell_to: string|null}|null
+     */
+    private function failedReplyOf(array $payload): ?array
+    {
+        /** @var object{author_id: string|null, conversation_id: string, created_at: string}|null $reply */
+        $reply = DB::table('messages')->where('id', self::str($payload, 'message_id'))
+            ->where('direction', 'out')->where('author_type', 'agent')->where('is_internal', false)
+            ->where('delivery_state', 'failed_final')
+            ->first(['author_id', 'conversation_id', 'created_at']);
+        $ticketId = $reply === null ? null : $this->failedReplies->ticketOf($reply->conversation_id, $reply->created_at);
+        if ($reply === null || $ticketId === null) {
+            return null;
+        }
+        $active = $reply->author_id !== null && DB::table('users')->where('id', $reply->author_id)->whereNull('disabled_at')->exists();
+
+        return ['ticket_id' => $ticketId, 'bell_to' => $active ? $reply->author_id : null];
     }
 
     /**

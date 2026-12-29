@@ -221,9 +221,11 @@ final class ConsumerRegistry
         //    conversation open that it changed — ids only, notes included (N-04: staff channel
         //    alone). It also joins message.sent, media.*, ticket.created, status_changed,
         //    assigned and transferred above; message.received is pushed by NormalizeInbound.
-        'message.queued' => [ConversationSignalConsumer::class],
+        // Doc 07 FR-09/FR-26 (ruling 2026-12-29): the projector joins failed (the author's bell and the row's
+        //    mark) and queued (a reply sent again, or a newer one, takes the mark off).
+        'message.queued' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'message.delivered' => [ConversationSignalConsumer::class],
-        'message.failed' => [ConversationSignalConsumer::class],
+        'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'message.canceled' => [ConversationSignalConsumer::class],
         'message.edited' => [ConversationSignalConsumer::class],
         'message.deleted' => [ConversationSignalConsumer::class],
