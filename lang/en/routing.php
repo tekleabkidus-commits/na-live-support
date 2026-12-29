@@ -83,7 +83,7 @@ return [
         ],
         'wait' => 'Waiting in the queue — re-evaluated on the next availability event.',
         'engine_error' => 'Engine error — parked in the department default queue. Nothing is lost; the team is alerted.',
-        'engine_error_held' => 'Engine error — the ticket is kept in the queue fixed for it. Nothing is lost; the team is alerted.',
+        'engine_error_held' => 'Engine error — the ticket was not moved to the default queue. Nothing is lost; the team is alerted.',
         'courtesy_hold' => 'The previous assignee is :status — holding :minutes minutes for them before re-routing.',
         'manual_reassign' => 'Assigned by a supervisor — the strategy was bypassed.',
         'rescue_return' => 'Returned to the queue by the system after the agent lost connection.',

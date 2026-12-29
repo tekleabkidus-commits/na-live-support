@@ -160,3 +160,55 @@ it('a DELETED queue counts as no queue: when the RG check fails, the ticket is n
         ->and(rgParkQueueOf($ticket))->toBe($s['general'], 'the ticket was kept in a deleted queue');
     expect(rgParkAudit($ticket)['rg_check_failed'])->toBeTrue();
 });
+
+/** @return array{code: ?string, outcome: string, held: mixed} the engine_error step as stored in the record */
+function followUpErrorStep(string $recordId): array
+{
+    $record = (array) json_decode((string) DB::table('routing_decisions')->where('id', $recordId)->value('record'), true);
+    $step = (array) collect($record['steps'])->firstWhere('step', 'engine_error');
+
+    return ['code' => $step['code'] ?? null, 'outcome' => (string) $step['outcome'], 'held' => $step['input']['held'] ?? null];
+}
+
+it('ONE code and ONE sentence for both kinds of "not moved" — kept for the RG team, and RG check failed — so the text cannot tell them apart; no ADR number in the stored text', function () {
+    $s = rgParkScene();
+    // Case A: a flagged ticket, kept in the RG queue.
+    $a = rgParkTicket(rgFlag: true);
+    rgParkAgentOnline($s, $s['rg']);
+    rgParkBreak('assignment');
+    $stepA = followUpErrorStep(app(RoutingPipeline::class)->route($a, 'created')['record_id']);
+
+    // Case B: an ordinary ticket that has a queue; the RG check fails.
+    $b = rgParkTicket(rgFlag: false);
+    app(App\Domain\Tickets\Placement\PlaceInQueue::class)->place($b, $s['paymentsQueue'], null, 'fixture');
+    rgParkBreakRgCheck();
+    $stepB = followUpErrorStep(app(RoutingPipeline::class)->route($b->fresh() ?? $b, 'availability', ['explicit_department_id' => $s['payments']])['record_id']);
+
+    expect($stepA)->toBe($stepB)
+        ->and($stepA['code'])->toBe('engine_error_held')
+        ->and($stepA['held'])->toBeTrue()
+        ->and($stepA['outcome'])->not->toMatch('/ADR|\\brg\\b|responsible|gambl|gaming/i')
+        ->and($stepA['outcome'])->toContain('not moved to the default queue');
+    foreach (['en', 'am'] as $locale) {
+        expect((string) trans('routing.record.engine_error_held', [], $locale))->not->toMatch('/fixed for it|ለእሱ በተወሰነው/u');
+    }
+});
+
+it('a ticket already in the RG queue, and the default read fails too: the record says "not moved", with the real queue — never "parked in the default" with no queue', function () {
+    $s = rgParkScene();
+    $ticket = rgParkTicket(rgFlag: true);
+    expect(app(RoutingPipeline::class)->route($ticket, 'created')['outcome'])->toBe('waiting');
+    rgParkAgentOnline($s, $s['rg']);
+    rgParkBreak('assignment');
+    DB::listen(static function (QueryExecuted $query): void {
+        if (str_contains($query->sql, "slug = 'general'")) {
+            throw new RuntimeException('default department read broken (fixture)');
+        }
+    });
+
+    $result = app(RoutingPipeline::class)->route($ticket->fresh() ?? $ticket, 'availability', ['explicit_queue_id' => $s['rg'], 'explicit_department_id' => $s['rgDepartment']]);
+
+    expect($result['outcome'])->toBe('parked_error')->and($result['queue_id'])->toBe($s['rg'])
+        ->and(followUpErrorStep($result['record_id'])['code'])->toBe('engine_error_held');
+    expect(rgParkAudit($ticket)['rg_held'])->toBeTrue();
+});

@@ -268,7 +268,7 @@ final class RoutingPipeline
      *      no queue goes to the default (never lost), `rg_check_failed` in the audit row and the log;
      *   4. otherwise                                   → the department default, as FS-04 writes it.
      *
-     * The record text is NEUTRAL (Doc 08 BR-03): the RG fact travels in the audit row only.
+     * The record text names no reason: ONE code and ONE sentence for every ticket that was not moved to the default.
      *
      * @return array{record_id: string, outcome: string, queue_id: ?string, department_id: ?string, assigned_to: ?string}
      */
@@ -331,9 +331,10 @@ final class RoutingPipeline
         } catch (Throwable) {
             // the waiting set may be the broken part; the dispatcher removes the member when it meets it
         }
+        // ONE text for both cases (kept for the RG team / check failed): two texts would tell the cases apart.
         $held = $rgHeld || ($rgCheckFailed && $hadQueue);   // a ticket with no queue went to the default: the default text is the true one
         $record->step('engine_error', ['error_class' => $e::class, 'held' => $held], $held
-            ? 'ENGINE ERROR — the ticket is kept in the queue fixed for it (FS-04, ADR 0036); queryable, alerted'
+            ? 'ENGINE ERROR — the ticket was not moved to the default queue (FS-04); queryable, alerted'
             : 'ENGINE ERROR — parked in the department default (FS-04); queryable, alerted', $held ? 'engine_error_held' : null);
         $this->audit->record('routing.engine_error_parked', 'ticket', $ticket->identifier(), AuditActor::System, [
             'ticket_id' => $ticket->identifier(), 'default_queue_id' => $default['queue_id'] ?? null, 'error_class' => $e::class,

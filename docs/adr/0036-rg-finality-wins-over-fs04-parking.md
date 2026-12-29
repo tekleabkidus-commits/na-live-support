@@ -36,9 +36,9 @@ The error record (`parked_error`), the audit row `routing.engine_error_parked` a
 every case. The audit row keeps `default_queue_id` and gains `parked_queue_id` (where the ticket really is),
 `rg_held` and `rg_check_failed`. The result and the record name the real queue and department.
 
-**The text staff read is neutral.** Doc 08 BR-03: staff without the RG right must not learn from a text that a
-player is flagged. A held ticket's record step shows "Engine error — the ticket is kept in the queue fixed for it."
-(`routing.record.engine_error_held`, en + am). The RG fact is in the audit row only.
+**The record text names no reason.** A ticket that was not moved to the default shows one sentence, the same for
+every such ticket: "Engine error — the ticket was not moved to the default queue."
+(`routing.record.engine_error_held`, en + am). The stored text carries no ADR number.
 
 ## Alternatives
 
