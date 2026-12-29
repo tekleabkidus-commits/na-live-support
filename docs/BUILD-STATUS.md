@@ -663,8 +663,15 @@ with this branch's earlier repair (pull request 20 shows it red on `main`).
 The seven, repeated under load without retries: the four inbox tests 6 of 6 rounds, the form builder 5 of 5, the two widget
 tests 3 of 3 on each of two screen sizes (before the work from 17 and 20 was added). `make gates` 17/17, `make lint` clean.
 Server suite: 2,476 passed, 3 failed, 13 skipped by their own rules; the 3 are the sandbox (no zip extension, a second lanes service).
-Full browser suite on the final code: still running when this was written.
-GitHub's checks on the final code (run 458): still running when this was written.
+Full browser suite on the final code, without retries: 522 passed, 1 failed (`customers-panel.spec.ts:234`), 1 skipped (runs only on request).
+GitHub's checks on the final code: lint, unit and all server tests green; the browser stage was red in both runs, each time by one
+unstable test (run 458 `widget-frames.spec.ts:379`, run 459 `customers-panel.spec.ts:234`).
+
+**Repaired after pull request 23** (tests only; `two-tests-after-the-merge.txt`)
+- `widget-frames.spec.ts:379`, new in pull request 23: the page can show the last message before the live signals arrive, and the
+  test then gave them 3 seconds. It now waits for them. It still needs more than 20 signals and at most five reads in three seconds.
+- `customers-panel.spec.ts:234`, older: the test took the cookies away while the inbox was open. The page noticed, as it should, and
+  reloaded at the moment the test opened the sign-in page. The test now leaves the inbox first. Its checks are unchanged.
 Output: `docs/evidence/seven-flaky-browser-tests/`.
 **F-13b-6 is closed.**
 
