@@ -53,6 +53,53 @@ build tools. No gate file changed. Output: `docs/evidence/rg-park-finality/`.
 **Not run here:** the embeddings sidecar (its model host is not reachable from this sandbox; the stack ran without
 that profile, as CI does), the browser battery, `tests/Performance`, the soak. CI runs its own set on the pull request.
 
+## FOLLOW-UP — ENGINE-ERROR PARKING: NEVER LOOPING, TRUE SENTENCES (2026-12-29; Doc 11 FS-04, CLAUDE.md N-11, Doc 08 BR-03; ADR 0036 follow-up; not a document close-out)
+
+**Built** (review points on the parking repair above)
+- `QueueDispatcher`: a ticket parked with an error is passed over and the dispatcher goes on to the next one. One
+  failing ticket no longer keeps the head of a queue. It stays in the waiting set, in its place, so it is on the
+  queue's screen and in its count. Every step starts at the head again; at most 500 members are looked at per step;
+  a run stops after 3 errors in a row (a ticket served in between sets the count back).
+- `RoutingPipeline::park()`: asks for the default queue only when it needs it; after the record is saved it makes the
+  ticket a member of the waiting set of the queue it lies in (at the end, if it was in none); a deleted queue no
+  longer counts as the ticket's queue.
+- Three true record sentences, English and Amharic: parked in the default queue (`routing.record.engine_error`),
+  not moved to the default queue (`engine_error_held`), could not be placed and stays where it was
+  (`engine_error_unplaced`). None names a reason (Doc 08 BR-03); the stored text carries no ADR number.
+- The words "the team is alerted" are removed from these sentences: an engine error writes the error record, the
+  audit row and the error log; nothing sends an alert today.
+- `App\Domain\Routing\Record\ParkedWithError`: the queryable parked state (`isParked`, `among`, `streak`).
+- Rulings recorded (docs/ANSWERS-FROM-DOC-AUTHOR.md; ADR 0036, three follow-ups with the constants and the measured cost).
+- `park()` never parks a ticket that has an assignee: it is not moved and is in no waiting set; the record ends
+  `assigned` (this run's own assignment was saved) or `manual` (the assignee was there before), with the sentence
+  `routing.record.engine_error_has_holder`. With no live default department nothing is called "parked in the default".
+
+**Changed existing texts and tests:** the sentence `routing.record.engine_error` (lang en/am and
+`fixtures/i18n/r14-queue-doc11.json`); one test title in `tests/Feature/Routing/RgParkFinalityTest.php`;
+`RoutingI18nParityTest` lists the new keys (`engine_error_held`, `engine_error_unplaced`, `engine_error_has_holder`).
+New sentence, English and Amharic: `engine_error_has_holder`.
+
+**Proven** — `RgParkFollowUpTest` (new) with `RgParkFinalityTest`, `DispatcherTest`, `RoutingI18nParityTest` and
+`tests/Security/NoPollingLoopTest.php` (untouched): 52 passed (1,198 assertions). Among them: the queue page door for
+a member and a non-member; each place where a ticket leaves a waiting set; a ticket that comes to the front of the
+set during a run; and faults that hit every ticket (only the audit store fails, 6 tickets; one agent's capacity
+cannot be read beside a healthy agent, 20 tickets): nothing is lost — every ticket is with an agent or in its set;
+a ticket parked during the fault stays parked and visible. Two fixture agents cannot hold 20 tickets, so the tests
+say "with an agent or in its set", not "served". Red first: the tests were run against the code before each change,
+or with the one part switched off, and failed there. One honest gap: the dispatcher's own removal after an
+`assigned`/`manual` run cannot fail alone, because its stale check drops the same member on the next step.
+Full server suite on this branch with main 58fa18d merged in: 2,623 passed, 13 skipped, 0 failed.
+`pest --list-tests`: 2,639. PHPStan: no errors. Pint: clean on tracked files. Gates: 17 of 17 (15 in the app
+container, the two bundle-size gates on the host). Measured: the pass-over read with 100 parked tickets at the
+head: median 1.7 ms, p95 2.4 ms; with 500 (the bound): median 7.2 ms, p95 8.2 ms.
+
+**Not run here:** the browser battery, `tests/Performance`, the soak. CI runs its own set on the pull request.
+
+**Not done:** trying a parked ticket again by itself (its own later change); an alert for an engine error; a "needs a
+person" mark on the list row.
+**Limits:** after a short fault up to 3 tickets per run stay parked until a person or a ticket event moves them; they
+are visible in their queue and in Unassigned. The accepted limits of the pass-over design are in ADR 0036.
+
 ## TELEGRAM-ONLY MVP LAUNCH — THE FIVE LAUNCH FIXES (2026-12-27)
 
 **Owner ruling:** go live with Telegram only. Docs 15–17 are paused. The full browser battery and
