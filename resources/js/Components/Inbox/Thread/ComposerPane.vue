@@ -78,8 +78,18 @@ const mode = ref<'reply' | 'note'>(
     (sessionStorage.getItem(modeKey) as 'reply' | 'note') ?? 'reply',
 );
 watch(mode, (value) => sessionStorage.setItem(modeKey, value));
-
 const body = ref('');
+
+// The agent switched from reply to note WITH text in the box: that reply text is being
+// turned into a note. When it is added as one, its reply draft goes too (N-04).
+let carried = false;
+watch(
+    mode,
+    (value, before) => {
+        carried = value === 'note' && before === 'reply' && body.value !== '';
+    },
+    { flush: 'sync' }, // at the switch itself: what the box holds THEN is what counts
+);
 const sending = ref(false);
 const connection = useInboxConnection();
 const paletteOpen = ref(false);
@@ -209,6 +219,7 @@ let pendingDraft: string | null = null;
 let draftOnServer: string | null = null;
 watch(body, (value) => {
     if (inFlight !== null && !value.startsWith(inFlight.text)) inFlight.intact = false;
+    if (value === '') carried = false;
     if (mode.value !== 'reply' || applyingSync) return;
     if (draftTimer) clearTimeout(draftTimer);
     pendingDraft = value;
@@ -237,6 +248,9 @@ onBeforeUnmount(() => {
  */
 async function saveDraft(text: string): Promise<void> {
     if (!alive) return;
+    // Known from the moment the save STARTS: a send that follows before the answer names
+    // this state too. (A save that never arrives only makes the later clear find nothing.)
+    draftOnServer = text === '' ? null : text;
     try {
         const response = await fetch(`/inbox/thread/${props.conversationId}/draft`, {
             method: 'PATCH',
@@ -247,7 +261,7 @@ async function saveDraft(text: string): Promise<void> {
             },
             body: JSON.stringify({ body: text || null }),
         });
-        if (response.ok) draftOnServer = text === '' ? null : text;
+        void response;
         // EC-03: the OTHER TAB hears about the write (last-writer wins —
         // this write IS the latest by construction).
         draftSync?.postMessage({ conversationId: props.conversationId, body: text });
@@ -341,7 +355,8 @@ onMounted(async () => {
                 (row) =>
                     row.conversationId === props.conversationId &&
                     row.mode === 'reply' &&
-                    row.body === draft.body,
+                    // …or its half-written state, saved before the text was finished.
+                    (row.body === draft.body || row.staleDraft === draft.body),
             );
             if (waitsAlready) {
                 void saveDraft('');
@@ -397,6 +412,10 @@ function afterSend(sendMode: 'reply' | 'note', text: string, artifact: string | 
     removeSent(text, inFlight?.intact ?? true);
     // The server cleared the draft of this text (or the page will, with the empty box).
     if (sendMode === 'reply' && draftOnServer === text) draftOnServer = null;
+    if (sendMode === 'note' && carried) {
+        draftOnServer = null;
+        carried = false;
+    }
     dropSeries(currentUserId(), props.conversationId, sendMode);
     if (sendMode === 'reply') {
         // Only the Copilot text that was sent: one inserted meanwhile keeps its reference.
@@ -418,7 +437,7 @@ watch(
             // It went out from the waiting list: only a box that shows exactly it lets go.
             if (body.value === sent.text) body.value = '';
         } else if (mode.value === sent.mode || body.value === sent.text) {
-            removeSent(sent.text);
+            removeSent(sent.text, sent.intact ?? true);
         }
         if (body.value !== before && mode.value === 'reply') {
             // Its draft goes with it — now: the box may have been filled from that draft
@@ -465,21 +484,32 @@ async function send(
     const text = fixed ?? body.value;
     const artifact = aiArtifactId.value;
     inFlight = { text, intact: body.value.startsWith(text) };
-    if (sendMode === 'reply') {
+    // A note made of text that was begun as a reply (the agent switched with it in the box).
+    const fromReply = sendMode === 'note' && carried;
+    if (sendMode === 'reply') flying = text;
+    if (sendMode === 'reply' || fromReply || (pendingDraft !== null && pendingDraft !== '')) {
         // The text is on its way: no draft of it is written from here on.
-        flying = text;
         if (draftTimer) clearTimeout(draftTimer);
         draftTimer = null;
         pendingDraft = null;
     }
     // Doc 04 FR-20: the server clears the draft of this text, or the earlier state of it
     // that this box had saved — and no other: what the agent writes next keeps its draft.
-    // A note names no earlier state: only a reply draft that IS the note text goes (N-04).
-    const staleDraft = sendMode === 'reply' && draftOnServer !== text ? draftOnServer : null;
+    // A note names an earlier state only when it was begun as a reply: that beginning must
+    // not stay behind as a customer-reply draft (N-04).
+    const staleDraft =
+        (sendMode === 'reply' || fromReply) && draftOnServer !== text ? draftOnServer : null;
     // The box has gone (the agent moved on) and the send did not end as "sent": the
     // waiting list takes it — it tries again, or asks, or keeps the text to put back.
     const handOver = async (): Promise<void> => {
-        if ((await queueSend(waiting)) !== null) void flushQueue();
+        if ((await queueSend(waiting)) === null) return;
+        // The list has the text and its key now. The box's own memory of that key goes —
+        // unless a newer box of this conversation has begun another text meanwhile: the
+        // same words typed again later are a new message.
+        if (connection.sendSeries[`${props.conversationId}|${sendMode}`]?.key === series.key) {
+            dropSeries(currentUserId(), props.conversationId, sendMode);
+        }
+        void flushQueue();
     };
     const limit = new AbortController();
     const limitTimer = setTimeout(() => limit.abort(), sendTimeout());
@@ -571,7 +601,11 @@ async function send(
             if (!alive) {
                 // The agent moved on meanwhile. The conversation's box, when it is there
                 // again, lets go of the sent text and shows the refused status change.
-                connection.sentAway[props.conversationId] = { mode: sendMode, text };
+                connection.sentAway[props.conversationId] = {
+                    mode: sendMode,
+                    text,
+                    intact: inFlight?.intact ?? true,
+                };
                 if (refusedEdge) connection.refusedTransitions[props.conversationId] = refusedEdge;
                 return;
             }
@@ -649,13 +683,20 @@ const heldAsked = computed(
 const laterButton = ref<HTMLButtonElement | null>(null);
 // The question takes the keyboard — on the answer that changes nothing.
 const focusQuestion = (): void => void nextTick(() => laterButton.value?.focus());
+// Also for the NEXT question, when one was answered and another kept text waits.
 watch(
-    heldAsked,
-    (asked) => {
+    [heldAsked, () => held.value?.id ?? null],
+    ([asked]) => {
         if (asked) focusQuestion();
     },
     { flush: 'post' },
 );
+/** "Decide later" (also Escape): the question steps aside and the reply box has the keyboard. */
+function decideLater(): void {
+    if (held.value === null) return;
+    heldLater.value = held.value.id;
+    void nextTick(() => inputEl.value?.focus());
+}
 onMounted(() => {
     if (heldAsked.value) focusQuestion();
 });
@@ -713,7 +754,10 @@ async function restoreKept(send: QueuedSend): Promise<boolean> {
             attempted: empty,
         });
         await removeKept(send.id); // only now: the box holds the text
-        inputEl.value?.focus();
+        // The next question, if one waits, keeps the keyboard; else the box has it.
+        void nextTick(() => {
+            if (!heldAsked.value) inputEl.value?.focus();
+        });
         return true;
     } finally {
         restoring.value = false;
@@ -765,7 +809,8 @@ async function retryTransition(): Promise<void> {
 function label(key: string, replacements: Record<string, string> = {}): string {
     let value = props.t[key] ?? '';
     for (const [token, replacement] of Object.entries(replacements))
-        value = value.replace(':' + token, replacement);
+        // A function: the replacement is put in as it is (a name may hold `$&`).
+        value = value.replace(':' + token, () => replacement);
     return value;
 }
 
@@ -1439,7 +1484,8 @@ onMounted(() => {
             aria-modal="true"
             :aria-label="held.reason === 'ticket_resolved' ? t.reopen_title : t.held_earlier_title"
             class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6"
-            @keydown.esc="heldLater = held.id"
+            @keydown.stop
+            @keydown.esc.stop="decideLater()"
         >
             <div class="w-96 rounded-lg p-4" :style="{ background: 'var(--ds-panel-bg)' }">
                 <p class="text-sm font-semibold" :style="{ color: 'var(--ds-text-primary)' }">
@@ -1486,7 +1532,7 @@ onMounted(() => {
                             borderColor: 'var(--ds-border)',
                             color: 'var(--ds-text-secondary)',
                         }"
-                        @click="heldLater = held.id"
+                        @click="decideLater()"
                     >
                         {{ t.held_later }}
                     </button>

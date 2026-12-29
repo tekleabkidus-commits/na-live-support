@@ -39,7 +39,11 @@ export const useInboxConnection = defineStore('inbox-connection', {
         // the box of that conversation, when it is there again, lets go of that text.
         // `exact`: it went out from the waiting list — a box lets go of it only when it
         // shows exactly that text.
-        sentAway: {} as Record<string, { mode: 'reply' | 'note'; text: string; exact?: boolean }>,
+        sentAway: {} as Record<
+            string,
+            // `intact`: the box held the text as its beginning until the agent left.
+            { mode: 'reply' | 'note'; text: string; exact?: boolean; intact?: boolean }
+        >,
         // A notice asked for a kept text to be put back into its conversation's box.
         restoreRequest: null as { id: string; conversationId: string } | null,
         // The open conversation has NO reply box (out of scope, closed, spam): a kept

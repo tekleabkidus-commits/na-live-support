@@ -241,7 +241,8 @@ function announceOffline(kind: string): void {
 function offlineLabel(key: string, replacements: Record<string, string> = {}): string {
     let value = props.t.offline?.[key] ?? '';
     for (const [token, replacement] of Object.entries(replacements)) {
-        value = value.replace(':' + token, replacement);
+        // A function: the replacement is put in as it is (a customer's name may hold `$&`).
+        value = value.replace(':' + token, () => replacement);
     }
     return value;
 }
