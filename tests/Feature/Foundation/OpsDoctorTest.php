@@ -20,6 +20,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Redis;
 use Symfony\Component\Process\Process;
 use Tests\Support\ManagedHost;
+use Tests\Support\PlatformScene;
+use Tests\Support\QuietPlatform;
 
 /*
 | ADR 0026 — `ops:doctor`. The owner cannot read code or logs, so a check that says OK for a
@@ -66,6 +68,44 @@ function scannerThatSays(ScanVerdict ...$verdicts): void
 }
 
 describe('database', function (): void {
+    it('really saves something to the database, takes it back, and makes the file grow', function (): void {
+        // Space that a clean-up of Postgres has freed would be used again, and then nothing grows.
+        DB::connection('pgsql_migrator')->statement('TRUNCATE cache');
+        $size = static fn (): int => (int) DB::scalar("SELECT pg_total_relation_size('cache')");
+        $before = $size();
+        expect(diagnose(DatabaseChecks::class, 'saving to the database'))->toBe(['OK', 'works'])
+            ->and($size() - $before)->toBeGreaterThan(80_000)
+            ->and(DB::table('cache')->count())->toBe(0);
+    });
+
+    it('says it when the database can only be read', function (): void {
+        DB::statement('SET TRANSACTION READ ONLY');
+        [$status, $says] = diagnose(DatabaseChecks::class, 'saving to the database');
+        expect($status)->toBe('PROBLEM')->and($says)->toContain('read-only');
+        expect(diagnose(DatabaseChecks::class, 'database')[0])->toBe('OK'); // everything that only reads is content
+    });
+
+    it('says it when the disk of the database is full', function (): void {
+        // The real thing needs a small disk of its own (tried by hand). Here a table of the same name stands in front, and Postgres raises the same error code.
+        DB::connection('pgsql_migrator')->unprepared(<<<'SQL'
+            DROP SCHEMA IF EXISTS fixture_full CASCADE;
+            CREATE SCHEMA fixture_full;
+            CREATE TABLE fixture_full.cache (LIKE public.cache);
+            CREATE FUNCTION fixture_full.full() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'full' USING ERRCODE = '53100'; END $$;
+            CREATE TRIGGER full_disk BEFORE INSERT ON fixture_full.cache FOR EACH ROW EXECUTE FUNCTION fixture_full.full();
+            GRANT USAGE ON SCHEMA fixture_full TO app;
+            GRANT INSERT ON fixture_full.cache TO app;
+            SQL);
+        try {
+            DB::statement('SET LOCAL search_path = fixture_full, public');
+            [$status, $says] = diagnose(DatabaseChecks::class, 'saving to the database');
+        } finally {
+            DB::rollBack();
+            DB::connection('pgsql_migrator')->unprepared('DROP SCHEMA fixture_full CASCADE');
+        }
+        expect($status)->toBe('PROBLEM')->and($says)->toContain('disk of the database is full');
+    });
+
     it('is happy with the real roles, tables and row security', function (): void {
         foreach (['database', 'database logins', 'company separation', 'database updates', 'stored secrets'] as $name) {
             expect(diagnose(DatabaseChecks::class, $name)[0])->toBe('OK', $name);
@@ -183,6 +223,9 @@ describe('other services', function (): void {
     });
 
     it('saves, reads and deletes a real file, and refuses the server\'s own disk', function (): void {
+        // The stack's scheduler runs the same check every minute: look only at our own file.
+        config(['filesystems.disks.media.root' => 'fixture-'.Str::random(12)]);
+        Illuminate\Support\Facades\Storage::forgetDisk('media');
         expect(diagnose(ServiceChecks::class, 'file storage')[0])->toBe('OK')
             ->and(Illuminate\Support\Facades\Storage::disk('media')->allFiles('platform-doctor'))->toBe([]);
         config(['filesystems.disks.media.driver' => 'local']);
@@ -274,6 +317,32 @@ describe('processes', function (): void {
     });
 });
 
+it('says nothing while a number moves around its limit', function (string $check, Closure $wait): void {
+    QuietPlatform::start();
+    PlatformScene::play(function (PlatformScene $scene) use ($check, $wait): void {
+        foreach (['PROBLEM', 'UNCLEAR', 'fine'] as $place => $expected) {
+            $wait($scene, $place);
+            try {
+                $probe = collect(app(ProcessChecks::class)->all())->first(static fn ($line): bool => $line->name === $check)->probe;
+                $probe();
+                $says = 'fine';
+            } catch (Finding $finding) {
+                $says = $finding->isProblem ? 'PROBLEM' : ($finding->isUnclear ? 'UNCLEAR' : 'fine');
+            }
+            expect($says)->toBe($expected);
+        }
+    });
+})->with([
+    'work in one line' => ['waiting jobs', function (PlatformScene $scene, int $place): void {
+        Redis::connection('durable')->command('del', ['queues:default']);
+        Redis::connection('durable')->command('rpush', ['queues:default', ...array_fill(0, [1000, 600, 400][$place], 'x')]);
+    }],
+    'events' => ['waiting events', function (PlatformScene $scene, int $place): void {
+        PlatformScene::db()->table('outbox')->where('tenant_id', $scene->tenantId)->delete();
+        PlatformScene::db()->table('outbox')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $scene->tenantId, 'event_id' => (string) Str::uuid7(), 'name' => 'fixture.doctor', 'schema_version' => 1, 'payload' => '{}', 'correlation_id' => (string) Str::uuid7(), 'occurred_at' => DB::raw('clock_timestamp() - interval \''.[70, 45, 20][$place].' seconds\'')]);
+    }],
+]);
+
 describe('safety', function (): void {
     it('lists every wrong main setting by name', function (): void {
         config(['app.env' => 'local', 'app.debug' => true, 'app.url' => 'http://x.example', 'queue.default' => 'cloud']);
@@ -340,7 +409,7 @@ describe('Telegram', function (): void {
         try {
             $result = ['OK', $probe->invoke(new TelegramChecks($api, app('encrypter')), encrypt('fixture-token', false))];
         } catch (Finding $finding) {
-            $result = [$finding->isProblem ? 'PROBLEM' : 'WARNING', $finding->getMessage()];
+            $result = [$finding->isProblem ? 'PROBLEM' : ($finding->isUnclear ? 'UNCLEAR' : 'WARNING'), $finding->getMessage()];
         }
 
         expect($result[0])->toBe($status)->and($result[1])->toContain($words)->not->toContain('route-key')->not->toContain('fixture-token');
@@ -348,8 +417,12 @@ describe('Telegram', function (): void {
         'good' => [['url' => 'https://support.fixture.example/hooks/route-key', 'pending_update_count' => 0], 'OK', 'receives messages'],
         'no address' => [['url' => ''], 'PROBLEM', 'Connect the bot again'],
         'another platform' => [['url' => 'https://support.fixture.example.evil.example/route-key'], 'PROBLEM', 'different address'],
+        'many messages, and it may be over soon' => [['url' => 'https://support.fixture.example/hooks/route-key', 'pending_update_count' => 60], 'UNCLEAR', '60 are waiting'],
         'cannot deliver' => [['url' => 'https://support.fixture.example/hooks/route-key', 'pending_update_count' => 500], 'PROBLEM', '500 messages'],
         'token refused' => [fn () => TelegramApiError::fromResponse('getWebhookInfo', 401, ['ok' => false, 'error_code' => 401, 'description' => 'Unauthorized']), 'PROBLEM', 'refuses the bot token'],
+        'a token that Telegram never gave' => [fn () => TelegramApiError::fromResponse('getWebhookInfo', 404, ['ok' => false, 'error_code' => 404, 'description' => 'Not Found']), 'PROBLEM', 'refuses the bot token'],
+        'too many questions' => [fn () => TelegramApiError::fromResponse('getWebhookInfo', 429, ['ok' => false, 'error_code' => 429, 'description' => 'Too Many Requests: retry after 5', 'parameters' => ['retry_after' => 5]]), 'PROBLEM', 'did not answer correctly'],
+        'trouble at Telegram' => [fn () => TelegramApiError::fromResponse('getWebhookInfo', 502, ['ok' => false, 'error_code' => 502, 'description' => 'Bad Gateway']), 'PROBLEM', 'did not answer correctly'],
     ]);
 });
 
