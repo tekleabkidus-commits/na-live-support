@@ -13,6 +13,7 @@ use App\Support\Settings\SettingsRegistry;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Sleep;
@@ -850,6 +851,183 @@ it('sends nothing without an address, and tells it when there is one', function 
     alertRun();
     expect(alertMails())->toBe(['started'])->and(Artisan::output())->toContain('OK       problem emails: ');
 });
+
+/** What `ops:doctor --test-alert` says. */
+function alertAskForTest(int $exit = 0): string
+{
+    expect(Artisan::call('ops:doctor', ['--test-alert' => true]))->toBe($exit);
+
+    return Artisan::output();
+}
+
+/** @return list<array{subject: string, text: string}> the test emails */
+function alertTestMails(): array
+{
+    return array_values(array_filter(alertTexts(), static fn (array $sent): bool => str_contains($sent['subject'], __('operations.alert.test_subject', ['app' => config('app.name')], 'en'))));
+}
+
+/** What is remembered about problems and about the emails of the hour, in both caches. */
+function alertMemory(): array
+{
+    $memory = [];
+    foreach (['durable', 'volatile'] as $store) {
+        foreach (['open', 'held'] as $key) {
+            $memory[$store][$key] = Redis::connection($store)->command('hgetall', ["platform:alerts:{$key}"]);
+        }
+        $memory[$store]['emails'] = Redis::connection($store)->command('get', ['platform:alerts:emails']);
+    }
+
+    return $memory;
+}
+
+it('sends one test email from the next scheduled run, in both languages, and remembers nothing about it', function (): void {
+    alertRun();
+    $before = alertMemory();
+    $others = count(alertTexts());
+    $logged = [];
+    Log::listen(static function ($line) use (&$logged): void {
+        $logged[] = [$line->message, $line->context];
+    });
+
+    $said = alertAskForTest();
+    expect($said)->toContain('Asked for one test email.')->not->toContain(ALERT_FIXTURE_ADDRESS)->not->toContain('Result:')
+        ->and(alertTestMails())->toBe([]);
+    Artisan::call('ops:doctor'); // a run by hand proves nothing about the scheduler, so it leaves the note
+    expect(alertTestMails())->toBe([]);
+
+    alertRun();
+    alertRun();
+    $mail = alertTestMails();
+    expect($mail)->toHaveCount(1)
+        ->and($mail[0]['subject'])->toContain('ይህ ሙከራ ብቻ ነው')
+        ->and($mail[0]['text'])->toContain('It says nothing about how the system is now.')->toContain('ሥርዓቱ አሁን ስላለበት ሁኔታ ምንም አይናገርም')
+        ->and(alertTexts())->toHaveCount($others + 1)
+        ->and(alertMemory())->toEqual($before)
+        ->and(array_values(array_filter($logged, static fn (array $line): bool => ($line[1]['metric'] ?? '') === 'ops.test_alert_sent')))->toHaveCount(1)
+        ->and(alertAskForTest())->toContain('The last test alert was handed to the mail server.');
+});
+
+it('sends the real alert first and unchanged when a test alert waits', function (): void {
+    config(['operations.emails_per_hour' => 1]);
+    alertAskForTest();
+    alertBreak();
+    alertRun();
+
+    $subjects = array_column(alertTexts(), 'subject');
+    expect(alertMails())->toBe(['started'])
+        ->and(alertTestMails())->toHaveCount(1)
+        ->and(end($subjects))->toContain('this is only a test');
+
+    // The hour is full: what goes on and off waits, a test does not, and it takes nobody's place.
+    alertBreak(false);
+    alertAskForTest();
+    alertRun();
+    expect(alertTestMails())->toHaveCount(2)->and(alertMails())->toBe(['started']);
+    alertHourPasses();
+    alertRun();
+    expect(alertMails())->toBe(['started', 'summary']);
+});
+
+it('keeps only one test alert waiting, for ten minutes, and says when no run took it', function (): void {
+    alertAskForTest();
+    Redis::connection('durable')->command('expire', ['platform:alerts:test', 560]);
+    expect(alertAskForTest())->toContain('One is already waiting')->not->toContain('Asked for one');
+    expect(Redis::connection('durable')->command('ttl', ['platform:alerts:test']))->toBeLessThanOrEqual(560); // not longer than it was
+    foreach (['durable', 'volatile'] as $store) {
+        expect(Redis::connection($store)->command('ttl', ['platform:alerts:test']))->toBeGreaterThan(550)->toBeLessThanOrEqual(600)
+            ->and(Redis::connection($store)->command('get', ['platform:alerts:test']))->toBe('1');
+        Redis::connection($store)->command('del', ['platform:alerts:test']); // ten minutes later
+    }
+    expect(alertAskForTest())->toContain('no scheduled run took it within 10 minutes')->toContain('Asked for one test email.');
+});
+
+it('leaves no note when nobody would get the test email', function (string $address, string $says): void {
+    config(['operations.alert_email' => $address]);
+    expect(alertAskForTest(1))->toContain($says)->not->toContain('Asked for');
+    config(['operations.alert_email' => ALERT_FIXTURE_ADDRESS]);
+    alertRun();
+    expect(alertTestMails())->toBe([]);
+})->with([
+    'no address' => ['', 'No address is set (OPS_ALERT_EMAIL)'],
+    'a wrong address' => ['not an address', 'OPS_ALERT_EMAIL is not an email address'],
+]);
+
+it('says it when a test email could not be sent, and never says that it was', function (?int $code): void {
+    alertRun(); // what is always wrong on a development stack is told
+    $server = alertServer($code);
+    $logged = [];
+    Log::listen(static function ($line) use (&$logged): void {
+        $logged[] = json_encode([$line->message, $line->context]);
+    });
+    alertAskForTest();
+    alertRun();
+    expect($server->taken)->toBe(1)
+        ->and(implode("\n", $logged))->toContain('could not send its email')->not->toContain('ops.test_alert_sent')->not->toContain(ALERT_FIXTURE_ADDRESS)
+        ->and(alertAskForTest())->toContain('the mail server has not confirmed it');
+})->with(['refused' => 451, 'no answer' => null]);
+
+it('tries a real alert again although a test alert was asked for', function (): void {
+    $server = alertServer(451);
+    alertAskForTest();
+    alertBreak();
+    alertRun();
+    expect($server->taken)->toBe(1); // the real one; the test does not wait for the same mail server again
+
+    config(['mail.default' => 'array']);
+    alertRun();
+    expect(alertMails())->toBe(['started'])->and(alertTestMails())->toBe([]);
+});
+
+it('says it when no email can leave this platform, and leaves no note', function (): void {
+    config(['mail.default' => 'log']);
+    expect(alertAskForTest(1))->toContain('MAIL_MAILER is "log"')->not->toContain('Asked for');
+    config(['mail.default' => 'array']);
+    alertRun();
+    expect(alertTestMails())->toBe([]);
+});
+
+it('says it when no note can be left', function (): void {
+    config(['database.redis.durable.port' => 1, 'database.redis.volatile.port' => 1]);
+    QuietPlatform::reconnect();
+    expect(alertAskForTest(1))->toContain('Both caches do not answer');
+});
+
+it('keeps a test alert that was asked for right after a start', function (): void {
+    QuietPlatform::runningFor(60.0);
+    alertAskForTest();
+    alertRun();
+    expect(alertTestMails())->toBe([]);
+    QuietPlatform::runningFor(121.0);
+    alertRun();
+    expect(alertTestMails())->toHaveCount(1);
+});
+
+it('does not believe the old note of a cache that was away', function (string $gone): void {
+    $port = config("database.redis.{$gone}.port");
+    $away = static function (bool $away) use ($gone, $port): void {
+        config(["database.redis.{$gone}.port" => $away ? 1 : $port]);
+        QuietPlatform::reconnect();
+    };
+    alertRun();
+    alertAskForTest();
+    $away(true);
+    alertRun();
+    expect(alertTestMails())->toHaveCount(1);
+
+    $away(false); // it still has the note, and "asked"
+    expect(alertAskForTest())->toContain('was handed to the mail server')->toContain('Asked for one');
+    alertRun();
+    alertRun();
+    expect(alertTestMails())->toHaveCount(2);
+
+    alertAskForTest();
+    $away(true);
+    alertRun();
+    $away(false); // and now a run comes first
+    alertRun();
+    alertRun();
+    expect(alertTestMails())->toHaveCount(3)->and(alertAskForTest())->toContain('was handed to the mail server');
+})->with(['durable', 'volatile']);
 
 it('is a registered setting of the platform, and no company can read the address', function (): void {
     $setting = app(SettingsRegistry::class)->definition(AlertMail::SETTING);
