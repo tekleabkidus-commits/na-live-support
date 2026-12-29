@@ -52,7 +52,9 @@ function runDay(string $tenantId, string $customerId, array $cases): array
         DB::table('events')->insert(['id' => $eventId, 'tenant_id' => $tenantId, 'name' => 'message.received', 'payload' => json_encode(['tenant_id' => $tenantId, 'message_id' => $messageId, 'conversation_id' => $conversation->identifier(), 'customer_id' => $customerId, 'kind' => 'text'])]);
         (new ClassifyInboundMessage($eventId))->handle(app(InboundClassification::class));
 
-        $row = DB::table('ai_decisions')->where('message_id', $messageId)->where('task', 'classify_message')->first();
+        // A message past rg_min has two rows: its classification, then the override's own. The first is
+        // the one with the policy; by id (C-11), because without an order the database may return either.
+        $row = DB::table('ai_decisions')->where('message_id', $messageId)->where('task', 'classify_message')->orderBy('id')->first();
         $actual[] = json_decode((string) $row->response_payload, true)['policy'];
     }
 

@@ -1512,6 +1512,8 @@ entries:
       (OwnerPhoneAttributionTest) and deletion tombstones (InboundPipelineTest).
       That an owner-phone message then wakes no automatic answer, classification, ticket,
       rule or reply clock: OwnerPhoneNoAutoAnswerTest (2026-12-28).
+      Content with no message kind (contact, location, venue, poll…) is one readable line, and
+      edits/deletes stay in their own chat: InboundRepairTest (2026-12-29).
       Swept to current truth at step 11 (advisor ruling 4).
   - ac_ref: "Doc05 AC-02"
     suite_path: tests/Feature/Telegram/DirectSurfaceTest.php
@@ -1537,6 +1539,8 @@ entries:
       Owner-assisted live walk. The connection-lifecycle machinery is proven against
       fixtures + the REAL captured connection updates (ConnectionLifecycleTest, EC-11);
       the LIVE staged walk is owner-assisted-BLOCKED (S23 step 6 ruling).
+      The paused, revoked and 10-minute alerts reach the bell and the red banner:
+      ConnectionAlertsTest, telegram-connection-alerts.spec.ts (2026-12-29).
     gap: >-
       Owner-assisted-BLOCKED. Unblocker: a dedicated staging Business account (Premium,
       spare device) that can be freely paused and revoked — per Doc 05 §21. The staging
@@ -2409,7 +2413,7 @@ entries:
     owner: platform-engineering
     status: covered
     justification: >-
-      FLIPPED AT THE S11 BATCH-C CHECKPOINT (advisor-ordered; the registry lagged its suite): the suite landed at step 5 (988f628) — FR-08 order fixtures (fixtures/routing/fr08-order.json), every precedence proven from the record's own steps, RG finality, boost ordering, the starvation exemption (StarvationCapPropertyTest, step 1 a904e14).
+      FLIPPED AT THE S11 BATCH-C CHECKPOINT (advisor-ordered; the registry lagged its suite): the suite landed at step 5 (988f628) — FR-08 order fixtures (fixtures/routing/fr08-order.json), every precedence proven from the record's own steps, RG finality, boost ordering, the starvation exemption (StarvationCapPropertyTest, step 1 a904e14). RG finality UNDER AN ENGINE ERROR (N-11 wins over FS-04, ADR 0036): tests/Feature/Routing/RgParkFinalityTest.php — parking never moves a ticket out of the is_rg queue, an RG case parks in the RG queue, a failed RG check moves nothing that has a queue.
   - ac_ref: "Doc11 AC-02"
     suite_path: tests/Feature/Routing/RoundRobinSpliceTest.php
     type: automated

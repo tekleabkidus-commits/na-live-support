@@ -8,6 +8,7 @@
 // attribution ("set by Dawit") — surveillance theater is not the point;
 // routing truth is.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import type { ConnectionAlert } from '../Telegram/ConnectionAlerts.vue';
 
 const props = defineProps<{
     t: Record<string, string>;
@@ -37,6 +38,7 @@ let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 // control already owns.
 const emit = defineEmits<{
     (e: 'staleness', payload: { stale: number | null; pending: boolean }): void;
+    (e: 'connection-alerts', alerts: ConnectionAlert[]): void;
 }>();
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
@@ -125,6 +127,7 @@ type StatusAnswer = {
     status?: string;
     reason?: string | null;
     set_by_name?: string | null;
+    connection_alerts?: ConnectionAlert[]; // Doc 05 FR-09: the red banner is for everyone
 };
 
 // The server's answer is the truth about routing. The page takes it over —
@@ -160,7 +163,10 @@ async function beat(): Promise<void> {
         }).catch(() => null);
         if (!response?.ok) return;
         const body = (await response.json().catch(() => null)) as StatusAnswer | null;
-        if (body !== null) takeTruth(body, asked);
+        if (body !== null) {
+            takeTruth(body, asked);
+            emit('connection-alerts', body.connection_alerts ?? []);
+        }
         return;
     }
     const response = await post('/inbox/status/heartbeat').catch(() => null);
@@ -172,6 +178,7 @@ async function beat(): Promise<void> {
             stale: body.projector_stale_seconds ?? null,
             pending: body.projector_pending ?? false,
         });
+        emit('connection-alerts', body.connection_alerts ?? []);
     }
 }
 

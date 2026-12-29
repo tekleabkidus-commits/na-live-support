@@ -1,0 +1,31 @@
+Running 17 gates (registries/gates.yaml order):
+-----------------------------------------------------------------
+  registry-check            PASS
+  string-lint               PASS
+  no-channel-conditionals   PASS
+  migration-safety          PASS
+  permission-mapping        PASS
+  audit-coverage            PASS
+  traceability              PASS
+  isolation-suite           PASS
+         WARN  Tests\Isolation\OctaneConnectionLifecycleTest
+         WARN  Tests\Isolation\OutboxChaosTest
+  log-scrubber              PASS
+  event-catalog             PASS
+  gate-skip-guard           PASS
+  adapter-conformance       PASS
+  ticket-status-writer      PASS
+  bundle-budget             FAIL
+      ci/bundle-budget.sh: line 37: python3: command not found
+  widget-bundle-budget      FAIL
+      ci/widget-bundle-budget.sh: line 30: node: command not found
+  widget-vocabulary         PASS
+  sms-no-free-text          PASS
+-----------------------------------------------------------------
+Gate summary: 15 passed, 2 failed, 0 skipped.
+FAILED: bundle-budget widget-bundle-budget
+
+--- the two bundle gates, run on the host after a real front-end build ---
+bundle-budget: PASS (source: build)
+bundle-budget: measured from the container build
+widget-bundle-budget: PASS (loader 3526 B, core 26300 B gz; help/forms lazy)

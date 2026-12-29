@@ -1204,11 +1204,11 @@ FR-09: a business connection became active (admin-confirmed, SEC-04, or resumed 
 
 ## `telegram.connection.notified`
 
-FR-09/FS-04: an admin notification for a paused|revoked transition; delivery is immediate or digest (flap damping >3/hour), the STATE stays truthful either way.
+FR-09/FS-04: an admin notification for a paused|revoked transition, or (SEC-04) state pending once an account waited 10 minutes for confirmation; delivery is immediate or digest (flap damping >3/hour), the STATE stays truthful either way.
 
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `connection_id`, `state`, `delivery`
-- **Producers:** Doc05/ConnectionLifecycle
+- **Producers:** Doc05/ConnectionLifecycle, Doc05/ConnectionWatch
 - **Consumers:** Doc07/Inbox
 
 ## `telegram.connection.paused`

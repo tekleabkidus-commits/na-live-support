@@ -136,6 +136,18 @@ it('kill switches (FR-18/US-07/AC-08 bannered): the grid page; a flip WITHOUT co
     expect($this->actingAs($actor, 'staff')->getJson('https://localhost/admin/ai/banner')->json('off'))->toBe([]);
 });
 
+it('SEC-05/C-11: two flips in the same second — the list of recent flips shows the LATER one first', function (): void {
+    [$tenant] = copilotScene();
+    $admin = backofficeActor(['ai.killswitch']);
+    foreach ([true, false] as $off) {
+        $this->actingAs($admin, 'staff')->postJson('https://localhost/admin/ai/kill-switches/flip', ['surface' => 'chatbot', 'channel' => 'telegram', 'off' => $off, 'reason' => 'incident drill', 'confirm' => true])->assertOk();
+    }
+    asTenant($tenant, fn () => expect(DB::table('audit_log')->where('action_key', 'ai.killswitch.changed')->distinct()->count('created_at'))->toBe(1)); // or this proves nothing
+
+    $this->actingAs($admin, 'staff')->get('https://localhost/admin/ai/kill-switches')->assertOk()
+        ->assertInertia(fn ($a) => $a->has('audit', 2)->where('audit.0.off', false)->where('audit.1.off', true));
+});
+
 it('permissions: every Backoffice door is gated by its closed key — a viewer without it gets 403; publishing a persona version with only ai.guardrails.edit is refused by the kind re-check', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = copilotScene();
     $nobody = backofficeActor([]);

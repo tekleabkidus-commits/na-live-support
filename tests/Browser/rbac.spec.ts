@@ -248,6 +248,8 @@ test.describe('§13 — accessibility, both themes, both languages', () => {
             .first()
             .getAttribute('href');
         await page.goto(editHref ?? '/admin/roles');
+        // The next line reads once and does not wait: the matrix must be drawn first.
+        await expect(page.getByTestId('matrix-cell-tickets.view')).toBeVisible();
 
         // aria-checked on module select-alls; a partially-selected module is
         // literally "mixed".

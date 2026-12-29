@@ -1,0 +1,89 @@
+SABOTAGE delete: chat scope removed
+  ⨯ it FR-12: a delete marks the message of ITS chat, never the same nu… 0.23s  
+  Tests:    1 failed, 30 passed (92 assertions)
+SABOTAGE delete: only the current connection id
+  ⨯ it FR-12: a delete still finds its message after the same account r… 0.19s  
+  Tests:    1 failed, 30 passed (92 assertions)
+SABOTAGE SEC-04: paused routes without confirmation
+  ⨯ it SEC-04: a paused connection that nobody ever confirmed does NOT…  0.22s  
+  Tests:    1 failed, 30 passed (91 assertions)
+SABOTAGE edit: chat scope removed
+  ⨯ it FR-12: an edit still edits, in its own chat only                  0.19s  
+  Tests:    1 failed, 30 passed (91 assertions)
+SABOTAGE edit: account line ignored
+  ⨯ it FR-21: the same number on another support account in the SAME ch… 0.21s  
+  ⨯ it FR-21: a customer message never replaces a staff reply that went… 0.20s  
+  Tests:    2 failed, 29 passed (91 assertions)
+SABOTAGE older update applied
+  ⨯ it FR-09: an OLDER connection update that is tried again later does… 0.15s  
+  Tests:    1 failed, 30 passed (92 assertions)
+SABOTAGE bell: once-per-wait removed
+  ⨯ it SEC-04: a connection waiting for confirmation longer than 10 min… 0.34s  
+  Tests:    1 failed, 14 passed (54 assertions)
+SABOTAGE bell: digest damping removed
+  ⨯ it FS-04: a connection that keeps switching rings once more as "uns… 0.26s  
+  Tests:    1 failed, 14 passed (56 assertions)
+
+# The review points A-H (2026-12-29), each repair removed alone:
+
+== A: staff banner without the accepted check
+  ⨯ it SEC-04: an account nobody ever accepted is not shown to the staf… 0.21s
+  ⨯ it SEC-04: an account nobody ever accepted is not shown to the staf… 0.19s
+  Tests:    2 failed, 56 passed (201 assertions)
+
+== A: a paused stranger cannot be rejected
+  ⨯ it SEC-04/EC-01: a read-only account nobody accepted can be rejecte… 0.18s
+  Tests:    1 failed, 57 passed (210 assertions)
+
+== A: an ACCEPTED paused account can be rejected
+  ⨯ it SEC-04/EC-01: a read-only account nobody accepted can be rejecte… 0.32s
+  Tests:    1 failed, 57 passed (211 assertions)
+
+== B: our own account waits ten minutes for the bell
+  ⨯ it SEC-04: our own account that comes back and waits stays red, and… 0.50s
+  ⨯ it SEC-04: our own account that comes back and waits stays red, and… 0.51s
+  Tests:    2 failed, 56 passed (213 assertions)
+
+== C: the retry does not finish the steps
+  ⨯ it FS-05: a try that saved the message and then failed is FINISHED…  0.25s
+  ⨯ it FS-05: "Re-drive" finishes such a message too                     0.29s
+  Tests:    2 failed, 56 passed (210 assertions)
+
+== C: re-drive does not finish the steps
+  ⨯ it FS-05: "Re-drive" finishes such a message too                     0.17s
+  Tests:    1 failed, 57 passed (213 assertions)
+
+== C: an old message takes the end of the burst
+  ⨯ it EC-01: a finished old message does not become the end of the bur… 0.23s
+  Tests:    1 failed, 57 passed (211 assertions)
+
+== C: a stored photo is fetched again
+  ⨯ it EC-01: a finished old message does not become the end of the bur… 0.23s
+  Tests:    1 failed, 57 passed (212 assertions)
+
+== D: an edit looks at one connection id only
+  ⨯ it FR-12: after a reconnect an edit still edits the old message, an… 0.30s
+  Tests:    1 failed, 57 passed (213 assertions)
+
+== E: re-drive keeps the old connection id
+  ⨯ it FS-05: a parked message of an account that reconnected is re-dri… 0.19s
+  Tests:    1 failed, 57 passed (211 assertions)
+
+== E: re-drive takes any account
+  ⨯ it FR-21: the same number on another support account in the SAME ch… 0.20s
+  ⨯ it FR-21: a customer message never replaces a staff reply that went… 0.27s
+  ⨯ it FS-05: a parked message whose account is not connected is refuse… 0.29s
+  Tests:    3 failed, 55 passed (208 assertions)
+
+== F: short last pause
+  ⨯ it FS-05: both inbound steps are tried three times with growing pau… 0.07s
+  Tests:    1 failed, 57 passed (207 assertions)
+
+== G: bell for an account nobody accepted
+  ⨯ it SEC-04: a paused connection nobody confirmed gets the 10-minute…  0.31s
+  ⨯ it FR-09: no bell says "disconnected" or "paused" about an account…  0.20s
+  Tests:    2 failed, 56 passed (213 assertions)
+
+== H: the cut has no sign
+  ⨯ it a long poll keeps every answer, and a value that is cut says so   0.23s
+  Tests:    1 failed, 57 passed (212 assertions)
