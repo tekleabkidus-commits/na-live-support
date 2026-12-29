@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Domain\Inbox\ReadModels\SystemViews;
+use App\Domain\Inbox\ReadModels\ViewRecovery;
 use App\Domain\Inbox\ReadModels\ViewZsets;
 use App\Support\Tenancy\PlatformActor;
 use App\Support\Tenancy\PlatformConnection;
@@ -27,7 +28,8 @@ use Illuminate\Support\Facades\Log;
  * member) is drift: logged loudly with the view key and both diffs, counted
  * on the `inbox.consistency.drift` metric, and the command exits non-zero so
  * a scheduled staging run pages (Doc 18's alerting rides the log + exit
- * code, its own precedent).
+ * code, its own precedent). The drifted view is then REPAIRED in place from
+ * the direct query (ViewRecovery::reconcile) — alerted first, mended second.
  *
  * Per-user views are checked for every user that HAS a materialized set (the
  * lazy posture — a set that was never built cannot drift; the projector
@@ -37,7 +39,7 @@ final class InboxConsistencyCheck extends Command
 {
     protected $signature = 'inbox:consistency-check {--tenant= : one tenant id (default: every active tenant)}';
 
-    protected $description = 'NFR-07: compare every inbox view ZSET against its direct scoped query; alert on drift';
+    protected $description = 'NFR-07: compare every inbox view ZSET against its direct scoped query; alert on drift, then repair it';
 
     public function handle(TenantContext $context, ViewZsets $zsets): int
     {
@@ -120,6 +122,15 @@ final class InboxConsistencyCheck extends Command
             'direct_count' => count($truth),
             'metric' => 'inbox.consistency.drift',
         ]);
+
+        // REPAIR (owner ruling on this repair job): the drift is alerted
+        // above AND mended here, in place — the exit code still says a view
+        // had drifted, so the alarm rings; the next run finds it whole.
+        /** @var list<object{id: string, sort_at: string|null}> $truthRows */
+        $truthRows = SystemViews::directQuery($view, $userId)->get()->all();
+        $recovery = app(ViewRecovery::class);
+        $recovery->reconcile($viewKey, $truthRows);
+        $recovery->markBuilt($viewKey);
 
         return 1;
     }
