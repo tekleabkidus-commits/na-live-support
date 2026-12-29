@@ -1,0 +1,668 @@
+The isolation, foundation and contract folders on the final state, and the customer export tests.
+2 failed: CustomerExportTest needs the PHP zip extension, which this machine does not have (GitHub's image has it).
+
+   PASS  Tests\Feature\Foundation\ColdSummaryRetentionTest
+  ✓ it stamps every lifecycle timestamp from its single writer, in DB t… 1.34s
+  ✓ it accrues in full inside the retention window and cold beyond it (… 0.04s
+  ✓ it moves the boundary when the platform changes the retention setti… 0.05s
+  ✓ it never cold-summarises a tenant that is not suspended, however ol… 0.03s
+  ✓ it resolves a suspended tenant with NO suspended_at to full accrual… 0.04s
+  ✓ it keeps exactly count + last pointer, per channel, atomically (BR-… 0.04s
+  ✓ it refuses to record with no tenant bound                            0.02s
+   PASS  Tests\Feature\Foundation\CursorPaginationTest
+  ✓ it walks an entire collection in strictly ascending UUIDv7 order wi… 0.05s
+  ✓ it shapes the page as data + next_cursor, with next_cursor null on…  0.03s
+  ✓ it rejects offset-family parameters BY NAME (C-05: offset paginatio… 0.02s
+  ✓ it rejects offset-family parameters BY NAME (C-05: offset paginatio… 0.02s
+  ✓ it rejects offset-family parameters BY NAME (C-05: offset paginatio… 0.02s
+  ✓ it rejects a limit above 100, below 1, or non-integer with ('101')   0.03s
+  ✓ it rejects a limit above 100, below 1, or non-integer with ('0')     0.02s
+  ✓ it rejects a limit above 100, below 1, or non-integer with ('-5')    0.02s
+  ✓ it rejects a limit above 100, below 1, or non-integer with ('abc')   0.02s
+  ✓ it rejects a limit above 100, below 1, or non-integer with ('3.5')   0.02s
+  ✓ it rejects a cursor this API never issued with ('not-base64!!!')     0.02s
+  ✓ it rejects a cursor this API never issued with ('aGVsbG8')           0.03s
+  ✓ it rejects a cursor this API never issued with ('djE6bm90LWEtdXVpZA… 0.02s
+  ✓ it renders pagination misuse as a 400 invalid_pagination problem (C… 0.03s
+  ✓ it keeps the cursor opaque: the row id never appears in the cursor…  0.03s
+   PASS  Tests\Feature\Foundation\EnvelopeMetadataTest
+  ✓ it packet #3 (1): a publish WITHOUT metadata is byte-compatible — N… 0.05s
+  ✓ it packet #3 (2): envelope metadata lands on the outbox row and the… 0.05s
+  ✓ it packet #3 (3), the smuggled-key control: automation_depth INSIDE… 0.03s
+   PASS  Tests\Feature\Foundation\FeatureRegistryTest
+  ✓ it enumerates every registered flag with the full schema Doc 16 ren… 0.03s
+  ✓ it resolves a registered flag to its default for the bound tenant    0.03s
+  ✓ it throws on an unregistered flag — shadow flags cannot ship         0.03s
+  ✓ it throws MissingTenantContext when no tenant is bound — a flag dec… 0.03s
+  ✓ it scopes flag decisions per tenant: activating for tenant A change… 0.03s
+  ✓ it never lets a registered flag key appear in a migration (N-19: fl… 0.03s
+   PASS  Tests\Feature\Foundation\I18nFallbackTest
+  ✓ it renders EVERY shipped key in Amharic: no key leakage, telemetry…  0.22s
+  ✓ it falls back user → TENANT DEFAULT → English, in that order (C-08)  0.04s
+  ✓ it records telemetry per key and locale when a hop misses, then ser… 0.03s
+  ✓ it dedupes telemetry per process so a hot loop cannot flood the log… 0.03s
+  ✓ it returns the key and records EVERY hop when nothing can serve it   0.03s
+  ✓ it is the translator actually bound — the chain is not an opt-in he… 0.03s
+   PASS  Tests\Feature\Foundation\ManagedHostConfigTest
+  ✓ it keeps the log scrubber on the channels the platform adds          0.07s
+  ✓ it keeps storage errors loud, private links signed for the bucket,…  0.10s
+  ✓ it uses the managed WebSockets address for the browser and the serv… 0.05s
+  ✓ it leaves the Docker addresses as they were                          0.02s
+  ✓ it picks the hosted scanner, the in-app allowlist and the edge addr… 0.06s
+  ✓ it does not serve tenants with the owner login the platform injects  0.05s
+  ✓ it speaks TLS to both caches when the platform asks for it           0.05s
+  ✓ it starts with nothing attached yet, so that ops:doctor can name wh… 0.14s
+  ✓ it logs to the platform in every process, although the build saved…  0.88s
+   PASS  Tests\Feature\Foundation\OpsAlertsTest
+  ✓ it sends one email when a problem starts and one when it ends, not…  0.79s
+  ✓ it writes in English and Amharic, with the sentence of the check     0.13s
+  ✓ it after a cache restart never says "solved" wrongly, and never los… 0.45s
+  ✓ it still tells it once when the queue cache itself is away, and whe… 0.35s
+  ✓ it tries again when an email could not be sent                       0.37s
+  ✓ it never calls a fault solved because it became old, and tells the…  0.27s
+  ✓ it does not call a lost reply solved because an older one of the ch… 0.31s
+  ✓ it remembers nothing as told when the email only goes into the log   0.22s
+  ✓ it tells about the scanner a minute later when the email could not…  0.19s
+  ✓ it runs as a real process, the way the scheduler starts it           4.36s
+  ✓ it waits two minutes after a start                                   0.14s
+  ✓ it asks the paid scanner once an hour, and says nothing about it in… 0.36s
+  ✓ it closes the line of something that is gone, but not when it could… 0.22s
+  ✓ it still tells everything when a service takes the call and never…  16.40s
+  ✓ it still tells everything when a service takes the call and never a… 8.40s
+  ✓ it still tells everything when a service takes the call and never a… 6.39s
+  ✓ it still tells everything when a service takes the call and never a… 4.39s
+  ✓ it still tells everything when a service takes the call and never a… 9.38s
+  ✓ it still tells everything when a service takes the call and never…  10.33s
+  ✓ it still tells everything when a service takes the call and never a… 8.41s
+  ✓ it still tells everything when a service takes the call and never a… 9.27s
+  ✓ it does not wait for a query that is locked out                      5.39s
+  ✓ it does not wait long for Telegram                                   1.03s
+  ✓ it is stopped by the operating system when nothing else helps, and…  5.38s
+  ✓ it does not blame a service when a deploy stopped the run            5.31s
+  ✓ it sends an email when the database can only be read, and leaves no… 8.72s
+  ✓ it sends one email about a database that hangs for a moment, and on… 9.42s
+  ✓ it waits with its email until the end when our own side was slow, a… 0.25s
+  ✓ it tells it again when the same fault has become much bigger: with…  0.34s
+  ✓ it tells it again when the same fault has become much bigger: with…  0.33s
+  ✓ it tells the next fault after most of the last one went away by its… 0.24s
+  ✓ it tells the first number after a time when nobody could count       0.23s
+  ✓ it says what it had no time for, and calls none of it solved         0.19s
+  ✓ it asks a service that failed once more in the same run              0.18s
+  ✓ it asks Telegram once more too, and tells it when both answers were… 0.11s
+  ✓ it asks Telegram once more too, and tells it when both answers were… 0.13s
+  ✓ it calls a phone solved only when somebody has confirmed it again,…  0.28s
+  ✓ it does not send an email every minute when the mail server takes i… 0.63s
+  ✓ it tells it when a part stops again after a "solved" that nobody co… 0.31s
+  ✓ it tries again in a minute when the mail server refused the email    0.57s
+  ✓ it tells a new fault of the same phone with dataset "disconnected,…  0.26s
+  ✓ it tells a new fault of the same phone with dataset "paused, then d… 0.25s
+  ✓ it does not blame a service because of a cache that could not forge… 0.10s
+  ✓ it gives a cache back what it lost, so that the other one may fail…  0.32s
+  ✓ it does not believe a cache that kept old news                       0.29s
+  ✓ it forgets what it held back about a part that is gone               0.18s
+  ✓ it sends four emails in an hour about something that goes on and of… 1.58s
+  ✓ it tells about a newer parked message although an older one is stil… 0.35s
+  ✓ it writes what Telegram said in Amharic too, and promises no email…  0.13s
+  ✓ it sends nothing without an address, and tells it when there is one  0.25s
+  ✓ it is a registered setting of the platform, and no company can read… 0.04s
+  ✓ it runs every minute, after everything else, with a lock that ends…  0.04s
+   PASS  Tests\Feature\Foundation\OpsDoctorMessageLinesTest
+  ✓ it ops:doctor tells all five faults, and never who the customer is…  0.13s
+  ✓ it is content when all is well, and changes nothing by looking       0.07s
+  ✓ it waiting replies: with dataset "queued for 6 minutes"              0.05s
+  ✓ it waiting replies: with dataset "queued for 4 minutes: not late ye… 0.05s
+  ✓ it waiting replies: with dataset "queued for 2 minutes"              0.05s
+  ✓ it waiting replies: with dataset "one lost two days ago, and one th… 0.06s
+  ✓ it waiting replies: with dataset "lost two days ago, and nobody can… 0.05s
+  ✓ it waiting replies: with dataset "one lost two days ago, and a new…  0.05s
+  ✓ it waiting replies: with dataset "a newer reply of this chat was se… 0.05s
+  ✓ it waiting replies: with dataset "the customer has just opened an o… 0.05s
+  ✓ it waiting replies: with dataset "to be tried again, but nobody did… 0.07s
+  ✓ it waiting replies: with dataset "to be tried again in two minutes"  0.05s
+  ✓ it waiting replies: with dataset "old, but tried again a minute ago… 0.05s
+  ✓ it waiting replies: with dataset "another reply of this chat is bei… 0.05s
+  ✓ it waiting replies: with dataset "another reply of this chat was tr… 0.05s
+  ✓ it waiting replies: with dataset "the second part of a text whose f… 0.06s
+  ✓ it waiting replies: with dataset "the second part of a text whose f… 0.05s
+  ✓ it waiting replies: with dataset "a reply behind a text part that f… 0.05s
+  ✓ it waiting replies: with dataset "a reply behind a text part that f… 0.05s
+  ✓ it waiting replies: with dataset "a blocked chat"                    0.05s
+  ✓ it waiting replies: with dataset "a company that is stopped"         0.05s
+  ✓ it waiting replies: with dataset "lost two days ago, in a company t… 0.06s
+  ✓ it waiting replies: with dataset "one being tried, and one lost in…  0.06s
+  ✓ it waiting replies: with dataset "a company that was started again…  0.05s
+  ✓ it messages without a ticket: with dataset "none after 6 minutes"    0.05s
+  ✓ it messages without a ticket: with dataset "none after 4 minutes"    0.05s
+  ✓ it messages without a ticket: with dataset "a message of yesterday,… 0.06s
+  ✓ it messages without a ticket: with dataset "a message of three days… 0.05s
+  ✓ it messages without a ticket: with dataset "an old message, and a n… 0.05s
+  ✓ it messages without a ticket: with dataset "an open ticket"          0.05s
+  ✓ it messages without a ticket: with dataset "resolved after the mess… 0.05s
+  ✓ it messages without a ticket: with dataset "resolved before the mes… 0.06s
+  ✓ it messages without a ticket: with dataset "resolved before the mes… 0.05s
+  ✓ it messages without a ticket: with dataset "closed as spam after th… 0.05s
+  ✓ it messages without a ticket: with dataset "the ticket of another c… 0.05s
+  ✓ it messages without a ticket: with dataset "a blocked customer"      0.05s
+  ✓ it messages without a ticket: with dataset "a blocked chat"          0.05s
+  ✓ it messages without a ticket: with dataset "a message kept apart fo… 0.06s
+  ✓ it messages without a ticket: with dataset "a company that is stopp… 0.05s
+  ✓ it messages without a ticket: with dataset "AI is on and nobody ans… 0.05s
+  ✓ it messages without a ticket: with dataset "AI is on and answered"   0.06s
+  ✓ it messages without a ticket: with dataset "AI is off, and an answe… 0.05s
+  ✓ it messages without a ticket: with dataset "AI answered, and was sw… 0.06s
+  ✓ it messages without a ticket: with dataset "AI is on, but the answe… 0.05s
+  ✓ it messages without a ticket: with dataset "AI is on, and only a no… 0.05s
+  ✓ it messages without a ticket: with dataset "AI is on and said only…  0.05s
+  ✓ it messages without a ticket: with dataset "AI is on and stopped sp… 0.05s
+  ✓ it parked messages: with dataset "one waits for a person"            0.04s
+  ✓ it parked messages: with dataset "it was driven again"               0.05s
+  ✓ it parked messages: with dataset "a company that is stopped"         0.04s
+  ✓ it parked messages: with dataset "one that nobody can read, for 25…  0.05s
+  ✓ it parked messages: with dataset "an old one, and one of today"      0.04s
+  ✓ it parked messages: with dataset "an old one here, and one of today… 0.04s
+  ✓ it says how many messages are parked, and when the newest came, on…  0.05s
+  ✓ it waiting tickets: with dataset "the queue has no members"          0.04s
+  ✓ it waiting tickets: with dataset "the only member is Away"           0.05s
+  ✓ it waiting tickets: with dataset "Online, but not in this queue"     0.04s
+  ✓ it waiting tickets: with dataset "Online, but the account is closed… 0.05s
+  ✓ it waiting tickets: with dataset "one of two members is Online"      0.05s
+  ✓ it waiting tickets: with dataset "a member through a team is Online… 0.06s
+  ✓ it waiting tickets: with dataset "a member for a limited time whose… 0.05s
+  ✓ it waiting tickets: with dataset "every ticket has somebody or is f… 0.05s
+  ✓ it waiting tickets: with dataset "a company that is stopped"         0.04s
+  ✓ it Telegram account: with dataset "active"                           0.04s
+  ✓ it Telegram account: with dataset "paused"                           0.05s
+  ✓ it Telegram account: with dataset "connected again, and waits 11 mi… 0.04s
+  ✓ it Telegram account: with dataset "connected again, and waits 9 min… 0.04s
+  ✓ it Telegram account: with dataset "connected again, but does not al… 0.04s
+  ✓ it Telegram account: with dataset "disconnected for 23 hours"        0.04s
+  ✓ it Telegram account: with dataset "disconnected for 25 hours, perha… 0.05s
+  ✓ it Telegram account: with dataset "disconnected today, and once bef… 0.04s
+  ✓ it Telegram account: with dataset "disconnected and connected again… 0.04s
+  ✓ it Telegram account: with dataset "disconnected, and active only at… 0.04s
+  ✓ it Telegram account: with dataset "a stranger who waits for a yes"   0.04s
+  ✓ it Telegram account: with dataset "somebody we never said yes to"    0.04s
+  ✓ it Telegram account: with dataset "somebody we never said yes to, w… 0.05s
+  ✓ it Telegram account: with dataset "a bot no longer in use"           0.04s
+  ✓ it Telegram account: with dataset "a company that is stopped"        0.04s
+  ✓ it gives each Telegram account a line of its own, so an old fault d… 0.04s
+   PASS  Tests\Feature\Foundation\OpsDoctorTest
+  ✓ database → it really saves something to the database, takes it back… 0.07s
+  ✓ database → it says it when the database can only be read             0.03s
+  ✓ database → it says it when the disk of the database is full          0.04s
+  ✓ database → it is happy with the real roles, tables and row security  0.05s
+  ✓ database → it names the setting for a pooler address, a combined ad… 0.03s
+  ✓ database → it believes the client, not the server, about encryption… 0.17s
+  ✓ database → it believes the client, not the server, about encryption… 0.08s
+  ✓ database → it believes the client, not the server, about encryption… 0.07s
+  ✓ database → it believes the client, not the server, about encryption… 0.08s
+  ✓ database → it says STOP when one table is not separated by company   0.03s
+  ✓ database → it notices an update that has not run                     0.03s
+  ✓ caches → it refuses one cache under two names                        0.03s
+  ✓ caches → it refuses a queue cache that may throw work away           0.03s
+  ✓ caches → it says which settings to check when a cache is away        0.03s
+  ✓ other services → it tells a wrong search key from a search service…  0.03s
+  ✓ other services → it saves, reads and deletes a real file, and refus… 0.06s
+  ✓ other services → it trusts a scanner only when it passes a harmless… 0.03s
+  ✓ other services → it finds the test virus with the real clamd         0.03s
+  ✓ other services → it names the missing scanner key                    0.02s
+  ✓ other services → it logs in to the mail server without sending, and… 0.04s
+  ✓ other services → it notices WebSockets that are away or not attache… 0.03s
+  ✓ processes → it tells a process that runs from one that stopped and…  0.03s
+  ✓ processes → it never lets a sign of life stop the process that give… 0.03s
+  ✓ processes → it is given by the scheduler every minute                0.03s
+  ✓ processes → it notices events that are stuck                         0.05s
+  ✓ it says nothing while a number moves around its limit with dataset…  0.04s
+  ✓ it says nothing while a number moves around its limit with dataset…  0.04s
+  ✓ safety → it lists every wrong main setting by name                   0.02s
+  ✓ safety → it notices a log without the cleaner                        0.02s
+  ✓ safety → it warns when AI, SMS or website chat is not off            0.04s
+  ✓ safety → it is content on Laravel Cloud with the settings the guide… 0.05s
+  ✓ Telegram → it needs the public address first                         0.02s
+  ✓ Telegram → it explains what Telegram says about a bot, and never pr… 0.02s
+  ✓ Telegram → it explains what Telegram says about a bot, and never pr… 0.02s
+  ✓ Telegram → it explains what Telegram says about a bot, and never pr… 0.03s
+  ✓ Telegram → it explains what Telegram says about a bot, and never pr… 0.02s
+  ✓ Telegram → it explains what Telegram says about a bot, and never pr… 0.02s
+  ✓ Telegram → it explains what Telegram says about a bot, and never pr… 0.02s
+  ✓ Telegram → it explains what Telegram says about a bot, and never pr… 0.02s
+  ✓ Telegram → it explains what Telegram says about a bot, and never pr… 0.02s
+  ✓ Telegram → it explains what Telegram says about a bot, and never pr… 0.03s
+  ✓ it prints one sentence per service, counts the problems, and never…  0.09s
+  ✓ it shows the owner only its own sentences, never a log line          0.35s
+   PASS  Tests\Feature\Foundation\PartitionMaintenanceTest
+  ✓ it agrees with the migration about partition names, for the months…  0.06s
+  ✓ it creates only the missing future months, idempotently (EC-10)      0.04s
+  ✓ it drops partitions beyond the 13-month retention, with a logged me… 0.05s
+  ✓ it runs partitions:maintain end-to-end, idempotently                 0.04s
+   PASS  Tests\Feature\Foundation\PartitionMonitorTest
+  ✓ it monitor passes on a healthy window (EC-10)                        0.05s
+  ✓ it monitor goes RED when a future partition is missing, and maintai… 0.06s
+  ✓ it monitor goes RED when any row sits in the DEFAULT partition (EC-… 0.10s
+   PASS  Tests\Feature\Foundation\PlatformHealthTest
+  ✓ it says only "ok", and gives no cookie and nothing to keep           0.05s
+  ✓ it says "bad" with 503 when the workers do not run                   0.04s
+  ✓ it says "bad" with 503 when this process gives no sign of life: wit… 0.04s
+  ✓ it says "bad" with 503 when this process gives no sign of life: wit… 0.04s
+  ✓ it says "bad" with 503 when this process gives no sign of life: wit… 0.04s
+  ✓ it says "bad" when no event moves, but not because of one that nobo… 0.07s
+  ✓ it leaves out what waits for a person: a lost reply, a Telegram acc… 0.05s
+  ✓ it says "bad", and not why, when the database or one of the two cac… 0.03s
+  ✓ it says "bad", and not why, when the database or one of the two cac… 0.04s
+  ✓ it says "bad", and not why, when the database or one of the two cac… 0.03s
+  ✓ it says "bad" when nothing can be saved to the database, and leaves… 0.05s
+  ✓ it asks for a write only when it looks, not each time somebody asks  0.06s
+  ✓ it keeps no connection of the platform login open                    0.05s
+  ✓ it does not say "bad" in the first two minutes after a start         0.03s
+  ✓ it keeps its answer for a moment, so asking often costs nothing      0.06s
+  ✓ it answers one address 60 times a minute, and another one still      0.09s
+  ✓ it leaves its own reason in the log when it reads across companies   0.04s
+  ✓ it reads the age of the machine from the kernel                      0.02s
+   PASS  Tests\Feature\Foundation\PublishOutsideTransactionTest
+  ✓ it FR-15 on a worker: a block and an unblock each reach the outbox…  0.11s
+  ✓ it FR-15 on a worker: a block and an unblock each reach the outbox…  0.11s
+  ✓ it C-09: the SAME block update delivered again adds nothing, also w… 0.12s
+  ✓ it FR-24 on a worker: the window opens AND the event names the assi… 0.24s
+  ✓ it T-03: when the reopened event cannot be saved the window stays e… 0.13s
+  ✓ it FR-25/SEC-03 on a worker: the batch finishes with ONE event and…  0.20s
+  ✓ it T-03: when the bulk event or its audit entry cannot be saved the… 0.18s
+  ✓ it T-03: when the bulk event or its audit entry cannot be saved the… 0.17s
+  ✓ it T-07 on a worker: a one-chunk broadcast reports progress, comple… 0.26s
+  ✓ it T-07 on a worker: past 500 recipients the next chunk IS dispatch… 3.93s
+  ✓ it T-03: when a broadcast event cannot be saved nothing of the repo… 0.27s
+  ✓ it T-03: when a broadcast event cannot be saved nothing of the repo… 0.26s
+  ✓ it FR-17: a broadcast canceled while its last chunk is finishing st… 0.23s
+  ✓ it FR-18 on a web request: unfollowing removes the follower with ON… 0.44s
+  ✓ it T-03: when the unfollow event or audit entry cannot be saved the… 0.13s
+  ✓ it T-03: when the unfollow event or audit entry cannot be saved the… 0.12s
+  ✓ it A-48 on a web request: the first refused vote of the day is refu… 0.45s
+  ✓ it FR-25 /human outside a transaction: the hand-off request reaches… 0.09s
+   PASS  Tests\Feature\Foundation\QuotaTest
+  ✓ it admits under the limit and refuses over it with a 429 naming the… 0.05s
+  ✓ it does not let a refused attempt consume capacity                   0.03s
+  ✓ it raises the internal alert exactly once per window, at 80% (NFR-0… 0.03s
+  ✓ it blocks forward writes and destroys nothing when a limit drops be… 0.03s
+  ✓ it enforces the cumulative storage quota from the durable ledger, i… 0.03s
+  ✓ it persists counters to the ledger and repairs a flushed counter fr… 0.09s
+  ✓ it fails OPEN for staff and CLOSED for public ingestion when meteri… 0.04s
+   WARN  Tests\Feature\Foundation\SettingsApiTest
+  ✓ it lists every setting with its i18n keys and default flag           0.06s
+  ✓ it writes a setting and returns the new version token                0.07s
+  ✓ it returns RFC 9457 problem-details for an unregistered key          0.07s
+  ✓ it returns 422 problem-details with per-field errors on invalid inp… 0.06s
+  ✓ it returns 403 when a tenant surface writes a platform-owned settin… 0.06s
+  ✓ it returns 409 with the winning value on a concurrent write (EC-06)  0.09s
+  ✓ it resets a setting to its registered default                        0.08s
+  ✓ it records the audit entry a mutating route declares                 0.06s
+  - it fails loudly if a declared audit action is not written → The sta… 0.03s
+   PASS  Tests\Feature\Foundation\SettingsEngineTest
+  ✓ it returns the registered default when a tenant has no override      0.04s
+  ✓ it returns the override once written, and the default again after r… 0.04s
+  ✓ it refuses to read or write an unregistered key (FR-07)              0.04s
+  ✓ it refuses a tenant-surface write to a platform-owned setting        0.03s
+  ✓ it validates against the registered rule                             0.03s
+  ✓ it audits every change old to new (FR-07)                            0.03s
+  ✓ it encrypts an encrypted-string at rest and never exposes it in bul… 0.03s
+  ✓ it keeps settings isolated between tenants                           0.04s
+  ✓ it detects a concurrent write, audits both, and signals the loser (… 0.04s
+  ✓ it falls back to the database when Redis is unreachable, and never…  0.04s
+  ✓ it encodes and decodes every registered type                         0.02s
+   PASS  Tests\Feature\Foundation\TenantCacheTest
+  ✓ it prefixes every key with the bound tenant, so two tenants cannot…  0.03s
+  ✓ it is never the source of truth: a lost entry reloads from the load… 0.04s
+  ✓ it refuses a write with no TTL worth the name (C-07: TTL mandatory)… 0.03s
+  ✓ it refuses a write with no TTL worth the name (C-07: TTL mandatory)… 0.03s
+  ✓ it refuses a write with no TTL worth the name (C-07: TTL mandatory)… 0.03s
+  ✓ it refuses a write that does not name its invalidation event (C-07:… 0.03s
+  ✓ it refuses a suffix that tries to smuggle its own prefix             0.03s
+  ✓ it throws MissingTenantContext when no tenant is bound — there is n… 0.03s
+  ✓ it confines the pre-context exception to the t:keymap: namespace     0.02s
+   PASS  Tests\Isolation\AiGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app role denied set per table and privilege…  0.06s
+  ✓ it ADR 0003: app holds no DELETE on any Doc 09 table                 0.03s
+  ✓ it N-01: every Doc 09 table is FORCED row-level security with the t… 0.03s
+  ✓ it the messages lesson: EVERY ai_decisions partition carries its ow… 0.04s
+  ✓ it AiDecisionPartitions: the window is idempotent and a created mon… 0.06s
+  ✓ it flag 2 (countersigned): no ON CONFLICT statement ever targets ai… 0.08s
+   PASS  Tests\Isolation\AutomationGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app denied set per automation table and priv… 0.13s
+  ✓ it N-01: every automation table is FORCED RLS with tenant_isolation… 0.03s
+  ✓ it FR-18 physics (countersign obligation 1): a field key/type/entit… 0.04s
+  ✓ it R-20 control (countersign obligation 4): the activation stamp fi… 0.03s
+  ✓ it RIDER 5 physics (step 13): a destination url, a delivery payload… 0.04s
+   PASS  Tests\Isolation\ConcurrentProvisioningTest
+  ✓ it provisions a tenant through every step and ends active exactly o… 0.09s
+  ✓ it is idempotent when run twice sequentially (EC-05 retry case)      0.09s
+  ✓ it is idempotent when the job is dispatched twice (double-click / q… 0.10s
+  ✓ it refuses to run a job that carries no tenant context (FR-03f)      0.03s
+  ✓ it runs a FAILED step again on retry, so a tenant cannot stay stuck… 0.09s
+  ✓ it halts cleanly between steps when the tenant is suspended mid-fli… 0.09s
+  ✓ it lets exactly one of two concurrent workers claim a step (AC-05)   0.09s
+   PASS  Tests\Isolation\CrossTenantAccessTest
+  ✓ it discovers every tenant-scoped table from the schema rather than…  0.04s
+  ✓ it returns zero rows for direct SQL against another tenant, on ever… 0.10s
+  ✓ it refuses to write a row stamped with another tenant, on every wri… 0.03s
+  ✓ it returns 404 rather than 403 for another tenant's row (SEC-06)     0.04s
+   PASS  Tests\Isolation\CrossTenantDoorsTest
+  ✓ it answers an id of another company like an id that does not exist,… 0.13s
+  ✓ it answers an id of another company like an id that does not exist,… 0.16s
+  ✓ it answers an id of another company like an id that does not exist,… 0.14s
+  ✓ it answers an id of another company like an id that does not exist,… 0.14s
+  ✓ it answers an id of another company like an id that does not exist,… 0.15s
+  ✓ it answers an id of another company like an id that does not exist,… 0.12s
+  ✓ it answers an id of another company like an id that does not exist,… 0.12s
+  ✓ it refuses a bulk request that mixes in a ticket of another company… 0.14s
+   PASS  Tests\Isolation\CustomerGrantPhysicsTest
+  ✓ it R-19b: the app-denied column set of every Doc 08 table matches t… 0.08s
+  ✓ it rg_flag_history is INSERT-ONLY for app — no UPDATE or DELETE at…  0.04s
+  ✓ it DELETE is revoked for app on every customer table, the S20 pair…  0.04s
+  ✓ it the three ordering timestamps carry the clock_timestamp() defaul… 0.04s
+  ✓ it every Doc 08 table has FORCED row-level security with the tenant… 0.05s
+  ✓ it type/value/source and customers.created_source are NOT NULL afte… 0.05s
+  ✓ it the (tenant, type, value) unique index exists on customer_identi… 0.04s
+  ✓ it ADDITION 8: the arbiter is the ONLY non-PK unique index on custo… 0.04s
+  ✓ it THE GRANT DELTA'S REPLACEMENT CONTROL (step-6 countersign): cust… 0.05s
+   PASS  Tests\Isolation\ForgedTenantIdFuzzTest
+  ✓ it ignores forged tenant_id in body, query and header across 500 re… 1.26s
+  ✓ it resolves the same tenant with and without a forged tenant_id      0.05s
+   PASS  Tests\Isolation\GrantPhysicsTest
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.04s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.04s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role DELETE on every tenant-scoped table (BR-02/N… 0.03s
+  ✓ it denies the app role UPDATE on audit_log (N-13: append-only by gr… 0.03s
+  ✓ it refuses an app UPDATE and DELETE on an audit_log row of its own…  0.04s
+  ✓ it denies the app role TRUNCATE on audit_log and tickets (N-05, N-1… 0.03s
+  ✓ it denies the app role TRUNCATE on audit_log and tickets (N-05, N-1… 0.03s
+  ✓ it denies the app role SELECT on the tenant_keys hash column (SEC-0… 0.03s
+  ✓ it ships no timestamp column without a timezone (NFR-08/C-03: every… 0.04s
+  ✓ it keeps after_commit TRUE on the durable queue connection (C-06/EC… 0.04s
+  ✓ it stores no recovery code in a readable form (SEC-03/BR-02/Q6: has… 0.04s
+  ✓ it keeps every credential column out of reach of a plaintext read (… 0.05s
+  ✓ it denies the app role INSERT and UPDATE on messages.created_at, an… 0.04s
+  ✓ it denies the app role INSERT and UPDATE on messages.created_at, an… 0.04s
+  ✓ it keeps the platform role able to write historical rows (retention… 0.03s
+   PASS  Tests\Isolation\InboxGrantPhysicsTest
+  ✓ it R-19b: the app-denied column set of every Doc 07 table matches t… 0.10s
+  ✓ it nothing Doc 07 stores is app-deletable — DELETE denied on all se… 0.03s
+  ✓ it every Doc 07 table carries FORCED row-level security with the te… 0.04s
+  ✓ it the db-time defaults are clock_timestamp(), never now() — pg_att… 0.04s
+  ✓ it row 9 discharged (C2): events is append-only for app — INSERT de… 0.04s
+   PASS  Tests\Isolation\KbGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app role denied set per table and privilege…  0.08s
+  ✓ it AC-07/T-06 physics: kb_article_versions and kb_slug_history carr… 0.04s
+  ✓ it ADR 0003 / STOP-A condition 5: app holds no DELETE on any Doc 10… 0.03s
+  ✓ it N-01: every Doc 10 table and both kb_chunks partitions are FORCE… 0.03s
+  ✓ it STOP-B: kb_chunks is LIST-partitioned by audience into exactly p… 0.03s
+  ✓ it STOP-A condition 3 + FLAG B: the ONLY non-PK unique on kb_chunks… 0.03s
+  ✓ it FLAG-2 / FLAG B static sweep: no ON CONFLICT or upsert() in app/… 0.08s
+   WARN  Tests\Isolation\OctaneConnectionLifecycleTest
+  ✓ it leaves app.tenant_id unset on a fresh connection                  0.04s
+  ✓ it clears the variable when the context is cleared, so a reused con… 0.03s
+  ✓ it makes an unscoped query fail loudly rather than return rows once… 0.03s
+  - it re-applies the variable when a bound connection is re-establishe… 0.02s
+  ✓ it does not touch the database from the connection hook when no ten… 0.03s
+   WARN  Tests\Isolation\OutboxChaosTest
+  ✓ it never publishes an event for a write that rolled back (T-03)      0.03s
+  - it refuses to publish outside a transaction (T-03) → The test harne… 0.02s
+  ✓ it delivers a committed event even though the relay crashed before…  0.09s
+  ✓ it produces one event, not two, when a crashed relay re-processes t… 0.09s
+  ✓ it relays in UUIDv7 order, which is causal order without a wall clo… 0.11s
+  ✓ it reports lag from the OLDEST unrelayed row, so a stuck row is vis… 0.09s
+   PASS  Tests\Isolation\OutboxQueueRefusalTest
+  ✓ it does not mark a row relayed when the queue refused its consumer,… 0.11s
+  ✓ it queues ALL consumers again when only a later one was refused — a… 0.11s
+  ✓ it holds the later events of the SAME company behind a refused row,… 0.13s
+  ✓ it finishes the row it is on when told to stop, and leaves the rest… 0.14s
+  ✓ it outbox:relay stops clean on SIGTERM instead of being killed in t… 0.23s
+  ✓ it outbox:relay stays alive when the database ends its connection (… 3.26s
+  ✓ it keeps working when a row was refused more often than its counter… 0.11s
+  ✓ it lets a refused company rest longer each time, and queues ALL con… 0.12s
+  ✓ it does nothing while another relay is at work — two relays never q… 0.11s
+  ✓ it says for how long another session has held the relay lock, so a…  0.04s
+  ✓ it outbox:relay gives no sign of life and warns while another sessi… 0.03s
+  ✓ it outbox:relay recovers BY ITSELF after the queue cache was away:…  2.77s
+   PASS  Tests\Isolation\PreTenantLookupTest
+  ✓ it resolves the same email in TWO tenants with no tenant bound (Q1:… 0.25s
+  ✓ it is the ONLY pre-tenant path: a direct read of users with no tena… 0.28s
+  ✓ it grants no lasting cross-tenant visibility after it is used        0.24s
+  ✓ it matches an exact address only — it cannot be walked to enumerate… 0.26s
+  ✓ it returns no 2FA secret and no recovery material to the login path  0.27s
+  ✓ it resolves a bearer token with no tenant bound, and refuses a dire… 0.26s
+  ✓ it reports a revoked, expired or disabled-owner token as such rathe… 0.25s
+  ✓ it answers an unknown token with zero rows, indistinguishable from…  0.27s
+  ✓ it keeps both doors owned by the NOLOGIN key_resolver role (ADR 000… 0.03s
+   PASS  Tests\Isolation\RlsCoverageTest
+  ✓ it finds every existing events partition enabled, forced, and polic… 0.04s
+  ✓ it protects partitions the MAINTENANCE COMMAND creates, not only th… 0.04s
+   PASS  Tests\Isolation\RoutingGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app role denied set per table and privilege…  0.09s
+  ✓ it FR-17/BR-06 physics: routing_decisions carries NO app UPDATE gra… 0.05s
+  ✓ it ADR 0003 / FLAG C: app holds no DELETE on departments, teams, qu… 0.03s
+  ✓ it N-01: every Doc 11 table is FORCED row-level security with the t… 0.04s
+  ✓ it FR-03 physics: is_rg is at most one per tenant (partial unique),… 0.04s
+  ✓ it FLAG F / FLAG G: the two stamping triggers exist as PLAIN plpgsq… 0.03s
+   PASS  Tests\Isolation\SequenceAllocatorTest
+  ✓ it allocates 1, 2, 3 … per (tenant, name), and tenants never share…  0.04s
+  ✓ it rolls the counter back with the owning transaction, so the seque… 0.03s
+  ✓ it allocates in a single atomic statement — no app-side read exists… 0.03s
+  ✓ it refuses to allocate outside a transaction (C-01: the owning tran… 0.09s
+  ✓ it throws MissingTenantContext when no tenant is bound               0.02s
+  ✓ it serialises two concurrent allocators on the row lock: no duplica… 1.14s
+   PASS  Tests\Isolation\SlaGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app denied set per SLA/hours/CSAT table and…  0.10s
+  ✓ it N-01 + the delete split: FORCED RLS with tenant_isolation everyw… 0.03s
+  ✓ it BR-03 physics (countersign obligation 1): an UPDATE against a RE… 0.04s
+  ✓ it R-20 control (countersign obligation 4, RIDER 1): warned/breache… 0.04s
+  ✓ it SEC-05 physics (countersign obligation 1): a second response for… 0.04s
+   PASS  Tests\Isolation\SmsGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app denied set per SMS table and privilege i… 0.11s
+  ✓ it N-01 / N-05: every SMS table is FORCED RLS with tenant_isolation… 0.03s
+  ✓ it condition 3 (SEC-01 / C-13): a plaintext or token-shaped credent… 0.03s
+  ✓ it immutable by grant: a version body UPDATE, a gateway driver / is… 0.04s
+  ✓ it the CHECKs bite: a staff opt-out without a reason, a restoration… 0.04s
+  ✓ it the clock facts are the database's: sent_at / delivered_at / ter… 0.05s
+   PASS  Tests\Isolation\SuspendedTenantMatrixTest
+  ✓ it behaves exactly per FR-05 on every entry surface, in every tenan… 0.19s
+  ✓ it shows a non-dismissable banner key when a surface is refused for… 0.04s
+  ✓ it revokes every key when a tenant is archived (FR-05)               0.04s
+   PASS  Tests\Isolation\TelegramGrantPhysicsTest
+  ✓ it R-19b: the app role cannot NAME any DB-time column on a Doc 05 t… 0.08s
+  ✓ it FR-04: bots and menus are archived, never dropped — DELETE denie… 0.04s
+  ✓ it SEC-02 posture: menu versions are INSERT-only for the app — no U… 0.04s
+  ✓ it FR-26: acquisitions are WRITE-ONCE for the app — no UPDATE, no D… 0.04s
+  ✓ it NFR-04: the transition trigger exists, is BEFORE UPDATE, and its… 0.03s
+  ✓ it every Doc 05 table carries FORCED row-level security with the te… 0.04s
+   PASS  Tests\Isolation\TenantBindingSurfacesTest
+  ✓ it binds the console to exactly the tenant named by --tenant (T-05)  0.05s
+  ✓ it refuses a console run with no --tenant BEFORE any model is touch… 0.03s
+  ✓ it gives an unknown --tenant the same TenantNotResolved as every ot… 0.03s
+  ✓ it resumes a stuck provisioning via tenant:provision-retry, idempot… 0.09s
+  ✓ it authorizes a socket channel from the USER record and binds both…  0.05s
+  ✓ it refuses a channel addressed to another tenant, identically to on… 0.05s
+  ✓ it refuses sockets for a suspended tenant — realtime is a staff sur… 0.04s
+   PASS  Tests\Isolation\TenantScopeTest
+  ✓ it filters reads to the bound tenant                                 0.04s
+  ✓ it auto-fills tenant_id on create from the context, never from the…  0.03s
+  ✓ it throws when a tenant-scoped model is read with no bound context   0.04s
+  ✓ it throws when a tenant-scoped model is created with no bound conte… 0.03s
+  ✓ it throws when a model loaded under one tenant is saved under anoth… 0.03s
+  ✓ it scopes the tenants table to the bound tenant so one tenant canno… 0.03s
+  ✓ it refuses to rebind a context that is already bound                 0.03s
+  ✓ it refuses a platform operation while a tenant is bound (SEC-02)     0.04s
+   PASS  Tests\Isolation\TenantTableProtectionTest
+  ✓ it protects every table and partition that has a tenant_id           0.08s
+  ✓ it names each kind of missing protection, on scratch tables          0.05s
+  ✓ it runs the application as a role that row-level security applies t… 0.03s
+   PASS  Tests\Isolation\TicketGrantPhysicsTest
+  ✓ it denies the app role DELETE on every Doc 06 table except ticket_f… 0.04s
+  ✓ it denies the app role DELETE on every Doc 06 table except ticket_f… 0.03s
+  ✓ it denies the app role DELETE on every Doc 06 table except ticket_f… 0.04s
+  ✓ it denies the app role DELETE on every Doc 06 table except ticket_f… 0.03s
+  ✓ it denies the app role DELETE on every Doc 06 table except ticket_f… 0.03s
+  ✓ it denies the app role DELETE on every Doc 06 table except ticket_f… 0.03s
+  ✓ it keeps DELETE on ticket_followers as the one deliberate exception… 0.03s
+  ✓ it denies the app role UPDATE entirely on the immutable stores (SEC… 0.03s
+  ✓ it denies the app role UPDATE entirely on the immutable stores (SEC… 0.04s
+  ✓ it denies the app role INSERT and UPDATE on exactly the tickets DB-… 0.04s
+  ✓ it denies the app role INSERT and UPDATE on exactly the tickets DB-… 0.05s
+  ✓ it fills every DB-time column from clock_timestamp() and never from… 0.04s
+  ✓ it denies the app role INSERT on exactly ticket_merge_snapshots.cre… 0.04s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.04s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.03s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.04s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.03s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.03s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.04s
+  ✓ it enables and FORCEs RLS with a policy on every Doc 06 table with…  0.04s
+  ✓ it refuses an app insert that NAMES created_at, and an app update t… 0.04s
+  ✓ it refuses an app DELETE behaviourally, not only in the catalog (BR… 0.03s
+   PASS  Tests\Isolation\TicketNumberingConcurrencyTest
+  ✓ it gives 100 concurrent creates 100 unique numbers, with zero dupli… 0.74s
+  ✓ it answers a contention spike with backpressure and NEVER a duplica… 2.10s
+  ✓ it lets a rolled-back create take its number with it — gaps are acc… 0.12s
+   PASS  Tests\Isolation\TicketOpenFamilyInvariantTest
+  ✓ T-02: every open-family pair on one conversation is refused by the…  0.07s
+  ✓ FR-10: resolved, closed and spam are NOT open-family — they coexist… 0.04s
+  ✓ FR-21: linked_work rows are exempt from the index — the one sanctio… 0.04s
+  ✓ AC-02: the direct-SQL bypass fails on the index even for the RLS-by… 0.10s
+   PASS  Tests\Isolation\TwoLayerIndependenceTest
+  ✓ it contains cross-tenant reads with the Eloquent scope REMOVED (RLS… 0.05s
+  ✓ it contains cross-tenant reads with RLS PERMITTING the other tenant… 0.04s
+   PASS  Tests\Isolation\WidgetGrantPhysicsTest
+  ✓ it R-19b/ADR-0003: the app denied set per widget table and privileg… 0.08s
+  ✓ it N-01: every widget tenant table is FORCED RLS with tenant_isolat… 0.03s
+  ✓ it FR-20 / Doc 02 physics: a config-version UPDATE and a widgets ke… 0.07s
+   PASS  Tests\Contract\AdapterConformance\FakeAdapterConformanceTest
+  ✓ normalization maps every contract field                              0.04s
+  ✓ dedupe key is stable for identical payloads                          0.02s
+  ✓ dedupe keys differ across distinct payloads                          0.02s
+  ✓ normalization is pure per item and never reorders                    0.02s
+  ✓ channel timestamp survives as metadata                               0.02s
+  ✓ an adapter cannot emit an internal note                              0.02s
+  ✓ send success reports state sent                                      0.03s
+  ✓ error classification matches the frozen table                        0.02s
+  ✓ capability matrix gates every operation                              0.03s
+  ✓ health answers with the contract shape                               0.03s
+  ✓ send paths accept only deliverable payloads                          0.03s
+   PASS  Tests\Contract\AdapterConformance\MinimalAdapterConformanceTest
+  ✓ normalization maps every contract field                              0.04s
+  ✓ dedupe key is stable for identical payloads                          0.02s
+  ✓ dedupe keys differ across distinct payloads                          0.02s
+  ✓ normalization is pure per item and never reorders                    0.03s
+  ✓ channel timestamp survives as metadata                               0.03s
+  ✓ an adapter cannot emit an internal note                              0.02s
+  ✓ send success reports state sent                                      0.03s
+  ✓ error classification matches the frozen table                        0.02s
+  ✓ capability matrix gates every operation                              0.02s
+  ✓ health answers with the contract shape                               0.02s
+  ✓ send paths accept only deliverable payloads                          0.02s
+   PASS  Tests\Contract\AdapterConformance\SecondAdapterZeroCoreEditsTest
+  ✓ SS-02: the second adapter implements ONLY the base contract — the m… 0.04s
+  ✓ SS-02: the whole inbound pipeline works on the second adapter uncha… 0.05s
+  ✓ SS-02: the whole outbound pipeline works on the second adapter unch… 0.05s
+  ✓ SS-02: the capability envelope binds the core, not conditionals — a… 0.05s
+   PASS  Tests\Contract\AdapterConformance\TelegramAdapterConformanceTest
+  ✓ normalization maps every contract field                              0.03s
+  ✓ dedupe key is stable for identical payloads                          0.03s
+  ✓ dedupe keys differ across distinct payloads                          0.02s
+  ✓ normalization is pure per item and never reorders                    0.02s
+  ✓ channel timestamp survives as metadata                               0.03s
+  ✓ an adapter cannot emit an internal note                              0.03s
+  ✓ send success reports state sent                                      0.03s
+  ✓ error classification matches the frozen table                        0.04s
+  ✓ capability matrix gates every operation                              0.03s
+  ✓ health answers with the contract shape                               0.03s
+  ✓ send paths accept only deliverable payloads                          0.03s
+   PASS  Tests\Contract\AdapterConformance\WebchatAdapterConformanceTest
+  ✓ normalization maps every contract field                              0.03s
+  ✓ dedupe key is stable for identical payloads                          0.03s
+  ✓ dedupe keys differ across distinct payloads                          0.02s
+  ✓ normalization is pure per item and never reorders                    0.03s
+  ✓ channel timestamp survives as metadata                               0.02s
+  ✓ an adapter cannot emit an internal note                              0.02s
+  ✓ send success reports state sent                                      0.03s
+  ✓ error classification matches the frozen table                        0.03s
+  ✓ capability matrix gates every operation                              0.02s
+  ✓ health answers with the contract shape                               0.02s
+  ✓ send paths accept only deliverable payloads                          0.03s
+   PASS  Tests\Contract\AiEventConsumerContractsTest
+  ✓ FR-21: the ai.* family is CLOSED at seven (six + the approved rule-… 0.03s
+  ✓ Q7/SEC-06: every ai.* payload is identifiers + closed categories —…  0.03s
+  ✓ FR-21: every ai.* event is actually PRODUCED by Doc 09 code (a cata… 0.03s
+  ✓ ai.decision.logged is SAMPLED by a registered platform setting (FR-… 0.03s
+  ✓ fidelity: every Doc 09 fixture entry matches the catalog — event ex… 0.02s
+  ✓ completeness: every event the registry maps to an App\Jobs\Ai durab… 0.02s
+   PASS  Tests\Contract\Automation\ExternalContractsTest
+  ✓ it fixtures/automation/doc16-notify-contract.json + doc14-sms-reque… 0.04s
+  ✓ it fixtures/automation/doc12-events.json (Doc 12's NON-ticket durab… 0.03s
+   PASS  Tests\Contract\Automation\MacroPaletteContractTest
+  ✓ it B12-S03: personal lists FIRST, fuzzy matches letters anywhere, o… 0.09s
+  ✓ it B12-S03: INSERT NEVER SENDS — the palette classes hold NO send c… 0.07s
+   PASS  Tests\Contract\CustomerEventConsumerContractsTest
+  ✓ fidelity: every fixture entry matches the catalog — event exists, s… 0.03s
+  ✓ completeness: every event the registry maps to a Doc 08 durable con… 0.03s
+  ✓ the rollup consumer is registered for the customer merge family — t… 0.02s
+   PASS  Tests\Contract\Forms\DualRenderConformanceTest
+  ✓ it one schema, three renders, ONE submission shape: widget-path, di… 0.08s
+  ✓ it §14 language resolution is ONE chain for both renderers: custome… 0.07s
+   PASS  Tests\Contract\Forms\FormPreChatContractTest
+  ✓ it B3-S05: the two-field pre-chat publishes in both variants; requi… 0.08s
+  ✓ it B3-S05 offline shape: name + phone + what-happened submits as a…  0.08s
+  ✓ it NFR-04: every seeded form's widget payload is ≤ 30 KB, and the v… 0.10s
+   PASS  Tests\Contract\InboxEventConsumerContractsTest
+  ✓ fidelity: every fixture entry matches the catalog — event exists, s… 0.03s
+  ✓ completeness: every event the registry maps to a Doc 07 durable con… 0.03s
+  ✓ the health consumer is registered for channel.health.changed — the…  0.02s
+   PASS  Tests\Contract\KbEventConsumerContractsTest
+  ✓ it FR-12/FR-13: the kb.* family in the catalog is EXACTLY the six t… 0.03s
+  ✓ it ADR 0011: every kb.* event a Doc 10 job consumes durably carries… 0.03s
+   PASS  Tests\Contract\Routing\SupervisorSeamContractsTest
+  ✓ it §8: QueueTableRow::row() answers EXACTLY the doc15-queue-table-r… 0.06s
+  ✓ it §8/FR-15: PullInDialog::payload() answers EXACTLY the doc15-pull… 0.06s
+  ✓ it §8/BR-03: DragReassign::context() answers EXACTLY the doc15-drag… 0.06s
+  ✓ it FR-16/§8: RescueAlerts::rows() answers EXACTLY the doc07-rescue-… 0.07s
+  ✓ it C06: the force-status door the doc07-force-status contract cites… 0.05s
+  ✓ it C07/[D16]: the broadcast contract fixture stands (P-C5 — cited,…  0.03s
+   PASS  Tests\Contract\RoutingEventConsumerContractsTest
+  ✓ the routing family is exactly EIGHTEEN events (FR-19; grown only by… 0.03s
+  ✓ completeness: every routing-family event has a contract entry in EV… 0.03s
+  ✓ fidelity: every fixture entry names a real catalog relationship, re… 0.03s
+  ✓ Doc 11's own durable consumers are contracted: the availability con… 0.02s
+   PASS  Tests\Contract\Sla\SlaChipContractTest
+  ✓ it FR-11: shape, step states, pause reason and most-urgent selectio… 0.06s
+   PASS  Tests\Contract\Sms\DriverContractTest
+  ✓ it T-02: the contract has exactly four methods and both drivers imp… 0.03s
+  ✓ it BR-01: RenderedMessage carries text under ONE name — no body/htm… 0.02s
+  ✓ it the registry resolves the two registered driver keys and refuses… 0.03s
+   PASS  Tests\Contract\Sms\ReportFeedTest
+  ✓ it SmsFacts::summary answers EXACTLY the B5 vocabulary keys — the D… 0.15s
+   PASS  Tests\Contract\SmsEventConsumerContractsTest
+  ✓ it pins the eight consumed events exactly, reads ⊆ payload, schema_… 0.03s
+  ✓ it A-45: every declared relationship is an IMPLEMENTED, registered…  0.02s
+   PASS  Tests\Contract\TicketEventConsumerContractsTest
+  ✓ NFR-06 completeness: every ticket.* event has a contract entry in E… 0.03s
+  ✓ NFR-06 fidelity: every fixture entry names a real relationship, rea… 0.04s
+  ✓ T-09: the named minimum — Docs 12, 15 and 17 each hold a non-trivia… 0.03s
+   PASS  Tests\Contract\WebchatEventConsumerContractsTest
+  ✓ A-45: every consumer the catalog declares for Doc 13 is registered…  0.03s
+   FAIL  Tests\Feature\Customers\CustomerExportTest
+  ⨯ it SEC-04: the full journey — request audited at the door, the job…  0.08s
+  ✓ it SEC-06: the verdict is re-checked IN THE JOB — a revocation betw… 0.10s
+  ⨯ it FS-05: a crash between build and put leaves NOTHING — no object,… 0.07s
+  ✓ it A-38/[D17]: erasure INITIATION rides customers.delete with a man… 0.10s
+  ✓ it H06 (step 12): the profile page REPORTS a pending erasure — requ… 0.11s
+  ✓ it H06/C-11: two erasure requests in the same second — the page rep… 0.10s
+   FAILED  Tests\Feature\Customers\CustomerExportTest > it SEC-04: the full…
+   FAILED  Tests\Feature\Customers\CustomerExportTest > it FS-05: a crash be…
+  Tests:    2 failed, 3 skipped, 588 passed (22265 assertions)
+  Duration: 171.56s

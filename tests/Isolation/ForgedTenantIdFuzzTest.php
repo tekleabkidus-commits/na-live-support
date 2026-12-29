@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Foundation\IngressProbeController;
 use App\Support\Audit\AuditActor;
 use App\Support\Tenancy\TenantContext;
 use App\Support\Tenancy\TenantKeyIssuer;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
 /**
@@ -58,8 +60,15 @@ it('ignores forged tenant_id in body, query and header across 500 requests', fun
         str_repeat('a', 512),
     ];
 
+    // The real probe route is GET-only, so the body placement gets a POST route of its own here, with the same
+    // middleware and the same controller. No product route is added.
+    $real = app('router')->getRoutes()->getByName('foundation.api.context');
+    Route::post('api/v1/context-body-probe', [IngressProbeController::class, 'show'])
+        ->middleware($real->gatherMiddleware());
+
     $traceIds = [];
     $attempts = 0;
+    $arrived = [0 => 0, 1 => 0, 2 => 0];
 
     // 500 requests, cycling body / query / header placement over the vocabulary.
     for ($i = 0; $i < 500; $i++) {
@@ -68,9 +77,10 @@ it('ignores forged tenant_id in body, query and header across 500 requests', fun
 
         app(TenantContext::class)->clear();
 
+        $this->flushHeaders(); // withHeaders() is kept between requests: each request carries its own placement only
         $response = match ($placement) {
             0 => $this->withHeaders(['Authorization' => 'Bearer '.$plaintext])
-                ->postJson('/api/v1/context?_method=GET', ['tenant_id' => $forged]),
+                ->postJson('/api/v1/context-body-probe', ['tenant_id' => $forged]),
             1 => $this->withHeaders(['Authorization' => 'Bearer '.$plaintext])
                 ->getJson('/api/v1/context?tenant_id='.urlencode($forged)),
             default => $this->withHeaders([
@@ -78,13 +88,6 @@ it('ignores forged tenant_id in body, query and header across 500 requests', fun
                 'X-Tenant-Id' => $forged,
             ])->getJson('/api/v1/context'),
         };
-
-        // Placement 0 posts to a GET-only route; skip those, they prove nothing about
-        // resolution. Counted separately so the test cannot silently assert on 167
-        // requests while claiming 500.
-        if ($response->status() === 405) {
-            continue;
-        }
 
         $attempts++;
         $response->assertOk();
@@ -97,11 +100,17 @@ it('ignores forged tenant_id in body, query and header across 500 requests', fun
         );
         expect($body['resolved_tenant_id'])->not->toBe($victimId);
 
+        // The forgery really reached the application in its placement (an empty string arrives as null).
+        $echo = $body['ignored_client_assertions'][['body_tenant_id', 'query_tenant_id', 'header_tenant_id'][$placement]];
+        expect((string) $echo)->toBe($forged);
+        $arrived[$placement]++;
+
         $traceIds[] = $body['trace_id'];
     }
 
     // AC-02's evidence clause: every attempt is individually traceable.
-    expect($attempts)->toBeGreaterThan(300)
+    expect($attempts)->toBe(500)
+        ->and($arrived)->toBe([0 => 167, 1 => 167, 2 => 166])
         ->and($traceIds)->toHaveCount($attempts)
         ->and(array_unique($traceIds))->toHaveCount($attempts, 'trace ids must be unique per request');
 });
