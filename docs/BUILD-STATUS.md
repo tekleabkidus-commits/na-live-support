@@ -3879,7 +3879,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | FR-18 | DONE | BlockingCascadeTest AC-06 (cascade + guard both; A-39 unblock) |
 | FR-19 | DONE | FilesGalleryTest (signedUrl serve half = closing row 4a; infected refused) |
 | FR-20 | DONE | DirectoryTest + customers-directory.spec (step 12: table door + search + G01–G09) |
-| FR-21 | DONE | PanelEndpointTest + customers-panel.spec AC-08 (slot fill, 12-frame pass) |
+| FR-21 | DONE | PanelEndpointTest + customers-panel.spec AC-08 (slot fill, 12-frame pass); inbox-customer-switch.spec: the Customer tab and its dot follow the chat that is open now (on a switch the tab empties at once, a late answer is ignored, a failed look-up shows an error with Retry) |
 | FR-22 | DONE | CustomerEventConsumerContractsTest + event-catalog gate (+12 closed payloads; extant-path note: the plan named "CustomerEventsTest" — the proofs live in the contracts suite + catalog gate) |
 | NFR-01 | **PARTIAL [D19]** | dev figure printed (p99 1.108 ms vs 5) — L2 formal profile bucketed |
 | NFR-02 | **PARTIAL [D19]** | saga + progress + notification built (MergeSagaTest); 40.6 ms dev round; formal 10k/500 scale bucketed |
