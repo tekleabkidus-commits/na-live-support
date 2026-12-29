@@ -597,6 +597,16 @@ on a server that starts fresh for every request and could not see it. The link i
 (`ShareTelegramNav`), a server test repeats what Octane does, and `telegram-screens` + `structure-admin` pass 36/36
 against a real Octane worker.
 
+## LAUNCH PREP — "A NEW VERSION IS HERE" FOLLOWS THE BUILT PAGE FILES (2026-12-29; Doc 07 FR-30)
+
+The build id is `APP_BUILD_ID` when that is set, else a hash of the built page files, else "dev" (`App\Support\BuildId`, read at every
+request). It changes exactly when the pages change; a server-only release disturbs nobody. The two status answers an open inbox asks
+for every 30 seconds carry it now, beside `/inbox/sync`, so a page whose connection never drops finds out too. The banner is as
+before: passive, no forced reload, typed text stays.
+**Proven:** `BuildIdTest` and two tests in `inbox-offline.spec.ts` (Online and Away), red on the old code. `SyncGoldenTest` expected the
+fixed word "dev"; it now expects the id of the built files. Run once by hand: a changed manifest on the server, the banner after 18 s.
+**Not proven:** a real release on the live system. Output: `docs/evidence/build-id/`.
+
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
 Owner ruling: go live with a Telegram-only MVP. Docs 15–17 are paused; the full browser battery and the load
