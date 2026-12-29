@@ -244,3 +244,44 @@ it('outbox:relay stops clean on SIGTERM instead of being killed in the middle of
         $relay->stop(5);
     }
 });
+
+it('outbox:relay stays alive when the database ends its connection (57P01: a managed database restarts or resizes)', function (): void {
+    // The real process, on the test database, with nothing to relay: it sits in its loop.
+    $relay = new Process(['php', 'artisan', 'outbox:relay', '--sleep=1'], base_path(), ['APP_ENV' => 'local', 'DB_DATABASE' => (string) config('database.connections.pgsql.database')], timeout: 60);
+    $relay->start();
+    $platform = DB::connection('pgsql_platform');
+    $backends = static fn (): array => $platform->select(
+        "SELECT pid FROM pg_stat_activity
+          WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE '%from \"outbox\"%relayed_at%'",
+    );
+    $waitFor = static function (Closure $condition) use ($relay): bool {
+        $deadline = hrtime(true) + 20e9;
+        while (hrtime(true) < $deadline && $relay->isRunning()) {
+            if ($condition()) {
+                return true;
+            }
+            usleep(100_000);
+        }
+
+        return false;
+    };
+
+    try {
+        expect($waitFor(static fn (): bool => $backends() !== []))->toBeTrue('the relay never asked the database: '.$relay->getOutput().$relay->getErrorOutput());
+
+        // What a restart of a managed database does to every open connection.
+        foreach ($backends() as $backend) {
+            $platform->select('SELECT pg_terminate_backend(?)', [$backend->pid]);
+        }
+
+        // It must come back with a NEW connection and go on, not end.
+        expect($waitFor(static fn (): bool => $backends() !== []))->toBeTrue('the relay ended instead of waiting for the database: '.$relay->getOutput().$relay->getErrorOutput());
+        sleep(2);
+        expect($relay->isRunning())->toBeTrue($relay->getOutput().$relay->getErrorOutput());
+
+        $relay->signal(SIGTERM);
+        expect($relay->wait())->toBe(0);
+    } finally {
+        $relay->stop(5);
+    }
+});

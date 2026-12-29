@@ -199,7 +199,7 @@ it('AI on and the chatbot may answer here: the sweep sends the message through t
     }
 });
 
-it('leaves alone: a message under 60 seconds, one over 24 hours, a quarantined one, a chat that has a ticket, and a chat somebody already answered', function (): void {
+it('leaves alone: a message under 60 seconds, one over 24 hours, a quarantined one, a chat that has a ticket (closed, or marked as spam), and a chat somebody already answered', function (): void {
     $company = looseCompany();
     $tenantId = $company['tenant'];
 
@@ -214,6 +214,14 @@ it('leaves alone: a message under 60 seconds, one over 24 hours, a quarantined o
         'customer_id' => $withTicket['customer'], 'number' => random_int(1, 2_000_000_000), 'status' => 'closed', 'priority' => 'normal', 'source' => 'agent',
     ]);
 
+    // Also a ticket marked as spam whose mark can still be undone: TicketReopenConsumer
+    // makes nothing there on purpose (Doc 06 EC-09/FR-10), and neither does the sweep.
+    $spam = looseMessage($tenantId);
+    DB::table('tickets')->insert([
+        'id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $spam['conversation']->identifier(),
+        'customer_id' => $spam['customer'], 'number' => random_int(1, 2_000_000_000), 'status' => 'spam', 'priority' => 'normal', 'source' => 'agent',
+    ]);
+
     // Answered: the AI's decision rows are written by a job of their own, which can be
     // lost too. A reply after the message is the proof that the door was already used.
     $answered = looseMessage($tenantId);
@@ -224,7 +232,7 @@ it('leaves alone: a message under 60 seconds, one over 24 hours, a quarantined o
 
     switchAiOff();
     looseCommit([
-        $fresh['message'] => 20, $old['message'] => 25 * 3600, $quarantined['message'] => 300, $withTicket['message'] => 300, $answered['message'] => 300,
+        $fresh['message'] => 20, $old['message'] => 25 * 3600, $quarantined['message'] => 300, $withTicket['message'] => 300, $spam['message'] => 300, $answered['message'] => 300,
     ]);
 
     try {
@@ -232,6 +240,7 @@ it('leaves alone: a message under 60 seconds, one over 24 hours, a quarantined o
 
         expect(DB::table('tickets')->where('source', 'ai_handoff')->count())->toBe(0, $output)
             ->and(DB::table('ai_decisions')->count())->toBe(0)
+            ->and(DB::table('tickets')->where('conversation_id', $spam['conversation']->identifier())->count())->toBe(1, 'a chat with a spam ticket got a second ticket')
             ->and(looseOutbound($fresh['conversation']))->toBe([]);
     } finally {
         looseDone($tenantId);
