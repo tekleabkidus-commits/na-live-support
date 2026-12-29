@@ -39,7 +39,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
     (e: 'close'): void;
-    (e: 'retried', jobIds: string[]): void;
+    (e: 'retried', jobIds: string[], skipped: number): void;
 }>();
 
 const jobs = ref<BulkJob[]>([]);
@@ -75,7 +75,11 @@ const fill = (key: string, replacements: Record<string, string>): string => {
     return value;
 };
 
-const title = computed(() => fill('running_' + props.action, { count: String(total.value) }));
+const title = computed(() =>
+    props.jobIds.length === 0
+        ? (props.t.nothing_changed ?? '')
+        : fill('running_' + props.action, { count: String(total.value) }),
+);
 const leftOut = computed(() =>
     props.skipped > 0 ? fill('left_out', { count: String(props.skipped) }) : '',
 );
@@ -105,12 +109,14 @@ async function poll(): Promise<void> {
         // §13/B12-A01 AC-09: announce each 25% threshold exactly once.
         const quarter = Math.floor(percent.value / 25);
         if (quarter > announcedQuarter && done.value > 0) {
-            announcedQuarter = quarter;
-            announcement.value = fill('announce', {
+            const progress = fill('announce', {
                 done: String(done.value),
                 total: String(total.value),
                 percent: String(percent.value),
             });
+            announcement.value =
+                announcedQuarter === 0 ? `${leftOut.value} ${progress}`.trim() : progress;
+            announcedQuarter = quarter;
         }
     }
     if (props.open && running.value) {
@@ -124,10 +130,13 @@ watch(
         if (timer) clearTimeout(timer);
         jobs.value = [];
         announcedQuarter = 0;
-        announcement.value = props.open ? leftOut.value : '';
+        announcement.value = '';
         if (props.open && props.jobIds.length > 0) {
             startedAt = Date.now();
             void poll();
+        } else if (props.open) {
+            // A live region speaks only what changes once it is on the page.
+            timer = setTimeout(() => (announcement.value = leftOut.value), 300);
         }
     },
     { immediate: true },
@@ -163,6 +172,7 @@ async function retryFailed(): Promise<void> {
     busy.value = true;
     try {
         const newIds: string[] = [];
+        let skipped = 0;
         for (const job of jobs.value) {
             if (job.failed_count === 0) continue;
             const response = await fetch(`/inbox/bulk-jobs/${job.id}/retry`, {
@@ -174,12 +184,16 @@ async function retryFailed(): Promise<void> {
                 },
             });
             if (response.ok) {
-                const body = (await response.json()) as { bulk_job_ids: string[] };
+                const body = (await response.json()) as { skipped: number; bulk_job_ids: string[] };
                 newIds.push(...body.bulk_job_ids);
+                skipped += body.skipped;
+            } else if (response.status === 422) {
+                // None of them can be retried by this person any more.
+                skipped += job.failed_count;
             }
         }
-        if (newIds.length > 0) {
-            emit('retried', newIds);
+        if (newIds.length > 0 || skipped > 0) {
+            emit('retried', newIds, skipped);
         }
     } finally {
         busy.value = false;

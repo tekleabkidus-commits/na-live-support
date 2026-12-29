@@ -1097,9 +1097,9 @@ async function executeBulk(): Promise<void> {
     }
 }
 
-function onBulkRetried(newJobIds: string[]): void {
+function onBulkRetried(newJobIds: string[], skipped: number): void {
     const action = bulkDrawer.value?.action ?? 'close';
-    bulkDrawer.value = { jobIds: newJobIds, skipped: 0, action };
+    bulkDrawer.value = { jobIds: newJobIds, skipped, action };
 }
 
 // After any row action: refetch the view (the row may move or leave) and

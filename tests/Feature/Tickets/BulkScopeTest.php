@@ -131,6 +131,7 @@ it('"Retry the N that failed" leaves out a ticket that is no longer in the scope
 
     $retry = $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/bulk-jobs/'.$first->json('bulk_job_ids.0').'/retry');
     $retry->assertStatus(201);
+    expect([$retry->json('resolved'), $retry->json('skipped')])->toBe([1, 1]);
     asTenant($tenant, fn () => expect(DB::table('ticket_bulk_job_items')->where('bulk_job_id', $retry->json('bulk_job_ids.0'))->pluck('ticket_id')->all())->toBe([$stays->identifier()]));
 });
 
@@ -398,4 +399,6 @@ it('"select all" counts by the ticket as it is now: one that was given to a coll
     expect($post('', ['view_key' => 'my_open'])->assertStatus(201)->json('count'))->toBe(1);
     $answer = $post('/'.$before->json('id').'/execute', ['action' => 'priority', 'params' => ['priority' => 'urgent']])->assertOk();
     expect([$answer->json('resolved'), $answer->json('skipped')])->toBe([1, 1]);
+    asTenant($tenant, fn () => expect(DB::table('tickets')->where('id', $stays->identifier())->value('priority'))->toBe('urgent')
+        ->and(DB::table('tickets')->where('id', $left->identifier())->value('priority'))->toBe('normal'));
 });

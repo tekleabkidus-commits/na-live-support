@@ -444,6 +444,7 @@ return [
         'tally_ok_priority' => ':count ተቀይሯል',
         'tally_failed' => ':count አልተሳካም',
         'tally_waiting' => ':count በመጠበቅ ላይ',
+        'nothing_changed' => 'የተቀየረ ቲኬት የለም',
         'left_out' => ':count አልተካተቱም — አሁን በዝርዝርዎ ውስጥ የሉም',
         'retry_failed' => 'ያልተሳኩትን :count እንደገና ሞክር',
         'stop' => 'አቁም',

@@ -202,6 +202,7 @@ final class BulkJobsController extends Controller
             ->orderBy('position')
             ->pluck('ticket_id')
             ->all();
+        $failedCount = count($failedTicketIds);
         $failedTicketIds = $this->scope->visibleIds($user, $failedTicketIds);
 
         if ($failedTicketIds === []) {
@@ -226,7 +227,7 @@ final class BulkJobsController extends Controller
             actorId: $user->identifier(),
         );
 
-        return new JsonResponse(['resolved' => count($failedTicketIds), 'skipped' => 0, 'bulk_job_ids' => [$newJobId]], 201);
+        return new JsonResponse(['resolved' => count($failedTicketIds), 'skipped' => $failedCount - count($failedTicketIds), 'bulk_job_ids' => [$newJobId]], 201);
     }
 
     /** @return object{id: string, action: string, params: string|null, status: string}|null */
