@@ -1441,8 +1441,8 @@
         },
         {
             "key": "routing.record.engine_error",
-            "am": "የሞተር ስህተት — በክፍሉ ነባሪ ወረፋ ቆሟል። ምንም አልጠፋም፤ ቡድኑ ተነግሮታል።",
-            "en": "Engine error — parked in the department default queue. Nothing is lost; the team is alerted.",
+            "am": "የሞተር ስህተት — በክፍሉ ነባሪ ወረፋ ቆሟል። ምንም አልጠፋም።",
+            "en": "Engine error — parked in the department default queue. Nothing is lost.",
             "tier": "standard",
             "status": "machine-authored, awaiting native review"
         },

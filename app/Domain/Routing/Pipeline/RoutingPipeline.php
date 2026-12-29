@@ -49,8 +49,10 @@ use Throwable;
  *
  * ROUTING NEVER WRITES TICKET ROWS (T-02): placement through PlaceInQueue, assignment through
  * assignBySystem — both Doc 06 doors. FS-04: any engine exception parks the ticket in the
- * department default with an error record + alert (never lost, never looping, queryable) —
- * except that parking never diverts an RG ticket (N-11 wins, ADR 0036; see park()).
+ * department default with an error record, an audit row and an error log line (never lost, never looping,
+ * queryable; nothing sends an alert today) —
+ * except that parking never diverts an RG ticket (N-11 wins, ADR 0036; see park()), and a ticket that HAS an
+ * assignee is never parked: it is not moved and the record says so.
  */
 final class RoutingPipeline
 {
@@ -259,7 +261,7 @@ final class RoutingPipeline
     }
 
     /**
-     * FS-04 under N-11 (ADR 0036): an engine error parks the ticket with an error record + alert —
+     * FS-04 under N-11 (ADR 0036): an engine error parks the ticket with an error record, an audit row and a log line —
      * never lost, never looping — but RG ROUTING IS FINAL, so parking never diverts an RG ticket:
      *
      *   1. the ticket sits in an is_rg queue          → NOT moved (the queue row decides, never a name);
@@ -268,57 +270,127 @@ final class RoutingPipeline
      *      no queue goes to the default (never lost), `rg_check_failed` in the audit row and the log;
      *   4. otherwise                                   → the department default, as FS-04 writes it.
      *
-     * The record text is NEUTRAL (Doc 08 BR-03): the RG fact travels in the audit row only.
+     * The record text names no reason: ONE code and ONE sentence for every ticket that was not moved to the default.
      *
      * @return array{record_id: string, outcome: string, queue_id: ?string, department_id: ?string, assigned_to: ?string}
      */
     private function park(Ticket $ticket, RoutingDecisionRecord $record, Throwable $e): array
     {
+        /** @var array{department_id: string, queue_id: string}|null $default */
         $default = null;
+        $defaultAsked = false;
+        // The default is read only when it is needed: a failing read of it must not cost an RG ticket its queue.
+        $askDefault = function () use (&$default, &$defaultAsked): ?array {
+            if (! $defaultAsked) {
+                $defaultAsked = true;
+                $default = $this->tenantDefault->resolve();
+            }
+
+            return $default;
+        };
         $parked = null;
         $rgHeld = false;
         $rgCheckFailed = false;
         $hadQueue = false;
+        $cameFrom = null;
+        $unplaced = false;
+        $noTarget = false;
+        // FIRST the fresh ticket row: an error AFTER the assignment committed (the ticket HAS a holder) is not a parking.
+        // Such a ticket is not moved, not put in a waiting set and not called parked; the record says what is true.
         try {
-            $default = $this->tenantDefault->resolve();
+            $holder = $ticket->fresh()?->getAttribute('assignee_id');
+        } catch (Throwable) {
+            $holder = null;   // the row cannot be read: go on as before (the placement below will fail the same way and say so)
+        }
+        if (is_string($holder)) {
+            $where = null;
+            try {
+                $where = $this->currentQueue($ticket);
+            } catch (Throwable) {
+                // the record then carries no queue
+            }
+            $record->step('engine_error', ['error_class' => $e::class, 'held' => false, 'has_holder' => true], 'ENGINE ERROR after the ticket was assigned — nothing was moved; the ticket stays with its assignee (FS-04)', 'engine_error_has_holder');
+            Log::error('routing: engine error after the ticket got a holder — nothing was moved (FS-04)', ['ticket_id' => $ticket->identifier(), 'error' => $e->getMessage()]);
+            // "assigned" only when THIS run's own assignment step was saved; a holder from before the run (a person) is "manual".
+            $ownAssignment = in_array('assign.ok', array_column($record->steps(), 'code'), true);
+            $outcome = $ownAssignment ? 'assigned' : 'manual';
+            $recordId = $record->close($outcome, $where['queue_id'] ?? null, $where['department_id'] ?? null, $holder);
+
+            return ['record_id' => $recordId, 'outcome' => $outcome, 'queue_id' => $where['queue_id'] ?? null, 'department_id' => $where['department_id'] ?? null, 'assigned_to' => $holder];
+        }
+        try {
             $current = $this->currentQueue($ticket);
             $parked = $current === null ? null : ['queue_id' => $current['queue_id'], 'department_id' => $current['department_id']];
             $hadQueue = $parked !== null;
-            $target = $default;
+            $cameFrom = $parked['queue_id'] ?? null;
+            $rgTarget = null;
             if ($current !== null && $current['is_rg']) {
-                $target = $parked;
-                $rgHeld = true;
+                $rgTarget = $parked;
             } else {
                 try {
                     $rg = $this->rg->detect($ticket->identifier(), (string) $ticket->customer_id);
                     $rgQueue = $rg['is_rg'] ? $this->rg->rgQueue() : null;
                     if ($rgQueue !== null) {
-                        $target = ['queue_id' => $this->finality->forcedQueue(true, $rgQueue['queue_id'], $rgQueue['queue_id']), 'department_id' => $rgQueue['department_id']];
-                        $rgHeld = true;
+                        $rgTarget = ['queue_id' => $this->finality->forcedQueue(true, $rgQueue['queue_id'], $rgQueue['queue_id']), 'department_id' => $rgQueue['department_id']];
                     }
                 } catch (Throwable $rgError) {
                     $rgCheckFailed = true;
-                    $target = $parked ?? $default;
                     Log::error('routing: the RG check FAILED while parking a ticket after an engine error — nobody could tell whether this is a responsible-gaming case; a ticket that had a queue was not moved (N-11)', ['ticket_id' => $ticket->identifier(), 'had_queue' => $hadQueue, 'error' => $rgError->getMessage()]);
                 }
             }
+            /** @var array{queue_id: string, department_id: string}|null $target */
+            $target = $rgTarget ?? ($rgCheckFailed && $parked !== null ? $parked : $askDefault());
             if ($target !== null && ($parked['queue_id'] ?? null) !== $target['queue_id']) {
                 $this->placement->place($ticket, $target['queue_id'], null, 'routing:engine_error');
             }
+            $noTarget = $target === null;   // no live default department: nothing was "parked in the default"
             $parked = $target ?? $parked;
+            $rgHeld = $rgTarget !== null;   // said only AFTER the placement: a failed placement must not be recorded as "held"
         } catch (Throwable $inner) {
+            $unplaced = true;
             Log::error('routing: parking failed too', ['ticket_id' => $ticket->identifier(), 'error' => $inner->getMessage()]);
         }
+        if (! $defaultAsked) {
+            try {
+                $askDefault();   // for the audit row only
+            } catch (Throwable) {
+                // the audit row then carries no default; the parking itself is done
+            }
+        }
+        // ONE text for both cases (kept for the RG team / check failed): two texts would tell the cases apart.
         $held = $rgHeld || ($rgCheckFailed && $hadQueue);   // a ticket with no queue went to the default: the default text is the true one
-        $record->step('engine_error', ['error_class' => $e::class, 'held' => $held], $held
-            ? 'ENGINE ERROR — the ticket is kept in the queue fixed for it (FS-04, ADR 0036); queryable, alerted'
-            : 'ENGINE ERROR — parked in the department default (FS-04); queryable, alerted', $held ? 'engine_error_held' : null);
+        // A THIRD true sentence when the parking itself failed: the ticket is where it was (the same text for every ticket).
+        // No live default: a ticket with a queue was not moved (the "held" sentence is the true one); a ticket with no
+        // queue is in no queue and in no waiting set — Unassigned is its only screen (the "unplaced" sentence).
+        $held = $held || ($noTarget && $hadQueue);
+        $unplaced = $unplaced || ($noTarget && ! $hadQueue);
+        [$text, $code] = match (true) {
+            $unplaced => ['ENGINE ERROR — the ticket could not be placed in a queue; it stays where it was (FS-04); queryable', 'engine_error_unplaced'],
+            $held => ['ENGINE ERROR — the ticket was not moved to the default queue (FS-04); queryable', 'engine_error_held'],
+            default => ['ENGINE ERROR — parked in the department default (FS-04); queryable', null],
+        };
+        $record->step('engine_error', ['error_class' => $e::class, 'held' => $held && ! $unplaced], $text, $code);
         $this->audit->record('routing.engine_error_parked', 'ticket', $ticket->identifier(), AuditActor::System, [
             'ticket_id' => $ticket->identifier(), 'default_queue_id' => $default['queue_id'] ?? null, 'error_class' => $e::class,
             'parked_queue_id' => $parked['queue_id'] ?? null, 'rg_held' => $rgHeld, 'rg_check_failed' => $rgCheckFailed,
         ]);
         Log::error('routing: engine error parked a ticket (FS-04)', ['ticket_id' => $ticket->identifier(), 'error' => $e->getMessage()]);
         $recordId = $record->close('parked_error', $parked['queue_id'] ?? null, $parked['department_id'] ?? null, null);
+        // Only NOW, after the placement and the record are saved: the parked ticket is a member of the waiting set of the
+        // queue it lies in — it KEEPS its place if it was one, else it goes to the end — so it is on that queue's screen
+        // and in its count. The dispatcher passes it over (ParkedWithError). A ticket that was moved leaves its old set.
+        // A failure here must not hide the record: it is logged, and a later routing run or a rebuild repairs the set.
+        try {
+            $liesIn = $unplaced ? $cameFrom : ($parked['queue_id'] ?? null);
+            if (is_string($liesIn)) {
+                $this->waiting->keepOrAddLast($liesIn, $ticket->identifier());
+            }
+            if (is_string($cameFrom) && $cameFrom !== $liesIn) {
+                $this->waiting->remove($cameFrom, $ticket->identifier());
+            }
+        } catch (Throwable $setError) {
+            Log::error('routing: a parked ticket could not be put in its waiting set', ['ticket_id' => $ticket->identifier(), 'error' => $setError->getMessage()]);
+        }
 
         return ['record_id' => $recordId, 'outcome' => 'parked_error', 'queue_id' => $parked['queue_id'] ?? null, 'department_id' => $parked['department_id'] ?? null, 'assigned_to' => null];
     }
@@ -337,7 +409,8 @@ final class RoutingPipeline
             return null;
         }
         /** @var object{id: string, department_id: string, is_rg: bool}|null $row */
-        $row = DB::table('queues')->where('id', $queueId)->first(['id', 'department_id', 'is_rg']);
+        // A DELETED queue counts as no queue: nothing may be kept in it.
+        $row = DB::table('queues')->where('id', $queueId)->whereNull('deleted_at')->first(['id', 'department_id', 'is_rg']);
 
         return $row === null ? null : ['queue_id' => $row->id, 'department_id' => $row->department_id, 'is_rg' => (bool) $row->is_rg];
     }
