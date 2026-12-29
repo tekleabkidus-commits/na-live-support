@@ -604,10 +604,13 @@ function openPanel(): void {
 function closePanel(): void {
     opening = false;
     open.value = false;
+    const hadKeyboard = frameKind.value === 'panel' && document.hasFocus();
     // The panel frame is gone from view: no key may land in it. The launcher stays in view and keeps its focus.
     if (frameKind.value === 'panel') (document.activeElement as HTMLElement | null)?.blur();
     post('size', { open: false, sheet: false });
     post('event', { name: 'close' });
+    // §13: focus returns to the launcher — after the host's `close` handlers, so the loader sees where they put it
+    if (hadKeyboard) launcherFrame({ focus: true });
 }
 
 /** The loader's frames: the API calls (queued until `ready`), the host facts, route changes, focus state. */
@@ -622,12 +625,14 @@ function onLoaderMessage(ev: MessageEvent): void {
             open: boolean;
             language: string;
             proactive?: { id: string; text: string } | null;
+            focus?: boolean;
         };
         strings.value = { ...strings.value, ...d.strings };
         unread.value = d.unread;
         open.value = d.open;
         if (d.proactive !== undefined) proactive.value = d.proactive;
         document.documentElement.lang = d.language;
+        if (d.focus) document.querySelector<HTMLElement>('.nlw-launcher')?.focus();
         return;
     }
     if (data.type === 'launcher-sync' && frameKind.value === 'panel') {
