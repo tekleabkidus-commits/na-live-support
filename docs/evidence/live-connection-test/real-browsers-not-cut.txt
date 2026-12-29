@@ -1,0 +1,43 @@
+Three real browsers signed in on the same stack, scheduler on, the new file run five times across a minute change.
+B's one closed connection is from 10:56:01, before the first run: the sign-in of C pushed out an older session of the same person (FR-10).
+
+10:55:59.624 A one, ordinary sign-in inbox status up
+10:56:00.910 B two, came back by remember-me inbox status up
+10:56:01.799 B two, came back by remember-me WEBSOCKET CLOSED
+10:56:02.221 C two, second browser inbox status up
+10:56:02.221 --- run 1 of the NEW test file
+10:56:21.878   ✓ it cuts exactly the right person, with staff and a website visitor… 11.94s   /   ✓ it a website visitor on the public settings channel, as the widget…  2.16s   /   ✓ it with a nameless connection in the way: the refusal is seen, trie… 5.27s   /   Tests:    3 passed (33 assertions)
+10:56:23.381 A one, ordinary sign-in status up closed 0 times
+10:56:23.383 B two, came back by remember-me status up closed 1 times
+10:56:23.384 C two, second browser status up closed 0 times
+10:56:54.001 --- run 2 of the NEW test file
+10:57:13.494   ✓ it cuts exactly the right person, with staff and a website visitor… 11.83s   /   ✓ it a website visitor on the public settings channel, as the widget…  2.15s   /   ✓ it with a nameless connection in the way: the refusal is seen, trie… 5.26s   /   Tests:    3 passed (33 assertions)
+10:57:14.997 A one, ordinary sign-in status up closed 0 times
+10:57:14.998 B two, came back by remember-me status up closed 1 times
+10:57:15.000 C two, second browser status up closed 0 times
+10:57:54.001 --- run 3 of the NEW test file
+10:58:13.532   ✓ it cuts exactly the right person, with staff and a website visitor… 11.84s   /   ✓ it a website visitor on the public settings channel, as the widget…  2.13s   /   ✓ it with a nameless connection in the way: the refusal is seen, trie… 5.25s   /   Tests:    3 passed (33 assertions)
+10:58:15.037 A one, ordinary sign-in status up closed 0 times
+10:58:15.038 B two, came back by remember-me status up closed 1 times
+10:58:15.039 C two, second browser status up closed 0 times
+10:58:54.001 --- run 4 of the NEW test file
+10:59:13.395   ✓ it cuts exactly the right person, with staff and a website visitor… 11.75s   /   ✓ it a website visitor on the public settings channel, as the widget…  2.13s   /   ✓ it with a nameless connection in the way: the refusal is seen, trie… 5.26s   /   Tests:    3 passed (33 assertions)
+10:59:14.897 A one, ordinary sign-in status up closed 0 times
+10:59:14.899 B two, came back by remember-me status up closed 1 times
+10:59:14.900 C two, second browser status up closed 0 times
+10:59:54.000 --- run 5 of the NEW test file
+11:00:13.396   ✓ it cuts exactly the right person, with staff and a website visitor… 11.75s   /   ✓ it a website visitor on the public settings channel, as the widget…  2.14s   /   ✓ it with a nameless connection in the way: the refusal is seen, trie… 5.25s   /   Tests:    3 passed (33 assertions)
+11:00:14.898 A one, ordinary sign-in status up closed 0 times
+11:00:14.900 B two, came back by remember-me status up closed 1 times
+11:00:14.901 C two, second browser status up closed 0 times
+11:00:15.002 scheduler said:
+scheduler-1  |   2026-12-29 10:56:00 Running ['artisan' auth:close-ended-connections]  219.47ms DONE
+scheduler-1  |   ⇂ '/usr/local/bin/php' 'artisan' auth:close-ended-connections > '/dev/null' 2>&1
+scheduler-1  |   2026-12-29 10:57:00 Running ['artisan' auth:close-ended-connections]  206.47ms DONE
+scheduler-1  |   ⇂ '/usr/local/bin/php' 'artisan' auth:close-ended-connections > '/dev/null' 2>&1
+scheduler-1  |   2026-12-29 10:58:00 Running ['artisan' auth:close-ended-connections]  200.65ms DONE
+scheduler-1  |   ⇂ '/usr/local/bin/php' 'artisan' auth:close-ended-connections > '/dev/null' 2>&1
+scheduler-1  |   2026-12-29 10:59:00 Running ['artisan' auth:close-ended-connections]  204.09ms DONE
+scheduler-1  |   ⇂ '/usr/local/bin/php' 'artisan' auth:close-ended-connections > '/dev/null' 2>&1
+scheduler-1  |   2026-12-29 11:00:00 Running ['artisan' auth:close-ended-connections]  200.83ms DONE
+scheduler-1  |   ⇂ '/usr/local/bin/php' 'artisan' auth:close-ended-connections > '/dev/null' 2>&1
