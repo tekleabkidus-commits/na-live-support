@@ -535,9 +535,9 @@ entries:
       signature), server-generated values captured from the real responses. Counting
       bar held: per sink AND per sentinel, plant → detect → remove → prove absence
       (savepoint rollback on DB sinks — works even where DELETE is revoked by grant).
-      The recorded C-13 carve-out (PasswordResetMail docblock) is encoded exactly:
-      reset/invite tokens may appear in queue='mail' job rows ONLY, positively
-      asserted in both directions. Sabotages (a)–(f) each went red on the counting
+      No exception for mail: both mails with a secret link are encrypted on the queue
+      (C-13, SEC-02), so the sweep covers every queue; a waiting and a failed mail each
+      have their own test. Sabotages (a)–(f) each went red on the counting
       assertion — including (a), a password leaked under an innocent key that the
       key-shape scrubber structurally cannot catch and the value sweep did.
 

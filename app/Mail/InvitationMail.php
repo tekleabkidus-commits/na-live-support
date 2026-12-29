@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -14,12 +15,12 @@ use Illuminate\Queue\SerializesModels;
 /**
  * The FR-17 invitation email (Doc 02 FR-17, EC-04, FS-02, §14; ADR 0007).
  *
- * Same queue family, same retry posture and same considered C-13 tension as
+ * Same queue family, same retry posture and same encryption (C-13) as
  * PasswordResetMail — see that class; the reasoning is identical and lives in
  * one place. The differences are the purpose (first password, not a reset),
  * the validity horizon (FR-17's 7 days, not minutes) and the copy.
  */
-final class InvitationMail extends Mailable implements ShouldQueue
+final class InvitationMail extends Mailable implements ShouldBeEncrypted, ShouldQueue
 {
     use Queueable, SerializesModels;
 
