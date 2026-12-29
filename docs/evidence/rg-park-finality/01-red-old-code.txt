@@ -1,0 +1,222 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Routing\RgParkFinalityTest
+  ⨯ it N-11: a ticket ALREADY in the RG queue, re-routed by the dispatc… 1.58s  
+  ⨯ it N-11: a ticket ALREADY in the RG queue, re-routed by the dispatc… 0.14s  
+  ⨯ it N-11: a NEW RG ticket placed in the RG queue by the same run STA… 0.11s  
+  ⨯ it N-11: a NEW RG ticket placed in the RG queue by the same run STA… 0.13s  
+  ⨯ it N-11: parking never moves a ticket out of the is_rg queue even w… 0.10s  
+  ⨯ it N-11: an RG ticket whose run threw BEFORE placement is parked in… 0.08s  
+  ⨯ it the RG check itself fails: a ticket that already HAS a queue is…  0.10s  
+  ⨯ it the RG check itself fails and the ticket has NO queue yet: it pa… 0.08s  
+  ⨯ it FS-04 unchanged for a NORMAL ticket: an engine error still parks… 0.12s  
+  ⨯ it FS-04 unchanged for a NORMAL ticket: an engine error still parks… 0.14s  
+  ⨯ it Doc 08 BR-03: the record text of a held ticket is NEUTRAL — it n… 0.13s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Routing\RgParkFinalityTest > it N-11: a ticket ALRE…   
+  the engine error moved an RG ticket OUT of the RG queue (N-11)
+Failed asserting that two strings are identical.
+  -'01a2c16d-0b6f-70d0-a1e4-d6388aa5cee4'
+  +'01a2c16d-0b5a-707e-ac60-6f9be9b88a8d'
+  
+
+  at tests/Feature/Routing/RgParkFinalityTest.php:139
+    135▕     rgParkAgentOnline($s, $s['rg']);   // somebody comes online
+    136▕     rgParkBreak($step);
+    137▕     app(QueueDispatcher::class)->run($s['rg']);
+    138▕ 
+  ➜ 139▕     expect(rgParkQueueOf($ticket))->toBe($s['rg'], 'the engine error moved an RG ticket OUT of the RG queue (N-11)');
+    140▕     $row = DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->where('outcome', 'parked_error')->first(['queue_id', 'department_id']);
+    141▕     expect($row)->not->toBeNull('the error record must still be written (FS-04)')
+    142▕         ->and($row->queue_id)->toBe($s['rg'])
+    143▕         ->and($row->department_id)->toBe($s['rgDepartment']);
+
+  1   tests/Feature/Routing/RgParkFinalityTest.php:139
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Routing\RgParkFinalityTest > it N-11: a ticket ALRE…   
+  the engine error moved an RG ticket OUT of the RG queue (N-11)
+Failed asserting that two strings are identical.
+  -'01a2c16d-0ca8-71ac-a1df-52a1e41ce34e'
+  +'01a2c16d-0c98-73e0-81f6-d4e192e32596'
+  
+
+  at tests/Feature/Routing/RgParkFinalityTest.php:139
+    135▕     rgParkAgentOnline($s, $s['rg']);   // somebody comes online
+    136▕     rgParkBreak($step);
+    137▕     app(QueueDispatcher::class)->run($s['rg']);
+    138▕ 
+  ➜ 139▕     expect(rgParkQueueOf($ticket))->toBe($s['rg'], 'the engine error moved an RG ticket OUT of the RG queue (N-11)');
+    140▕     $row = DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->where('outcome', 'parked_error')->first(['queue_id', 'department_id']);
+    141▕     expect($row)->not->toBeNull('the error record must still be written (FS-04)')
+    142▕         ->and($row->queue_id)->toBe($s['rg'])
+    143▕         ->and($row->department_id)->toBe($s['rgDepartment']);
+
+  1   tests/Feature/Routing/RgParkFinalityTest.php:139
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Routing\RgParkFinalityTest > it N-11: a NEW RG tick…   
+  Failed asserting that two strings are identical.
+  -'01a2c16d-0d38-718a-9773-9aa967609e4b'
+  +'01a2c16d-0d29-7048-9667-b95233ff5c30'
+  
+
+  at tests/Feature/Routing/RgParkFinalityTest.php:160
+    156▕ 
+    157▕     $result = app(RoutingPipeline::class)->route($ticket, 'created');
+    158▕ 
+    159▕     expect($result['outcome'])->toBe('parked_error')
+  ➜ 160▕         ->and($result['queue_id'])->toBe($s['rg'])
+    161▕         ->and($result['department_id'])->toBe($s['rgDepartment'])
+    162▕         ->and(rgParkQueueOf($ticket))->toBe($s['rg'], 'the engine error moved a new RG ticket OUT of the RG queue (N-11)');
+    163▕     expect(rgParkAudit($ticket)['rg_held'])->toBeTrue();
+    164▕ })->with(['position step' => 'position', 'assignment step' => 'assignment']);
+
+  1   tests/Feature/Routing/RgParkFinalityTest.php:160
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Routing\RgParkFinalityTest > it N-11: a NEW RG tick…   
+  Failed asserting that two strings are identical.
+  -'01a2c16d-0dae-7264-a518-37cd9995f747'
+  +'01a2c16d-0d99-7102-9108-85424d1bd179'
+  
+
+  at tests/Feature/Routing/RgParkFinalityTest.php:160
+    156▕ 
+    157▕     $result = app(RoutingPipeline::class)->route($ticket, 'created');
+    158▕ 
+    159▕     expect($result['outcome'])->toBe('parked_error')
+  ➜ 160▕         ->and($result['queue_id'])->toBe($s['rg'])
+    161▕         ->and($result['department_id'])->toBe($s['rgDepartment'])
+    162▕         ->and(rgParkQueueOf($ticket))->toBe($s['rg'], 'the engine error moved a new RG ticket OUT of the RG queue (N-11)');
+    163▕     expect(rgParkAudit($ticket)['rg_held'])->toBeTrue();
+    164▕ })->with(['position step' => 'position', 'assignment step' => 'assignment']);
+
+  1   tests/Feature/Routing/RgParkFinalityTest.php:160
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Routing\RgParkFinalityTest > it N-11: parking never…   
+  Failed asserting that two strings are identical.
+  -'01a2c16d-0e2b-72a3-aba8-5c84f9f16f13'
+  +'01a2c16d-0e1b-70e8-ae99-60b34a264515'
+  
+
+  at tests/Feature/Routing/RgParkFinalityTest.php:179
+    175▕     rgParkBreakRgCheck(times: 1);
+    176▕     $result = app(RoutingPipeline::class)->route($ticket->fresh() ?? $ticket, 'availability');
+    177▕ 
+    178▕     expect($result['outcome'])->toBe('parked_error')
+  ➜ 179▕         ->and($result['queue_id'])->toBe($s['rg'])
+    180▕         ->and(rgParkQueueOf($ticket))->toBe($s['rg'], 'parking moved a ticket out of the is_rg queue (N-11)');
+    181▕     $audit = rgParkAudit($ticket);
+    182▕     expect($audit['rg_held'])->toBeTrue()->and($audit['rg_check_failed'])->toBeFalse();
+    183▕ });
+
+  1   tests/Feature/Routing/RgParkFinalityTest.php:179
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Routing\RgParkFinalityTest > it N-11: an RG ticket…    
+  Failed asserting that two strings are identical.
+  -'01a2c16d-0e8b-7277-bc38-b874ba725bdb'
+  +'01a2c16d-0e7c-7073-b7f9-a28cb79846e1'
+  
+
+  at tests/Feature/Routing/RgParkFinalityTest.php:193
+    189▕ 
+    190▕     $result = app(RoutingPipeline::class)->route($ticket, 'created');
+    191▕ 
+    192▕     expect($result['outcome'])->toBe('parked_error')
+  ➜ 193▕         ->and($result['queue_id'])->toBe($s['rg'])
+    194▕         ->and(rgParkQueueOf($ticket))->toBe($s['rg'], 'an RG ticket was parked in the default queue (N-11)');
+    195▕     $audit = rgParkAudit($ticket);
+    196▕     expect($audit['rg_held'])->toBeTrue()->and($audit['rg_check_failed'])->toBeFalse()->and($audit['parked_queue_id'])->toBe($s['rg']);
+    197▕ });
+
+  1   tests/Feature/Routing/RgParkFinalityTest.php:193
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Routing\RgParkFinalityTest > it the RG check itself…   
+  Failed asserting that two strings are identical.
+  -'01a2c16d-0ed3-722d-9895-c12d42daf48d'
+  +'01a2c16d-0ecf-72d3-a88b-7b7e901ab696'
+  
+
+  at tests/Feature/Routing/RgParkFinalityTest.php:210
+    206▕     rgParkBreakRgCheck();
+    207▕     $result = app(RoutingPipeline::class)->route($ticket->fresh() ?? $ticket, 'availability', ['explicit_department_id' => $s['payments']]);
+    208▕ 
+    209▕     expect($result['outcome'])->toBe('parked_error')
+  ➜ 210▕         ->and($result['queue_id'])->toBe($s['paymentsQueue'])
+    211▕         ->and(rgParkQueueOf($ticket))->toBe($s['paymentsQueue'], 'the ticket was moved although nobody could tell whether it is an RG case');
+    212▕     $audit = rgParkAudit($ticket);
+    213▕     expect($audit['rg_check_failed'])->toBeTrue()->and($audit['rg_held'])->toBeFalse()->and($audit['parked_queue_id'])->toBe($s['paymentsQueue']);
+    214▕     Log::shouldHaveReceived('error')->withArgs(static fn (string $message): bool => str_contains($message, 'RG check FAILED'))->once();
+
+  1   tests/Feature/Routing/RgParkFinalityTest.php:210
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Routing\RgParkFinalityTest > it the…  ErrorException   
+  Undefined array key "rg_check_failed"
+
+  at tests/Feature/Routing/RgParkFinalityTest.php:230
+    226▕     expect($result['outcome'])->toBe('parked_error')
+    227▕         ->and($result['queue_id'])->toBe($s['general'])
+    228▕         ->and(rgParkQueueOf($ticket))->toBe($s['general']);
+    229▕     $audit = rgParkAudit($ticket);
+  ➜ 230▕     expect($audit['rg_check_failed'])->toBeTrue()->and($audit['rg_held'])->toBeFalse()->and($audit['parked_queue_id'])->toBe($s['general']);
+    231▕     Log::shouldHaveReceived('error')->withArgs(static fn (string $message): bool => str_contains($message, 'RG check FAILED'))->once();
+    232▕ });
+    233▕ 
+    234▕ it('FS-04 unchanged for a NORMAL ticket: an engine error still parks it in the default queue, with the record, the audit row and the error log', function (string $step) {
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Routing\RgParkFinalityTest > it FS-…  ErrorException   
+  Undefined array key "parked_queue_id"
+
+  at tests/Feature/Routing/RgParkFinalityTest.php:249
+    245▕         ->and(rgParkQueueOf($ticket))->toBe($s['general']);
+    246▕     expect(DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->where('outcome', 'parked_error')->count())->toBe(1);
+    247▕     $audit = rgParkAudit($ticket);
+    248▕     expect($audit['default_queue_id'])->toBe($s['general'])
+  ➜ 249▕         ->and($audit['parked_queue_id'])->toBe($s['general'])
+    250▕         ->and($audit['rg_held'])->toBeFalse()
+    251▕         ->and($audit['rg_check_failed'])->toBeFalse();
+    252▕     Log::shouldHaveReceived('error')->withArgs(static fn (string $message): bool => str_contains($message, 'engine error parked a ticket'))->once();
+    253▕ })->with(['position step' => 'position', 'assignment step' => 'assignment']);
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Routing\RgParkFinalityTest > it FS-…  ErrorException   
+  Undefined array key "parked_queue_id"
+
+  at tests/Feature/Routing/RgParkFinalityTest.php:249
+    245▕         ->and(rgParkQueueOf($ticket))->toBe($s['general']);
+    246▕     expect(DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->where('outcome', 'parked_error')->count())->toBe(1);
+    247▕     $audit = rgParkAudit($ticket);
+    248▕     expect($audit['default_queue_id'])->toBe($s['general'])
+  ➜ 249▕         ->and($audit['parked_queue_id'])->toBe($s['general'])
+    250▕         ->and($audit['rg_held'])->toBeFalse()
+    251▕         ->and($audit['rg_check_failed'])->toBeFalse();
+    252▕     Log::shouldHaveReceived('error')->withArgs(static fn (string $message): bool => str_contains($message, 'engine error parked a ticket'))->once();
+    253▕ })->with(['position step' => 'position', 'assignment step' => 'assignment']);
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Routing\RgParkFinalityTest > it Doc 08 BR-03: the r…   
+  Failed asserting that null is identical to 'engine_error_held'.
+
+  at tests/Feature/Routing/RgParkFinalityTest.php:264
+    260▕     $result = app(RoutingPipeline::class)->route($ticket, 'created');
+    261▕ 
+    262▕     $record = (array) json_decode((string) DB::table('routing_decisions')->where('id', $result['record_id'])->value('record'), true);
+    263▕     $step = collect($record['steps'])->firstWhere('step', 'engine_error');
+  ➜ 264▕     expect($step['code'] ?? null)->toBe('engine_error_held');
+    265▕     expect(json_encode($step))->not->toMatch('/\brg\b|responsible|gambl|gaming/i');
+    266▕     foreach (['en', 'am'] as $locale) {
+    267▕         $held = (string) trans('routing.record.engine_error_held', [], $locale);
+    268▕         expect($held)->not->toBe('routing.record.engine_error_held')
+
+  1   tests/Feature/Routing/RgParkFinalityTest.php:264
+
+
+  Tests:    11 failed (37 assertions)
+  Duration: 2.78s
+

@@ -26,6 +26,33 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## LAUNCH PREP — AN ENGINE ERROR NEVER TAKES A TICKET AWAY FROM THE RG TEAM (2026-12-29; CLAUDE.md N-11, Doc 11 BR-02/FS-04, Doc 08 BR-03; ADR 0036; not a document close-out)
+
+**The rule.** Doc 11 FS-04 says: when the routing engine fails on a ticket, park the ticket in the default queue.
+N-11 says: responsible-gambling (RG) routing is final. Where the two meet, **N-11 wins** (ADR 0036).
+
+**Built** (`RoutingPipeline::park()` only; the normal routing run is not changed)
+- A ticket in the company's RG queue (`queues.is_rg`) is not moved by parking.
+- A ticket that the RG check (`RgIntake`) names an RG case is parked in the RG queue.
+- If the RG check itself fails, a ticket that has a queue is not moved. A ticket with no queue goes to the default
+  queue so that it is not lost; the audit row says `rg_check_failed` and the error log says it in clear words.
+- Every other ticket parks in the default queue as before.
+- The error record, the audit row `routing.engine_error_parked` and the error log are written in every case. The
+  audit row gains `parked_queue_id`, `rg_held`, `rg_check_failed` (now required fields in the audit registry).
+- The text staff read for a held ticket is neutral, English and Amharic (`routing.record.engine_error_held`): it
+  does not say why the ticket is held (Doc 08 BR-03). The reason is in the audit row.
+
+**Proven** — `tests/Feature/Routing/RgParkFinalityTest.php`, 11 tests: an error in the position step and in the
+assignment step, for a ticket already in the RG queue and for a new RG ticket; the RG check failing, with and
+without a queue; a normal ticket; the neutral text. **11 of 11 red on the old code, 11 of 11 green now.**
+Full server suite (`pest --exclude-group=soak`, in the app container): 2,491 passed, 13 skipped by their own
+rules, 0 failed. PHPStan: no errors. Pint: clean on tracked files. `make gates`: 17 of 17 — 15 ran inside the app
+container; the two bundle-size gates ran on the host after a real front-end build, because the container has no
+build tools. No gate file changed. Output: `docs/evidence/rg-park-finality/`.
+
+**Not run here:** the embeddings sidecar (its model host is not reachable from this sandbox; the stack ran without
+that profile, as CI does), the browser battery, `tests/Performance`, the soak. CI runs its own set on the pull request.
+
 ## TELEGRAM-ONLY MVP LAUNCH — THE FIVE LAUNCH FIXES (2026-12-27)
 
 **Owner ruling:** go live with Telegram only. Docs 15–17 are paused. The full browser battery and
@@ -745,6 +772,21 @@ any other text is still removed. So is a UUID under a key that names a secret, a
 
 **Known limit.** An ID in the middle of a sentence can still lose its digits: only a whole value is safe. The `trace_id` and
 `tenant_id` fields are always whole values.
+
+## LAUNCH PREP — THE LOG CLEANER AND EXCEPTIONS (2026-12-29; CLAUDE.md C-13, C-14, Doc 02 SEC-08; not a document close-out)
+
+**Now.** An exception is written to the log as plain texts, and every text passes the log cleaner: class, message, error code,
+`file:line`, the places in its trace, and up to five earlier exceptions. A failed query is logged with its statement, its error
+code and the name of its connection, without its values. The rules for `trace_id`, `tenant_id` and whole IDs are unchanged.
+
+**Proven.** 9 new tests in `LogScrubberTest`, all red with the cleaner from before and green now. They use real PostgreSQL
+errors and Laravel Cloud's own log formatter. The complete server suite ran locally before the last merge of `main`: 2,491
+passed, 13 skipped, 2 failed. Both are `CustomerExportTest`: the local PHP has no `zip` extension, GitHub's has it. Output:
+`docs/evidence/log-scrubber-exceptions/`.
+
+**Known limits of the cleaner.** Phone numbers are removed in the two formats of ruling R-D09-1. The first line of a database
+error is kept, except for errors about a value (SQLSTATE class 22), where it is cut at the first quote. In an exception the error code is now under
+`error_code`; `code` is a name the cleaner removes.
 
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 

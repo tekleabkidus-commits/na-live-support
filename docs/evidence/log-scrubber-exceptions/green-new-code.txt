@@ -1,0 +1,21 @@
+  ✓ it SEC-08: every configured channel carries SecurityLogTap — null a… 1.05s  
+  ✓ it scrubs secret-shaped keys on the rendered sink and passes benign… 0.02s  
+  ✓ it scrubs the webhook auth headers in nested access-log shapes (ste… 0.02s  
+  ✓ it never scrubs identifier suffixes — token_id and key_id stay trac… 0.02s  
+  ✓ it SEC-08/C-14: every rendered record carries trace_id and tenant_i… 0.04s  
+  ✓ it SEC-08/C-14: a trace_id whose digits look like a phone number st… 0.03s  
+  ✓ it SEC-08/C-14: a trace_id whose digits look like a phone number st… 0.02s  
+  ✓ it SEC-08/C-14: a trace_id whose digits look like a phone number st… 0.02s  
+  ✓ it SEC-08: only a value that is an ID and nothing else is left alon… 0.02s  
+  ✓ it C-13: a phone number or a bot token inside an exception, or in t… 0.02s  
+  ✓ it C-13: a failed query is logged with its statement and error code… 0.03s  
+  ✓ it C-13: a failed query is logged with its statement and error code… 0.02s  
+  ✓ it C-13: a failed query is logged with its statement and error code… 0.02s  
+  ✓ it C-13: the text of a failed query is cut when it is logged withou… 0.02s  
+  ✓ it SEC-08: a normal exception still says what it is, what happened…  0.02s  
+  ✓ it SEC-08: a database that cannot be reached is logged with every a… 0.03s  
+  ✓ it SEC-08: a damaged character does not empty the message, and an e… 0.02s  
+  ✓ it a long chain of exceptions ends after five earlier ones           0.02s  
+  ✓ it a real refused request logs WITH a trace_id and WITHOUT the pres… 0.05s  
+  ✓ it AC-08: seeded credentials from every real flow are absent from t… 2.84s  
+  Tests:    20 passed (237 assertions)
