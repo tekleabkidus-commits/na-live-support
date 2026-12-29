@@ -51,14 +51,23 @@ import {
     type NotifyEvent,
 } from '../../lib/notifier';
 import {
+    SEND_GIVE_UP_MINUTES,
+    advanceSendClock,
+    clearOfflineStore,
     flushQueue,
     initOfflineMachine,
     recoverStore,
     refreshQueueMirror,
+    removeKept,
+    setAutoRetry,
     setJitterMax,
+    setRetrySteps,
+    setSendTimeout,
+    signOutWarning,
     signalDrop,
     signalUp,
 } from '../../lib/offline';
+import { storedIds, type QueuedSend } from '../../lib/sendQueue';
 import {
     anchorServerNow,
     serverClockOffsetMs,
@@ -156,6 +165,8 @@ const props = defineProps<{
     features: { voice_recording: boolean };
     serverNow: string;
     userId: string;
+    // Doc 07 SEC-03: the same for one sign-in, different after a new one.
+    sessionMark?: string;
 }>();
 
 const prefsStore = useInboxPrefs();
@@ -211,9 +222,35 @@ connection.$patch({
 // agent, refetch. Bump the constant on any session-store shape change.
 const CLIENT_STORE_SCHEMA = '1';
 const offlineAnnouncement = ref('');
+const offlineAnnouncementKind = ref('');
 
 function announceOffline(kind: string): void {
+    offlineAnnouncementKind.value = kind;
     offlineAnnouncement.value = props.t.offline?.['announce_' + kind] ?? kind;
+}
+
+// ── Kept texts (owner rulings 2026-12-29): a waiting send that was refused or set
+// aside keeps its text until the agent puts it back or deletes it; one that needs a
+// decision points to its conversation. Nothing here ever draws a REFUSED text.
+function offlineLabel(key: string, replacements: Record<string, string> = {}): string {
+    let value = props.t.offline?.[key] ?? '';
+    for (const [token, replacement] of Object.entries(replacements)) {
+        value = value.replace(':' + token, replacement);
+    }
+    return value;
+}
+function openConversation(conversationId: string): void {
+    activeAnchor.value = null;
+    if (activeThread.value !== conversationId) {
+        activeTicketMeta.value = null;
+    }
+    activeThread.value = conversationId;
+    mobileScreen.value = 'thread';
+}
+/** "Put the text back in the reply box": open its conversation; its composer takes it. */
+function restoreKept(send: QueuedSend): void {
+    connection.restoreRequest = { id: send.id, conversationId: send.conversationId };
+    openConversation(send.conversationId);
 }
 
 /**
@@ -305,6 +342,9 @@ onMounted(() => {
             }
             connection.viewRefetchTick += 1;
         },
+        userId: props.userId,
+        tenantId: props.tenantId,
+        sessionMark: props.sessionMark ?? '',
     });
 
     // The scripted seam (FR-29): what the live feed's callbacks drive in
@@ -321,8 +361,23 @@ onMounted(() => {
             skew: connection.skewDetected,
             rebuilt: connection.storeRebuilt,
             clockOffsetMs: serverClockOffsetMs(),
+            serverWaiting: connection.serverWaiting,
+            sendRetry: connection.sendRetry,
+            lockWait: connection.lockWait,
+            setAside: connection.setAside.length,
+            held: connection.held.length,
+            refusedCount: connection.refused.length,
+            owner: props.userId,
         }),
-        flush: () => void flushQueue(),
+        // Forced: the wait after a temporary error is the page's own business, not a test's.
+        flush: () => flushQueue({ force: true }),
+        advanceSendClock: (ms: number) => advanceSendClock(ms),
+        setSendTimeout: (ms: number) => setSendTimeout(ms),
+        setAutoRetry: (on: boolean) => setAutoRetry(on),
+        setRetrySteps: (steps: number[], steadyMs: number) => setRetrySteps(steps, steadyMs),
+        signOutWarning: () => signOutWarning(props.t.offline ?? {}),
+        clearStore: () => clearOfflineStore(),
+        storedIds: () => storedIds(),
         refreshMirror: () => void refreshQueueMirror(),
         setJitterMax: (ms: number) => setJitterMax(ms),
         recover: () => void recoverSession(),
@@ -1435,7 +1490,13 @@ function dismissCoach(): void {
 
         <!-- ═══ FR-29/FR-30/FS-05 (step 13): the whole-workspace banner stack
              (B1-S02's drawn strips). Live region: state flips are announced. -->
-        <p class="sr-only" role="status" aria-live="polite" data-testid="offline-announcement">
+        <p
+            class="sr-only"
+            role="status"
+            aria-live="polite"
+            data-testid="offline-announcement"
+            :data-kind="offlineAnnouncementKind"
+        >
             {{ offlineAnnouncement }}
         </p>
         <p
@@ -1502,15 +1563,123 @@ function dismissCoach(): void {
                 }}
             </template>
         </p>
+        <!-- Rows from before a waiting send had an owner, or unreadable ones: counted,
+             deleted, and said — outside a store rebuild too. -->
         <p
-            v-for="failure in connection.flushFailures"
+            v-if="connection.lostFromStore > 0 && !connection.storeRebuilt"
+            data-testid="sends-lost-notice"
+            role="status"
+            class="px-3 py-2 text-xs"
+            :style="{ background: 'var(--ds-inset-bg)', color: 'var(--ds-text-ink)' }"
+        >
+            {{ offlineLabel('sends_lost', { count: String(connection.lostFromStore) }) }}
+        </p>
+        <!-- The server is reachable but does not take the oldest waiting send. The inbox
+             stays usable; the sends go out by themselves. -->
+        <p
+            v-if="connection.state === 'online' && connection.serverWaiting"
+            data-testid="server-waiting-line"
+            role="status"
+            class="px-3 py-2 text-xs font-semibold"
+            :style="{ background: 'var(--ds-window-soon-bg)', color: 'var(--ds-window-soon-fg)' }"
+        >
+            {{
+                connection.queued.length === 1
+                    ? offlineLabel('server_waiting_one')
+                    : offlineLabel('server_waiting', { count: String(connection.queued.length) })
+            }}
+        </p>
+        <!-- BR-01: a refused waiting send is rolled back in the open. Its text is kept on
+             the device but never drawn here; the agent puts it back or deletes it. -->
+        <div
+            v-for="failure in connection.refused"
             :key="failure.id"
             data-testid="flush-failure-banner"
+            role="status"
+            class="flex flex-wrap items-center gap-2 px-3 py-2 text-xs"
+            :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
+        >
+            <span>{{
+                offlineLabel('flush_failed', { reason: failure.reason ?? 'send_failed' })
+            }}</span>
+            <button
+                type="button"
+                data-testid="flush-failure-restore"
+                class="ms-auto underline"
+                @click="restoreKept(failure)"
+            >
+                {{ t.offline.flush_restore }}
+            </button>
+            <button
+                type="button"
+                data-testid="flush-failure-close"
+                class="underline"
+                @click="removeKept(failure.id)"
+            >
+                {{ t.offline.kept_delete }}
+            </button>
+        </div>
+        <!-- The server did not take this send for ten minutes: set aside WITH its text,
+             so the sends behind it could go on. -->
+        <div
+            v-for="aside in connection.setAside"
+            :key="aside.id"
+            data-testid="set-aside-banner"
             role="status"
             class="px-3 py-2 text-xs"
             :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
         >
-            {{ (t.offline.flush_failed ?? '').replace(':reason', failure.reason) }}
+            <p>
+                {{
+                    offlineLabel(aside.mode === 'note' ? 'set_aside_note' : 'set_aside', {
+                        minutes: String(SEND_GIVE_UP_MINUTES),
+                    })
+                }}
+            </p>
+            <p
+                data-testid="set-aside-text"
+                class="mt-1 max-h-24 overflow-auto whitespace-pre-wrap rounded border p-2"
+                :style="{ borderColor: 'var(--ds-border)' }"
+            >
+                {{ aside.body }}
+            </p>
+            <p class="mt-1 flex flex-wrap gap-3">
+                <button
+                    type="button"
+                    data-testid="set-aside-restore"
+                    class="underline"
+                    @click="restoreKept(aside)"
+                >
+                    {{ t.offline.flush_restore }}
+                </button>
+                <button
+                    type="button"
+                    data-testid="set-aside-delete"
+                    class="underline"
+                    @click="removeKept(aside.id)"
+                >
+                    {{ t.offline.kept_delete }}
+                </button>
+            </p>
+        </div>
+        <!-- A kept reply in ANOTHER conversation waits for the agent's decision. -->
+        <p
+            v-for="conversationId in connection.heldElsewhere(activeThread)"
+            :key="conversationId"
+            data-testid="held-send-notice"
+            role="status"
+            class="flex flex-wrap items-center gap-2 px-3 py-2 text-xs"
+            :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
+        >
+            {{ t.offline.held_elsewhere }}
+            <button
+                type="button"
+                data-testid="held-send-open"
+                class="ms-auto underline"
+                @click="openConversation(conversationId)"
+            >
+                {{ t.offline.held_open }}
+            </button>
         </p>
 
         <!-- ═══ Desktop / tablet (≥768): the region row ═══ -->

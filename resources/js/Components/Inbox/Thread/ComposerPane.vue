@@ -30,9 +30,22 @@
 // (window.__inboxComposer, the scripted-stream discipline); sabotage #8
 // suppresses the strip and the dual-surface proof goes red.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { queueSend } from '../../../lib/offline';
-import { mintIdempotencyKey } from '../../../lib/sendQueue';
-import { serverNow } from '../../../lib/serverClock';
+import {
+    currentUserId,
+    flushQueue,
+    queueSend,
+    releaseHeld,
+    removeKept,
+    sessionLost,
+} from '../../../lib/offline';
+import { mintIdempotencyKey, type QueuedSend } from '../../../lib/sendQueue';
+import {
+    adoptSeries,
+    dropSeries,
+    markAttempted,
+    seriesFor,
+    textMark,
+} from '../../../lib/sendSeries';
 import { useInboxConnection } from '../../../stores/inbox/connection';
 
 const props = defineProps<{
@@ -64,11 +77,6 @@ watch(mode, (value) => sessionStorage.setItem(modeKey, value));
 
 const body = ref('');
 const sending = ref(false);
-// T-03's outbound half, minted CLIENT-side (step 13): one key per send
-// SERIES — a retry after failure or the reopen-confirm resend reuses the
-// same key, so the server's findByIdempotencyKey makes "no duplicate on
-// retry" (B12-A01 AC-05) a physics fact rather than a hope.
-const currentSendKey = ref<string | null>(null);
 const connection = useInboxConnection();
 const paletteOpen = ref(false);
 const splitOpen = ref(false);
@@ -274,6 +282,16 @@ watch(
 );
 const queuedHere = computed(() => connection.queuedFor(props.conversationId));
 
+function afterSend(sendMode: 'reply' | 'note'): void {
+    body.value = '';
+    dropSeries(currentUserId(), props.conversationId);
+    if (sendMode === 'reply') {
+        aiArtifactId.value = null;
+        reopenPrompt.value = false;
+        raceBy.value = null; // answered
+    }
+}
+
 // ── send paths — SEPARATE, per mode (FR-17's structural arm) ──────────────
 async function send(then: string | null = null, confirmReopen = false): Promise<void> {
     if (body.value.trim() === '' || sending.value) return;
@@ -292,48 +310,38 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
     }
     raceConfirmOpen.value = false;
 
-    // FR-29: offline/reconnecting → the send is QUEUED, visibly, with its
-    // idempotency key minted at queue time; the composer clears the way a
-    // real send would (the chip carries the text now — BR-01, no lying).
-    if (connection.readOnly) {
-        await queueSend({
-            conversationId: props.conversationId,
-            mode: mode.value,
-            body: body.value,
-            then,
-            queuedAt: serverNow(),
-        });
-        body.value = '';
-        currentSendKey.value = null;
-        if (mode.value === 'reply') raceBy.value = null; // answered, like after a direct send
-        transitionFailure.value = null;
-        return;
-    }
-
+    // Before the first await: a second press finds this and stops (one press, one send).
     sending.value = true;
-    transitionFailure.value = null;
+    const sendMode = mode.value;
+    const text = body.value;
+    // The key belongs to this exact text (lib/sendSeries.ts): the same text sent again
+    // is the same send; a changed text is a new one that names the key it replaces.
+    const series = seriesFor(currentUserId(), props.conversationId, text, sendMode);
+    const waiting = {
+        id: series.key,
+        conversationId: props.conversationId,
+        mode: sendMode,
+        body: text,
+        then,
+        confirmReopen,
+        previousKey: series.previousKey,
+    };
     try {
-        if (mode.value === 'note') {
-            const response = await fetch(`/inbox/thread/${props.conversationId}/note`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Accept: 'application/json',
-                    'X-XSRF-TOKEN': xsrf(),
-                },
-                body: JSON.stringify({ body: body.value }),
-            });
-            if (response.status === 201) {
-                emit('sent', ((await response.json()) as { message_id: string }).message_id);
-                body.value = '';
-            }
+        // FR-29: offline/reconnecting → the send WAITS, visibly, under its key; the
+        // composer clears the way a real send would (the chip carries the text now —
+        // BR-01, no lying). Also while an older send of this conversation still waits:
+        // a new one goes behind it, never past it (FR-15's order).
+        if (connection.readOnly || connection.queuedFor(props.conversationId).length > 0) {
+            if ((await queueSend(waiting)) === null) return; // nobody to keep it for: the text stays
+            afterSend(sendMode);
+            transitionFailure.value = null;
+            if (!connection.readOnly) void flushQueue();
             return;
         }
 
-        // One key per send SERIES (reused by the reopen-confirm resend and
-        // any retry) — the server's dedupe makes retries single-shot.
-        currentSendKey.value ??= mintIdempotencyKey();
-        const response = await fetch(`/inbox/thread/${props.conversationId}/reply`, {
+        transitionFailure.value = null;
+        markAttempted(currentUserId(), props.conversationId);
+        const response = await fetch(`/inbox/thread/${props.conversationId}/${sendMode}`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -341,32 +349,49 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
                 'X-XSRF-TOKEN': xsrf(),
             },
             body: JSON.stringify({
-                body: body.value,
-                idempotency_key: currentSendKey.value,
-                ...(then ? { then } : {}),
-                ...(confirmReopen ? { confirm_reopen: true } : {}),
-                // S09 step 12 (countersigned packet): the Copilot artifact this body
-                // came from — FR-15's original-in-metadata + FR-16's verdict ride the
-                // agent's own send (the 10b contract). Absent when nothing was inserted.
-                ...(aiArtifactId.value ? { ai_artifact_id: aiArtifactId.value } : {}),
+                body: text,
+                idempotency_key: series.key,
+                // Who is sending: the server refuses when the cookie is another person's now.
+                ...(currentUserId() !== '' ? { queued_by: currentUserId() } : {}),
+                ...(series.previousKey ? { supersedes: series.previousKey } : {}),
+                ...(sendMode === 'reply'
+                    ? {
+                          ...(then ? { then } : {}),
+                          ...(confirmReopen ? { confirm_reopen: true } : {}),
+                          // S09 step 12 (countersigned packet): the Copilot artifact this body
+                          // came from — FR-15's original-in-metadata + FR-16's verdict ride the
+                          // agent's own send (the 10b contract). Absent when nothing was inserted.
+                          ...(aiArtifactId.value ? { ai_artifact_id: aiArtifactId.value } : {}),
+                      }
+                    : {}),
             }),
         });
-        if (response.status === 409) {
+        const payload = (await response.json().catch(() => null)) as {
+            message_id?: unknown;
+            code?: unknown;
+            transition?: { ok: boolean; to: string; detail?: string } | null;
+            superseded?: { arrived?: boolean } | null;
+        } | null;
+
+        if (payload?.code === 'queued_send_owner_mismatch') {
+            // Another person is signed in on this browser now. Nothing was sent. The text
+            // is kept for its writer — they are asked at their next sign-in — and the page
+            // becomes the page of who is signed in.
+            if ((await queueSend(waiting)) !== null) afterSend(sendMode);
+            sessionLost();
+            return;
+        }
+        if (response.status === 409 && sendMode === 'reply') {
             pendingThen.value = then;
             reopenPrompt.value = true; // Doc 06 EC-08's dialog
             return;
         }
-        if (response.status === 201) {
-            const payload = (await response.json()) as {
-                message_id: string;
-                transition: { ok: boolean; to: string; detail?: string } | null;
-            };
+        if (response.status === 201 && typeof payload?.message_id === 'string') {
             emit('sent', payload.message_id);
-            body.value = '';
-            currentSendKey.value = null;
-            aiArtifactId.value = null;
-            reopenPrompt.value = false;
-            raceBy.value = null;
+            afterSend(sendMode);
+            if (payload.superseded?.arrived === true) {
+                connection.previousSent[props.conversationId] = sendMode;
+            }
             if (payload.transition && !payload.transition.ok) {
                 // FR-21: reply SENT, transition refused — rollback strip + retry.
                 transitionFailure.value = {
@@ -375,10 +400,64 @@ async function send(then: string | null = null, confirmReopen = false): Promise<
                 };
             }
         }
+        // Anything else: the text and its key stay. The same text sent again is the same send.
+    } catch {
+        // No answer at all. The text and its key stay: the next press — direct or through
+        // the waiting list — is the same send, and the server answers it only once.
     } finally {
         sending.value = false;
     }
 }
+
+// ── Kept texts of this conversation that wait for the agent's decision ─────
+// Doc 06 EC-08's question for a reply whose ticket was resolved while it waited,
+// and the same shape for a reply written under an earlier sign-in. The text is
+// shown IN the question: the reply box may hold something else by now.
+const heldHere = computed(() => connection.heldFor(props.conversationId));
+const held = computed((): QueuedSend | null => heldHere.value[0] ?? null);
+const restoreHint = ref<'note' | 'reply' | null>(null);
+const previousSent = computed(() => connection.previousSent[props.conversationId] ?? null);
+
+/**
+ * "Put the text back in the reply box" — never over what is there. An empty box
+ * takes the text with its key (the same text is still the same send); a box that
+ * holds text gets it appended below. A kept NOTE never goes into a customer reply
+ * (and the reverse): then nothing moves and the agent is told why.
+ */
+async function restoreKept(send: QueuedSend): Promise<boolean> {
+    if (body.value !== '' && mode.value !== send.mode) {
+        restoreHint.value = send.mode;
+        return false;
+    }
+    restoreHint.value = null;
+    const empty = body.value === '';
+    mode.value = send.mode;
+    body.value = empty ? send.body : body.value + '\n\n' + send.body;
+    adoptSeries(currentUserId(), props.conversationId, {
+        key: empty ? send.id : mintIdempotencyKey(),
+        mark: textMark(body.value),
+        mode: send.mode,
+        previousKey: empty ? send.previousKey : send.id,
+        attempted: true,
+    });
+    await removeKept(send.id); // only now: the box holds the text
+    inputEl.value?.focus();
+    return true;
+}
+// A notice outside the composer asked for a kept text to come back here.
+watch(
+    () => connection.restoreRequest,
+    (request) => {
+        if (request === null || request.conversationId !== props.conversationId) return;
+        connection.restoreRequest = null;
+        const send = connection.kept.find((row) => row.id === request.id);
+        if (send) void restoreKept(send);
+    },
+    { immediate: true },
+);
+watch(body, () => {
+    if (body.value === '') restoreHint.value = null;
+});
 
 // The same refusal, for a reply that waited in the queue first (offline.ts flushQueue).
 watch(
@@ -488,7 +567,7 @@ onMounted(() => {
         <!-- FR-29: the offline-queue strip + the queued chips (B1-S02's drawn
              states). role=status: the flush outcome is announced, not tinted. -->
         <p
-            v-if="queuedHere.length > 0"
+            v-if="queuedHere.length > 0 && connection.readOnly"
             data-testid="offline-send-strip"
             role="status"
             class="px-3 py-1 text-xs"
@@ -501,12 +580,43 @@ onMounted(() => {
                 v-for="queued in queuedHere"
                 :key="queued.id"
                 data-testid="queued-send-chip"
+                :data-state="connection.readOnly ? 'offline' : 'waiting'"
                 class="rounded-full px-2 py-0.5 text-[10.5px]"
                 :style="{ background: 'var(--ds-inset-bg)', color: 'var(--ds-text-ink)' }"
             >
-                ◷ {{ t.queued_chip }}
+                ◷ {{ connection.readOnly ? t.queued_chip : t.waiting_chip }}
             </span>
         </div>
+
+        <!-- The changed text went out as a NEW message, and the first one had arrived too. -->
+        <p
+            v-if="previousSent"
+            data-testid="previous-sent-notice"
+            role="status"
+            class="flex items-center gap-2 px-3 py-1 text-xs"
+            :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
+        >
+            {{ previousSent === 'note' ? t.previous_sent_note : t.previous_sent }}
+            <button
+                type="button"
+                data-testid="previous-sent-close"
+                class="ms-auto underline"
+                @click="delete connection.previousSent[conversationId]"
+            >
+                {{ t.notice_close }}
+            </button>
+        </p>
+
+        <!-- A kept note is never put into a customer reply (and the reverse). -->
+        <p
+            v-if="restoreHint"
+            data-testid="restore-mode-hint"
+            role="status"
+            class="px-3 py-1 text-xs"
+            :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
+        >
+            {{ restoreHint === 'note' ? t.restore_wrong_mode_note : t.restore_wrong_mode_reply }}
+        </p>
 
         <!-- EC-03: the other-device draft toast (Doc 04 EC-06's copy). -->
         <p
@@ -544,6 +654,7 @@ onMounted(() => {
         <p
             v-if="transitionFailure"
             data-testid="transition-rollback"
+            :data-detail="transitionFailure.detail"
             role="status"
             class="flex items-center gap-2 px-3 py-1 text-xs"
             :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
@@ -978,6 +1089,79 @@ onMounted(() => {
                         @click="send(pendingThen, true)"
                     >
                         {{ t.reopen_confirm }}
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- A kept reply that needs the agent's decision: the ticket was resolved while it
+             waited (Doc 06 EC-08's question), or it was written under an earlier sign-in. -->
+        <div
+            v-if="held && !reopenPrompt"
+            data-testid="held-send-dialog"
+            :data-reason="held.reason ?? ''"
+            role="alertdialog"
+            aria-modal="true"
+            :aria-label="held.reason === 'ticket_resolved' ? t.reopen_title : t.held_earlier_title"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6"
+        >
+            <div class="w-96 rounded-lg p-4" :style="{ background: 'var(--ds-panel-bg)' }">
+                <p class="text-sm font-semibold" :style="{ color: 'var(--ds-text-primary)' }">
+                    {{ held.reason === 'ticket_resolved' ? t.reopen_title : t.held_earlier_title }}
+                </p>
+                <p
+                    v-if="held.reason === 'ticket_resolved'"
+                    class="mt-1 text-xs"
+                    :style="{ color: 'var(--ds-text-secondary)' }"
+                >
+                    {{ t.held_not_sent }}
+                </p>
+                <p
+                    data-testid="held-send-text"
+                    class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded border p-2 text-xs"
+                    :style="{ borderColor: 'var(--ds-border)', color: 'var(--ds-text-primary)' }"
+                >
+                    {{ held.body }}
+                </p>
+                <p class="mt-2 text-xs" :style="{ color: 'var(--ds-text-secondary)' }">
+                    {{ held.reason === 'ticket_resolved' ? t.reopen_hint : t.held_earlier_hint }}
+                </p>
+                <div class="mt-3 flex flex-wrap justify-end gap-2">
+                    <button
+                        type="button"
+                        data-testid="held-send-restore"
+                        class="rounded border px-2 py-1 text-xs"
+                        :style="{
+                            borderColor: 'var(--ds-border)',
+                            color: 'var(--ds-text-secondary)',
+                        }"
+                        @click="restoreKept(held)"
+                    >
+                        {{ t.restore_text }}
+                    </button>
+                    <button
+                        type="button"
+                        data-testid="held-send-discard"
+                        class="rounded border px-2 py-1 text-xs"
+                        :style="{
+                            borderColor: 'var(--ds-border)',
+                            color: 'var(--ds-text-secondary)',
+                        }"
+                        @click="removeKept(held.id)"
+                    >
+                        {{ held.mode === 'note' ? t.held_discard_note : t.held_discard }}
+                    </button>
+                    <button
+                        type="button"
+                        data-testid="held-send-confirm"
+                        class="rounded px-2 py-1 text-xs font-semibold"
+                        :style="{
+                            background: 'var(--ds-accent)',
+                            color: 'var(--ds-accent-contrast)',
+                        }"
+                        @click="releaseHeld(held)"
+                    >
+                        {{ held.reason === 'ticket_resolved' ? t.reopen_confirm : t.held_send_now }}
                     </button>
                 </div>
             </div>

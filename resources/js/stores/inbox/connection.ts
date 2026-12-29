@@ -5,13 +5,14 @@
 import { defineStore } from 'pinia';
 import type { SyncedState } from '../../lib/offline';
 import type { QueuedSend } from '../../lib/sendQueue';
+import type { SendSeries } from '../../lib/sendSeries';
 
 export type ConnectionState = 'online' | 'reconnecting' | 'offline';
 
+/** A refused waiting send, as the notice shows it: never its text (BR-01). */
 export type FlushFailure = {
     id: string;
     conversationId: string;
-    body: string;
     reason: string; // stable C-04 code where the server gave one
 };
 
@@ -20,13 +21,24 @@ export const useInboxConnection = defineStore('inbox-connection', {
         state: 'online' as ConnectionState,
         // Mirror of the IndexedDB queue for rendering (chips, counts). The
         // database row is the truth the flush reads; this is its shadow.
+        // ONLY the signed-in person's sends that are waiting to go out by themselves.
         queued: [] as QueuedSend[],
+        // The same person's kept texts that do NOT go out by themselves: set aside
+        // after the server stayed silent, refused, or waiting for the agent's decision.
+        kept: [] as QueuedSend[],
+        // The wait after a temporary server error, for the hook and the tests.
+        sendRetry: null as { attempts: number; delayMs: number } | null,
+        // This tab asked to flush while another tab of the same person is flushing.
+        lockWait: false,
+        // The key each conversation's text is being sent under (lib/sendSeries.ts).
+        sendSeries: {} as Record<string, SendSeries>,
+        // "Your first text was already sent" — per conversation, until closed.
+        previousSent: {} as Record<string, 'reply' | 'note'>,
+        // A notice asked for a kept text to be put back into its conversation's box.
+        restoreRequest: null as { id: string; conversationId: string } | null,
         // FS-05's honest loss report: -1 = store rebuilt, count unknown.
         lostFromStore: 0,
         flushing: false,
-        // The last flush's visible outcome (BR-01: reconcile or roll back
-        // VISIBLY): refusals are surfaced, never silently dropped.
-        flushFailures: [] as FlushFailure[],
         flushedCount: 0,
         // FR-21: a queued reply went out, the status change it carried did not — kept per
         // conversation until its composer shows it.
@@ -69,6 +81,41 @@ export const useInboxConnection = defineStore('inbox-connection', {
         queuedFor: (state) => {
             return (conversationId: string): QueuedSend[] =>
                 state.queued.filter((send) => send.conversationId === conversationId);
+        },
+        // The server is reachable but did not take the oldest waiting send: the inbox
+        // stays usable and says so. Read from the rows, so every tab and a reload agree.
+        serverWaiting: (state): boolean => state.queued.some((send) => send.attempts > 0),
+        // BR-01: a refusal is rolled back VISIBLY — from the kept rows, so the notice
+        // is still there after a reload, until the agent uses or closes it.
+        refused: (state): QueuedSend[] => state.kept.filter((send) => send.state === 'refused'),
+        flushFailures(): FlushFailure[] {
+            return this.refused.map((send) => ({
+                id: send.id,
+                conversationId: send.conversationId,
+                reason: send.reason ?? 'send_failed',
+            }));
+        },
+        setAside: (state): QueuedSend[] => state.kept.filter((send) => send.state === 'set_aside'),
+        held: (state): QueuedSend[] => state.kept.filter((send) => send.state === 'needs_decision'),
+        heldFor: (state) => {
+            return (conversationId: string): QueuedSend[] =>
+                state.kept.filter(
+                    (send) =>
+                        send.state === 'needs_decision' && send.conversationId === conversationId,
+                );
+        },
+        heldElsewhere: (state) => {
+            return (activeConversationId: string | null): string[] => [
+                ...new Set(
+                    state.kept
+                        .filter(
+                            (send) =>
+                                send.state === 'needs_decision' &&
+                                send.conversationId !== activeConversationId,
+                        )
+                        .map((send) => send.conversationId),
+                ),
+            ];
         },
     },
 });
