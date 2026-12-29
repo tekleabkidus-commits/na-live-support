@@ -19,6 +19,7 @@ type Connection = {
     account_username: string | null;
     state: 'pending' | 'active' | 'paused' | 'revoked';
     can_reply: boolean;
+    can_reject?: boolean; // read-only and never confirmed (EC-01)
     last_inbound: string | null;
     sends_blocked: number;
 };
@@ -74,8 +75,10 @@ function text(key: string, name = ''): string {
     return (props.t[key] ?? '').replaceAll(':name', name);
 }
 
-async function decide(action: 'confirm' | 'reject'): Promise<void> {
-    const account = props.pending;
+async function decide(
+    action: 'confirm' | 'reject',
+    account: Connection | null = props.pending,
+): Promise<void> {
     if (!account || (action === 'confirm' && !nameMatches.value)) return;
     const answer = await send(
         action,
@@ -292,6 +295,21 @@ function check(): void {
                                     :state="c.state"
                                     :label="t['state_' + c.state] ?? ''"
                                 />
+                                <button
+                                    v-if="c.can_reject"
+                                    type="button"
+                                    data-action="reject-paused"
+                                    :aria-label="`${t.confirm_reject}: ${c.account_name}`"
+                                    :disabled="busy !== ''"
+                                    class="ms-2 min-h-[44px] rounded-lg border px-3 text-xs font-medium disabled:opacity-60"
+                                    :style="{
+                                        borderColor: 'var(--ds-danger-border)',
+                                        color: 'var(--ds-danger-text)',
+                                    }"
+                                    @click="decide('reject', c)"
+                                >
+                                    {{ t.confirm_reject }}
+                                </button>
                             </td>
                             <td
                                 class="hidden px-4 py-3 text-xs sm:table-cell"

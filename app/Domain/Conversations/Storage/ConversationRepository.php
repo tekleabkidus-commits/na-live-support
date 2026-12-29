@@ -39,13 +39,9 @@ final class ConversationRepository
             throw new DomainException("channel '{$channel}' is not registered (FR-09).");
         }
 
-        $existing = Conversation::query()
-            ->where('channel', $channel)
-            ->where('channel_ref_id', $channelRefId)
-            ->where('external_chat_id', $externalChatId)
-            ->first();
+        $existing = $this->find($channel, $channelRefId, $externalChatId);
 
-        if ($existing instanceof Conversation) {
+        if ($existing !== null) {
             return $existing;
         }
 
@@ -62,18 +58,24 @@ final class ConversationRepository
             ]));
         } catch (\Illuminate\Database\UniqueConstraintViolationException) {
             // The concurrent first-contact won the insert; adopt its row.
-            $winner = Conversation::query()
-                ->where('channel', $channel)
-                ->where('channel_ref_id', $channelRefId)
-                ->where('external_chat_id', $externalChatId)
-                ->first();
+            $winner = $this->find($channel, $channelRefId, $externalChatId);
 
-            if (! $winner instanceof Conversation) {
+            if ($winner === null) {
                 throw new RuntimeException('unique violation on conversation identity but no winner row visible — investigate RLS context.');
             }
 
             return $winner;
         }
+    }
+
+    /** The conversation of this chat, if the customer ever wrote in it (FR-01's identity). */
+    public function find(string $channel, string $channelRefId, string $externalChatId): ?Conversation
+    {
+        return Conversation::query()
+            ->where('channel', $channel)
+            ->where('channel_ref_id', $channelRefId)
+            ->where('external_chat_id', $externalChatId)
+            ->first();
     }
 
     /**

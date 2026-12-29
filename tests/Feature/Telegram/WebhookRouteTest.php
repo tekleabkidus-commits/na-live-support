@@ -77,6 +77,8 @@ it('FR-02: a valid path-key + secret rides the S15 stack to a 202 ACK and the ro
     $response->assertStatus(202)->assertJson(['accepted' => true]);
     Queue::assertPushed(RouteTelegramUpdate::class, 1);
     Queue::assertPushed(fn (RouteTelegramUpdate $job): bool => $job->queue === 'telegram-in');
+    // DB time of arrival: it keeps a late retry from undoing a newer connection state (FR-09).
+    Queue::assertPushed(fn (RouteTelegramUpdate $job): bool => is_string($job->receivedAt) && strtotime($job->receivedAt) !== false);
 });
 
 it('SEC-02: a wrong secret and a missing secret answer the byte-identical webhook_rejected 403', function (): void {

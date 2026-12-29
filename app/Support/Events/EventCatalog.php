@@ -409,9 +409,9 @@ final class EventCatalog
         'telegram.connection.notified' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'connection_id', 'state', 'delivery'],
-            'producers' => ['Doc05/ConnectionLifecycle'],
+            'producers' => ['Doc05/ConnectionLifecycle', 'Doc05/ConnectionWatch'],
             'consumers' => ['Doc07/Inbox'],
-            'description' => 'FR-09/FS-04: an admin notification for a paused|revoked transition; delivery is immediate or digest (flap damping >3/hour), the STATE stays truthful either way.',
+            'description' => 'FR-09/FS-04: an admin notification for a paused|revoked transition, or (SEC-04) state pending once an account waited 10 minutes for confirmation; delivery is immediate or digest (flap damping >3/hour), the STATE stays truthful either way.',
         ],
         'telegram.bot_blocked' => [
             'schema_version' => 1,

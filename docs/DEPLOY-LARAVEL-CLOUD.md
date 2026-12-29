@@ -166,6 +166,9 @@ Laravel Cloud fills in by itself: `APP_KEY`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`
 **Save a copy of `APP_KEY` in your password manager today.** Without it, a restored database cannot
 read the Telegram tokens and the two-factor codes.
 
+Password and invitation mails wait encrypted with this key. Mails that were already waiting when a version is put
+online, or taken back, are still sent. If you change `APP_KEY`, waiting mails cannot be sent: send them again.
+
 ### Normal settings (Settings > General > environment variables)
 
 ```
