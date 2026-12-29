@@ -1,0 +1,54 @@
+Closing the panel returns focus to the launcher (Doc 13 §13, EC-05). widget-focus.spec.ts, two screen sizes, one worker, no retries.
+
+== final code
+  32 passed (1.1m)
+(the page-hides-the-launcher test got its final form after that run; the whole file passes again in all-widget-tests-green.txt)
+
+== main's widget code (77353269), the new tests
+  ✓   1 [widget] › tests/Browser/widget-focus.spec.ts:66:1 › §13: the settings replace the focused button — focus stays in the dialog, Tab and Shift+Tab cycle inside, axe is clean (1.7s)
+  ✓   2 [widget] › tests/Browser/widget-focus.spec.ts:89:1 › §13: Esc closes the panel after the settings replaced the focused button, and after a menu closed (1.3s)
+  ✓   3 [widget] › tests/Browser/widget-focus.spec.ts:113:1 › §13: opened with the launcher, the panel has the keyboard: focus is inside it and Esc closes it (646ms)
+  ✓   4 [widget] › tests/Browser/widget-focus.spec.ts:128:1 › §13: a message sent with Enter or with the button, and a staff reply, do not move focus out of the text field or the dialog (8.0s)
+  ✓   5 [widget] › tests/Browser/widget-focus.spec.ts:163:5 › EC-05/N-17: on host.html, a page field keeps the keyboard when the settings arrive (1.8s)
+  ✓   6 [widget] › tests/Browser/widget-focus.spec.ts:163:5 › EC-05/N-17: on hostile.html, a page field keeps the keyboard when the settings arrive (1.9s)
+  ✓   7 [widget] › tests/Browser/widget-focus.spec.ts:179:1 › EC-05/N-17: a page field keeps the keyboard when the host page opens the panel (1.2s)
+  ✓   8 [widget] › tests/Browser/widget-focus.spec.ts:190:1 › §13: a closed panel takes no keys — nothing typed after Esc is written or sent (833ms)
+  ✓   9 [widget] › tests/Browser/widget-focus.spec.ts:204:1 › §13: a closed panel takes no keys also when the page hides the launcher, so focus cannot go there (793ms)
+  ✘  10 [widget] › tests/Browser/widget-focus.spec.ts:220:1 › §13: closing with Esc or the close button returns focus to the launcher, and Enter opens the panel again (5.8s)
+  ✓  11 [widget] › tests/Browser/widget-focus.spec.ts:240:1 › §13: closed with the launcher itself, the launcher keeps focus and its language (1.4s)
+  ✘  12 [widget] › tests/Browser/widget-focus.spec.ts:263:1 › §13: opened with a button of the page, Esc returns focus to the launcher (5.8s)
+  ✓  13 [widget] › tests/Browser/widget-focus.spec.ts:284:1 › EC-05/N-17: a page that moves focus to its own field on `close` keeps the keyboard (1.2s)
+  ✓  14 [widget] › tests/Browser/widget-focus.spec.ts:300:1 › EC-05/N-17: a page field keeps the keyboard when the host page closes the panel (1.2s)
+  ✓  15 [widget] › tests/Browser/widget-focus.spec.ts:312:1 › EC-05/N-17: a page field keeps the keyboard while the closed panel loads (1.2s)
+  ✓  16 [widget] › tests/Browser/widget-focus.spec.ts:329:1 › EC-05/N-17: a page field keeps the keyboard when a staff reply arrives (6.6s)
+  ✓  17 [widget-375] › tests/Browser/widget-focus.spec.ts:66:1 › §13: the settings replace the focused button — focus stays in the dialog, Tab and Shift+Tab cycle inside, axe is clean (1.6s)
+  ✓  18 [widget-375] › tests/Browser/widget-focus.spec.ts:89:1 › §13: Esc closes the panel after the settings replaced the focused button, and after a menu closed (1.2s)
+  ✓  19 [widget-375] › tests/Browser/widget-focus.spec.ts:113:1 › §13: opened with the launcher, the panel has the keyboard: focus is inside it and Esc closes it (734ms)
+  ✓  20 [widget-375] › tests/Browser/widget-focus.spec.ts:128:1 › §13: a message sent with Enter or with the button, and a staff reply, do not move focus out of the text field or the dialog (11.1s)
+  ✓  21 [widget-375] › tests/Browser/widget-focus.spec.ts:163:5 › EC-05/N-17: on host.html, a page field keeps the keyboard when the settings arrive (1.9s)
+  ✓  22 [widget-375] › tests/Browser/widget-focus.spec.ts:163:5 › EC-05/N-17: on hostile.html, a page field keeps the keyboard when the settings arrive (1.9s)
+  ✓  23 [widget-375] › tests/Browser/widget-focus.spec.ts:179:1 › EC-05/N-17: a page field keeps the keyboard when the host page opens the panel (1.2s)
+  ✓  24 [widget-375] › tests/Browser/widget-focus.spec.ts:190:1 › §13: a closed panel takes no keys — nothing typed after Esc is written or sent (787ms)
+  ✓  25 [widget-375] › tests/Browser/widget-focus.spec.ts:204:1 › §13: a closed panel takes no keys also when the page hides the launcher, so focus cannot go there (834ms)
+  ✘  26 [widget-375] › tests/Browser/widget-focus.spec.ts:220:1 › §13: closing with Esc or the close button returns focus to the launcher, and Enter opens the panel again (5.7s)
+  ✓  27 [widget-375] › tests/Browser/widget-focus.spec.ts:240:1 › §13: closed with the launcher itself, the launcher keeps focus and its language (1.3s)
+  ✘  28 [widget-375] › tests/Browser/widget-focus.spec.ts:263:1 › §13: opened with a button of the page, Esc returns focus to the launcher (5.7s)
+  ✓  29 [widget-375] › tests/Browser/widget-focus.spec.ts:284:1 › EC-05/N-17: a page that moves focus to its own field on `close` keeps the keyboard (1.2s)
+  ✓  30 [widget-375] › tests/Browser/widget-focus.spec.ts:300:1 › EC-05/N-17: a page field keeps the keyboard when the host page closes the panel (1.1s)
+  ✓  31 [widget-375] › tests/Browser/widget-focus.spec.ts:312:1 › EC-05/N-17: a page field keeps the keyboard while the closed panel loads (1.1s)
+  ✓  32 [widget-375] › tests/Browser/widget-focus.spec.ts:329:1 › EC-05/N-17: a page field keeps the keyboard when a staff reply arrives (7.0s)
+  4 failed
+  28 passed (1.5m)
+
+== the loader gives focus to the launcher even when a field of the page has it
+  ✘  1 [widget] › tests/Browser/widget-focus.spec.ts:284:1 › EC-05/N-17: a page that moves focus to its own field on `close` keeps the keyboard (6.2s)
+  ✘  2 [widget-375] › tests/Browser/widget-focus.spec.ts:284:1 › EC-05/N-17: a page that moves focus to its own field on `close` keeps the keyboard (6.2s)
+  2 failed
+
+== the panel frame does not clear its own focus
+  ✘  1 [widget] › tests/Browser/widget-focus.spec.ts:190:1 › §13: a closed panel takes no keys — nothing typed after Esc is written or sent (856ms)
+  ✘  2 [widget] › tests/Browser/widget-focus.spec.ts:204:1 › §13: a closed panel takes no keys also when the page hides the launcher, so focus cannot go there (5.8s)
+  ✓  3 [widget-375] › tests/Browser/widget-focus.spec.ts:190:1 › §13: a closed panel takes no keys — nothing typed after Esc is written or sent (777ms)
+  ✘  4 [widget-375] › tests/Browser/widget-focus.spec.ts:204:1 › §13: a closed panel takes no keys also when the page hides the launcher, so focus cannot go there (5.8s)
+  3 failed
+  1 passed (15.0s)

@@ -1,0 +1,416 @@
+THE TESTS ON THE OLD CODE (20 of the first 21 red; the 21st tests only the new lock itself)
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Integration\ScheduledRunsAloneTest
+  ⨯ it every scheduled entry that refuses to overlap names how long its… 1.69s  
+  ⨯ it one SMS goes out once, also when a second run releases it at the… 1.09s  
+  ⨯ it an SMS ends once with dataset "expired"                           0.79s  
+  ⨯ it an SMS ends once with dataset "never sent"                        0.85s  
+  ⨯ it a ticket that went back to the queue is not taken from its new a… 0.63s  
+  ⨯ it a rule of the clock fires once                                    0.52s  
+  ⨯ it a clock that ran out is told once                                 0.57s  
+  ⨯ it a reply window that ended stays ended                             3.71s  
+  ⨯ it the health of a Telegram account changes once                     0.51s  
+  ⨯ it an SMS gateway is asked once and changes once                     0.46s  
+  ⨯ it a second run ends at once, without an error, and says why with (… 0.29s  
+  ⨯ it a second run ends at once, without an error, and says why with (… 0.32s  
+  ⨯ it a second run ends at once, without an error, and says why with (… 0.32s  
+  ⨯ it a second run ends at once, without an error, and says why with (… 0.31s  
+  ⨯ it a second run ends at once, without an error, and says why with (… 0.37s  
+  ⨯ it a second run ends at once, without an error, and says why with (… 0.30s  
+  ⨯ it a second run ends at once, without an error, and says why with (… 0.29s  
+  ⨯ it a second run ends at once, without an error, and says why with (… 0.32s  
+  ⨯ it a second run ends at once, without an error, and says why with (… 0.35s  
+  ⨯ it after a hard kill the next run starts at once                     0.52s  
+  ✓ it gives the lock back when the work fails, and shows the error of…  0.04s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it every scheduled ent…   
+  '/usr/local/bin/php' 'artisan' auth:close-ended-connections
+Failed asserting that 1440 is equal to 10 or is less than 10.
+
+  at tests/Integration/ScheduledRunsAloneTest.php:141
+    137▕             $hour === '*' && str_contains($minute, '*') => 10, // every minute, every few minutes
+    138▕             $hour === '*' => 59, // hourly: the next run is never blocked
+    139▕             default => 1439, // 1440 is what Laravel takes when nobody names a number
+    140▕         };
+  ➜ 141▕         expect($event->expiresAt)->toBeLessThanOrEqual($most, (string) $event->command);
+    142▕     }
+    143▕     expect($seen)->toBeGreaterThanOrEqual(19);
+    144▕ });
+    145▕
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:141
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it one SMS goes out on…   
+  Failed asserting that actual size 2 matches expected size 1.
+
+  at tests/Integration/ScheduledRunsAloneTest.php:152
+    148▕     Http::delete('http://mock-sms:8082/_recorded');
+    149▕     try {
+    150▕         twoAtOnce('sms:release-held', '/^select \* from "sms_messages"/');
+    151▕ 
+  ➜ 152▕         expect(Http::get('http://mock-sms:8082/_recorded')->json('sends'))->toHaveCount(1)
+    153▕             ->and(outboxCount($tenant, 'sms.queued'))->toBe(1);
+    154▕     } finally {
+    155▕         cleanupTenants([$tenant]);
+    156▕     }
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:152
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it an SMS ends once wi…   
+  Failed asserting that 2 is identical to 1.
+
+  at tests/Integration/ScheduledRunsAloneTest.php:165
+    161▕     try {
+    162▕         // The database stamps the hour of an SMS itself, so the clock of the run is three days ahead.
+    163▕         twoAtOnce($command.' --now='.(int) ((microtime(true) + 3 * 86400) * 1_000_000), '/^select \* from "sms_messages"/');
+    164▕ 
+  ➜ 165▕         expect(outboxCount($tenant, $event))->toBe(1);
+    166▕     } finally {
+    167▕         cleanupTenants([$tenant]);
+    168▕     }
+    169▕ })->with([
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:165
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it an SMS ends once wi…   
+  Failed asserting that 2 is identical to 1.
+
+  at tests/Integration/ScheduledRunsAloneTest.php:165
+    161▕     try {
+    162▕         // The database stamps the hour of an SMS itself, so the clock of the run is three days ahead.
+    163▕         twoAtOnce($command.' --now='.(int) ((microtime(true) + 3 * 86400) * 1_000_000), '/^select \* from "sms_messages"/');
+    164▕ 
+  ➜ 165▕         expect(outboxCount($tenant, $event))->toBe(1);
+    166▕     } finally {
+    167▕         cleanupTenants([$tenant]);
+    168▕     }
+    169▕ })->with([
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:165
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it a ticket that went…    
+  Failed asserting that null is identical to '01a2c2ed-8ca2-71af-b8d0-1294d8a76c77'.
+
+  at tests/Integration/ScheduledRunsAloneTest.php:200
+    196▕ 
+    197▕         $platform = DB::connection('pgsql_platform');
+    198▕         $given = $platform->table('outbox')->where('tenant_id', $tenant)->where('name', 'ticket.assigned')
+    199▕             ->whereRaw("payload->>'new_assignee_id' = ?", [$new->identifier()])->exists();
+  ➜ 200▕         expect($platform->table('tickets')->where('id', $ticket->identifier())->value('assignee_id'))->toBe($given ? $new->identifier() : null)
+    201▕             ->and(outboxCount($tenant, 'rescue.auto_returned'))->toBe(1);
+    202▕     } finally {
+    203▕         cleanupTenants([$tenant]);
+    204▕     }
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:200
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it a rule of the clock…   
+  Failed asserting that 2 is identical to 1.
+
+  at tests/Integration/ScheduledRunsAloneTest.php:218
+    214▕ 
+    215▕     try {
+    216▕         twoAtOnce('automation:schedule-sweep', '/FROM automation_rules\s+WHERE trigger = \'schedule\' AND active/');
+    217▕ 
+  ➜ 218▕         expect(DB::connection('pgsql_platform')->table('automation_rule_executions')->where('rule_id', $made['rule_id'])->count())->toBe(1);
+    219▕     } finally {
+    220▕         $platform = DB::connection('pgsql_platform');
+    221▕         $platform->table('automation_rules')->where('tenant_id', $tenant)->update(['active_revision_id' => null]);
+    222▕         foreach (['automation_rule_executions', 'automation_rule_revisions', 'automation_rules'] as $table) {
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:218
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it a clock that ran ou…   
+  Failed asserting that 2 is identical to 1.
+
+  at tests/Integration/ScheduledRunsAloneTest.php:239
+    235▕ 
+    236▕     try {
+    237▕         twoAtOnce('sla:timers-sweep', '/^select \* from "sla_instance_stages" where "id"/');
+    238▕ 
+  ➜ 239▕         expect(outboxCount($tenant->identifier(), 'sla.warned'))->toBe(1)
+    240▕             ->and(outboxCount($tenant->identifier(), 'sla.breached'))->toBe(1);
+    241▕     } finally {
+    242▕         cleanupTenants([$tenant->identifier()]);
+    243▕     }
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:239
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it a reply window that…   
+  Failed asserting that two strings are identical.
+  -'expired'
+  +'closing'
+  
+
+  at tests/Integration/ScheduledRunsAloneTest.php:254
+    250▕         twoAtOnce('telegram:window-sweep', '/^select "channel", "channel_ref_id", "reply_window_expires_at"/', before: static fn () => DB::select('SELECT pg_sleep(3)'));
+    251▕         anotherRun('telegram:window-sweep');
+    252▕         $row = DB::connection('pgsql_platform')->table('conversations')->where('id', $scene['conversation'])->value('reply_window_state');
+    253▕ 
+  ➜ 254▕         expect($row)->toBe('expired')
+    255▕             ->and(outboxCount($scene['tenant'], 'telegram.window.expired'))->toBe(1);
+    256▕     } finally {
+    257▕         cleanupTenants([$scene['tenant']]);
+    258▕     }
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:254
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it the health of a Tel…   
+  Failed asserting that 2 is identical to 1.
+
+  at tests/Integration/ScheduledRunsAloneTest.php:267
+    263▕     DB::table('telegram_bots')->where('id', $scene['bot'])->update(['health_status' => 'down']);
+    264▕     try {
+    265▕         twoAtOnce('telegram:health-poll', '/^select "health_status" from "telegram_bots"/');
+    266▕ 
+  ➜ 267▕         expect(outboxCount($scene['tenant'], 'channel.health.changed'))->toBe(1);
+    268▕     } finally {
+    269▕         cleanupTenants([$scene['tenant']]);
+    270▕     }
+    271▕ });
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:267
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it an SMS gateway is a…   
+  Failed asserting that 2 is identical to 1.
+
+  at tests/Integration/ScheduledRunsAloneTest.php:287
+    283▕     ] + (array) $platform->table('sms_gateways')->where('id', $gateway->identifier())->first());
+    284▕     try {
+    285▕         twoAtOnce('sms:circuit-probe', '/^select \* from "sms_gateways" where "circuit_state"/');
+    286▕ 
+  ➜ 287▕         expect($platform->table('audit_log')->where('tenant_id', $tenant->identifier())->where('action_key', 'sms.gateway.circuit_changed')->count())->toBe(1);
+    288▕     } finally {
+    289▕         cleanupTenants([$tenant->identifier()]);
+    290▕     }
+    291▕ });
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:287
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it a second run ends a…   
+  Expected: fired 0, re-armed 0\n
+  
+
+  To contain: automation:schedule-sweep is already running
+
+  at tests/Integration/ScheduledRunsAloneTest.php:299
+    295▕     try {
+    296▕         $run = anotherRun($command);
+    297▕ 
+    298▕         expect($run->getExitCode())->toBe(0)
+  ➜ 299▕             ->and($run->getOutput())->toContain($command.' is already running')
+    300▕             ->and($run->getErrorOutput())->toContain('scheduled command: already running')->toContain('"command":"'.$command.'"');
+    301▕     } finally {
+    302▕         DB::connection('pgsql_platform')->selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [0x73776570, $command]);
+    303▕     }
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:299
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it a second run ends a…   
+  Expected: routing:rescue-sweep — nothing due\n
+  
+
+  To contain: routing:rescue-sweep is already running
+
+  at tests/Integration/ScheduledRunsAloneTest.php:299
+    295▕     try {
+    296▕         $run = anotherRun($command);
+    297▕ 
+    298▕         expect($run->getExitCode())->toBe(0)
+  ➜ 299▕             ->and($run->getOutput())->toContain($command.' is already running')
+    300▕             ->and($run->getErrorOutput())->toContain('scheduled command: already running')->toContain('"command":"'.$command.'"');
+    301▕     } finally {
+    302▕         DB::connection('pgsql_platform')->selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [0x73776570, $command]);
+    303▕     }
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:299
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it a second run ends a…   
+  Expected: warned 0, breached 0, dropped 0 stale\n
+  
+
+  To contain: sla:timers-sweep is already running
+
+  at tests/Integration/ScheduledRunsAloneTest.php:299
+    295▕     try {
+    296▕         $run = anotherRun($command);
+    297▕ 
+    298▕         expect($run->getExitCode())->toBe(0)
+  ➜ 299▕             ->and($run->getOutput())->toContain($command.' is already running')
+    300▕             ->and($run->getErrorOutput())->toContain('scheduled command: already running')->toContain('"command":"'.$command.'"');
+    301▕     } finally {
+    302▕         DB::connection('pgsql_platform')->selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [0x73776570, $command]);
+    303▕     }
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:299
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it a second run ends a…   
+  Expected: sms circuits: 0 half-opened, 0 closed, 0 re-opened\n
+  
+
+  To contain: sms:circuit-probe is already running
+
+  at tests/Integration/ScheduledRunsAloneTest.php:299
+    295▕     try {
+    296▕         $run = anotherRun($command);
+    297▕ 
+    298▕         expect($run->getExitCode())->toBe(0)
+  ➜ 299▕             ->and($run->getOutput())->toContain($command.' is already running')
+    300▕             ->and($run->getErrorOutput())->toContain('scheduled command: already running')->toContain('"command":"'.$command.'"');
+    301▕     } finally {
+    302▕         DB::connection('pgsql_platform')->selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [0x73776570, $command]);
+    303▕     }
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:299
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it a second run ends a…   
+  Expected: released 0, still held 0\n
+  
+
+  To contain: sms:release-held is already running
+
+  at tests/Integration/ScheduledRunsAloneTest.php:299
+    295▕     try {
+    296▕         $run = anotherRun($command);
+    297▕ 
+    298▕         expect($run->getExitCode())->toBe(0)
+  ➜ 299▕             ->and($run->getOutput())->toContain($command.' is already running')
+    300▕             ->and($run->getErrorOutput())->toContain('scheduled command: already running')->toContain('"command":"'.$command.'"');
+    301▕     } finally {
+    302▕         DB::connection('pgsql_platform')->selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [0x73776570, $command]);
+    303▕     }
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:299
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it a second run ends a…   
+  Expected: expired 0\n
+  
+
+  To contain: sms:sweep-expired is already running
+
+  at tests/Integration/ScheduledRunsAloneTest.php:299
+    295▕     try {
+    296▕         $run = anotherRun($command);
+    297▕ 
+    298▕         expect($run->getExitCode())->toBe(0)
+  ➜ 299▕             ->and($run->getOutput())->toContain($command.' is already running')
+    300▕             ->and($run->getErrorOutput())->toContain('scheduled command: already running')->toContain('"command":"'.$command.'"');
+    301▕     } finally {
+    302▕         DB::connection('pgsql_platform')->selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [0x73776570, $command]);
+    303▕     }
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:299
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it a second run ends a…   
+  Expected: failed 0 as no_route_available\n
+  
+
+  To contain: sms:sweep-queued-ttl is already running
+
+  at tests/Integration/ScheduledRunsAloneTest.php:299
+    295▕     try {
+    296▕         $run = anotherRun($command);
+    297▕ 
+    298▕         expect($run->getExitCode())->toBe(0)
+  ➜ 299▕             ->and($run->getOutput())->toContain($command.' is already running')
+    300▕             ->and($run->getErrorOutput())->toContain('scheduled command: already running')->toContain('"command":"'.$command.'"');
+    301▕     } finally {
+    302▕         DB::connection('pgsql_platform')->selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [0x73776570, $command]);
+    303▕     }
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:299
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it a second run ends a…   
+  Expected: polled 0 bot(s)\n
+  
+
+  To contain: telegram:health-poll is already running
+
+  at tests/Integration/ScheduledRunsAloneTest.php:299
+    295▕     try {
+    296▕         $run = anotherRun($command);
+    297▕ 
+    298▕         expect($run->getExitCode())->toBe(0)
+  ➜ 299▕             ->and($run->getOutput())->toContain($command.' is already running')
+    300▕             ->and($run->getErrorOutput())->toContain('scheduled command: already running')->toContain('"command":"'.$command.'"');
+    301▕     } finally {
+    302▕         DB::connection('pgsql_platform')->selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [0x73776570, $command]);
+    303▕     }
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:299
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it a second run ends a…   
+  Expected: closing 0, expired 0, paused 0 (FS-01)\n
+  
+
+  To contain: telegram:window-sweep is already running
+
+  at tests/Integration/ScheduledRunsAloneTest.php:299
+    295▕     try {
+    296▕         $run = anotherRun($command);
+    297▕ 
+    298▕         expect($run->getExitCode())->toBe(0)
+  ➜ 299▕             ->and($run->getOutput())->toContain($command.' is already running')
+    300▕             ->and($run->getErrorOutput())->toContain('scheduled command: already running')->toContain('"command":"'.$command.'"');
+    301▕     } finally {
+    302▕         DB::connection('pgsql_platform')->selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [0x73776570, $command]);
+    303▕     }
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:299
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\ScheduledRunsAloneTest > it after a hard kill t…   
+  Expected: released 0, still held 0\n
+  
+
+  To contain: already running
+
+  at tests/Integration/ScheduledRunsAloneTest.php:311
+    307▕ it('after a hard kill the next run starts at once', function (): void {
+    308▕     $holder = new Process([PHP_BINARY, 'tests/Support/hold-a-sweep.php'], base_path(), timeout: 60);
+    309▕     $holder->start();
+    310▕     $holder->waitUntil(static fn (string $type, string $said): bool => str_contains($said, 'working'));
+  ➜ 311▕     expect(anotherRun('sms:release-held')->getOutput())->toContain('already running');
+    312▕ 
+    313▕     $holder->signal(SIGKILL);
+    314▕     $holder->wait();
+    315▕
+
+  1   tests/Integration/ScheduledRunsAloneTest.php:311
+
+
+  Tests:    20 failed, 1 passed (59 assertions)
+  Duration: 14.34s
+
+
+ONE RULE BROKEN ON PURPOSE EACH TIME
+the second run is refused:   Tests:    20 failed, 1 passed (97 assertions)
+it ends without an error:   Tests:    18 failed, 3 passed (66 assertions)
+it writes one log line:   Tests:    10 failed, 11 passed (108 assertions)
+one key for each command:   Tests:    16 failed, 5 passed (92 assertions)
+its own family of keys:   Tests:    9 failed, 12 passed (103 assertions)
+a number on every entry:   Tests:    1 failed, 20 passed (124 assertions)
+one command without it:   Tests:    2 failed, 19 passed (126 assertions)
+the error of the work is the one to show:   Tests:    1 failed, 21 passed (131 assertions)
+the repair by hand is never skipped:   Tests:    1 failed, 23 passed (135 assertions)
+a lost lock is told:   Tests:    1 failed, 23 passed (135 assertions)
+the lock is given back:   Tests:    4 failed, 20 passed (133 assertions)

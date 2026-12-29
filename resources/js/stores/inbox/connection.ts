@@ -73,7 +73,7 @@ export const useInboxConnection = defineStore('inbox-connection', {
         // FR-21: a queued reply went out, the status change it carried did not — kept per
         // conversation until its composer shows it.
         refusedTransitions: {} as Record<string, { to: string; detail: string }>,
-        // FR-30: build skew detected on a sync response → passive toast only.
+        // FR-30: build skew detected on a sync or status answer → passive toast only.
         skewDetected: false,
         // FS-05: the session store was reset and rebuilt — tell the agent.
         storeRebuilt: false,

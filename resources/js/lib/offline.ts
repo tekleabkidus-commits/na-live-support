@@ -250,6 +250,16 @@ function retryIn(ms: number): void {
     }, ms);
 }
 
+/**
+ * FR-30: an answer of the server names its build. Skew is a PASSIVE toast — never a forced
+ * reload, never mid-composition interruption. The banner renders from this flag.
+ */
+export function noticeBuild(id: string | undefined): void {
+    if (options !== null && typeof id === 'string' && id !== options.buildId) {
+        store().skewDetected = true;
+    }
+}
+
 /** One T-07 round trip: its answer applied, or the milliseconds to wait before another. */
 async function sync(): Promise<{ changed: Set<string> | null } | { waitMs: number } | null> {
     if (options === null) {
@@ -308,11 +318,7 @@ async function sync(): Promise<{ changed: Set<string> | null } | { waitMs: numbe
     anchorServerNow(body.server_now);
     connection.syncCursor = body.next_cursor ?? body.start_cursor ?? null;
 
-    // FR-30: skew is a PASSIVE toast — never a forced reload, never
-    // mid-composition interruption. The banner renders from this flag.
-    if (body.build_id !== options.buildId) {
-        connection.skewDetected = true;
-    }
+    noticeBuild(body.build_id);
     if (body.views && body.queues) {
         options.onSynced({ views: body.views, queues: body.queues });
     }

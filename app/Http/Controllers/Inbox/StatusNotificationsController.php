@@ -10,6 +10,7 @@ use App\Domain\Telegram\Connections\ConnectionAlerts;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Audit\AuditLogger;
+use App\Support\BuildId;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -90,7 +91,7 @@ final class StatusNotificationsController extends Controller
 
         // Doc 05 FR-09: people who are away, or may only read, send no heartbeat; they ask here.
         return new JsonResponse($this->withAttributionName($this->status->current($user->identifier()))
-            + ['connection_alerts' => app(ConnectionAlerts::class)->forBanner()]);
+            + ['connection_alerts' => app(ConnectionAlerts::class)->forBanner(), 'build_id' => app(BuildId::class)->current()]);
     }
 
     /**
@@ -164,6 +165,8 @@ final class StatusNotificationsController extends Controller
             'projector_pending' => $pending,
             // Doc 05 FR-09/SEC-04: an inbox left open all day must still turn red.
             'connection_alerts' => app(ConnectionAlerts::class)->forBanner(),
+            // FR-30: with a living socket this is the only question an open inbox still asks.
+            'build_id' => app(BuildId::class)->current(),
         ] + $this->withAttributionName($this->status->current($user->identifier())));
     }
 

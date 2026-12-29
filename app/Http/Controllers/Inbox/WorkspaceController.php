@@ -10,6 +10,7 @@ use App\Domain\Inbox\Sync\SyncReader;
 use App\Domain\Inbox\Views\SystemViewRail;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\BuildId;
 use App\Support\Rbac\CapabilityMapProvider;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Http\Request;
@@ -99,7 +100,7 @@ final class WorkspaceController extends Controller
             // built into the bundle — and where this page's first catch-up starts (T-07).
             'realtime' => $this->realtime(),
             'syncCursor' => app(SyncReader::class)->startCursor(),
-            'buildId' => is_string($build = config('app.build_id')) ? $build : 'dev',
+            'buildId' => app(BuildId::class)->current(),
             // D3 (step 14, SS-04's bar + the advisor's precision): the legal
             // next states a UI renders come from the MATRIX AS DATA,
             // intersected with THIS viewer's capabilities server-side —

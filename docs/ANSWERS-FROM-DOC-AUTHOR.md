@@ -3584,3 +3584,23 @@ something") is not met in that case; it stays an open owner decision in `docs/BU
 **How it is built (engineering, not part of the ruling):** the mark goes away when the reply is sent again, or when staff write a
 newer reply after the failure. A disabled author gets no bell. A failure belongs to the ticket the reply answered, by the same
 rule as the reply clocks.
+
+## INTERIM RULING — the RG flag stays with the person (2026-12-29; Doc 08 FR-10 to FR-15, BR-03, EC-06)
+
+**The question.** Doc 08 FR-15 says a flag is cleared by a person with the permission and a reason. It does not say what
+happens to the flag when profiles are merged, separated or unlinked (FR-10 to FR-13).
+
+**Interim ruling** (given for the owner by the advisor; the owner's written answer can change it later): **only the
+audited clear action of a person with the permission takes a flag away.**
+
+- **Merge:** the surviving profile is flagged if either side was. Both histories stay readable on the surviving profile.
+- **Unlink:** the new profile has the flag of the profile the identity came from.
+- **Undo of a merge:** the surviving profile keeps what it has. The restored profile is flagged if the surviving profile is
+  flagged at that moment, or if it was flagged before the merge and nobody cleared the flag on the surviving profile after
+  the merge. A flag that was cleared after the merge does not come back.
+- **Clear:** a clear on the surviving profile also covers the profiles merged into it, each with its own history row and
+  audit entry. A clear through the old id of a merged profile is the same clear.
+- **What people see:** the answers of merge, undo and unlink are the same with and without a flag (BR-03).
+
+A carried flag gets its own history row and audit entry. They name the person who merged, undid or unlinked, keep the
+original reason and point to the original row.

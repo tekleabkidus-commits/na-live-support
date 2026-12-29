@@ -8,6 +8,7 @@ use App\Domain\Telegram\Api\TelegramApi;
 use App\Domain\Telegram\Health\HealthRollup;
 use App\Domain\Telegram\Health\SilentWebhookVerdict;
 use App\Models\TelegramBot;
+use App\Support\Operations\RunsAlone;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\VisitsActiveTenants;
 use Illuminate\Console\Command;
@@ -31,6 +32,7 @@ use Throwable;
  */
 final class TelegramHealthPoll extends Command
 {
+    use RunsAlone;
     use VisitsActiveTenants;
 
     protected $signature = 'telegram:health-poll';
