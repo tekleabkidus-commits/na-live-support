@@ -230,6 +230,12 @@ async function selectAllInView(): Promise<void> {
     }
 }
 
+// An action begins with the tickets that are marked at this moment: the new array makes a
+// "select all" that is still on its way too late (see above).
+function beginAction(): void {
+    list.selected = [...list.selected];
+}
+
 // §13: batched changes announce politely, focus is never stolen.
 watch(
     () => list.pendingChanges,
@@ -797,10 +803,10 @@ watch(
             :can-close="can?.close"
             :t="t.bulk"
             @select-all="selectAllInView"
-            @merge="emit('merge-selection')"
+            @merge="(beginAction(), emit('merge-selection'))"
             @clear="list.clearSelection()"
             @deselect="(id) => list.deselect(id)"
-            @action="(kind) => emit('bulk-action', kind)"
+            @action="(kind) => (beginAction(), emit('bulk-action', kind))"
         />
 
         <!-- B2-S01: the claim UNDO strip (dark bar, ≥44 px button). Undo is

@@ -374,3 +374,31 @@ test('FR-13/EC-02: after "select all", a ticket that is taken out with Deselect 
     await expect(page.locator(`[data-failed-number="${out.number}"]`)).toHaveCount(0);
     await page.getByTestId('bulk-progress-close').click();
 });
+
+test('FR-13/T-05: an answer to "select all" that comes while the confirm dialog is open changes nothing — the run takes the ticket the dialog counted', async ({
+    page,
+}) => {
+    await openUnassigned(page);
+    let answer = (): void => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/inbox/selections', async (route) => {
+        await held;
+        await route.continue();
+    });
+
+    await selectRow(page, headRow(0).id);
+    const asked = page.waitForResponse('**/inbox/selections');
+    await page.getByTestId('select-all-in-view').click();
+    await page.getByTestId('bulk-close').click();
+    await expect(page.getByTestId('bulk-confirm-dialog')).toContainText('Close 1 ticket');
+    answer();
+    await (await asked).finished();
+    await page.waitForTimeout(300); // the page has read the answer by now
+
+    await page.getByTestId('bulk-confirm-go').click();
+    await expect(page.getByTestId('bulk-progress-done')).toHaveText('1 of 1 done', {
+        timeout: 120_000,
+    });
+    await expect(page.locator(`[data-failed-number="${headRow(0).number}"]`)).toHaveCount(1);
+    await page.getByTestId('bulk-progress-close').click();
+});

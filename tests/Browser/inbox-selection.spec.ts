@@ -171,7 +171,21 @@ for (const [what, change] of [
     [
         'another mark',
         async (page: Page) => {
-            await page.locator('[data-role="row-select"]').nth(1).click();
+            await page.locator('[data-role="row-select"]').nth(2).click();
+        },
+    ],
+    [
+        'the start of a group action',
+        async (page: Page) => {
+            await page.getByTestId('bulk-priority').click();
+            await expect(page.getByTestId('action-palette')).toBeVisible();
+        },
+    ],
+    [
+        'the start of a merge',
+        async (page: Page) => {
+            await page.getByTestId('bulk-merge').click();
+            await expect(page.getByTestId('merge-dialog')).toBeVisible();
         },
     ],
 ] as const) {
@@ -186,7 +200,8 @@ for (const [what, change] of [
             await route.continue();
         });
 
-        await page.locator('[data-role="row-select"]').first().click();
+        await page.locator('[data-role="row-select"]').nth(0).click();
+        await page.locator('[data-role="row-select"]').nth(1).click();
         const asked = page.waitForResponse('**/inbox/selections');
         await page.getByTestId('select-all-in-view').click();
         await change(page);
