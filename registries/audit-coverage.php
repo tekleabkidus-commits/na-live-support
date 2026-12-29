@@ -1543,6 +1543,7 @@ return [
     ],
     [
         // Doc 11 FR-15/BR-03/SEC-06: manual reassignment bypasses strategy and is always attributed; when from_queue_is_rg the entry is the HIGH-VISIBILITY class (BR-02's one exception, RG-permitted staff only).
+        // ADR 0038: the assign door writes the same entry when the move guard lets BR-02's exception through (optional field `held`).
         'action_key' => 'routing.manual_reassign',
         'entity' => 'ticket',
         'actor_types' => ['staff'],
@@ -1571,6 +1572,14 @@ return [
         'entity' => 'ticket',
         'actor_types' => ['system'],
         'required_fields' => ['ticket_id', 'rg_queue_id', 'source'],
+        'owning_doc' => 'Doc11',
+    ],
+    [
+        // Doc 11 FR-08 step 2: an RG intake met NO active is_rg queue — the resolved queue stood (source = ai|flag). The case is written down.
+        'action_key' => 'routing.rg_queue_missing',
+        'entity' => 'ticket',
+        'actor_types' => ['system'],
+        'required_fields' => ['ticket_id', 'source', 'placed_queue_id'],
         'owning_doc' => 'Doc11',
     ],
     [

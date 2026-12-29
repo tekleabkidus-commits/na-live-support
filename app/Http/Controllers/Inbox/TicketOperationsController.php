@@ -298,6 +298,9 @@ final class TicketOperationsController extends Controller
 
         try {
             $payload = $operation($ticket, $user, $input);
+        } catch (\App\Domain\Tickets\Guards\TicketNotActionable) {
+            // The guard's ONE answer: calm, with no reason in it (Doc 08 BR-03). The ticket is in scope, so it is not "not found".
+            return ProblemDetails::response(ErrorCode::OperationRefused, 409, (string) __(ErrorCode::OperationRefused->titleI18nKey()));
         } catch (TransitionRefused $refused) {
             return ProblemDetails::response(ErrorCode::TransitionRejected, 422, $refused->getMessage(), extra: ['refusal_code' => $refused->refusalCode]);
         } catch (DomainException|InvalidArgumentException $e) {

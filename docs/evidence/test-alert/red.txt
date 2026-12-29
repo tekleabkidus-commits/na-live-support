@@ -1,0 +1,138 @@
+TESTS FOR WHAT A REVIEW FOUND, ON THE FIRST VERSION OF THE OPTION
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Foundation\OpsAlertsTest
+  ✓ it sends one test email from the next scheduled run, in both langua… 1.94s  
+  ✓ it sends the real alert first and unchanged when a test alert waits  0.37s  
+  ✓ it keeps only one test alert waiting, for ten minutes, and says whe… 0.05s  
+  ✓ it leaves no note when nobody would get the test email with dataset… 0.16s  
+  ✓ it leaves no note when nobody would get the test email with dataset… 0.14s  
+  ⨯ it says it when a test email could not be sent, and never says that… 0.29s  
+  ⨯ it says it when a test email could not be sent, and never says that… 0.23s  
+  ✓ it tries a real alert again although a test alert was asked for      0.24s  
+  ⨯ it says it when no email can leave this platform, and leaves no not… 0.05s  
+  ✓ it says it when no note can be left                                  0.04s  
+  ✓ it keeps a test alert that was asked for right after a start         0.17s  
+  ⨯ it does not believe the old note of a cache that was away with ('du… 0.26s  
+  ⨯ it does not believe the old note of a cache that was away with ('vo… 0.25s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest > it says it when a test e…   
+  Expected: The last test alert was taken by a scheduled run, but the mail server did not confirm it. Run ops:doctor with --mail-to and your address to see why.\n
+  Asked for one test email. It comes from the next scheduled run, within 3 minutes. Look in the mailbox of OPS_ALERT_EMAIL, also in spam.\n
+  
+
+  To contain: the mail server has not confirmed it
+
+  at tests/Feature/Foundation/OpsAlertsTest.php:964
+    960▕     alertAskForTest();
+    961▕     alertRun();
+    962▕     expect($server->taken)->toBe(1)
+    963▕         ->and(implode("\n", $logged))->toContain('could not send its email')->not->toContain('ops.test_alert_sent')->not->toContain(ALERT_FIXTURE_ADDRESS)
+  ➜ 964▕         ->and(alertAskForTest())->toContain('the mail server has not confirmed it');
+    965▕ })->with(['refused' => 451, 'no answer' => null]);
+    966▕ 
+    967▕ it('tries a real alert again although a test alert was asked for', function (): void {
+    968▕     $server = alertServer(451);
+
+  1   tests/Feature/Foundation/OpsAlertsTest.php:964
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest > it says it when a test e…   
+  Expected: The last test alert was taken by a scheduled run, but the mail server did not confirm it. Run ops:doctor with --mail-to and your address to see why.\n
+  Asked for one test email. It comes from the next scheduled run, within 3 minutes. Look in the mailbox of OPS_ALERT_EMAIL, also in spam.\n
+  
+
+  To contain: the mail server has not confirmed it
+
+  at tests/Feature/Foundation/OpsAlertsTest.php:964
+    960▕     alertAskForTest();
+    961▕     alertRun();
+    962▕     expect($server->taken)->toBe(1)
+    963▕         ->and(implode("\n", $logged))->toContain('could not send its email')->not->toContain('ops.test_alert_sent')->not->toContain(ALERT_FIXTURE_ADDRESS)
+  ➜ 964▕         ->and(alertAskForTest())->toContain('the mail server has not confirmed it');
+    965▕ })->with(['refused' => 451, 'no answer' => null]);
+    966▕ 
+    967▕ it('tries a real alert again although a test alert was asked for', function (): void {
+    968▕     $server = alertServer(451);
+
+  1   tests/Feature/Foundation/OpsAlertsTest.php:964
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest > it says it when no email…   
+  Failed asserting that 0 is identical to 1.
+
+  at tests/Feature/Foundation/OpsAlertsTest.php:858
+    854▕ 
+    855▕ /** What `ops:doctor --test-alert` says. */
+    856▕ function alertAskForTest(int $exit = 0): string
+    857▕ {
+  ➜ 858▕     expect(Artisan::call('ops:doctor', ['--test-alert' => true]))->toBe($exit);
+    859▕ 
+    860▕     return Artisan::output();
+    861▕ }
+    862▕
+
+  1   tests/Feature/Foundation/OpsAlertsTest.php:858
+  2   tests/Feature/Foundation/OpsAlertsTest.php:981
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest > it does not believe the…    
+  Expected: One is already waiting: the next scheduled run sends it. Nothing new was asked for.\n
+  
+
+  To contain: was handed to the mail server
+
+  at tests/Feature/Foundation/OpsAlertsTest.php:1016
+    1012▕     alertRun();
+    1013▕     expect(alertTestMails())->toHaveCount(1);
+    1014▕ 
+    1015▕     $away(false); // it still has the note, and "asked"
+  ➜ 1016▕     expect(alertAskForTest())->toContain('was handed to the mail server')->toContain('Asked for one');
+    1017▕     alertRun();
+    1018▕     alertRun();
+    1019▕     expect(alertTestMails())->toHaveCount(2);
+    1020▕
+
+  1   tests/Feature/Foundation/OpsAlertsTest.php:1016
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Foundation\OpsAlertsTest > it does not believe the…    
+  Expected: One is already waiting: the next scheduled run sends it. Nothing new was asked for.\n
+  
+
+  To contain: was handed to the mail server
+
+  at tests/Feature/Foundation/OpsAlertsTest.php:1016
+    1012▕     alertRun();
+    1013▕     expect(alertTestMails())->toHaveCount(1);
+    1014▕ 
+    1015▕     $away(false); // it still has the note, and "asked"
+  ➜ 1016▕     expect(alertAskForTest())->toContain('was handed to the mail server')->toContain('Asked for one');
+    1017▕     alertRun();
+    1018▕     alertRun();
+    1019▕     expect(alertTestMails())->toHaveCount(2);
+    1020▕
+
+  1   tests/Feature/Foundation/OpsAlertsTest.php:1016
+
+
+  Tests:    5 failed, 8 passed (157 assertions)
+  Duration: 4.27s
+
+
+ONE RULE BROKEN ON PURPOSE EACH TIME
+the note is taken away:   Tests:    6 failed, 7 passed (156 assertions)
+the note ends by itself:   Tests:    1 failed, 12 passed (207 assertions)
+an old note is not believed by the command:   Tests:    2 failed, 11 passed (163 assertions)
+an old note is not believed by a run:   Tests:    2 failed, 11 passed (213 assertions)
+it is not counted in the hour:   Tests:    1 failed, 12 passed (212 assertions)
+it says how the last one ended:   Tests:    3 failed, 10 passed (163 assertions)
+'sent' only after it was sent:   Tests:    2 failed, 11 passed (215 assertions)
+one log line:   Tests:    1 failed, 12 passed (213 assertions)
+no address, no note:   Tests:    1 failed, 12 passed (209 assertions)
+only the log, no note:   Tests:    1 failed, 12 passed (209 assertions)
+the real alert first:   Tests:    3 failed, 10 passed (188 assertions)
+the command itself sends nothing:   Tests:    5 failed, 8 passed (148 assertions)
+a run by hand sends no test:   Tests:    1 failed, 12 passed (199 assertions)
+only one waits, and not longer:   Tests:    1 failed, 12 passed (206 assertions)
+nothing broken:   Tests:    13 passed (217 assertions)

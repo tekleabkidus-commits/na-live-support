@@ -94,6 +94,23 @@ final class Alerts
     }
 
     /**
+     * The email that somebody asked for with `--test-alert`, sent the way every alert is sent. It is
+     * about no problem: nothing is remembered as told, and it is not one of the emails of the hour.
+     */
+    public function test(): void
+    {
+        $address = $this->mail->address();
+        if ($address === null || ! $this->known->takeTest()) {
+            return;
+        }
+        $this->attempt(function () use ($address): void {
+            $this->mail->test($address);
+            Log::info('ops:doctor handed its test email to the mail server', ['metric' => 'ops.test_alert_sent']);
+            $this->known->testSent();
+        }, static function (): void {});
+    }
+
+    /**
      * Is there something new to say about a problem that was told already? A newer single thing; or,
      * where things are only counted, at least twice as many and five more: one lost reply must not
      * hide a real fault for a day, and each further one is no news. Told with 0: nobody could count.

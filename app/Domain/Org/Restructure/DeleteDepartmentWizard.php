@@ -109,7 +109,7 @@ final class DeleteDepartmentWizard
 
         $moved = ['moved' => 0, 'chunks' => 0];
         if ($target !== null) {   // a target with nothing to move is a no-op move (the counts were checked above)
-            $moved = $this->mover->move(self::WIZARD, $departmentId, $this->inventory->ticketsOfDepartment($departmentId), $target, $operator, 'org.departments.manage', $betweenChunks);
+            $moved = $this->mover->move(self::WIZARD, $departmentId, $this->inventory->ticketsOfDepartment($departmentId), $target, $operator, 'org.departments.manage', $betweenChunks, $inv['target']['holds_rg_queue'] ? $replacementRg : null, $departmentId);
         }
 
         $deletedQueues = [];
@@ -136,6 +136,9 @@ final class DeleteDepartmentWizard
             $this->events->publish('org.department.deleted', ['tenant_id' => $this->context->tenantId(), 'department_id' => $departmentId]);
             $this->connections->rightsChanged($reached); // Doc 07 SEC-01
         });
+        if ($target === null) {
+            $this->mover->progress(self::WIZARD, $departmentId, 0, 1, 0, 'done');   // nothing to move: the mover never ran, so the wizard says it ended
+        }
 
         return $moved + ['deleted_department_id' => $departmentId, 'deleted_queue_ids' => $deletedQueues];
     }

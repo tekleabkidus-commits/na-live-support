@@ -78,6 +78,7 @@ return [
         'transition_rejected' => 'The status change was refused',
         'conversation_blocked' => 'This conversation cannot receive replies',
         'already_claimed' => 'Someone claimed this ticket first',
+        'operation_refused' => 'This action is not available for this ticket.',
     ],
 
     'provisioning' => [
