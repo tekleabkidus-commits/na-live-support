@@ -411,3 +411,48 @@ it('the RETRY after a real SQL error: the failed try IS recorded, the run goes o
         cleanupTenants([$tenantId]);
     }
 });
+
+it('a retry whose assignment was saved and then rolled back leaves NO ghost: the agent has no load, nobody is told, the ticket is parked again without an assignee', function (bool $rgFlag) {
+    $s = rgParkScene();
+    $tenantId = app(TenantContext::class)->tenantId();
+    try {
+        $queue = $rgFlag ? $s['rg'] : $s['general'];
+        $ticket = retryParked($s, $queue, rgFlag: $rgFlag);
+        $agent = (string) DB::table('queue_members')->where('queue_id', $queue)->value('user_id');
+        retryRepair(waitMinutes: 0);
+        commitFixtures();
+        $count = static fn (): array => [
+            'assigned_events' => DB::table('outbox')->where('name', 'ticket.assigned')->count(),
+            'notices' => DB::table('inbox_notifications')->where('ticket_id', $ticket->identifier())->count(),
+            'load' => (int) DB::table('agent_assignment_stats')->where('user_id', $agent)->value('open_assigned'),
+            'rg_audit' => DB::table('audit_log')->where('action_key', 'routing.rg_routed')->where('entity_id', $ticket->identifier())->count(),
+            'jobs' => DB::connection('pgsql_platform')->table('jobs')->count(),
+        ];
+        $before = $count();
+        // The step AFTER the saved assignment fails: the pointer cannot be saved (a real SQL error).
+        DB::listen(static function (Illuminate\Database\Events\QueryExecuted $query): void {
+            if (str_starts_with(ltrim($query->sql), 'update "queues"') && str_contains($query->sql, 'rr_pointer_user_id')) {
+                DB::select('SELECT 1/0');
+            }
+        });
+
+        app(QueueDispatcher::class)->run($s['paymentsQueue']);   // an availability event of another queue: the retry runs
+
+        $after = $count();
+        $newest = DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->orderByDesc('at')->orderByDesc('id')->first(['outcome', 'record']);
+        $steps = array_column((array) (json_decode((string) $newest?->record, true)['steps'] ?? []), 'code');
+        expect($steps)->toContain('assign.ok', 'precondition: this retry did save its assignment before the failure')
+            ->and($newest?->outcome)->toBe('parked_error')
+            ->and(DB::table('tickets')->where('id', $ticket->identifier())->value('assignee_id'))->toBeNull('the rolled-back assignment is still on the ticket')
+            ->and($after['load'])->toBe($before['load'], 'the agent carries load for a ticket they do not hold')
+            ->and($after['assigned_events'])->toBe($before['assigned_events'], 'a ticket.assigned event left the retry for an assignment that did not happen')
+            ->and($after['notices'])->toBe($before['notices'], 'somebody got a notice for a ticket they do not hold')
+            ->and($after['rg_audit'])->toBe($before['rg_audit'], 'an RG marker left the retry for a run that was rolled back')
+            ->and($after['jobs'])->toBe($before['jobs'], 'a job was queued from inside the rolled-back run')
+            ->and(rgParkQueueOf($ticket))->toBe($queue)
+            ->and(app(App\Domain\Routing\Waiting\WaitingSets::class)->position($queue, $ticket->identifier()))->not->toBeNull('the parked ticket is not on its queue\'s screen')
+            ->and(retryOtherScreens($s, $ticket))->toBe([]);
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+})->with(['an ordinary queue' => [false], 'the RG queue' => [true]]);
