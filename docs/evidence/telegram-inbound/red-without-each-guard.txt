@@ -1,0 +1,25 @@
+SABOTAGE delete: chat scope removed
+  ⨯ it FR-12: a delete marks the message of ITS chat, never the same nu… 0.23s  
+  Tests:    1 failed, 30 passed (92 assertions)
+SABOTAGE delete: only the current connection id
+  ⨯ it FR-12: a delete still finds its message after the same account r… 0.19s  
+  Tests:    1 failed, 30 passed (92 assertions)
+SABOTAGE SEC-04: paused routes without confirmation
+  ⨯ it SEC-04: a paused connection that nobody ever confirmed does NOT…  0.22s  
+  Tests:    1 failed, 30 passed (91 assertions)
+SABOTAGE edit: chat scope removed
+  ⨯ it FR-12: an edit still edits, in its own chat only                  0.19s  
+  Tests:    1 failed, 30 passed (91 assertions)
+SABOTAGE edit: account line ignored
+  ⨯ it FR-21: the same number on another support account in the SAME ch… 0.21s  
+  ⨯ it FR-21: a customer message never replaces a staff reply that went… 0.20s  
+  Tests:    2 failed, 29 passed (91 assertions)
+SABOTAGE older update applied
+  ⨯ it FR-09: an OLDER connection update that is tried again later does… 0.15s  
+  Tests:    1 failed, 30 passed (92 assertions)
+SABOTAGE bell: once-per-wait removed
+  ⨯ it SEC-04: a connection waiting for confirmation longer than 10 min… 0.34s  
+  Tests:    1 failed, 14 passed (54 assertions)
+SABOTAGE bell: digest damping removed
+  ⨯ it FS-04: a connection that keeps switching rings once more as "uns… 0.26s  
+  Tests:    1 failed, 14 passed (56 assertions)

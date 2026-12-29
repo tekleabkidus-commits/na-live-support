@@ -592,6 +592,41 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
+## FIRST LIVE DAY — A CUSTOMER'S TELEGRAM MESSAGE IS NOT LOST ON THE WAY IN (2026-12-29; Doc 05 FR-07…FR-12, EC-03, SEC-04, FS-04; Doc 04 FR-08, FR-21, FS-05; not a document close-out)
+
+**Now**
+- **A paused connection takes in customer messages** (EC-03), if an admin confirmed the account before. A read-only account that
+  nobody confirmed is also saved as "paused"; it stays blocked like a pending one (SEC-04; owner ruling).
+- **Contact card, location, live location, venue, poll, checklist, dice, story and any other content** is one readable line in the
+  thread, in the company's default language. Doc 05 FR-13 maps none of them, so they are stored as plain text. A phone number in a
+  contact card is text only, never verified and never saved to the profile (N-06). Service messages ("someone pinned…") are dropped.
+- **Edits and deletes are looked for in their own conversation**, and on their own support account. Telegram counts messages per chat;
+  the old code could overwrite another customer's message. A sent reply now remembers the account it went out on
+  (`channel_meta.connection_id`), so a customer's message can never replace a staff reply.
+- **A late retry never brings old text back**: Telegram's `edit_date` is kept, and an older text is ignored.
+- **The first step (`RouteTelegramUpdate`) has three tries**, 5 s and 30 s apart, like `NormalizeInbound` now. A final failure is on
+  the dead-letter page with the whole update; "Re-drive" starts again at the step that failed (`InboundEntryPoints`).
+- A connection update that is tried again late does not undo a newer one. New nullable column
+  `telegram_business_connections.update_received_at` (add-only).
+- **An account that does not work is loud.** Red banner in the inbox (everyone) and on the Bots page: paused, disconnected, or
+  waiting for confirmation longer than 10 minutes. Bell for the holders of `telegram.bots.manage`: `telegram.connection.notified` was
+  published but nobody listened. `telegram:connection-watch` runs every minute for the 10-minute bell. Bell only, no email (owner ruling).
+
+**Proven.** `InboundRepairTest` (31), `ConnectionAlertsTest` (15), `telegram-connection-alerts.spec.ts` (5, real browser, watch
+command → outbox → relay → bell). Old code: 41 of 46 red. The other five hold on the old code for another reason (it has no
+banner, and the edit fault hid the delete fault). Each main guard removed alone turns a test red.
+Output: `docs/evidence/telegram-inbound/`.
+
+**Known limits**
+- Messages that arrive on a PENDING account are still not kept (item 6 of the job; waits for the owner's second yes).
+- After a reconnect the account has a new connection id. An EDIT of a message from before it shows as a new message; nothing is lost.
+- With pauses between tries, a DELETE can overtake its original message; the message then shows as not deleted.
+- A reply sent before this change has no account recorded; correcting it from the owner's phone shows as a new message.
+- The banner of a read-only account that nobody confirmed, and of an account the company stopped using on purpose, cannot be
+  dismissed on a screen: Reject only knows "pending". Needs an owner decision (a "Remove" button on the Connections page).
+- The banner of a disconnected account stays until the account is connected again or its bot is archived.
+- An open inbox learns a change within half a minute.
+
 ## FIRST LIVE DAY — AFTER A RECONNECT, OLD TICKETS CAN BE ANSWERED AGAIN (2026-12-28; Doc 05 FR-10, Doc 06 BR-07/EC-10, Doc 12 FR-08; not a document close-out)
 
 **The bug.** A disconnect marks the open tickets `channel_unreachable`. `ChannelUnreachableWriter::clear()` existed, but nothing
