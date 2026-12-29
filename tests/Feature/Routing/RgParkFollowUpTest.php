@@ -227,3 +227,19 @@ it('a ticket already in the RG queue, and the default read fails too: the record
         ->and(followUpErrorStep($result['record_id'])['code'])->toBe('engine_error_held');
     expect(rgParkAudit($ticket)['rg_held'])->toBeTrue();
 });
+
+it('the three engine-error sentences say only what is true: none claims that somebody was alerted — stored text and both languages', function () {
+    $s = rgParkScene();
+    $ticket = rgParkTicket(rgFlag: false);
+    rgParkAgentOnline($s, $s['general']);
+    rgParkBreak('assignment');
+    $step = followUpErrorStep(app(RoutingPipeline::class)->route($ticket, 'created')['record_id']);
+    expect($step['outcome'])->not->toMatch('/alert/i');
+
+    foreach (['en', 'am'] as $locale) {
+        foreach (['engine_error', 'engine_error_held', 'engine_error_unplaced'] as $key) {
+            $text = (string) trans('routing.record.'.$key, [], $locale);
+            expect($text)->not->toBe('routing.record.'.$key)->and($text)->not->toMatch('/alert|ተነግሮታል/iu');
+        }
+    }
+});
