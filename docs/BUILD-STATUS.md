@@ -561,6 +561,14 @@ mail: red with the old mail classes, green with the new ones. Output: `docs/evid
 tests sign in from, so part of the limit could already be used. It now has a range of its own; its checks are unchanged. Forced with
 one earlier sign-in from the same address: red before, green after. That this happened in the red run of `main` is likely, not seen.
 
+## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
+
+In the conversation, a reply the system is still trying to send says "Retrying…" and has no button. A reply that failed for good says
+"Failed" and keeps "Send again". The words are the ones `messaging.php` already had, now also as `inbox.thread.state_retrying`.
+**Proven:** a new test in `tests/Browser/inbox-thread.spec.ts`, red on the old code; it reads what a screen reader says and what the
+eye sees. The state is put into the server's answer: a stored one would be sent by the lanes. Amharic: the key only, not the screen.
+Output: `docs/evidence/retrying-label/`.
+
 ## LAUNCH PREP — FIRST PAGE AFTER LOGIN, AND "REMOVE FROM TEAM" (2026-12-27; Doc 02 FR-11, Doc 11 FR-02; not a document close-out)
 
 Owner ruling: after login a person lands on the inbox when they may open it, otherwise on the first page they may

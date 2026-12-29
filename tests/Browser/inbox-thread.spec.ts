@@ -95,6 +95,39 @@ test('DOC 05 AC-07 — THE CLOSING PROOF, FIRST: the fixture thread holds a deli
     await expect(page.getByText('✓✓')).toHaveCount(0);
 });
 
+test('Doc 04 FR-13: a reply that is still being retried says "Retrying…" and has no button; one that failed for good says "Failed" and has it', async ({
+    page,
+}) => {
+    // A stored row in this state would be sent by the lanes, so the server's own answer is changed instead.
+    await page.route(/\/inbox\/thread\/[0-9a-f-]{36}(\?.*)?$/, async (route) => {
+        const response = await route.fetch();
+        const body = (await response.json()) as {
+            messages: { body: string | null; delivery_state: string | null }[];
+        };
+        for (const message of body.messages) {
+            if (message.body?.startsWith('Thank you for the receipt.')) {
+                message.delivery_state = 'failed_retryable';
+            }
+        }
+        await route.fulfill({ response, json: body });
+    });
+    await openThreadFixture(page);
+
+    const reply = (text: string) => page.locator('[data-message]', { hasText: text });
+    const retrying = reply('Thank you for the receipt.');
+    const failed = reply('This one failed to send.');
+
+    // By role and name: what a screen reader says, and beside it what the eye sees.
+    await expect(retrying.getByRole('img', { name: 'Retrying…', exact: true })).toHaveText(
+        '⚠ Retrying…',
+    );
+    await expect(retrying).not.toContainText('Failed');
+    await expect(retrying.locator('[data-role="retry"]')).toHaveCount(0);
+
+    await expect(failed.getByRole('img', { name: 'Failed', exact: true })).toHaveText('⚠ Failed');
+    await expect(failed.locator('[data-role="retry"]')).toHaveText('Send again');
+});
+
 test('FR-14: ticket boundary ("#4800 closed · #4801 opened"), the AC-08 handoff card (collapsible, AI-accented, "customer already saw"), bulk-collapsed system events, the note bubble, axe-clean', async ({
     page,
 }) => {
