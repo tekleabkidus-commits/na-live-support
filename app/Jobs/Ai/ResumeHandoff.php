@@ -66,10 +66,13 @@ final class ResumeHandoff implements ShouldQueue
             }
 
             $stored = json_decode((string) $decision->response_payload, true);
-            $classification = is_array($stored) && is_array($stored['classification'] ?? null)
-                ? $stored['classification']
-                // A handoff decided without a model (AI off, quota): the values the first attempt used.
-                : ['intent' => 'other', 'confidence' => 0.0, 'sentiment' => 0, 'urgency' => 2, 'spam' => 0.0, 'rg_risk' => 0.0];
+            // A handoff decided without a model (AI off, quota): the values the first attempt used.
+            $classification = ['intent' => 'other', 'confidence' => 0.0, 'sentiment' => 0, 'urgency' => 2, 'spam' => 0.0, 'rg_risk' => 0.0];
+            if (is_array($stored) && is_array($stored['classification'] ?? null)) {
+                foreach ($stored['classification'] as $key => $value) {
+                    $classification[(string) $key] = $value;
+                }
+            }
 
             $route = $decision->action === 'bypass_handoff'
                 ? 'bypass_handoff:'.($decision->error_category === 'quota_exhausted' ? 'quota_exhausted' : 'degraded')
