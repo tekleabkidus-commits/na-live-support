@@ -367,6 +367,8 @@ return [
         'away_cancel' => 'መስመር ላይ ቆይ',
         'dropped_notice' => 'አሁን ሁኔታዎ :status ነው። አዲስ ቲኬቶች አይደርሱዎትም።',
         'go_online' => 'ወደ መስመር ተመለስ',
+        'go_online_failed' => 'ወደ መስመር መመለስ አልተሳካም። ግንኙነትዎን ያረጋግጡ እና እንደገና ይሞክሩ።',
+        'dismiss_notice' => 'ይህን ማሳወቂያ ዝጋ',
     ],
     'views_editor' => [
         'new_title' => 'አዲስ የተቀመጠ እይታ',

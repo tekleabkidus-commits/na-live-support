@@ -95,11 +95,17 @@ final class ViewRecovery
         $viewKey = 'saved:'.$savedViewId;
         $registered = in_array($savedViewId, $this->savedViews->materializedIds(), true);
 
-        if ($registered && ! $this->needsRebuild($viewKey, static fn (): bool => true)) {
+        // Not in the projector's index = lost with the cache: rebuild, whatever
+        // the marker says. Registered: the same three-way test as a system
+        // view — a missing set with its marker present is rebuilt only when
+        // the definition really has rows (honestly empty is left alone).
+        $rebuild = $registered
+            ? $this->needsRebuild($viewKey, fn (): bool => $this->savedViews->hasRows($filters))
+            : $this->logRebuild($viewKey);
+        if (! $rebuild) {
             return;
         }
 
-        $this->logRebuild($viewKey);
         $this->savedViews->materialize($savedViewId, $filters);
         $this->markBuilt($viewKey);
     }
@@ -169,11 +175,13 @@ final class ViewRecovery
     }
 
     /** FS-02's perf-degraded flag: the alert rides the log + metric (Doc 18). */
-    private function logRebuild(string $viewKey): void
+    private function logRebuild(string $viewKey): true
     {
         Log::warning('inbox view ZSET missing — rebuilt on read (FS-02)', [
             'view_key' => $viewKey,
             'metric' => 'inbox.view.rebuilt_on_read',
         ]);
+
+        return true;
     }
 }

@@ -191,3 +191,40 @@ it('NFR-07: the hourly check REPAIRS a drifted view — it still alerts and ends
 
     $this->artisan('inbox:consistency-check', ['--tenant' => $tenantId])->assertExitCode(0);
 });
+
+it('review F: an HONESTLY EMPTY SAVED view is built ONCE — later reads neither rebuild it nor log a false "missing" warning', function (): void {
+    [$tenant, $tenantId] = lossScene(2);
+    activateTenant($tenant);
+    $actor = inboxScopedActor('All', 'Loss Empty Saved Reader');
+    bindTenant($tenant);
+    // Nothing in the scene is "resolved": the saved view is honestly empty.
+    $savedId = app(SavedViews::class)->create($actor, 'Resolved only', ['status' => ['resolved']]);
+    loseViewCache($tenantId); // marker and index gone: the first read must build it once
+
+    Illuminate\Support\Facades\Log::spy();
+    foreach ([1, 2, 3, 4] as $read) {
+        $response = $this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/list?saved='.$savedId.'&limit=50');
+        $response->assertOk();
+        expect($response->json('total'))->toBe(0);
+    }
+
+    Illuminate\Support\Facades\Log::shouldHaveReceived('warning')
+        ->withArgs(fn (string $message, array $context = []): bool => ($context['metric'] ?? null) === 'inbox.view.rebuilt_on_read'
+            && ($context['view_key'] ?? null) === 'saved:'.$savedId)
+        ->once();
+});
+
+it('review F: a saved view whose set was evicted ALONE (marker kept) is still rebuilt when the database has rows for it', function (): void {
+    [$tenant, $tenantId] = lossScene(3);
+    activateTenant($tenant);
+    $actor = inboxScopedActor('All', 'Loss Evicted Saved Reader');
+    bindTenant($tenant);
+    $savedId = app(SavedViews::class)->create($actor, 'All open', ['status' => ['open']]);
+    $read = fn () => $this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/list?saved='.$savedId.'&limit=50');
+    expect($read()->json('total'))->toBe(3);
+
+    bindTenant($tenant);
+    app(ViewZsets::class)->flush('saved:'.$savedId); // the set alone; marker and index stay
+
+    expect($read()->json('total'))->toBe(3, 'a saved view evicted alone was served empty');
+});

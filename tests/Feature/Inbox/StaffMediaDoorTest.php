@@ -194,3 +194,57 @@ it('permission (Doc 03): without conversations.view the door is refused before i
 
     $this->actingAs($noView, 'staff')->getJson("https://localhost/inbox/media/{$messageId}/0")->assertStatus(403);
 });
+
+it('review A/H: asked for a DOWNLOAD, the door signs the link as an attachment with a file name from the stored type — and a plain open stays inline', function (): void {
+    [$tenant, $tenantId, $conversation] = staffMediaScene();
+    activateTenant($tenant);
+    $actor = inboxScopedActor('All', 'Media Door Downloader');
+
+    $docx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    $items = [];
+    foreach ([['document', $docx], ['document', 'text/plain'], ['photo', 'image/heic'], ['voice', 'audio/ogg'], ['document', 'application/x-unknown-fixture']] as $n => [$kind, $mime]) {
+        $key = 't/'.$tenantId.'/door/name-'.$n.'.bin';
+        Storage::disk((string) config('media.disk'))->put($key, 'fixture-bytes');
+        $items[] = ['kind' => $kind, 'storage_key' => $key, 'scan_status' => 'clean', 'mime' => $mime];
+    }
+    $messageId = staffMediaMessage($tenantId, $conversation->identifier(), $items);
+
+    $location = function (int $index, string $query = '') use ($actor, $messageId): string {
+        $response = $this->actingAs($actor, 'staff')->get("https://localhost/inbox/media/{$messageId}/{$index}{$query}");
+        $response->assertStatus(302);
+
+        return rawurldecode((string) $response->headers->get('Location'));
+    };
+
+    // Opening (the viewer's <img>/<audio>/<video>): no forced download.
+    expect($location(0))->not->toContain('attachment');
+
+    foreach (['docx', 'txt', 'heic', 'ogg', 'bin'] as $index => $extension) {
+        $signed = $location($index, '?download=1');
+        expect($signed)->toContain('response-content-disposition=attachment')
+            ->and($signed)->toMatch('/filename="[a-z]+-[0-9a-f]{8}-'.($index + 1).'\.'.$extension.'"/', "item {$index} got the wrong file name");
+    }
+});
+
+it('review I: the thread answer carries NO storage key — the page gets the door address and nothing about where the bytes live', function (): void {
+    [$tenant, $tenantId, $conversation] = staffMediaScene();
+    activateTenant($tenant);
+    $actor = inboxScopedActor('All', 'Media Door No Key');
+
+    $messageId = staffMediaMessage($tenantId, $conversation->identifier(), [
+        ['kind' => 'photo', 'storage_key' => 't/'.$tenantId.'/door/k.jpg', 'scan_status' => 'clean', 'thumb_key' => 't/'.$tenantId.'/door/k-thumb.jpg'],
+        ['kind' => 'video', 'storage_key' => null, 'scan_status' => 'pending'],
+    ]);
+
+    $response = $this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/thread/'.$conversation->identifier());
+    $response->assertOk();
+
+    expect(str_replace('\\/', '/', (string) $response->getContent()))->not->toContain('t/'.$tenantId.'/door/');
+    /** @var array<string, mixed> $message */
+    $message = collect($response->json('messages'))->firstWhere('id', $messageId);
+    foreach ($message['media'] as $item) {
+        expect(array_key_exists('storage_key', $item))->toBeFalse()
+            ->and(array_key_exists('thumb_key', $item))->toBeFalse();
+    }
+    expect($message['media'][0]['url'])->toBe("/inbox/media/{$messageId}/0");
+});

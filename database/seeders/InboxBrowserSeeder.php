@@ -800,6 +800,15 @@ final class InboxBrowserSeeder extends Seeder
             'kind' => 'document', 'scan_status' => 'clean', 'storage_key' => $storedKey,
             'mime' => 'application/pdf', 'bytes' => 16,
         ]], JSON_THROW_ON_ERROR)]);
+        // A stored clean VIDEO no browser can play (the bytes are not a video):
+        // the viewer fails to show it and must still offer the download.
+        $unplayableKey = sprintf('t/%s/conversations/%s/fixture-door/unplayable.mp4', $tenantId, $conversationId);
+        \Illuminate\Support\Facades\Storage::disk(is_string($disk = config('media.disk')) ? $disk : 'media')
+            ->put($unplayableKey, 'fixture: not a video');
+        $insert(['kind' => 'video', 'body' => null, 'media' => json_encode([[
+            'kind' => 'video', 'scan_status' => 'clean', 'storage_key' => $unplayableKey,
+            'mime' => 'video/mp4', 'bytes' => 20,
+        ]], JSON_THROW_ON_ERROR)]);
 
         // EC-10: a 45-line message (clamps at 40).
         $insert(['body' => implode("\n", array_map(fn (int $line): string => "long message line {$line}", range(1, 45))), 'language' => 'en']);

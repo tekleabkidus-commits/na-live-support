@@ -43,6 +43,22 @@ use Illuminate\Support\Str;
  */
 final class MediaController extends Controller
 {
+    /** Stored type → extension, for the download's file name only. */
+    private const EXTENSIONS = [
+        'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif',
+        'image/heic' => 'heic', 'image/heif' => 'heif',
+        'audio/ogg' => 'ogg', 'audio/mpeg' => 'mp3', 'audio/mp4' => 'm4a', 'audio/wav' => 'wav', 'audio/x-wav' => 'wav',
+        'video/mp4' => 'mp4', 'video/quicktime' => 'mov', 'video/webm' => 'webm',
+        'application/pdf' => 'pdf', 'text/plain' => 'txt', 'text/csv' => 'csv',
+        'application/msword' => 'doc',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+        'application/vnd.ms-excel' => 'xls',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+        'application/vnd.ms-powerpoint' => 'ppt',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation' => 'pptx',
+        'application/zip' => 'zip',
+    ];
+
     public function __construct(
         private readonly ScopeSets $scopes,
         private readonly MediaStore $store,
@@ -79,10 +95,16 @@ final class MediaController extends Controller
             return $this->notFoundPattern();
         }
 
+        // `?download=1` (the viewer's Download control): the link is signed as an
+        // ATTACHMENT with a file name, so the browser saves it and the inbox
+        // tab stays where it is. Without it the link is for showing in place.
+        $downloadName = $request->boolean('download') ? $this->fileName($item, $messageId, $index) : null;
+
         try {
             $url = $this->store->signedUrl(
                 $item['storage_key'],
                 is_string($item['scan_status'] ?? null) ? $item['scan_status'] : 'pending',
+                $downloadName,
             );
         } catch (DomainException) {
             // SEC-04 / SEC-02: not clean, or a key outside this tenant's
@@ -95,6 +117,22 @@ final class MediaController extends Controller
         return (new RedirectResponse($url, 302))
             ->header('Cache-Control', 'no-store, private')
             ->header('Referrer-Policy', 'no-referrer');
+    }
+
+    /**
+     * A file name the agent's computer can open: kind, a short message id, the
+     * item's place, and an extension from the STORED TYPE — never from the
+     * storage key (unknown types are stored as ".bin") and never from
+     * customer-supplied text.
+     *
+     * @param  array<array-key, mixed>  $item
+     */
+    private function fileName(array $item, string $messageId, int $index): string
+    {
+        $kind = is_string($item['kind'] ?? null) && preg_match('/^[a-z]{1,16}$/', $item['kind']) === 1 ? $item['kind'] : 'file';
+        $extension = self::EXTENSIONS[is_string($item['mime'] ?? null) ? strtolower($item['mime']) : ''] ?? 'bin';
+
+        return sprintf('%s-%s-%d.%s', $kind, substr($messageId, 0, 8), $index + 1, $extension);
     }
 
     /** The thread door's scope rule, unchanged: the conversation's list rows through ScopeSets. */

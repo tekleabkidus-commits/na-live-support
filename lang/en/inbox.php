@@ -393,6 +393,8 @@ return [
         'away_cancel' => 'Stay online',
         'dropped_notice' => 'You are now :status. You will not get new tickets.',
         'go_online' => 'Go online',
+        'go_online_failed' => 'Go online did not work. Check your connection and try again.',
+        'dismiss_notice' => 'Close this notice',
     ],
     'views_editor' => [
         'new_title' => 'New saved view',

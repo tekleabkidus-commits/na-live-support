@@ -209,6 +209,11 @@ final class ThreadController extends Controller
                         if (is_array($item) && ($item['scan_status'] ?? null) === 'clean' && is_string($item['storage_key'] ?? null)) {
                             $item['url'] = sprintf('/inbox/media/%s/%d', is_string($row->id ?? null) ? $row->id : '', $index);
                         }
+                        // Where the bytes live is the server's business: the page gets
+                        // the door address above and never a storage key.
+                        if (is_array($item)) {
+                            unset($item['storage_key'], $item['thumb_key']);
+                        }
                         $media[] = $item;
                     }
                     $data['media'] = $media;
