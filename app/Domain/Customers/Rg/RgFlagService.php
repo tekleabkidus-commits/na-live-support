@@ -107,9 +107,11 @@ final class RgFlagService
         }
 
         return DB::transaction(function () use ($customerId, $reason, $actorId): ?string {
-            if (! $this->lock($customerId)->rg_flag) {
+            $live = $this->lockLive($customerId);
+            if (! $live->rg_flag) {
                 return null;
             }
+            $customerId = $live->id;
 
             // The decision is about the person: it also covers the flags of the profiles merged into this
             // one, so none of them comes back when a merge is undone.
@@ -200,33 +202,43 @@ final class RgFlagService
      * survivor now. The way there is read without locks: clear() and an undo lock the survivor first and
      * the merged profile after it, so holding the merged one while waiting would block both.
      *
-     * @return object{id: string, rg_flag: bool, rg_flag_reason: ?string, merged_into_id: ?string}
+     * While we wait for the lock, a merge or an undo can end. So the way is read again with the lock held,
+     * from the profile that was asked for.
+     *
+     * @return object{id: string, rg_flag: bool, rg_flag_reason: ?string}
      */
     private function lockLive(string $customerId): object
     {
-        $seen = [];
+        $live = $this->liveId($customerId);
         do {
-            while (! isset($seen[$customerId]) && is_string($next = DB::table('customers')->where('id', $customerId)->value('merged_into_id'))) {
-                $seen[$customerId] = true;
-                $customerId = $next;
-            }
-            $row = $this->lock($customerId);
-        } while ($row->merged_into_id !== null && ! isset($seen[$row->id])); // merged since we read it
+            $row = $this->lock($asked = $live);
+        } while (($live = $this->liveId($customerId)) !== $asked);
 
         return $row;
+    }
+
+    private function liveId(string $customerId): string
+    {
+        $seen = [];
+        while (! isset($seen[$customerId]) && is_string($next = DB::table('customers')->where('id', $customerId)->value('merged_into_id'))) {
+            $seen[$customerId] = true;
+            $customerId = $next;
+        }
+
+        return $customerId;
     }
 
     /**
      * NO KEY UPDATE, not UPDATE: a history row that is being written holds a key-share lock on its
      * customer, and the stronger lock would wait for it while it waits for us.
      *
-     * @return object{id: string, rg_flag: bool, rg_flag_reason: ?string, merged_into_id: ?string}
+     * @return object{id: string, rg_flag: bool, rg_flag_reason: ?string}
      */
     private function lock(string $customerId): object
     {
-        /** @var object{id: string, rg_flag: bool, rg_flag_reason: ?string, merged_into_id: ?string} $row */
+        /** @var object{id: string, rg_flag: bool, rg_flag_reason: ?string} $row */
         $row = DB::table('customers')->where('id', $customerId)->lock('for no key update')
-            ->sole(['id', 'rg_flag', 'rg_flag_reason', 'merged_into_id']);
+            ->sole(['id', 'rg_flag', 'rg_flag_reason']);
 
         return $row;
     }

@@ -149,6 +149,9 @@ it('merge: ids in capital letters carry the flag too', function (): void {
     rgMerge(strtoupper($survivor), strtoupper($merged), $actor);
 
     expect(rgIsSet($survivor))->toBeTrue();
+    // What others read is written the way the database writes it.
+    $event = json_decode((string) DB::table('outbox')->where('name', 'customer.merged')->sole()->payload, true);
+    expect([$event['survivor_id'], $event['merged_id']])->toBe([$survivor, $merged]);
 });
 
 it('merge: a flag that is set on the merged profile afterwards lands on the survivor', function (): void {
@@ -159,6 +162,37 @@ it('merge: a flag that is set on the merged profile afterwards lands on the surv
 
     expect(rgIsSet($survivor))->toBeTrue()
         ->and(DB::table('rg_flag_history')->where('customer_id', $survivor)->count())->toBe(1);
+});
+
+it('undo: a flag that waits for the undo to end lands on the profile it was meant for', function (): void {
+    [$survivor, $merged, $actor] = rgPair();
+    $snapshot = rgMerge($survivor, $merged, $actor);
+    $undone = false;
+    DB::connection()->beforeExecuting(function (string $sql) use ($snapshot, $actor, &$undone): void {
+        if (! $undone && str_contains($sql, 'for no key update')) { // the wait for the survivor's row
+            $undone = true;
+            rgUndo($snapshot, $actor);
+        }
+    });
+
+    rgSet($merged);
+
+    expect($undone)->toBeTrue()
+        ->and(rgIsSet($merged))->toBeTrue('the restored profile did not get its flag')
+        ->and(rgIsSet($survivor))->toBeFalse();
+});
+
+it('merge: a clear through the old id of the merged profile is a clear for the person, and an undo brings nothing back', function (): void {
+    [$survivor, $merged, $actor] = rgPair();
+    rgSet($merged);
+    $snapshot = rgMerge($survivor, $merged, $actor);
+
+    expect(app(RgFlagService::class)->clear($merged, 'fixture: talked to the player', $actor))->not->toBeNull()
+        ->and(rgIsSet($survivor))->toBeFalse('the surviving profile is still flagged')
+        ->and(rgIsSet($merged))->toBeFalse();
+
+    rgUndo($snapshot, $actor);
+    expect(rgIsSet($survivor))->toBeFalse()->and(rgIsSet($merged))->toBeFalse();
 });
 
 it('a flag can still be set when two profiles were merged into each other', function (): void {
