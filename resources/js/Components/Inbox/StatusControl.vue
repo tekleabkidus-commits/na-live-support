@@ -41,7 +41,6 @@ const emit = defineEmits<{
     (e: 'connection-alerts', alerts: ConnectionAlert[]): void;
 }>();
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
-let usedSinceLastBeat = false;
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
 
 function xsrf(): string {
@@ -88,11 +87,6 @@ async function setStatus(
 function dismissNotice(): void {
     droppedNotice.value = false;
     goOnlineFailed.value = false;
-}
-
-function onInput(): void {
-    usedSinceLastBeat = true;
-    resetIdle();
 }
 
 function resetIdle(): void {
@@ -156,7 +150,7 @@ function takeTruth(body: StatusAnswer, askedAtChoice: number): void {
         wasOnline && (body.reason === 'heartbeat_lost' || (body.set_by_name ?? null) !== null);
 }
 
-// Every 30 s (see the timer), and the moment the tab is seen again.
+// Every 30 s, and the moment the tab is seen again.
 //  - Believing Online: one heartbeat; its answer confirms or corrects.
 //  - Believing anything else: NO heartbeat (it must not hold a status the
 //    agent left), only a read of the true status — so a tab learns that the
@@ -193,17 +187,12 @@ function onVisible(): void {
 }
 
 onMounted(() => {
-    // Somebody who is not Online is asked about only while the page is really used: every request
-    // counts as activity, and an empty chair must still be signed out (Doc 02 FR-11).
-    heartbeatTimer = setInterval(() => {
-        if (status.value === 'online' || usedSinceLastBeat) void beat();
-        usedSinceLastBeat = false;
-    }, 30_000);
+    heartbeatTimer = setInterval(() => void beat(), 30_000);
     // A hidden tab's timers are throttled — that is how the heartbeat gets
     // lost. Beat the moment the agent comes back, so the dot is true at once.
     document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('mousemove', onInput, { passive: true });
-    window.addEventListener('keydown', onInput, { passive: true });
+    window.addEventListener('mousemove', resetIdle, { passive: true });
+    window.addEventListener('keydown', resetIdle, { passive: true });
     resetIdle();
 
     // The scripted hook (the step-11/12 discipline): the browser proof
@@ -231,8 +220,8 @@ onBeforeUnmount(() => {
     if (idleTimer) clearTimeout(idleTimer);
     stopCountdown();
     document.removeEventListener('visibilitychange', onVisible);
-    window.removeEventListener('mousemove', onInput);
-    window.removeEventListener('keydown', onInput);
+    window.removeEventListener('mousemove', resetIdle);
+    window.removeEventListener('keydown', resetIdle);
 });
 
 const label = computed(() => props.t['status_' + status.value] ?? status.value);

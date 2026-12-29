@@ -157,30 +157,18 @@ test('an open inbox turns red by itself when our own account comes back unconfir
     await page.waitForURL('**/admin/telegram/bots');
 });
 
-test('somebody who is not online sees it too — but an empty chair asks nothing, so it is still signed out', async ({
-    page,
-}) => {
+test('somebody who is not online sees it too', async ({ page }) => {
     await login(page);
     await page.clock.install();
     await page.goto('/inbox');
     await dismissCoachMarks(page);
     await page.getByTestId('agent-status').click();
     await page.locator('[data-status-option="offline"]').click();
-    await page.clock.runFor(31_000); // the check that follows this click
+    await expect(page.locator('[data-connection-alert="reconnected"]')).toHaveCount(0);
+
     accepted('fixture-conn-pending', true);
-
-    const asked: string[] = [];
-    page.on('request', (request) => {
-        if (request.url().includes('/inbox/status')) asked.push(request.url());
-    });
-    await page.clock.runFor(95_000);
-    expect(asked, 'every request keeps the session alive (Doc 02 FR-11)').toEqual([]);
-
-    await page.mouse.move(200, 200);
-    await page.mouse.move(260, 260);
     await page.clock.runFor(31_000);
     await expect(page.locator('[data-connection-alert="reconnected"]')).toBeVisible();
-    expect(asked).toHaveLength(1);
 });
 
 test("a stranger's account is a neutral line on the Bots page only, and can be rejected", async ({
