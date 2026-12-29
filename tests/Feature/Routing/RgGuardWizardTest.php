@@ -173,6 +173,61 @@ it('the wizard always ends for the person: any refusal inside the job writes a s
         ->and(DB::table('departments')->where('id', $s['payments'])->value('deleted_at'))->toBeNull();
 });
 
+it('the wizard always ends for the person, whichever family the refusal belongs to: a door outside the operator\'s scope, a structure rule', function (string $case) {
+    $s = rgDoorScene();
+    $operator = guardActor(['org.departments.manage', 'org.queues.manage', 'tickets.view', 'tickets.department.change'], 'Wizard '.$case);
+    $choices = ['target_queue_id' => $s['depositsQueue']];
+    if ($case === 'out of scope') {
+        // Like the default Manager: the tickets move to a department this person does not belong to.
+        DB::table('roles')->where('id', $operator->role_id)->update(['scopes' => json_encode(['tickets' => 'Dept', 'conversations' => 'All', 'customers' => 'All', 'reports' => 'All'])]);
+        app(App\Support\Rbac\CapabilityCacheInvalidator::class)->forgetUser($operator);
+        ordinaryTicket($s);
+    } else {
+        // This department has no special queue, but the request names one: at most one per company (Doc 11 FR-03).
+        $choices = ['replacement_rg_queue_id' => $s['depositsQueue']];
+    }
+    $confirm = app(ReferenceInventory::class)->confirmationFor(app(ReferenceInventory::class)->ticketsOfDepartment($s['payments']));
+
+    (new RestructureJob($s['tenant']->identifier(), DeleteDepartmentWizard::WIZARD, $s['payments'], $choices, $confirm, $operator->identifier()))->handle();
+    bindTenant($s['tenant']);
+
+    expect(app(ChunkedMover::class)->readProgress(DeleteDepartmentWizard::WIZARD, $s['payments'])['state'] ?? null)->toBe('stopped_refused')
+        ->and(DB::table('departments')->where('id', $s['payments'])->value('deleted_at'))->toBeNull();
+})->with(['out of scope', 'structure rule']);
+
+it('deleting an EMPTY department or queue ends with "done" too', function (string $kind) {
+    $s = rgDoorScene();
+    $operator = grantAllPermissions(ticketActor([]));
+    $inventory = app(ReferenceInventory::class);
+    if ($kind === 'department') {
+        [$wizard, $id, $confirm] = [DeleteDepartmentWizard::WIZARD, $s['payments'], $inventory->confirmationFor($inventory->ticketsOfDepartment($s['payments']))];
+    } else {
+        $id = (string) app(App\Domain\Org\Structure\QueueWriter::class)->create($s['payments'], 'Empty fixture queue', $operator->identifier());
+        [$wizard, $confirm] = [App\Domain\Org\Restructure\DeleteQueueWizard::WIZARD, $inventory->confirmationFor($inventory->ticketsOfQueue($id))];
+    }
+
+    (new RestructureJob($s['tenant']->identifier(), $wizard, $id, [], $confirm, $operator->identifier()))->handle();
+    bindTenant($s['tenant']);
+
+    expect(DB::table($kind === 'department' ? 'departments' : 'queues')->where('id', $id)->value('deleted_at'))->not->toBeNull()
+        ->and(app(ChunkedMover::class)->readProgress($wizard, $id)['state'] ?? null)->toBe('done');
+})->with(['department', 'queue']);
+
+it('a queue with only CLOSED tickets: the preview says a target is needed, and the page asks for one by that same answer', function () {
+    $s = rgDoorScene();
+    $operator = grantAllPermissions(ticketActor([]));
+    $closed = heldTicket($s, 'flagged', departmentId: $s['rgDepartment']);
+    DB::table('tickets')->where('id', $closed->identifier())->update(['status' => 'closed']);
+
+    $preview = app(DeleteDepartmentWizard::class)->preview($s['rgDepartment'], $operator);
+
+    expect($preview['tickets']['open'])->toBe(0)
+        ->and($preview['tickets']['total'])->toBe(1)
+        ->and($preview['choices']['target_queue_id']['required'])->toBeTrue();
+    $page = (string) file_get_contents(base_path('resources/js/Pages/Admin/Org/RestructureWizard.vue'));
+    expect($page)->toContain('choices?.target_queue_id')->not->toMatch('/needsTarget = computed\(\(\) => \(inv\.value\?\.tickets\.open/');
+});
+
 it('the wizard page has ONE general sentence for a stop it does not know, in both languages', function () {
     foreach (['en', 'am'] as $locale) {
         expect(trans('org.wizard.stopped_other', [], $locale))->not->toBe('org.wizard.stopped_other')

@@ -136,6 +136,9 @@ final class DeleteDepartmentWizard
             $this->events->publish('org.department.deleted', ['tenant_id' => $this->context->tenantId(), 'department_id' => $departmentId]);
             $this->connections->rightsChanged($reached); // Doc 07 SEC-01
         });
+        if ($target === null) {
+            $this->mover->progress(self::WIZARD, $departmentId, 0, 1, 0, 'done');   // nothing to move: the mover never ran, so the wizard says it ended
+        }
 
         return $moved + ['deleted_department_id' => $departmentId, 'deleted_queue_ids' => $deletedQueues];
     }

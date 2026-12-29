@@ -131,6 +131,9 @@ final class DeleteQueueWizard
             $this->events->publish('org.queue.deleted', ['tenant_id' => $this->context->tenantId(), 'queue_id' => $queueId]);
             $this->connections->rightsChanged($reached); // Doc 07 SEC-01
         });
+        if ($target === null) {
+            $this->mover->progress(self::WIZARD, $queueId, 0, 1, 0, 'done');   // nothing to move: the mover never ran, so the wizard says it ended
+        }
 
         return $moved + ['deleted_queue_id' => $queueId];
     }

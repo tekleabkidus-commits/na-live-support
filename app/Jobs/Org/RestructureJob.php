@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Jobs\Org;
 
+use App\Domain\Org\OrgRefused;
 use App\Domain\Org\Restructure\ChunkedMover;
 use App\Domain\Org\Restructure\DeleteDepartmentWizard;
 use App\Domain\Org\Restructure\DeleteQueueWizard;
 use App\Domain\Org\Restructure\RestructureRefused;
+use App\Domain\Tickets\Transitions\TransitionRefused;
 use App\Models\User;
 use App\Support\Tenancy\RunsWithinTenant;
 use Illuminate\Bus\Queueable;
@@ -58,8 +60,8 @@ final class RestructureJob implements ShouldQueue
             } catch (RestructureRefused $e) {
                 $mover->progress($this->wizard, $this->targetId, 0, 0, 0, 'stopped_'.$e->refusalCode);
                 Log::warning('restructure stopped', ['wizard' => $this->wizard, 'target_id' => $this->targetId, 'refusal_code' => $e->refusalCode, 'metric' => 'org.restructure.stopped']);
-            } catch (\DomainException $e) {
-                // The wizard always ends for the person: any other refusal from a door inside the move is a stop too.
+            } catch (\DomainException|TransitionRefused|OrgRefused $e) {
+                // The wizard always ends for the person: any other refusal from a door inside the move or the deletion is a stop too.
                 // One neutral state; the reason goes to the log as a class name only.
                 $mover->progress($this->wizard, $this->targetId, 0, 0, 0, 'stopped_refused');
                 Log::warning('restructure stopped', ['wizard' => $this->wizard, 'target_id' => $this->targetId, 'refusal_code' => 'refused', 'exception' => $e::class, 'metric' => 'org.restructure.stopped']);

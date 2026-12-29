@@ -67,7 +67,11 @@ const rgRequired = computed(() => {
         { required?: boolean } | undefined;
     return choice?.required === true;
 });
-const needsTarget = computed(() => (inv.value?.tickets.open ?? 0) > 0);
+// The server's own answer: closed tickets need a new home too, so the open count is not enough.
+const needsTarget = computed(() => {
+    const choice = inv.value?.choices?.target_queue_id as { required?: boolean } | undefined;
+    return choice?.required === true;
+});
 const step2Ready = computed(
     () =>
         (!needsTarget.value || targetQueueId.value !== '') &&
