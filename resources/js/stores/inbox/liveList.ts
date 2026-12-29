@@ -381,6 +381,7 @@ export const useLiveList = defineStore('inbox-live-list', {
 
         deselect(id: string): void {
             this.selected = this.selected.filter((s) => s !== id);
+            this.selectionToken = null; // the token stands for the whole view, this ticket too
         },
 
         clearSelection(): void {
