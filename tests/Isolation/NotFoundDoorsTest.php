@@ -43,7 +43,7 @@ function notFoundBodyFirst(): array
         'kb.feedback.note', 'kb.review.comment', 'kb.versions.diff', 'kb.workflow.request_changes', 'kb.workflow.visibility',
         'org.department.delete', 'org.queue.delete', 'org.screens.department.access', 'org.screens.department.reorder',
         'org.screens.queue.member.add', 'org.screens.queue.member.remove', 'org.screens.team.member.add',
-        'org.screens.team.member.remove', 'sms.optouts.restore', 'widget.forms.steps',
+        'org.screens.team.member.remove', 'sms.optouts.restore', 'widget.forms.steps', 'workflow.forms.publish',
     ];
 }
 
@@ -52,7 +52,7 @@ function notFoundSaidWith422(): array
 {
     return [
         'org.screens.department.update', 'org.screens.queue.deactivate', 'org.screens.queue.update', 'workflow.destinations.update',
-        'workflow.fields.deactivate', 'workflow.fields.update', 'workflow.forms.publish', 'workflow.forms.update',
+        'workflow.fields.deactivate', 'workflow.fields.update', 'workflow.forms.update',
         'workflow.hours.holiday.add', 'workflow.hours.holiday.remove', 'workflow.hours.update', 'workflow.keyword_sets.update',
         'workflow.macros.preview', 'workflow.macros.update', 'workflow.rules.activate', 'workflow.rules.deactivate',
         'workflow.rules.reorder', 'workflow.rules.update', 'workflow.sla.update',
