@@ -388,7 +388,12 @@ async function refreshPreview(): Promise<void> {
 async function openPublish(): Promise<void> {
     publishing.value = true;
     preview.value = null;
-    await refreshPreview();
+    try {
+        await refreshPreview();
+    } finally {
+        // No answer: the page behind says why. The dialog would say "Checking…" for ever.
+        if (preview.value === null) publishing.value = false;
+    }
 }
 async function publish(): Promise<void> {
     refusal.value = '';

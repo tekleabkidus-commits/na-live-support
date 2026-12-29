@@ -1282,6 +1282,24 @@ test.describe('B9-S11 — form builder', () => {
         await shot(page, 'B9-S11-history-build-1440-light', '[data-testid="wf-history"]');
     });
 
+    test('§K K05: a check that fails does not leave the publish dialog on "Checking…" — it closes, the page says why, and Publish works again', async ({
+        page,
+    }) => {
+        await login(page);
+        await page.setViewportSize(V1440);
+        await openBuilder(page);
+        await page.route('**/admin/workflow/forms/*/preview', (route) =>
+            route.fulfill({ status: 503, contentType: 'application/problem+json', body: '{}' }),
+        );
+        await page.getByTestId('wf-publish').click();
+        await expect(page.getByRole('alert')).toContainText('The change was refused: 503');
+        const dlg = page.getByTestId('wf-publish-dialog');
+        await expect(dlg).toHaveCount(0);
+        await page.unroute('**/admin/workflow/forms/*/preview');
+        await page.getByTestId('wf-publish').click();
+        await expect(dlg).toContainText('forms.published');
+    });
+
     test('§K K07: the forms list — the seeded forms carry "seeded · editable" (content, not config), each row its shape, version and bindings; K01 375: the builder is READ posture with the notice, steps and fields; no overflow; axe-clean both themes', async ({
         page,
     }) => {
