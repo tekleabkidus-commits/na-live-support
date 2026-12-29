@@ -193,6 +193,38 @@ test('§13: a closed panel takes no keys — nothing typed after Esc is written 
     await expect(panel.locator('textarea')).toHaveValue('');
 });
 
+test('§13: closing with Esc or the close button returns focus to the launcher, and Enter opens the panel again', async ({
+    page,
+}) => {
+    await page.goto(hostPage('host.html'));
+    await panelMounted(page);
+    const launcher = page.frameLocator('iframe#nlw-launcher').locator('button').first();
+    const frame = page.locator('iframe#nlw-panel');
+    await launcher.focus();
+    for (const close of ['Escape', 'button', 'Escape']) {
+        await page.keyboard.press('Enter');
+        await expect.poll(() => focusInside(page)).toBe(true);
+        if (close === 'button')
+            await page.frameLocator('iframe#nlw-panel').locator('button[aria-label=Close]').focus();
+        await page.keyboard.press(close === 'button' ? 'Enter' : 'Escape');
+        await expect(frame).toHaveAttribute('aria-hidden', 'true');
+        await expect(launcher, `closed with ${close}`).toBeFocused();
+        expect(await hasKeyboard(page)).toBe(false);
+    }
+});
+
+test('EC-05/N-17: a page field keeps the keyboard when the host page closes the panel', async ({
+    page,
+}) => {
+    await openWidget(page);
+    await page.locator('#host-input').focus();
+    await page.evaluate(() =>
+        (window as unknown as { PlatformChat: { close(): void } }).PlatformChat.close(),
+    );
+    await expect(page.locator('iframe#nlw-panel')).toHaveAttribute('aria-hidden', 'true');
+    await expectFieldKeepsKeyboard(page);
+});
+
 test('EC-05/N-17: a page field keeps the keyboard while the closed panel loads', async ({
     page,
 }) => {

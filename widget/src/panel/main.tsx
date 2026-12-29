@@ -604,6 +604,8 @@ function openPanel(): void {
 function closePanel(): void {
     opening = false;
     open.value = false;
+    // §13: focus returns to the launcher — only if this frame had the keyboard, never from the page (EC-05)
+    if (document.hasFocus()) launcherFrame({ focus: true });
     (document.activeElement as HTMLElement | null)?.blur(); // the frame is gone from view: no key may land in it
     post('size', { open: false, sheet: false });
     post('event', { name: 'close' });
@@ -621,12 +623,14 @@ function onLoaderMessage(ev: MessageEvent): void {
             open: boolean;
             language: string;
             proactive?: { id: string; text: string } | null;
+            focus?: boolean;
         };
         strings.value = { ...strings.value, ...d.strings };
         unread.value = d.unread;
         open.value = d.open;
         if (d.proactive !== undefined) proactive.value = d.proactive;
         document.documentElement.lang = d.language;
+        if (d.focus) document.querySelector<HTMLElement>('.nlw-launcher')?.focus();
         return;
     }
     if (data.type === 'launcher-sync' && frameKind.value === 'panel') {
