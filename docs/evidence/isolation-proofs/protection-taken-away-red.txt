@@ -49,3 +49,27 @@ What was changed on a copy in the test container, and what the tests said. Every
 SEV-1: the app role can UPDATE a column of audit_log
 Failed asserting that true is false.
 ➜  49▕     expect($columns[0]->ok)->toBeFalse('SEV-1: the app role can UPDATE a column of audit_log');
+
+== After pull request 30 (a bulk request leaves out what the person may not see) the bulk test became two tests.
+
+== an id that is not visible is not taken out of the bulk job (the database then refuses the row itself: 500)
+  Expected response status code [201] but received 500.
+  Expected response status code [422] but received 201.
+  Tests:    2 failed (2 assertions)
+  ⨯ it leaves a ticket of another company out of a bulk request, like o… 1.51s
+  ⨯ it refuses a bulk request with only a ticket of another company, li… 0.11s
+Failed asserting that 201 is identical to 422.
+Failed asserting that 500 is identical to 201.
+
+== a mix is refused as a whole again
+  Expected response status code [201] but received 422.
+  Tests:    1 failed, 1 passed (6 assertions)
+  ✓ it refuses a bulk request with only a ticket of another company, li… 0.15s
+  ⨯ it leaves a ticket of another company out of a bulk request, like o… 1.41s
+Failed asserting that 422 is identical to 201.
+
+== a customer of company B is changed between the two looks
+  Failed asserting that two arrays are equal.
+  Tests:    2 failed (13 assertions)
+  ⨯ it leaves a ticket of another company out of a bulk request, like o… 1.38s
+  ⨯ it refuses a bulk request with only a ticket of another company, li… 0.14s

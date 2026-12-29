@@ -39,7 +39,7 @@ entries:
       another tenant refused by WITH CHECK. For the other tables the read loop shows
       only that nothing came back; their protection is shown by structure in
       TenantTableProtectionTest. "Via every public endpoint touching that table" is not
-      proven: CrossTenantDoorsTest covers seven doors and one bulk request.
+      proven: CrossTenantDoorsTest covers seven doors and the bulk door.
 
   - ac_ref: "Doc01 AC-01"
     suite_path: tests/Isolation/TenantTableProtectionTest.php
@@ -64,8 +64,8 @@ entries:
     owner: platform-engineering
     status: partial
     gap: >-
-      Seven staff doors and one bulk request answer an id of another company like an id
-      that does not exist, and change nothing. The outcome with both layers on; each
+      Seven staff doors and the bulk door answer an id of another company like an id
+      that does not exist, and that company never changes. The outcome with both layers on; each
       layer alone is TwoLayerIndependenceTest. Not every public endpoint. The C-10
       metric is asserted for the inbox doors; further doors are decided separately.
 

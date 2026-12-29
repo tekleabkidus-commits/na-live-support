@@ -10,9 +10,10 @@ use Illuminate\Testing\TestResponse;
 
 /**
  * Doc 01 AC-01 / SEC-06 / C-10 on real staff doors: a signed-in person of company A, with scope All and the needed
- * permissions, sends an id of company B. The answer is the same as for an id that does not exist (404; 422 for a
- * bulk request), and neither company changes. The same person on company A's own row succeeds, so the 404 is not a missing route, a
- * missing permission or a refused body.
+ * permissions, sends an id of company B. The answer is the same as for an id that does not exist, and company B never
+ * changes: 404 at a door for one row; in a bulk request the id is left out and counted as skipped, and 422 when no other
+ * id is left (Doc 07 FR-25). The same person on company A's own row succeeds, so the 404 is not a missing route, a missing
+ * permission or a refused body.
  *
  * This proves the OUTCOME with both layers of N-01 on (Eloquent scope and row-level security), not each layer alone.
  */
@@ -108,22 +109,42 @@ it('answers an id of another company like an id that does not exist, and changes
     'customer profile' => ['PATCH', '/api/staff/customers/{id}/profile', 'customer', ['display_name' => 'Fixture Changed']],
 ]);
 
-it('refuses a bulk request that mixes in a ticket of another company, like one that does not exist', function (): void {
+it('leaves a ticket of another company out of a bulk request, like one that does not exist, and does the rest', function (): void {
+    [$a, $b, $actor] = crossTenantScene();
+    $before = crossTenantState($b);
+    $send = fn (string $id): TestResponse => $this->actingAs($actor, 'staff')
+        ->postJson('https://localhost/inbox/bulk', ['action' => 'close', 'ticket_ids' => [$a['ticket'], $id]]);
+
+    $unknown = (string) Str::uuid7();
+    $answers = [$send($unknown), $send($b['ticket'])];
+
+    // Company A's own ticket is worked on, so only company B is compared before and after.
+    foreach ([$unknown, $b['ticket']] as $n => $sent) {
+        $answers[$n]->assertCreated();
+        $jobs = $answers[$n]->json('bulk_job_ids');
+        $inJob = asTenant($a['tenant'], static fn (): array => DB::table('ticket_bulk_job_items')->whereIn('bulk_job_id', $jobs)->pluck('ticket_id')->all());
+        expect($jobs)->toHaveCount(1)
+            ->and($inJob)->toBe([$a['ticket']])
+            // The job's own number differs in every answer; everything else is the same.
+            ->and(array_diff_key(crossTenantBody($answers[$n], $sent), ['bulk_job_ids' => true]))->toBe(['resolved' => 1, 'skipped' => 1]);
+    }
+    expect(crossTenantState($b))->toEqual($before);
+});
+
+it('refuses a bulk request with only a ticket of another company, like one that does not exist', function (): void {
     [$a, $b, $actor] = crossTenantScene();
     $before = [crossTenantState($a), crossTenantState($b)];
     $send = fn (string $id): TestResponse => $this->actingAs($actor, 'staff')
-        ->postJson('https://localhost/inbox/bulk', ['action' => 'close', 'ticket_ids' => [$a['ticket'], $id]]);
+        ->postJson('https://localhost/inbox/bulk', ['action' => 'close', 'ticket_ids' => [$id]]);
 
     $unknown = (string) Str::uuid7();
     $missing = $send($unknown);
     $foreign = $send($b['ticket']);
 
     $foreign->assertUnprocessable();
-    expect($foreign->status())->toBe($missing->status())
-        ->and(crossTenantBody($foreign, $b['ticket']))->toBe(crossTenantBody($missing, $unknown))
+    $missing->assertUnprocessable();
+    expect(crossTenantBody($foreign, $b['ticket']))->toBe(crossTenantBody($missing, $unknown))
         ->and([crossTenantState($a), crossTenantState($b)])->toEqual($before);
 
-    $this->actingAs($actor, 'staff')
-        ->postJson('https://localhost/inbox/bulk', ['action' => 'close', 'ticket_ids' => [$a['ticket']]])
-        ->assertCreated();
+    $send($a['ticket'])->assertCreated();
 });
