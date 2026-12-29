@@ -544,6 +544,19 @@ violation on Staff (page and two dialogs) or Organization. That walk is NOT a co
 - `widget-csat.spec.ts` is flaky (one of two CI runs on PR #1 failed on it alone). Not disabled, not weakened.
 - The new Amharic text is machine-written and waits for native review.
 
+## LAUNCH PREP — PASSWORD AND INVITATION MAILS WAIT ENCRYPTED (2026-12-29; CLAUDE.md C-13, Doc 02 SEC-02/FR-17; advisor ruling)
+
+**Now** both mails that carry a secret link are encrypted while they wait on the queue, and stay encrypted if sending fails. Mails
+queued by an earlier version are still sent. If `APP_KEY` changes, waiting mails cannot be sent (hosting guide, section 4).
+
+**Proven.** `SecretsNeverSerializeTest` no longer has an exception for mail, and has own tests for a waiting, a failed and an older
+mail: red with the old mail classes, green with the new ones. Output: `docs/evidence/mails-wait-encrypted/`.
+**Not proven:** a real mail provider; the tests stop at the mail that is handed over.
+
+**Also: a sign-in test that failed by chance.** `LockoutTest` (Doc 02 SEC-05, limit per address) drew its address from a range other
+tests sign in from, so part of the limit could already be used. It now has a range of its own; its checks are unchanged. Forced with
+one earlier sign-in from the same address: red before, green after. That this happened in the red run of `main` is likely, not seen.
+
 ## LAUNCH PREP — FIRST PAGE AFTER LOGIN, AND "REMOVE FROM TEAM" (2026-12-27; Doc 02 FR-11, Doc 11 FR-02; not a document close-out)
 
 Owner ruling: after login a person lands on the inbox when they may open it, otherwise on the first page they may
