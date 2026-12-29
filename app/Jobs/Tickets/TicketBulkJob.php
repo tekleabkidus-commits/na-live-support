@@ -298,7 +298,7 @@ final class TicketBulkJob implements ShouldQueue
 
         return DB::transaction(function () use ($end, $refusal): TransitionResult {
             $result = $end();
-            if ($refusal !== null) {
+            if ($refusal !== null && $result->changed) {   // a same-state call ends nothing (Doc 06 EC-07): nothing to refuse
                 throw $refusal;
             }
 

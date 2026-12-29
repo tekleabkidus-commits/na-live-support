@@ -69,10 +69,21 @@ final class SpamTicket
             $refusal = $refused;
         }
 
+        try {
+            return $this->markInTransaction($ticket, $actor, $reason, $blockConversation, $refusal);
+        } catch (TicketNotActionable $refused) {
+            $ticket->refresh();   // the caller's model must not keep the undone status
+
+            throw $refused;
+        }
+    }
+
+    private function markInTransaction(Ticket $ticket, User $actor, string $reason, bool $blockConversation, ?TicketNotActionable $refusal): Ticket
+    {
         return DB::transaction(function () use ($ticket, $actor, $reason, $blockConversation, $refusal): Ticket {
             // The machine: legality (new|open → spam), tickets.spam.mark, the reason.
-            $this->transitions->transition($ticket, TicketStatus::Spam, TransitionContext::staff($actor, $reason));
-            if ($refusal !== null) {
+            $step = $this->transitions->transition($ticket, TicketStatus::Spam, TransitionContext::staff($actor, $reason));
+            if ($refusal !== null && $step->changed) {   // a same-state call marks nothing new (Doc 06 EC-07)
                 throw $refusal;   // the transaction undoes the step above
             }
 

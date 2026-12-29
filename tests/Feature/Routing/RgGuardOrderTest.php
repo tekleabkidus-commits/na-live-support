@@ -72,9 +72,10 @@ it('group resolve / close / spam on tickets whose status does not allow it: a he
     $jobId = app(BulkOperation::class)->submit($actor, $action, [$held->identifier(), $ordinary->identifier()], ['note' => 'answered in the conversation', 'reason' => 'looks like an advert, twice']);
     runBulkJob($jobId);
 
+    // A same-state call is a success that changes nothing (Doc 06 EC-07); a step the status does not allow fails. Either way: the same for both.
     $results = bulkItemResults($jobId);
-    expect($results[0][0])->toBe('failed')
-        ->and($results[0])->toBe($results[1], 'a held ticket answered differently from an ordinary one')
+    expect($results[0])->toBe($results[1], 'a held ticket answered differently from an ordinary one')
+        ->and($results[1][0])->toBe($action === 'spam' ? 'failed' : 'ok')
         ->and([whereItSits($held), whereItSits($ordinary)])->toBe($before);
 })->with(['resolve', 'close', 'spam'])
     ->with(['in the RG queue, customer flagged' => 'flagged', 'in the RG queue, put there by hand' => 'by_hand', 'customer flagged, ticket already outside the queue' => 'outside']);
