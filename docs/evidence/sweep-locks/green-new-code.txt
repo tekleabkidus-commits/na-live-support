@@ -1,0 +1,31 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Integration\ScheduledRunsAloneTest
+  ✓ it every scheduled entry that refuses to overlap names how long its… 1.63s  
+  ✓ it one SMS goes out once, also when a second run releases it at the… 0.92s  
+  ✓ it an SMS ends once with dataset "expired"                           0.77s  
+  ✓ it an SMS ends once with dataset "never sent"                        0.63s  
+  ✓ it a ticket that went back to the queue is not taken from its new a… 0.55s  
+  ✓ it a rule of the clock fires once                                    0.47s  
+  ✓ it a clock that ran out is told once                                 0.47s  
+  ✓ it a reply window that ended stays ended                             3.85s  
+  ✓ it the health of a Telegram account changes once                     0.42s  
+  ✓ it an SMS gateway is asked once and changes once                     0.44s  
+  ✓ it a second run ends at once, without an error, and says why with (… 0.67s  
+  ✓ it a second run ends at once, without an error, and says why with (… 0.62s  
+  ✓ it a second run ends at once, without an error, and says why with (… 0.63s  
+  ✓ it a second run ends at once, without an error, and says why with (… 0.59s  
+  ✓ it a second run ends at once, without an error, and says why with (… 0.61s  
+  ✓ it a second run ends at once, without an error, and says why with (… 0.59s  
+  ✓ it a second run ends at once, without an error, and says why with (… 0.63s  
+  ✓ it a second run ends at once, without an error, and says why with (… 0.62s  
+  ✓ it a second run ends at once, without an error, and says why with (… 0.62s  
+  ✓ it the repair of the SLA clocks by hand is never skipped             0.37s  
+  ✓ it says so when the database session was replaced during the run     0.06s  
+  ✓ it after a hard kill the next run starts at once                     0.90s  
+  ✓ it shows the error of the work, and gives the lock back with datase… 0.06s  
+  ✓ it shows the error of the work, and gives the lock back with datase… 0.05s  
+
+  Tests:    24 passed (135 assertions)
+  Duration: 17.23s
+

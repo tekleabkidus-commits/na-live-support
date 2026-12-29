@@ -1270,6 +1270,36 @@ passed, 13 skipped, 2 failed. Both are `CustomerExportTest`: the local PHP has n
 error is kept, except for errors about a value (SQLSTATE class 22), where it is cut at the first quote. In an exception the error code is now under
 `error_code`; `code` is a name the cleaner removes.
 
+## LAUNCH PREP — THE TIMERS START AGAIN BY THEMSELVES (2026-12-29; CLAUDE.md C-09, C-14; ADR 0024, ADR 0027; not a document close-out)
+
+**Now**
+- **Every scheduled command that refuses to overlap names how long its lock may live:** 5 minutes for those of every minute, 10 for those of
+  every five minutes, 55 for the hourly ones, 720 for the weekly one. After a run that was killed, the next ones start again soon. Laravel
+  gives the lock back when a run ends or is told to stop; the number is for a run that was ended without a word.
+- **Nine commands run alone** (`App\Support\Operations\RunsAlone`): `automation:schedule-sweep`, `routing:rescue-sweep`, `sla:timers-sweep`,
+  `sms:circuit-probe`, `sms:release-held`, `sms:sweep-expired`, `sms:sweep-queued-ttl`, `telegram:health-poll`, `telegram:window-sweep`. They
+  take a database lock that ends with their process, as `lanes:work` does, on the same connection (`pgsql`), with keys of their own. A second
+  run ends at once, without an error, with one line in the log (`scheduler.already_running`). This also counts for a run by hand. Only
+  `sla:timers-sweep --rebuild`, the repair by hand, is never skipped.
+- For the other commands `routes/console.php` says in one line each why two runs at once do no harm.
+
+**Why the lock holds on the live system.** It needs a direct connection to the database. `ops:doctor` calls the "-pooler" address of our host a
+`PROBLEM`, and the platform refuses to connect with it (`GuardedPostgresConnector`, ADR 0027). A pooler with another name would not be noticed.
+
+**Proven.** `tests/Integration/ScheduledRunsAloneTest.php` (24): the first run is stopped in the middle, and the second is a real process. For each of
+the nine, what two runs at once would do was shown on the code from before; green now. After a hard kill the next run starts at once. Eleven rules were
+broken on purpose, one at a time; each time a test turned red. The whole server suite (`pest --exclude-group=soak`): 2,873 passed, 13 skipped by their
+own rules, 0 failed; `pest --list-tests` counts 2,886. `make gates` 17/17. That was before the last merge of `main` (a7b37d7); after it: static analysis, the gates again, and the
+tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs/evidence/sweep-locks/`.
+
+**Known limits, and the week-1 list**
+- **`ops:doctor` does not see one timer that stands still;** it sees only that the scheduler lives. Week 1: one line for each timer's last good run.
+  A run that hangs and does not end holds its database lock as long as it lives.
+- `sms:release-held` gets a row lock of its own in week 1. SMS is off now.
+- The longest honest run of each command was read in the code and estimated, not measured with a lot of data.
+- What Laravel Cloud does with a running timer at a deployment is not written in its documents (looked up 2026-12-29). For other
+  languages it says: a stop signal, 30 seconds, then the end.
+
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
 **Power (R-D13-6):** BAT1 2026-10-20 at the close battery: BatteryStatus 1 (discharging), 73% — figures indicative; the wall-power timing legs' on-AC verdicts stand from the step-13 sitting (161/0) and D✓.

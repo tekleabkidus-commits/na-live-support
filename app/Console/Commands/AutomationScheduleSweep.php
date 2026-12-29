@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Domain\Automation\Engine\ScheduleSweep;
+use App\Support\Operations\RunsAlone;
 use Illuminate\Console\Command;
 
 /**
@@ -13,6 +14,8 @@ use Illuminate\Console\Command;
  */
 final class AutomationScheduleSweep extends Command
 {
+    use RunsAlone;
+
     protected $signature = 'automation:schedule-sweep';
 
     protected $description = 'Fire due schedule-triggered automation rules (Doc 12 FR-01/EC-10)';
