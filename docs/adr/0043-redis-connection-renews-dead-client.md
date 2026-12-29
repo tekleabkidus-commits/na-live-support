@@ -95,7 +95,8 @@ Laravel renews itself.
 - Redis Cluster connections are not changed (none is configured).
 - Reverb's own asynchronous Redis client is not changed. It exists only with
   `REVERB_SCALING_ENABLED`, which is off.
-- `OutboxRelay::renewQueueConnections()` (ADR 0037) stays as a second line.
+- `OutboxRelay::renewQueueConnections()` (ADR 0037) is removed: the connection does it for every
+  caller, and two mechanisms that no test can tell apart would not both be kept right.
 
 ## Alternatives rejected
 - **A ping before every call.** Costs a round trip per queued job; the ping after a
