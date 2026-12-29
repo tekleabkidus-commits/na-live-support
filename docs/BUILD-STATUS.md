@@ -976,8 +976,8 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - `tests/Integration/TenantWriteFailsUnderALockTest.php` (22): a write that fails on a living or a lost connection, scheduled
   sweeps and a customer merge that keep their lock, the end of a transaction in all its ways, the number of statements.
 - `tests/Isolation/TenantDoorsAgreeTest.php` (9): inside and after each door the context and the session name the same company.
-- New tests red before the repair; each rule removed alone turns a test red, except one: the clean-up line that asks the
-  serving application has no test that needs it.
+- 18 of these 37 tests are red on the code before; the other 19 hold what was right already. Rules removed alone turned a
+  test red, except the clean-up line that asks the serving application: no test needs it.
 - By reading, not by a test of its own: the scheduler.
 
 **Numbers** (joined with main `8c593088`): full suite (GitHub Stage 3's command, every folder, run alone): 3044 run against
