@@ -393,11 +393,296 @@ it('two copies of the door never run for one message at the same moment: the sec
     expect(looseTickets($loose['conversation']))->toHaveCount(1);
 });
 
-it('the scheduler runs it every minute', function (): void {
+it('the scheduler runs it every minute — but only after somebody switched it on, and a killed run blocks the next ones for 5 minutes, not a day', function (): void {
     $event = collect(app(Illuminate\Console\Scheduling\Schedule::class)->events())
         ->first(static fn ($event): bool => str_contains((string) $event->command, 'conversations:ticketless-sweep'));
 
     expect($event)->not->toBeNull('conversations:ticketless-sweep is not in routes/console.php')
         ->and($event->expression)->toBe('* * * * *')
-        ->and($event->withoutOverlapping)->toBeTrue();
+        ->and($event->withoutOverlapping)->toBeTrue()
+        ->and($event->expiresAt)->toBe(5);
+
+    // Off after a deploy: the first run on a live system is a dry run, by hand.
+    expect(config('ai.ticketless_sweep.scheduled'))->toBeFalse()
+        ->and($event->filtersPass(app()))->toBeFalse('the sweep runs by itself before anybody looked at a dry run');
+
+    config(['ai.ticketless_sweep.scheduled' => true]);
+    expect($event->filtersPass(app()))->toBeTrue();
+});
+
+/*
+|--------------------------------------------------------------------------
+| After the review: an answer is an answer, whoever gave it
+|--------------------------------------------------------------------------
+*/
+
+/** An answer after the customer's message: `phone` = the account owner typing on the phone, `agent` = a reply from the inbox. */
+function looseAnswer(string $tenantId, Conversation $conversation, string $from): void
+{
+    DB::table('messages')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $conversation->identifier(), 'kind' => 'text', 'body' => '[FIXTURE] we are looking at it'] + ($from === 'phone'
+        ? ['direction' => 'in', 'author_type' => 'agent']
+        : ['direction' => 'out', 'author_type' => 'agent', 'delivery_state' => 'sent', 'is_internal' => false]));
+}
+
+/** A classify decision that says "hand off" (or RG) and never got its ticket. */
+function looseDecision(array $loose, string $action = 'handoff_path'): string
+{
+    $decisionId = (string) Str::uuid7();
+    $writer = app(DecisionWriter::class);
+    $writer->record(decisionFixture([
+        'id' => $decisionId, 'conversationId' => $loose['conversation']->identifier(), 'customerId' => $loose['customer'],
+        'messageId' => $loose['message'], 'language' => 'en', 'intent' => 'withdrawals', 'confidence' => 0.7, 'action' => $action,
+        'responsePayload' => ['classification' => ['intent' => 'withdrawals', 'confidence' => 0.7, 'sentiment' => -1, 'urgency' => 3, 'spam' => 0.0, 'rg_risk' => $action === 'rg_override' ? 0.95 : 0.05]],
+    ]));
+    $writer->flushSync();
+
+    return $decisionId;
+}
+
+it('leaves a message alone that the account owner answered from the phone, or an agent from the inbox — no ticket, no robot message', function (): void {
+    $company = looseCompany();
+    $tenantId = $company['tenant'];
+
+    // No decision yet (the first job was lost), answered from the phone.
+    $phone = looseMessage($tenantId);
+    looseAnswer($tenantId, $phone['conversation'], 'phone');
+
+    // A handoff was decided and stopped before its ticket; then somebody answered.
+    $decidedPhone = looseMessage($tenantId);
+    looseDecision($decidedPhone);
+    looseAnswer($tenantId, $decidedPhone['conversation'], 'phone');
+    $decidedAgent = looseMessage($tenantId);
+    looseDecision($decidedAgent);
+    looseAnswer($tenantId, $decidedAgent['conversation'], 'agent');
+
+    bindTenant($tenantId);
+    switchAiOff();
+    looseCommit([$phone['message'] => 300, $decidedPhone['message'] => 300, $decidedAgent['message'] => 300]);
+
+    try {
+        $output = runTicketlessSweep($tenantId);
+
+        foreach (['phone' => $phone, 'decided, phone' => $decidedPhone, 'decided, agent' => $decidedAgent] as $case => $loose) {
+            expect(looseTickets($loose['conversation']))->toBe([], $case.': a ticket was opened after somebody had answered. '.$output)
+                ->and(DB::table('messages')->where('conversation_id', $loose['conversation']->identifier())->where('author_type', 'ai')->count())->toBe(0, $case.': the customer got a robot message after the answer');
+        }
+    } finally {
+        looseDone($tenantId);
+    }
+});
+
+it('N-11: a decided RESPONSIBLE-GAMBLING handoff still gets its RG ticket after somebody answered', function (): void {
+    $company = looseCompany();
+    $tenantId = $company['tenant'];
+    $loose = looseMessage($tenantId, '[FIXTURE] I cannot stop betting, I lost my rent money');
+    $decisionId = looseDecision($loose, 'rg_override');
+    looseAnswer($tenantId, $loose['conversation'], 'phone');
+    bindTenant($tenantId);
+    switchAiOff();
+    looseCommit([$loose['message'] => 300]);
+
+    try {
+        runTicketlessSweep($tenantId);
+
+        $tickets = looseTickets($loose['conversation']);
+        expect($tickets)->toHaveCount(1, 'an answer took a flagged player out of the RG queue')
+            ->and($tickets[0]->idempotency_key)->toBe('rg:'.$decisionId);
+    } finally {
+        looseDone($tenantId);
+    }
+});
+
+it('both jobs look again under the lock: an answer or a ticket that came between the sweep and the job stops them', function (): void {
+    $company = looseCompany();
+    $tenantId = $company['tenant'];
+    switchAiOff();
+
+    // The sweep saw "no answer"; the answer comes; then the job runs.
+    $first = looseMessage($tenantId);
+    $eventId = DB::table('events')->where('name', 'message.received')->where('payload->message_id', $first['message'])->value('id');
+    looseAnswer($tenantId, $first['conversation'], 'phone');
+    $job = new ClassifyInboundMessage($eventId);
+    $job->onlyIfStillWaiting = true;
+    $job->handle(app(InboundClassification::class));
+    bindTenant($tenantId);
+
+    expect(looseTickets($first['conversation']))->toBe([])
+        ->and(DB::table('ai_decisions')->where('message_id', $first['message'])->count())->toBe(0);
+
+    $decided = looseMessage($tenantId);
+    $decisionId = looseDecision($decided);
+    bindTenant($tenantId);
+    looseAnswer($tenantId, $decided['conversation'], 'agent');
+    app()->call([new App\Jobs\Ai\ResumeHandoff($decisionId), 'handle']);
+    bindTenant($tenantId);
+
+    expect(looseTickets($decided['conversation']))->toBe([]);
+
+    // A ticket came in between (any ticket): the job makes no second one.
+    $ticketed = looseMessage($tenantId);
+    $ticketedDecision = looseDecision($ticketed);
+    bindTenant($tenantId);
+    DB::table('tickets')->insert([
+        'id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $ticketed['conversation']->identifier(),
+        'customer_id' => $ticketed['customer'], 'number' => random_int(1, 2_000_000_000), 'status' => 'open', 'priority' => 'normal', 'source' => 'agent',
+    ]);
+    app()->call([new App\Jobs\Ai\ResumeHandoff($ticketedDecision), 'handle']);
+    bindTenant($tenantId);
+
+    expect(looseTickets($ticketed['conversation']))->toHaveCount(1);
+
+    // The door as the relay uses it (no flag) is as before: it does not ask about answers.
+    $normal = looseMessage($tenantId);
+    $normalEvent = DB::table('events')->where('name', 'message.received')->where('payload->message_id', $normal['message'])->value('id');
+    looseAnswer($tenantId, $normal['conversation'], 'phone');
+    (new ClassifyInboundMessage($normalEvent))->handle(app(InboundClassification::class));
+    bindTenant($tenantId);
+
+    expect(DB::table('ai_decisions')->where('message_id', $normal['message'])->count())->toBeGreaterThan(0);
+});
+
+it('a job that finds the message busy does nothing and comes back in 10 seconds (both jobs)', function (): void {
+    $company = looseCompany();
+    $tenantId = $company['tenant'];
+    switchAiOff();
+    $loose = looseMessage($tenantId);
+    $eventId = DB::table('events')->where('name', 'message.received')->where('payload->message_id', $loose['message'])->value('id');
+    $decided = looseMessage($tenantId);
+    $decisionId = looseDecision($decided);
+    bindTenant($tenantId);
+    // Old enough that the burst wait (3 seconds after the customer's last message) is over.
+    looseCommit([$loose['message'] => 300, $decided['message'] => 300]);
+    bindTenant($tenantId);
+
+    $other = DB::connection('pgsql_platform');
+    foreach ([$loose['message'], $decided['message']] as $messageId) {
+        $other->select('SELECT pg_advisory_lock(?, hashtext(?))', [0x636C6679, $messageId]);
+    }
+
+    try {
+        $classify = (new ClassifyInboundMessage($eventId))->withFakeQueueInteractions();
+        $classify->handle(app(InboundClassification::class));
+        bindTenant($tenantId);
+        $classify->assertReleased(10);
+
+        $resume = (new App\Jobs\Ai\ResumeHandoff($decisionId))->withFakeQueueInteractions();
+        app()->call([$resume, 'handle']);
+        bindTenant($tenantId);
+        $resume->assertReleased(10);
+
+        expect(looseTickets($loose['conversation']))->toBe([])
+            ->and(looseTickets($decided['conversation']))->toBe([], 'the handoff ran while another worker held the message');
+    } finally {
+        foreach ([$loose['message'], $decided['message']] as $messageId) {
+            $other->select('SELECT pg_advisory_unlock(?, hashtext(?))', [0x636C6679, $messageId]);
+        }
+        looseDone($tenantId);
+    }
+});
+
+it('leaves alone: a blocked customer, a blocked chat, a removed message', function (): void {
+    $company = looseCompany();
+    $tenantId = $company['tenant'];
+    $blockedCustomer = looseMessage($tenantId);
+    $blockedChat = looseMessage($tenantId);
+    $removed = looseMessage($tenantId);
+    switchAiOff();
+    looseCommit([$blockedCustomer['message'] => 300, $blockedChat['message'] => 300, $removed['message'] => 300]);
+    $platform = DB::connection('pgsql_platform');
+    $platform->update('UPDATE customers SET blocked = true WHERE id = ?', [$blockedCustomer['customer']]);
+    $platform->update("UPDATE conversations SET state = 'blocked' WHERE id = ?", [$blockedChat['conversation']->identifier()]);
+    $platform->update('UPDATE messages SET deleted_at = now() WHERE id = ?', [$removed['message']]);
+
+    try {
+        $output = runTicketlessSweep($tenantId);
+
+        expect($output)->toContain('0 message(s)')
+            ->and(DB::table('tickets')->count())->toBe(0)
+            ->and(DB::table('ai_decisions')->count())->toBe(0);
+    } finally {
+        looseDone($tenantId);
+    }
+});
+
+it('a message that rests does not use up the limit, a refused job leaves no rest, and somebody is told how many were sent', function (): void {
+    $company = looseCompany();
+    $tenantId = $company['tenant'];
+    $older = looseMessage($tenantId);
+    $newer = looseMessage($tenantId);
+    switchAiOff();
+    looseCommit([$older['message'] => 900, $newer['message'] => 300]);
+
+    try {
+        // The queue refuses: nothing is noted, so the very next run sends.
+        $refusing = new class(app()) extends Illuminate\Support\Testing\Fakes\QueueFake
+        {
+            public bool $refuses = true;
+
+            public function push($job, $data = '', $queue = null)
+            {
+                if ($this->refuses) {
+                    throw new RuntimeException('fixture: the queue cache is away');
+                }
+
+                return parent::push($job, $data, $queue);
+            }
+        };
+        Illuminate\Support\Facades\Queue::swap($refusing);
+
+        expect(runTicketlessSweep($tenantId, ['--limit' => 1]))->toContain('0 message(s)');
+
+        $refusing->refuses = false;
+        $logs = &capturedLogsRef();
+        runTicketlessSweep($tenantId, ['--limit' => 1]);
+
+        $eventOf = static fn (array $loose): string => (string) DB::table('events')->where('name', 'message.received')->where('payload->message_id', $loose['message'])->value('id');
+        $queued = static fn (): array => array_values($refusing->pushed(ClassifyInboundMessage::class)->map(static fn (object $job): string => $job->eventId)->all());
+
+        expect($queued())->toBe([$eventOf($older)], 'the job the queue refused left a rest behind, or the oldest was not first');
+        $told = array_values(array_filter($logs, static fn (array $record): bool => ($record['context']['metric'] ?? null) === 'conversations.ticketless_swept'));
+        expect($told)->toHaveCount(1)
+            ->and($told[0]['context']['count'])->toBe(1);
+
+        // The older one rests now (its job is in the queue). It must not hide the newer one.
+        runTicketlessSweep($tenantId, ['--limit' => 1]);
+
+        expect($queued())->toBe([$eventOf($older), $eventOf($newer)], 'a resting message used up the limit');
+    } finally {
+        looseDone($tenantId);
+    }
+});
+
+it('a message that never gets its ticket is tried with a growing rest, and at most 6 times a day', function (): void {
+    $company = looseCompany();
+    $tenantId = $company['tenant'];
+    $loose = looseMessage($tenantId);
+    switchAiOff();
+    looseCommit([$loose['message'] => 300]);
+
+    try {
+        Illuminate\Support\Facades\Queue::fake();
+        $logs = &capturedLogsRef();
+        $restKey = sprintf('t:%s:ticketless-sweep:rest:%s', $tenantId, $loose['message']);
+        $store = Cache::getStore();
+        $restSeconds = static fn (): int => (int) $store->connection()->ttl($store->getPrefix().$restKey);
+
+        runTicketlessSweep($tenantId);
+        expect($restSeconds())->toBeGreaterThan(500)->toBeLessThanOrEqual(600);
+
+        // "The rest is over" five more times: the rest doubles each time.
+        Cache::forget($restKey);
+        runTicketlessSweep($tenantId);
+        expect($restSeconds())->toBeGreaterThan(1100)->toBeLessThanOrEqual(1200);
+
+        for ($i = 0; $i < 6; $i++) {
+            Cache::forget($restKey);
+            runTicketlessSweep($tenantId);
+        }
+
+        Illuminate\Support\Facades\Queue::assertPushed(ClassifyInboundMessage::class, 6);
+        $gaveUp = array_filter($logs, static fn (array $record): bool => str_contains($record['message'], 'a person must look'));
+        expect($gaveUp)->toHaveCount(1);
+    } finally {
+        looseDone($tenantId);
+    }
 });

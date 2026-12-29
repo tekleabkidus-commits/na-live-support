@@ -19,6 +19,18 @@ declare(strict_types=1);
 */
 
 return [
+    /*
+    | The every-minute run of `conversations:ticketless-sweep` (a customer message without
+    | a ticket goes through the classify door again). OFF by default: on a system that is
+    | already live the first run could open tickets for the chats of the last 24 hours, so
+    | a person runs it with --dry-run first, looks at the number, and then sets this to
+    | true. The command by hand works with the switch off. It is config and not a tenant
+    | setting because it switches a platform process for all companies at a deployment.
+    */
+    'ticketless_sweep' => [
+        'scheduled' => (bool) env('TICKETLESS_SWEEP_SCHEDULED', false),
+    ],
+
     'providers' => [
         'addis' => [
             'driver' => 'openai-compatible',

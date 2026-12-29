@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs\Ai;
 
 use App\Domain\Ai\Pipeline\InboundClassification;
+use App\Domain\Ai\Pipeline\TicketlessSweep;
 use App\Domain\Conversations\Inbound\CustomerBurst;
 use App\Domain\Conversations\Inbound\MessageTurnLock;
 use App\Jobs\OutboxConsumer;
@@ -30,6 +31,12 @@ use Illuminate\Support\Facades\DB;
 final class ClassifyInboundMessage extends OutboxConsumer
 {
     private const BUSY_RETRY_SECONDS = 10;
+
+    /**
+     * Set by TicketlessSweep only: this copy is a second try for a message that had no
+     * ticket and no answer a moment ago. It looks again before it acts.
+     */
+    public bool $onlyIfStillWaiting = false;
 
     public function handle(InboundClassification $classification): void
     {
@@ -64,7 +71,7 @@ final class ClassifyInboundMessage extends OutboxConsumer
                 ->whereNull('request_payload->refresh')
                 ->exists();
 
-            if (! $already) {
+            if (! $already && (! $this->onlyIfStillWaiting || TicketlessSweep::stillWaits($messageId))) {
                 $classification->classify($messageId);
             }
         });

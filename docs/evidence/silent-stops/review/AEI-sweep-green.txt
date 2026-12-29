@@ -1,0 +1,19 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+   PASS  Tests\Feature\Conversations\TicketlessSweepTest
+  ✓ it AI off: a customer message whose job was lost gets its ticket fr… 2.19s  
+  ✓ it AI on and the chatbot may answer here: the sweep sends the messa… 0.32s  
+  ✓ it leaves alone: a message under 60 seconds, one over 24 hours, a q… 0.23s  
+  ✓ it --dry-run only counts per company, and --limit takes the oldest…  0.41s  
+  ✓ it a handoff that was decided and then crashed is run again through… 0.28s  
+  ✓ it N-10/N-11: a crashed RESPONSIBLE-GAMBLING handoff goes the same…  0.28s  
+  ✓ it two copies of the door never run for one message at the same mom… 0.17s  
+  ✓ it the scheduler runs it every minute — but only after somebody swi… 0.10s  
+  ✓ it leaves a message alone that the account owner answered from the…  0.25s  
+  ✓ it N-11: a decided RESPONSIBLE-GAMBLING handoff still gets its RG t… 0.25s  
+  ✓ it both jobs look again under the lock: an answer or a ticket that…  0.21s  
+  ✓ it a job that finds the message busy does nothing and comes back in… 0.19s  
+  ✓ it leaves alone: a blocked customer, a blocked chat, a removed mess… 0.22s  
+  ✓ it a message that rests does not use up the limit, a refused job le… 0.23s  
+  ✓ it a message that never gets its ticket is tried with a growing res… 0.29s  
+  Tests:    15 passed (110 assertions)
+  Duration: 5.68s

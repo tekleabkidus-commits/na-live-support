@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs\Ai;
 
 use App\Domain\Ai\Pipeline\RouteExecutor;
+use App\Domain\Ai\Pipeline\TicketlessSweep;
 use App\Domain\Conversations\Inbound\MessageTurnLock;
 use App\Support\Tenancy\TenantAware;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -29,7 +30,7 @@ use Illuminate\Support\Facades\DB;
  *                                            routing reasons — N-11. No model is asked.)
  *
  * SAFE TO RUN TWICE (C-09): it runs under the message's turn lock, and inside the lock it
- * looks again — a conversation that has a ticket by now is left alone. Each route writes
+ * looks again — a conversation that has a ticket by now, or an answer, is left alone. Each route writes
  * its ticket, its message to the customer and its rows in ONE transaction under the keys
  * above, so a second crash leaves nothing behind and a third run starts clean.
  */
@@ -61,7 +62,9 @@ final class ResumeHandoff implements ShouldQueue
         $messageId = $decision->message_id;
 
         $ran = MessageTurnLock::run($messageId, function () use ($executor, $decision, $conversationId, $messageId): void {
-            if (DB::table('tickets')->where('conversation_id', $conversationId)->exists()) {
+            // Looked at again HERE, under the lock: a ticket or an answer can have come
+            // between the sweep and this job.
+            if (! TicketlessSweep::stillWaits($messageId, responsibleGambling: $decision->action === 'rg_override')) {
                 return;
             }
 
