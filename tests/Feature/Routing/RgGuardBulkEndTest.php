@@ -116,3 +116,33 @@ it('group assign / transfer: a flagged customer\'s ticket that has NO queue yet 
     expect(bulkItemResults($jobId))->toBe([['failed', $who === 'rg' ? 'operation_refused' : 'group_not_changed'], ['ok', null]])
         ->and(whereItSits($unplaced))->toBe($before);
 })->with(['assign', 'transfer'])->with(['plain staff' => 'plain', 'RG-permitted staff' => 'rg']);
+
+it('a refused group close of a held, resolved ticket changes nothing — its auto-close timer too: the sweep still closes it at its deadline (Doc 06 FR-07)', function () {
+    $s = rgDoorScene();
+    $tenantId = $s['tenant']->identifier();
+    $actor = guardActor(BULK_END_RG_STAFF, 'Bulk End RG Timer');
+    [$held, $ordinary] = [openedForWork(heldTicket($s, 'flagged'), $actor), openedForWork(ordinaryTicket($s), $actor)];
+    app(ResolveTicket::class)->resolve($held, $actor, 'answered in the conversation');
+    app(ResolveTicket::class)->resolve($ordinary, $actor, 'answered in the conversation');
+    $armed = ticketTimerScore($tenantId.'|'.$held->identifier());
+    expect($armed)->not->toBeNull('fixture failed: the resolve did not arm a timer');
+
+    onRealWorker($tenantId, function () use ($s, $tenantId, $actor, $held, $ordinary, $armed): void {
+        $jobId = app(BulkOperation::class)->submit($actor, 'close', [$held->identifier(), $ordinary->identifier()], []);
+        runBulkJob($jobId);
+        bindTenant($s['tenant']);
+
+        $items = DB::table('ticket_bulk_job_items')->where('bulk_job_id', $jobId)->orderBy('position')->get(['status', 'failure_reason'])->all();
+        expect(array_map(static fn (object $i): array => [$i->status, $i->failure_reason], $items))->toBe([['failed', 'operation_refused'], ['ok', null]])
+            ->and(whereItSits($held)['status'])->toBe('resolved')
+            ->and(ticketTimerScore($tenantId.'|'.$held->identifier()))->toBe($armed, 'the refused ticket lost its auto-close timer')
+            ->and(ticketTimerScore($tenantId.'|'.$ordinary->identifier()))->toBeNull('a ticket that really left resolved still has a timer');
+
+        // 49 hours of silence, by moving the WORLD back rather than asserting on now.
+        DB::connection('pgsql_platform')->update("UPDATE tickets SET resolved_at = resolved_at - interval '49 hours', auto_close_at = auto_close_at - interval '49 hours' WHERE id = ?", [$held->identifier()]);
+        app(App\Domain\Tickets\Timers\TicketTimers::class)->add($tenantId.'|'.$held->identifier(), 1);
+        app(App\Domain\Tickets\Timers\TicketTimerSweep::class)->sweep();
+        bindTenant($s['tenant']);
+        expect(whereItSits($held)['status'])->toBe('closed');
+    });
+});
