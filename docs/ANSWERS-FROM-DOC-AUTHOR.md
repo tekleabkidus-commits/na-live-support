@@ -3439,6 +3439,17 @@ somebody opens the ticket by hand. EC-08 is unchanged for replies written in the
 No ruling was needed for the other cases: FR-01's source list has no owner phone message, FR-08 and EC-09 say "customer
 message". So an owner phone message never creates a ticket and never reopens a closed one.
 
+## RULINGS THROUGH THE ADVISOR — customer doors and the customers scope (2026-12-29; Doc 03 FR-03 / T-03, C-10, Doc 08 SEC-05 / BR-05 / SEC-04; ADR 0040)
+
+These answers came from the advisor session, which the owner gave the power to answer for him.
+
+| # | Question (the documents are silent) | Ruling |
+|---|---|---|
+| A | A merged customer: its tickets moved to the survivor. Who may still open the old address (Doc 08 BR-05)? | Those who may see the SURVIVOR. Nobody else learns anything. |
+| B | A customer with no ticket. | Strict: visible to scope All only. |
+| C | Who may download a finished export? | Only the person who requested it, for that customer. Built without a migration: the request's audit entry is the record. |
+| D | A role with Tickets scope All and Customers scope Own. | `CustomerScope` is not changed. The owner sets Customers = All for such a role. |
+
 ## RULING THROUGH THE ADVISOR — is a ticket parked after an engine error tried again? (2026-12-29; Doc 11 FS-04, ADR 0036)
 
 **The question.** Doc 11 FS-04 says such a ticket is "never lost, never looping" and that the state is "queryable".
