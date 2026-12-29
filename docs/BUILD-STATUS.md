@@ -84,7 +84,8 @@ that profile, as CI does), the browser battery, `tests/Performance`, the soak. C
 `RoutingPipeline::route()` takes one new input flag (`retry_after_engine_error`) for the record's first step.
 
 **Proven** — `RgParkFollowUpTest` and `RgParkRetryTest` (new) with `RgParkFinalityTest`, `DispatcherTest`,
-`RoutingI18nParityTest` and `tests/Security/NoPollingLoopTest.php` (untouched): 59 passed (1,249 assertions). Among
+`RoutingI18nParityTest` and `tests/Security/NoPollingLoopTest.php` (untouched): 61 passed (1,262 assertions), with
+two tests that use a real SQL error on committed fixtures (the normal way, and the retry). Among
 them: one test on two real database connections (a ticket row another session holds is skipped without waiting),
 the ten-minute edge by database time, the queue page door for a member and a non-member, and faults that hit every
 ticket (after the fault ends every ticket is with an agent or waiting in its set — two fixture agents cannot hold 20

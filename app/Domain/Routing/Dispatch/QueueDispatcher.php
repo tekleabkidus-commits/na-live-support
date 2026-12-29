@@ -18,7 +18,8 @@ use Illuminate\Support\Facades\Log;
  * remove() only after the pipeline reports `assigned`) → the pipeline attempts assignment
  * (optimistic; race → next candidate inside the pipeline) → on `waiting` the ticket stays
  * (and the loop stops: nobody routable); on `assigned` remove and continue with the next
- * head while agents remain; on `parked_error` (FS-04) remove, count it as skipped and continue — at most PARKED_IN_A_ROW_LIMIT in a row, then stop. No polling loop anywhere (NoPollingLoopTest).
+ * head while agents remain; on `parked_error` (FS-04) the ticket STAYS in the set and is passed over from then on, counted as skipped — at most
+ * PARKED_IN_A_ROW_LIMIT errors in a row, then stop. No polling loop anywhere (NoPollingLoopTest).
  */
 final class QueueDispatcher
 {

@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\DB;
  * A parked ticket STAYS a member of its queue's waiting set (it keeps its place; RoutingPipeline::park() adds one
  * that was in no set at the end), so it is on the queue's screen and in its count. QueueDispatcher asks here and
  * PASSES IT OVER, so availability events do not try it again (only ParkedRetry does, bounded). A pass that
- * rebuilds the waiting set from the database must ask here and leave such a ticket out.
+ * rebuilds the waiting set from the database puts such a ticket in like every other open unassigned ticket.
  */
 final class ParkedWithError
 {

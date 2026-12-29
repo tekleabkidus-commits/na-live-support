@@ -342,3 +342,72 @@ it('a fault on the way of every ticket (one agent\'s capacity cannot be read, be
     }
     retryAllAccountedFor($s, $ids);
 });
+
+/*
+ | A REAL SQL error (not a PHP exception): the database refuses a statement in the middle of a routing run.
+ | The fixtures are committed first, so the code runs as in production, with no test transaction around it.
+ */
+function retrySqlFault(bool &$on): void
+{
+    DB::listen(static function (Illuminate\Database\Events\QueryExecuted $query) use (&$on): void {
+        if ($on && str_contains($query->sql, '"priority_rules"') && str_starts_with(ltrim($query->sql), 'select')) {
+            DB::select('SELECT 1/0');   // a real SQL error on the routing run's own connection
+        }
+    });
+}
+
+it('the NORMAL way after a real SQL error: the dispatcher parks the ticket and the parked record IS saved', function () {
+    $s = rgParkScene();
+    $tenantId = app(TenantContext::class)->tenantId();
+    try {
+        $ticket = rgParkTicket(false);
+        expect(app(RoutingPipeline::class)->route($ticket, 'created')['outcome'])->toBe('waiting');
+        rgParkAgentOnline($s, $s['general']);
+        commitFixtures();
+        $on = true;
+        retrySqlFault($on);
+
+        app(QueueDispatcher::class)->run($s['general']);
+
+        expect(app(ParkedWithError::class)->isParked($ticket->identifier()))->toBeTrue('after a real SQL error no parked record was saved')
+            ->and(app(ParkedWithError::class)->streak($ticket->identifier())['times'])->toBe(1);
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+});
+
+it('the RETRY after a real SQL error: the failed try IS recorded, the run goes on to the next due ticket, and a ticket that always fails stops after its three retries', function () {
+    $s = rgParkScene();
+    $tenantId = app(TenantContext::class)->tenantId();
+    try {
+        $first = retryParked($s, $s['general']);
+        $second = rgParkTicket(false);
+        expect(app(RoutingPipeline::class)->route($second, 'created')['outcome'])->toBe('parked_error');   // the engine is still broken (PHP fault)
+        $before = [retryRecords($first), retryRecords($second)];
+        retryRepair(waitMinutes: 0);
+        commitFixtures();
+        $on = true;
+        retrySqlFault($on);
+
+        $threw = 0;
+        for ($event = 0; $event < 6; $event++) {
+            try {
+                app(QueueDispatcher::class)->run($s['paymentsQueue']);   // an availability event of another queue
+            } catch (Throwable) {
+                $threw++;
+            }
+        }
+
+        expect($threw)->toBe(0, 'a failing retry ended the dispatcher run')
+            ->and(retryRecords($first) - $before[0])->toBe(3, 'the first ticket: exactly three recorded retries, then it stays for a person')
+            ->and(retryRecords($second) - $before[1])->toBe(3, 'the ticket BEHIND the failing one never got its turn')
+            ->and(app(ParkedWithError::class)->streak($first->identifier())['times'])->toBe(ParkedRetry::STREAK_LIMIT)
+            ->and(app(ParkedWithError::class)->among([$first->identifier(), $second->identifier()]))->toHaveCount(2);
+
+        // The fault ends: nothing is stuck — a person's event (here: a ticket event) routes it normally.
+        $on = false;
+        expect(app(RoutingPipeline::class)->route($first->fresh() ?? $first, 'unassigned')['outcome'])->not->toBe('parked_error');
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+});

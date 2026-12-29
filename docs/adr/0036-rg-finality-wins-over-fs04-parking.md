@@ -116,7 +116,15 @@ These are technical limits of the code. No document gives the numbers; they are 
   on the next step drops the same member.
 - **Nothing sends an alert** for an engine error today: there is the error record, the audit row and the error log.
 - **Not in this change:** a small neutral mark "needs a person" on the list row (it names no reason, Doc 08 BR-03).
+- **A real SQL error inside a retry.** The retry holds the ticket's row lock, so it routes inside a transaction. There
+  the routing run gets its own savepoint: a statement the database refuses is rolled back to it, the transaction is
+  healthy again, and `park()` saves the failed try. So the count of tries grows and the ticket stops after its three
+  retries. One retry that cannot even be recorded (the store itself is down) is logged, counts for the brake, and
+  never ends the run for the other tickets. The normal way (the dispatcher, no transaction open) saves the parked
+  record after a real SQL error as it is.
 - **Known limits (accepted by the lead):** (i) the look-ahead bound is per step, from where the step stands, so one
   run can look further than 500 members in total; (ii) "at the end" is true at the moment of parking — a ticket
   that arrives later is sorted by the normal score rule; (iii) when the write to the waiting set fails, the ticket is
   off its queue's screen until a later routing run or `routing:rebuild` — it is logged, and it is in Unassigned.
+  (iv) while the store itself cannot save a retry's record, the same longest-parked tickets are looked at on every
+  event and the ones behind them wait until it can.

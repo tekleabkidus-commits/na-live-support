@@ -82,11 +82,14 @@ final class RoutingPipeline
     public function route(Ticket $ticket, string $trigger, array $inputs = []): array
     {
         $record = new RoutingDecisionRecord($this->context, $this->events, $ticket->identifier(), (string) $ticket->conversation_id, $trigger);
-        if (($inputs['retry_after_engine_error'] ?? false) === true) {
+        $retry = ($inputs['retry_after_engine_error'] ?? false) === true;
+        if ($retry) {
             $record->step('parked_retry', [], 'retry after an engine error', 'parked_retry');
         }
         try {
-            return $this->run($ticket, $record, $inputs);
+            // The retry calls this under its row lock, INSIDE a transaction. There the run gets its own savepoint: a
+            // real SQL error is rolled back to it, so the transaction is healthy again and park() can save the record.
+            return $retry ? DB::transaction(fn (): array => $this->run($ticket, $record, $inputs)) : $this->run($ticket, $record, $inputs);
         } catch (Throwable $e) {
             return $this->park($ticket, $record, $e);
         }
