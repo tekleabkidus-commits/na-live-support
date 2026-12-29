@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Support\Tenancy;
 
+use Illuminate\Database\Connection;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Sets and clears `app.tenant_id` on the database session (Doc 01 T-01 layer 2,
@@ -53,6 +55,9 @@ final class RlsSession
      */
     public const VARIABLE = 'app.tenant_id';
 
+    /** @var array<int, true> connections (by object id) on which a set or clear is running */
+    private array $applying = [];
+
     public function set(string $tenantId, ?ConnectionInterface $connection = null): void
     {
         $this->apply($tenantId, $connection);
@@ -84,13 +89,45 @@ final class RlsSession
         return $rows[0]->value ?? null;
     }
 
+    /**
+     * Writes the value, and never starts a write inside a running one.
+     *
+     * The framework makes a lost connection again in the middle of a statement and
+     * announces the new one (ConnectionEstablished); the listener that puts the tenant
+     * back calls set() from there. When the interrupted statement IS this write, the
+     * framework runs that same statement once more on the new connection: the value
+     * lands there, and a second write from inside the first must not be started.
+     */
     private function apply(string $value, ?ConnectionInterface $connection): void
     {
         $connection ??= DB::connection();
+        $key = spl_object_id($connection);
 
-        // Bound as a parameter, never interpolated: this value arrives from
-        // resolution and interpolating it would be an injection point into the
-        // one statement that decides what every other statement can see.
-        $connection->statement(sprintf("SELECT set_config('%s', ?, false)", self::VARIABLE), [$value]);
+        // A write is running on this connection; it will be repeated on the new one.
+        if (isset($this->applying[$key])) {
+            return;
+        }
+
+        $this->applying[$key] = true;
+
+        try {
+            // Bound as a parameter, never interpolated: this value arrives from
+            // resolution and interpolating it would be an injection point into the
+            // one statement that decides what every other statement can see.
+            $connection->statement(sprintf("SELECT set_config('%s', ?, false)", self::VARIABLE), [$value]);
+        } catch (Throwable $e) {
+            // The value could not be written. A connection the framework has prepared
+            // but not opened would otherwise be opened by the next query WITHOUT the
+            // tenant and without an announcement. Dropped, the next query makes it
+            // again through the announcement, and the tenant is put back there.
+            // Inside a transaction nothing is dropped: the transaction owns the connection.
+            if ($connection instanceof Connection && $connection->transactionLevel() === 0) {
+                $connection->disconnect();
+            }
+
+            throw $e;
+        } finally {
+            unset($this->applying[$key]);
+        }
     }
 }

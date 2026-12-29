@@ -837,6 +837,42 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
+## FIRST LIVE DAYS — THE TENANT OF A DATABASE SESSION WHEN THE CONNECTION IS MADE AGAIN (2026-12-29; Doc 01 T-05, R-01, CLAUDE.md N-01, C-14; no ADR, no new dependency; not a document close-out)
+
+**Now**
+- `RlsSession` never starts a write of the tenant inside a running one on the same connection. When the framework
+  makes a lost connection again in the middle of that write, it repeats the same statement on the new connection.
+- A connection on which the tenant could not be written is dropped (outside a transaction), so the next query makes it
+  again through `ConnectionEstablished` and the tenant of the running work is put back there.
+- While the database is away, the caller gets one `QueryException` with the connection error inside. It is the error of
+  the attempt to connect again, not the first "connection lost" error (the framework has let go of that one).
+- Covers every process: the listener in `TenancyServiceProvider` and `RlsSession` are the same for web workers, queue
+  workers, the scheduler and console commands.
+
+**Proven** (`tests/Isolation/ReconnectGuardTest.php`, 4 tests; an application process of its own whose database sits
+behind the test's forwarder on its own port; reads as the `app` role, row level security is the judge):
+- Company A bound: the read sees only A. Database away: one error, at most 2 connections prepared, the process goes on.
+  Database back: the SAME process, with no new bind, reads only A and the session says A. Then B bound: only B. Then
+  nobody: the read is refused. Peak memory under 64 MB with a limit of 128 MB. One error record, with `tenant_id` and
+  `trace_id`.
+- A connection that is cut while the database is fine: the next read sees only the own company. This replaces the
+  skipped test "re-applies the variable when a bound connection is re-established mid-request" in
+  `OctaneConnectionLifecycleTest.php`, which is removed; the new one runs.
+- The real `queue:work --once` with a tenant job whose database goes away under it: the worker ends in the normal way,
+  the error record carries the company, the trace and the connection error.
+- A write that fails inside a transaction does not drop the connection.
+- Red first on main `4d86e172`: tests 1 and 3 (the process ended at its memory limit). Removed alone: "no write inside a
+  running one" → tests 1 and 3 red; "the connection is dropped after a failed write" → test 1 red at "database back";
+  "nothing is dropped inside a transaction" → test 4 red. Test 2 was green before and after (it replaces a skip).
+- By reading, not by a test of their own: the Octane web worker and the scheduler.
+
+FULL-SUITE-LINE
+
+**KNOWN LIMITS**
+- A query made while the database is away fails; it is not repeated.
+- Session-level advisory locks are gone after any reconnect, as with every PostgreSQL client. Pull request 51 (open)
+  adds such locks to scheduled sweeps on this connection; this change does not touch them or `GuardedPostgresConnector`.
+
 ## FIRST LIVE DAY — A PARTITION HOLDS NO WRITE RIGHT THAT ITS PARENT LACKS (2026-12-29; CLAUDE.md N-01, Doc 01 C-12; not a document close-out)
 
 **Now**
@@ -7995,8 +8031,8 @@ test is weaker than it looks:
 
 - `EventPublisher` refusing to publish outside a transaction cannot be proven by the current
   harness, because every test runs inside one, so `DB::transactionLevel()` is never 0.
-- The `ConnectionEstablished` re-application on reconnect needs a non-transactional harness:
-  a `DB::purge` inside the test transaction discards the rolled-back fixture.
+- (2026-12-29: the `ConnectionEstablished` re-application on reconnect now has its test, in a process of its own:
+  `tests/Isolation/ReconnectGuardTest.php`.)
 - `DeclareAuditAction`'s throw path needs `SettingsRepository` extracted to an interface
   before a stand-in can be substituted.
 - **A test that reads the database with no tenant bound fails loudly, and a test that has a

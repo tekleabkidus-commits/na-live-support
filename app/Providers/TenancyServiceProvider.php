@@ -102,17 +102,13 @@ final class TenancyServiceProvider extends ServiceProvider
                 return;
             }
 
-            // No re-entrancy guard, deliberately. An earlier version carried one,
-            // on the theory that issuing a statement from inside this hook could
-            // re-enter it via a reconnect. That theory was about the unbound branch,
-            // which no longer issues anything — so the guard became code that could
-            // not execute, which PHPStan correctly rejected. Reaching here means a
-            // connection was just established AND a tenant is bound: the statement
-            // runs on the live connection and fires no further event.
-            //
-            // The residual case — a connection dropping between establishment and
-            // this statement, repeatedly — is recorded as a risk in
-            // docs/BUILD-STATUS.md rather than defended with unreachable code.
+            // This statement is the first use of the new connection: the framework
+            // announces a connection it has PREPARED, not one it has opened. When the
+            // database is away the statement fails, the framework prepares the next
+            // connection and announces it again, from inside this listener. RlsSession
+            // does not start a write inside a running one (RlsSession::apply), so
+            // the caller gets the connection error, once. After a failed set the
+            // connection is dropped, so the next query comes through here again.
             $this->app->make(RlsSession::class)->set($context->tenantId(), $event->connection);
         });
     }
