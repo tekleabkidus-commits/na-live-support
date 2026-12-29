@@ -22,6 +22,11 @@ declare(strict_types=1);
 | answers are KEPT BACK. When the file is gone they are handed to the client, late. That
 | is a server that is slow, not dead.
 |
+| The file <cut-file>.hold-when holds two lines: a text and a number of seconds. The first
+| request that contains the text is passed on, the file is removed, and the answers on that
+| connection are kept back for that many seconds. That is a server that goes slow exactly
+| while it works on one chosen request.
+|
 | While the file <cut-file>.refuse exists, a NEW connection is closed at once; the open
 | ones go on. That is "a new client cannot be built at this moment".
 |
@@ -49,6 +54,8 @@ $pairs = [];
 $deaf = [];
 /** @var array<int, string> $held answers of the server that are kept back, per connection */
 $held = [];
+/** @var array<int, float> $slowUntil connection => the time until which its answers are kept back */
+$slowUntil = [];
 $openWritten = -1;
 
 while (true) {
@@ -79,13 +86,14 @@ while (true) {
             }
         }
 
-        if ($held !== [] && ! file_exists($cutFile.'.hold')) {
-            foreach ($held as $key => $late) {
+        $holdAll = file_exists($cutFile.'.hold');
+        foreach ($held as $key => $late) {
+            if (! $holdAll && ($slowUntil[$key] ?? 0.0) <= microtime(true)) {
                 if (isset($pairs[$key])) {
                     @fwrite($pairs[$key][0], $late);
                 }
+                unset($held[$key], $slowUntil[$key]);
             }
-            $held = [];
         }
     }
 
@@ -116,11 +124,16 @@ while (true) {
             if ($data === '' || $data === false) {
                 fclose($client);
                 fclose($upstream);
-                unset($pairs[$key], $deaf[$key], $held[$key]);
+                unset($pairs[$key], $deaf[$key], $held[$key], $slowUntil[$key]);
             } elseif (isset($deaf[$key])) {
                 // Taken and thrown away.
-            } elseif ($socket === $upstream && $cutFile !== null && file_exists($cutFile.'.hold')) {
+            } elseif ($socket === $upstream && $cutFile !== null && (file_exists($cutFile.'.hold') || ($slowUntil[$key] ?? 0.0) > microtime(true))) {
                 $held[$key] = ($held[$key] ?? '').$data;
+            } elseif ($socket === $client && $cutFile !== null && file_exists($cutFile.'.hold-when')
+                && count($when = explode("\n", trim((string) file_get_contents($cutFile.'.hold-when')))) === 2 && str_contains($data, $when[0])) {
+                unlink($cutFile.'.hold-when');
+                $slowUntil[$key] = microtime(true) + (float) $when[1];
+                fwrite($upstream, $data);
             } elseif ($socket === $client && $cutFile !== null && file_exists($cutFile)) {
                 fwrite($upstream, $data);
                 usleep(200_000);

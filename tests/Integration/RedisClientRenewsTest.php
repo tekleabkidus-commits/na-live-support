@@ -489,29 +489,128 @@ it('WATCH: a transaction is NOT run on a new client that does not hold the watch
     }
 });
 
-it('no wait of a worker is longer than the read time limit of its Redis connection (a blocking pop would be cut)', function (): void {
-    $readTimeout = (float) config('database.redis.durable.read_timeout');
-    $blockFor = config('queue.connections.redis.block_for');
+/** The settings of the three Redis connections, as config/database.php gives them for this environment value. */
+function redisTimeLimitsWith(?string $readTimeoutSetting): array
+{
+    $before = [$_ENV['REDIS_READ_TIMEOUT'] ?? null, $_SERVER['REDIS_READ_TIMEOUT'] ?? null, getenv('REDIS_READ_TIMEOUT')];
 
-    expect((float) config('database.redis.durable.timeout'))->toBeGreaterThan(0.0)->toBeLessThanOrEqual(5.0)
-        ->and($readTimeout)->toBeGreaterThan(0.0)->toBeLessThanOrEqual(10.0)
-        ->and((float) config('database.redis.volatile.read_timeout'))->toBeGreaterThan(0.0)
-        ->and((float) config('database.redis.default.read_timeout'))->toBeGreaterThan(0.0)
-        // Horizon's own connection is a copy of `durable`.
-        ->and((float) config('database.redis.horizon.read_timeout'))->toBe($readTimeout);
+    try {
+        if ($readTimeoutSetting === null) {
+            unset($_ENV['REDIS_READ_TIMEOUT'], $_SERVER['REDIS_READ_TIMEOUT']);
+            putenv('REDIS_READ_TIMEOUT');
+        } else {
+            $_ENV['REDIS_READ_TIMEOUT'] = $_SERVER['REDIS_READ_TIMEOUT'] = $readTimeoutSetting;
+            putenv('REDIS_READ_TIMEOUT='.$readTimeoutSetting);
+        }
 
-    // The queue does not use a blocking pop today (block_for is null). If somebody sets
-    // one, it must stay under the read time limit, or every idle worker would be cut.
-    expect($blockFor === null || (float) $blockFor < $readTimeout)->toBeTrue('block_for is not under the read time limit of the durable connection');
+        /** @var array{redis: array<string, array<string, mixed>>} $database */
+        $database = require config_path('database.php');
 
-    // And nothing in the application waits on Redis in a blocking command.
-    $blocking = [];
-    foreach (Symfony\Component\Finder\Finder::create()->files()->in(app_path())->name('*.php') as $file) {
-        if (preg_match('/->(blpop|brpop|bzpopmin|bzpopmax|blmove|brpoplpush|subscribe|psubscribe|xread)\(/i', $file->getContents()) === 1) {
-            $blocking[] = $file->getRelativePathname();
+        return array_map(
+            static fn (string $name): array => [$database['redis'][$name]['timeout'], $database['redis'][$name]['read_timeout']],
+            ['volatile' => 'volatile', 'durable' => 'durable', 'default' => 'default'],
+        );
+    } finally {
+        foreach (['_ENV' => $before[0], '_SERVER' => $before[1]] as $where => $value) {
+            if ($value === null) {
+                unset($GLOBALS[$where]['REDIS_READ_TIMEOUT']);
+            } else {
+                $GLOBALS[$where]['REDIS_READ_TIMEOUT'] = $value;
+            }
+        }
+        $before[2] === false ? putenv('REDIS_READ_TIMEOUT') : putenv('REDIS_READ_TIMEOUT='.$before[2]);
+    }
+}
+
+it('gives a real command the full minute for its answer on every Redis connection, and two seconds to open one', function (): void {
+    foreach (redisTimeLimitsWith(null) as $name => [$open, $answer]) {
+        expect($open)->toBe(2.0, "{$name}: time to open")
+            ->and($answer)->toBe(60.0, "{$name}: time for an answer");
+    }
+
+    // Horizon's own connection is a copy of `durable`.
+    expect((float) config('database.redis.horizon.read_timeout'))->toBe((float) config('database.redis.durable.read_timeout'))
+        ->and((float) config('database.redis.durable.read_timeout'))->toBe(60.0);
+});
+
+it('never turns an empty or zero REDIS_READ_TIMEOUT into a limit of zero: the default counts', function (string $setting): void {
+    foreach (redisTimeLimitsWith($setting) as $name => [, $answer]) {
+        expect($answer)->toBe(60.0, "{$name} with REDIS_READ_TIMEOUT='{$setting}'");
+    }
+})->with(['0', '', '0.0', '-1', 'abc']);
+
+it('keeps a REDIS_READ_TIMEOUT that is a real number of seconds', function (): void {
+    foreach (redisTimeLimitsWith('30') as $name => [, $answer]) {
+        expect($answer)->toBe(30.0, $name);
+    }
+});
+
+/**
+ * Calls that WAIT on Redis: a blocking command, or listening on a channel. They would be
+ * cut by the read time limit, and the rules of the renewing connection do not cover them.
+ *
+ * @return list<string> "file: what was found"
+ */
+function blockingRedisCalls(string $directory): array
+{
+    $found = [];
+    $commands = 'blpop|brpop|bzpopmin|bzpopmax|blmove|blmpop|bzmpop|brpoplpush|subscribe|psubscribe|ssubscribe|xread|xreadgroup|wait';
+
+    foreach (Symfony\Component\Finder\Finder::create()->files()->in($directory)->name('*.php') as $file) {
+        $code = php_strip_whitespace($file->getRealPath());
+
+        // ->blpop(  Redis::blpop(  and the command given as text: command('xread', …), rawCommand('BLPOP', …).
+        if (preg_match('/(?:->|::)('.$commands.')\s*\(/i', $code, $m) === 1
+            || preg_match('/(?:->|::)(?:command|rawCommand|executeRaw)\s*\(\s*\[?\s*[\'"]('.$commands.')[\'"]/i', $code, $m) === 1) {
+            $found[] = $file->getRelativePathname().': '.strtolower($m[1]);
         }
     }
-    expect($blocking)->toBe([]);
+
+    sort($found);
+
+    return $found;
+}
+
+it('nothing in the application waits on Redis in a blocking command or listens on a channel — and the search sees every form', function (): void {
+    // The search itself, first: each form planted in a file of its own must be seen.
+    $directory = sys_get_temp_dir().'/blocking-probe-'.bin2hex(random_bytes(4));
+    mkdir($directory);
+    $forms = [
+        'arrow.php' => '<?php $redis->blpop("q", 5);',
+        'facade.php' => '<?php Illuminate\Support\Facades\Redis::blpop("q", 5);',
+        'listen.php' => '<?php Redis::subscribe(["c"], fn () => null);',
+        'text.php' => '<?php Redis::connection("durable")->command("xread", ["STREAMS", "s", "0"]);',
+        'raw.php' => "<?php \$c->rawCommand('BLPOP', 'q', 0);",
+        'fine.php' => '<?php $redis->lpop("q"); $subscribed = true; // blpop( in a comment is not a call',
+    ];
+
+    try {
+        foreach ($forms as $name => $code) {
+            file_put_contents($directory.'/'.$name, $code);
+        }
+
+        expect(blockingRedisCalls($directory))->toBe([
+            'arrow.php: blpop', 'facade.php: blpop', 'listen.php: subscribe', 'raw.php: blpop', 'text.php: xread',
+        ]);
+    } finally {
+        array_map('unlink', glob($directory.'/*.php') ?: []);
+        rmdir($directory);
+    }
+
+    expect(blockingRedisCalls(app_path()))->toBe([]);
+});
+
+it('the queue does not pop in a blocking way: block_for is not set, and zero (wait for ever) is refused', function (): void {
+    $refused = static fn (mixed $blockFor): bool => ! ($blockFor === null);
+
+    // The rule this test holds, said once: only "not set" passes.
+    expect($refused(0))->toBeTrue()->and($refused('0'))->toBeTrue()->and($refused(5))->toBeTrue()->and($refused(null))->toBeFalse();
+
+    foreach ((array) config('queue.connections') as $name => $connection) {
+        if (is_array($connection) && ($connection['driver'] ?? null) === 'redis') {
+            expect($refused($connection['block_for'] ?? null))->toBeFalse("queue connection '{$name}' pops in a blocking way");
+        }
+    }
 });
 
 it('the short time limit is for the PING only: after it a real command has its full time again', function (): void {
@@ -827,3 +926,82 @@ it('no PING goes out inside a running pipeline or transaction, however long the 
         $connection->del($key);
     });
 })->with(['pipeline', 'transaction']);
+
+it('a connection that was given NO read time limit works after the PING as before it', function (): void {
+    // config/database.php never hands out zero; a connection built by other code might.
+    onSlowRedis(0.0, function ($connection, string $switch, Closure $now): void {
+        $key = 'renew-probe:'.bin2hex(random_bytes(6));
+        $connection->set($key, 'x');
+
+        foreach ([110.0, 120.0, 130.0] as $later) {
+            $now($later);
+            expect($connection->get($key))->toBe('x');
+        }
+
+        expect((float) $connection->client()->getOption(\Redis::OPT_READ_TIMEOUT))->toBe(0.0);
+        $connection->del($key);
+    });
+});
+
+it('a job that may be tried ONCE still runs when the queue cache is slow for seven seconds while a worker takes it: real Horizon supervisor, real worker', function (): void {
+    $original = config('database.redis.durable');
+    [$start, $port, $switch] = redisForwarder('durable');
+    $forwarder = $start();
+    $queue = 'renew-probe-'.bin2hex(random_bytes(4));
+    $file = sys_get_temp_dir().'/'.$queue.'.txt';
+    touch($file);
+    $lines = static fn (): string => (string) file_get_contents($file);
+    $waitFor = static function (Closure $condition, int $seconds): bool {
+        $deadline = hrtime(true) + $seconds * 1e9;
+        while (hrtime(true) < $deadline) {
+            if ($condition()) {
+                return true;
+            }
+            usleep(200_000);
+        }
+
+        return false;
+    };
+    // The test's own pushes go to the real server directly, and do not wait for a commit.
+    config(['queue.connections.redis.after_commit' => false]);
+    $push = static fn (string $line): mixed => Illuminate\Support\Facades\Queue::connection('redis')
+        ->pushOn($queue, new Tests\Support\Redis\WritesALine($file, $line));
+
+    // The worker reaches the cache through the forwarder, with the application's own time
+    // limits (none is given here). One try per job; a job nobody finished comes back after
+    // 12 seconds.
+    $worker = new Process(['php', 'artisan', 'horizon:supervisor', $queue, 'redis', '--queue='.$queue, '--max-processes=1', '--min-processes=1', '--sleep=1', '--tries=1'], base_path(), [
+        'QUEUE_CONNECTION' => 'redis', 'REDIS_DURABLE_URL' => '', 'REDIS_DURABLE_HOST' => '127.0.0.1', 'REDIS_DURABLE_PORT' => (string) $port,
+        'REDIS_QUEUE_RETRY_AFTER' => '12', 'HORIZON_PREFIX' => 'na-test-horizon-'.$queue.':',
+    ], timeout: 180);
+    $worker->start();
+
+    try {
+        $push('warm');
+        expect($waitFor(static fn (): bool => str_contains($lines(), 'warm'), 30))->toBeTrue('the worker did not start: '.$worker->getErrorOutput().$worker->getOutput());
+
+        // The cache goes slow exactly while it hands a job to the worker: it does what it
+        // is asked (the job is now marked as taken), and its answer comes 7 seconds late.
+        file_put_contents($switch.'.hold-when.tmp', "'lpop'\n7");
+        rename($switch.'.hold-when.tmp', $switch.'.hold-when');
+        $push('once');
+        expect($waitFor(static fn (): bool => ! file_exists($switch.'.hold-when'), 15))->toBeTrue('the worker never asked for a job');
+        sleep(7);
+
+        // Long enough for a job that nobody finished to come back and be tried again.
+        $ran = $waitFor(static fn (): bool => str_contains($lines(), 'once'), 30);
+        sleep(3);
+
+        expect($ran)->toBeTrue("the job was taken while the cache was slow, and never ran. The worker's notes:\n".$lines())
+            ->and(substr_count($lines(), 'once'))->toBe(1);
+    } finally {
+        fwrite(STDERR, "\nSLOW-CACHE WORKER NOTES\n".$lines());
+        $worker->stop(5);
+        $forwarder->stop(0);
+        foreach (['', '.hold-when', '.open'] as $suffix) {
+            @unlink($switch.$suffix);
+        }
+        @unlink($file);
+        config(['database.redis.durable' => $original]);
+    }
+});

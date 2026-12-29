@@ -5,6 +5,13 @@ declare(strict_types=1);
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+/*
+| The time a Redis connection waits for an answer, in seconds (ADR 0043). An empty value,
+| zero, a negative number or a word is never taken as "a limit of zero": the default counts.
+*/
+$redisReadTimeout = (float) env('REDIS_READ_TIMEOUT', 60.0);
+$redisReadTimeout = $redisReadTimeout > 0.0 ? $redisReadTimeout : 60.0;
+
 return [
 
     /*
@@ -248,13 +255,14 @@ return [
         */
 
         /*
-        | TIME LIMITS (ADR 0043). Without them PHP's default of 60 seconds counts, and a
-        | connection that broke without a word holds a web worker for a minute. A
-        | connection is opened within `timeout` seconds or not at all; an answer comes
-        | within `read_timeout` seconds or the client is given up and a new one is built.
-        | Nothing here waits on Redis in a blocking command (the queue's block_for is
-        | null). Whoever adds one must keep its wait UNDER read_timeout
-        | (tests/Integration/RedisClientRenewsTest.php holds that).
+        | TIME LIMITS (ADR 0043). A connection is opened within `timeout` seconds or not
+        | at all. An answer may take `read_timeout` seconds: a full minute, because a
+        | server that is slow for some seconds is not dead, and a client that gives up on
+        | it loses the work the server is still doing. The connection that broke without a
+        | word is found by a PING with its own limit of one second, after a quiet time
+        | (RenewingPhpRedisConnection). Nothing here waits on Redis in a blocking command
+        | and the queue's block_for is not set (tests/Integration/RedisClientRenewsTest.php
+        | holds both).
         */
 
         'volatile' => [
@@ -266,7 +274,7 @@ return [
             'port' => env('REDIS_VOLATILE_PORT', '6379'),
             'database' => '0',
             'timeout' => (float) env('REDIS_CONNECT_TIMEOUT', 2.0),
-            'read_timeout' => (float) env('REDIS_READ_TIMEOUT', 5.0),
+            'read_timeout' => $redisReadTimeout,
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
@@ -282,7 +290,7 @@ return [
             'port' => env('REDIS_DURABLE_PORT', '6380'),
             'database' => '0',
             'timeout' => (float) env('REDIS_CONNECT_TIMEOUT', 2.0),
-            'read_timeout' => (float) env('REDIS_READ_TIMEOUT', 5.0),
+            'read_timeout' => $redisReadTimeout,
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
@@ -303,7 +311,7 @@ return [
             'port' => env('REDIS_VOLATILE_PORT', '6379'),
             'database' => '0',
             'timeout' => (float) env('REDIS_CONNECT_TIMEOUT', 2.0),
-            'read_timeout' => (float) env('REDIS_READ_TIMEOUT', 5.0),
+            'read_timeout' => $redisReadTimeout,
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
