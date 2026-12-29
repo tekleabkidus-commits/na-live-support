@@ -5,10 +5,11 @@ declare(strict_types=1);
 return [
 
     /*
-    | FR-30 (Doc 07): the build identifier every sync/handshake payload
-    | carries; a client mismatch shows the passive refresh toast.
+    | FR-30 (Doc 07): the build identifier the inbox's payloads carry; a client
+    | mismatch shows the passive refresh toast. Normally not set: App\Support\BuildId
+    | then takes it from the built page files.
     */
-    'build_id' => env('APP_BUILD_ID', 'dev'),
+    'build_id' => env('APP_BUILD_ID'),
 
     /*
     |--------------------------------------------------------------------------

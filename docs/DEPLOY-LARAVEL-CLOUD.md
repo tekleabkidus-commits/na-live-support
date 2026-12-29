@@ -294,6 +294,15 @@ php artisan ops:doctor --mail-to=you@yourcompany.com
 Expected in the beginning: `WARNING Telegram: No bot is connected yet`. If the queue cache gives a
 `WARNING` about saving every change to disk, read ADR 0028; the pilot can run with it.
 
+### See that an alert email really arrives
+
+Do this on the first day, before customers write. The alarm runs in the background, and only a real email proves that it works on the live system.
+
+1. **Worker cluster** > **Background processes**: take `php artisan outbox:relay` out of the list, save and deploy. Wait 3 minutes.
+2. **You should see** an email that names `event relay`.
+3. Add the process again (step 3 of this guide), save and deploy. Within 3 minutes a second email says that it is over.
+4. If no email comes: add the process again first. Then look at `OPS_ALERT_EMAIL`, and tell the developer.
+
 ### Switch on the repair for messages without a ticket
 
 A customer message whose background job was lost gets its ticket from a repair that runs every minute.
