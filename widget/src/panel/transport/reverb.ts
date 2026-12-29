@@ -12,9 +12,15 @@
  * cursor sync (T-04's "the sync envelope the poller and the socket share"),
  * so the bubble a visitor sees is always the server's row.
  */
+export interface ChannelAuth {
+    auth: string;
+    channel_data?: string; // who this connection is (Doc 07 SEC-01) — signed, sent back verbatim
+}
+
 export interface ReverbOptions {
     url: string; // wss://host[:port]/app/{key}?protocol=7&client=nlw&version=…
-    authorize: (socketId: string, channel: string) => Promise<string | null>; // the `auth` string, or null = refused
+    /** the server's signature for a private channel, or null = refused */
+    authorize: (socketId: string, channel: string) => Promise<ChannelAuth | null>;
     channels: string[];
     onEvent: (channel: string, event: string, data: unknown) => void;
     onUp: () => void;
@@ -119,12 +125,17 @@ export class ReverbClient {
         for (const channel of this.o.channels) {
             if (!channel.startsWith('private-') && !channel.startsWith('presence-')) {
                 // a PUBLIC channel (the per-widget config wake-up) needs no auth
-                this.send({ event: 'pusher:subscribe', data: { channel } });
+                // but still says WHAT it is: Reverb closes one user's connections only while every connection has a
+                // user id (Doc 07 SEC-01). Unsigned and trusted for nothing — no member of staff is called this.
+                this.send({
+                    event: 'pusher:subscribe',
+                    data: { channel, channel_data: '{"user_id":"visitor"}' },
+                });
                 continue;
             }
             const auth = await this.o.authorize(this.socketId, channel);
             if (!auth || !this.ws) continue;
-            this.send({ event: 'pusher:subscribe', data: { channel, auth } });
+            this.send({ event: 'pusher:subscribe', data: { channel, ...auth } });
         }
     }
 

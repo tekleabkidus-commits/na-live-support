@@ -1762,6 +1762,13 @@ entries:
       compressed — the mechanics under proof are duration-independent (stated in the
       spec header). FS-05 recovery + the reload case ride
       tests/Browser/inbox-store-recovery.spec.ts (sabotage #17 red->restored).
+      WITH THE REAL WEBSOCKET SERVER (2026-12-28, ADR 0033): tests/Browser/inbox-realtime.spec.ts —
+      the server drops the connection, then the whole network goes; the pill, the random delay, the
+      sync, and every message exactly once (FR-29/EC-08); the ids of a sync slice are read from the
+      event payload (red with the old reader); one connection for four tabs (FR-04); no signal of
+      another company (N-01); a lost right and a disabled account stop the feed while a nameless
+      connection blocks the server's close (SEC-01). Server halves: tests/Feature/Realtime/ and
+      tests/Integration/LiveConnectionSocketTest.php.
   - ac_ref: "Doc07 AC-08"
     suite_path: tests/Browser/inbox-shortcuts.spec.ts
     type: automated
@@ -2496,7 +2503,7 @@ entries:
     owner: platform-engineering
     status: partial
     justification: >-
-      GROWN AT S12 STEP 6: the property suite + goldens (step 1) PLUS SnapshotImmutabilityTest (BR-03 against LIVE policy/calendar/holiday edits, both layers), TimerTest (next-fire candidates, due fires with computed due_at, the FS-02 wipe-and-rebuild DRILL with late_fired honesty, pause = no candidate) and the EC-03 retarget record. REMAINING HALF: the +-30 s accuracy figure is a TIMING leg — not taken on battery power (the session's standing law); structural inverse-consistency (P5: next-fire == the clock's own answer, exactly) stands in its place until a wall-power run or Doc 19's [D19] profile. That an agent's public reply stops first_response/next_response through the real event and consumer (FR-09): tests/Feature/Sla/StaffReplyStopsClockTest.php (2026-12-28), which also proves the owner ruling of that day: a reply typed on the phone stops them too.
+      GROWN AT S12 STEP 6: the property suite + goldens (step 1) PLUS SnapshotImmutabilityTest (BR-03 against LIVE policy/calendar/holiday edits, both layers), TimerTest (next-fire candidates, due fires with computed due_at, the FS-02 wipe-and-rebuild DRILL with late_fired honesty, pause = no candidate) and the EC-03 retarget record. REMAINING HALF: the +-30 s accuracy figure is a TIMING leg — not taken on battery power (the session's standing law); structural inverse-consistency (P5: next-fire == the clock's own answer, exactly) stands in its place until a wall-power run or Doc 19's [D19] profile. That an agent's public reply stops first_response/next_response through the real event and consumer (FR-09): tests/Feature/Sla/StaffReplyStopsClockTest.php (2026-12-28), which also proves the owner ruling of that day: a reply typed on the phone stops them too. That a disconnect pauses the clocks and the return resumes them with their timers (FR-08): tests/Feature/Telegram/ReconnectClearsUnreachableTest.php (2026-12-28).
   - ac_ref: "Doc12 AC-01"
     suite_path: tests/Feature/Automation/EngineOrderTest.php
     type: automated

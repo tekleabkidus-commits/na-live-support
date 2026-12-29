@@ -36,6 +36,9 @@ Schedule::command('tokens:prune')->dailyAt('03:00')->timezone('UTC');
 // cadence is bookkeeping latency only (AC-07's event within ≤15 min).
 Schedule::command('rbac:expire-overrides')->everyFifteenMinutes();
 
+// Doc 02 FR-11 / Doc 07 SEC-01: a session that ran out by itself ends its live connection too.
+Schedule::command('auth:close-ended-connections')->everyMinute()->withoutOverlapping();
+
 // Doc 06 T-03: the 1-minute auto-close sweep. withoutOverlapping because a slow
 // pass stacking behind itself would double-visit candidates; each visit is
 // individually safe (in-transaction re-check), so overlap costs noise, not

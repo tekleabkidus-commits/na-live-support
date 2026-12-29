@@ -147,6 +147,54 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## LAUNCH PREP — THE INBOX UPDATES BY ITSELF (2026-12-28; Doc 07 FR-04, FR-29, T-02, T-07, EC-08; ADR 0033; not a document close-out)
+
+Owner order: new messages, new tickets, counts, and status or owner changes must appear without a refresh; plus the
+three missing server parts and six extra points. No CI gate was changed.
+
+**Built — the page**
+- One live connection per person per browser, shared by all their tabs; the next tab takes over when it closes.
+- The open thread, the ticket list and all counts follow by themselves. The address and key arrive with the page.
+- After a lost connection: the "reconnecting" sign, a random delay up to 10 seconds, the sync endpoint, then live again.
+- Without the WebSocket server (but with network) the inbox stays usable and asks for news every 20 seconds.
+
+**Built — the server**
+- An ID-only signal for the open conversation, also for notes. A note signal has no road to a visitor channel (N-04).
+- Rights change → saved, rights cache cleared, connection closed, always in a queue: role, team, scope and queue
+  changes, a disabled user, an ended session. A refused close is repeated 5 times, logged, and then in `failed_jobs`.
+- A second protection: the page is told to check its rights, drops all channels and asks again.
+- The last count is sent once after the 2 seconds, with the server's own number.
+
+**Defects found on the way and fixed**
+- The catch-up code read the ids one level too high in the server's answer, so it never found any.
+- A disabled person's page did not understand that the server had sent it to the login page.
+- A row under the mouse pointer stayed on the screen after the right to see it was gone.
+
+**Defects of this work, found by CI and the review, and fixed**
+- When any session of a person ends (also a sixth sign-in), all their pages are told to check their rights. The page
+  then emptied the whole list, also when no right was lost: changes waiting for the 5-second batch were gone, and the
+  list changed under the mouse. Now it is emptied only when the rights to see tickets really changed.
+- An older answer of the server could undo a newer live change: a ticket that a colleague took came back.
+- A signed-out page reloaded itself on top of a page change that was already under way.
+
+**Proven** — `tests/Browser/inbox-realtime.spec.ts` (11, two browsers, real WebSocket server and workers),
+`tests/Integration/LiveConnectionSocketTest.php` (3, real server), `tests/Feature/Realtime/`,
+`tests/Feature/Inbox/HeldBackCountTest.php`.
+
+**Deferred by the owner until after launch**
+- "Colleague is typing" (Doc 07 FR-16). The server sends no such signal.
+
+**Not done here**
+- The question "a colleague just replied — send anyway?" (FR-16) is not connected. The colleague's reply itself does
+  appear in the thread by itself, so it can be seen before sending.
+- Sounds and desktop notifications for new messages (FR-27) are not connected to the live feed; the bell's
+  number changes only on a page load. "Who is looking at this ticket" is not shown.
+
+**Known limits**
+- While the mouse rests on the ticket list, new rows wait behind the button "List updated — resort". That is the
+  drawn behaviour (FR-11). The numbers change at once.
+- The other limits, and the one deviation from FR-29, are in ADR 0033.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
@@ -552,6 +600,35 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 
 **Proven.** With the two records stored in the other order, the old test gives GitHub's error (2 failed) and the fixed test
 passes. Output: `docs/evidence/ai-test-order/`.
+
+## FIRST LIVE DAY — AFTER A RECONNECT, OLD TICKETS CAN BE ANSWERED AGAIN (2026-12-28; Doc 05 FR-10, Doc 06 BR-07/EC-10, Doc 12 FR-08; not a document close-out)
+
+**The bug.** A disconnect marks the open tickets `channel_unreachable`. `ChannelUnreachableWriter::clear()` existed, but nothing
+called it. After a reconnect Telegram gives a new connection id; the conversation moves to it and the ticket kept its mark forever.
+
+**Now**
+- A customer's message on an ACTIVE connection removes the mark of the conversation's tickets, in the message's own transaction,
+  also when the conversation has the new id already. The state is read again there, under a lock.
+- An admin's confirm, or paused → active, removes the marks of that connection's tickets.
+- Pending, paused, revoked, and a message typed on the owner's phone remove nothing. No ticket status is touched.
+- The list and Rescue follow, for every ticket of the conversation.
+- **The SLA pause really follows the mark.** Until now a disconnect showed "SLA paused" and the clock ran on: the SLA consumer
+  did not listen to `telegram.connection.revoked/active`. It does now, and a clock that starts while the ticket is marked is
+  paused too. It runs again when the mark is gone AND the reply window is not expired.
+- A resolved ticket whose auto-close was held by the mark gets its timer back when its connection is active again.
+
+**Proven.** `ReconnectClearsUnreachableTest` (22): webhook, admin door, composer, lane, relay, queued jobs. Old code: all red. New
+code: all green. Each guard removed alone turns a test red. Output: `docs/evidence/reconnect-clears-mark/`.
+
+**Known limits**
+- After a reconnect under a NEW id, a ticket stays locked until its customer writes once. Telegram's new id reaches the
+  conversation only with that message.
+- A message to the bot itself (no connection) and a message of a blocked customer (Doc 04 FR-11) do not remove the mark.
+- If the queue is so late that a disconnect is handled after the reconnect, that time is not taken off the SLA.
+- A customer who moves to a second support account in the same instant the first one disconnects can keep the mark until the
+  next message.
+- The SLA time shown in the ticket list can be one event late after a customer's message (older than this fix; the order of
+  that event's consumers is pinned by `ReopenConsumerDrillTest`).
 
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 

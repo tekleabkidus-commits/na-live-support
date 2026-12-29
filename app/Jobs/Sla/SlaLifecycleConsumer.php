@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
  * on creation, next_response on customer messages (EC-02's idempotent re-arm),
  * clears on staff public replies, pauses/reopen-re-arm on status flips,
  * retarget on priority flips (EC-03), the unreachable pause on the window
- * events. Carries ONLY the event id; every fact re-read from rows (the
+ * and connection events and on the customer's own message. Carries ONLY the event id; every fact re-read from rows (the
  * RollupConsumer posture); idempotent per handler (live-row uniques, open-pause
  * checks, the instance unique, a reply stops only the clocks it answered).
  */
@@ -64,6 +64,9 @@ final class SlaLifecycleConsumer extends OutboxConsumer
                     if ($ticketId !== null) {
                         $stages->onCustomerMessage($ticketId, $occurredAt);
                     }
+                    if (is_string($payload['conversation_id'] ?? null)) {
+                        $stages->onConversationReachable($payload['conversation_id'], $occurredAt);
+                    }
                 }
                 break;
             case 'ticket.status_changed':
@@ -78,12 +81,22 @@ final class SlaLifecycleConsumer extends OutboxConsumer
                 break;
             case 'telegram.window.expired':
                 if (is_string($payload['conversation_id'] ?? null)) {
-                    $stages->onWindowEvent($payload['conversation_id'], true, $occurredAt);
+                    $stages->onWindowExpired($payload['conversation_id'], $occurredAt);
                 }
                 break;
             case 'telegram.window.reopened':
                 if (is_string($payload['conversation_id'] ?? null)) {
-                    $stages->onWindowEvent($payload['conversation_id'], false, $occurredAt);
+                    $stages->onConversationReachable($payload['conversation_id'], $occurredAt);
+                }
+                break;
+            case 'telegram.connection.revoked':
+                if (is_string($payload['connection_id'] ?? null)) {
+                    $stages->onChannelLost($payload['connection_id'], $occurredAt);
+                }
+                break;
+            case 'telegram.connection.active':
+                if (is_string($payload['connection_id'] ?? null)) {
+                    $stages->onChannelBack($payload['connection_id'], $occurredAt);
                 }
                 break;
         }

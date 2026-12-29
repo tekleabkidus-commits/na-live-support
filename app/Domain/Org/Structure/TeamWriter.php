@@ -8,6 +8,7 @@ use App\Domain\Org\OrgRefused;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
+use App\Support\Realtime\LiveConnections;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -25,6 +26,7 @@ final class TeamWriter
         private readonly TenantContext $context,
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly LiveConnections $connections,
     ) {}
 
     public function create(string $name, string $actorId, ?string $description = null): string
@@ -66,11 +68,14 @@ final class TeamWriter
     {
         $this->live($teamId);
         DB::transaction(function () use ($teamId, $actorId): void {
+            /** @var list<string> $members */
+            $members = DB::table('team_members')->where('team_id', $teamId)->pluck('user_id')->all();
             DB::table('queue_teams')->where('team_id', $teamId)->delete();
             DB::table('team_members')->where('team_id', $teamId)->delete();
             DB::table('teams')->where('id', $teamId)->update(['deleted_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
             $this->events->publish('org.team.deleted', ['tenant_id' => $this->context->tenantId(), 'team_id' => $teamId]);
             $this->audit->record('org.team.deleted', 'team', $teamId, AuditActor::Staff, ['team_id' => $teamId], actorId: $actorId);
+            $this->connections->rightsChanged($members); // Doc 07 SEC-01
         });
     }
 
@@ -91,6 +96,7 @@ final class TeamWriter
             foreach ($queues as $queueId) {
                 $this->events->publish('queue.membership_changed', ['tenant_id' => $this->context->tenantId(), 'queue_id' => $queueId, 'user_id' => $userId, 'change' => 'added', 'via' => 'team']);
             }
+            $this->connections->rightsChanged([$userId]); // Doc 07 SEC-01
         });
     }
 
@@ -105,6 +111,7 @@ final class TeamWriter
             foreach ($queues as $queueId) {
                 $this->events->publish('queue.membership_changed', ['tenant_id' => $this->context->tenantId(), 'queue_id' => $queueId, 'user_id' => $userId, 'change' => 'removed', 'via' => 'team']);
             }
+            $this->connections->rightsChanged([$userId]); // Doc 07 SEC-01
         });
     }
 

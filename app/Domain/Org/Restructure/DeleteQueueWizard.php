@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Domain\Org\Restructure;
 
+use App\Domain\Org\Membership\EffectiveMembers;
 use App\Domain\Org\Structure\QueueWriter;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
 use App\Support\Rbac\CapabilityMapProvider;
+use App\Support\Realtime\LiveConnections;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 
@@ -40,6 +42,8 @@ final class DeleteQueueWizard
         private readonly CapabilityMapProvider $maps,
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly EffectiveMembers $members,
+        private readonly LiveConnections $connections,
     ) {}
 
     /** @return array<string, mixed> */
@@ -111,6 +115,7 @@ final class DeleteQueueWizard
         }
 
         DB::transaction(function () use ($queueId, $target, $moved, $replacementRg, $choices, $operator): void {
+            $reached = array_column($this->members->members($queueId), 'user_id');   // read before the tombstone
             DB::table('queues')->where('id', $queueId)->update(['is_active' => false, 'is_rg' => false, 'deleted_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
             if (is_string($replacementRg)) {
                 $this->queues->update($replacementRg, ['is_rg' => true], $operator->identifier());   // the partial unique is free now
@@ -120,6 +125,7 @@ final class DeleteQueueWizard
                 'rule_choices' => $choices['rules'] ?? [], 'bot_choices' => $choices['bots'] ?? [], 'sla_choices' => $choices['sla_policies'] ?? [], 'replacement_rg_queue_id' => $replacementRg,
             ], actorId: $operator->identifier());
             $this->events->publish('org.queue.deleted', ['tenant_id' => $this->context->tenantId(), 'queue_id' => $queueId]);
+            $this->connections->rightsChanged($reached); // Doc 07 SEC-01
         });
 
         return $moved + ['deleted_queue_id' => $queueId];

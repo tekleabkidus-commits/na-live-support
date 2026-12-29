@@ -16,6 +16,7 @@ use App\Support\Auth\Sessions\TenantHint;
 use App\Support\Auth\Sessions\TenantPrefixedSessionHandler;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
+use App\Support\Realtime\LiveConnections;
 use App\Support\Settings\SettingsRegistry;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
@@ -106,6 +107,7 @@ final class FortifyServiceProvider extends ServiceProvider
                 $app->make(SessionRegistry::class),
                 $app->make(RedisFactory::class),
                 $app->make(AuditLogger::class),
+                $app->make(LiveConnections::class),
                 is_string($connection) && $connection !== '' ? $connection : 'default',
             );
         });

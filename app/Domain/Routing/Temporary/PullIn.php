@@ -14,6 +14,7 @@ use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
 use App\Support\Rbac\CapabilityMapProvider;
+use App\Support\Realtime\LiveConnections;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
 use DateTimeImmutable;
@@ -66,6 +67,7 @@ final class PullIn
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
         private readonly ExpiryZset $zset,
+        private readonly LiveConnections $connections,
     ) {}
 
     /** A-53: the dialog's defaulted expiry for a queue (tenant-local shift end, returned in UTC). */
@@ -143,6 +145,7 @@ final class PullIn
             $this->events->publish('queue.temporary_grant.created', [
                 'tenant_id' => $this->context->tenantId(), 'queue_id' => $queueId, 'user_id' => $userId, 'override_id' => $overrideId, 'expires_at' => $expires->format(DateTimeInterface::ATOM),
             ]);
+            $this->connections->rightsChanged([$userId]); // Doc 07 SEC-01: queued once, after the commit
 
             return ['override_id' => $overrideId, 'queue_member_id' => $memberId, 'department_access_id' => $accessId, 'expires_at' => $expires->format(DateTimeInterface::ATOM)];
         });
@@ -182,6 +185,7 @@ final class PullIn
             $this->events->publish('queue.temporary_grant.expired', [
                 'tenant_id' => $this->context->tenantId(), 'queue_id' => $queueId, 'user_id' => $userId, 'override_id' => $row->override_id, 'cause' => 'ended_by_staff',
             ]);
+            $this->connections->rightsChanged([$userId]); // Doc 07 SEC-01
         });
 
         $this->zset->remove($this->context->tenantId(), $row->override_id);

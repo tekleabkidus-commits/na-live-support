@@ -103,9 +103,21 @@ final class ListProjector
             return;
         }
 
-        foreach ($this->affectedTicketIds($name, $payload) as $ticketId) {
+        $affected = $this->affectedTicketIds($name, $payload);
+        foreach ($affected as $ticketId) {
             $this->recomputeTicket($ticketId);
             dispatch(new \App\Jobs\Inbox\IndexSearchDocuments($event->tenant_id, $ticketId, $messageId));
+        }
+
+        // Doc 05 FR-10: a customer message can end the "channel unreachable" mark of EVERY ticket of
+        // the conversation, not only the open one — rows still showing it are read again.
+        if ($name === 'message.received') {
+            /** @var list<string> $marked */
+            $marked = DB::table('ticket_list_items')->where('conversation_id', self::str($payload, 'conversation_id'))
+                ->where('channel_unreachable', true)->whereNotIn('ticket_id', $affected)->pluck('ticket_id')->all();
+            foreach ($marked as $ticketId) {
+                $this->recomputeTicket($ticketId);
+            }
         }
     }
 

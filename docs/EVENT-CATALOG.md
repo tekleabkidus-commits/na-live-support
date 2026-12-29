@@ -1200,7 +1200,7 @@ FR-09: a business connection became active (admin-confirmed, SEC-04, or resumed 
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `bot_id`, `connection_id`, `account_user_id`
 - **Producers:** Doc05/ConnectionLifecycle
-- **Consumers:** Doc06/Routing, Doc07/Inbox, Doc15/Reporting
+- **Consumers:** Doc06/Routing, Doc07/Inbox, Doc12/SlaAutomation, Doc15/Reporting
 
 ## `telegram.connection.notified`
 
@@ -1227,7 +1227,7 @@ FR-09/FR-10: the owner disconnected; open tickets flag channel_unreachable and t
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `bot_id`, `connection_id`, `account_user_id`
 - **Producers:** Doc05/ConnectionLifecycle
-- **Consumers:** Doc06/Routing, Doc07/Inbox, Doc15/Reporting
+- **Consumers:** Doc06/Routing, Doc07/Inbox, Doc12/SlaAutomation, Doc15/Reporting
 
 ## `telegram.handoff_requested`
 
