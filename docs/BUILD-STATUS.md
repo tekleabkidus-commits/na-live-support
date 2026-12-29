@@ -906,43 +906,44 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
 
-## FIRST LIVE DAYS — THE TENANT OF A DATABASE SESSION WHEN THE CONNECTION IS MADE AGAIN (2026-12-29; Doc 01 T-05, R-01, CLAUDE.md N-01, C-14; no ADR, no new dependency; not a document close-out)
+## FIRST LIVE DAYS — THE TENANT OF A DATABASE SESSION WHEN THE CONNECTION IS MADE AGAIN (2026-12-29; Doc 01 T-05, R-01, EC-01, CLAUDE.md N-01, C-14; no ADR, no new dependency; not a document close-out)
 
 **Now**
 - `RlsSession` never starts a write of the tenant inside a running one on the same connection. When the framework
   makes a lost connection again in the middle of that write, it repeats the same statement on the new connection.
-- A connection on which the tenant could not be written is dropped (outside a transaction), so the next query makes it
-  again through `ConnectionEstablished` and the tenant of the running work is put back there.
+- **When the tenant cannot be written, the session keeps no other company.** A lost connection (the framework's own
+  question decides) is dropped, and the next query makes a new one through `ConnectionEstablished`, where the tenant of the
+  running work is put back. A connection that lives is kept, with its advisory locks, and is emptied: row level security
+  refuses each read (22P02) until the next good write. If it cannot be emptied, it is dropped too.
+- **After a transaction** (commit, rollback, or a savepoint) the company that was wanted last is written once more before
+  the next question. This costs one statement, only after a transaction in which the tenant was written.
+- **Web workers:** the connection listener and the clean-up at the end of a request ask the application that serves the
+  request (Octane's clone), and one `RlsSession` serves the whole process.
 - While the database is away, the caller gets one `QueryException` with the connection error inside. It is the error of
   the attempt to connect again, not the first "connection lost" error (the framework has let go of that one).
-- Covers every process: the listener in `TenancyServiceProvider` and `RlsSession` are the same for web workers, queue
-  workers, the scheduler and console commands.
 
-**Proven** (`tests/Isolation/ReconnectGuardTest.php`, 4 tests; an application process of its own whose database sits
-behind the test's forwarder on its own port; reads as the `app` role, row level security is the judge):
-- Company A bound: the read sees only A. Database away: one error, at most 2 connections prepared, the process goes on.
-  Database back: the SAME process, with no new bind, reads only A and the session says A. Then B bound: only B. Then
-  nobody: the read is refused. Peak memory under 64 MB with a limit of 128 MB. One error record, with `tenant_id` and
-  `trace_id`.
-- A connection that is cut while the database is fine: the next read sees only the own company. This replaces the
-  skipped test "re-applies the variable when a bound connection is re-established mid-request" in
-  `OctaneConnectionLifecycleTest.php`, which is removed; the new one runs.
-- The real `queue:work --once` with a tenant job whose database goes away under it: the worker ends in the normal way,
-  the error record carries the company, the trace and the connection error.
-- A write that fails inside a transaction does not drop the connection.
-- Red first on main `4d86e172`: tests 1 and 3 (the process ended at its memory limit). Removed alone: "no write inside a
-  running one" → tests 1 and 3 red; "the connection is dropped after a failed write" → test 1 red at "database back";
-  "nothing is dropped inside a transaction" → test 4 red. Test 2 was green before and after (it replaces a skip).
-- By reading, not by a test of their own: the Octane web worker and the scheduler.
+**Proven** (reads as the `app` role: row level security is the judge)
+- `tests/Isolation/ReconnectGuardTest.php` (4), an application process of its own behind the test's forwarder: the database
+  goes away and comes back, the SAME process reads only its own company, then only B after B is bound, then nothing. Peak
+  memory under 64 MB. One error record, with `tenant_id` and `trace_id`. The real `queue:work --once` ends in the normal
+  way. This replaces the skipped reconnect test of `OctaneConnectionLifecycleTest.php`.
+- `tests/Isolation/OctaneWorkerTenantTest.php` (2), a real FrankenPHP worker: a request whose connection is cut goes on with
+  its own company, inside a transaction too; on one worker no request hands its company to the next.
+- `tests/Integration/TenantWriteFailsUnderALockTest.php` (22): a write that fails on a living or a lost connection, scheduled
+  sweeps and a customer merge that keep their lock, the end of a transaction in all its ways, the number of statements.
+- `tests/Isolation/TenantDoorsAgreeTest.php` (9): inside and after each door the context and the session name the same company.
+- New tests red before the repair; each rule removed alone turns a test red, except one: the clean-up line that asks the
+  serving application has no test that needs it.
+- By reading, not by a test of its own: the scheduler.
 
-**Numbers** (this branch on main `4d86e172`): full suite (GitHub Stage 3's command, every folder, run alone): 2927 run
-against 2927 listed; 2914 passed, 13 skipped, 0 failed (one skip fewer than before: the replaced test). `make gates`
-(alone): 17 of 17. PHPStan: no errors. Pint: pass.
+**Numbers** (joined with main `8c593088`): full suite (GitHub Stage 3's command, every folder, run alone): 3044 run against
+3044 listed; 3031 passed, 13 skipped, 0 failed. `make gates` (alone): 17 of 17. PHPStan: no errors. Pint: pass. Then joined with
+main `66ffa99f`: @@JOIN@@
 
 **KNOWN LIMITS**
 - A query made while the database is away fails; it is not repeated.
-- Session-level advisory locks are gone after any reconnect, as with every PostgreSQL client. Pull request 51 (open)
-  adds such locks to scheduled sweeps on this connection; this change does not touch them or `GuardedPostgresConnector`.
+- Session-level advisory locks are gone when a connection is lost, as with every PostgreSQL client.
+- A tenant written past `RlsSession`, or a query sent straight to PDO, is not covered. `app/` does neither for company data.
 
 ## FIRST LIVE DAY — A PARTITION HOLDS NO WRITE RIGHT THAT ITS PARENT LACKS (2026-12-29; CLAUDE.md N-01, Doc 01 C-12; not a document close-out)
 
@@ -8149,8 +8150,8 @@ test is weaker than it looks:
   and fail to clear it and, under Octane, the next request on that connection inherits
   the previous tenant's visibility — while the Eloquent scope filters correctly, so
   nothing looks wrong. Three overlapping defences exist (scoped container binding,
-  clear-on-terminate, clear-in-`finally`); the one skipped test in the suite is the
-  reconnect case, which needs a non-transactional harness.
+  clear-on-terminate, clear-in-`finally`); the reconnect case, a skipped
+  test at that time, runs since 2026-12-29 (`ReconnectGuardTest`, `OctaneWorkerTenantTest`).
 - **A latent recursion in the `ConnectionEstablished` hook was fixed but is worth
   remembering.** Issuing a statement from inside that hook makes booting the application
   require a live database, so `route:list` and `config:cache` hang when the database is
@@ -8280,7 +8281,7 @@ brand-new `tenant_cold_summaries` table and an NFR-08 violation in scaffold `fai
 | SEC-05 | PARTIAL | Meter enforces check-before-work by construction (`QuotaTest`); real call sites arrive with Docs 04/05/09 |
 | SEC-06 | DONE | Resolver 404-not-403 + metric (fuzz/matrix); C-10 indistinguishability also proven for sockets |
 | SEC-07 | DONE | Event catalog fixes payload keys (ids only), enforced by the `event-catalog` gate every push |
-| EC-01 | PARTIAL | 4/5 cases proven (`OctaneConnectionLifecycleTest`); the reconnect re-application case is the 1 honest skip |
+| EC-01 | DONE | 4 cases in `OctaneConnectionLifecycleTest`; the reconnect case, a skip until 2026-12-29, in `ReconnectGuardTest` and `OctaneWorkerTenantTest` |
 | EC-02 | DONE | `GrantPhysicsTest` pins after_commit=true on durable queue; outbox half in `OutboxChaosTest` |
 | EC-03 | PARTIAL | Next-request refusal + banner proven (matrix); session INVALIDATION mechanics are Doc 02's Fortify work |
 | EC-04 | DONE | `ConcurrentProvisioningTest` — clean halt at step boundary, suspended stays suspended |
@@ -8303,7 +8304,7 @@ brand-new `tenant_cold_summaries` table and an NFR-08 violation in scaffold `fai
 | AC-06 | DONE | `I18nFallbackTest` — full-key sweep both directions, zero leakage, zero telemetry (Amharic still needs native review — standing item) |
 | AC-07 | PARTIAL | All measurable §12 rows dev-hardware-indicative, one (events insert) MARGINAL; AC-07 proper needs Doc 19 L1 + dashboards |
 | AC-08 | DONE | `SuspendedTenantMatrixTest` — full matrix, falsified by the plausible wrong fix |
-| R-01 | DONE | Mitigations built AND tested (`OctaneConnectionLifecycleTest`, scoped binding, clear-in-finally); reconnect case is EC-01's honest skip |
+| R-01 | DONE | Mitigations built AND tested (`OctaneConnectionLifecycleTest`, scoped binding, clear-in-finally); the reconnect case runs since 2026-12-29 (see EC-01) |
 | R-02 | PARTIAL | Event catalog with fixed payload keys is live+gated; consumer contract tests await first consumer |
 | R-03 | PARTIAL | Registry+gate live; owner sign-off is process; unused-key telemetry not built |
 | R-04 | PARTIAL | 80% alert proven; usage APIs for operators not built (platform console / Doc 16) |
