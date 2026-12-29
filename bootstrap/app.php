@@ -145,8 +145,14 @@ return Application::configure(basePath: dirname(__DIR__))
         // hinted tenant is discarded. In the group, not per route — a route that
         // forgot to declare it would be a route where the check does not happen.
         $middleware->appendToGroup('web', App\Http\Middleware\VerifyTenantHint::class);
+        // Repair (Doc 02 FR-10/FR-11): the hint is renewed on every signed-in
+        // answer. Appended right after VerifyTenantHint so it wraps
+        // EnforceSessionLifetime — an expired or discarded session is seen as
+        // signed out when the answer leaves, and gets nothing.
+        $middleware->appendToGroup('web', App\Http\Middleware\RenewTenantHint::class);
         $middleware->appendToGroup('web', App\Http\Middleware\ShareTelegramNav::class);
         $middleware->appendToGroup('api', App\Http\Middleware\VerifyTenantHint::class);
+        $middleware->appendToGroup('api', App\Http\Middleware\RenewTenantHint::class);
 
         $middleware->appendToGroup('web', App\Http\Middleware\SecurityHeaders::class);
         $middleware->appendToGroup('api', App\Http\Middleware\SecurityHeaders::class);

@@ -111,6 +111,42 @@ final class TenantHint
         return is_string($cookie) ? $this->verify($cookie) : null;
     }
 
+    /**
+     * The hint as a cookie, ready to attach to a response — ONE builder for
+     * sign-in (SessionEstablisher) and for the renewal on every signed-in
+     * answer (RenewTenantHint), so the two can never disagree on a flag.
+     *
+     * The hint travels with the same flags as the session cookie: HttpOnly so
+     * script cannot read it, Secure because SEC-06 refuses cleartext anyway,
+     * SameSite=Lax to match FR-10. Config values cross a type boundary
+     * (config() returns mixed), so each is narrowed with the same defaults
+     * config/session.php declares rather than cast — a malformed value must
+     * not silently widen the cookie's scope.
+     *
+     * ITS LIFE is session.lifetime, counted from THIS answer — exactly the
+     * session cookie's own rule. It is a convenience window, never a limit:
+     * the limits are auth.session.idle_minutes and auth.session.absolute_hours
+     * (Doc 02 FR-11), enforced server-side by EnforceSessionLifetime.
+     */
+    public function cookie(string $tenantId): \Symfony\Component\HttpFoundation\Cookie
+    {
+        $lifetime = config('session.lifetime');
+        $path = config('session.path');
+        $domain = config('session.domain');
+        $sameSite = config('session.same_site');
+
+        return cookie(
+            name: self::COOKIE,
+            value: $this->sign($tenantId),
+            minutes: is_numeric($lifetime) ? (int) $lifetime : 120,
+            path: is_string($path) && $path !== '' ? $path : '/',
+            domain: is_string($domain) ? $domain : null,
+            secure: true,
+            httpOnly: true,
+            sameSite: is_string($sameSite) && $sameSite !== '' ? $sameSite : 'lax',
+        );
+    }
+
     public function sign(string $tenantId): string
     {
         return $tenantId.'|'.hash_hmac('sha256', $tenantId, $this->key());

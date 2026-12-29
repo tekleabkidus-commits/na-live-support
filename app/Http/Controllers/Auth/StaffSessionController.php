@@ -54,6 +54,8 @@ use Inertia\Response as InertiaResponse;
  */
 final class StaffSessionController extends Controller
 {
+    use \App\Support\Tenancy\RunsWithinTenant;
+
     public function __construct(
         private readonly LoginRecorder $recorder,
         private readonly LockoutManager $lockout,
@@ -281,7 +283,16 @@ final class StaffSessionController extends Controller
         $this->sessions->forget($user->tenantId(), $user->identifier(), $request->session()->getId());
         $this->revoker->closeSockets($user->tenantId(), $user->identifier());
 
-        auth('staff')->logout();
+        // logout() CYCLES THE REMEMBER TOKEN for a person who has one, which
+        // SAVES the user — and this route binds no tenant, so that write was
+        // refused by the cross-tenant guard and sign-out answered 500 for
+        // everyone who had ticked "Remember me" (the fault VerifyTenantHint
+        // and EnforceSessionLifetime each side-stepped with forgetUser). Here
+        // the cycle is WANTED — a sign-out must kill the remember cookie
+        // (FR-13) — so it runs inside the person's own tenant.
+        $this->withinTenant($user->tenantId(), static function (): void {
+            auth('staff')->logout();
+        });
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
