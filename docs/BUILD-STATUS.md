@@ -53,6 +53,34 @@ build tools. No gate file changed. Output: `docs/evidence/rg-park-finality/`.
 **Not run here:** the embeddings sidecar (its model host is not reachable from this sandbox; the stack ran without
 that profile, as CI does), the browser battery, `tests/Performance`, the soak. CI runs its own set on the pull request.
 
+## FOLLOW-UP — ENGINE-ERROR PARKING: NEVER LOOPING, TRUE SENTENCES (2026-12-29; Doc 11 FS-04, CLAUDE.md N-11, Doc 08 BR-03; ADR 0036 follow-up; not a document close-out)
+
+**Built** (review points on the parking repair above)
+- `QueueDispatcher`: when the routing of the first waiting ticket ends in an engine error, that ticket leaves the
+  waiting set and the dispatcher goes on to the next one. One failing ticket no longer keeps the head of a queue.
+- `RoutingPipeline::park()`: asks for the default queue only when it needs it; the parked ticket is taken out of the
+  waiting set; a deleted queue no longer counts as the ticket's queue.
+- Three true record sentences, English and Amharic: parked in the default queue (`routing.record.engine_error`),
+  not moved to the default queue (`engine_error_held`), could not be placed and stays where it was
+  (`engine_error_unplaced`). None names a reason (Doc 08 BR-03); the stored text carries no ADR number.
+- The words "the team is alerted" are removed from these sentences: an engine error writes the error record, the
+  audit row and the error log; nothing sends an alert today.
+- `App\Domain\Routing\Record\ParkedWithError`: the queryable parked state (`isParked`, `among`, `streak`).
+- Ruling recorded (docs/ANSWERS-FROM-DOC-AUTHOR.md): a parked ticket is not tried again by itself.
+
+**Changed existing texts and tests:** the sentence `routing.record.engine_error` (lang en/am and
+`fixtures/i18n/r14-queue-doc11.json`); one test title in `tests/Feature/Routing/RgParkFinalityTest.php`;
+`RoutingI18nParityTest` lists the two new keys.
+
+**Proven** — `tests/Feature/Routing/RgParkFollowUpTest.php` (new) with `RgParkFinalityTest`, `DispatcherTest` and
+`RoutingI18nParityTest`: 28 passed (987 assertions) on this branch on top of main e0ea37f. Red first: the new tests
+were run against the reviewed code before the change and failed there. PHPStan: no errors. Pint: clean on tracked
+files. `pest --list-tests`: 2,538 tests load. Full server suite: 2,501 passed, 13 skipped, 0 failed — run on the
+same six commits BEFORE they were moved onto main e0ea37f; on the moved state only the files above were run here.
+CI runs the whole set on the pull request. Gates: 17 of 17 (15 in the app container, the two bundle-size gates on the host).
+
+**Not done:** trying a parked ticket again later, and an alert for an engine error — both are other jobs.
+
 ## TELEGRAM-ONLY MVP LAUNCH — THE FIVE LAUNCH FIXES (2026-12-27)
 
 **Owner ruling:** go live with Telegram only. Docs 15–17 are paused. The full browser battery and
