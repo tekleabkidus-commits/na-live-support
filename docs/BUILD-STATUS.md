@@ -703,6 +703,21 @@ any other text is still removed. So is a UUID under a key that names a secret, a
 **Known limit.** An ID in the middle of a sentence can still lose its digits: only a whole value is safe. The `trace_id` and
 `tenant_id` fields are always whole values.
 
+## LAUNCH PREP — THE LOG CLEANER AND EXCEPTIONS (2026-12-29; CLAUDE.md C-13, C-14, Doc 02 SEC-08; not a document close-out)
+
+**Now.** An exception is written to the log as plain texts, and every text passes the log cleaner: class, message, error code,
+`file:line`, the places in its trace, and up to five earlier exceptions. A failed query is logged with its statement, its error
+code and the name of its connection, without its values. The rules for `trace_id`, `tenant_id` and whole IDs are unchanged.
+
+**Proven.** 9 new tests in `LogScrubberTest`, all red with the cleaner from before and green now. They use real PostgreSQL
+errors and Laravel Cloud's own log formatter. The complete server suite ran locally before the last merge of `main`: 2,491
+passed, 13 skipped, 2 failed. Both are `CustomerExportTest`: the local PHP has no `zip` extension, GitHub's has it. Output:
+`docs/evidence/log-scrubber-exceptions/`.
+
+**Known limits of the cleaner.** Phone numbers are removed in the two formats of ruling R-D09-1. The first line of a database
+error is kept, except for errors about a value (SQLSTATE class 22), where it is cut at the first quote. In an exception the error code is now under
+`error_code`; `code` is a name the cleaner removes.
+
 ## SESSION-14 (Doc 14) — CLOSE-OUT (step 14; R-D14-7 as amended by R-D14-8; commit = this section's SHA; STOPPED for owner review + grounding)
 
 **Power (R-D13-6):** BAT1 2026-10-20 at the close battery: BatteryStatus 1 (discharging), 73% — figures indicative; the wall-power timing legs' on-AC verdicts stand from the step-13 sitting (161/0) and D✓.
