@@ -250,7 +250,9 @@ final class WorkflowScreensController extends Controller
             if ($position < 1) {
                 throw new InvalidArgumentException('position must be ≥ 1');
             }
-            $writer->reposition($ruleId, $position, $this->user($request));
+            if (! $writer->reposition($ruleId, $position, $this->user($request))) {
+                $request->attributes->set('audit.noop', true); // A-37: the rule stands there already
+            }
 
             return ['ok' => true];
         });

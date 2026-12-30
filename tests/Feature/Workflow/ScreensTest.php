@@ -155,6 +155,22 @@ it('rules: a stored rule with a field its card does not have still opens, activa
     $as()->postJson($door.'/'.$ruleId, ['actions' => [$old]] + $rule)->assertStatus(422)->assertJsonPath('errors', ['actions.0.level' => ['unknown_field']]);
 });
 
+it('rules: moving a rule to the place where it stands answers normally, and leaves no event and no audit entry', function (): void {
+    [$admin, , , $db] = workflowScene();
+    $door = 'https://localhost/admin/workflow/rules';
+    $make = fn (string $name): string => $this->actingAs($admin, 'staff')->postJson($door, ['name' => $name, 'trigger' => 'ticket.created', 'conditions' => ['all' => []], 'actions' => []])->assertOk()->json('rule_id');
+    [$first, $second] = [$make('First'), $make('Second')];
+    $db();
+    $told = static fn (): array => [DB::table('audit_log')->where('action_key', 'automation.rule.updated')->count(), DB::table('outbox')->where('name', 'automation.rule.changed')->count()];
+    $before = $told();
+
+    $this->actingAs($admin, 'staff')->postJson($door.'/'.$second.'/reorder', ['position' => 2])->assertOk()->assertExactJson(['ok' => true]);
+
+    $db();
+    expect($told())->toBe($before)
+        ->and(DB::table('automation_rules')->orderBy('position')->pluck('id')->all())->toBe([$first, $second]);
+});
+
 it('webhook destinations + keyword sets from the rules surface: an internal target refuses with the ssrf_refused code in errors; a set is created and retired', function (): void {
     [$admin, , , $db] = workflowScene();
     $as = fn () => $this->actingAs($admin, 'staff');
