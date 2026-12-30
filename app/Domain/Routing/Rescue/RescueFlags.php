@@ -84,6 +84,7 @@ final class RescueFlags
         $given = match ($event) {
             'ticket.assigned', 'ticket.spam_unmarked' => $payload['ticket_id'] ?? null,
             'ticket.unmerged' => $payload['source_ticket_id'] ?? null,
+            'ticket.status_changed' => $ended !== [] ? $payload['ticket_id'] ?? null : null, // undone already: this event came late
             default => null,
         };
         if (is_string($given)) {

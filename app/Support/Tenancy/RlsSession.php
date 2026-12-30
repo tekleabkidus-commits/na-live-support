@@ -58,10 +58,10 @@ use WeakMap;
  *     written, before anything else is asked. It is not the company of the failed write: the work
  *     that wanted that one may be over by then.
  *
- * A session that names NO company: most policies read `current_setting('app.tenant_id')`, and a query fails. The
- * policies of the widgets, the vault secrets and the SMS tables read it with `true` (missing is allowed): there a NEW
- * session gives no rows and NO error, and one that clear() has emptied fails like the others. Nobody else's row is
- * seen in either case.
+ * A session that names NO company: most policies read `current_setting('app.tenant_id')`, and a query fails. Twelve
+ * tables read it with `true` (missing is allowed): the four side tables of `widgets` (not `widgets` itself),
+ * `vault_secrets` and the seven SMS tables. There a NEW session gives no rows and NO error, and one that clear() has
+ * emptied fails like the others. Nobody else's row is seen in either case.
  */
 final class RlsSession
 {

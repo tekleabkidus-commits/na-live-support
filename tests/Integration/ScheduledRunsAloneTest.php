@@ -196,7 +196,7 @@ function ticketsOfALostAgent(string $timer, int $tickets = 1): array
         app(AssignTicket::class)->assign($ticket->fresh(), $lost, $admin);
         $made[] = $ticket->fresh();
     }
-    app(AgentStatus::class)->set($lost, 'away');
+    app(AgentStatus::class)->set($lost, 'away', 'heartbeat_lost');
 
     return ['tenant' => $tenant, 'agent' => $lost, 'tickets' => $made, 'due' => $timer === CourtesyHold::KIND ? (string) app(CourtesyHold::class)->onReopened($made[0]) : $lost->identifier()];
 }
@@ -241,14 +241,14 @@ it('"the agent is back" waits for the sweep that is writing a flag of theirs', f
     }
 });
 
-it('an agent who comes back while the sweep is at work keeps what is left', function (): void {
+it('an agent who comes back while the sweep is at work keeps what is left', function (string $status): void {
     $scene = ticketsOfALostAgent(HeartbeatRescue::KIND, 3);
     $back = false;
     $shown = null;
-    DB::listen(static function ($event) use ($scene, &$back, &$shown): void {
+    DB::listen(static function ($event) use ($scene, $status, &$back, &$shown): void {
         if (! $back && str_starts_with($event->sql, 'insert into "rescue_flags"')) {
             $back = true;
-            app(AgentStatus::class)->set($scene['agent'], 'online');
+            app(AgentStatus::class)->set($scene['agent'], $status);
         }
         if ($back && $shown === null && str_starts_with($event->sql, 'update "rescue_flags"')) {
             $shown = false;
@@ -271,7 +271,7 @@ it('an agent who comes back while the sweep is at work keeps what is left', func
         commitFixtures();
         cleanupTenants([$scene['tenant']]);
     }
-});
+})->with(['online', 'away']);
 
 it('a ticket that went back to the queue is not taken from its new agent', function (string $timer, string $query, string $told, bool $lockLost): void {
     $tenant = activateTenant(createTenant())->identifier();
@@ -285,7 +285,7 @@ it('a ticket that went back to the queue is not taken from its new agent', funct
     [, $conversation] = conversationFixture();
     $ticket = app(CreateTicket::class)->create(new NewTicket($conversation, TicketSource::Agent, departmentId: $department));
     app(AssignTicket::class)->assign($ticket->fresh(), $lost, $admin);
-    app(AgentStatus::class)->set($lost, 'away');
+    app(AgentStatus::class)->set($lost, 'away', 'heartbeat_lost');
     $due = $timer === CourtesyHold::KIND ? app(CourtesyHold::class)->onReopened($ticket->fresh()) : $lost->identifier();
     app(RescueTimers::class)->arm($tenant, $timer, (string) $due, 1);
 

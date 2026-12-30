@@ -103,6 +103,12 @@ final class AgentStatus
         return DB::table('agent_statuses')->where('user_id', $userId)->value('status') === 'online';
     }
 
+    /** The same row: did the browser go silent, and nobody chose a status since? Away by choice is not lost (FR-28). */
+    public function isLost(string $userId): bool
+    {
+        return DB::table('agent_statuses')->where('user_id', $userId)->where('status', 'away')->where('reason', 'heartbeat_lost')->exists();
+    }
+
     private function write(string $userId, string $status, string $reason, ?string $setByUserId): void
     {
         if (! in_array($status, self::STATUSES, true)) {
