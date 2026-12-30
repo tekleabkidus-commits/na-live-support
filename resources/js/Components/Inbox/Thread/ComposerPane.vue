@@ -932,8 +932,9 @@ onMounted(async () => {
 });
 
 // Reconnect: the draft the server missed while offline is re-persisted — only what it has
-// not confirmed, or a later text from another device would be written over (EC-06) — and
-// the queued chips for this conversation come from the store mirror.
+// not confirmed, or a later text from another device would be written over (EC-06). A reply
+// without a clear answer is not confirmed: this save asks the server what became of it. The
+// queued chips for this conversation come from the store mirror.
 watch(
     () => connection.state,
     (state, previous) => {
@@ -945,7 +946,8 @@ watch(
             mode.value === 'reply' &&
             body.value !== '' &&
             turned === null &&
-            serverForm(body.value) !== serverForm(draftStored ?? '')
+            (serverForm(body.value) !== serverForm(draftStored ?? '') ||
+                unansweredReplyKey(props.conversationId, body.value) !== null)
         ) {
             void saveDraft(body.value);
         }

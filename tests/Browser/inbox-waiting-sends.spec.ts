@@ -1656,7 +1656,7 @@ test('Doc 07 FR-29 ruling D: after TWO changes the third text names both earlier
     context,
 }) => {
     const sent = sendsOf(context);
-    await openThread(page, THREAD);
+    const conversation = await openThread(page, THREAD);
     const [first, second, third] = [
         `one ${RUN}`,
         `one, changed ${RUN}`,
@@ -1688,6 +1688,7 @@ test('Doc 07 FR-29 ruling D: after TWO changes the third text names both earlier
         of(sent, second)[0]?.key,
     ]);
     await expect(page.getByTestId('previous-sent-notice')).toBeVisible();
+    await noDraftLeft(page, conversation);
 });
 
 // W-27
