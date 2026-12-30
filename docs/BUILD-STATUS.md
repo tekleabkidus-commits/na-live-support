@@ -1068,6 +1068,10 @@ An id in the **address** of a workflow or organization door (26 doors: rules, ke
 macros, fields, forms, departments, queues, teams) is looked up before the rest of the request is read. An unknown one answers
 404 in the one form of C-04, whatever the body says. A personal macro of a colleague is unknown too.
 
+The same holds for the department of an escalation and for each row that an action of a rule names: queue, person, department, role,
+destination and macro. The rule is asked when it is saved. An action may still be saved without a target. A target that was deleted since
+does not stop an edit of the rule that already names it; a new rule cannot name it. Not part of it: a rule that escalates to nobody.
+
 `tests/Isolation/BodyIdDoorsTest.php` asks each door, the ticket doors with the scopes All, Team, Dept and Own, and compares
 the whole content of the company before and after.
 
