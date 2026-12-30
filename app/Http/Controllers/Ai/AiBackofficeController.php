@@ -521,7 +521,7 @@ final class AiBackofficeController extends Controller
         /** @var list<object{id: string, task: string, action: string, response_payload: ?string, conversation_id: ?string, ticket_id: ?string, language: ?string, created_at: string}> $rows */
         $rows = DB::table('ai_decisions')->where('surface', 'supervisor')
             // Doc 03 FR-03: a pre-score is about one ticket, so it follows the tickets scope — before the cut.
-            ->where(static fn ($q) => $q->where('action', '!=', 'qa_prescore')->orWhereIn('ticket_id', app(\App\Domain\Tickets\Storage\TicketScope::class)->query($user)->select('id')))
+            ->where(static fn (\Illuminate\Database\Query\Builder $q) => $q->where('action', '!=', 'qa_prescore')->orWhereIn('ticket_id', app(\App\Domain\Tickets\Storage\TicketScope::class)->query($user)->select('id')))
             ->orderByDesc('created_at')->limit(60)
             ->get(['id', 'task', 'action', 'response_payload', 'conversation_id', 'ticket_id', 'language', DB::raw('created_at::text AS created_at')])->all();
         $watched = array_values(array_unique(array_filter(array_map(static fn (object $r): ?string => $r->action === 'sentiment_watch' ? $r->conversation_id : null, $rows))));
@@ -541,7 +541,7 @@ final class AiBackofficeController extends Controller
                     $feed[] = ['kind' => 'anomaly', 'at' => $row->created_at, 'title' => $tr('anomaly_'.$kind.'_title', $vars), 'body' => $tr('anomaly_'.$kind.'_body', $vars), 'conversation_id' => null, 'holder' => null];
                 }
             } elseif ($row->action === 'sentiment_watch') {
-                $detail = $details[$row->conversation_id ?? ''] ?? ['visible' => false, 'holder' => null, 'department' => null];
+                $detail = $details[$row->conversation_id ?? ''] ?? ['visible' => false, 'holder' => null, 'holder_hidden' => false, 'department' => null];
                 if (! $detail['visible']) {
                     // Doc 15 SEC-05: the alert stays, the details of what is outside the scope do not.
                     $feed[] = ['kind' => 'sentiment', 'at' => $row->created_at, 'title' => $tr('sentiment_title', []),
@@ -551,9 +551,12 @@ final class AiBackofficeController extends Controller
                     continue;
                 }
                 $holder = $detail['holder'];
+                // Doc 08 BR-03: the RG intent is not told to a person without the RG key.
+                $intent = ($payload['intent'] ?? null) === 'rg_risk' && ! $capabilities->allows('customers.rg_flag.view') ? '—' : self::s($payload['intent'] ?? '—');
+                $holderText = is_string($holder) ? $tr('holder_named', ['name' => $holder]) : $tr($detail['holder_hidden'] ? 'holder_hidden' : 'holder_none', []);
                 $feed[] = ['kind' => 'sentiment', 'at' => $row->created_at, 'title' => $tr('sentiment_title', []),
-                    'body' => $tr('sentiment_body', ['sentiment' => self::s($payload['sentiment'] ?? ''), 'intent' => self::s($payload['intent'] ?? '—'), 'holder' => is_string($holder) ? $tr('holder_named', ['name' => $holder]) : $tr('holder_none', [])]),
-                    'conversation_id' => $row->conversation_id, 'holder' => is_string($holder) ? $holder : null];
+                    'body' => $tr('sentiment_body', ['sentiment' => self::s($payload['sentiment'] ?? ''), 'intent' => $intent, 'holder' => $holderText]),
+                    'conversation_id' => $row->conversation_id, 'holder' => $holder];
             } elseif ($row->action === 'qa_prescore' && count($qa) < 10) {
                 $ticket = is_string($row->ticket_id) ? DB::table('tickets as tk')->leftJoin('users as u', 'u.id', '=', 'tk.assignee_id')->where('tk.id', $row->ticket_id)->first(['tk.number', 'u.name']) : null;
                 $qa[] = ['ticket_id' => (string) $row->ticket_id, 'ticket_number' => is_object($ticket) && is_numeric($ticket->number) ? (int) $ticket->number : null,
@@ -582,9 +585,13 @@ final class AiBackofficeController extends Controller
             $cleared = count(array_filter($month, static fn (array $q): bool => $q['cleared_at'] !== null));
             $fires = count($month);
             $items = [];
-            foreach (array_slice($queue, 0, 20) as $q) {
-                $conversation = is_string($q['decision_id']) ? DB::table('ai_decisions')->where('id', $q['decision_id'])->value('conversation_id') : null;
-                $items[] = $q + ['conversation_id' => is_string($conversation) ? $conversation : null, 'customer_url' => '/customers/'.$q['customer_id']];
+            $listed = array_slice($queue, 0, 20);
+            $conversations = DB::table('ai_decisions')->whereIn('id', array_values(array_filter(array_column($listed, 'decision_id'))))->pluck('conversation_id', 'id')->filter(static fn ($id): bool => is_string($id))->all();
+            // The row follows the customers scope; the link to the conversation follows the tickets scope, as the thread door does.
+            $open = $conversations === [] ? [] : app(\App\Domain\Ai\Supervisor\SentimentDetails::class)->for($user, array_values(array_unique($conversations)));
+            foreach ($listed as $q) {
+                $conversation = $conversations[$q['decision_id'] ?? ''] ?? null;
+                $items[] = $q + ['conversation_id' => $open[$conversation ?? '']['visible'] ?? false ? $conversation : null, 'customer_url' => '/customers/'.$q['customer_id']];
             }
             $scoped = ! app(\App\Domain\Customers\Access\ScopedCustomer::class)->seesAll($user);
             $rg = ['scoped' => $scoped, 'fires' => $fires, 'cleared' => $cleared, 'kept' => $fires - $cleared, 'precision' => $fires > 0 ? round(($fires - $cleared) / $fires, 2) : null, 'items' => $items];

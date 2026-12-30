@@ -642,6 +642,7 @@ return [
         'sentiment_hidden' => 'በ:department ያለ ቲኬት — ከወሰንዎ ውጭ ስለሆነ ዝርዝሩ አይታይም።',
         'sentiment_hidden_plain' => 'ከወሰንዎ ውጭ ያለ ውይይት ስለሆነ ዝርዝሩ አይታይም።',
         'holder_named' => 'አሁን ከ:name ጋር',
+        'holder_hidden' => 'የቅርብ ጊዜው ቲኬት ከወሰንዎ ውጭ ነው',
         'holder_none' => 'ገና ማንም ክሩን አልያዘም',
         'open_thread' => 'ክሩን ክፈት',
         'paused_title' => '⏸ የተቆጣጣሪ ተግባራት ቆመዋል',

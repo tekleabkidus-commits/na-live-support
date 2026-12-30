@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use App\Domain\Customers\Search\CustomerSearch;
+use App\Domain\Customers\Search\CustomerSearchDocuments;
 use App\Domain\Customers\Search\CustomerSearchIndex;
 use App\Domain\Org\Seeding\OrganizationSeeder;
+use App\Jobs\Customers\CustomerSearchIndexer;
 use App\Models\User;
 use App\Support\Rbac\Scopes\MembershipSource;
 use Illuminate\Support\Facades\DB;
@@ -160,3 +162,55 @@ it('the hits keep the order of the search engine, and the check is one query, ho
         dropCustomersSearchIndex();
     }
 })->with(['Own', 'All']);
+
+/*
+| The check in the database must not hide a fault of the index. These tests ask for what only the index can give.
+*/
+
+it('the scope still goes to the search engine: 20 better hits outside the scope do not push the viewer\'s own customer off the list', function (string $level) {
+    $tenant = createTenant();
+    $tenantId = $tenant->identifier();
+    app(OrganizationSeeder::class)->seed();
+    $mine = (string) DB::table('departments')->where('slug', 'payments')->value('id');
+    searchMembership([$mine]);
+    $viewer = customersScopedActor($level, 'Search Follows Filter '.$level);
+    $own = searchableCustomer($tenantId, 'Bear Lion Quokkas', ['assignee_id' => $viewer->identifier(), 'department_id' => $mine]);
+    for ($i = 0; $i < 20; $i++) {
+        searchableCustomer($tenantId, 'Quokka', []);
+    }
+
+    try {
+        expect(searchIndexIds('Quokka'))->toHaveCount(20)->not->toContain($own);   // precondition: without a filter the engine does not give it
+        expect(array_column(app(CustomerSearch::class)->search('Quokka', $viewer)['hits'], 'id'))->toBe([$own]);
+    } finally {
+        dropCustomersSearchIndex();
+    }
+})->with(['Own', 'Team', 'Dept']);
+
+it('the index itself follows: a merged profile leaves it, and a ticket that is taken away leaves the document', function () {
+    $tenant = createTenant();
+    $tenantId = $tenant->identifier();
+    $holder = User::factory()->create();
+    $survivor = searchableCustomer($tenantId, 'Quokka Survivor', ['assignee_id' => $holder->identifier()]);
+    $merged = searchableCustomer($tenantId, 'Quokka Merged', []);
+    $deliver = static function (string $name, array $payload) use ($tenantId): void {
+        $event = (string) Str::uuid7();
+        DB::table('events')->insert(['id' => $event, 'tenant_id' => $tenantId, 'name' => $name, 'schema_version' => 1, 'payload' => json_encode(['tenant_id' => $tenantId] + $payload)]);
+        (new CustomerSearchIndexer($event))->handle(app(CustomerSearchDocuments::class));
+    };
+    $index = app(CustomerSearchIndex::class);
+    $assignees = static fn (): array => $index->client()->index($index->customersIndexName())->rawSearch('Survivor', ['limit' => 1])['hits'][0]['assignee_ids'];
+
+    try {
+        expect(searchIndexIds('Quokka'))->toContain($merged)->and($assignees())->toBe([$holder->identifier()]);
+
+        DB::table('customers')->where('id', $merged)->update(['merged_into_id' => $survivor]);
+        $deliver('customer.merged', ['survivor_id' => $survivor, 'merged_id' => $merged, 'snapshot_id' => (string) Str::uuid7()]);
+        DB::table('tickets')->where('customer_id', $survivor)->update(['assignee_id' => null]);
+        $deliver('ticket.assigned', ['ticket_id' => (string) DB::table('tickets')->where('customer_id', $survivor)->value('id'), 'old_assignee_id' => $holder->identifier(), 'new_assignee_id' => null, 'by' => null]);
+
+        expect(searchIndexIds('Quokka'))->toBe([$survivor])->and($assignees())->toBe([]);
+    } finally {
+        dropCustomersSearchIndex();
+    }
+});

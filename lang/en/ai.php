@@ -655,6 +655,7 @@ return [
         'sentiment_hidden' => 'A ticket in :department — outside your scope, so the details stay hidden.',
         'sentiment_hidden_plain' => 'A conversation outside your scope, so the details stay hidden.',
         'holder_named' => 'currently with :name',
+        'holder_hidden' => 'the newest ticket is outside your scope',
         'holder_none' => 'no one holds the thread yet',
         'open_thread' => 'Open the thread',
         'paused_title' => '⏸ Supervisor tasks paused',

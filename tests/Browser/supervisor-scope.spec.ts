@@ -55,6 +55,15 @@ test('scope All: the flagged customer without a ticket is on the list, and there
     await expect(page.locator('.ai-shell')).not.toContainText('in your scope');
 });
 
+test('scope All in a company with no flagged customer: the plain sentence, not the one about a scope', async ({
+    page,
+}) => {
+    await open(page, 'supervisor-empty@fixture.example');
+
+    await expect(page.getByTestId('sv-rg-empty')).toHaveText('No AI fires this month.');
+    await expect(page.getByTestId('sv-rg-scoped')).toHaveCount(0);
+});
+
 test('scope Own: the line says whose numbers these are, and the empty list does not say "No AI fires this month"', async ({
     page,
 }) => {

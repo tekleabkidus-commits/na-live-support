@@ -107,7 +107,8 @@ final class ScopedCustomer
     }
 
     /**
-     * BR-05: a tombstone answers for its survivor.
+     * BR-05: a tombstone answers for its survivor. A chain whose next profile cannot be read has no survivor: nobody
+     * below scope All sees it.
      *
      * @param  literal-string  $customer  an SQL expression for the customer id
      * @param  list<string>  $bindings
@@ -121,11 +122,11 @@ final class ScopedCustomer
 
                 UNION ALL
                 SELECT c.id, c.merged_into_id, chain.hop + 1 FROM chain JOIN customers c ON c.id = chain.next WHERE chain.hop < ?
-            ) SELECT chain.id FROM chain ORDER BY chain.hop DESC LIMIT 1)
+            ) SELECT CASE WHEN chain.next IS NULL OR chain.hop = ? THEN chain.id END FROM chain ORDER BY chain.hop DESC LIMIT 1)
             SQL;
 
         return $this->scope->constrainQuery(
-            DB::table('customers')->whereRaw('customers.id = '.$survivor, [...$bindings, self::TOMBSTONE_HOPS]),
+            DB::table('customers')->whereRaw('customers.id = '.$survivor, [...$bindings, self::TOMBSTONE_HOPS, self::TOMBSTONE_HOPS]),
             $signature,
         );
     }

@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Doc 15 SEC-05 — "supervisor-feed alerts elide out-of-scope object details": what a viewer may read about the
  * conversations that the sentiment alerts name. A conversation is in scope when one of its tickets is, as at the
- * thread door. Outside the scope only the department of the ticket is left, and not even that when it would tell a
+ * thread door; when its newest ticket is not, the holder is not named. Outside the scope only the department of the ticket is left, and not even that when it would tell a
  * person without the RG key that the ticket is with the RG team (Doc 08 BR-03).
  */
 final class SentimentDetails
@@ -24,40 +24,36 @@ final class SentimentDetails
 
     /**
      * @param  list<string>  $conversationIds
-     * @return array<string, array{visible: bool, holder: ?string, department: ?string}>
+     * @return array<string, array{visible: bool, holder: ?string, holder_hidden: bool, department: ?string}>
      */
     public function for(User $viewer, array $conversationIds): array
     {
         $map = $this->maps->mapFor($viewer);
         $all = $map->scopeFor('tickets') === 'All';
 
-        // Newest ticket first: the first one that is seen here names the holder.
-        $holders = [];
-        foreach ($this->tickets->query($viewer)->whereIn('conversation_id', $conversationIds)->orderByDesc('created_at')->toBase()->get(['conversation_id', 'assignee_id']) as $ticket) {
-            $holders[self::text($ticket->conversation_id) ?? ''] ??= [self::text($ticket->assignee_id)];
-        }
-        $names = DB::table('users')->whereIn('id', array_filter(array_column($holders, 0)))->pluck('name', 'id');
-
-        $departments = [];
-        $hidden = $all ? [] : array_values(array_diff($conversationIds, array_keys($holders)));
-        if ($hidden !== []) {
-            $rows = DB::table('tickets as t')->leftJoin('departments as d', 'd.id', '=', 't.department_id')
-                ->whereIn('t.conversation_id', $hidden)->orderByDesc('t.created_at')
-                ->get(['t.conversation_id', 'd.name', DB::raw('EXISTS (SELECT 1 FROM queues q WHERE q.department_id = d.id AND q.is_rg) AS is_rg')]);
-            foreach ($rows as $row) {
-                $departments[self::text($row->conversation_id) ?? ''] ??= [
-                    $row->is_rg && ! $map->allows('customers.rg_flag.view') ? null : self::departmentName(self::text($row->name)),
-                ];
-            }
+        // The newest ticket speaks for the conversation: it names the holder, or the department when nothing is in scope.
+        $newest = $seen = [];
+        $rows = DB::table('tickets as t')->leftJoin('departments as d', 'd.id', '=', 't.department_id')->leftJoin('users as u', 'u.id', '=', 't.assignee_id')
+            ->whereIn('t.conversation_id', $conversationIds)->orderByDesc('t.created_at')->orderByDesc('t.id')
+            ->get(['t.id', 't.conversation_id', 'u.name as holder', 'd.name as department', DB::raw('EXISTS (SELECT 1 FROM queues q WHERE q.department_id = d.id AND q.is_rg) AS is_rg')]);
+        $inScope = $all ? [] : array_flip($this->tickets->query($viewer)->whereIn('conversation_id', $conversationIds)->toBase()->pluck('id')->map(self::text(...))->filter()->all());
+        foreach ($rows as $row) {
+            $conversation = self::text($row->conversation_id) ?? '';
+            $visible = $all || isset($inScope[self::text($row->id) ?? '']);
+            $newest[$conversation] ??= ['visible' => $visible, 'row' => $row];
+            $seen[$conversation] = $visible || ($seen[$conversation] ?? false);
         }
 
         $out = [];
         foreach ($conversationIds as $id) {
-            $holder = $holders[$id][0] ?? null;
+            $ticket = $newest[$id] ?? null;
+            $visible = $all || ($seen[$id] ?? false);
+            $nameless = $ticket === null || $visible || ($ticket['row']->is_rg && ! $map->allows('customers.rg_flag.view'));
             $out[$id] = [
-                'visible' => $all || isset($holders[$id]),
-                'holder' => $holder === null ? null : self::text($names->get($holder)),
-                'department' => $departments[$id][0] ?? null,
+                'visible' => $visible,
+                'holder' => $ticket !== null && $ticket['visible'] ? self::text($ticket['row']->holder) : null,
+                'holder_hidden' => $visible && $ticket !== null && ! $ticket['visible'],
+                'department' => $nameless ? null : self::departmentName(self::text($ticket['row']->department)),
             ];
         }
 
