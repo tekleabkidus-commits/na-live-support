@@ -71,14 +71,19 @@ final class InboundPersister
             is_string($line) ? $this->lines->sameLine($channel, $channelRefId, $line) : [null]);
     }
 
+    /**
+     * @param  bool  $once  a message whose number the chat already has is returned as it is
+     *                      (wasRecentlyCreated is false then), and nothing is written
+     */
     public function persist(
         string $channel,
         string $channelRefId,
         NormalizedInbound $inbound,
         string $customerId,
         ?InboundAuthor $author = null,
+        bool $once = false,
     ): Message {
-        return DB::transaction(function () use ($channel, $channelRefId, $inbound, $customerId, $author): Message {
+        return DB::transaction(function () use ($channel, $channelRefId, $inbound, $customerId, $author, $once): Message {
             $conversation = $this->conversations->findOrCreateForInbound(
                 $channel,
                 $channelRefId,
@@ -100,6 +105,11 @@ final class InboundPersister
             // The chat is ours from here on, and read again after the wait: the message and its events
             // name the profile that has the chat now, and a block that came in the meantime counts.
             $this->conversations->touchCustomerActivity($conversation);
+            // FR-21: the edit of this message, or the message of this edit, may have been saved while we waited.
+            $saved = $once && ! $conversation->wasRecentlyCreated ? $this->edits($channel, $channelRefId, $inbound) : null;
+            if ($saved !== null) {
+                return $saved;
+            }
             $owner = $conversation->getAttribute('customer_id');
             $customerId = is_string($owner) ? $owner : $customerId;
 

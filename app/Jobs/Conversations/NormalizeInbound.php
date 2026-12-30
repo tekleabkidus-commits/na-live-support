@@ -122,33 +122,36 @@ final class NormalizeInbound implements ShouldQueue
 
         // FR-21: an inbound whose external id this conversation already holds is a
         // channel-originated EDIT — it becomes a revision, never a second row.
-        $existing = $persister->edits($this->channel, $this->channelRefId, $inbound);
+        $message = $persister->edits($this->channel, $this->channelRefId, $inbound);
 
-        if ($existing !== null) {
+        if ($message === null) {
+            // Step 3: identity (the Doc 08 seam — match or create shell) of the CUSTOMER, whoever wrote.
+            $customerId = $identity->resolve($this->channel, $inbound->customer());
+
+            // Step 3b (A-27): is this inbound authored by staff, not the customer?
+            // The resolver does its OWN server-side authority check; a null answer
+            // (every channel but owner-phone) leaves attribution unchanged.
+            $author = $authors->resolve($this->channel, $inbound);
+
+            // Step 4: one transaction — row + outbox event (or FR-11 quarantine+audit).
+            $message = $persister->persist($this->channel, $this->channelRefId, $inbound, $customerId, $author, once: true);
+        }
+
+        // A message and its edit can come at the same moment: the later one gets the row of the first.
+        if (! $message->wasRecentlyCreated) {
             app(\App\Domain\Conversations\Revisions\MessageEditing::class)
-                ->customerEdited($existing, $inbound->body, array_key_exists('edit_date', $inbound->channelMeta)
+                ->customerEdited($message, $inbound->body, array_key_exists('edit_date', $inbound->channelMeta)
                     ? (is_int($inbound->channelMeta['edit_date']) ? $inbound->channelMeta['edit_date'] : 0)
                     : null);
 
             // FS-05: an earlier try of this job may have saved the row and then lost Redis. What it
             // did not finish is finished here; the row's event is out, so nobody answers twice.
             if ($this->claimantOverride !== null || (int) ($this->job?->attempts() ?? 1) > 1) {
-                $this->fanOut($existing->refresh(), $registry, $batchTail, again: true);
+                $this->fanOut($message->refresh(), $registry, $batchTail, again: true);
             }
 
             return;
         }
-
-        // Step 3: identity (the Doc 08 seam — match or create shell) of the CUSTOMER, whoever wrote.
-        $customerId = $identity->resolve($this->channel, $inbound->customer());
-
-        // Step 3b (A-27): is this inbound authored by staff, not the customer?
-        // The resolver does its OWN server-side authority check; a null answer
-        // (every channel but owner-phone) leaves attribution unchanged.
-        $author = $authors->resolve($this->channel, $inbound);
-
-        // Step 4: one transaction — row + outbox event (or FR-11 quarantine+audit).
-        $message = $persister->persist($this->channel, $this->channelRefId, $inbound, $customerId, $author);
 
         $this->fanOut($message, $registry, $batchTail);
     }
