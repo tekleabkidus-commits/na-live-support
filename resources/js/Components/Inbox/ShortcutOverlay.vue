@@ -7,6 +7,7 @@
 // §14: labels are localized; the physical keycaps stay layout-aware only to
 // v1's documented US-QWERTY extent (§19 owns remapping).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { returnFocus } from '../../lib/returnFocus';
 import { BINDINGS, type Binding } from '../../lib/shortcuts';
 
 const props = defineProps<{
@@ -49,7 +50,7 @@ watch(
             opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
             requestAnimationFrame(() => card.value?.focus());
         } else {
-            opener?.focus();
+            returnFocus(opener);
             opener = null;
         }
     },

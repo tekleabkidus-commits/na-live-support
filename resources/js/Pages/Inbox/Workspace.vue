@@ -1435,7 +1435,12 @@ onMounted(() => {
         goMyOpen: () => (activeView.value = 'my_open'),
         goSlaAtRisk: () => (activeView.value = 'sla_at_risk'),
         goMentions: () => (activeView.value = 'mentions'),
-        openPalette: () => (paletteOpen.value = true),
+        openPalette: () => {
+            // One window at a time: the search never opens behind another one.
+            overlayOpen.value = false;
+            if (palette.value.kind !== null) closeActionPalette();
+            paletteOpen.value = true;
+        },
         assignToMe: () => void claimActive(),
         assignPalette: () => void openAssignPalette(),
         resolve: () => void resolveActive(),

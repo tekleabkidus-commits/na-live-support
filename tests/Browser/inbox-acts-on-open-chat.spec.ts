@@ -249,6 +249,107 @@ test('US-01: a row lit by J/K and not opened is the target of the keys, beside a
     await keysActOn(page, A);
 });
 
+test('FR-31: the light and the keyboard go together: click one row, then J and O - the keys act on the row that is lit and open', async ({
+    page,
+}) => {
+    await byMouse(page, A);
+    // As the agent plays it: no Escape first, the clicked row still has the keyboard.
+    await page.keyboard.press('j');
+    const lit = await page.evaluate(() => window.__inboxList.state().activeId);
+    expect(lit).not.toBe(scene(A).ticket);
+    const row = page.locator(`[data-ticket="${lit}"]`);
+    await expect(row).toBeFocused();
+
+    await page.keyboard.press('x');
+    await expect(row).toHaveAttribute('aria-selected', 'true');
+    await expect(rowOf(page, A)).toHaveAttribute('aria-selected', 'false');
+    await page.keyboard.press('x');
+
+    const opened = page.waitForRequest((request) =>
+        /^\/inbox\/thread\/[^/]+$/.test(new URL(request.url()).pathname),
+    );
+    await page.keyboard.press('o');
+    const conversation = new URL((await opened).url()).pathname.split('/').pop();
+    expect(conversation).not.toBe(scene(A).conversation);
+    await expect(row).toHaveAttribute('data-active', 'true');
+    await page.keyboard.press('e');
+    await expect.poll(() => asked).toEqual([`/inbox/thread/${conversation}/transition`]);
+
+    // … and Enter, from the row the keyboard is on now.
+    await page.keyboard.press('k');
+    await page.keyboard.press('Enter');
+    await expect(panelNumber(page)).toHaveText(`#${A}`);
+    await expect(rowOf(page, A)).toHaveAttribute('data-active', 'true');
+});
+
+test('FR-31: a live change or J/K never takes the keyboard out of the reply box', async ({
+    page,
+}) => {
+    await byMouse(page, A);
+    await page.getByTestId('notification-bell').focus();
+    await page.keyboard.press('j');
+    await expect(page.getByTestId('notification-bell')).toBeFocused();
+});
+
+for (const [name, key, id] of [
+    ['priority window', 'p', 'action-palette'],
+    ['shortcut help', '?', 'shortcut-overlay'],
+] as const) {
+    test(`§13: closing the ${name} does not light the row the agent has left`, async ({ page }) => {
+        await byMouse(page, A);
+        await page.keyboard.press(key);
+        const window = page.getByTestId(id);
+        await expect(window).toBeVisible();
+        // The search opens - and not behind the other window.
+        await search(page, String(B));
+        await expect(window).toHaveCount(0);
+        await page.locator('[data-role="search-ticket"]', { hasText: `#${B}` }).click();
+        await expect(panelNumber(page)).toHaveText(`#${B}`);
+        await expect(rowOf(page, B)).toHaveAttribute('data-active', 'true');
+        await expect(rowOf(page, A)).not.toHaveAttribute('data-active', 'true');
+        await keysActOn(page, B);
+    });
+
+    test(`§13: closing the ${name} leaves the light on the row that J has lit`, async ({
+        page,
+    }) => {
+        await byMouse(page, A);
+        await rowOf(page, A).focus();
+        await page.keyboard.press('j');
+        const lit = await page.evaluate(() => window.__inboxList.state().activeId);
+        expect(lit).not.toBe(scene(A).ticket);
+        await page.keyboard.press(key);
+        await expect(page.getByTestId(id)).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByTestId(id)).toHaveCount(0);
+        expect(await page.evaluate(() => window.__inboxList.state().activeId)).toBe(lit);
+        await page.keyboard.press('i');
+        await expect.poll(() => asked).toEqual([`/inbox/t/${lit}/claim`]);
+    });
+}
+
+test('⌘K: "Resolve ticket" comes in above the chosen line when the chat has loaded - Enter does what was chosen', async ({
+    page,
+}) => {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/inbox/thread/${scene(A).conversation}`, async (route) => {
+        await held;
+        await route.fallback();
+    });
+    await openRow(page, A);
+    await page.keyboard.press('ControlOrMeta+k');
+    const palette = page.getByTestId('command-palette');
+    await expect(palette.locator('[data-action="toggle-density"]')).toBeVisible();
+    await expect(palette.locator('[data-action="resolve-active"]')).toHaveCount(0);
+    release();
+    await expect(palette.locator('[data-action="resolve-active"]')).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(palette).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect(asked).toEqual([]);
+});
+
 test('⌘K names the ticket of the open chat, and none while that chat is still loading', async ({
     page,
 }) => {
