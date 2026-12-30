@@ -65,6 +65,21 @@ RISKS:        A manager without the key does not learn from the digest that such
 NEXT SESSION: decided by the lead session.
 ```
 
+## REPAIR — A GATEWAY'S MESSAGE IS SPENT WHEN IT IS TAKEN (2026-12-30; Doc 02 FR-24, Doc 14 FR-13/FR-15; ADR 0049; not a document close-out)
+
+**Now**
+- **The replay mark of a signed or secret-URL webhook has two steps:** a claim of 60 seconds while the request runs, then "taken" for the whole
+  window of 5 minutes. A request that fails gives its claim back. The claim of a process that died ends by itself.
+- **A repeat while the first one still runs** gets 503 with `Retry-After`, never "accepted", so the gateway tries again.
+- **When the mark cannot be written after the message was taken,** the gateway still hears "accepted"; metric `webhook.replay_mark_not_written`.
+  A second run of the same message then changes nothing (a delivery report and a STOP are idempotent).
+- Unchanged: one use inside the window, refusal when the cache cannot be reached (A-1), the secret and the signature are checked first.
+
+**Known limit.** An unreachable cache is still answered with 403 (ruling A-1). A gateway that never repeats after a 403 does not send that message
+again; A-1 says when Doc 14 has to look at this once more.
+
+**Proven:** `WebhookTakenOnceTest`, `DlrAuthTest`, `DlrIngestionTest`, `WebhookHmacTest`; each rule was taken out once, and a test turned red.
+
 ## REPAIR — THE AI DECISION LOG FOLLOWS THE VIEWER'S SCOPE; THE SEARCH HEARS AN UNMERGE (2026-12-30; Doc 03 FR-03, Doc 08 BR-03 / SEC-02, Doc 09 FR-11 / FR-20, Doc 06 FR-20; ADR 0040 points 10 and 11)
 
 ```
