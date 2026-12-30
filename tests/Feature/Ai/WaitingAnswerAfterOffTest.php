@@ -451,6 +451,18 @@ it('N-08: a fixed text that was written behind the waiting first answer, before 
     'a language it does not speak' => ['[FIXTURE] bonjour', 'fr', 'ai.unsupported_language.template'],
 ]);
 
+it('N-08/N-10: the gambling-help text goes out word for word and is no disclosure: the next words of the assistant bring it', function (string $text): void {
+    [$tenantId, $conversation, $channel] = waitingScene();
+    waitingText($conversation, 'rg-override:'.WAITING_ID, $text === 'approved' ? app(RgOverride::class)->templateFor('en') : '[FIXTURE] help 1|[FIXTURE] help 2');
+    waitingCustomerWrites($tenantId, $conversation); // that ticket is done; an ordinary question
+    waitingLane(CarbonImmutable::now('UTC'));
+    $arrived = $channel->arrived();
+
+    expect(array_slice($arrived, 0, -1))->toBe($text === 'approved' ? [app(RgOverride::class)->templateFor('en')] : ['[FIXTURE] help 1', '[FIXTURE] help 2'])
+        ->and(end($arrived))->toBe(app(Disclosure::class)->greeting('en')."\n\n[FIXTURE] Glad it works.")
+        ->and(app(FirstGreeting::class)->prefixIfFirst($conversation->identifier(), 'en', '[FIXTURE] next'))->toBe('[FIXTURE] next', 'said once, not again');
+})->with(['approved', 'in parts']);
+
 it('a long answer of which part 1 is out, or one that was tried: the customer is handed over as well', function (): void {
     [$tenantId, $conversation, $channel, $driver] = waitingScene();
     $driver->action = '{"action":"resolve","closing_text":"[FIXTURE] part 1|[FIXTURE] part 2"}';

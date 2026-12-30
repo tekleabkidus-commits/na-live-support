@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Ai\Honesty;
 
 use App\Domain\Ai\KillSwitch\WaitingAnswers;
+use App\Domain\Ai\Rg\RgLanding;
 use App\Domain\Conversations\Outbound\DeliveryState;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -36,14 +37,15 @@ final class FirstGreeting
      * Did the customer hear the assistant, or will they, before this text? A text that was canceled
      * or failed for good told them nothing, and an answer that waits while the chatbot is switched
      * off will not go out. If in doubt the disclosure is said once more (N-08). Of a split text part 1
-     * counts: it carries the greeting.
+     * counts: it carries the greeting. The gambling-help text never carries one (N-10), so it does not count.
      */
     private function hasSpoken(string $conversationId, bool $fixed): bool
     {
         $arrived = [DeliveryState::Sent->value, DeliveryState::Delivered->value];
         $texts = Message::query()->where('conversation_id', $conversationId)->where('direction', 'out')->where('author_type', 'ai')
             ->whereNotIn('delivery_state', [DeliveryState::Canceled->value, DeliveryState::FailedFinal->value])
-            ->whereRaw("coalesce(channel_meta->'split'->>'index', '1') = '1'");
+            ->whereRaw("coalesce(channel_meta->'split'->>'index', '1') = '1'")
+            ->whereRaw("coalesce(client_idempotency_key, '') NOT LIKE ?", [RgLanding::TEMPLATE_KEY.'%']);
         if ((clone $texts)->whereIn('delivery_state', $arrived)->exists()) {
             return true;
         }
