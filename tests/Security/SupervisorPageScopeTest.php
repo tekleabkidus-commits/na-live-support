@@ -233,6 +233,19 @@ it('a QA pre-score row of a ticket outside the tickets scope is absent, and it i
     expect(array_column(supervisorPage($s, supervisorPageViewer('All'))['qa'], 'ticket_id'))->toContain($out);
 })->with(['Own', 'Team', 'Dept']);
 
+it('the daily digest is the viewer\'s own, the newest one; the digest of another person is never shown', function () {
+    $s = supervisorPageScene();
+    [$viewer, $other, $without] = [supervisorPageViewer('Dept'), supervisorPageViewer('All'), supervisorPageViewer('Own')];
+    $digest = static fn (User $for, string $line) => app(SupervisorLog::class)->write('daily_digest', 'daily_digest', ['recipient_id' => $for->identifier(), 'bullets' => ['- '.$line], 'source' => 'template'], language: 'en');
+    $digest($viewer, 'old line of the viewer');
+    $digest($viewer, 'new line of the viewer');
+    $digest($other, 'line of another person');   // the newest digest of the company
+
+    expect(supervisorPage($s, $viewer)['digest']['bullets'])->toBe(['- new line of the viewer'])
+        ->and(supervisorPage($s, $other)['digest']['bullets'])->toBe(['- line of another person'])
+        ->and(supervisorPage($s, $without)['digest'])->toBeNull();
+});
+
 it('the hidden alert names no department when the ticket has none, and never the department of the RG queue to a person without the RG key', function () {
     $s = supervisorPageScene();
     $rgDepartment = (string) DB::table('queues')->where('is_rg', true)->value('department_id');

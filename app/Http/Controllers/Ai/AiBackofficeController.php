@@ -554,15 +554,25 @@ final class AiBackofficeController extends Controller
                 $feed[] = ['kind' => 'sentiment', 'at' => $row->created_at, 'title' => $tr('sentiment_title', []),
                     'body' => $tr('sentiment_body', ['sentiment' => self::s($payload['sentiment'] ?? ''), 'intent' => self::s($payload['intent'] ?? '—'), 'holder' => is_string($holder) ? $tr('holder_named', ['name' => $holder]) : $tr('holder_none', [])]),
                     'conversation_id' => $row->conversation_id, 'holder' => is_string($holder) ? $holder : null];
-            } elseif ($row->action === 'daily_digest' && $digest === null) {
-                $bullets = is_array($payload['bullets'] ?? null) ? array_values(array_filter($payload['bullets'], 'is_string')) : [];
-                $digest = ['at' => $row->created_at, 'bullets' => $bullets, 'language' => $row->language ?? 'en', 'source' => self::s($payload['source'] ?? 'template')];
             } elseif ($row->action === 'qa_prescore' && count($qa) < 10) {
                 $ticket = is_string($row->ticket_id) ? DB::table('tickets as tk')->leftJoin('users as u', 'u.id', '=', 'tk.assignee_id')->where('tk.id', $row->ticket_id)->first(['tk.number', 'u.name']) : null;
                 $qa[] = ['ticket_id' => (string) $row->ticket_id, 'ticket_number' => is_object($ticket) && is_numeric($ticket->number) ? (int) $ticket->number : null,
                     'score' => is_numeric($payload['score'] ?? null) ? (int) $payload['score'] : null, 'flags' => is_array($payload['flags'] ?? null) ? array_values(array_filter($payload['flags'], 'is_string')) : [],
                     'rubric_version' => is_scalar($payload['rubric_version'] ?? null) ? (string) $payload['rubric_version'] : null, 'at' => $row->created_at, 'agent' => is_object($ticket) && is_string($ticket->name) ? $ticket->name : null];
             }
+        }
+
+        // Doc 09 FR-17: the digest is written "per manager scope", for one recipient. The page shows the viewer's own.
+        /** @var object{response_payload: ?string, language: ?string, created_at: string}|null $own */
+        $own = DB::table('ai_decisions')->where('surface', 'supervisor')->where('action', 'daily_digest')
+            ->whereRaw("response_payload->>'recipient_id' = ?", [$user->identifier()])
+            ->whereRaw("created_at >= clock_timestamp() - interval '7 days'")   // daily; without a bound a person with no digest reads the whole log
+            ->orderByDesc('created_at')
+            ->first(['response_payload', 'language', DB::raw('created_at::text AS created_at')]);
+        if ($own !== null) {
+            $payload = (array) json_decode($own->response_payload ?? '', true);
+            $bullets = is_array($payload['bullets'] ?? null) ? array_values(array_filter($payload['bullets'], 'is_string')) : [];
+            $digest = ['at' => $own->created_at, 'bullets' => $bullets, 'language' => $own->language ?? 'en', 'source' => self::s($payload['source'] ?? 'template')];
         }
 
         $rg = null;
