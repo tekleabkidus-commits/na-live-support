@@ -84,8 +84,10 @@ final class LaneWorker
     /**
      * One round-robin cycle over every active lane. Returns attempted sends.
      *
-     * @param  (Closure(): void)|null  $beforeEachLane  `lanes:work` looks here whether it still is the
-     *                                                  only worker of its tenant; it throws when not
+     * @param  (Closure(): bool)|null  $beforeEachLane  `lanes:work` looks here whether it still is the
+     *                                                  only worker of its tenant; it throws when not.
+     *                                                  False: it is asked to stop, and the round ends
+     *                                                  before the next chat
      * @param  (Closure(): CarbonImmutable)|null  $clock  the time of an answer: a round can take long, and a wait
      *                                                    counts from the answer. Without it `$now` is that time.
      */
@@ -94,7 +96,9 @@ final class LaneWorker
         $attempts = 0;
 
         foreach ($this->lanes->activeLanes() as $conversationId) {
-            $beforeEachLane?->__invoke();
+            if ($beforeEachLane !== null && ! $beforeEachLane()) {
+                break;
+            }
             $attempts += $this->processLane($conversationId, $now, $clock ?? static fn (): CarbonImmutable => $now) ? 1 : 0;
         }
 
