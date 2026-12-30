@@ -78,11 +78,11 @@ final class AiOrchestrator
     private function run(string $task, array $messages, ?callable $onDelta, ?SwitchScope $scope): array
     {
         if ($scope === null) {
-            return $this->call($task, $messages, $onDelta);
+            return $this->call($task, $messages, $onDelta, null);
         }
         $this->switches->demand($scope);
         try {
-            return $this->call($task, $messages, $onDelta);
+            return $this->call($task, $messages, $onDelta, $scope);
         } finally {
             $this->switches->demand($scope); // also after a failed call: the caller has a way out for that too
         }
@@ -93,7 +93,7 @@ final class AiOrchestrator
      * @param  callable(string): void|null  $onDelta
      * @return array{response: ProviderResponse, provider: string, model: string, latency_ms: int}
      */
-    private function call(string $task, array $messages, ?callable $onDelta): array
+    private function call(string $task, array $messages, ?callable $onDelta, ?SwitchScope $scope): array
     {
         $definition = TaskCatalog::definition($task);
 
@@ -112,6 +112,11 @@ final class AiOrchestrator
 
             if ($this->breaker->isOpen($provider)) {
                 continue;
+            }
+
+            // AC-08: the provider before this one took its time to fail; the switch is asked again.
+            if ($lastFailure !== null && $scope !== null) {
+                $this->switches->demand($scope);
             }
 
             $started = microtime(true);
@@ -180,11 +185,11 @@ final class AiOrchestrator
     public function executeEmbeddings(array $inputs, ?SwitchScope $scope = null): array
     {
         if ($scope === null) {
-            return $this->embed($inputs);
+            return $this->embed($inputs, null);
         }
         $this->switches->demand($scope);
         try {
-            return $this->embed($inputs);
+            return $this->embed($inputs, $scope);
         } finally {
             $this->switches->demand($scope);
         }
@@ -194,7 +199,7 @@ final class AiOrchestrator
      * @param  list<string>  $inputs
      * @return list<list<float>>
      */
-    private function embed(array $inputs): array
+    private function embed(array $inputs, ?SwitchScope $scope): array
     {
         if ($this->quota->admit() === 'exhausted') {
             throw new AiQuotaExhausted('daily AI token quota exhausted (reserve mode) — no embeddings (EC-12)');
@@ -204,6 +209,9 @@ final class AiOrchestrator
         foreach ($this->routingFor('embeddings') as $hop) {
             if ($this->breaker->isOpen($hop['provider'])) {
                 continue;
+            }
+            if ($lastFailure !== null && $scope !== null) {
+                $this->switches->demand($scope); // see call()
             }
             try {
                 $response = $this->providers->driver($hop['provider'], 30)->embeddings([

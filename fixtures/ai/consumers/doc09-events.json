@@ -20,6 +20,18 @@
       "consumer": "Doc09/Ocr",
       "schema_version": 1,
       "reads": ["tenant_id", "message_id", "index", "storage_key"]
+    },
+    {
+      "event": "message.canceled",
+      "consumer": "Doc09/StoppedAnswer",
+      "schema_version": 1,
+      "reads": ["message_id", "reason"]
+    },
+    {
+      "event": "message.failed",
+      "consumer": "Doc09/StoppedAnswer",
+      "schema_version": 1,
+      "reads": ["message_id", "reason"]
     }
   ]
 }

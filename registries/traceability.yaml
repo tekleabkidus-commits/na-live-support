@@ -2315,6 +2315,8 @@ entries:
       That the WORK asks the switches: tests/Feature/Ai/SwitchesObeyedTest.php —
       every switch against the real tasks of all three surfaces on two bots and
       another channel, at the start and again when the answer is there.
+      An answer that waits in the sending line when the switch goes OFF, its customer,
+      and every provider of a chain: tests/Feature/Ai/WaitingAnswerAfterOffTest.php.
   - ac_ref: "Doc09 AC-09"
     suite_path: tests/Feature/Ai/FailoverDrillTest.php
     type: automated

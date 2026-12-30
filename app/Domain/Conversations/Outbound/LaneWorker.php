@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Conversations\Outbound;
 
+use App\Domain\Ai\KillSwitch\WaitingAnswers;
 use App\Domain\Conversations\Adapters\AdapterRegistry;
 use App\Domain\Conversations\Adapters\ChannelContext;
 use App\Domain\Conversations\Adapters\DeliverablePayload;
@@ -76,6 +77,7 @@ final class LaneWorker
         private readonly AuditLogger $audit,
         private readonly ChannelHealthTracker $health,
         private readonly CustomerSendGuard $customerGuard,
+        private readonly WaitingAnswers $answers,
     ) {}
 
     /**
@@ -166,6 +168,21 @@ final class LaneWorker
             // blind risks a double delivery; SendingReconciler, which `lanes:work` runs,
             // decides (SS-04, ADR 0025). Until then the lane holds — out-of-order
             // prevention outranks throughput (FR-15).
+            return false;
+        }
+
+        // Doc 09 AC-08: a generated answer that waited here while the chatbot was switched off does
+        // not go. Asked in every cycle, so also between two tries, and right before the send.
+        // HandOverStoppedAnswer then takes the customer to a person.
+        if ($this->answers->stops($message, $conversation)) {
+            $this->machine->transition(
+                $message,
+                $state === 'queued' ? DeliveryState::Canceled : DeliveryState::FailedFinal,
+                ['reason' => WaitingAnswers::STOPPED] + ($message->delivery_error ?? []),
+                WaitingAnswers::STOPPED,
+            );
+            $this->takeOutIf($isHead, $conversationId, $message);
+
             return false;
         }
 
@@ -314,14 +331,15 @@ final class LaneWorker
     }
 
     /**
-     * An earlier part will not be sent on its own. Canceled: the rest is canceled with it.
+     * An earlier part will not be sent on its own. Canceled, or stopped by the chatbot's switch:
+     * the rest is canceled with it.
      * Failed: the lane holds, up to FR-15's cap, for somebody to press retry; after that the
      * later parts LEAVE the lane, still `queued`, so newer replies can go. RetryOutbound
      * brings them back. They never go out with a hole in the text.
      */
     private function waitBehind(string $conversationId, Message $earlier, Message $head, CarbonImmutable $now): bool
     {
-        if ($earlier->delivery_state === DeliveryState::Canceled->value) {
+        if ($earlier->delivery_state === DeliveryState::Canceled->value || ($earlier->delivery_error['reason'] ?? null) === WaitingAnswers::STOPPED) {
             $this->machine->transition(
                 $head,
                 $head->delivery_state === DeliveryState::Queued->value ? DeliveryState::Canceled : DeliveryState::FailedFinal,

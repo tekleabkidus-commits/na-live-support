@@ -225,8 +225,9 @@ final class ConsumerRegistry
         //    mark) and queued (a reply sent again, or a newer one, takes the mark off) and canceled (brings it back).
         'message.queued' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'message.delivered' => [ConversationSignalConsumer::class],
-        'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
-        'message.canceled' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
+        // Doc 09 FR-18: HandOverStoppedAnswer takes the customer of an answer that Chatbot OFF stopped to a person.
+        'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class, \App\Jobs\Ai\HandOverStoppedAnswer::class],
+        'message.canceled' => [ConversationSignalConsumer::class, ListProjectorConsumer::class, \App\Jobs\Ai\HandOverStoppedAnswer::class],
         'message.edited' => [ConversationSignalConsumer::class],
         'message.deleted' => [ConversationSignalConsumer::class],
         'note.added' => [ConversationSignalConsumer::class],
