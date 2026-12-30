@@ -230,6 +230,8 @@ final class ConsumerRegistry
         'message.edited' => [ConversationSignalConsumer::class],
         'message.deleted' => [ConversationSignalConsumer::class],
         'note.added' => [ConversationSignalConsumer::class],
+        // Doc 04 FR-15: the reply that newer ones may pass says so in the open conversation.
+        'conversation.lane_skipped' => [ConversationSignalConsumer::class],
     ];
 
     /** @return list<class-string<OutboxConsumer>> */

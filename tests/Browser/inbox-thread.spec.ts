@@ -102,11 +102,12 @@ test('Doc 04 FR-13: a reply that is still being retried says "Retrying…" and h
     await page.route(/\/inbox\/thread\/[0-9a-f-]{36}(\?.*)?$/, async (route) => {
         const response = await route.fetch();
         const body = (await response.json()) as {
-            messages: { body: string | null; delivery_state: string | null }[];
+            messages: { body: string | null; delivery_state: string | null; set_aside: boolean }[];
         };
         for (const message of body.messages) {
             if (message.body?.startsWith('Thank you for the receipt.')) {
                 message.delivery_state = 'failed_retryable';
+                message.set_aside = true; // Doc 04 FR-15: newer replies may pass it
             }
         }
         await route.fulfill({ response, json: body });
@@ -123,9 +124,13 @@ test('Doc 04 FR-13: a reply that is still being retried says "Retrying…" and h
     );
     await expect(retrying).not.toContainText('Failed');
     await expect(retrying.locator('[data-role="retry"]')).toHaveCount(0);
+    await expect(retrying.locator('[data-role="set-aside"]')).toHaveText(
+        'A stuck message was set aside so newer replies could send; it will keep retrying.',
+    );
 
     await expect(failed.getByRole('img', { name: 'Failed', exact: true })).toHaveText('⚠ Failed');
     await expect(failed.locator('[data-role="retry"]')).toHaveText('Send again');
+    await expect(page.locator('[data-role="set-aside"]')).toHaveCount(1);
 });
 
 test('FR-14: ticket boundary ("#4800 closed · #4801 opened"), the AC-08 handoff card (collapsible, AI-accented, "customer already saw"), bulk-collapsed system events, the note bubble, axe-clean', async ({
