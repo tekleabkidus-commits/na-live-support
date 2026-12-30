@@ -6,6 +6,7 @@ namespace App\Jobs\Ai;
 
 use App\Domain\Ai\Pipeline\InboundClassification;
 use App\Domain\Ai\Pipeline\TicketlessSweep;
+use App\Domain\Ai\Rg\RgLanding;
 use App\Domain\Conversations\Inbound\CustomerBurst;
 use App\Domain\Conversations\Inbound\MessageTurnLock;
 use App\Jobs\OutboxConsumer;
@@ -26,7 +27,8 @@ use Illuminate\Support\Facades\DB;
  * and finds its message already carries a decision for this event's
  * message (the message_id-keyed existence check below), and a superseded
  * message stays superseded however often it is asked (CustomerBurst reads
- * stored rows only).
+ * stored rows only). One decision is looked at twice: a responsible-gaming
+ * override that was decided and not finished is finished (RgLanding).
  */
 final class ClassifyInboundMessage extends OutboxConsumer
 {
@@ -61,20 +63,38 @@ final class ClassifyInboundMessage extends OutboxConsumer
         }
 
         // One worker at a time per message: "is it decided?" and "decide it" are one step.
-        $ran = MessageTurnLock::run($messageId, function () use ($classification, $messageId): void {
+        $unfinished = null;
+        $ran = MessageTurnLock::run($messageId, function () use ($classification, $messageId, &$unfinished): void {
             // C-09: a redelivered event whose message already produced a
             // classification decision changes nothing. A rule's refresh row (P-CLS)
             // is not that decision: it executed no route, so it answered nobody.
+            /** @var object{id: string, action: ?string, conversation_id: ?string}|null $already */
             $already = DB::table('ai_decisions')
                 ->where('message_id', $messageId)
                 ->where('task', 'classify_message')
                 ->whereNull('request_payload->refresh')
-                ->exists();
+                ->orderBy('created_at')->orderBy('id')
+                ->first(['id', 'action', 'conversation_id']);
 
-            if (! $already && (! $this->onlyIfStillWaiting || TicketlessSweep::stillWaits($messageId))) {
+            if ($already !== null) {
+                // Decided is not done: the try before this one can have stopped in the middle of the
+                // responsible-gaming route (FR-13). Then the stored decision is carried out.
+                if ($already->action === 'rg_override' && $already->conversation_id !== null && ! app(RgLanding::class)->complete($already->id, $already->conversation_id)) {
+                    $unfinished = $already->id;
+                }
+
+                return;
+            }
+
+            if (! $this->onlyIfStillWaiting || TicketlessSweep::stillWaits($messageId)) {
                 $classification->classify($messageId);
             }
         });
+
+        // After the lock is given back: that job takes it itself, and has tries of its own.
+        if (is_string($unfinished)) {
+            ResumeHandoff::dispatch($unfinished);
+        }
 
         // Another copy is at work on this message. Look again when it is done; it will
         // have decided, and this one then changes nothing.

@@ -7,6 +7,7 @@ namespace App\Domain\Automation\Ai;
 use App\Domain\Ai\Chatbot\ContextBuilder;
 use App\Domain\Ai\Chatbot\OutputGuard;
 use App\Domain\Ai\Copilot\ComposerActions;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Pipeline\InboundClassification;
 use App\Domain\Ai\Prompt\LayeredAssembly;
@@ -55,7 +56,7 @@ final class AutomationAiTasks
         }
         $context = $this->contextBuilder->build(self::str($conversation->getAttribute('customer_id')), $language, $window);
         $assembled = $this->assembly->assemble('summarize_thread', ComposerActions::SUMMARIZE_TEMPLATE, $context);
-        $result = $this->orchestrator->execute('summarize_thread', $assembled['messages']);
+        $result = $this->orchestrator->execute('summarize_thread', $assembled['messages'], SwitchScope::conversation('copilot', $conversation));
         $summary = $this->guarded($result['response'], trim((string) $result['response']->content));
 
         $note = $this->notes->addSystemNote($conversation, (string) __('workflow.ai_task.summary_note', ['summary' => $summary]));
@@ -82,7 +83,7 @@ final class AutomationAiTasks
         $template = sprintf(ComposerActions::TRANSLATE_TEMPLATE, self::LANGUAGE_NAMES[$target], $target);
         $context = $this->contextBuilder->build(self::str($conversation->getAttribute('customer_id')), $target, [['role' => 'user', 'content' => $last->body]]);
         $assembled = $this->assembly->assemble('translate', $template, $context, [], keepReferences: true);
-        $result = $this->orchestrator->execute('translate', $assembled['messages']);
+        $result = $this->orchestrator->execute('translate', $assembled['messages'], SwitchScope::conversation('copilot', $conversation));
         $text = $this->guarded($result['response'], trim((string) $result['response']->content));
 
         $note = $this->notes->addSystemNote($conversation, (string) __('workflow.ai_task.translation_note', ['language' => self::LANGUAGE_NAMES[$target], 'text' => $text]));

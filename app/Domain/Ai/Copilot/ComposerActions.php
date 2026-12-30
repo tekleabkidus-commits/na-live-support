@@ -6,6 +6,7 @@ namespace App\Domain\Ai\Copilot;
 
 use App\Domain\Ai\Chatbot\ContextBuilder;
 use App\Domain\Ai\Chatbot\OutputGuard;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Pipeline\Thresholds;
 use App\Domain\Ai\Prompt\LayeredAssembly;
@@ -169,7 +170,7 @@ final class ComposerActions
 
         $started = microtime(true);
         try {
-            $result = $this->call('draft_reply', $assembled['messages'], $stream);
+            $result = $this->call($conversation, 'draft_reply', $assembled['messages'], $stream);
         } catch (AllProvidersExhausted|AiQuotaExhausted $e) {
             return $this->degraded('draft_reply', $agentId, $conversationId, $anchorId, $language, $e, $kb);
         }
@@ -186,7 +187,7 @@ final class ComposerActions
             $repair = $assembled['messages'];
             $repair[] = ['role' => 'system', 'content' => 'Your previous output was not the required JSON object. Return ONLY {"text":"...","citations":[...],"confidence":0..1}.'];
             try {
-                $result = $this->call('draft_reply', $repair, $stream?->restartAnd());
+                $result = $this->call($conversation, 'draft_reply', $repair, $stream?->restartAnd());
             } catch (AllProvidersExhausted|AiQuotaExhausted $e) {
                 return $this->degraded('draft_reply', $agentId, $conversationId, $anchorId, $language, $e, $kb);
             }
@@ -283,7 +284,7 @@ final class ComposerActions
 
         $started = microtime(true);
         try {
-            $result = $this->call('summarize_thread', $assembled['messages'], $stream);
+            $result = $this->call($conversation, 'summarize_thread', $assembled['messages'], $stream);
         } catch (AllProvidersExhausted|AiQuotaExhausted $e) {
             return $this->degraded('summarize_thread', $agentId, $conversationId, null, $language, $e);
         }
@@ -328,7 +329,7 @@ final class ComposerActions
 
         $started = microtime(true);
         try {
-            $result = $this->call($task, $assembled['messages'], $stream);
+            $result = $this->call($conversation, $task, $assembled['messages'], $stream);
         } catch (AllProvidersExhausted|AiQuotaExhausted $e) {
             return $this->degraded($task, $agentId, $conversationId, null, $language, $e);
         }
@@ -344,7 +345,7 @@ final class ComposerActions
                 implode(', ', $verdict['extra']),
             )];
             try {
-                $result = $this->call($task, $repair, $stream?->restartAnd());
+                $result = $this->call($conversation, $task, $repair, $stream?->restartAnd());
             } catch (AllProvidersExhausted|AiQuotaExhausted $e) {
                 return $this->degraded($task, $agentId, $conversationId, null, $language, $e);
             }
@@ -378,12 +379,13 @@ final class ComposerActions
      * @param  list<array{role: string, content: string}>  $messages
      * @return array{response: ProviderResponse, provider: string, model: string, latency_ms: int}
      */
-    private function call(string $task, array $messages, ?CopilotStream $stream): array
+    private function call(Conversation $conversation, string $task, array $messages, ?CopilotStream $stream): array
     {
+        $scope = SwitchScope::conversation('copilot', $conversation);
         if ($stream === null) {
-            return $this->orchestrator->execute($task, $messages);
+            return $this->orchestrator->execute($task, $messages, $scope);
         }
-        $result = $this->orchestrator->executeStreaming($task, $messages, static fn (string $delta) => $stream->delta($delta));
+        $result = $this->orchestrator->executeStreaming($task, $messages, static fn (string $delta) => $stream->delta($delta), $scope);
         $stream->close();
 
         return $result;
