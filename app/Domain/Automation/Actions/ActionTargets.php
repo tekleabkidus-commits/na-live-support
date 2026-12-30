@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Automation\Actions;
+
+use App\Support\Database\OwnRow;
+use InvalidArgumentException;
+
+/**
+ * Doc 12 FR-03, C-10: the rows that the actions of a rule name are looked up when the rule is saved. An action without
+ * a target stays possible in a draft (FR-07); it fails on its own when the rule runs.
+ */
+final class ActionTargets
+{
+    /** action type => key => [table, word for the refusal] */
+    private const NAMED = [
+        'assign' => ['queue_id' => ['queues', 'queue'], 'assignee_id' => ['users', 'person']],
+        'transfer_department' => ['department_id' => ['departments', 'department'], 'queue_id' => ['queues', 'queue']],
+        'escalate' => ['target_id' => ['users', 'person']],
+        'notify' => ['user_ids' => ['users', 'person'], 'role_ids' => ['roles', 'role']],
+        'webhook_out' => ['destination_id' => ['automation_webhook_destinations', 'destination']],
+        'send_macro_reply' => ['macro_id' => ['macros', 'macro']],
+    ];
+
+    /**
+     * What the rule names already is not asked again: a queue that was deleted since must not stop an edit of the name.
+     *
+     * @param  array<array-key, mixed>  $actions
+     * @param  array<array-key, mixed>  $already  the actions of the rule before this edit
+     */
+    public static function assertKnown(array $actions, array $already = []): void
+    {
+        $known = self::named($already);
+        foreach (self::named($actions) as $key => [$table, $word, $id]) {
+            if (! isset($known[$key]) && ! OwnRow::exists($table, $id)) {
+                throw new InvalidArgumentException('unknown '.$word);
+            }
+        }
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $actions
+     * @return array<string, array{0: string, 1: string, 2: mixed}>
+     */
+    private static function named(array $actions): array
+    {
+        $named = [];
+        foreach ($actions as $action) {
+            $type = is_array($action) && is_string($action['type'] ?? null) ? $action['type'] : '';
+            foreach (self::NAMED[$type] ?? [] as $field => [$table, $word]) {
+                foreach ((array) ($action[$field] ?? []) as $id) {
+                    if ($id !== '' && $id !== null) {
+                        $named[$table.':'.(is_scalar($id) ? (string) $id : 'not an id')] = [$table, $word, $id];
+                    }
+                }
+            }
+        }
+
+        return $named;
+    }
+}
