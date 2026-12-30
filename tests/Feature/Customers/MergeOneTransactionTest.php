@@ -6,12 +6,14 @@ use App\Domain\Conversations\Adapters\InboundSender;
 use App\Domain\Conversations\Adapters\NormalizedInbound;
 use App\Domain\Conversations\Inbound\InboundPersister;
 use App\Domain\Conversations\Messages\MessageKind;
+use App\Domain\Conversations\Outbound\ComposeOutbound;
 use App\Domain\Customers\Identity\UnlinkIdentity;
 use App\Domain\Customers\Merge\CustomerMerge;
 use App\Domain\Customers\Merge\MergeNotDone;
 use App\Domain\Customers\Merge\UnmergeCustomer;
 use App\Domain\Org\Seeding\OrganizationSeeder;
 use App\Events\Conversations\RealtimePush;
+use App\Models\Conversation;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\Events\OutboxRelay;
@@ -506,6 +508,66 @@ it('a message in a known chat at the same moment waits, is stored once and belon
         endScene($s);
     }
 });
+
+it('a message that has its chat already does not stand against a merge, an undo or an unlink: they wait, and nothing is taken back', function (string $act): void {
+    $s = oneMergeScene();
+    try {
+        [$run] = $act === 'merge' ? [fn () => oneMerge($s)] : separation($s, $act);
+        $other = inAnotherProcess($s, 'message', ['user' => 'user-b', 'bot' => 'fixture_bot', 'stand_after_sql' => 'update "conversations" set "last_customer_message_at"', 'until' => 'somebody waits']);
+        $other->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'standing'));
+        $before = seenFromOutside($s)['chats'][$s->chat];
+        $takenBack = 0;
+        Event::listen(TransactionRolledBack::class, function () use (&$takenBack): void {
+            $takenBack++;
+        });
+
+        $run();
+
+        $answer = itsAnswer($other);
+        expect($answer)->not->toHaveKey('error')->toHaveKey('waited', true)
+            ->and($takenBack)->toBe(0, 'the two waited for each other')
+            ->and(namedFor($answer))->toBe([$before])
+            ->and(seenFromOutside($s)['chats'][$s->chat])->not->toBe($before);
+    } finally {
+        endScene($s);
+    }
+})->with(['merge', 'undo', 'unlink']);
+
+it('an incoming message and a reply that is sent in the same chat do not wait for each other — whoever comes first', function (string $first): void {
+    $s = oneMergeScene();
+    try {
+        Queue::fake();
+        $message = ['user' => 'user-b', 'bot' => 'fixture_bot'];
+        $send = fn (): string => app(ComposeOutbound::class)->compose(Conversation::query()->findOrFail($s->chat), 'agent', $s->actor, 'text', 'fixture: a reply', 'fixture-'.uniqid())->identifier();
+        $answer = null;
+        if ($first === 'the message') {
+            $other = inAnotherProcess($s, 'message', $message + ['stand_after_sql' => 'update "conversations" set "last_customer_message_at"', 'until' => 'somebody waits']);
+            $other->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'standing'));
+            $send();
+            expect($other->isRunning())->toBeTrue('the reply waited for the message');
+            $answer = itsAnswer($other);
+        } else {
+            $waited = false;
+            DB::listen(function ($query) use ($s, $message, &$answer, &$waited): void {
+                if ($answer === null && str_contains($query->sql, 'insert into "messages"')) {
+                    $answer = [];
+                    $other = inAnotherProcess($s, 'message', $message);
+                    while ($other->isRunning() && ! $waited) {
+                        $waited = somebodyWaits();
+                    }
+                    expect($waited)->toBeFalse('the message waited for the reply');
+                    $answer = itsAnswer($other);
+                }
+            });
+            $send();
+        }
+
+        expect($answer)->toHaveKey('id')->not->toHaveKey('error')
+            ->and(DB::connection('pgsql_platform')->table('messages')->where('conversation_id', $s->chat)->orderBy('direction')->pluck('direction')->all())->toBe(['in', 'out']);
+    } finally {
+        endScene($s);
+    }
+})->with(['the message', 'the reply']);
 
 it('a message in a known chat that waits for an undo or an unlink names the profile that has the chat then', function (string $act): void {
     $s = oneMergeScene();

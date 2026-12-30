@@ -827,6 +827,8 @@ show nothing. The time of NFR-02 at the formal size stays with Doc 19.
 - **A message that waits for a merge, an undo or an unlink belongs to the profile that is right after it.** A new chat asks
   again whose account it is. In a chat that exists, the message and its events name the profile that has the chat then (the
   counts, the conditions of automation rules and the AI decision log use that name), and a block made meanwhile counts.
+  For this a message locks its chat first and writes after that. Tested with two sessions: a merge, an undo and an unlink wait
+  for it and nothing is taken back; a reply that is sent in the same chat and the message do not wait for each other.
 - **A pinned note does not stop an undo.** The note that was pinned before the merge is the pinned one again; another pin on
   the same profile is taken off, and the note itself stays.
 - **A new ticket takes the chat first and then its number**, like a split. Before, the two could wait for each other.
