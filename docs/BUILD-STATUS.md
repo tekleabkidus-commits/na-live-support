@@ -586,12 +586,19 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
 **Now**
 - **The flag of a lost agent's ticket ends** when the agent is back, when somebody else gets the ticket, when it goes back to the queue, and when
   it is resolved or closed. Before, with automatic return switched off, it stayed. The flag of an orphaned ticket ends when somebody takes the
-  ticket, when it is transferred, resolved or closed. What happened before the flag does not end it, however late the event arrives.
+  ticket, when a supervisor transfers it, and when it is resolved or closed. What happened before the flag does not end it, however late the event
+  arrives.
+- **A ticket that a lost agent gets** (given to them, or back after an undone merge or spam mark) starts their rescue timer when none is running.
 - **The Rescue list follows the flag at once:** the flag ends before the ticket's lists are read again.
 - **A courtesy hold that ends** leaves a ticket alone that was resolved or closed meanwhile (it keeps its agent, so a new reopening finds them), and
   asks "is the agent back?" once more while it holds the ticket's row.
 
-**Known limit.** A flag that was left over before this repair ends with the next of these events, not by itself.
+**Known limits**
+- A flag that was left over before this repair ends with the next of these events, not by itself.
+- An orphaned ticket that a rule or a restructuring puts into a live queue keeps its flag until somebody takes it (as before this repair).
+- An orphaned ticket whose merge or spam mark is undone comes back to Unassigned without its flag.
+
+**Proven:** `RescueTest`, `ReopenHoldTest`, `ScheduledRunsAloneTest`; each rule was taken out once, and a test turned red.
 
 ## A SCHEDULED STEP IS TAKEN ONCE BY THE WRITE ITSELF, AND A RULE IS CHECKED WHEN IT IS SAVED (2026-12-30; Doc 12 §8/FR-01/FR-03, Doc 11 FR-16a/EC-08, Doc 01 T-05; not a document close-out)
 

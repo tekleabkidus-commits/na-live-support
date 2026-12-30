@@ -9,6 +9,7 @@ use App\Domain\Inbox\Status\AgentStatus;
 use App\Domain\Org\Seeding\OrganizationSeeder;
 use App\Domain\Routing\Reopen\CourtesyHold;
 use App\Domain\Routing\Rescue\HeartbeatRescue;
+use App\Domain\Routing\Rescue\RescueFlags;
 use App\Domain\Routing\Rescue\RescueTimers;
 use App\Domain\Sla\Instances\StageLifecycle;
 use App\Domain\Sms\Gateways\FixtureGatewaySeeder;
@@ -23,6 +24,7 @@ use App\Models\Ticket;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Timers\DueSet;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -220,6 +222,24 @@ it('a ticket goes back also while somebody writes a row that only names it', fun
         cleanupTenants([$scene['tenant']]);
     }
 })->with([HeartbeatRescue::KIND, CourtesyHold::KIND]);
+
+it('"the agent is back" waits for the sweep that is writing a flag of theirs', function (): void {
+    $scene = ticketsOfALostAgent(HeartbeatRescue::KIND);
+    commitFixtures();
+    $sweep = DB::connection('pgsql_platform');
+    $sweep->beginTransaction();
+    $sweep->select('SELECT 1 FROM tickets WHERE id = ? FOR NO KEY UPDATE', [$scene['tickets'][0]->identifier()]);
+    DB::connection('pgsql')->statement("SET lock_timeout = '300ms'");
+
+    try {
+        // Without the wait it would read past the flag that is not committed yet, and nobody would end that one.
+        expect(fn () => app(RescueFlags::class)->agentIsBack($scene['agent']->identifier()))->toThrow(QueryException::class, 'lock timeout');
+    } finally {
+        $sweep->rollBack();
+        DB::connection('pgsql')->statement('RESET lock_timeout');
+        cleanupTenants([$scene['tenant']]);
+    }
+});
 
 it('an agent who comes back while the sweep is at work keeps what is left', function (): void {
     $scene = ticketsOfALostAgent(HeartbeatRescue::KIND, 3);

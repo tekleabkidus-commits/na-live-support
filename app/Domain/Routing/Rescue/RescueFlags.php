@@ -8,6 +8,7 @@ use App\Domain\Inbox\ReadModels\SystemViews;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
+use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -24,6 +25,8 @@ final class RescueFlags
         private readonly TenantContext $context,
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly RescueTimers $timers,
+        private readonly SettingsRepository $settings,
     ) {}
 
     public function live(string $ticketId): ?string
@@ -66,7 +69,7 @@ final class RescueFlags
             // Somebody has it now, or it is back in the queue: then only "orphaned" still waits for a place.
             'ticket.assigned' => is_string($payload['new_assignee_id'] ?? null) ? ['heartbeat_lost', 'orphaned'] : ['heartbeat_lost'],
             'ticket.assignee_deactivated' => ['heartbeat_lost'],
-            'ticket.transferred' => ['orphaned'],
+            'ticket.transferred' => ($payload['actor_type'] ?? null) === 'staff' ? ['orphaned'] : [], // a rule is no supervisor, and names no place
             'ticket.status_changed' => in_array($payload['new_status'] ?? null, SystemViews::OPEN_FAMILY, true) ? [] : ['heartbeat_lost', 'orphaned'],
             default => [],
         };
@@ -75,22 +78,63 @@ final class RescueFlags
                 ->whereIn('reason', $ended)->where('id', '<', $eventId)
                 ->update(['cleared_at' => DB::raw('clock_timestamp()')]);
         }
+
+        // Somebody has the ticket now, or has it again after an undo. When that agent is lost too, their timer may
+        // have run already: it must ask once more, or nobody hears of this ticket.
+        $given = match ($event) {
+            'ticket.assigned', 'ticket.spam_unmarked' => $payload['ticket_id'] ?? null,
+            'ticket.unmerged' => $payload['source_ticket_id'] ?? null,
+            default => null,
+        };
+        if (is_string($given)) {
+            $this->askAgainWhenLost($given);
+        }
+    }
+
+    private function askAgainWhenLost(string $ticketId): void
+    {
+        $holder = DB::table('tickets as t')->join('agent_statuses as a', 'a.user_id', '=', 't.assignee_id')
+            ->where('t.id', $ticketId)->whereIn('t.status', SystemViews::OPEN_FAMILY)
+            ->where('a.status', 'away')->where('a.reason', 'heartbeat_lost')->value('a.user_id');
+        $tenantId = $this->context->tenantId();
+        if (! is_string($holder) || $this->live($ticketId) !== null || $this->timers->score($tenantId, HeartbeatRescue::KIND, $holder) !== null) {
+            return;
+        }
+        $this->timers->arm($tenantId, HeartbeatRescue::KIND, $holder, $this->timers->now() + $this->minutes() * 60);
+    }
+
+    public function minutes(): int
+    {
+        $m = $this->settings->get('routing.rescue.minutes');
+
+        return is_numeric($m) ? max(1, (int) $m) : 10;
     }
 
     /**
      * The same amendment: the flags of a lost agent end when that agent is back.
      *
-     * @return list<string> the tickets whose flag ended
+     * Ticket by ticket, under the row the sweep holds while it writes a flag: without the wait this would read past
+     * a flag that is not committed yet.
+     *
+     * @return list<string> the tickets whose place in the lists has to be read again; also those of an earlier try
      */
     public function agentIsBack(string $userId): array
     {
-        /** @var list<string> $tickets */
-        $tickets = DB::table('rescue_flags as f')->join('tickets as t', 't.id', '=', 'f.ticket_id')
-            ->where('t.assignee_id', $userId)->where('f.reason', 'heartbeat_lost')->whereNull('f.cleared_at')
-            ->pluck('t.id')->all();
-        foreach ($tickets as $ticketId) {
-            $this->clear($ticketId);
+        $held = DB::table('tickets')->where('assignee_id', $userId)->whereIn('status', SystemViews::OPEN_FAMILY)->orderBy('id')->pluck('id')->all();
+        foreach ($held as $ticketId) {
+            DB::transaction(static function () use ($ticketId, $userId): void {
+                $stillTheirs = DB::table('tickets')->where('id', $ticketId)->where('assignee_id', $userId)->lock('FOR NO KEY UPDATE')->exists();
+                if ($stillTheirs) {
+                    DB::table('rescue_flags')->where('ticket_id', $ticketId)->where('reason', 'heartbeat_lost')->whereNull('cleared_at')
+                        ->update(['cleared_at' => DB::raw('clock_timestamp()')]);
+                }
+            });
         }
+
+        // The queue tries again within minutes when a list could not be written; by then the flag has ended already.
+        /** @var list<string> $tickets */
+        $tickets = DB::table('rescue_flags')->whereIn('ticket_id', $held)->where('reason', 'heartbeat_lost')
+            ->where('cleared_at', '>', DB::raw("clock_timestamp() - interval '15 minutes'"))->distinct()->pluck('ticket_id')->all();
 
         return $tickets;
     }

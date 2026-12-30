@@ -42,9 +42,7 @@ final class HeartbeatRescue
 
     public function minutes(): int
     {
-        $m = $this->settings->get('routing.rescue.minutes');
-
-        return is_numeric($m) ? max(1, (int) $m) : 10;
+        return $this->flags->minutes();
     }
 
     public function autoReturn(): bool

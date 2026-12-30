@@ -323,3 +323,97 @@ it('FR-16c: an orphaned ticket that goes back to nobody keeps its flag', functio
 
     expect(app(RescueFlags::class)->live($ticket->identifier()))->not->toBeNull();
 });
+
+/** The agent's heartbeat is gone, and the platform has noticed it. */
+function heartbeatLost(string $tenantId, App\Models\User $agent): void
+{
+    app(AgentStatus::class)->set($agent, 'online');
+    Redis::connection('volatile')->del(sprintf('t:%s:agent_heartbeat:%s', $tenantId, $agent->identifier()));
+    expect(app(AgentStatus::class)->current($agent->identifier())['reason'])->toBe('heartbeat_lost');
+}
+
+it('FR-16a: a ticket given to a second lost agent is asked for again, also when that agent\'s own visit came before the event', function (): void {
+    [$tenantId, , $admin, , $ticket] = flaggedTicket();
+    $second = ticketActor(['tickets.view', 'tickets.assign_self', 'tickets.status.change'], 'Fixture Second Lost');
+    heartbeatLost($tenantId, $second);
+    app(AssignTicket::class)->assign($ticket->fresh(), $second, $admin);
+    $assigned = relayOutboxRow('ticket.assigned');
+    expect(app(HeartbeatRescue::class)->visit($second->identifier())['flagged'])->toBe(0); // the first flag is still there
+
+    runListProjector($assigned);
+
+    expectOutOfRescue($ticket);
+    $timers = app(RescueTimers::class);
+    expect($timers->score($tenantId, HeartbeatRescue::KIND, $second->identifier()) - $timers->now())->toBeGreaterThan(9 * 60)->toBeLessThanOrEqual(10 * 60)
+        ->and(app(HeartbeatRescue::class)->visit($second->identifier())['flagged'])->toBe(1);
+});
+
+it('FR-16a: a ticket that comes back to a lost agent because something was undone is asked for again', function (string $event, Closure $do, Closure $undo): void {
+    [$tenantId, $payments, , $admin, $agent] = rescueScene();
+    $ticket = rescueTicketHeldBy($payments, $agent, $admin);
+    $other = rescueTicketHeldBy($payments, $agent, $admin);
+    DB::table('tickets')->where('id', $other->identifier())->update(['customer_id' => $ticket->customer_id]); // only one player's tickets merge
+    heartbeatLost($tenantId, $agent);
+    app(HeartbeatRescue::class)->visit($agent->identifier());
+    $actor = ticketActor(['tickets.merge', 'tickets.view', 'tickets.reopen', 'tickets.spam.mark'], 'Fixture Undo Role');
+    $do($ticket->fresh(), $other->fresh(), $actor);
+    runListProjector(relayOutboxRow('ticket.status_changed'));
+    expectOutOfRescue($ticket);
+
+    $undo($ticket->fresh(), $actor);
+    runListProjector(relayOutboxRow($event));
+
+    expect($ticket->fresh()->assignee_id)->toBe($agent->identifier())
+        ->and(app(RescueTimers::class)->score($tenantId, HeartbeatRescue::KIND, $agent->identifier()))->not->toBeNull()
+        ->and(app(HeartbeatRescue::class)->visit($agent->identifier())['flagged'])->toBe(1);
+})->with([
+    'a merge' => ['ticket.unmerged', fn ($ticket, $other, $actor) => app(App\Domain\Tickets\Merge\MergeTickets::class)->merge([$ticket], $other, $actor), fn ($ticket, $actor) => app(App\Domain\Tickets\Merge\UnmergeTicket::class)->unmerge($ticket, $actor)],
+    'a spam mark' => ['ticket.spam_unmarked', fn ($ticket, $other, $actor) => app(App\Domain\Tickets\Spam\SpamTicket::class)->mark($ticket, $actor, 'fixture'), fn ($ticket, $actor) => app(App\Domain\Tickets\Spam\SpamTicket::class)->unmark($ticket, $actor, 'fixture')],
+]);
+
+it('FR-16a: a running timer of the agent is not put off by a ticket that comes later', function (): void {
+    [$tenantId, $payments, , $admin, $agent] = rescueScene();
+    heartbeatLost($tenantId, $agent);
+    $soon = app(RescueTimers::class)->now() + 60;
+    app(RescueTimers::class)->arm($tenantId, HeartbeatRescue::KIND, $agent->identifier(), $soon);
+
+    rescueTicketHeldBy($payments, $agent, $admin);
+    runListProjector(relayOutboxRow('ticket.assigned'));
+
+    expect(app(RescueTimers::class)->score($tenantId, HeartbeatRescue::KIND, $agent->identifier()))->toBe($soon);
+});
+
+it('FR-16c: a supervisor\'s transfer ends the flag of an orphaned ticket, the transfer by a rule does not', function (bool $bySupervisor): void {
+    [, $payments] = rescueScene();
+    [, $conversation] = conversationFixture();
+    $ticket = app(CreateTicket::class)->create(new NewTicket($conversation, TicketSource::Agent, departmentId: $payments));
+    app(RescueFlags::class)->flag($ticket->identifier(), 'orphaned');
+    $elsewhere = (string) DB::table('departments')->where('id', '!=', $payments)->orderBy('id')->value('id');
+
+    $transfer = app(App\Domain\Tickets\Transfer\TransferTicket::class);
+    $bySupervisor
+        ? $transfer->transfer($ticket->fresh(), $elsewhere, ticketActor(['tickets.view', 'tickets.department.change'], 'Fixture Transfer Role'))
+        : $transfer->transferBySystem($ticket->fresh(), $elsewhere, 'fixture-rule');
+    runListProjector(relayOutboxRow('ticket.transferred'));
+
+    $bySupervisor ? expectOutOfRescue($ticket) : expect(app(RescueFlags::class)->live($ticket->identifier()))->not->toBeNull();
+})->with(['a supervisor' => true, 'a rule' => false]);
+
+it('EC-06: the flag ends when the account of the lost agent is switched off', function (): void {
+    [, , , $agent, $ticket] = flaggedTicket();
+
+    app(App\Domain\Tickets\Assignment\AssigneeDeactivated::class)->handBack($agent);
+    runListProjector(relayOutboxRow('ticket.assignee_deactivated'));
+
+    expectOutOfRescue($ticket);
+});
+
+it('C-09: "the agent is back" repairs the list also when an earlier try ended the flag and then failed', function (): void {
+    [, , , $agent, $ticket] = flaggedTicket();
+    app(AgentStatus::class)->set($agent, 'online');
+    app(RescueFlags::class)->agentIsBack($agent->identifier()); // the first try got this far
+
+    (new RescueConsumer(relayOutboxRow('agent.status_changed')))->handle(app(HeartbeatRescue::class), app(OrphanRescue::class), app(App\Domain\Routing\Reopen\CourtesyHold::class));
+
+    expectOutOfRescue($ticket);
+});
