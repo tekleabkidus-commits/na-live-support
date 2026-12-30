@@ -21,6 +21,7 @@ use App\Domain\Telegram\Window\WindowTracker;
 use App\Models\Conversation;
 use App\Models\TelegramBot;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\Adapters\FakeChannelAdapter;
@@ -311,6 +312,7 @@ it('FS-01: while replies older than an hour are still tried, the bot stays "down
         pollAndSweep($f['tenant']);
         expect(DB::connection('pgsql_platform')->table('messages')->where('tenant_id', $f['tenant'])->update(['created_at' => DB::raw("created_at - interval '61 minutes'")]))->toBe(6);
         foreach (range(1, 2) as $ignored) {
+            expect(app(HealthRollup::class)->evaluate($f['bot']))->toBe('down');
             $during = pollAndSweep($f['tenant']);
             expect($during['banner'])->toBe('down')->and($during['windows']['chat-quiet'])->toBe('open')->and(sayHealth($f))->toBe('down')
                 ->and(DB::table('telegram_bots')->where('id', $f['bot']->id)->value('health_status'))->toBe('down');
@@ -425,6 +427,21 @@ it('FS-01: when the cache loses the entry in an outage, the next poll pauses the
     }
 });
 
+it('FR-29: a health question that is not answered ends no outage of which only the row still knows', function (): void {
+    $f = healthBot();
+    healthMessages($f['tenant'], $f['bot']->id, 10, 0);
+    endedWindow($f, 'chat-quiet');
+    app(HealthRollup::class)->apply($f['bot'], 'down');
+    app('redis')->connection('volatile')->command('del', [healthKey($f)]);
+
+    try {
+        $polled = pollAndSweep($f['tenant'], answers: false);
+        expect($polled['banner'])->toBe('down')->and($polled['windows']['chat-quiet'])->toBe('open')->and(sayHealth($f))->toBe('down');
+    } finally {
+        cleanupTenants([$f['tenant']]);
+    }
+});
+
 it('A-22: sends that arrive while the share of failed replies is still high do not make the health go to and fro', function (): void {
     $f = healthBot();
     healthMessages($f['tenant'], $f['bot']->id, 10, 6); // 60 % of the last hour
@@ -454,6 +471,120 @@ it('FS-01: failed sends that are past do not count for the next streak', functio
 
     failedSends($f);
     expect(healthEvents())->toBe($told + 1)->and(sayHealth($f))->toBe('down');
+});
+
+it('FS-01: single failed sends with a long time between them still make a streak', function (): void {
+    $f = healthBot();
+    for ($i = 1; $i <= ChannelHealthTracker::DOWN_AFTER_FAILURES; $i++) {
+        expect(healthEvents())->toBe(0);
+        app(ChannelHealthTracker::class)->observeFailure('telegram', $f['bot']->id, DeliveryFailureReason::DeliveryUnknown); // final at once
+        app('redis')->connection('volatile')->command('hincrby', [healthKey($f), 'failed_at', -1200]);
+    }
+    expect(healthEvents())->toBe(1)->and(sayHealth($f))->toBe('down');
+});
+
+it('FR-29: the banner says "degraded" again after an outage between two polls, once', function (): void {
+    $f = healthBot();
+    healthMessages($f['tenant'], $f['bot']->id, 10, 2); // 20 %
+
+    try {
+        expect(pollAndSweep($f['tenant'])['banner'])->toBe('degraded');
+        failedSends($f);
+        app(ChannelHealthTracker::class)->observeSuccess('telegram', $f['bot']->id);
+        expect(pollAndSweep($f['tenant'])['banner'])->toBe('degraded')->and(healthEvents())->toBe(4); // degraded, down, healthy, degraded
+        app(ChannelHealthTracker::class)->observeSuccess('telegram', $f['bot']->id);
+        pollAndSweep($f['tenant']);
+        expect(healthEvents())->toBe(4);
+    } finally {
+        cleanupTenants([$f['tenant']]);
+    }
+});
+
+it('FS-01: when the "healthy" of a send was lost on its way, the next poll says it', function (): void {
+    $f = healthBot();
+    healthMessages($f['tenant'], $f['bot']->id, 10, 0);
+    failedSends($f, minutesAgo: 16);
+    app('redis')->connection('volatile')->command('hset', [healthKey($f), 'status', 'up', 'streak', 0]);
+
+    try {
+        expect(pollAndSweep($f['tenant'])['banner'])->toBe('healthy');
+    } finally {
+        cleanupTenants([$f['tenant']]);
+    }
+});
+
+it('A-22: a "down" that was never told is taken back without a second "healthy"', function (): void {
+    $f = healthBot();
+    healthMessages($f['tenant'], $f['bot']->id, 10, 0);
+    failedSends($f);
+    app(ChannelHealthTracker::class)->observeSuccess('telegram', $f['bot']->id);
+    app('redis')->connection('volatile')->command('hset', [healthKey($f), 'status', 'down']);
+    app(HealthRollup::class)->apply($f['bot'], 'healthy');
+
+    expect(sayHealth($f))->toBe('up')->and(healthEvents())->toBe(2); // down, healthy
+});
+
+it('FR-29: after a send has arrived, a health question that is not answered shows "degraded", not an old "down"', function (): void {
+    $f = healthBot();
+    healthMessages($f['tenant'], $f['bot']->id, 10, 0);
+    failedSends($f);
+
+    try {
+        pollAndSweep($f['tenant']);
+        app(ChannelHealthTracker::class)->observeSuccess('telegram', $f['bot']->id);
+        expect(pollAndSweep($f['tenant'], answers: false)['banner'])->toBe('degraded')
+            ->and(DB::table('telegram_bots')->where('id', $f['bot']->id)->value('health_status'))->toBe('degraded');
+    } finally {
+        cleanupTenants([$f['tenant']]);
+    }
+});
+
+it('FS-01: an answer of Telegram lets the waiting replies go in the next outage too, when the one before ended without a send', function (): void {
+    $f = healthBot();
+    $sends = app(ChannelHealthTracker::class);
+    failedSends($f, minutesAgo: 16);
+    $sends->observeAnswer('telegram', $f['bot']->id);
+    app(HealthRollup::class)->apply($f['bot'], 'degraded');
+    $before = $sends->recoveries('telegram', $f['bot']->id);
+
+    failedSends($f);
+    $sends->observeAnswer('telegram', $f['bot']->id);
+    $sends->observeAnswer('telegram', $f['bot']->id);
+    expect($sends->recoveries('telegram', $f['bot']->id))->toBe($before + 1);
+});
+
+it('FS-01: the pause does not run out in an outage that lasts longer than the entry in the cache', function (): void {
+    $f = healthBot();
+    app(HealthRollup::class)->apply($f['bot'], 'down');
+    app('redis')->connection('volatile')->command('expire', [healthKey($f), 60]);
+
+    app(HealthRollup::class)->apply($f['bot'], 'down');
+    expect(app('redis')->connection('volatile')->command('ttl', [healthKey($f)]))->toBeGreaterThan(3600)->and(healthEvents())->toBe(1);
+});
+
+it('FS-01: a poll that was worked out before the sends failed does not take their "down" back', function (): void {
+    $f = healthBot();
+    $status = app(HealthRollup::class)->evaluate($f['bot']);
+    failedSends($f);
+
+    app(HealthRollup::class)->apply($f['bot'], $status);
+    expect($status)->toBe('healthy')->and(sayHealth($f))->toBe('down')->and(healthEvents())->toBe(1);
+});
+
+it('C-07: when the database is away, a failed send leaves no entry without an end in the cache', function (): void {
+    $f = healthBot();
+    DB::beginTransaction();
+    try {
+        try {
+            DB::select('SELECT 1/0');
+        } catch (QueryException) {
+            // from here on this transaction answers no question
+        }
+        expect(fn () => app(ChannelHealthTracker::class)->observeFailure('telegram', $f['bot']->id, DeliveryFailureReason::NetworkError))->toThrow(QueryException::class);
+    } finally {
+        DB::rollBack();
+    }
+    expect(app('redis')->connection('volatile')->command('exists', [healthKey($f)]))->toBe(0);
 });
 
 it('FR-29: a health question that is not answered never counts as healthy, and never ends an outage', function (): void {

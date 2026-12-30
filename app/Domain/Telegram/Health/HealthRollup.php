@@ -67,7 +67,7 @@ final class HealthRollup
         if ($silence?->broken === true || $rate >= $downPct || $this->sends->sendsFail('telegram', $bot->id)) {
             return 'down';
         }
-        if (! $answered && ($this->currentStatus($bot->id) === 'down' || $this->sends->status('telegram', $bot->id) === 'down')) {
+        if (! $answered && ($this->sends->status('telegram', $bot->id) ?? $this->currentStatus($bot->id)) === 'down') {
             return 'down';
         }
         if ($rate >= $degradedPct || $silence?->suspicious === true || ! $answered) {
@@ -81,18 +81,30 @@ final class HealthRollup
     public function apply(TelegramBot $bot, string $status): void
     {
         $previous = $this->currentStatus($bot->id);
+        if ($status !== 'down' && $this->sends->sendsFail('telegram', $bot->id)) {
+            return; // since evaluate(): the sends have said "down" and the next poll writes it to the row
+        }
         if ($previous === $status) {
-            $told = $this->sends->status('telegram', $bot->id);
-            if ($status === 'down' && $told === null) {
-                $this->sends->converge('telegram', $bot->id, down: true); // the cache lost it
+            $sweep = $this->sends->status('telegram', $bot->id);
+            if ($status === 'down') {
+                // "Up" beside a row that is down stays: a send has arrived. With a high share of failed replies
+                // the two would otherwise take turns, one event each time.
+                if ($sweep !== 'up') {
+                    $this->sends->converge('telegram', $bot->id, 'down'); // keeps the entry in the cache
+                }
+
+                return;
             }
-            // "Up" beside a row that is down stays: a send has arrived. With a high share of failed replies
-            // the two would otherwise take turns, one event each time.
-            if ($status === 'down' || $told !== 'down') {
+            $said = $this->sends->said('telegram', $bot->id) ?? ($sweep === 'down' ? 'down' : $status);
+            if ($said === $status) {
+                if ($sweep === 'down') {
+                    $this->sends->converge('telegram', $bot->id, $status); // that "down" was never told
+                }
+
                 return; // A-22: no heartbeats, ever.
             }
-            // The failed sends have said "down" since the last poll and nothing took it back: a transition.
-            $previous = 'down';
+            // The sends have said something else since the last poll: this is a transition.
+            $previous = $said;
         }
 
         DB::transaction(function () use ($bot, $status, $previous): void {
@@ -119,7 +131,7 @@ final class HealthRollup
 
         // FS-01 convergence: the sweep's pause key, in the tracker's own
         // binary vocabulary ('down'/'up') — degraded does NOT pause expiry.
-        $this->sends->converge('telegram', $bot->id, $status === 'down');
+        $this->sends->converge('telegram', $bot->id, $status);
     }
 
     /**

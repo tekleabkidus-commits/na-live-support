@@ -1455,15 +1455,21 @@ last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 sk
   of the last hour failed. So the banner stays "down", and no reply window is called expired in the outage (FS-01). The check can still
   say "down" for its other reasons, as before.
 - When a send arrives, the next pass works each window out again: one that ended in the outage is expired, one whose customer wrote is open.
-- When no reply of the last hour has failed, the check decides by its own numbers again, as before. FS-01 does not say when an outage is
-  over if nobody sends.
+- FS-01 does not say when an outage is over if nobody sends. Here it is over 15 minutes after the last failed try (the clock of the
+  database); a waiting reply is tried at least every ten minutes (FR-13). So a bot is "down" as long as replies are tried, also replies
+  older than an hour, and well again soon after a short outage in which every failed reply is final.
+- The row, the entry that the window sweep reads and the banner say the same after each check, also when the row does not change. One
+  exception: when a send has arrived while the check still says "down" for another reason, the banner stays "healthy"; otherwise the two
+  would take turns, one event each time (A-22).
 - When Telegram does not answer the health question, the bot is "degraded" at least, and a "down" stays. So an outage in which nobody sends
   is not called over before Telegram answers.
-- `HealthRollupTest` plays it with the real command and the window sweep: four new cases, three red on the code before. The fourth,
-  3 % of the last hour failed, was right before too and stays as a guard. Evidence: `docs/evidence/outage-stays-down/`.
+- `HealthRollupTest` plays it with the real command and the window sweep, one case with the real lane worker: one chat, six replies, an
+  outage of 100 minutes. 23 counter-checks: `docs/evidence/outage-stays-down/`.
 
-**Known limits.** In an outage of more than an hour without a new failed reply, a window that ended looks open until somebody sends; that
-send ends as "window expired". One health question without an answer shows "degraded" for up to five minutes; no mail depends on it.
+**Known limits.** When half of the replies of the last hour or more have failed (`telegram.health.down_failure_pct`), the bot stays "down"
+until those replies are an hour old, as before. When nobody sends in an outage and Telegram still answers the health question, the bot is
+called well after the 15 minutes; the next send shows what is true. One health question without an answer shows "degraded" for up to five
+minutes; no mail depends on it. An entry of the time before this change has no time of the last failed try and counts as past.
 
 ## LAUNCH PREP — A REPLY THAT NEWER ONES MAY PASS SAYS SO (2026-12-30; Doc 04 FR-13, FR-15, FS-01, SS-04; Doc 05 FR-18; not a document close-out)
 

@@ -61,6 +61,9 @@ final class ChannelHealthTracker
     /** When the last send failed because the channel was away: seconds, the clock of the database (C-11). */
     private const FAILED_AT = 'failed_at';
 
+    /** The status of the last event of this channel: what the banner shows. */
+    private const SAID = 'said';
+
     public function __construct(
         private readonly RedisFactory $redis,
         private readonly TenantContext $context,
@@ -93,15 +96,13 @@ final class ChannelHealthTracker
             return;
         }
 
+        $now = $this->databaseSeconds(); // first: when it does not answer, nothing is half written
         $connection = $this->redis->connection(self::CONNECTION);
         $key = $this->key($channel, $channelRefId);
 
-        if (! $this->lastFailureIsRecent($key)) {
-            $connection->command('hset', [$key, 'streak', 0]);
-        }
         $incremented = $connection->command('hincrby', [$key, 'streak', 1]);
         $streak = is_numeric($incremented) ? (int) $incremented : 0;
-        $connection->command('hset', [$key, self::FAILED_AT, $this->databaseSeconds()]);
+        $connection->command('hset', [$key, self::FAILED_AT, $now]);
         $connection->command('expire', [$key, self::TTL_SECONDS]);
 
         $state = $connection->command('hget', [$key, 'status']);
@@ -143,39 +144,57 @@ final class ChannelHealthTracker
     /** The last sends failed because the channel was away, the latest of them just now, and none has arrived since. */
     public function sendsFail(string $channel, string $channelRefId): bool
     {
-        return $this->streakIsFull($channel, $channelRefId) && $this->lastFailureIsRecent($this->key($channel, $channelRefId));
+        if (! $this->streakIsFull($channel, $channelRefId)) {
+            return false;
+        }
+        $failedAt = $this->field($channel, $channelRefId, self::FAILED_AT);
+
+        return is_numeric($failedAt) && $this->databaseSeconds() - (int) $failedAt <= self::PAST_AFTER_SECONDS;
     }
 
     /** "up" or "down", what the window sweep reads; null when the cache has nothing. */
     public function status(string $channel, string $channelRefId): ?string
     {
-        $status = $this->redis->connection(self::CONNECTION)->command('hget', [$this->key($channel, $channelRefId), 'status']);
-
-        return is_string($status) ? $status : null;
+        return $this->field($channel, $channelRefId, 'status');
     }
 
-    /** Doc 05's rollup tells its result, so that the two never disagree about what the window sweep pauses on. */
-    public function converge(string $channel, string $channelRefId, bool $down): void
+    /** healthy, degraded or down: the last event of this channel; null when the cache has nothing. */
+    public function said(string $channel, string $channelRefId): ?string
+    {
+        return $this->field($channel, $channelRefId, self::SAID);
+    }
+
+    /**
+     * Doc 05's rollup tells what it has said, so that the two never disagree about what the window sweep pauses on.
+     * When it calls an outage over without a send that arrived, the next outage starts from nothing.
+     */
+    public function converge(string $channel, string $channelRefId, string $said): void
     {
         $connection = $this->redis->connection(self::CONNECTION);
         $key = $this->key($channel, $channelRefId);
 
-        $connection->command('hset', [$key, 'status', $down ? 'down' : 'up']);
+        if ($said !== 'down') {
+            $connection->command('hset', [$key, self::ANSWERED, 0]);
+            if ($this->streakIsFull($channel, $channelRefId)) {
+                $connection->command('hset', [$key, 'streak', 0]);
+            }
+        }
+        $connection->command('hset', [$key, 'status', $said === 'down' ? 'down' : 'up', self::SAID, $said]);
         $connection->command('expire', [$key, self::TTL_SECONDS]);
+    }
+
+    private function field(string $channel, string $channelRefId, string $field): ?string
+    {
+        $value = $this->redis->connection(self::CONNECTION)->command('hget', [$this->key($channel, $channelRefId), $field]);
+
+        return is_string($value) ? $value : null;
     }
 
     private function streakIsFull(string $channel, string $channelRefId): bool
     {
-        $streak = $this->redis->connection(self::CONNECTION)->command('hget', [$this->key($channel, $channelRefId), 'streak']);
+        $streak = $this->field($channel, $channelRefId, 'streak');
 
         return is_numeric($streak) && (int) $streak >= self::DOWN_AFTER_FAILURES;
-    }
-
-    private function lastFailureIsRecent(string $key): bool
-    {
-        $failedAt = $this->redis->connection(self::CONNECTION)->command('hget', [$key, self::FAILED_AT]);
-
-        return is_numeric($failedAt) && $this->databaseSeconds() - (int) $failedAt <= self::PAST_AFTER_SECONDS;
     }
 
     private function databaseSeconds(): int
@@ -212,6 +231,7 @@ final class ChannelHealthTracker
                 ],
             );
         });
+        $this->redis->connection(self::CONNECTION)->command('hset', [$this->key($channel, $channelRefId), self::SAID, $status]);
     }
 
     public static function saysTheChannelIsAway(?DeliveryFailureReason $reason): bool
