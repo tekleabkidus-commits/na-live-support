@@ -7,6 +7,7 @@ namespace App\Domain\Conversations\Inbound;
 use App\Domain\Conversations\Adapters\NormalizedInbound;
 use App\Domain\Conversations\Storage\ConversationRepository;
 use App\Domain\Conversations\Storage\MessageRepository;
+use App\Domain\Customers\Identity\ChannelIdentityMap;
 use App\Models\Message;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -70,20 +71,25 @@ final class InboundPersister
             is_string($line) ? $this->lines->sameLine($channel, $channelRefId, $line) : [null]);
     }
 
+    /**
+     * @param  bool  $once  a message whose number the chat already has is returned as it is
+     *                      (wasRecentlyCreated is false then), and nothing is written
+     */
     public function persist(
         string $channel,
         string $channelRefId,
         NormalizedInbound $inbound,
         string $customerId,
         ?InboundAuthor $author = null,
+        bool $once = false,
     ): Message {
-        return DB::transaction(function () use ($channel, $channelRefId, $inbound, $customerId, $author): Message {
+        return DB::transaction(function () use ($channel, $channelRefId, $inbound, $customerId, $author, $once): Message {
             $conversation = $this->conversations->findOrCreateForInbound(
                 $channel,
                 $channelRefId,
                 $inbound->externalChatId,
-                function () use (&$customerId): string {
-                    return $customerId = $this->liveProfile($customerId);
+                function () use ($channel, $inbound, &$customerId): string {
+                    return $customerId = $this->liveProfile($customerId, $channel, $inbound->customer()->externalUserId);
                 },
             );
 
@@ -95,6 +101,17 @@ final class InboundPersister
                     'channel' => $channel,
                 ]);
             }
+
+            // The chat is ours from here on, and read again after the wait: the message and its events
+            // name the profile that has the chat now, and a block that came in the meantime counts.
+            $this->conversations->touchCustomerActivity($conversation);
+            // FR-21: the edit of this message, or the message of this edit, may have been saved while we waited.
+            $saved = $once && ! $conversation->wasRecentlyCreated ? $this->edits($channel, $channelRefId, $inbound) : null;
+            if ($saved !== null) {
+                return $saved;
+            }
+            $owner = $conversation->getAttribute('customer_id');
+            $customerId = is_string($owner) ? $owner : $customerId;
 
             // Doc 05 FR-11: only an adapter that REPORTS a connection line moves the
             // column — the key's presence decides, never the channel's name (N-20).
@@ -110,8 +127,6 @@ final class InboundPersister
             $quarantined = $conversation->state === 'blocked';
 
             $message = $this->messages->persistInbound($conversation, $inbound, $customerId, $quarantined, $author);
-
-            $this->conversations->touchCustomerActivity($conversation);
 
             if ($quarantined) {
                 $this->audit->record(
@@ -129,7 +144,7 @@ final class InboundPersister
                 return $message;
             }
 
-            // After the conversation row is locked (touchCustomerActivity) and before the event:
+            // The conversation row is locked (touchCustomerActivity), and the event is not out yet:
             // its consumers read what the channel's hook wrote.
             if ($author === null) {
                 $this->customerMessageHooks->run($channel, $conversation, $inbound);
@@ -148,21 +163,26 @@ final class InboundPersister
     }
 
     /**
-     * A new chat goes to the profile that is live now: this one, or the one it was merged into since it was
-     * looked up. The order of the locks is the one of CustomerMerge: the profile first, then the chat.
-     * FOR SHARE waits for a merge or an undo of this profile and lets other messages pass; each step reads the
-     * row as it is after the wait. A broken chain ends at the last profile reached: a message is never refused.
+     * A new chat goes to the profile that has the sender's account now: the one that was looked up, the one it
+     * was merged into since, or the one an unlink or an undo gave the account to. The order of the locks is the
+     * one of CustomerMerge: the profile first, then the chat. FOR SHARE waits for a merge, an undo or an unlink
+     * of this profile and lets other messages pass; each step reads the rows as they are after the wait. A
+     * broken chain ends at the last profile reached: a message is never refused.
      */
-    private function liveProfile(string $customerId): string
+    private function liveProfile(string $customerId, string $channel, string $externalUserId): string
     {
         $seen = [];
+        $owner = $customerId;
         while (! isset($seen[$customerId]) && count($seen) < self::MERGES) {
             $seen[$customerId] = true;
-            $next = DB::table('customers')->where('id', $customerId)->sharedLock()->value('merged_into_id');
-            if (! is_string($next)) {
-                break;
+            $mergedInto = DB::table('customers')->where('id', $customerId)->sharedLock()->value('merged_into_id');
+            $ownerNow = DB::table('customer_identities')
+                ->where('type', ChannelIdentityMap::typeFor($channel))->where('value', $externalUserId)->value('customer_id');
+            if (is_string($ownerNow) && $ownerNow !== $owner) {
+                $customerId = $owner = $ownerNow;
+            } elseif (is_string($mergedInto)) {
+                $customerId = $mergedInto;
             }
-            $customerId = $next;
         }
 
         return $customerId;

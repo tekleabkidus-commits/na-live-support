@@ -308,7 +308,7 @@ function cleanupTenants(array $tenantIds): void
         'messages', 'conversations',
         // Doc 08 (same harness fix): every customer child before customers.
         'customer_block_cascade_items', 'customer_field_values', 'customer_identity_conflicts',
-        'customer_merge_snapshots', 'customer_notes', 'rg_flag_history',
+        'customer_marketing_suppressions', 'customer_merge_snapshots', 'customer_notes', 'rg_flag_history',
         'customer_identities', 'customers',
         'events', 'outbox', 'audit_log', 'tenant_settings', 'tenant_sequences',
         'tenant_provisioning_steps', 'tenant_quota_usage', 'widgets', 'webhook_credentials',

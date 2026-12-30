@@ -133,3 +133,38 @@ it('FR-13: past the 30-day window the merge is PERMANENT, and a reversed snapsho
     expect(fn () => app(UnmergeCustomer::class)->undo($snapshotId, 'fixture: undo twice', $actor->identifier()))
         ->toThrow(InvalidArgumentException::class, 'already');
 });
+
+it('AC-03: a pin that was set after the merge does not stop the undo: the note pinned before the merge is the pinned one again, and no note is lost', function (bool $survivorHadOne, string $later): void {
+    $tenantId = createTenant()->identifier();
+    $survivor = enforcedCustomer($tenantId, '2026-05-01 10:00:00+00');
+    $merged = enforcedCustomer($tenantId, '2026-06-01 10:00:00+00');
+    $actor = App\Models\User::factory()->create()->identifier();
+    $note = static function (string $customer, bool $pinned) use ($tenantId): string {
+        DB::insert('INSERT INTO customer_notes (id, tenant_id, customer_id, author_id, body, pinned) VALUES (?, ?, ?, ?, ?, ?)',
+            [$id = (string) new UuidV7, $tenantId, $customer, (string) new UuidV7, 'fixture note', $pinned ? 'true' : 'false']);
+
+        return $id;
+    };
+    $pinned = $note($merged, true);
+    $plain = $note($merged, false);
+    if ($survivorHadOne) {
+        $note($survivor, true);
+    }
+    $snapshot = app(CustomerMerge::class)->execute($survivor, $merged, [], 'fixture: same player', $actor);
+
+    if ($later === 'on the merged-away profile') {
+        $note($merged, true); // a page that was still open
+    } else {
+        DB::table('customer_notes')->where('customer_id', $survivor)->update(['pinned' => false]);
+        DB::table('customer_notes')->where('id', $plain)->update(['pinned' => true]);
+    }
+    $notes = DB::table('customer_notes')->count();
+
+    app(UnmergeCustomer::class)->undo($snapshot, 'fixture: two people', $actor);
+
+    // Without a pin of the survivor the merge changed no pin; one that a person moved since stays where it is.
+    $expected = ! $survivorHadOne && $later === 'on a note that came with the merge' ? $plain : $pinned;
+    expect(DB::table('customer_notes')->where('customer_id', $merged)->where('pinned', true)->pluck('id')->all())->toBe([$expected])
+        ->and(DB::table('customer_notes')->where('customer_id', $merged)->whereIn('id', [$pinned, $plain])->count())->toBe(2)
+        ->and(DB::table('customer_notes')->count())->toBe($notes);
+})->with([true, false])->with(['on the merged-away profile', 'on a note that came with the merge']);

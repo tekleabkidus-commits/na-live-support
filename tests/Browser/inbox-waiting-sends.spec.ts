@@ -3975,6 +3975,7 @@ test('Doc 07 BR-01: a reply sent after the session has ended was not taken - the
     await openThread(page, THREAD);
     await synced;
     await page.getByTestId('composer-input').fill(`the session is over ${RUN}`);
+    await syncHeld(page); // the page asks again some seconds later; that question waits too
     const cookies = await page.context().cookies();
     for (const gone of ['all cookies', 'the session only'] as const) {
         await page.context().clearCookies();

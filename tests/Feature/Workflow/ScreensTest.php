@@ -105,6 +105,78 @@ it('rules: create → edit (draft revision) → dry-run against a recent event (
     expect((int) DB::table('audit_log')->whereIn('action_key', ['automation.rule.created', 'automation.rule.updated', 'automation.rule.activated', 'automation.rule.deactivated'])->count())->toBeGreaterThanOrEqual(5);
 });
 
+it('rules: a card with a wrong or a missing field answers 422 and names the field, on create and on edit; the editor knows the fields (Doc 12 §8)', function (): void {
+    [$admin] = workflowScene();
+    $as = fn () => $this->actingAs($admin, 'staff');
+    $rule = ['name' => 'Screen rule', 'trigger' => 'ticket.created', 'conditions' => ['all' => []]];
+    $good = ['type' => 'add_note', 'body' => 'fine'];
+    $ruleId = $as()->postJson('https://localhost/admin/workflow/rules', $rule + ['actions' => [$good]])->assertOk()->json('rule_id');
+
+    foreach (['', '/'.$ruleId] as $door) {
+        $wrong = $as()->postJson('https://localhost/admin/workflow/rules'.$door, $rule + ['actions' => [$good, ['type' => 'set_priority', 'priority' => 'high', 'level' => 'high']]]);
+        $wrong->assertStatus(422);
+        expect($wrong->json('errors'))->toBe(['actions.1.level' => ['unknown_field']]);
+
+        $missing = $as()->postJson('https://localhost/admin/workflow/rules'.$door, $rule + ['actions' => [['type' => 'assign', 'queue_id' => '']]]);
+        $missing->assertStatus(422);
+        expect($missing->json('errors'))->toBe(['actions.0.queue_id' => ['field_missing']]);
+
+        $unknown = $as()->postJson('https://localhost/admin/workflow/rules'.$door, $rule + ['actions' => [$good, ['type' => 'assign', 'queue_id' => (string) Illuminate\Support\Str::uuid7()]]]);
+        $unknown->assertStatus(422);
+        expect($unknown->json('detail'))->toBe('unknown queue')
+            ->and($unknown->json('errors'))->toBe(['actions.1.queue_id' => ['unknown_target']]);
+    }
+
+    $fields = $as()->get('https://localhost/admin/workflow/rules/'.$ruleId)->viewData('page')['props']['action_fields'];
+    expect(array_keys($fields))->toEqualCanonicalizing(App\Domain\Automation\Actions\ActionRegistry::TYPES)
+        ->and($fields['set_priority'])->toBe(['required' => ['priority'], 'one_of' => [], 'present' => []])
+        ->and($fields['assign'])->toBe(['required' => [], 'one_of' => ['queue_id', 'assignee_id'], 'present' => []])
+        ->and($fields['set_custom_field'])->toBe(['required' => ['key'], 'one_of' => [], 'present' => ['value']])
+        ->and(array_keys((array) __('workflow.ui.rules.card_missing', [], 'en')))->toEqualCanonicalizing(array_keys($fields))
+        ->and(array_keys((array) __('workflow.ui.rules.card_missing', [], 'am')))->toEqualCanonicalizing(array_keys($fields));
+});
+
+it('rules: a stored rule with a field its card does not have still opens, activates and switches off; only saving it again is refused', function (): void {
+    [$admin, $tenant, , $db] = workflowScene();
+    $as = fn () => $this->actingAs($admin, 'staff');
+    $door = 'https://localhost/admin/workflow/rules';
+    $rule = ['name' => 'Old rule', 'trigger' => 'ticket.created', 'conditions' => ['all' => []], 'actions' => [['type' => 'set_priority', 'priority' => 'high']]];
+    $ruleId = $as()->postJson($door, $rule)->assertOk()->json('rule_id');
+    $db();
+    $old = ['type' => 'set_priority', 'level' => 'high'];
+    $revisionId = (string) Illuminate\Support\Str::uuid7();
+    DB::table('automation_rule_revisions')->insert([
+        'id' => $revisionId, 'tenant_id' => $tenant->identifier(), 'rule_id' => $ruleId, 'author_id' => $admin->identifier(),
+        'definition' => json_encode(['trigger' => 'ticket.created', 'conditions' => ['all' => []], 'actions' => [$old], 'run_window' => null]),
+    ]);
+
+    $as()->postJson($door.'/'.$ruleId.'/activate', ['revision_id' => $revisionId])->assertOk();
+    $as()->get($door)->assertOk();
+    $editor = $as()->get($door.'/'.$ruleId)->assertOk();
+    expect($editor->viewData('page')['props']['definition']['actions'])->toBe([$old]);
+    $as()->postJson($door.'/'.$ruleId.'/deactivate')->assertOk();
+    $db();
+    expect((bool) DB::table('automation_rules')->where('id', $ruleId)->value('active'))->toBeFalse();
+
+    $as()->postJson($door.'/'.$ruleId, ['actions' => [$old]] + $rule)->assertStatus(422)->assertJsonPath('errors', ['actions.0.level' => ['unknown_field']]);
+});
+
+it('rules: moving a rule to the place where it stands answers normally, and leaves no event and no audit entry', function (): void {
+    [$admin, , , $db] = workflowScene();
+    $door = 'https://localhost/admin/workflow/rules';
+    $make = fn (string $name): string => $this->actingAs($admin, 'staff')->postJson($door, ['name' => $name, 'trigger' => 'ticket.created', 'conditions' => ['all' => []], 'actions' => []])->assertOk()->json('rule_id');
+    [$first, $second] = [$make('First'), $make('Second')];
+    $db();
+    $told = static fn (): array => [DB::table('audit_log')->where('action_key', 'automation.rule.updated')->count(), DB::table('outbox')->where('name', 'automation.rule.changed')->count()];
+    $before = $told();
+
+    $this->actingAs($admin, 'staff')->postJson($door.'/'.$second.'/reorder', ['position' => 2])->assertOk()->assertExactJson(['ok' => true]);
+
+    $db();
+    expect($told())->toBe($before)
+        ->and(DB::table('automation_rules')->orderBy('position')->pluck('id')->all())->toBe([$first, $second]);
+});
+
 it('webhook destinations + keyword sets from the rules surface: an internal target refuses with the ssrf_refused code in errors; a set is created and retired', function (): void {
     [$admin, , , $db] = workflowScene();
     $as = fn () => $this->actingAs($admin, 'staff');

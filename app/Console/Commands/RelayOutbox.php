@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Console\Concerns\StopsWhenAsked;
+use App\Support\Database\DatabaseAway;
 use App\Support\Events\OutboxRelay;
 use App\Support\Operations\Heartbeat;
 use Illuminate\Console\Command;
@@ -86,27 +87,7 @@ final class RelayOutbox extends Command
             try {
                 $relayed = $relay->relayBatch($batch, $this->stopAsked(...));
             } catch (QueryException $e) {
-                // The SQLSTATE lives in errorInfo[0]; getCode() is only the
-                // SQLSTATE for post-connection errors — a CONNECTION failure
-                // reports the pgsql driver int (7) there, which is exactly
-                // how the first version of this catch stayed blind in CI
-                // (run 31748210036: relay still unhealthy — postgres was not
-                // accepting connections yet when the relay booted).
-                $sqlstate = $e->errorInfo[0] ?? null;
-                $state = is_string($sqlstate) ? $sqlstate : (string) $e->getCode();
-                // The full "world is not ready" family, each met in the wild:
-                // 42P01 undefined table (pre-migrate — local first boot),
-                // 08xxx connection errors (postgres not accepting yet),
-                // 57P03 "the database system is starting up" and 3D000
-                // "database does not exist" (CI's FRESH initdb window — the
-                // states a warm local volume never shows, which is why two
-                // fixes shipped blind before this enumeration),
-                // 57P01 "terminating connection due to administrator command"
-                // (a managed database restarts or resizes) — the same list as
-                // lanes:supervise.
-                $notReadyYet = in_array($state, ['42P01', '57P01', '57P03', '3D000'], true)
-                    || str_starts_with($state, '08');
-                if (! $notReadyYet || $once) {
+                if ($once || ! DatabaseAway::isCauseOf($e)) {
                     throw $e;
                 }
                 if (! $waitingAnnounced) {
