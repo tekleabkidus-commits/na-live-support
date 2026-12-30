@@ -6,6 +6,7 @@ namespace App\Domain\Sla\Policies;
 
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
+use App\Support\Database\OwnRow;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
@@ -43,6 +44,7 @@ final class PolicyWriter
     public function create(array $definition, string $actorId): string
     {
         $this->assertDefinition($definition);
+        $this->assertCalendar($definition);
         $policyId = (string) Str::uuid7();
         $max = DB::table('sla_policies')->max('position');
         $position = (is_numeric($max) ? (int) $max : 0) + 1;
@@ -72,6 +74,7 @@ final class PolicyWriter
         if (isset($changes['match_conditions'])) {
             $this->assertMatchConditions((array) $changes['match_conditions']);
         }
+        $this->assertCalendar($changes);
         $update = array_intersect_key($changes, array_flip(['name', 'position', 'clock_mode', 'calendar_id', 'warning_pct', 'retarget_mode', 'active']));
         foreach (['match_conditions', 'targets', 'pause_conditions', 'breach_escalation'] as $jsonKey) {
             if (array_key_exists($jsonKey, $changes)) {
@@ -124,5 +127,13 @@ final class PolicyWriter
     {
         $this->events->publish('sla.policy.changed', ['tenant_id' => $this->context->tenantId(), 'policy_id' => $policyId, 'kind' => $kind]);
         $this->audit->record('sla.policy.changed', 'sla_policy', $policyId, AuditActor::Staff, ['policy_id' => $policyId, 'kind' => $kind], actorId: $actorId);
+    }
+
+    /** @param  array<string, mixed>  $values */
+    private function assertCalendar(array $values): void
+    {
+        if (isset($values['calendar_id']) && ! OwnRow::exists('business_calendars', $values['calendar_id'])) {
+            throw new InvalidArgumentException('unknown calendar');
+        }
     }
 }

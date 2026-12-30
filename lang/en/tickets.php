@@ -86,6 +86,10 @@ return [
         'split_cap_reached' => 'This conversation already carries :max linked tickets. Resolve or transfer existing linked work first.',
         'split_messages_foreign' => 'The selection includes messages that are not part of this conversation. Reselect and try again.',
 
+        // FR-22 transfer: the destination is looked up first.
+        'department_not_found' => 'That department is not available. Reload the page and pick another.',
+        'queue_not_found' => 'That queue is not available. Reload the page and pick another.',
+
         // FR-23 escalation (step 6).
         'escalation_target_invalid' => 'That person is deactivated or cannot see this ticket. Pick another target, or use supervisor review.',
 

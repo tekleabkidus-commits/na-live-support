@@ -10,7 +10,7 @@ use App\Domain\Customers\Panel\FilesGallery;
 use App\Domain\Customers\Panel\InactiveHint;
 use App\Domain\Customers\Profile\CustomerProfile;
 use App\Domain\Customers\Rollups\CustomerRollupStatus;
-use App\Models\Customer;
+use App\Http\Controllers\Customers\Concerns\ResolvesCustomer;
 use App\Models\User;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
@@ -32,6 +32,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class PanelController
 {
+    use ResolvesCustomer;
+
     private const SECTIONS = ['rollups', 'recent_tickets', 'betting_fields', 'notes', 'files'];
 
     public function __construct(
@@ -42,7 +44,7 @@ final class PanelController
 
     public function panel(Request $request, string $customerId): JsonResponse
     {
-        Customer::query()->findOrFail($customerId); // C-10
+        $this->customer($customerId); // C-10
 
         /** @var User $viewer */
         $viewer = $request->user();
@@ -117,7 +119,7 @@ final class PanelController
 
     public function recentTickets(string $customerId): JsonResponse
     {
-        Customer::query()->findOrFail($customerId);
+        $this->customer($customerId);
 
         /** @var list<object{id: string, number: int|string, subject: ?string, status: string, created_at: string}> $rows */
         $rows = DB::table('tickets')->where('customer_id', $customerId)
@@ -135,14 +137,14 @@ final class PanelController
 
     public function notes(Request $request, string $customerId, CustomerNotes $notes): JsonResponse
     {
-        Customer::query()->findOrFail($customerId);
+        $this->customer($customerId);
 
         return new JsonResponse(['notes' => $notes->listFor($customerId)]);
     }
 
     public function files(Request $request, string $customerId, FilesGallery $gallery): JsonResponse
     {
-        Customer::query()->findOrFail($customerId);
+        $this->customer($customerId);
 
         /** @var array{kind?: string, from?: string, to?: string, ticket_id?: string, cursor?: string, limit?: int} $input */
         $input = $request->validate([
@@ -164,7 +166,7 @@ final class PanelController
 
     public function fileUrl(Request $request, string $customerId, string $messageId, FilesGallery $gallery): JsonResponse
     {
-        Customer::query()->findOrFail($customerId);
+        $this->customer($customerId);
 
         /** @var array{index: int|string} $input */
         $input = $request->validate(['index' => ['required', 'integer', 'min:0', 'max:50']]);

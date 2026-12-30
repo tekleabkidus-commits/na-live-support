@@ -11,6 +11,7 @@ use App\Models\Ticket;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
+use App\Support\Database\OwnRow;
 use App\Support\Events\EventPublisher;
 use App\Support\Rbac\CapabilityMapProvider;
 use App\Support\Rbac\Scopes\MembershipSource;
@@ -70,6 +71,7 @@ final class TransferTicket
         if (trim($departmentId) === '') {
             throw new DomainException('a transfer names a destination department (FR-22).');
         }
+        $this->assertKnown($departmentId, $queueId);
 
         if (! $this->destinationInScope($actor, $ticket, $departmentId)) {
             throw new TransitionRefused(
@@ -93,6 +95,7 @@ final class TransferTicket
         if (trim($departmentId) === '') {
             throw new DomainException('a transfer names a destination department (FR-22).');
         }
+        $this->assertKnown($departmentId, $queueId);
 
         return $this->perform($ticket, $departmentId, null, $ruleRef, $queueId, Move::RuleTransfer);
     }
@@ -172,6 +175,17 @@ final class TransferTicket
 
             return $ticket;
         });
+    }
+
+    /** The ids are looked up before the move, so an unknown one is refused in one way at every door (C-10). */
+    private function assertKnown(string $departmentId, ?string $queueId = null): void
+    {
+        if (! OwnRow::exists('departments', $departmentId)) {
+            throw new TransitionRefused('department_not_found', 'unknown department');
+        }
+        if ($queueId !== null && ! OwnRow::exists('queues', $queueId)) {
+            throw new TransitionRefused('queue_not_found', 'unknown queue');
+        }
     }
 
     private function destinationInScope(User $actor, Ticket $ticket, string $departmentId): bool

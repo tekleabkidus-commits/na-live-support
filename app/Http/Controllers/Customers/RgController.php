@@ -6,10 +6,11 @@ namespace App\Http\Controllers\Customers;
 
 use App\Domain\Customers\Rg\RgFlagRepository;
 use App\Domain\Customers\Rg\RgFlagService;
-use App\Models\Customer;
+use App\Http\Controllers\Customers\Concerns\ResolvesCustomer;
 use App\Models\User;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
+use App\Support\Rbac\CapabilityMapProvider;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,9 +26,11 @@ use Illuminate\Http\Request;
  */
 final class RgController
 {
+    use ResolvesCustomer;
+
     public function show(string $customerId, RgFlagRepository $rg): JsonResponse
     {
-        Customer::query()->findOrFail($customerId); // C-10
+        $this->customer($customerId); // C-10
 
         return new JsonResponse([
             'current' => $rg->current($customerId),
@@ -37,7 +40,7 @@ final class RgController
 
     public function set(Request $request, string $customerId, RgFlagService $flags): JsonResponse
     {
-        Customer::query()->findOrFail($customerId);
+        $this->customer($customerId);
 
         /** @var array{reason: string} $input */
         $input = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:2000']]);
@@ -54,9 +57,9 @@ final class RgController
         return new JsonResponse(['history_id' => $historyId], 201);
     }
 
-    public function clear(Request $request, string $customerId, RgFlagService $flags): JsonResponse
+    public function clear(Request $request, string $customerId, RgFlagService $flags, CapabilityMapProvider $maps): JsonResponse
     {
-        Customer::query()->findOrFail($customerId);
+        $this->customer($customerId);
 
         /** @var array{reason: string} $input */
         $input = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:2000']]);
@@ -65,11 +68,16 @@ final class RgController
         $actor = $request->user();
 
         $historyId = $flags->clear($customerId, $input['reason'], $actor->identifier());
-
         if ($historyId === null) {
             // A-37: the service's own no-change return (nothing was set).
             $request->attributes->set('audit.noop', true);
+        }
+        if (! $maps->mapFor($actor)->allows('customers.rg_flag.view')) {
+            // Doc 08 BR-03 / SEC-02: without the view key the answer is one and the same, whatever was there.
+            return new JsonResponse(['accepted' => true]);
+        }
 
+        if ($historyId === null) {
             return new JsonResponse(['cleared' => false]);
         }
 

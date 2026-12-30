@@ -26,6 +26,41 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — EVERY CUSTOMER DOOR READS ITS CUSTOMER THROUGH THE CUSTOMERS SCOPE (2026-12-29; Doc 03 FR-03 / T-03, C-10, Doc 08 SEC-05 / BR-05 / SEC-04 / BR-03; ADR 0040; not a document close-out)
+
+```
+BUILT:        app/Domain/Customers/Access/ScopedCustomer.php — the one resolver: a customer by id, through CustomerScope.
+              app/Http/Controllers/Customers/Concerns/ResolvesCustomer.php — the trait every customer controller uses.
+              All doors with a {customerId} (panel, tickets, notes, files, betting fields, profile, fields, export,
+              erasure request, block, identities, merge, unmerge, RG flag) and the profile page go through it; ids in
+              the request body (merged_id) too. Unknown customer, another tenant's customer and a customer outside the
+              viewer's scope give one and the same "not found" (C-10); NotFoundCounter writes one metric line for it.
+              Rulings (docs/ANSWERS-FROM-DOC-AUTHOR.md, ADR 0040): a merged profile is in scope when its survivor is;
+              a profile with no ticket is visible to scope All only; an export download is served only to the person
+              who requested it, for that customer (the record is the request's audit entry; no migration); an unmerge
+              snapshot must belong to the customer in the address; an identity-link conflict names the other customer
+              only to a viewer who may open it; the tab-badge door answers by the same scope; clearing the RG flag
+              answers one and the same for a person without customers.rg_flag.view.
+              CustomerExportJob asks the same resolver as the export door. The profile page shows the link to another
+              customer only when the server offers it.
+              No new dependency, setting, permission key, audit action or migration. CustomerScope is unchanged.
+PROVEN:       tests/Security/CustomerDoorScopeTest.php + tests/Security/CustomerDoorsUseResolverTest.php (sweep over
+              every {customerId} route; no controller reads a customer by id itself): 22 passed (119 assertions).
+              Run red first, then green (the red numbers went to the lead by message).
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts at the same
+              time), on main 1a4b9983: 3,176 passed, 13 skipped, 0 failed = 3,189 run; pest --list-tests shows 3,192
+              (3 soak). Browser, customer files only: 41 passed.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates on
+              the host after a build). No gate file changed.
+              Not run here: the other browser files and the 3 soak tests.
+              No existing test was changed; customers-profile.spec.ts has one new case.
+NOT DONE:     further points are decided separately.
+BLOCKERS:     none.
+RISKS:        A role whose Customers scope is narrower than its Tickets scope sees fewer customers than tickets;
+              the shipped role templates keep the levels equal.
+NEXT SESSION: review this pull request.
+```
+
 ## LAUNCH PREP — AN ENGINE ERROR NEVER TAKES A TICKET AWAY FROM THE RG TEAM (2026-12-29; CLAUDE.md N-11, Doc 11 BR-02/FS-04, Doc 08 BR-03; ADR 0036; not a document close-out)
 
 **The rule.** Doc 11 FS-04 says: when the routing engine fails on a ticket, park the ticket in the default queue.
@@ -885,6 +920,21 @@ No product code changed.
 alone is `TwoLayerIndependenceTest`. The refusal to start with a login that can bypass row-level security is `DatabaseLoginGuardTest`.
 Output, also of each test failing when its protection is taken away: `docs/evidence/isolation-proofs/`.
 
+## LAUNCH PREP — THESE DOORS LOOK THE ROW UP FIRST (2026-12-29; Doc 01 SEC-06, CLAUDE.md C-10; not a document close-out)
+
+An id that comes with a request is looked up in the company before it is saved (`app/Support/Database/OwnRow.php`). An
+unknown one is refused with 422, always in the same words, and nothing is written: the department of a ticket transfer, of a
+ticket split, of a group transfer and of business hours, the team of a macro, the calendar of an SLA policy, and the form that
+is published. A department or team that was deleted is unknown too. A group transfer is refused before a job is made, and a
+refused selection can be used again. A group job or a rule that already names an unknown department or queue leaves the ticket
+where it is.
+
+`tests/Isolation/BodyIdDoorsTest.php` asks each door, the ticket doors with the scopes All, Team, Dept and Own, and compares
+the whole content of the company before and after.
+
+**Not part of this.** The ids inside rule actions, list filters, form bindings, an escalation and a shared list.
+Evidence: `docs/evidence/look-up-first/`.
+
 ## LAUNCH PREP — PASSWORD AND INVITATION MAILS WAIT ENCRYPTED (2026-12-29; CLAUDE.md C-13, Doc 02 SEC-02/FR-17; advisor ruling)
 
 **Now** both mails that carry a secret link are encrypted while they wait on the queue, and stay encrypted if sending fails. Mails
@@ -1133,6 +1183,46 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
   that was answered unless a note is given. Doc 15's first-response figures need it as well.
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
+
+## FIRST LIVE DAYS — THE TENANT OF A DATABASE SESSION WHEN THE CONNECTION IS MADE AGAIN (2026-12-29; Doc 01 T-05, R-01, EC-01, CLAUDE.md N-01, C-14; no ADR, no new dependency; not a document close-out)
+
+**Now**
+- `RlsSession` never starts a write of the tenant inside a running one on the same connection. When the framework
+  makes a lost connection again in the middle of that write, it repeats the same statement on the new connection.
+- **When the tenant cannot be written, the session keeps no other company.** A lost connection (the framework's own
+  question decides) is dropped, and the next query makes a new one through `ConnectionEstablished`, where the tenant of the
+  running work is put back. A connection that lives is kept, with its advisory locks, and is emptied: row level security
+  refuses each read (22P02) until the next good write. If it cannot be emptied, it is dropped too.
+- **After a transaction** (commit, rollback, or a savepoint) the company that was wanted last is written once more before
+  the next question. This costs one statement, only after a transaction in which the tenant was written.
+- **Web workers:** the connection listener and the clean-up at the end of a request ask the application that serves the
+  request (Octane's clone), and one `RlsSession` serves the whole process.
+- While the database is away, the caller gets one `QueryException` with the connection error inside. It is the error of
+  the attempt to connect again, not the first "connection lost" error (the framework has let go of that one).
+
+**Proven** (reads as the `app` role: row level security is the judge)
+- `tests/Isolation/ReconnectGuardTest.php` (4), an application process of its own behind the test's forwarder: the database
+  goes away and comes back, the SAME process reads only its own company, then only B after B is bound, then nothing. Peak
+  memory under 64 MB. One error record, with `tenant_id` and `trace_id`. The real `queue:work --once` ends in the normal
+  way. This replaces the skipped reconnect test of `OctaneConnectionLifecycleTest.php`.
+- `tests/Isolation/OctaneWorkerTenantTest.php` (2), a real FrankenPHP worker: a request whose connection is cut goes on with
+  its own company, inside a transaction too; on one worker no request hands its company to the next.
+- `tests/Integration/TenantWriteFailsUnderALockTest.php` (22): a write that fails on a living or a lost connection, scheduled
+  sweeps and a customer merge that keep their lock, the end of a transaction in all its ways, the number of statements.
+- `tests/Isolation/TenantDoorsAgreeTest.php` (9): inside and after each door the context and the session name the same company.
+- 18 of these 37 tests are red on the code before; the other 19 hold what was right already. Rules removed alone turned a
+  test red, except the clean-up line that asks the serving application: no test needs it.
+- By reading, not by a test of its own: the scheduler.
+
+**Numbers** (joined with main `8c593088`): full suite (GitHub Stage 3's command, every folder, run alone): 3044 run against
+3044 listed; 3031 passed, 13 skipped, 0 failed. `make gates` (alone): 17 of 17. PHPStan: no errors. Pint: pass. Then joined with
+main `66ffa99f`: isolation and integration 283 passed, 4 skipped; routing, org, tickets, SMS, RBAC and security 992 passed, 8 skipped;
+0 failed; gates 17 of 17; PHPStan no errors. No full run of our own on this last state.
+
+**KNOWN LIMITS**
+- A query made while the database is away fails; it is not repeated.
+- Session-level advisory locks are gone when a connection is lost, as with every PostgreSQL client.
+- A tenant written past `RlsSession`, or a query sent straight to PDO, is not covered. `app/` does neither for company data.
 
 ## FIRST LIVE DAY — A PARTITION HOLDS NO WRITE RIGHT THAT ITS PARENT LACKS (2026-12-29; CLAUDE.md N-01, Doc 01 C-12; not a document close-out)
 
@@ -8347,8 +8437,8 @@ test is weaker than it looks:
 
 - `EventPublisher` refusing to publish outside a transaction cannot be proven by the current
   harness, because every test runs inside one, so `DB::transactionLevel()` is never 0.
-- The `ConnectionEstablished` re-application on reconnect needs a non-transactional harness:
-  a `DB::purge` inside the test transaction discards the rolled-back fixture.
+- (2026-12-29: the `ConnectionEstablished` re-application on reconnect now has its test, in a process of its own:
+  `tests/Isolation/ReconnectGuardTest.php`.)
 - `DeclareAuditAction`'s throw path needs `SettingsRepository` extracted to an interface
   before a stand-in can be substituted.
 - **A test that reads the database with no tenant bound fails loudly, and a test that has a
@@ -8364,8 +8454,8 @@ test is weaker than it looks:
   and fail to clear it and, under Octane, the next request on that connection inherits
   the previous tenant's visibility — while the Eloquent scope filters correctly, so
   nothing looks wrong. Three overlapping defences exist (scoped container binding,
-  clear-on-terminate, clear-in-`finally`); the one skipped test in the suite is the
-  reconnect case, which needs a non-transactional harness.
+  clear-on-terminate, clear-in-`finally`); the reconnect case, a skipped
+  test at that time, runs since 2026-12-29 (`ReconnectGuardTest`, `OctaneWorkerTenantTest`).
 - **A latent recursion in the `ConnectionEstablished` hook was fixed but is worth
   remembering.** Issuing a statement from inside that hook makes booting the application
   require a live database, so `route:list` and `config:cache` hang when the database is
@@ -8495,7 +8585,7 @@ brand-new `tenant_cold_summaries` table and an NFR-08 violation in scaffold `fai
 | SEC-05 | PARTIAL | Meter enforces check-before-work by construction (`QuotaTest`); real call sites arrive with Docs 04/05/09 |
 | SEC-06 | DONE | Resolver 404-not-403 + metric (fuzz/matrix); C-10 indistinguishability also proven for sockets |
 | SEC-07 | DONE | Event catalog fixes payload keys (ids only), enforced by the `event-catalog` gate every push |
-| EC-01 | PARTIAL | 4/5 cases proven (`OctaneConnectionLifecycleTest`); the reconnect re-application case is the 1 honest skip |
+| EC-01 | DONE | 4 cases in `OctaneConnectionLifecycleTest`; the reconnect case, a skip until 2026-12-29, in `ReconnectGuardTest` and `OctaneWorkerTenantTest` |
 | EC-02 | DONE | `GrantPhysicsTest` pins after_commit=true on durable queue; outbox half in `OutboxChaosTest` |
 | EC-03 | PARTIAL | Next-request refusal + banner proven (matrix); session INVALIDATION mechanics are Doc 02's Fortify work |
 | EC-04 | DONE | `ConcurrentProvisioningTest` — clean halt at step boundary, suspended stays suspended |
@@ -8518,7 +8608,7 @@ brand-new `tenant_cold_summaries` table and an NFR-08 violation in scaffold `fai
 | AC-06 | DONE | `I18nFallbackTest` — full-key sweep both directions, zero leakage, zero telemetry (Amharic still needs native review — standing item) |
 | AC-07 | PARTIAL | All measurable §12 rows dev-hardware-indicative, one (events insert) MARGINAL; AC-07 proper needs Doc 19 L1 + dashboards |
 | AC-08 | DONE | `SuspendedTenantMatrixTest` — full matrix, falsified by the plausible wrong fix |
-| R-01 | DONE | Mitigations built AND tested (`OctaneConnectionLifecycleTest`, scoped binding, clear-in-finally); reconnect case is EC-01's honest skip |
+| R-01 | DONE | Mitigations built AND tested (`OctaneConnectionLifecycleTest`, scoped binding, clear-in-finally); the reconnect case runs since 2026-12-29 (see EC-01) |
 | R-02 | PARTIAL | Event catalog with fixed payload keys is live+gated; consumer contract tests await first consumer |
 | R-03 | PARTIAL | Registry+gate live; owner sign-off is process; unused-key telemetry not built |
 | R-04 | PARTIAL | 80% alert proven; usage APIs for operators not built (platform console / Doc 16) |
