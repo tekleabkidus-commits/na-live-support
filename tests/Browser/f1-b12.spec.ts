@@ -303,14 +303,223 @@ test.describe('B9-S06 — the rule editor', () => {
         await expect(page.locator('.bo-btn.sm.up')).toHaveCount(0); // no stray chrome
         // F06 — the SMS card has no template: the summary lists it, save is refused before the door
         await expect(page.getByTestId('wf-validation-summary')).toBeVisible();
-        await expect(page.getByTestId('wf-inline-validation').first()).toContainText(
-            'Send SMS template',
+        const problems = page.getByTestId('wf-inline-validation');
+        await expect(problems.filter({ hasText: 'Send SMS template' })).toContainText(
+            'Choose a template before saving.',
         );
+        // Every card says what it needs; only status, priority and AI task are born with a value.
+        await expect(problems.filter({ hasText: 'before saving.' })).toHaveCount(12);
         await page.getByTestId('wf-save-draft-bar').click();
         await expect(page.locator('.wf-savebar')).toContainText('Cannot save yet');
         await expect(page.getByTestId('wf-draft-saved')).toHaveCount(0);
         await shot(page, 'B9-S06-actions-build-1440-light');
         await axeClean(page, 'rule editor · 15 cards (light)');
+    });
+
+    test('§F F06: a card without its field says so and is not saved; what the save door refuses stands at the same card, and leaves with the card', async ({
+        page,
+    }) => {
+        await login(page);
+        await page.setViewportSize(V1440);
+        const id = await ensureRule(page, '[F1] card fields proof');
+        await page.goto(`/admin/workflow/rules/${id}`);
+        await page.getByTestId('wf-action-add').selectOption('add_note');
+        const card = page.getByTestId('wf-action-0');
+        await expect(card).toContainText('Write the note before saving.');
+        let sent = 0;
+        await page.route(`**/admin/workflow/rules/${id}`, async (route) => {
+            if (route.request().method() !== 'POST') return route.continue();
+            sent++;
+            // A field the card does not have, as an old or a foreign client could send it.
+            const body = route.request().postDataJSON() as { actions: Record<string, unknown>[] };
+            body.actions[0] = { ...body.actions[0], level: 'high' };
+            return route.continue({ postData: JSON.stringify(body) });
+        });
+        await page.getByTestId('wf-save-draft-bar').click();
+        await expect(page.locator('.wf-savebar')).toContainText('Cannot save yet');
+        expect(sent, 'the editor asked the door for a card it knew to be incomplete').toBe(0);
+
+        await card.locator('input').fill('[F1] a note');
+        await card.locator('input').blur();
+        await expect(card).not.toContainText('before saving.');
+        await page.getByTestId('wf-save-draft-bar').click();
+        await expect(card).toContainText('has a field that does not belong to it (level)');
+        await expect(page.getByTestId('wf-refusal')).toContainText('Cannot save yet');
+        await axeClean(page, 'rule editor · a refused card');
+        await card.getByRole('button', { name: 'Remove' }).click();
+        await expect(page.getByTestId('wf-validation-summary')).toHaveCount(0);
+        await expect(page.locator('.bad-line')).toHaveCount(0);
+        expect(sent).toBe(1);
+    });
+
+    for (const viewport of [
+        { width: 1366, height: 768 },
+        { width: 1280, height: 720 },
+        { width: 1100, height: 800 },
+    ])
+        test(`§F F06: ${viewport.width}x${viewport.height}, a real mouse: add a note, type, press Save, let go: it is saved; a press that is pulled away saves nothing; the line about the problem goes with the repair`, async ({
+            page,
+        }) => {
+            await login(page);
+            await page.setViewportSize(viewport);
+            const id = await ensureRule(page, '[F1] first click proof');
+            await page.goto(`/admin/workflow/rules/${id}`);
+            await page.getByTestId('wf-action-add').selectOption('add_note');
+            const card = page.locator('.wf-acards .wf-acard').last();
+            const save = page.getByTestId('wf-save-draft-bar');
+            let sent = 0;
+            await page.route(`**/admin/workflow/rules/${id}`, (route) => {
+                if (route.request().method() !== 'POST') return route.continue();
+                sent++;
+                return route.fulfill({
+                    status: 503,
+                    contentType: 'application/problem+json',
+                    body: '{"detail":"fixture"}',
+                });
+            });
+            const press = async (pullAway: boolean): Promise<void> => {
+                await save.scrollIntoViewIfNeeded();
+                const box = (await save.boundingBox())!;
+                await page.mouse.move(box.x + box.width / 2, box.y + box.height - 4);
+                await page.mouse.down();
+                await page.waitForTimeout(120);
+                expect((await save.boundingBox())!.y, 'the bar moved under the mouse').toBe(box.y);
+                if (pullAway) await page.mouse.move(box.x + box.width / 2, box.y + box.height + 60);
+                await page.mouse.up();
+            };
+
+            // Save too early: the line says so. Then the card is repaired in the ordinary way.
+            await press(false);
+            await expect(page.getByTestId('wf-refusal')).toContainText('Cannot save yet');
+            await card.locator('input').click();
+            await page.keyboard.type('[F1] a note');
+            await press(true);
+            await page.waitForTimeout(200);
+            expect(sent, 'a press that was pulled away saved').toBe(0);
+            await press(false);
+            await expect.poll(() => sent).toBe(1);
+            await expect(page.getByTestId('wf-refusal')).toContainText('fixture');
+            await expect(page.getByTestId('wf-validation-summary')).toHaveCount(0);
+
+            // Repaired and left with the keyboard: no word about a problem that is gone.
+            await card.locator('input').fill('');
+            await card.locator('input').press('Tab');
+            await press(false);
+            await expect(page.getByTestId('wf-refusal')).toContainText('Cannot save yet');
+            await card.locator('input').fill('[F1] a note again');
+            await card.locator('input').press('Tab');
+            await expect(page.getByText('Cannot save yet')).toHaveCount(0);
+            await save.press('Enter');
+            await expect.poll(() => sent).toBe(2);
+        });
+
+    test('§F F06: the first click on Save counts, also when leaving the field moves the page; a refusal stays with its card; the blocked line goes with the problem; a card without its value says so', async ({
+        page,
+    }) => {
+        await login(page);
+        await page.setViewportSize(V1440);
+        const id = await ensureRule(page, '[F1] first click proof');
+        await page.goto(`/admin/workflow/rules/${id}`);
+        await page.getByTestId('wf-action-add').selectOption('add_note');
+        await page.getByTestId('wf-action-add').selectOption('add_note');
+        const cards = page.locator('.wf-acards .wf-acard');
+        const count = await cards.count();
+        const [first, last] = [cards.nth(count - 2), cards.nth(count - 1)];
+        await first.locator('input').fill('[F1] first');
+        const save = page.getByTestId('wf-save-draft-bar');
+        await save.click();
+        await expect(page.getByTestId('wf-refusal')).toContainText('Cannot save yet');
+
+        // The field is left by the click itself: the red lines go, and all below them moves up.
+        const door = `**/admin/workflow/rules/${id}`;
+        const sent: { actions: Record<string, unknown>[] }[] = [];
+        let answer: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => (answer = resolve));
+        await page.route(door, async (route) => {
+            if (route.request().method() !== 'POST') return route.continue();
+            const body = route.request().postDataJSON() as { actions: Record<string, unknown>[] };
+            sent.push(structuredClone(body));
+            body.actions[count - 1] = { ...body.actions[count - 1], level: 'high' };
+            await held;
+            return route.continue({ postData: JSON.stringify(body) });
+        });
+        await last.locator('input').click();
+        await page.keyboard.type('[F1] last');
+        const box = (await save.boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height - 3);
+        await page.mouse.down();
+        await page.waitForTimeout(80);
+        await page.mouse.up();
+        await expect.poll(() => sent.length).toBe(1);
+        expect(sent[0]!.actions[count - 1]!.body).toBe('[F1] last');
+
+        // While the door thinks, the card is moved: the refusal is about that card, not about its old place.
+        await last.getByRole('button', { name: 'Move action up' }).click();
+        await expect(first.locator('input')).toHaveValue('[F1] last');
+        answer();
+        await expect(first).toContainText('has a field that does not belong to it (level)');
+        await expect(last).not.toContainText('has a field that does not belong');
+        await expect(page.getByTestId('wf-refusal')).toContainText('Cannot save yet');
+        await first.getByRole('button', { name: 'Remove' }).click();
+        await expect(page.getByTestId('wf-refusal')).toHaveCount(0);
+
+        // The door says no to the rule itself while another card is just being added: its reason is shown.
+        await page.unroute(door);
+        let letGo: () => void = () => undefined;
+        const waiting = new Promise<void>((resolve) => (letGo = resolve));
+        let asked = false;
+        await page.route(door, async (route) => {
+            if (route.request().method() !== 'POST') return route.continue();
+            asked = true;
+            await waiting;
+            return route.fulfill({
+                status: 422,
+                contentType: 'application/problem+json',
+                body: '{"detail":"fixture: the clock is too fast"}',
+            });
+        });
+        await save.click();
+        await expect.poll(() => asked).toBe(true);
+        await page.getByTestId('wf-action-add').selectOption('add_note');
+        letGo();
+        await expect(page.getByTestId('wf-refusal')).toContainText('the clock is too fast');
+        await cards.last().getByRole('button', { name: 'Remove' }).click();
+
+        // An old card without its value (a custom field): the text asks for the value, not for the field.
+        await page.unroute(door);
+        await page.route(door, (route) =>
+            route.request().method() === 'POST'
+                ? route.fulfill({
+                      status: 422,
+                      contentType: 'application/problem+json',
+                      body: JSON.stringify({
+                          code: 'validation_failed',
+                          detail: 'fixture',
+                          errors: { [`actions.${count - 2}.value`]: ['field_missing'] },
+                      }),
+                  })
+                : route.continue(),
+        );
+        await save.click();
+        await expect(cards.nth(count - 2)).toContainText('This action has no value.');
+
+        // What the card names was deleted in the meantime: the real door says so, and the card shows it.
+        await page.unroute(door);
+        await page.route(door, (route) => {
+            if (route.request().method() !== 'POST') return route.continue();
+            const body = route.request().postDataJSON() as { actions: Record<string, unknown>[] };
+            body.actions[count - 2] = {
+                type: 'assign',
+                queue_id: '01900000-0000-7000-8000-00000000dead',
+            };
+            return route.continue({ postData: JSON.stringify(body) });
+        });
+        await cards
+            .nth(count - 2)
+            .locator('input')
+            .fill('[F1] changed'); // a refused card waits for a change
+        await save.click();
+        await expect(cards.nth(count - 2)).toContainText('does not exist any more');
     });
 
     test('§F F07 + F08: the dry-run drawer (event picker, truth badges with the evaluated value, per-action would-run, guards, zero side effects); save-as-draft keeps the active revision and shows the banner; the activate dialog names the atomic swap and the dry-run nudge; Cancel changes nothing', async ({
@@ -324,7 +533,8 @@ test.describe('B9-S06 — the rule editor', () => {
         await page.getByTestId('wf-cond-add').first().click();
         await page.getByTestId('wf-action-add').selectOption('add_note');
         await page
-            .getByTestId('wf-action-0')
+            .locator('.wf-acards .wf-acard')
+            .last() // the card just added; the rule may hold one from an earlier run
             .locator('input, textarea')
             .first()
             .fill('[F1] from the proof');
@@ -459,7 +669,9 @@ test.describe('B9-S07 — SLA policies', () => {
         await expect(page.getByTestId('wf-sla-breach')).toBeVisible();
         await page.getByTestId('wf-sla-breach').check();
         await expect(page.getByTestId('wf-sla-breach-reason')).toBeVisible();
-        await expect(ed).toContainText('A ticket with any other status stays as it is, also when it is opened later');
+        await expect(ed).toContainText(
+            'A ticket with any other status stays as it is, also when it is opened later',
+        );
         await expect(ed).toContainText('high-visibility audit events (SEC-06)');
         await axeClean(page, 'sla (light)');
         await shot(page, 'B9-S07-sla-build-1440-light');

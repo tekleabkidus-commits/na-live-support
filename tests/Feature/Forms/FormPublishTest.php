@@ -151,3 +151,14 @@ it('FR-03/FR-23: every seeded example rule passes the rule check, and each of it
     expect($after->getAttribute('priority'))->toBe('high')
         ->and($after->getAttribute('department_id'))->toBe(DB::table('departments')->where('slug', 'withdrawals')->value('id'));
 });
+
+it('a company without the Withdrawals department gets the other examples', function (): void {
+    activateTenant(createTenant());
+    $author = grantAllPermissions(ticketActor([]));
+    expect(DB::table('departments')->where('slug', 'withdrawals')->exists())->toBeFalse();
+
+    app(FormSeeder::class)->seed($author);
+
+    expect(DB::table('automation_rules')->orderBy('name')->pluck('name')->all())
+        ->toBe(['Example: SLA breach adds a note', 'Example: urgent keywords raise priority']);
+});
