@@ -527,6 +527,24 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## AUTOMATION RULES WORK FOR EVERY JOB OF A QUEUE WORKER (2026-12-30; Doc 12 FR-03/FR-23, Doc 01 T-05; not a document close-out)
+
+**Now**
+- **The registry of the rule actions is made for each job** (`scoped`, not `singleton`). Its fifteen actions hold the `TenantContext`, which
+  the framework makes new for each request and job; an action must hold the one of its own job. The same for `SessionRevoker`.
+- **No singleton of ours holds a service that is made new for each job,** itself or through anything it holds. A test walks all of them.
+- **The seeded example rule "urgent keywords"** names its value `priority`, as the action and the editor do.
+
+**Proven.** `AutomationEveryJobTest` (1): one real worker process, four jobs, two companies (A, A, B, A), all fifteen actions in each; every
+effect stands in the job's own company. `SharedServicesHoldNoCompanyTest` (5; three of them show that the walk finds a planted case).
+`FormPublishTest` (1 more): each seeded example rule is saved through the editor's own door and each of its actions does its work. Each repair
+taken out alone turns its test red. The whole server suite (`pest --exclude-group=soak`), joined with main `91d04936`: 3307 listed, 3307 run, 3295 passed, 12 skipped by their own rules, 0 failed.
+`make gates`: 17 of 17. PHPStan: no errors. Pint: pass.
+
+**Known limits**
+- The walk sees what a service holds after it was made. A service that is handed a context later, or keeps one in a static property, is not seen.
+- Services of the framework and of packages are not walked.
+
 ## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
 
 **Built**
