@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Domain\Ai\Pipeline;
 
 use App\Domain\Ai\Rg\RgLanding;
+use App\Domain\Conversations\Inbound\CustomerBurst;
 use App\Jobs\Ai\ClassifyInboundMessage;
 use App\Jobs\Ai\ResumeHandoff;
+use App\Jobs\Tickets\TicketReopenConsumer;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +27,7 @@ use Throwable;
  * WHAT IT TAKES — for the bound tenant, in database time (C-11):
  *   the NEWEST customer message of an active conversation (a burst is decided at its tail,
  *   Doc 04 EC-01), not quarantined, customer not blocked, between 60 seconds and 24 hours
- *   old, whose conversation has NO ticket of any kind, and
+ *   old, that no person has in a ticket (TICKET_FOR_IT), and
  *
  *   (a) that has no classify decision and no reply after it
  *       → ClassifyInboundMessage for its own `message.received` event: the door itself.
@@ -41,10 +43,16 @@ use Throwable;
  * about ITS message, not the newest one, and about its own flag and ticket (RgLanding), not about
  * "any ticket" or "any answer" (N-11) → ResumeHandoff.
  *
+ * A CUSTOMER WHO COMES BACK: the chat had a ticket, and it ended before the message. Then two jobs
+ * look at a message: TicketReopenConsumer (Doc 06 BR-05: reopen beats duplicate) and, 3 seconds later,
+ * the door, which hands over when no ticket is open by then. The sweep sends the same two, apart, with
+ * the same 3 seconds: one that fails does not stop the other. TicketReopenConsumer alone decides
+ * what becomes of the old ticket.
+ *
  * WHAT IT LEAVES (the first two do not hold for the RG override above; its flag never waits, its
  * ticket waits while the chat has another open one):
- *   - a conversation that has ANY ticket. Reopening an old one is TicketReopenConsumer's
- *     door (Doc 06 BR-05: reopen beats duplicate); a handoff here would make a duplicate;
+ *   - a conversation with an open ticket, or with one that ended after the message (TICKET_FOR_IT):
+ *     a person had the message;
  *   - a message somebody answered. The AI's decision rows are written by a job of their
  *     own (PersistAiDecisions), which can be lost like any other (an rg_override is stored
  *     at once); a reply after the message proves the door was used, so the AI never
@@ -52,7 +60,7 @@ use Throwable;
  *   - a message older than 24 hours: the first run must not open tickets for old chats.
  *
  * SAFE TO RUN TWICE (C-09). The sweep writes nothing itself. Both jobs look again under
- * the message's turn lock and change nothing when the message is decided or the chat has
+ * the message's turn lock and change nothing when the message is decided or has
  * a ticket or an answer (stillWaits). For an RG override neither stops the job; there
  * RgLanding, asked under a lock, makes a copy harmless. A message rests after it was sent through (10
  * minutes, then longer, at most MAX_SENDS_PER_MESSAGE times a day), so a slow queue is
@@ -75,7 +83,8 @@ final class TicketlessSweep
         SQL;
 
     private const CANDIDATES = <<<'SQL'
-        SELECT c.id AS conversation_id, m.id AS message_id, d.id AS decision_id, e.id AS event_id
+        SELECT c.id AS conversation_id, m.id AS message_id, d.id AS decision_id, e.id AS event_id,
+               EXISTS (SELECT 1 FROM tickets k WHERE k.conversation_id = c.id) AS came_back
           FROM conversations c
           JOIN customers cu ON cu.id = c.customer_id AND NOT cu.blocked
           JOIN LATERAL (
@@ -105,7 +114,7 @@ final class TicketlessSweep
          WHERE c.state = 'active'
            AND c.last_customer_message_at > now() - make_interval(hours => :hours)
            AND m.created_at < now() - make_interval(secs => :seconds)
-           AND NOT EXISTS (SELECT 1 FROM tickets k WHERE k.conversation_id = c.id)
+           AND NOT (%2$s)
            AND CASE WHEN d.action = 'rg_override' THEN false
                     WHEN d.id IS NOT NULL THEN d.action IN ('handoff_path', 'bypass_handoff') AND NOT (%1$s)
                     ELSE e.id IS NOT NULL AND NOT (%1$s)
@@ -121,7 +130,7 @@ final class TicketlessSweep
      * tries of the day.
      */
     private const UNFINISHED_RG = <<<'SQL'
-        SELECT c.id AS conversation_id, m.id AS message_id, d.id AS decision_id, NULL AS event_id
+        SELECT c.id AS conversation_id, m.id AS message_id, d.id AS decision_id, NULL AS event_id, false AS came_back
           FROM conversations c
           JOIN customers cu ON cu.id = c.customer_id AND NOT cu.blocked
           JOIN ai_decisions d ON d.conversation_id = c.id AND d.task = 'classify_message' AND d.action = 'rg_override'
@@ -157,6 +166,22 @@ final class TicketlessSweep
                  OR (a.direction = 'in' AND a.author_type = 'agent')))
         SQL;
 
+    /**
+     * "A person has this message in a ticket": the chat has an open one, or one that ended after the message. The time a
+     * closed ticket was RESOLVED counts: the automatic close comes days later. A ticket without its time is taken as open.
+     *
+     * Wants the aliases `c` (conversation: id) and `m` (message: created_at).
+     */
+    private const TICKET_FOR_IT = <<<'SQL'
+        EXISTS (
+            SELECT 1 FROM tickets k
+             WHERE k.conversation_id = c.id
+               AND coalesce(CASE k.status WHEN 'spam' THEN k.spam_marked_at
+                                          WHEN 'resolved' THEN k.resolved_at
+                                          WHEN 'closed' THEN coalesce(k.resolved_at, k.closed_at)
+                                          ELSE 'infinity' END, 'infinity') >= m.created_at)
+        SQL;
+
     /** The same question for ONE message, asked by the jobs under the message's lock. */
     private const STILL_WAITS = <<<'SQL'
         SELECT 1
@@ -166,7 +191,7 @@ final class TicketlessSweep
          WHERE m.id = :message AND m.created_at > now() - interval '25 hours'
            AND NOT m.quarantined
            AND (CAST(:rg AS boolean) OR (m.deleted_at IS NULL AND NOT (%1$s)
-                AND NOT EXISTS (SELECT 1 FROM tickets k WHERE k.conversation_id = c.id)))
+                AND NOT (%2$s)))
         SQL;
 
     /** A message is sent through at most this often in a day; the gap doubles each time. */
@@ -194,9 +219,9 @@ final class TicketlessSweep
         $sent = 0;
         foreach ([
             sprintf(self::UNFINISHED_RG, RgLanding::FLAG_LANDED, RgLanding::TICKET_SETTLED),
-            sprintf(self::CANDIDATES, self::ANSWERED),
+            sprintf(self::CANDIDATES, self::ANSWERED, self::TICKET_FOR_IT),
         ] as $question) {
-            /** @var list<object{message_id: string, decision_id: ?string, event_id: ?string}> $rows */
+            /** @var list<object{message_id: string, decision_id: ?string, event_id: ?string, came_back: bool}> $rows */
             $rows = DB::select($question, $window);
 
             // A dry run counts every message found (it is the number a person wants to see
@@ -215,7 +240,7 @@ final class TicketlessSweep
         return $sent;
     }
 
-    /** @param  list<object{message_id: string, decision_id: ?string, event_id: ?string}>  $rows */
+    /** @param  list<object{message_id: string, decision_id: ?string, event_id: ?string, came_back: bool}>  $rows */
     private function send(string $tenantId, array $rows, int $limit): int
     {
         $sent = 0;
@@ -237,10 +262,19 @@ final class TicketlessSweep
                 $job = new ClassifyInboundMessage((string) $row->event_id);
                 $job->onlyIfStillWaiting = true;
             }
-            $job->tenantId = $tenantId;
+            $jobs = [$job];
+
+            if ($row->came_back && $row->event_id !== null) {
+                $reopen = new TicketReopenConsumer($row->event_id);
+                $reopen->onlyIfStillWaiting = true;
+                $jobs = [$reopen, $job->delay(CustomerBurst::DEBOUNCE_SECONDS + 1)];
+            }
 
             try {
-                dispatch($job);
+                foreach ($jobs as $job) {
+                    $job->tenantId = $tenantId;
+                    dispatch($job);
+                }
             } catch (Throwable $e) {
                 // The queue did not take it: no rest is noted, the next pass tries again.
                 Log::error('ticketless sweep: the queue did not take a message', [
@@ -261,7 +295,7 @@ final class TicketlessSweep
 
     /**
      * Asked by both jobs, under the message's turn lock, right before they act: is this
-     * message still waiting? No — when the chat has a ticket by now, when somebody answered
+     * message still waiting? No — when a person has it in a ticket by now (TICKET_FOR_IT), when somebody answered
      * in the meantime, when the chat is not active or the customer is blocked, when the
      * message was removed.
      *
@@ -270,7 +304,7 @@ final class TicketlessSweep
      */
     public static function stillWaits(string $messageId, bool $responsibleGambling = false): bool
     {
-        return DB::select(sprintf(self::STILL_WAITS, self::ANSWERED), ['message' => $messageId, 'rg' => $responsibleGambling ? 'true' : 'false']) !== [];
+        return DB::select(sprintf(self::STILL_WAITS, self::ANSWERED, self::TICKET_FOR_IT), ['message' => $messageId, 'rg' => $responsibleGambling ? 'true' : 'false']) !== [];
     }
 
     /**

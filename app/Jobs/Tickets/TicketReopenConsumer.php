@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs\Tickets;
 
+use App\Domain\Ai\Pipeline\TicketlessSweep;
 use App\Domain\Conversations\Inbound\CustomerInbound;
 use App\Domain\Tickets\Creation\CreateTicket;
 use App\Domain\Tickets\Creation\NewTicket;
@@ -52,6 +53,12 @@ use Illuminate\Support\Facades\DB;
  */
 final class TicketReopenConsumer extends OutboxConsumer
 {
+    /**
+     * Set by TicketlessSweep only: this copy stands in for a lost one. It looks again before it acts, so a ticket that
+     * was opened and ended in the meantime is not opened a second time.
+     */
+    public bool $onlyIfStillWaiting = false;
+
     protected function queueFamily(): string
     {
         return 'automation';
@@ -74,6 +81,10 @@ final class TicketReopenConsumer extends OutboxConsumer
         // ticket: EC-08 lets a staff reply reopen it, but only after a question on the screen,
         // which a phone cannot show (owner ruling 2026-12-28).
         if (! CustomerInbound::wrote($payload['message_id'])) {
+            return;
+        }
+
+        if ($this->onlyIfStillWaiting && ! TicketlessSweep::stillWaits($payload['message_id'])) {
             return;
         }
 
