@@ -25,13 +25,14 @@ type Bucket = {
 const props = defineProps<{
     t: Record<string, string>;
     counts?: { today: number };
+    /** below tickets scope All: the list is a part of the log, and the page says so */
+    scoped?: boolean;
     config_versions?: Record<string, string>;
     unanswerable?: {
         intent: string;
         count: number;
         no_grounding: number;
         locked: number;
-        sample_conversation_ids: string[];
     }[];
     calibration?: Bucket[];
     kb_categories?: { id: string; name: string }[];
@@ -351,11 +352,11 @@ function gapSign(gap: number): string {
             data-testid="dl-empty"
         >
             {{ rows.length ? t.empty_filtered : t.empty_none }}<br /><span class="dl-empty-sub">{{
-                emptyReason || t.empty_none_sub
+                emptyReason || (scoped ? t.decisions_scoped : t.empty_none_sub)
             }}</span>
         </div>
         <div class="dl-foot">
-            <span>{{ t.pagination_note }}</span>
+            <span data-testid="dl-note">{{ scoped ? t.decisions_scoped : t.pagination_note }}</span>
             <span class="dl-ec11" data-testid="dl-ec11-note">{{ t.ec11_note }}</span>
             <button
                 v-if="cursor"

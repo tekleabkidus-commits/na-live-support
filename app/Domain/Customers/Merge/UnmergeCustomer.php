@@ -36,6 +36,7 @@ final class UnmergeCustomer
         private readonly AuditLogger $audit,
         private readonly RgFlagService $rg,
         private readonly MergeLock $lock,
+        private readonly ProfileTransaction $transaction,
     ) {}
 
     /**
@@ -75,6 +76,7 @@ final class UnmergeCustomer
         ];
     }
 
+    /** One transaction, like the merge (ADR 0044): the checks are made under its locks. */
     public function undo(string $snapshotId, string $reason, string $actorId): void
     {
         if (trim($reason) === '') {
@@ -82,14 +84,25 @@ final class UnmergeCustomer
         }
 
         $snapshot = $this->snapshot($snapshotId);
-        $this->lock->hold([$snapshot->survivor_id, $snapshot->merged_id], function () use ($snapshotId, $reason, $actorId): void {
-            $this->undoLocked($snapshotId, $reason, $actorId);
-        });
+        $profiles = [$snapshot->survivor_id, $snapshot->merged_id];
+
+        $this->lock->hold($profiles, fn () => $this->transaction->run(
+            $profiles,
+            $snapshot->survivor_id,
+            fn () => $this->putBack($snapshotId, $reason, $actorId),
+            static fn (): bool => DB::table('customer_merge_snapshots')->where('id', $snapshotId)->whereNotNull('undone_at')->exists(),
+        ));
+
+        // The undo IS saved: from here on nothing turns it into an error. RollupConsumer computes the counters
+        // again from customer.unmerged.
+        foreach ($profiles as $profile) {
+            rescue(fn () => $this->rollups->recompute($profile));
+        }
     }
 
-    private function undoLocked(string $snapshotId, string $reason, string $actorId): void
+    private function putBack(string $snapshotId, string $reason, string $actorId): void
     {
-        $snapshot = $this->snapshot($snapshotId); // again: it may have been undone before the lock was ours
+        $snapshot = $this->snapshot($snapshotId); // again: it may have been undone before the locks were ours
 
         if ($snapshot->undone_at !== null) {
             throw new InvalidArgumentException('this merge was already reversed');
@@ -107,30 +120,24 @@ final class UnmergeCustomer
         }
 
         // ONE restoration machinery (the snapshot lists are the single
-        // authority); attribution is OURS — staff, with the reason. One transaction: a crash never
-        // leaves an undone merge without its flags, because undone_at would refuse the second try.
-        DB::transaction(function () use ($snapshot, $snapshotId, $reason, $actorId): void {
-            $this->merge->restore($snapshotId);
+        // authority); attribution is OURS — staff, with the reason.
+        $this->merge->restore($snapshotId);
 
-            // The survivor is flagged at this moment: the restored profile is too. A clear reached both
-            // when it was made (RgFlagService::clear), so nothing old comes back here.
-            $this->rg->carry($snapshot->survivor_id, $snapshot->merged_id, $actorId, 'unmerge');
+        // The survivor is flagged at this moment: the restored profile is too. A clear reached both
+        // when it was made (RgFlagService::clear), so nothing old comes back here.
+        $this->rg->carry($snapshot->survivor_id, $snapshot->merged_id, $actorId, 'unmerge');
 
-            $this->events->publish('customer.unmerged', [
-                'tenant_id' => $this->context->tenantId(),
-                'survivor_id' => $snapshot->survivor_id,
-                'restored_id' => $snapshot->merged_id,
-                'snapshot_id' => $snapshot->id,
-            ]);
-            $this->audit->record('customer.unmerged', 'customer', $snapshot->survivor_id, AuditActor::Staff, [
-                'reason' => $reason,
-                'snapshot_id' => $snapshot->id,
-                'restored_id' => $snapshot->merged_id,
-            ], actorId: $actorId);
-        }, RgFlagService::TRIES);
-
-        $this->rollups->recompute($snapshot->survivor_id);
-        $this->rollups->recompute($snapshot->merged_id);
+        $this->events->publish('customer.unmerged', [
+            'tenant_id' => $this->context->tenantId(),
+            'survivor_id' => $snapshot->survivor_id,
+            'restored_id' => $snapshot->merged_id,
+            'snapshot_id' => $snapshot->id,
+        ]);
+        $this->audit->record('customer.unmerged', 'customer', $snapshot->survivor_id, AuditActor::Staff, [
+            'reason' => $reason,
+            'snapshot_id' => $snapshot->id,
+            'restored_id' => $snapshot->merged_id,
+        ], actorId: $actorId);
     }
 
     /** @return object{id: string, survivor_id: string, merged_id: string, payload: string, expires_at: string, undone_at: ?string} */

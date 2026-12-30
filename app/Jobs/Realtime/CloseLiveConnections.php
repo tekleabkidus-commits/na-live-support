@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs\Realtime;
 
+use App\Events\Realtime\AccessChanged;
 use App\Support\Rbac\CapabilityCacheInvalidator;
 use App\Support\Realtime\LiveConnectionNotClosed;
 use App\Support\Realtime\LiveConnections;
@@ -36,18 +37,29 @@ final class CloseLiveConnections implements ShouldQueue
 
     public int $tries = 3;
 
-    /** @param list<string> $userIds */
-    public function __construct(public readonly array $userIds, public readonly int $attempt = 1)
-    {
+    /**
+     * @param  list<string>  $userIds
+     * @param  string|null  $reason  what the page is told on every try: null = "your rights changed",
+     *                               AccessChanged::SESSION_ENDED = a session ended and no right changed
+     */
+    public function __construct(
+        public readonly array $userIds,
+        public readonly int $attempt = 1,
+        public readonly ?string $reason = null,
+    ) {
         $this->captureTenant();
         $this->onQueue('broadcasts');
     }
 
     public function handle(TenantContext $context, CapabilityCacheInvalidator $rights, LiveConnections $live): void
     {
+        // isset: a job queued by the version before has no `reason` at all; it means "your rights changed".
+        $sessionEnded = isset($this->reason) && $this->reason === AccessChanged::SESSION_ENDED;
         foreach ($this->userIds as $userId) {
             $rights->clear($userId);
-            $live->recheck($context->tenantId(), $userId);
+            $sessionEnded
+                ? $live->sessionEnded($context->tenantId(), $userId)
+                : $live->recheck($context->tenantId(), $userId);
         }
 
         $failed = $live->close($this->userIds);
@@ -66,7 +78,7 @@ final class CloseLiveConnections implements ShouldQueue
         }
 
         $live->recordFailure($left, $this->attempt, $reason, final: false);
-        dispatch((new self($left, $this->attempt + 1))->delay($delay));
+        dispatch((new self($left, $this->attempt + 1, $sessionEnded ? AccessChanged::SESSION_ENDED : null))->delay($delay));
     }
 
     /** A crash of the job itself (not a refused close, which handle() records). */

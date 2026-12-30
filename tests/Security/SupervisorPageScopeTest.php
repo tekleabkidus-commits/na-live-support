@@ -321,14 +321,47 @@ it('an old ticket in scope opens the alert, but the holder is the holder of the 
     expect($all['holder'])->toBe('Fixture Holder Person');
 })->with(['Own', 'Team', 'Dept']);
 
-it('the topic of an RG alert is told only to a person with the RG key (Doc 08 BR-03)', function () {
+it('without the RG key an alert that a responsible-gaming message caused is absent; every other alert keeps its topic (Doc 08 BR-03)', function (string $level) {
     $s = supervisorPageScene();
-    supervisorPageAlert($s['id'], [['department_id' => $s['mine']]], intent: 'rg_risk');
+    $viewer = supervisorPageViewer($level, drop: ['customers.rg_flag.view']);
+    $ticket = ['department_id' => $s['mine'], 'assignee_id' => $viewer->identifier()];
+    supervisorPageAlert($s['id'], [$ticket], intent: 'rg_risk');
+    // The topic is another one, but the message behind the alert was one of these.
+    $conversation = anotherConversation($s['id']);
+    inboxTicketRow($s['id'], $conversation, 'open', $ticket);
+    $chat = $conversation->identifier();
+    $writer = app(App\Domain\Ai\DecisionLog\DecisionWriter::class);
+    $writer->record(decisionFixture(['conversationId' => $chat, 'intent' => 'fixture_other', 'action' => 'rg_override', 'rgRisk' => 0.95, 'messageId' => $message = (string) Str::uuid7()]));
+    $writer->flush();
+    app(SupervisorLog::class)->write('anomaly_scan', 'sentiment_watch', ['sentiment' => -2, 'intent' => 'fixture_other'], $chat, messageId: $message);
+    supervisorPageAlert($s['id'], [$ticket], intent: 'fixture_intent');
 
-    [$without] = supervisorPage($s, supervisorPageViewer('All', drop: ['customers.rg_flag.view']))['feed'];
-    [$with] = supervisorPage($s, supervisorPageViewer('All'))['feed'];
-    expect($without['body'])->toContain(' — ')->not->toContain('rg_risk')->and($without['conversation_id'])->not->toBeNull()
-        ->and($with['body'])->toContain('rg_risk');
+    $without = supervisorPage($s, $viewer)['feed'];
+    expect($without)->toHaveCount(1)
+        ->and($without[0]['body'])->toContain('fixture_intent')
+        ->and($without[0]['conversation_id'])->not->toBeNull();
+
+    $bodies = implode(' ', array_column(supervisorPage($s, supervisorPageViewer('All'))['feed'], 'body'));
+    expect($bodies)->toContain('rg_risk')->toContain('fixture_other')->toContain('fixture_intent');
+})->with(['All', 'Own']);
+
+it('such an alert outside the tickets scope is absent too, not shown without details', function () {
+    $s = supervisorPageScene();
+    supervisorPageAlert($s['id'], [['department_id' => $s['other']]], intent: 'rg_risk');
+    supervisorPageAlert($s['id'], [['department_id' => $s['other']]], intent: 'fixture_intent');
+
+    expect(supervisorPage($s, supervisorPageViewer('Own', drop: ['customers.rg_flag.view']))['feed'])->toHaveCount(1)
+        ->and(supervisorPage($s, supervisorPageViewer('Own'))['feed'])->toHaveCount(2);
+});
+
+it('such alerts are taken out BEFORE the cut: sixty newer ones do not empty the feed', function () {
+    $s = supervisorPageScene();
+    supervisorPageAlert($s['id'], [[]], intent: 'fixture_intent');
+    for ($i = 0; $i < 61; $i++) {   // newer, and more than the 60 rows the feed reads
+        app(SupervisorLog::class)->write('anomaly_scan', 'sentiment_watch', ['sentiment' => -2, 'intent' => 'rg_risk']);
+    }
+
+    expect(supervisorPage($s, supervisorPageViewer('All', drop: ['customers.rg_flag.view']))['feed'])->toHaveCount(1);
 });
 
 it('a listed customer keeps the row, but the link to a conversation outside the tickets scope is not given', function (string $level) {

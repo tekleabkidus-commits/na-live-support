@@ -12,6 +12,7 @@ use App\Domain\Conversations\Outbound\DeliveryState;
 use App\Domain\Conversations\Outbound\MessageNotFailed;
 use App\Domain\Conversations\Outbound\RetryOutbound;
 use App\Domain\Conversations\Storage\MessageRepository;
+use App\Domain\Conversations\Storage\OpenTicketExists;
 use App\Domain\Inbox\ReadModels\ListProjector;
 use App\Domain\Inbox\ReadModels\ListReadModel;
 use App\Domain\Tickets\Transitions\TicketStatus;
@@ -77,11 +78,12 @@ final class ComposerController extends Controller
         // COUNTERSIGNED CORE EDIT (S09 step 10 packet): Doc 09's send-time seam —
         // FR-15's original-in-metadata + FR-16's verdict ride the agent's send.
         private readonly \App\Domain\Ai\Copilot\CopilotSendMeta $copilot,
+        private readonly \App\Domain\Tickets\Storage\TicketScope $ticketScope,
     ) {}
 
     public function reply(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string, idempotency_key?: string, queued_by?: string, stale_draft?: string|null, supersedes?: string|list<string>, then?: string, confirm_reopen?: bool, ai_artifact_id?: string}|JsonResponse $input */
+        /** @var array{body: string, idempotency_key?: string, queued_by?: string, stale_draft?: string|null, supersedes?: string|list<string>, then?: string, ticket_id?: string|null, confirm_reopen?: bool, ai_artifact_id?: string}|JsonResponse $input */
         $input = $this->validInput($request, [
             'body' => ['required', 'string', 'max:16384'],
             'idempotency_key' => ['sometimes', 'string', 'max:64'],
@@ -96,6 +98,8 @@ final class ComposerController extends Controller
             // whether they arrived (answered in `superseded`). One key, or a short list.
             ...self::supersedesRules(),
             'then' => ['sometimes', 'string', 'in:resolve,pending_customer'],
+            // ADR 0045: the ticket `then` is about (several can be live in one chat).
+            'ticket_id' => ['sometimes', 'nullable', 'uuid'],
             'confirm_reopen' => ['sometimes', 'boolean'],
             // Doc 09 FR-15/FR-16 (countersigned packet): the Copilot artifact this body came from.
             'ai_artifact_id' => ['sometimes', 'uuid'],
@@ -113,32 +117,42 @@ final class ComposerController extends Controller
 
         $key = $input['idempotency_key'] ?? null;
         $then = $input['then'] ?? null;
+        $about = $input['ticket_id'] ?? null;
         $supersedes = self::keys($input['supersedes'] ?? null);
 
         // FR-29: a key the server already knows is answered BEFORE anything can
         // refuse or change — the message is in the thread whatever happened since.
         $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
         if ($known !== null) {
-            return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $supersedes, $input['stale_draft'] ?? null);
+            return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $about, $supersedes, $input['stale_draft'] ?? null);
         }
 
-        $ticket = $this->openOrLatestTicket($conversationId);
+        // ADR 0045: the ticket on the page, else the newest live one — inside the person's scope. A
+        // ticket outside it is not claimed, not opened again and not named (C-10).
+        $ticket = $this->ticketFor($user, $conversationId, $about);
+        if ($ticket === null && $about !== null && $then === null) {
+            $this->countNotFound(); // with `then`, ticketNotFound() below counts it
+        }
 
         // Doc 06 EC-08: a reply on a RESOLVED ticket prompts; confirmed →
         // the resolved→open door (the sole writer) BEFORE the send.
-        if ($ticket !== null && $ticket->getAttribute('status') === 'resolved') {
+        // Only when no ticket of the chat is live: another one holds the chat's one place
+        // (Doc 06 FR-10), and the reply is sent without a question.
+        if ($ticket !== null && $ticket->getAttribute('status') === 'resolved' && ! $this->hasLiveTicket($conversationId)) {
             // The first attempt of THIS send may have landed, and resolved the
             // ticket, between the lookup above and the ticket read: look once more
             // before asking a question about (or reopening for) the agent's own reply.
             $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
             if ($known !== null) {
-                return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $supersedes, $input['stale_draft'] ?? null);
+                return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $about, $supersedes, $input['stale_draft'] ?? null);
             }
             if (($input['confirm_reopen'] ?? false) !== true) {
                 return ProblemDetails::response(ErrorCode::ReopenConfirmationRequired, 409, 'the ticket is resolved — confirm to reopen and send');
             }
             try {
                 $this->transitions->transition($ticket, TicketStatus::Open, TransitionContext::staff($user, 'reply on resolved (Doc 06 EC-08)'));
+            } catch (OpenTicketExists) {
+                // Another ticket of the chat came alive in this moment: as above, the reply is sent as it is.
             } catch (\App\Domain\Tickets\Transitions\TransitionNotPermitted|\App\Domain\Tickets\Transitions\IllegalTransition|DomainException|\LogicException $e) {
                 return ProblemDetails::response(ErrorCode::TransitionRejected, 422, $e->getMessage());
             }
@@ -167,7 +181,7 @@ final class ComposerController extends Controller
         // Two requests with one key at the same moment: this one waited for the
         // other and found its row. It is a repeat like any other.
         if (! $composed->created) {
-            return $this->replayedReply($conversation, $user, $message, $input['body'], $then, $supersedes, $input['stale_draft'] ?? null);
+            return $this->replayedReply($conversation, $user, $message, $input['body'], $then, $about, $supersedes, $input['stale_draft'] ?? null);
         }
 
         // FR-22: a successful send clears the sender's draft (tombstone). A page that
@@ -192,8 +206,9 @@ final class ComposerController extends Controller
         // contract). The claim's ticket.assigned event + audit ride the
         // service's write path, same as every other assignment.
         $implicitClaim = false;
-        if ($ticket !== null) {
-            $implicitClaim = $this->assign->implicitClaimOnReply($ticket->refresh(), $user);
+        // ADR 0045: a ticket that is not live is not claimed.
+        if ($ticket !== null && TicketStatus::from($ticket->refresh()->status)->isOpenFamily()) {
+            $implicitClaim = $this->assign->implicitClaimOnReply($ticket, $user);
             if ($implicitClaim) {
                 $this->projector->recomputeTicket($ticket->identifier());
             }
@@ -202,12 +217,17 @@ final class ComposerController extends Controller
         // FR-21: the transition half, IN ORDER, after the send — a refusal
         // leaves the reply SENT and reports for the one-tap retry.
         $transition = null;
-        if (isset($input['then']) && $ticket !== null) {
-            $to = $input['then'] === 'resolve' ? TicketStatus::Resolved : TicketStatus::PendingCustomer;
+        if ($then !== null) {
+            $to = $then === 'resolve' ? TicketStatus::Resolved : TicketStatus::PendingCustomer;
+            $ticket = $this->ticketFor($user, $conversationId, $about);
             try {
-                $this->transitions->transition($ticket->refresh(), $to, TransitionContext::staff($user, 'send-and-set-status (FR-21)'));
-                $this->projector->recomputeTicket($ticket->identifier());
-                $transition = ['ok' => true, 'to' => $to->value];
+                if ($ticket === null) {
+                    $transition = $this->ticketNotFound($to);
+                } else {
+                    $this->transitions->transition($ticket->refresh(), $to, TransitionContext::staff($user, 'send-and-set-status (FR-21)'));
+                    $this->projector->recomputeTicket($ticket->identifier());
+                    $transition = ['ok' => true, 'to' => $to->value];
+                }
             } catch (\App\Domain\Tickets\Transitions\TransitionNotPermitted|\App\Domain\Tickets\Transitions\IllegalTransition|DomainException|\LogicException $e) {
                 $transition = ['ok' => false, 'to' => $to->value, 'code' => 'transition_rejected', 'detail' => $e->getMessage()];
             }
@@ -231,7 +251,7 @@ final class ComposerController extends Controller
      * another text — "sent" would be a lie about the text the page holds.
      */
     /** @param  list<string>  $supersedes */
-    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, ?string $then, array $supersedes, ?string $staleDraft = null): JsonResponse
+    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, ?string $then, ?string $about, array $supersedes, ?string $staleDraft = null): JsonResponse
     {
         if ($known->getAttribute('author_id') !== $user->identifier() || ! $this->compose->carriesText($conversation, $known, $body)) {
             return ProblemDetails::response(ErrorCode::IdempotencyKeyReused, 422, (string) __(ErrorCode::IdempotencyKeyReused->titleI18nKey()));
@@ -247,7 +267,7 @@ final class ComposerController extends Controller
         return new JsonResponse([
             'message_id' => $known->identifier(),
             'delivery_state' => $known->getAttribute('delivery_state'),
-            'transition' => $this->transitionTruth($conversation->identifier(), $then),
+            'transition' => $this->transitionTruth($user, $conversation->identifier(), $then, $about),
             'implicit_claim' => false,
             'replayed' => true,
             'superseded' => $this->superseded($conversation, $user, $supersedes, false),
@@ -383,14 +403,17 @@ final class ComposerController extends Controller
      *
      * @return array{ok: bool, to: string, code?: string, detail?: string, current?: string}|null
      */
-    private function transitionTruth(string $conversationId, ?string $then): ?array
+    private function transitionTruth(User $user, string $conversationId, ?string $then, ?string $about): ?array
     {
-        $ticket = $then === null ? null : $this->openOrLatestTicket($conversationId);
-        if ($then === null || $ticket === null) {
+        if ($then === null) {
             return null;
         }
 
         $to = $then === 'resolve' ? TicketStatus::Resolved : TicketStatus::PendingCustomer;
+        $ticket = $this->ticketFor($user, $conversationId, $about);
+        if ($ticket === null) {
+            return $this->ticketNotFound($to);
+        }
         $current = $ticket->status()->value;
         $reached = $then === 'resolve'
             ? in_array($current, [TicketStatus::Resolved->value, TicketStatus::Closed->value], true)
@@ -407,6 +430,18 @@ final class ComposerController extends Controller
             'detail' => (string) __('inbox.composer.transition_not_applied', ['state' => (string) __('tickets.status.'.$current)]),
             'current' => $current,
         ];
+    }
+
+    /**
+     * C-10 inside "send and set status": the reply is sent, its ticket cannot be found.
+     *
+     * @return array{ok: bool, to: string, code: string, detail: string}
+     */
+    private function ticketNotFound(TicketStatus $to): array
+    {
+        $this->countNotFound();
+
+        return ['ok' => false, 'to' => $to->value, 'code' => 'transition_rejected', 'detail' => (string) __(ErrorCode::ResourceNotFound->titleI18nKey())];
     }
 
     /**
@@ -578,9 +613,11 @@ final class ComposerController extends Controller
      */
     public function transition(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{to: string, pending_reason?: string} $input */
+        /** @var array{to: string, ticket_id?: string|null, pending_reason?: string} $input */
         $input = $request->validate([
             'to' => ['required', 'string', 'in:resolve,pending_customer,pending_internal,open'],
+            // ADR 0045: which ticket of the chat. Not named: the newest live one.
+            'ticket_id' => ['sometimes', 'nullable', 'uuid'],
             // Doc 06 FR-01's enum, ridden on the transition (§4.2); the
             // service asserts the reason↔state pairing, the DB CHECK backs it.
             'pending_reason' => ['sometimes', 'string', 'in:awaiting_customer,awaiting_internal:department,awaiting_internal:named_user,awaiting_internal:external'],
@@ -591,7 +628,7 @@ final class ComposerController extends Controller
         if ($this->resolveScoped($user, $conversationId) === null) {
             return $this->notFound();
         }
-        $ticket = $this->openOrLatestTicket($conversationId);
+        $ticket = $this->ticketFor($user, $conversationId, $input['ticket_id'] ?? null);
         if ($ticket === null) {
             return $this->notFound();
         }
@@ -639,16 +676,33 @@ final class ComposerController extends Controller
         return new JsonResponse(['ok' => true, 'to' => $to->value, 'noop' => ! $result->changed]);
     }
 
-    private function openOrLatestTicket(string $conversationId): ?Ticket
+    /**
+     * The ticket a status change is about: the one the page named, else the chat's newest live
+     * one — in both cases only a ticket inside the person's scope. Null = not found (C-10).
+     * Asked of the tickets themselves, as the panel is: the list row of a new ticket comes later.
+     */
+    private function ticketFor(User $user, string $conversationId, ?string $ticketId): ?Ticket
     {
-        /** @var Ticket|null $ticket */
-        $ticket = Ticket::query()
+        $inScope = $this->ticketScope->query($user);
+
+        return $this->liveFirst($ticketId === null ? $inScope : $inScope->whereKey($ticketId), $conversationId);
+    }
+
+    /** Asked of ALL tickets of the chat; the answer never leaves this door. */
+    private function hasLiveTicket(string $conversationId): bool
+    {
+        return Ticket::query()->where('conversation_id', $conversationId)
+            ->whereIn('status', array_column(TicketStatus::openFamily(), 'value'))->exists();
+    }
+
+    /** @param \Illuminate\Database\Eloquent\Builder<Ticket> $tickets */
+    private function liveFirst(\Illuminate\Database\Eloquent\Builder $tickets, string $conversationId): ?Ticket
+    {
+        return $tickets
             ->where('conversation_id', $conversationId)
             ->orderByRaw("CASE WHEN status IN ('new','open','pending_customer','pending_internal','escalated') THEN 0 WHEN status = 'resolved' THEN 1 ELSE 2 END")
             ->orderByDesc('created_at')
             ->first();
-
-        return $ticket;
     }
 
     private function resolveScoped(User $user, string $conversationId): ?Conversation
@@ -665,8 +719,13 @@ final class ComposerController extends Controller
 
     private function notFound(): JsonResponse
     {
-        \Illuminate\Support\Facades\Log::info('inbox composer 404-pattern served', ['metric' => 'security.cross_tenant_probe']);
+        $this->countNotFound();
 
         return ProblemDetails::response(ErrorCode::ResourceNotFound, 404, 'not found', extra: ['search_instead' => '/inbox']);
+    }
+
+    private function countNotFound(): void
+    {
+        \Illuminate\Support\Facades\Log::info('inbox composer 404-pattern served', ['metric' => 'security.cross_tenant_probe']);
     }
 }

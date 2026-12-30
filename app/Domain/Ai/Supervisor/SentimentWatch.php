@@ -35,10 +35,10 @@ final class SentimentWatch
 
         $seen = KillSwitches::notStopped('supervisor', 'l.conversation_id'); // FR-18
 
-        /** @var list<object{conversation_id: string, sentiment: string|int, intent: ?string}> $rows */
+        /** @var list<object{conversation_id: string, message_id: ?string, sentiment: string|int, intent: ?string}> $rows */
         $rows = DB::select(<<<SQL
             WITH latest AS (
-                SELECT DISTINCT ON (conversation_id) conversation_id, intent,
+                SELECT DISTINCT ON (conversation_id) conversation_id, message_id, intent,
                        (response_payload->'classification'->>'sentiment')::int AS sentiment
                   FROM ai_decisions
                  WHERE task = 'classify_message' AND conversation_id IS NOT NULL
@@ -46,7 +46,7 @@ final class SentimentWatch
                    AND created_at >= clock_timestamp() - interval '1 hour'
                  ORDER BY conversation_id, created_at DESC
             )
-            SELECT l.conversation_id, l.sentiment, l.intent
+            SELECT l.conversation_id, l.message_id, l.sentiment, l.intent
               FROM latest l
              WHERE l.sentiment <= ? AND coalesce(l.intent, '') <> 'spam' AND {$seen}
                AND NOT EXISTS (
@@ -59,7 +59,7 @@ final class SentimentWatch
 
         $items = [];
         foreach ($rows as $row) {
-            $id = $this->log->write('anomaly_scan', 'sentiment_watch', ['sentiment' => (int) $row->sentiment, 'intent' => $row->intent, 'threshold' => $threshold], $row->conversation_id);
+            $id = $this->log->write('anomaly_scan', 'sentiment_watch', ['sentiment' => (int) $row->sentiment, 'intent' => $row->intent, 'threshold' => $threshold], $row->conversation_id, messageId: $row->message_id);
             $items[] = ['conversation_id' => $row->conversation_id, 'sentiment' => (int) $row->sentiment, 'intent' => $row->intent, 'decision_id' => $id];
         }
 

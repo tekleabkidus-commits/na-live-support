@@ -99,7 +99,7 @@ final class TicketlessSweep
           LEFT JOIN LATERAL (
                 SELECT x.id, x.action
                   FROM ai_decisions x
-                 WHERE x.message_id = m.id AND x.task = 'classify_message'
+                 WHERE x.conversation_id = c.id AND x.message_id = m.id AND x.task = 'classify_message'
                    AND x.created_at > m.created_at - interval '5 minutes'
                    AND x.request_payload->'refresh' IS NULL
                  ORDER BY x.created_at, x.id
@@ -107,8 +107,9 @@ final class TicketlessSweep
           LEFT JOIN LATERAL (
                 SELECT x.id
                   FROM events x
-                 WHERE x.name = 'message.received'
-                   AND x.occurred_at > m.created_at - interval '5 minutes'
+                 WHERE (d.id IS NULL OR d.action IN ('handoff_path', 'bypass_handoff') AND EXISTS (SELECT 1 FROM tickets k WHERE k.conversation_id = c.id))
+                   AND x.name = 'message.received'
+                   AND x.occurred_at > m.created_at - interval '5 minutes' AND x.occurred_at < m.created_at + interval '1 hour'
                    AND x.payload->>'message_id' = m.id::text
                  LIMIT 1) e ON true
          WHERE c.state = 'active'
@@ -169,14 +170,15 @@ final class TicketlessSweep
     /**
      * "A person has this message in a ticket": the chat has an open one, or one that ended after the message. The time a
      * closed ticket was RESOLVED counts: the automatic close comes days later. An ended ticket without its time hides the message.
-     * Linked work (FR-21) is not the chat's own ticket, unless it holds the chat's ticket slot.
+     * A split (FR-21, Ticket::isSplit) is not the chat's own ticket, unless it holds the chat's ticket slot. A ticket that a
+     * merge of two customers marked as linked work (Doc 08 FR-12) is still its own chat's.
      *
      * Wants the aliases `c` (conversation: id, open_ticket_id) and `m` (message: created_at). %s: when an open ticket "ends".
      */
     private const TICKET_FOR_IT = <<<'SQL'
         EXISTS (
             SELECT 1 FROM tickets k
-             WHERE k.conversation_id = c.id AND (NOT k.linked_work OR k.id = c.open_ticket_id)
+             WHERE k.conversation_id = c.id AND (NOT (k.linked_work AND k.origin_ticket_id IS NOT NULL) OR k.id = c.open_ticket_id)
                AND coalesce(CASE k.status WHEN 'spam' THEN k.spam_marked_at
                                           WHEN 'resolved' THEN k.resolved_at
                                           WHEN 'closed' THEN coalesce(k.resolved_at, k.closed_at)

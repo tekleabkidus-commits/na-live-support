@@ -11,10 +11,9 @@ use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantContext;
-use Illuminate\Database\DetectsLostConnections;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
-use PDOException;
 use Symfony\Component\Uid\UuidV7;
 
 /**
@@ -22,10 +21,7 @@ use Symfony\Component\Uid\UuidV7;
  * (FS-02): everybody else sees the two profiles as they were, or merged. Whatever goes wrong on the way
  * — an error, a killed process, a lost connection — the database takes all of it back by itself.
  *
- * THE ORDER OF THE LOCKS: the two profiles, then the chats, then the tickets, and THEN the plan.
- * InboundPersister locks the profile before the chat too. FOR NO KEY UPDATE everywhere: a new ticket or
- * message looks at the profile or the chat through its foreign key, and the stronger FOR UPDATE would make
- * the two wait for each other.
+ * The locks, their order, the limits and the tries are ProfileTransaction's; the plan is made after the locks.
  *
  * The SNAPSHOT holds the full re-pointing map (every conversation/ticket/note/identity id, the field diff
  * with chosen values, the survivor's pre-merge values, the merged row whole, the linked_work flags):
@@ -50,20 +46,9 @@ use Symfony\Component\Uid\UuidV7;
  */
 final class CustomerMerge
 {
-    use DetectsLostConnections;
-
     private const CHUNK = 500;
 
     private const STEPS = ['conversations', 'tickets', 'notes_files', 'customer_identities'];
-
-    /** A deadlock (40P01) is tried again; three times in all. */
-    private const TRIES = 3;
-
-    /**
-     * A chat of these two people never waits longer than this for a merge. 5 s is not to be raised without a
-     * look at SyncReader: the inbox catch-up leaves 10 s for events that are saved late.
-     */
-    private const LIMITS = ['lock_timeout' => '2s', 'statement_timeout' => '5s', 'transaction_timeout' => '5s'];
 
     public function __construct(
         private readonly TenantContext $context,
@@ -74,6 +59,7 @@ final class CustomerMerge
         private readonly RealtimePusher $realtime,
         private readonly RgFlagService $rg,
         private readonly MergeLock $lock,
+        private readonly ProfileTransaction $transaction,
     ) {}
 
     /**
@@ -97,21 +83,12 @@ final class CustomerMerge
     private function run(string $survivorId, string $mergedId, array $fieldChoices, string $reason, string $actorId, ?callable $onChunk): string
     {
         $snapshotId = (string) new UuidV7;
-        $atCommit = false;
-
-        try {
-            DB::transaction(function () use ($snapshotId, $survivorId, $mergedId, $fieldChoices, $reason, $actorId, $onChunk, &$atCommit): void {
-                $atCommit = false;
-                $this->merge($snapshotId, $survivorId, $mergedId, $fieldChoices, $reason, $actorId, $onChunk);
-                $atCommit = true;
-            }, self::TRIES);
-        } catch (PDOException $e) {
-            // Before the COMMIT nothing is saved. The answer to the COMMIT itself can be lost although it is
-            // saved: then the snapshot's row tells.
-            if (! $atCommit || ! $this->isSaved($snapshotId, $survivorId, $mergedId, $e)) {
-                throw $this->canPass($e) ? new MergeNotDone($e) : $e;
-            }
-        }
+        $this->transaction->run(
+            [$survivorId, $mergedId],
+            $mergedId,
+            fn () => $this->merge($snapshotId, $survivorId, $mergedId, $fieldChoices, $reason, $actorId, $onChunk),
+            static fn (): bool => DB::table('customer_merge_snapshots')->where('id', $snapshotId)->exists(),
+        );
 
         // The merge IS saved: from here on nothing turns it into an error. RollupConsumer computes the
         // counters again from customer.merged.
@@ -123,61 +100,12 @@ final class CustomerMerge
         return $snapshotId;
     }
 
-    /** An error that another try can cure (a lock, a limit, a deadlock, a restart, a lost connection), not one of the data. */
-    private function canPass(PDOException $e): bool
-    {
-        $state = (string) $e->getCode();
-
-        return $state === '25P04' || in_array(substr($state, 0, 2), ['08', '40', '53', '55', '57'], true)
-            || $this->causedByLostConnection($e);
-    }
-
-    /** When the database cannot be asked, nobody knows, and the first error goes on as it is. */
-    private function isSaved(string $snapshotId, string $survivorId, string $mergedId, PDOException $error): bool
-    {
-        try {
-            // A plain query first: on a dead connection it makes Laravel connect again, a BEGIN cannot.
-            DB::select('SELECT 1');
-
-            return DB::transaction(function () use ($snapshotId, $survivorId, $mergedId): bool {
-                // The lost session may still be saving: this waits until it has let go of the profiles.
-                $this->limit();
-                DB::select('SELECT id FROM customers WHERE id IN (?, ?) ORDER BY id FOR SHARE', [$survivorId, $mergedId]);
-
-                return DB::table('customer_merge_snapshots')->where('id', $snapshotId)->exists();
-            });
-        } catch (PDOException) {
-            throw $error;
-        }
-    }
-
-    /** SET LOCAL ends with the transaction. Inside a caller's transaction nothing is set: it is not ours to end. */
-    private function limit(): void
-    {
-        if (DB::transactionLevel() > 1) {
-            return;
-        }
-        foreach (self::LIMITS as $name => $limit) {
-            DB::statement("SET LOCAL {$name} = '{$limit}'");
-        }
-    }
-
     /**
      * @param  array<string, 'survivor'|'merged'>  $fieldChoices
      * @param  callable(string): void|null  $onChunk
      */
     private function merge(string $snapshotId, string $survivorId, string $mergedId, array $fieldChoices, string $reason, string $actorId, ?callable $onChunk): void
     {
-        $this->limit();
-        DB::select('SELECT id FROM customers WHERE id IN (?, ?) ORDER BY id FOR NO KEY UPDATE', [$survivorId, $mergedId]);
-        DB::select('SELECT id FROM conversations WHERE customer_id = ? ORDER BY id FOR NO KEY UPDATE', [$mergedId]);
-        // Some acts change a ticket first and then its chat. Then the merge gives way: it waits for a ticket
-        // less than the second after which PostgreSQL looks for a deadlock and ends one of the two.
-        if (DB::transactionLevel() === 1) {
-            DB::statement("SET LOCAL lock_timeout = '500ms'");
-        }
-        DB::select('SELECT id FROM tickets WHERE customer_id = ? ORDER BY id FOR NO KEY UPDATE', [$mergedId]);
-
         $plan = $this->planner->build($survivorId, $mergedId);
         [$survivorId, $mergedId] = [$plan['survivor']->id, $plan['merged']->id];
 
@@ -261,6 +189,17 @@ final class CustomerMerge
         $payload = json_decode($snapshot->payload, true, 512, JSON_THROW_ON_ERROR);
 
         DB::transaction(function () use ($snapshot, $payload): void {
+            // One pin for a profile (partial-unique physics). The note that the merge unpinned comes back as the
+            // pinned one (AC-03); otherwise a pinned note that comes home. Any other pin that would stand beside
+            // it is taken off: one set on a moved note since, or one set on the merged-away profile from a page
+            // that was still open. The notes themselves stay.
+            $pin = $payload['unpinned_note'] ?? DB::table('customer_notes')->whereIn('id', $payload['moved']['notes'])
+                ->where('customer_id', $snapshot->survivor_id)->where('pinned', true)->value('id');
+            if ($pin !== null) {
+                DB::table('customer_notes')->where('pinned', true)->where('id', '<>', $pin)
+                    ->where(static fn (Builder $note) => $note->where('customer_id', $snapshot->merged_id)->orWhereIn('id', $payload['moved']['notes']))
+                    ->update(['pinned' => false, 'updated_at' => now()]);
+            }
             foreach ([['conversations', 'conversations'], ['tickets', 'tickets'], ['customer_notes', 'notes'], ['customer_identities', 'identities']] as [$table, $key]) {
                 foreach (array_chunk($payload['moved'][$key], self::CHUNK) as $ids) {
                     DB::table($table)->whereIn('id', $ids)->where('customer_id', $snapshot->survivor_id)->update(['customer_id' => $snapshot->merged_id]);
@@ -269,7 +208,7 @@ final class CustomerMerge
             if ($payload['linked_work_flagged'] !== []) {
                 DB::table('tickets')->whereIn('id', $payload['linked_work_flagged'])->update(['linked_work' => false]);
             }
-            if (($payload['unpinned_note'] ?? null) !== null && ! DB::table('customer_notes')->where('customer_id', $snapshot->merged_id)->where('pinned', true)->exists()) {
+            if (($payload['unpinned_note'] ?? null) !== null) {
                 DB::table('customer_notes')->where('id', $payload['unpinned_note'])->update(['pinned' => true]);
             }
             DB::table('customers')->where('id', $snapshot->survivor_id)->update($payload['survivor_before']);

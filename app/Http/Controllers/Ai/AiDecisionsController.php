@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Ai;
 
+use App\Domain\Ai\DecisionLog\DecisionLogScope;
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,8 +16,9 @@ use Illuminate\Support\Facades\DB;
  * log through a CURATED allowlist that NEVER includes the payload pair —
  * raw prompt/output access is the stricter platform-debug tier (the
  * platform console's, not a tenant permission; no tenant door to payloads
- * EXISTS, which is the strongest split). C-05 cursor pagination; C-10 is
- * moot here (no path params — the collection is tenant-scoped by RLS).
+ * EXISTS, which is the strongest split). C-05 cursor pagination. Which rows a
+ * person gets is DecisionLogScope's one rule (Doc 03 FR-03, Doc 08 BR-03); a
+ * row that is left out is absent, as if it did not exist (C-10).
  */
 final class AiDecisionsController extends Controller
 {
@@ -27,16 +30,20 @@ final class AiDecisionsController extends Controller
         'latency_ms', 'error_category', 'outcome', 'created_at',
     ];
 
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, DecisionLogScope $scope): JsonResponse
     {
+        /** @var User $viewer */
+        $viewer = $request->user();
         $limit = min(100, max(1, (int) $request->integer('limit', 25)));
         $cursor = $request->string('cursor')->toString();
 
         $query = DB::table('ai_decisions')
-            ->select(self::COLUMNS)
+            // Doc 08 SEC-01: the score is not sent to a person without the RG key, on no row.
+            ->select(array_values(array_diff(self::COLUMNS, $scope->seesRg($viewer) ? [] : ['rg_risk'])))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->limit($limit + 1);
+        $scope->constrain($query, $viewer, page: true);
 
         // S09 step 11: the SUPERVISOR FEED is this same door filtered by
         // surface (FR-17's outputs are decision rows) — a curated filter,

@@ -319,6 +319,7 @@ test('A16: two agents, one field — the later write LANDS and the loser is told
 
     // The stale-tab shape: another write lands through the API AFTER this
     // panel loaded its expectation stamp.
+    await expect(page.getByTestId('chip-country')).toBeVisible(); // it has loaded
     const customerId = conv('chat-s08-abebe-customer');
     const setupStatus = await page.evaluate(
         async ({ id }) => {

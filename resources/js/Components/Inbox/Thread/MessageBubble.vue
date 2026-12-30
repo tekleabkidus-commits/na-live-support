@@ -297,6 +297,14 @@ const time = computed(() => {
                 {{ t.delivery_unknown }}
             </p>
 
+            <p
+                v-if="isOut && message.set_aside === true"
+                data-role="set-aside"
+                class="mt-1 text-xs"
+            >
+                {{ t.set_aside }}
+            </p>
+
             <!-- Meta line: time, edited marker (B12-S02), delivery glyph. -->
             <p class="mt-1 flex items-center gap-1.5 text-[10px]">
                 <span>{{ time }}</span>
