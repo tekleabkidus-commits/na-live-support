@@ -167,7 +167,7 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
         $rateLimiter = $this->rateLimiterResolver !== null ? ($this->rateLimiterResolver)() : null;
         if ($rateLimiter instanceof Outbound\TelegramRateLimiter
             && ! $rateLimiter->allow($botId, $message->externalChatId, (float) (hrtime(true) / 1_000_000_000))) {
-            return SendResult::failed(new AdapterError(DeliveryFailureReason::RateLimited));
+            return SendResult::failed(new AdapterError(DeliveryFailureReason::RateLimited, 0)); // 0: Telegram was not asked
         }
 
         try {
@@ -181,9 +181,9 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
             // could be a second copy of the same message (ADR 0025).
             $classified = $e instanceof TelegramTransportError && $e->mayHaveArrived
                 ? new AdapterError(DeliveryFailureReason::DeliveryUnknown)
-                : ErrorClassifier::classify($e);
+                : ErrorClassifier::classify($e, is_int($context['window_seconds_left'] ?? null) ? $context['window_seconds_left'] : null);
             // R-05: a 429 feeds the adaptive slowdown penalty.
-            if ($rateLimiter instanceof Outbound\TelegramRateLimiter && $classified->reason === DeliveryFailureReason::RateLimited) {
+            if ($rateLimiter instanceof Outbound\TelegramRateLimiter && $e instanceof TelegramApiError && $e->httpStatus === 429) {
                 $rateLimiter->penalize($botId);
             }
 

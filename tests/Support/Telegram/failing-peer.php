@@ -9,6 +9,7 @@ declare(strict_types=1);
  *   silent   reads the request and never answers
  *   close    reads the request and closes the connection
  *   garbage  answers 200 with a body that is not JSON
+ *   late502  takes two seconds, then answers "502 Bad Gateway"
  *   second   answers the first request, then closes on the second, then answers again
  */
 
@@ -61,6 +62,13 @@ while (true) {
         if ($mode === 'close' || ($mode === 'second' && $count === 2)) {
             unset($clients[(int) $socket]);
             fclose($socket);
+
+            continue;
+        }
+        if ($mode === 'late502') {
+            sleep(2);
+            $body = '{"ok":false,"error_code":502,"description":"Bad Gateway"}';
+            fwrite($socket, sprintf("HTTP/1.1 502 Bad Gateway\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", strlen($body), $body));
 
             continue;
         }
