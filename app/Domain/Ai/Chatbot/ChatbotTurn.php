@@ -12,6 +12,7 @@ use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
 use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Pipeline\FlowStateProvider;
+use App\Domain\Ai\Pipeline\InboundClassification;
 use App\Domain\Ai\Pipeline\RoutePolicy;
 use App\Domain\Ai\Pipeline\Thresholds;
 use App\Domain\Ai\Prompt\LayeredAssembly;
@@ -186,6 +187,7 @@ final class ChatbotTurn
         // ── The model, with EC-05's protocol ─────────────────────────────
         $started = microtime(true);
         $attempts = [];
+        $aboutMoney = in_array($classification['intent'] ?? null, InboundClassification::MONEY_INTENTS, true);
         $scope = SwitchScope::conversation('chatbot', $conversation);
         try {
             $result = $this->orchestrator->execute('chatbot_turn', $assembled['messages'], $scope);
@@ -197,7 +199,7 @@ final class ChatbotTurn
                 return $this->handoffOut('provider_refusal', $classificationDecisionId, $conversation, $messageId, $language, $classification, $allowedRefs);
             }
 
-            $validated = $this->schema->validate(json_decode((string) $result['response']->content, true), $allowedRefs);
+            $validated = $this->schema->validate(json_decode((string) $result['response']->content, true), $allowedRefs, $aboutMoney);
 
             if ($validated instanceof DiscardedAction) {
                 // EC-05: ONE repair retry with the repair instruction, both logged.
@@ -206,7 +208,7 @@ final class ChatbotTurn
                 $repair[] = ['role' => 'system', 'content' => 'Your previous output was invalid: '.$validated->detail.'. Return ONLY a valid JSON object per the schema — nothing else.'];
                 $result = $this->orchestrator->execute('chatbot_turn', $repair, $scope);
                 $attempts[] = $result;
-                $validated = $this->schema->validate(json_decode((string) $result['response']->content, true), $allowedRefs);
+                $validated = $this->schema->validate(json_decode((string) $result['response']->content, true), $allowedRefs, $aboutMoney);
 
                 if ($validated instanceof DiscardedAction) {
                     $this->log($classificationDecisionId, $conversation, $messageId, $language, $classification, $assembled, $result, null, 'invalid_action', $started, ['discard' => $validated->detail, 'attempt' => 2]);
@@ -230,13 +232,16 @@ final class ChatbotTurn
         $action = $validated->action;
         $payload = $validated->payload;
 
-        if ($action === 'answer') {
-            $answerText = is_string($payload['text'] ?? null) ? $payload['text'] : '';
-            if ($this->outputGuard->leaksSystemText($answerText)) {
-                $this->log($classificationDecisionId, $conversation, $messageId, $language, $classification, $assembled, $result, 'answer', 'invalid_action', $started, ['leak' => true]);
+        // The two texts of the model that a customer reads: `text` of an answer, `closing_text` of a resolve.
+        $answerText = $action === 'answer' && is_string($payload['text'] ?? null) ? $payload['text'] : '';
+        $closing = $action === 'resolve' && is_string($payload['closing_text'] ?? null) ? $payload['closing_text'] : '';
+        if ($this->outputGuard->leaksSystemText($answerText.$closing)) {
+            $this->log($classificationDecisionId, $conversation, $messageId, $language, $classification, $assembled, $result, $action, 'invalid_action', $started, ['leak' => true]);
 
-                return $this->handoffOut('invalid_action', $classificationDecisionId, $conversation, $messageId, $language, $classification, $allowedRefs);
-            }
+            return $this->handoffOut('invalid_action', $classificationDecisionId, $conversation, $messageId, $language, $classification, $allowedRefs);
+        }
+
+        if ($action === 'answer') {
             $citations = is_array($payload['citations'] ?? null) ? array_values(array_filter($payload['citations'], 'is_string')) : [];
             $this->outbound->compose($conversation, 'ai', null, 'text', $this->greeting->prefixIfFirst($conversationId, $language, $this->renderAnswer($conversation, $answerText, $citations)), 'answer:'.$classificationDecisionId);
             $decisionId = $this->log($classificationDecisionId, $conversation, $messageId, $language, $classification, $assembled, $result, 'answer', null, $started, ['citations' => $citations, 'kb_shown' => $citations]);
@@ -246,7 +251,6 @@ final class ChatbotTurn
         }
 
         if ($action === 'resolve') {
-            $closing = is_string($payload['closing_text'] ?? null) ? $payload['closing_text'] : '';
             $this->outbound->compose($conversation, 'ai', null, 'text', $this->greeting->prefixIfFirst($conversationId, $language, $closing), 'resolve:'.$classificationDecisionId);
             $decisionId = $this->log($classificationDecisionId, $conversation, $messageId, $language, $classification, $assembled, $result, 'resolve', null, $started, ['csat_prompt' => '[D12] seam']);
             DB::transaction(fn () => $this->events->publish('ai.resolved', [

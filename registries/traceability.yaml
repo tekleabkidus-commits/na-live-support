@@ -2167,6 +2167,9 @@ entries:
       Sabotage #8 executed: citation requirement dropped -> 4 red on exactly
       the citation tests (sabotage-8-RED-01.txt) -> restored byte-identical
       -> 17/17 green. Golden traps (en + am) in AiGoldenConversationTest.
+      A resolve names no source: on a money or policy matter, or with a closing
+      text that is more than a goodbye, the same retry and no_grounding handoff
+      (2026-12-30, ChatbotTurnTest; a trap for every action).
   - ac_ref: "Doc09 AC-03"
     suite_path: tests/Feature/Ai/SimulationParityTest.php
     type: automated
