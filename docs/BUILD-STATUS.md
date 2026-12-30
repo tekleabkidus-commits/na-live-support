@@ -1161,7 +1161,8 @@ one earlier sign-in from the same address: red before, green after. That this ha
   every 5 minutes. The second one counts once per outage and calls nothing healthy; the reply that arrives does that. A reply that waits
   for another reason, or for another bot, is not woken. The signal brings one try, once per reply. When it fails, the reply still has all
   its retries at their own times: a channel that works for some chats only does not use them up.
-- **FR-18:** the waiting time that Telegram asks for takes the place of the step. **EC-08:** when it does not fit into the reply window
+- **FR-18:** the next try waits for the longer of the step (FR-13) and the time that Telegram asks for. The wait counts from the answer
+  and is never cut short. **EC-08:** when the time that Telegram asks for does not fit into the reply window
   the reply ends at once with "window expired". **FR-20:** when our own pacing refuses, no attempt is used;
   the wait ends when the pacing allows the send, and after 10 minutes the newer replies pass (FR-15).
 - `ops:doctor`, "waiting replies": a reply counts as lost 5 minutes after its own next try was due, not 5 minutes after the last one.
@@ -1177,8 +1178,10 @@ one earlier sign-in from the same address: red before, green after. That this ha
 **Tests:** `OutageRetryTest` plays the outages second by second; `LaneTwoWorkersTest` has two workers on one skipped reply (told once, sent
 once, taken out by its id); `LaneSupervisorTest` stops a real worker in the middle of a send that fails. Two tests had the old numbers written down and were changed: in
 `OutboundPipelineTest` the fifth failed send was the last one, now it is the sixth; `LaneRepairTest` walks five waits, not four.
+A channel that answers "too many requests, retry after 1" for 20 seconds to 21 chats: every reply arrives once, none is given up.
 Evidence: `docs/evidence/reply-retry/`. Whole server suite without soak, joined with "A LONG RUN KEEPS ITS LOCK": 3474 listed and run,
-3458 passed, 12 skipped by their own rules, 4 failed because the machine has no PHP `zip`.
+3458 passed, 12 skipped by their own rules, 4 failed because the machine has no PHP `zip`. Again on the
+last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 skipped, the same 4 failed; gates 17 of 17.
 
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 
