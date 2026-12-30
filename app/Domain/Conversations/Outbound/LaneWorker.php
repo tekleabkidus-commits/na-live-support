@@ -34,14 +34,17 @@ use Illuminate\Support\Facades\DB;
  *  - a failed_retryable head inside its backoff window BLOCKS the lane
  *    (out-of-order prevention) until the 10-min cap, then lane-skip: the head
  *    demotes to the tail, `conversation.lane_skipped` fires (A-4's name) with
- *    its audit entry, and the lane drains past it;
+ *    its audit entry, once per reply, and the lane drains past it. The last wait of
+ *    FR-13 (10 min) ends after the cap, so the skipped reply still has one retry left;
+ *  - FS-01: when the channel comes back, that waiting ends and the lane goes on in order;
  *  - FR-16: the rate gate refusing means the head WAITS in queued — not an
  *    error, not a drop, just "not this cycle";
  *  - a part of a split text never overtakes an earlier part (Doc 05 EC-09): while one
  *    before it is unsent, THAT part is this lane's business — see earlierUnsentPart();
  *  - otherwise: queued/failed_retryable → sending → adapter.send → sent, or
- *    failed_retryable with the FR-13 backoff schedule stamped, or failed_final
- *    (non-retryable class, or attempt ×5 exhausted).
+ *    failed_retryable with the FR-13 backoff schedule stamped (the channel's own waiting
+ *    time first, Doc 05 FR-18), or failed_final
+ *    (non-retryable class, or all five retries used).
  *
  * `$now` is always a parameter (§8 no-clock rule) — the lanes:work loop passes
  * wall time; every test passes a derived instant.
@@ -53,6 +56,15 @@ final class LaneWorker
 {
     /** FR-15: a blocked lane head holds the lane at most this long. */
     public const HEAD_BLOCK_CAP_SECONDS = 600;
+
+    /** In delivery_error: this reply held its lane for the whole cap once, and that was announced. */
+    private const SKIPPED_AT = 'lane_skipped_at';
+
+    /** In delivery_error, only when the channel was away: how often it had come back by then. */
+    private const RECOVERIES_SEEN = 'channel_recoveries';
+
+    /** In delivery_error: this reply was tried once because the channel came back. */
+    private const WOKEN_AT = 'woken_at';
 
     public function __construct(
         private readonly OutboundLanes $lanes,
@@ -71,21 +83,25 @@ final class LaneWorker
      *
      * @param  (Closure(): void)|null  $beforeEachLane  `lanes:work` looks here whether it still is the
      *                                                  only worker of its tenant; it throws when not
+     * @param  (Closure(): CarbonImmutable)|null  $clock  the time of an answer: a round can take long, and a wait
+     *                                                    counts from the answer. Without it `$now` is that time.
      */
-    public function processOnce(CarbonImmutable $now, ?Closure $beforeEachLane = null): int
+    public function processOnce(CarbonImmutable $now, ?Closure $beforeEachLane = null, ?Closure $clock = null): int
     {
         $attempts = 0;
 
         foreach ($this->lanes->activeLanes() as $conversationId) {
             $beforeEachLane?->__invoke();
-            $attempts += $this->processLane($conversationId, $now) ? 1 : 0;
+            $attempts += $this->processLane($conversationId, $now, $clock ?? static fn (): CarbonImmutable => $now) ? 1 : 0;
         }
 
         return $attempts;
     }
 
-    private function processLane(string $conversationId, CarbonImmutable $now): bool
+    /** @param Closure(): CarbonImmutable $clock */
+    private function processLane(string $conversationId, CarbonImmutable $now, Closure $clock): bool
     {
+        $before = null; // the time of the next try, when it is tried before that
         $headId = $this->lanes->peekHead($conversationId);
 
         if ($headId === null) {
@@ -163,9 +179,11 @@ final class LaneWorker
             $nextAttemptAt = is_string($nextRaw) ? CarbonImmutable::parse($nextRaw) : $now;
             $firstFailedAt = is_string($firstRaw) ? CarbonImmutable::parse($firstRaw) : $now;
 
-            if ($now->lessThan($nextAttemptAt)) {
+            $before = $now->lessThan($nextAttemptAt) ? $nextAttemptAt : null;
+
+            if ($before !== null && ! $this->channelCameBack($conversation, $error)) {
                 if ($now->diffInSeconds($firstFailedAt, true) > self::HEAD_BLOCK_CAP_SECONDS) {
-                    $this->laneSkip($conversation, $message, $headId);
+                    $this->laneSkip($conversation, $message, $headId, $now);
                 }
 
                 return false; // the head blocks the lane (out-of-order prevention)
@@ -177,12 +195,30 @@ final class LaneWorker
             return false;
         }
 
-        $this->attemptSend($conversation, $message, $now, $isHead);
+        $this->attemptSend($conversation, $message, $now, $isHead, $before, $clock);
 
         return true;
     }
 
-    private function attemptSend(Conversation $conversation, Message $message, CarbonImmutable $now, bool $isHead): void
+    /**
+     * FS-01, "automatic drain on recovery": this reply failed because the channel was away, and
+     * the channel has come back since. It is tried now; the rate limits still pace it.
+     *
+     * Once per reply, and when that try fails the reply keeps its waits and its sends. When a
+     * channel works for some chats only, it "comes back" every few seconds, and a reply would
+     * otherwise use up FR-13's twelve minutes within one.
+     *
+     * @param  array<string, mixed>  $error
+     */
+    private function channelCameBack(Conversation $conversation, array $error): bool
+    {
+        $seen = $error[self::RECOVERIES_SEEN] ?? null;
+
+        return is_int($seen) && ! isset($error[self::WOKEN_AT]) && $this->health->recoveries($conversation->channel, $conversation->channel_ref_id) > $seen;
+    }
+
+    /** @param Closure(): CarbonImmutable $clock */
+    private function attemptSend(Conversation $conversation, Message $message, CarbonImmutable $now, bool $isHead, ?CarbonImmutable $before, Closure $clock): void
     {
         $priorError = $message->delivery_error ?? [];
 
@@ -193,9 +229,11 @@ final class LaneWorker
         $result = $adapter->send(new OutboundMessage(
             externalChatId: $conversation->external_chat_id,
             payload: DeliverablePayload::text((string) $message->body),
-            channelMeta: ChannelContext::for($conversation),
+            channelMeta: ChannelContext::for($conversation, $now),
             idempotencyKey: $message->client_idempotency_key,
         ));
+
+        $answeredAt = $clock();
 
         if ($result->state === SendState::Sent) {
             if (is_string($result->externalMessageId)) {
@@ -218,7 +256,12 @@ final class LaneWorker
         $this->health->observeFailure($conversation->channel, $conversation->channel_ref_id, $error?->reason);
         $reason = $error?->reason->value ?? 'unknown';
         $priorAttempts = $priorError['attempts'] ?? 0;
-        $attempts = (is_int($priorAttempts) ? $priorAttempts : 0) + 1;
+        // Zero seconds: our own pacing refused and the channel was never asked. That is FR-16's
+        // waiting, so it uses no attempt. A try before its time (FS-01) uses none either.
+        $paced = $error?->retryAfterSeconds === 0;
+        $attempts = (is_int($priorAttempts) ? $priorAttempts : 0) + ($paced || $before !== null ? 0 : 1);
+        $kept = array_intersect_key($priorError, [self::SKIPPED_AT => true, self::WOKEN_AT => true] + ($paced ? [self::RECOVERIES_SEEN => true] : []))
+            + ($before !== null && ! $paced ? [self::WOKEN_AT => $now->toIso8601String()] : []);
 
         // FR-14: non-retryable classes go final IMMEDIATELY with their reason code.
         if ($error === null || ! $error->retryable() || $attempts >= DeliveryStateMachine::MAX_SEND_ATTEMPTS) {
@@ -226,13 +269,19 @@ final class LaneWorker
                 'reason' => $reason,
                 'attempts' => $attempts,
                 'failed_at' => $now->toIso8601String(),
-            ], $reason);
+            ] + $kept, $reason);
             $this->takeOutIf($isHead, $conversation->identifier(), $message);
 
             return;
         }
 
-        $backoff = DeliveryStateMachine::BACKOFF_SECONDS[$attempts - 1];
+        // The longer of FR-13's step and the time that the channel asks for (Doc 05 FR-18): a channel
+        // that says "one second" again and again must not use up the retries within seconds.
+        $asked = $error->retryAfterSeconds ?? 0;
+        $nextAttemptAt = $before === null
+            ? $answeredAt->addSeconds($paced ? 1 : max(DeliveryStateMachine::BACKOFF_SECONDS[$attempts - 1], $asked))
+            // Tried before its time: it keeps that time, unless the channel asks for a longer wait.
+            : $before->max($answeredAt->addSeconds($asked));
 
         $this->machine->transition($message, DeliveryState::FailedRetryable, [
             'reason' => $reason,
@@ -240,8 +289,11 @@ final class LaneWorker
             'first_failed_at' => is_string($priorError['first_failed_at'] ?? null)
                 ? $priorError['first_failed_at']
                 : $now->toIso8601String(),
-            'next_attempt_at' => $now->addSeconds($backoff)->toIso8601String(),
-        ]);
+            // With the fraction of the second: without it the wait would be up to a second too short.
+            'next_attempt_at' => $nextAttemptAt->format('Y-m-d\TH:i:s.uP'),
+        ] + $kept + (ChannelHealthTracker::saysTheChannelIsAway($error->reason)
+            ? [self::RECOVERIES_SEEN => $this->health->recoveries($conversation->channel, $conversation->channel_ref_id)]
+            : []));
         // The head stays: that IS the lane block.
     }
 
@@ -287,12 +339,13 @@ final class LaneWorker
         }
 
         $failedAt = $earlier->delivery_error['failed_at'] ?? null;
+        $heldBefore = isset($earlier->delivery_error[self::SKIPPED_AT]);
 
-        if (is_string($failedAt) && $now->diffInSeconds(CarbonImmutable::parse($failedAt), true) <= self::HEAD_BLOCK_CAP_SECONDS) {
+        if (! $heldBefore && is_string($failedAt) && $now->diffInSeconds(CarbonImmutable::parse($failedAt), true) <= self::HEAD_BLOCK_CAP_SECONDS) {
             return false;
         }
 
-        if (($head->splitPosition()['index'] ?? 0) === ($earlier->splitPosition()['index'] ?? 0) + 1) {
+        if (! $heldBefore && ($head->splitPosition()['index'] ?? 0) === ($earlier->splitPosition()['index'] ?? 0) + 1) {
             $this->announceLaneSkip($conversationId, $earlier);
         }
         $this->lanes->remove($conversationId, $head->identifier());
@@ -309,13 +362,37 @@ final class LaneWorker
     }
 
     /**
-     * FR-15's cap: move the entry in front to the tail, warn loudly, drain the lane past it. The
-     * entry in front is the stuck reply itself, or a later part of its split text.
+     * FR-15's cap: warn once, move the entry in front to the tail, drain the lane past it. That
+     * entry is the stuck reply itself, or a later part of its split text. The reply waits
+     * on for its last retry, so this is asked again every cycle: a newer reply must still get
+     * past it, but the warning is given one time.
      */
-    private function laneSkip(Conversation $conversation, Message $message, string $headId): void
+    private function laneSkip(Conversation $conversation, Message $message, string $headId, CarbonImmutable $now): void
     {
-        $this->announceLaneSkip($conversation->identifier(), $message);
-        $this->lanes->moveToTail($conversation->identifier(), $headId);
+        $conversationId = $conversation->identifier();
+        $error = $message->delivery_error ?? [];
+
+        if (! isset($error[self::SKIPPED_AT])) {
+            DB::transaction(function () use ($conversationId, $message, $error, $now): void {
+                $row = Message::query()->whereKey($message->identifier())->lockForUpdate()->first();
+
+                if ($row?->delivery_error !== $error) {
+                    return; // another worker told it, or has tried the reply since
+                }
+
+                $this->messages->moveDeliveryState(
+                    $message,
+                    DeliveryState::FailedRetryable->value,
+                    DeliveryState::FailedRetryable->value,
+                    $error + [self::SKIPPED_AT => $now->toIso8601String()],
+                );
+                $this->announceLaneSkip($conversationId, $message);
+            });
+        }
+
+        if (count($this->lanes->entries($conversationId)) > 1) {
+            $this->lanes->moveToTail($conversationId, $headId);
+        }
     }
 
     private function announceLaneSkip(string $conversationId, Message $message): void
