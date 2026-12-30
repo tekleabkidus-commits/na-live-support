@@ -26,6 +26,41 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — EVERY CUSTOMER DOOR READS ITS CUSTOMER THROUGH THE CUSTOMERS SCOPE (2026-12-29; Doc 03 FR-03 / T-03, C-10, Doc 08 SEC-05 / BR-05 / SEC-04 / BR-03; ADR 0040; not a document close-out)
+
+```
+BUILT:        app/Domain/Customers/Access/ScopedCustomer.php — the one resolver: a customer by id, through CustomerScope.
+              app/Http/Controllers/Customers/Concerns/ResolvesCustomer.php — the trait every customer controller uses.
+              All doors with a {customerId} (panel, tickets, notes, files, betting fields, profile, fields, export,
+              erasure request, block, identities, merge, unmerge, RG flag) and the profile page go through it; ids in
+              the request body (merged_id) too. Unknown customer, another tenant's customer and a customer outside the
+              viewer's scope give one and the same "not found" (C-10); NotFoundCounter writes one metric line for it.
+              Rulings (docs/ANSWERS-FROM-DOC-AUTHOR.md, ADR 0040): a merged profile is in scope when its survivor is;
+              a profile with no ticket is visible to scope All only; an export download is served only to the person
+              who requested it, for that customer (the record is the request's audit entry; no migration); an unmerge
+              snapshot must belong to the customer in the address; an identity-link conflict names the other customer
+              only to a viewer who may open it; the tab-badge door answers by the same scope; clearing the RG flag
+              answers one and the same for a person without customers.rg_flag.view.
+              CustomerExportJob asks the same resolver as the export door. The profile page shows the link to another
+              customer only when the server offers it.
+              No new dependency, setting, permission key, audit action or migration. CustomerScope is unchanged.
+PROVEN:       tests/Security/CustomerDoorScopeTest.php + tests/Security/CustomerDoorsUseResolverTest.php (sweep over
+              every {customerId} route; no controller reads a customer by id itself): 22 passed (119 assertions).
+              Run red first, then green (the red numbers went to the lead by message).
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts at the same
+              time), on main 1a4b9983: 3,176 passed, 13 skipped, 0 failed = 3,189 run; pest --list-tests shows 3,192
+              (3 soak). Browser, customer files only: 41 passed.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates on
+              the host after a build). No gate file changed.
+              Not run here: the other browser files and the 3 soak tests.
+              No existing test was changed; customers-profile.spec.ts has one new case.
+NOT DONE:     further points are decided separately.
+BLOCKERS:     none.
+RISKS:        A role whose Customers scope is narrower than its Tickets scope sees fewer customers than tickets;
+              the shipped role templates keep the levels equal.
+NEXT SESSION: review this pull request.
+```
+
 ## LAUNCH PREP — AN ENGINE ERROR NEVER TAKES A TICKET AWAY FROM THE RG TEAM (2026-12-29; CLAUDE.md N-11, Doc 11 BR-02/FS-04, Doc 08 BR-03; ADR 0036; not a document close-out)
 
 **The rule.** Doc 11 FS-04 says: when the routing engine fails on a ticket, park the ticket in the default queue.

@@ -2046,7 +2046,7 @@ entries:
     owner: platform-engineering
     status: covered
     justification: >-
-      FLIPPED AT S08 STEP 8, in the same commit as the suite (the plan's
+      FLIPPED AT S08 STEP 8, in the same commit as the suite (the plan's THE BY-ID DOORS (ADR 0040): every customer door reads its customer through ScopedCustomer — tests/Security/CustomerDoorScopeTest.php (Own, Team, Dept, All, none) and the source sweep tests/Security/CustomerDoorsUseResolverTest.php.
       schedule). Coverage: scope injection proven at BOTH layers — physical
       per-tenant index and server-injected customers-module filter (the Doc 03
       AC-03 reuse) — BEFORE customers_index serves real data; the SEC-02

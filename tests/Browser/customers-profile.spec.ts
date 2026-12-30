@@ -169,6 +169,31 @@ test('B4-S03 C02: linking a phone already on ANOTHER profile refuses with the me
     await expect(offer).not.toContainText('አበበ'); // never the name (SEC-05's cousin)
 });
 
+test('B4-S03 C02-v2: when the server makes no merge offer, the page shows the sentence and NO link', async ({
+    page,
+}) => {
+    await login(page);
+    await page.goto(`/customers/${sid('mergeA')}`);
+    await page.route('**/api/staff/customers/*/identities', async (route) => {
+        if (route.request().method() !== 'POST') {
+            await route.continue();
+            return;
+        }
+        await route.fulfill({
+            status: 409,
+            contentType: 'application/problem+json',
+            json: { status: 409, detail: 'fixture refusal sentence', merge_offer: false },
+        });
+    });
+    await page.getByTestId('link-type').selectOption('phone');
+    await page.getByTestId('link-value').fill('0912344417');
+    await page.getByTestId('link-submit').click();
+
+    await expect(page.getByTestId('link-identity')).toContainText('fixture refusal sentence');
+    await expect(page.getByTestId('link-merge-offer')).toHaveCount(0);
+    await expect(page.getByTestId('link-identity').locator('a')).toHaveCount(0);
+});
+
 test("B4-S03 C03/C04 + AC-04: the unlink dialog's content COMES FROM THE MOVE SET — counts rendered, the UNLINK token beside its input, the button repeating the count", async ({
     page,
 }) => {
