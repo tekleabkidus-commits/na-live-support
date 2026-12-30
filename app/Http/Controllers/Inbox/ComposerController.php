@@ -203,8 +203,9 @@ final class ComposerController extends Controller
         // contract). The claim's ticket.assigned event + audit ride the
         // service's write path, same as every other assignment.
         $implicitClaim = false;
-        if ($ticket !== null) {
-            $implicitClaim = $this->assign->implicitClaimOnReply($ticket->refresh(), $user);
+        // ADR 0045: a ticket that is not live is not claimed.
+        if ($ticket !== null && TicketStatus::from($ticket->refresh()->status)->isOpenFamily()) {
+            $implicitClaim = $this->assign->implicitClaimOnReply($ticket, $user);
             if ($implicitClaim) {
                 $this->projector->recomputeTicket($ticket->identifier());
             }
@@ -688,7 +689,7 @@ final class ComposerController extends Controller
     private function hasLiveTicket(string $conversationId): bool
     {
         return Ticket::query()->where('conversation_id', $conversationId)
-            ->whereIn('status', ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'])->exists();
+            ->whereIn('status', array_column(TicketStatus::openFamily(), 'value'))->exists();
     }
 
     /** @param \Illuminate\Database\Eloquent\Builder<Ticket> $tickets */

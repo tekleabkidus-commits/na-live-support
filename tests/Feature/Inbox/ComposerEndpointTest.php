@@ -501,6 +501,19 @@ it('Doc 06 EC-08: a resolved ticket outside the scope asks nothing when the own 
     expect(ticketTraces($tenant, $other))->toBe($before);
 });
 
+it('ADR 0045: with a ticket on the page that is not live, a plain reply claims nothing, also not the live one without an owner', function (string $status): void {
+    [$tenant, $tenantId, $conversation, $shown] = composerScene($status);
+    $actor = inboxScopedActor('All', 'S11 Page Claimer');
+    grantPermissions($actor, ['tickets.view', 'conversations.view', 'tickets.reply', 'tickets.assign_self'], 'S11 Page Claimer Role');
+    $live = secondLiveTicket($tenantId, $conversation);
+    activateTenant($tenant);
+
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'One word more.', 'ticket_id' => $shown->identifier()])
+        ->assertStatus(201)->assertJsonPath('implicit_claim', false);
+
+    expect(asTenant($tenant, fn (): array => [$shown->refresh()->status, $shown->assignee_id, $live->refresh()->assignee_id]))->toBe([$status, null, null]);
+})->with(['resolved', 'closed']);
+
 it('Doc 06 FR-05: a plain reply claims the ticket on the page, not the newer one of the same chat', function (): void {
     [$tenant, $tenantId, $conversation, $older] = composerScene();
     $actor = inboxScopedActor('All', 'S11 Page Claimer');
