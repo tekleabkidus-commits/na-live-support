@@ -87,14 +87,21 @@ test('EC-08: after automation resolves mid-composition, "send and reopen" is the
     // The agent chooses "send and reopen": the reopen precedes the send, so the
     // reply lands on an OPEN ticket (the discard branch is a UI-only no-op).
     $agent = ticketActor(['tickets.reopen', 'tickets.view'], 'Fixture EC08 Agent');
-    app(TicketTransitionService::class)->transition($ticket, TicketStatus::Open, TransitionContext::staff($agent));
 
-    $ticket->refresh();
-    expect($ticket->status())->toBe(TicketStatus::Open)
-        ->and($ticket->reopened_count)->toBe(1, 'the send-and-reopen IS a reopen — FR-08 family')
-        ->and($ticket->auto_close_at)->toBeNull('the armed timer must disarm with the reopen')
-        ->and(ticketTimerScore($member))->toBeNull()
-        ->and($ticket->resolved_at)->toBeNull('FR-24: reopen clears resolved_at until re-resolved');
+    commitFixtures();   // the candidate leaves the list once the reopen is COMMITTED, as on a real server
+
+    try {
+        app(TicketTransitionService::class)->transition($ticket, TicketStatus::Open, TransitionContext::staff($agent));
+
+        $ticket->refresh();
+        expect($ticket->status())->toBe(TicketStatus::Open)
+            ->and($ticket->reopened_count)->toBe(1, 'the send-and-reopen IS a reopen — FR-08 family')
+            ->and($ticket->auto_close_at)->toBeNull('the armed timer must disarm with the reopen')
+            ->and(ticketTimerScore($member))->toBeNull()
+            ->and($ticket->resolved_at)->toBeNull('FR-24: reopen clears resolved_at until re-resolved');
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
 
     // The prompt itself ("resolved by rule X — send and reopen, or discard?") is
     // Doc 07's dialog over these doors; nothing further exists server-side.

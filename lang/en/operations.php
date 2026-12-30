@@ -19,6 +19,8 @@ return [
         'summary_over' => 'These work again:',
         'summary_next' => 'If one of these parts changes again in the next hour, you get one email about it when that hour is over. Any other part is still told at once.',
         'last_of_hour' => 'This was already a full hour of emails. If the same parts change again, you get one email about all of it when the hour is over. Any other part is still told at once.',
+        'test_subject' => ':app: this is only a test',
+        'test_intro' => 'This is only a test of the alert emails. It came the same way as a real alert, so real alerts are sent to this address too. It says nothing about how the system is now.',
         'see_all' => 'To see everything: php artisan ops:doctor',
     ],
     'telegram' => [

@@ -68,6 +68,9 @@ entries:
       that does not exist, and that company never changes. The outcome with both layers on; each
       layer alone is TwoLayerIndependenceTest. Not every public endpoint. The C-10
       metric is asserted for the inbox doors; further doors are decided separately.
+      Further doors have their own test: StaffOnboardingTest (people and roles),
+      BotAdminScreenTest (bots), StaffMediaDoorTest (files), PanelEndpointTest (customer
+      panel).
 
   - ac_ref: "Doc01 AC-01"
     suite_path: tests/Isolation/TwoLayerIndependenceTest.php
@@ -95,6 +98,8 @@ entries:
       500 requests, forgeries in body, query and header, each proven by a unique trace
       id. Passes with no validation rule existing, because request input is not a
       source of tenant identity at all.
+      The requests go to the probe on the API-key surface. Recorded as not yet covered: the
+      same requests on the staff, bearer-token, widget and webhook surfaces.
 
   # ── Doc 01 AC-03: worker kill mid-burst ────────────────────────────────────
   - ac_ref: "Doc01 AC-03"
@@ -234,12 +239,14 @@ entries:
     cadence: every-push
     environment: ci
     owner: qa
-    status: covered
+    status: partial
     gap: >-
       All four states x five entry surfaces asserted as a data table, plus the banner
       i18n key on refusal and per-key revocation on archive. Falsified by "tightening"
       suspension to reject inbound traffic — the most plausible wrong fix — which fails
       with a message pointing the reader at US-02 before they change it.
+      Recorded as not yet covered: the sign-in form of a suspended company, a real inbound
+      message from the door to storage, and a waiting message that stays unsent.
 
   # ── S2 supporting cast: named requirements with tests (Doc 19 FR-02 index) ──
   - ac_ref: "Doc01 T-02"
@@ -268,6 +275,22 @@ entries:
       ConcurrentProvisioningTest, sockets and console here: tenant from the user record
       never the channel name (C-10 indistinguishable refusals), --tenant through the
       resolver with no all-tenants mode, §9's Retry via tenant:provision-retry.
+      The live-updates door is also exercised in tests/Browser/inbox-realtime.spec.ts, and
+      models without a tenant in TenantScopeTest. Recorded as not yet covered: every product
+      command that takes --tenant.
+
+  - ac_ref: "Doc01 SEC-06"
+    suite_path: tests/Isolation/CrossTenantDoorsTest.php
+    type: automated
+    tier: isolation
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: partial
+    gap: >-
+      Seven staff doors and the bulk door answer an id of another company like an id that
+      does not exist; the security metric is asserted on the five inbox doors. Recorded as
+      not yet covered: the other doors, and the metric there.
 
   - ac_ref: "Doc01 T-08"
     suite_path: tests/Feature/Foundation/CursorPaginationTest.php
@@ -374,22 +397,24 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     gap: >-
-      BOTH HALVES PROVEN — "login and reset", plus the invite flow SEC-01 names.
+      Login and reset, plus the invite flow SEC-01 names.
       LOGIN (S4–S8): bodies byte-identical across existing/non-existing and across
       tenant-membership shapes (one refusal path renders every credential failure);
       timing equalised at the provider by a FIXED verification budget (ruling R-3
       closed the S4 multi-tenant residual), floor-estimator measured, falsified at
       86.2 ms vs 0.8 ms with the dummy verify removed.
-      RESET (S12): bodies byte-identical across 0/1/N candidates AND the invited
-      shape, with an R-7 assertion that no response mentions workspaces or tenants;
+      RESET (S12): bodies byte-identical across 0, 2 and invited candidates, with an R-7
+      assertion that no response mentions workspaces or tenants;
       timing equalised by UniformResponseFloor's fixed 150 ms response floor,
       measured at the handler with the same floor estimator. Falsified: floor
       removed -> red at 0.5 ms vs 16.6 ms — numbers proving the floor assertion is
       load-bearing, since that raw delta would have PASSED the ±50 ms bound alone.
       INVITE: resend responses byte-identical for invited/active/unknown addresses
       (InvitationTest), behind the same floor inside InvitationIssuer.
+      Recorded as not yet covered: the timing of the whole login answer (it is measured at
+      the password check), and the reset with a real queue.
 
   - ac_ref: "Doc02 AC-02"
     suite_path: tests/Feature/Auth/LockoutTest.php
@@ -398,9 +423,9 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     gap: >-
-      Every AC-02 clause executed: attempts 1-4 return the generic message and do not
+      Executed: attempts 1-4 return the generic message and do not
       lock, the 5th locks, the CORRECT password is refused while locked without the
       response revealing lock state or remaining time, a completed password reset
       unlocks (EC-11's guaranteed victim path), and the lock transition is audited with
@@ -412,10 +437,7 @@ entries:
       proven: one failed attempt locks EVERY account matching that address across
       tenants. Falsified twice — lockout trigger disabled (6 red) and counting limited
       to the first candidate (1 red) — then restored.
-      NOT COVERED HERE: AC-02 names "admin unlock audited"; LockoutManager::unlockByAdmin
-      exists and audits with the acting admin, but no ROUTE invokes it yet — the admin
-      surface belongs to a later Doc 02 step, so that clause is proven at the unit
-      boundary and not through HTTP.
+      Recorded as not yet covered: the unlock by an administrator, and its audit entry.
 
   - ac_ref: "Doc02 AC-03"
     suite_path: tests/Feature/Auth/TwoFactorChallengeTest.php
@@ -475,7 +497,7 @@ entries:
     tier: security
     cadence: every-push
     environment: ci
-    status: covered
+    status: partial
     owner: platform-engineering
     gap: >-
       PARTIAL BY OWNER RULING Q5, deliberately: the literal
@@ -497,6 +519,8 @@ entries:
       service account) and publish identifier-only events. Routes are
       test-mounted on the REAL bearer middleware stack per ruling Q-A
       (production is probe-only until Docs 04/06).
+      Recorded as not yet covered: a ticket reply on a product route, and a real role change
+      seen through a token.
 
   - ac_ref: "Doc02 AC-06"
     suite_path: tests/Feature/Auth/WidgetSessionTest.php
@@ -549,7 +573,7 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     justification: >-
       S16, both suites (the second is tests/Security/SecretsNeverSerializeTest.php),
       run by the log-scrubber gate on every push. THE SINK BOUNDARY, recorded here by
@@ -569,6 +593,9 @@ entries:
       have their own test. Sabotages (a)–(f) each went red on the counting
       assertion — including (a), a password leaked under an innocent key that the
       key-shape scrubber structurally cannot catch and the value sweep did.
+      Twelve of the values are swept in the events. Recorded as not yet covered: the nine
+      widget and webhook values in the events, a control for each value on the database
+      sinks, and the other log channels.
 
   - ac_ref: "Doc02 AC-09"
     suite_path: tests/Browser/auth-screens.spec.ts
@@ -619,6 +646,8 @@ entries:
       X-Webhook-Signature) are covered in nested access-log shapes per the step-11
       inheritance ruling. Enforced in CI by the log-scrubber gate (fail-closed:
       cannot-run exits nonzero).
+      The value sweep reads one log channel; the others carry the same scrubber, by the
+      channel test.
 
   - ac_ref: "Doc02 SEC-04"
     suite_path: tests/Browser/session.spec.ts
@@ -654,7 +683,7 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     gap: >-
       Built and in use: the tenant-prefixed session handler (t:{tenant}:sess:*, with a
       mandatory TTL per C-07), the signed tenant hint that selects the prefix, and
@@ -684,9 +713,9 @@ entries:
       tests/Feature/Auth/SessionLifetimeTest.php at exact boundaries with an
       injected clock (S9), wired per S10 — and, since S17, expiry REDIRECTS with
       the notice flag (tests/Feature/Auth/LoginPageTest.php's FR-11 walk, which
-      caught the sorter hoisting Authenticate above the middleware). This row is
-      now COVERED for T-04's full text; status stays partial only for the
-      documented VerifyTenantHint defence-in-depth nuance above.
+      caught the sorter hoisting Authenticate above the middleware).
+      Recorded as not yet covered: the session.revoked publish itself, and that closing one
+      session leaves the others open.
 
   - ac_ref: "Doc02 FR-11"
     suite_path: tests/Feature/Auth/SessionLifetimeTest.php
@@ -1042,7 +1071,7 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     gap: >-
       Last-admin blocked through ALL THREE paths (demotion, role-edit strip,
       UserDisabler route — which surfaced that disabled accounts must leave
@@ -1051,6 +1080,8 @@ entries:
       rights, under-righted approver refused). Sabotages pasted: guard
       deleted → 2 clauses red; distinct-rule removed → red at the TEST and
       AGAIN at the DB CHECK constraint.
+      Recorded as not yet covered: the approve and reject routes, a rejection, override
+      grants, the deny path, and reading the role again after a refused edit.
 
   - ac_ref: "Doc03 AC-06"
     suite_path: tests/Feature/Rbac/ReadOnlySweepTest.php
@@ -1059,13 +1090,15 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     gap: >-
       The SEEDED Read Only template (ruling R-10's literal 18) across every
       permission-declared mutation route: zero accepted writes. Boundary
       stated: the four-eyes decide routes refuse deeper (object 404 / R-9
       rights 422); self-service auth actions are permission-exempt by
       construction.
+      The sweep uses placeholder ids and no body. Recorded as not yet covered: valid
+      requests to existing objects beyond a few inbox doors.
 
   - ac_ref: "Doc03 AC-07"
     suite_path: tests/Feature/Rbac/ExpireOverridesTest.php
@@ -1132,13 +1165,15 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     notes: >-
       FR-13's machine as a frozen contract: all 9 legal edges asserted AND all 33
       illegal pairs enumerated and rejected. EC-05 is proven as an ABSENCE — there is
       no sent->failed edge to take, so a late channel invalidation becomes a
       post_send_failed annotation instead. The sent->failed sabotage was pasted red
       then restored green (S20 step 4).
+      Recorded as not yet covered: the waits of 30 s, 2 min and 10 min by value, and the
+      seven same-state pairs.
   - ac_ref: "Doc04 AC-03"
     suite_path: tests/Feature/Conversations/LaneFifoTest.php
     type: automated
@@ -1188,9 +1223,11 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     notes: >-
-      Both halves execute. TYPE/STATIC (S20 step 1): DeliverableKind is pinned to the
+      Recorded as not yet covered: the edit, lane and retry paths with a note, the present
+      message model, and a sweep over the routes.
+      TYPE/STATIC (S20 step 1): DeliverableKind is pinned to the
       seven customer kinds, the conversion point refuses note/system, and a reflection
       sweep of the adapter namespace finds no other content door. RUNTIME (S20 step 6):
       routing a note through the real send door is refused. The sabotage removed the
@@ -1310,7 +1347,7 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     notes: >-
       x3 then parked with the FULL payload in message_dead_letters (audited), the
       conversation continuing around it, and an ops re-drive view listing parked items
@@ -1319,6 +1356,8 @@ entries:
       axe light+dark). The re-drive carries the PARKED job's dedupe claimant — without
       it a poison that died after claiming its slot re-drives into a silent
       duplicate-drop; that pass-through was sabotaged red->green.
+      Recorded as not yet covered: three attempts by a real worker, the stored number of
+      attempts, and a later message on a real queue.
 
   - ac_ref: "Doc04 AC-09"
     suite_path: tests/Feature/Conversations/RetentionTest.php
@@ -1347,7 +1386,7 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     notes: >-
       All three clauses, over all 64 ordered pairs of the eight statuses, with the cells
       GENERATED from the status enum rather than hand-listed: 15 legal edges succeed and
@@ -1357,6 +1396,8 @@ entries:
       illegal counts are themselves asserted, so removing an edge cannot quietly shrink
       the test. Sabotage: legalising closed -> spam turned both count assertions red,
       restored green.
+      Recorded as not yet covered: that each time stamp holds the time of its own
+      transition.
 
   - ac_ref: "Doc06 AC-02"
     suite_path: tests/Isolation/TicketOpenFamilyInvariantTest.php
@@ -1402,7 +1443,7 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     notes: >-
       Step 6, per §21's rule: the snapshot shipped BEFORE merge was callable. The
       byte-identical bar is MergeTickets::snapshotShape() applied twice — stored at
@@ -1416,6 +1457,9 @@ entries:
       ladder); open-slot conflict; deactivated-assignee reconcile. Sabotage #3 (no
       snapshot) reds exactly the five restoring tests; sabotage #8 (guard removed)
       reds exactly SEC-06.
+      The preview is tests/Feature/Inbox/MergeDoorsTest.php. Recorded as not yet covered: a
+      source that waits (pending), and the stamps and counters outside the snapshot (ruling
+      A-13 does not list them).
 
   - ac_ref: "Doc06 AC-05"
     suite_path: tests/Feature/Tickets/SplitTest.php
@@ -1441,7 +1485,7 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     notes: >-
       Step 7. The exclusion is N-14's ONE predicate (MetricExclusion, status = spam —
       sabotage #5's target) asserted operationally here and as golden values in
@@ -1454,6 +1498,20 @@ entries:
       message takes no ticket action. The separately-confirmed conversation block rides
       Doc 04's own service. Doc 15's CONSUMING assertions remain the pre-agreed
       deferral — the goldens are the shared contract.
+      Recorded as not yet covered: the SLA, CSAT and agent metrics (Doc 15).
+
+  - ac_ref: "Doc06 BR-01"
+    suite_path: tests/Isolation/TicketGrantPhysicsTest.php
+    type: automated
+    tier: isolation
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: partial
+    gap: >-
+      The application's database role cannot delete a ticket: by its rights and by an
+      attempt; TRUNCATE is refused in GrantPhysicsTest. Recorded as not yet covered: that no
+      route uses the reserved tickets.delete permission, and the platform role.
 
   - ac_ref: "Doc06 AC-07"
     suite_path: tests/Feature/Tickets/BulkOperationsTest.php
@@ -1534,16 +1592,18 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     gap: >-
-      EXECUTED (S23 step 5): the AC-01 fixture suite covers every FR-01 allowed update
-      type to exact NormalizedInbound, incl. owner-phone attribution
+      EXECUTED (S23 step 5): the AC-01 fixture suite covers every FR-01 allowed update type
+      with its main fields, incl. owner-phone attribution
       (OwnerPhoneAttributionTest) and deletion tombstones (InboundPipelineTest).
       That an owner-phone message then wakes no automatic answer, classification, ticket,
       rule or reply clock: OwnerPhoneNoAutoAnswerTest (2026-12-28).
       Content with no message kind (contact, location, venue, poll…) is one readable line, and
       edits/deletes stay in their own chat: InboundRepairTest (2026-12-29).
       Swept to current truth at step 11 (advisor ruling 4).
+      Recorded as not yet covered: text entities, the message id in channel_meta, and
+      reply-to.
   - ac_ref: "Doc05 AC-02"
     suite_path: tests/Feature/Telegram/DirectSurfaceTest.php
     type: automated
@@ -1595,11 +1655,13 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     gap: >-
-      EXECUTED (S23 step 7): the AC-05 corpus (fixtures/telegram/errors) lands every
-      fixture in the Doc 04 state and reason specified, incl. EC-08 doomed-retry
+      EXECUTED (S23 step 7): the AC-05 corpus (fixtures/telegram/errors) gives every fixture
+      the reason and the retry decision specified, incl. EC-08 doomed-retry
       avoidance and the A-20 enum additions (ErrorClassificationTest). Swept at step 11.
+      Recorded as not yet covered: the delivery state for each fixture, EC-08 through a real
+      send, and the wait a 429 asks for.
   - ac_ref: "Doc05 AC-06"
     suite_path: tests/Feature/Telegram/RateLimiterTest.php
     type: automated
@@ -1949,13 +2011,17 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     justification: >-
       FLIPPED AT S08 STEP 8 — a SELF-FILED MISS (suite landed green at step 4,
       BEFORE any RG surface, as ordered; the row flip was dropped — corrected with
       AC-03/04/06). Coverage: per-role fixtures proving column-level API absence
       (keys OMITTED, never null), UI absence, cache-bypass freshness incl.
       AC-B4-01's warm-cache clause, and history immutability.
+      Roles, API and screens are also covered in PanelEndpointTest, DirectoryTest,
+      CustomerTabBadgeTest, tests/Browser/customers-panel.spec.ts and
+      customers-directory.spec.ts. Recorded as not yet covered: the export, the profile
+      page, and a query that asks for all columns.
   - ac_ref: "Doc08 AC-06"
     suite_path: tests/Feature/Customers/BlockingCascadeTest.php
     type: automated
@@ -2442,7 +2508,7 @@ entries:
     owner: platform-engineering
     status: covered
     justification: >-
-      FLIPPED AT THE S11 BATCH-C CHECKPOINT (advisor-ordered; the registry lagged its suite): the suite landed at step 5 (988f628) — FR-08 order fixtures (fixtures/routing/fr08-order.json), every precedence proven from the record's own steps, RG finality, boost ordering, the starvation exemption (StarvationCapPropertyTest, step 1 a904e14). RG finality UNDER AN ENGINE ERROR (N-11 wins over FS-04, ADR 0036): tests/Feature/Routing/RgParkFinalityTest.php — parking never moves a ticket out of the is_rg queue, an RG case parks in the RG queue, a failed RG check moves nothing that has a queue. FS-04 never looping + the queryable parked state (ParkedWithError): tests/Feature/Routing/RgParkFollowUpTest.php.
+      FLIPPED AT THE S11 BATCH-C CHECKPOINT (advisor-ordered; the registry lagged its suite): the suite landed at step 5 (988f628) — FR-08 order fixtures (fixtures/routing/fr08-order.json), every precedence proven from the record's own steps, RG finality, boost ordering, the starvation exemption (StarvationCapPropertyTest, step 1 a904e14). RG finality UNDER AN ENGINE ERROR (N-11 wins over FS-04, ADR 0036): tests/Feature/Routing/RgParkFinalityTest.php — parking never moves a ticket out of the is_rg queue, an RG case parks in the RG queue, a failed RG check moves nothing that has a queue. FS-04 never looping + the queryable parked state (ParkedWithError): tests/Feature/Routing/RgParkFollowUpTest.php. RG finality AT EVERY DOOR (ADR 0038): tests/Feature/Routing/RgGuardDoorsTest.php, RgGuardMoreDoorsTest.php, RgGuardWizardTest.php, RgGuardOrderTest.php, RgGuardSpamTest.php, RgGuardBulkEndTest.php, RgGuardClaimTest.php, RgNoActiveQueueTest.php and the source sweep tests/Security/MoveGuardSweepTest.php.
   - ac_ref: "Doc11 AC-02"
     suite_path: tests/Feature/Routing/RoundRobinSpliceTest.php
     type: automated
@@ -2530,9 +2596,11 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
     justification: >-
-      FLIPPED AT THE S11 BATCH-C CHECKPOINT (registry lag): the harness landed at step 6 (d60eac3) — 300 generated snapshots + streams replayed twice, shuffled inputs; the SAME-SECOND TIE case added at step 9 (e92bf57, advisor-ordered) with its control; runs in CI's routing package on every push.
+      FLIPPED AT THE S11 BATCH-C CHECKPOINT (registry lag): the harness landed at step 6 (d60eac3) — 300 generated snapshots + streams replayed twice; the SAME-SECOND TIE case added at step 9 (e92bf57, advisor-ordered) with its control; runs in CI's routing package on every push.
+      The rounds run the scoring functions and a model of the engine. Recorded as not yet
+      covered: the full engine, and a changed input order.
   - ac_ref: "Doc12 AC-03"
     suite_path: tests/Property/SlaClockTest.php
     type: automated
@@ -2763,7 +2831,7 @@ entries:
       the dark axe run covers Home and an empty Messages tab, not every widget screen;
       the order in which the language is resolved is not tested.
     justification: >-
-      S13: axe (wcag2a/aa) clean light + dark on Home and an empty Messages tab and on the Designer, both widget projects (widget-theme.spec.ts L03 both ways; the panel/designer specs' axe legs); the language chain proven at the switcher (widget-panel.spec.ts B07: Amharic re-renders in real Ethiopic without a remount) and the Designer's completeness gate (designer-widgets.spec.ts J04); text zoom 200 % (widget-acceptance.spec.ts); focus enters the panel only when it opens and stays in it, the host page keeps its keyboard (widget-focus.spec.ts, §13 / EC-05). PARTIAL, stated: focus return to the launcher after Esc is not built; the planned widget-i18n.spec.ts was never written — setLanguage() from the host has no executed browser leg; NVDA/VoiceOver are [OA].
+      S13: axe (wcag2a/aa) clean light + dark on Home and an empty Messages tab and on the Designer, both widget projects (widget-theme.spec.ts L03 both ways; the panel/designer specs' axe legs); the language chain proven at the switcher (widget-panel.spec.ts B07: Amharic re-renders in real Ethiopic without a remount) and the Designer's completeness gate (designer-widgets.spec.ts J04); text zoom 200 % (widget-acceptance.spec.ts); focus enters the panel only when it opens and stays in it, the host page keeps its keyboard, and closing the panel returns focus to the launcher (widget-focus.spec.ts, §13 / EC-05). PARTIAL, stated: the planned widget-i18n.spec.ts was never written — setLanguage() from the host has no executed browser leg; NVDA/VoiceOver are [OA].
   - ac_ref: "Doc14 AC-01"
     suite_path: tests/Unit/Sms/GuardTruthTableTest.php
     type: automated
@@ -2814,6 +2882,8 @@ entries:
     status: covered
     justification: >-
       S14 close (steps 8/10): STOP parsing per language with the configurable word list (StopParsingTest; the Amharic seed byte-exact at step 1, StopWordByteExactTest), absoluteness for EVERY event incl. security (OptOutAbsolutenessTest — the sabotage b control), restoration behind the audited reason door (OptOutRestorationAuditTest) and the mid-broadcast live-guard sequence (BroadcastLiveGuardsTest EC-07: a STOP after launch skips that member with timestamps ordered BEFORE the row).
+      Recorded as not yet covered: that no send function has an input to pass by the guard,
+      and that a gateway is reached only after it.
   - ac_ref: "Doc14 AC-06"
     suite_path: tests/Feature/Sms/BroadcastLifecycleTest.php
     type: automated
@@ -2833,7 +2903,7 @@ entries:
     owner: platform-engineering
     status: partial
     justification: >-
-      S14 close (step 10): the SS-04 lane-isolation drill at dev-scale N=40+12 — transactional p95 199 -> 190 ms under a broadcast, delta -4.7% WITHIN the 5% budget (make sms-lane-drill; a discharging run is labelled battery-run, indicative). PARTIAL [D19]: the 8,000-recipient scale and L2 figures are Doc 19's.
+      S14 close (step 10): the SS-04 lane-isolation drill at dev-scale N=40+12 (make sms-lane-drill). The drill measures first-try timing against the 5% budget; the reserve is proven in TokenBucketTest; the broadcast load of the drill is recorded as not yet representative. PARTIAL [D19]: the 8,000-recipient scale and L2 figures are Doc 19's.
   - ac_ref: "Doc14 AC-08"
     suite_path: tests/Feature/Sms/HttpGenericOnboardingTest.php
     type: automated

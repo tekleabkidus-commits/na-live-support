@@ -146,6 +146,32 @@ test('J18: when the department holds the RG queue, the locked red card demands a
     await expect(page.getByTestId('wizard-next-2')).toBeEnabled();
 });
 
+test('J16 step 2: a department with only CLOSED tickets still asks where they go (the server requires a target)', async ({
+    page,
+}) => {
+    await page.route(`**/org/departments/${SECOND_DEPT}/delete`, async (route) => {
+        if (route.request().method() !== 'GET') {
+            await route.continue();
+            return;
+        }
+        const response = await route.fetch();
+        const body = (await response.json()) as {
+            tickets: { open: number; total: number };
+            choices: Record<string, unknown>;
+        };
+        body.tickets = { open: 0, total: 3 };
+        body.choices.target_queue_id = { required: true, description: 'a live queue' };
+        await route.fulfill({ response, json: body });
+    });
+    await login(page);
+    await page.goto(`/admin/organization/departments/${SECOND_DEPT}/delete-wizard`);
+    await expect(page.getByTestId('wizard-title')).toBeVisible();
+    await page.getByTestId('wizard-next-1').click();
+    await expect(page.getByTestId('wizard-next-2')).toBeDisabled();
+    await page.getByTestId('wizard-target-select').selectOption({ index: 1 });
+    await expect(page.getByTestId('wizard-next-2')).toBeEnabled();
+});
+
 test('J16 four REAL steps: inventory → choices → the typed server phrase (mismatch shown, then accepted) → progress to done; axe-clean light AND dark; 375 steps 1+3 executable', async ({
     page,
     browser,

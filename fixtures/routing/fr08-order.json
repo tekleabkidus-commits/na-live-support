@@ -9,6 +9,9 @@
     { "name": "rule-matched routing tag beats the department default queue", "explicit_department": "payments", "ticket_tags": ["refund"], "expect_department": "payments", "expect_queue": "payments-refunds", "expect_queue_source": "routing_tag" },
     { "name": "department default queue otherwise", "explicit_department": "payments", "expect_department": "payments", "expect_queue": "payments-default", "expect_queue_source": "department_default" },
     { "name": "RG finality: an rg-flagged customer is FORCED to the is_rg queue whatever else is set", "explicit_department": "payments", "ticket_tags": ["refund"], "rg_flag": true, "expect_department": "responsible-gaming", "expect_queue": "rg", "expect_rg_step": true },
-    { "name": "RG finality via the AI rg_risk reason", "explicit_department": "payments", "rg_reason": true, "expect_department": "responsible-gaming", "expect_queue": "rg", "expect_rg_step": true }
+    { "name": "RG finality via the AI rg_risk reason", "explicit_department": "payments", "rg_reason": true, "expect_department": "responsible-gaming", "expect_queue": "rg", "expect_rg_step": true },
+    { "name": "a named queue of the department is applied", "explicit_department": "payments", "explicit_queue": "payments-refunds", "expect_department": "payments", "expect_queue": "payments-refunds", "expect_queue_source": "explicit" },
+    { "name": "RG finality over a NAMED queue: an rg-flagged customer is FORCED to the is_rg queue", "explicit_department": "payments", "explicit_queue": "payments-refunds", "rg_flag": true, "expect_department": "responsible-gaming", "expect_queue": "rg", "expect_queue_source": "explicit", "expect_rg_step": true },
+    { "name": "RG finality over a NAMED queue via the AI rg_risk reason", "explicit_department": "payments", "explicit_queue": "payments-refunds", "rg_reason": true, "expect_department": "responsible-gaming", "expect_queue": "rg", "expect_queue_source": "explicit", "expect_rg_step": true }
   ]
 }

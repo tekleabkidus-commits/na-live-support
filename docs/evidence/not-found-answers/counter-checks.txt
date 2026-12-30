@@ -1,0 +1,11 @@
+Each line: one part of the code changed on purpose, then the 12 tests of NotFoundDoorsTest run. The code was put back after each.
+
+before: no counter and no common answer              11 failed, 1 passed
+no counter                                           10 failed, 2 passed
+no common answer                                     9 failed, 3 passed
+hand-counted doors counted again                     1 failed, 11 passed
+a failing log line goes up                           1 failed, 11 passed
+the address in the line                              7 failed, 5 passed
+the text of the exception in the answer              7 failed, 5 passed
+the JSON form for page visits too                    2 failed, 10 passed
+a route that no list names                           1 failed, 11 passed
