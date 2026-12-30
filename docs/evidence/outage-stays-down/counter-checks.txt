@@ -1,0 +1,9 @@
+HealthRollupTest, 13 tests, joined with main 3b0ec25d: 13 passed (67 assertions).
+On the code of main before this change: 3 failed, 10 passed (47 assertions).
+
+Each line: one place of the code changed on purpose, then the same 13 tests.
+RED   the streak is ignored | Tests:    2 failed, 11 passed (59 assertions)
+RED   the streak counts for ever | Tests:    1 failed, 12 passed (66 assertions)
+RED   an unanswered question may end an outage | Tests:    1 failed, 12 passed (62 assertions)
+RED   an unanswered question counts as healthy | Tests:    1 failed, 12 passed (55 assertions)
+RED   the poll does not say it was not answered | Tests:    1 failed, 12 passed (55 assertions)
