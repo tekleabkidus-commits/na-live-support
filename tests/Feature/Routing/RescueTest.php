@@ -531,3 +531,59 @@ it('FR-16a: a spam mark and its undo that arrive in the wrong order leave the ti
     expect($ticket->fresh()->assignee_id)->toBe($agent->identifier())
         ->and(app(RescueFlags::class)->live($ticket->identifier()) ?? app(RescueTimers::class)->score($tenantId, HeartbeatRescue::KIND, $agent->identifier()))->not->toBeNull();
 });
+
+/** Handle one agent.status_changed the way the queue does. */
+function statusEvent(string $eventId): void
+{
+    (new RescueConsumer($eventId))->handle(app(HeartbeatRescue::class), app(OrphanRescue::class), app(App\Domain\Routing\Reopen\CourtesyHold::class));
+}
+
+it('FR-16a: a supervisor who sets the lost agent to Away while the sweep is there does not end the flag', function (): void {
+    [$tenantId, $payments, $admin, $agent, $ticket] = flaggedTicket();
+    rescueTicketHeldBy($payments, $agent, $admin);
+    app(RescueTimers::class)->arm($tenantId, HeartbeatRescue::KIND, $agent->identifier(), 1);
+    $forced = false;
+    DB::listen(function ($event) use (&$forced, $agent, $admin): void {
+        if (! $forced && str_contains($event->sql, 'FOR NO KEY UPDATE')) {
+            $forced = true;
+            app(AgentStatus::class)->force($admin, $agent->identifier(), 'away');
+        }
+    });
+
+    app(HeartbeatRescue::class)->visit($agent->identifier());
+
+    expect($forced)->toBeTrue()->and(app(RescueFlags::class)->live($ticket->identifier()))->not->toBeNull();
+});
+
+it('FR-16a: an old status event does not end the flag when a supervisor has set the agent to Away since', function (string $old): void {
+    [$tenantId, $payments, , $admin, $agent] = rescueScene();
+    $ticket = rescueTicketHeldBy($payments, $agent, $admin);
+    app(AgentStatus::class)->set($agent, $old);
+    $late = relayOutboxRow('agent.status_changed');
+    heartbeatLost($tenantId, $agent);
+    app(HeartbeatRescue::class)->visit($agent->identifier());
+    app(AgentStatus::class)->force($admin, $agent->identifier(), 'away');
+
+    statusEvent($late);
+
+    expect(app(RescueFlags::class)->live($ticket->identifier()))->not->toBeNull();
+})->with(['online', 'away']);
+
+it('FR-16a: an agent who is lost again while "is back" is handled has a flag or a timer', function (string $moment): void {
+    [$tenantId, , , $agent, $ticket] = flaggedTicket();
+    app(AgentStatus::class)->set($agent, 'online');
+    $back = relayOutboxRow('agent.status_changed');
+    $lost = false;
+    DB::listen(function ($event) use (&$lost, $moment, $tenantId, $agent): void {
+        if (! $lost && str_contains($event->sql, $moment)) {
+            $lost = true;
+            heartbeatLost($tenantId, $agent);
+            statusEvent(relayOutboxRow('agent.status_changed')); // another worker arms the timer
+        }
+    });
+
+    statusEvent($back);
+
+    expect($lost)->toBeTrue()
+        ->and(app(RescueFlags::class)->live($ticket->identifier()) ?? app(RescueTimers::class)->score($tenantId, HeartbeatRescue::KIND, $agent->identifier()))->not->toBeNull();
+})->with(['after the first look' => 'from "agent_statuses"', 'after the flag ended' => 'update "rescue_flags"']);

@@ -109,6 +109,13 @@ final class AgentStatus
         return DB::table('agent_statuses')->where('user_id', $userId)->where('status', 'away')->where('reason', 'heartbeat_lost')->exists();
     }
 
+    /** The same row: Online, or a status that this person chose. "Away" or "Offline" set by a supervisor brings nobody back. */
+    public function isBack(string $userId): bool
+    {
+        return DB::table('agent_statuses')->where('user_id', $userId)
+            ->whereRaw("(status = 'online' OR COALESCE(reason, '') NOT IN ('heartbeat_lost', 'forced'))")->exists();
+    }
+
     private function write(string $userId, string $status, string $reason, ?string $setByUserId): void
     {
         if (! in_array($status, self::STATUSES, true)) {

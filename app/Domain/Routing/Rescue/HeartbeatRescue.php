@@ -50,18 +50,20 @@ final class HeartbeatRescue
         return (bool) $this->settings->get('routing.rescue.auto');
     }
 
-    /** agent.status_changed: arm on heartbeat loss (only when they hold open tickets), disarm when they are no longer lost. */
-    public function onStatusChanged(string $userId, string $status, ?string $reason): void
+    /**
+     * agent.status_changed: arm on heartbeat loss (only when they hold open tickets), disarm when they are no longer lost.
+     * The event can be old, so the agent's row decides.
+     */
+    public function onStatusChanged(string $userId, ?string $reason): void
     {
         if ($reason !== 'heartbeat_lost') {
             if ($this->status->isLost($userId)) {
                 return; // the event is old, and the agent lost again
             }
-            $this->disarm($userId);
-            // "Away" or "Offline" set by a supervisor brings nobody back: a ticket that is flagged already still waits.
-            foreach ($status === 'online' || $reason !== 'forced' ? $this->flags->agentIsBack($userId) : [] as $ticketId) {
+            foreach ($this->status->isBack($userId) ? $this->flags->agentIsBack($userId) : [] as $ticketId) {
                 $this->lists->recomputeTicket($ticketId);
             }
+            $this->disarm($userId); // last: it looks once more, so an agent lost again meanwhile keeps the timer
 
             return;
         }
@@ -149,10 +151,13 @@ final class HeartbeatRescue
             if (! $ticket instanceof Ticket) {
                 return false;
             }
-            if (! $this->status->isLost($userId)) {
+            if ($this->status->isBack($userId)) {
                 $this->flags->clear($ticket->identifier()); // nobody has to rescue it any more
 
                 return true;
+            }
+            if (! $this->status->isLost($userId)) {
+                return false; // a supervisor set another status: nothing new, and what is flagged stays
             }
             $step($ticket);
 
