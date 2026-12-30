@@ -42,6 +42,9 @@ use Symfony\Component\Uid\UuidV7;
  */
 final class RgFlagService
 {
+    /** A deadlock (40P01) is tried again; three times in all. */
+    public const TRIES = 3;
+
     public function __construct(
         private readonly TenantContext $context,
         private readonly EventPublisher $events,
@@ -96,7 +99,7 @@ final class RgFlagService
             );
 
             return $history->id;
-        });
+        }, self::TRIES);
     }
 
     /** @return string|null the history row id; null = no-change (flag was not set — the door's A-37 noop) */
@@ -131,7 +134,7 @@ final class RgFlagService
             }
 
             return $historyId;
-        });
+        }, self::TRIES);
     }
 
     /** @param array<string, mixed>|null $carried */
@@ -171,10 +174,9 @@ final class RgFlagService
      *
      * Call it inside the transaction that moves the data: both profiles stay locked until that commits.
      *
-     * @param  string|null  $setAfter  only a flag that was set after this moment
      * @return string|null the history row id; null = nothing to carry
      */
-    public function carry(string $fromId, string $toId, string $actorId, string $via, ?string $setAfter = null): ?string
+    public function carry(string $fromId, string $toId, string $actorId, string $via): ?string
     {
         $from = $this->lock($fromId);
         if (! $from->rg_flag || $this->lock($toId)->rg_flag) {
@@ -183,12 +185,8 @@ final class RgFlagService
 
         /** @var object{id: string, reason: string}|null $origin */
         $origin = DB::table('rg_flag_history')->where('customer_id', $from->id)->where('action', 'set')
-            ->when($setAfter !== null, static fn ($q) => $q->where('created_at', '>', $setAfter))
             ->orderByDesc('created_at')->orderByDesc('id')
             ->first(['id', 'reason']);
-        if ($setAfter !== null && $origin === null) {
-            return null;
-        }
 
         return $this->set($toId, $origin->reason ?? $from->rg_flag_reason ?? $via, 'staff', $actorId, [
             'via' => $via,

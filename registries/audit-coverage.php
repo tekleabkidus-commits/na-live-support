@@ -65,16 +65,6 @@ return [
         'owning_doc' => 'Doc08',
     ],
     [
-        'action_key' => 'customer.merge_compensated',
-        'entity' => 'customer',
-        // FS-02: the saga crashed and the restoration ran — a SYSTEM act with
-        // the snapshot as its evidence; deliberately NOT a catalog event (the
-        // FR-22 twelve are closed; rule 16).
-        'actor_types' => ['system'],
-        'required_fields' => ['snapshot_id'],
-        'owning_doc' => 'Doc08',
-    ],
-    [
         'action_key' => 'customer.blocked',
         'entity' => 'customer',
         // FR-18: reason mandatory; every channel goes quiet (the cascade +

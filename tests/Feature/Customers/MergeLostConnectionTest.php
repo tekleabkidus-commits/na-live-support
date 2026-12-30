@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Customers\Merge\CustomerMerge;
 use App\Domain\Customers\Merge\MergeLock;
+use App\Domain\Customers\Merge\MergeNotDone;
 use App\Domain\Customers\Rg\RgFlagService;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -11,7 +12,7 @@ use Symfony\Component\Uid\UuidV7;
 
 /*
 |--------------------------------------------------------------------------
-| Doc 08 FS-02 / FR-11 — a merge that loses its database connection is undone all the same
+| Doc 08 FS-02 / FR-11 — a merge that loses its database connection leaves nothing behind
 |--------------------------------------------------------------------------
 |
 | The session is really ended (pg_terminate_backend), inside a chunk's transaction: what a restart of the
@@ -58,11 +59,12 @@ it('a merge whose connection ends inside a chunk leaves both profiles as they we
         expect($owner('conversations', $conversation))->toBe($merged)
             ->and($owner('tickets', $ticket))->toBe($merged)
             ->and($owner('customer_identities', $identity))->toBe($merged)
-            ->and($look->table('customer_merge_snapshots')->where('merged_id', $merged)->sole()->undone_at)->not->toBeNull()
+            ->and($look->table('customer_merge_snapshots')->where('merged_id', $merged)->count())->toBe(0)
             ->and($look->table('customers')->whereIn('id', [$survivor, $merged])->whereNotNull('merged_into_id')->count())->toBe(0)
             ->and($look->table('customers')->whereIn('id', [$survivor, $merged])->where('rg_flag', true)->pluck('id')->all())->toBe([$merged])
-            ->and($look->table('audit_log')->where('action_key', 'customer.merge_compensated')->where('entity_id', $survivor)->count())->toBe(1)
-            ->and($error?->getMessage())->toContain('no connection to the server'); // the real reason, not an error of the undo
+            ->and($look->table('audit_log')->where('entity_id', $survivor)->count())->toBe(0)
+            ->and($error)->toBeInstanceOf(MergeNotDone::class)
+            ->and($error?->getPrevious()?->getMessage())->toContain('no connection to the server'); // the real reason goes to the log
 
         // Nothing is held: the same two can be merged now.
         expect(app(MergeLock::class)->hold([$survivor, $merged], fn (): string => 'free'))->toBe('free');
