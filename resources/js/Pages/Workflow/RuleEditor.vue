@@ -12,11 +12,11 @@
 // the "first ✗ is where to look" line, the guard sentence, the activate CONFIRMATION (atomic swap ·
 // dry-run status · capability floor · history · audit), the draft-saved banner + the §21 nudge, the
 // execution log with expandable detail and the SEC-03 note, the < 1024 READ posture as sentences.
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, shallowRef, toRaw } from 'vue';
 import WorkflowShell from '../../Components/Workflow/WorkflowShell.vue';
 import WorkflowRefusal from '../../Components/Workflow/WorkflowRefusal.vue';
 import ConditionTree from '../../Components/Workflow/ConditionTree.vue';
-import { post, tr } from '../../Components/Workflow/workflowApi';
+import { post, tr, type Problem } from '../../Components/Workflow/workflowApi';
 
 type Action = Record<string, unknown> & { type: string };
 type Leaf = { fact: string; op: string; value: unknown; keyword_set_id?: string };
@@ -53,6 +53,7 @@ const props = defineProps<{
     definition: { conditions: Record<string, unknown>; actions: Action[] };
     triggers: string[];
     action_types: string[];
+    action_fields: Record<string, { required: string[]; one_of: string[] }>;
     ai_tasks: string[];
     keyword_sets: { id: string; name: string; active: boolean }[];
     destinations: {
@@ -189,10 +190,39 @@ const splitList = (raw: string): string[] =>
         .split(',')
         .map((s) => s.trim())
         .filter((s) => s);
-const cardProblem = (a: Action): string =>
-    a.type === 'send_sms_template' && !String(a.template_ref ?? '').trim()
-        ? c.rules.sms_template_missing
-        : '';
+const filled = (v: unknown): boolean =>
+    Array.isArray(v) ? v.some((x) => String(x).trim() !== '') : String(v ?? '').trim() !== '';
+// §8 — the error stands at the card: first what the editor sees itself (the field list is the
+// server's own), then what the save door refused. A changed card is a new object, so the second
+// kind leaves with the change.
+const refusedCards = shallowRef<{ card: Action; text: string }[]>([]);
+function cardProblem(a: Action): string {
+    const fields = props.action_fields[a.type] ?? { required: [], one_of: [] };
+    const missing =
+        fields.required.some((key) => !filled(a[key])) ||
+        (fields.one_of.length > 0 && !fields.one_of.some((key) => filled(a[key])));
+    if (missing) return c.rules.card_missing[a.type] ?? '';
+    return refusedCards.value.find((r) => r.card === toRaw(a))?.text ?? '';
+}
+/** The door named the card and the field (`actions.<n>.<field>`): show it there. */
+function refuse(result: { refusal: string; problem: Problem | null }): void {
+    const refused: { card: Action; text: string }[] = [];
+    for (const [path, codes] of Object.entries(result.problem?.errors ?? {})) {
+        const [, n, field] = path.match(/^actions\.(\d+)\.(.+)$/) ?? [];
+        const card = actions.value[Number(n)];
+        if (n === undefined || card === undefined) continue;
+        refused.push({
+            card: toRaw(card),
+            text: codes.includes('unknown_field')
+                ? tr(c.rules.card_unknown_field, { field: field ?? '' })
+                : c.rules.card_missing[card.type],
+        });
+    }
+    refusedCards.value = refused;
+    refusal.value = refused.length
+        ? blockedLine.value
+        : tr(c.common.refused, { detail: result.refusal });
+}
 const validation = computed<{ index: number; text: string }[]>(() =>
     actions.value.map((a, i) => ({ index: i, text: cardProblem(a) })).filter((p) => p.text !== ''),
 );
@@ -225,7 +255,7 @@ async function saveDraft(): Promise<void> {
         payload(),
     );
     if (!result.ok) {
-        refusal.value = tr(c.common.refused, { detail: result.refusal });
+        refuse(result);
         return;
     }
     savedAt.value = nowHhmm();
@@ -240,12 +270,17 @@ async function saveDraft(): Promise<void> {
 }
 async function activate(): Promise<void> {
     refusal.value = '';
+    if (validation.value.length > 0) {
+        refusal.value = blockedLine.value;
+        activateOpen.value = false;
+        return;
+    }
     const result = await post<{ revision_id: string }>(
         `/admin/workflow/rules/${props.rule.id}`,
         payload(),
     );
     if (!result.ok) {
-        refusal.value = tr(c.common.refused, { detail: result.refusal });
+        refuse(result);
         activateOpen.value = false;
         return;
     }

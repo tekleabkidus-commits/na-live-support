@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Automation\Rules;
 
+use App\Domain\Automation\Actions\ActionCardRefused;
+use App\Domain\Automation\Actions\ActionCards;
 use App\Domain\Automation\Actions\ActionRegistry;
 use App\Domain\Automation\Engine\RuleCompiler;
 use App\Domain\Automation\Engine\TriggerMap;
@@ -154,13 +156,17 @@ final class RuleWriter
             }
         }
         $actions = is_array($definition['actions'] ?? null) ? $definition['actions'] : [];
-        foreach ($actions as $action) {
+        foreach (array_values($actions) as $position => $action) {
             $type = is_array($action) && is_string($action['type'] ?? null) ? $action['type'] : '';
             if (! in_array($type, ActionRegistry::TYPES, true)) {
                 throw new InvalidArgumentException(sprintf('unknown action type "%s" — the registry is closed (FR-03)', $type));
             }
-            // Step 13: the external arms' CLOSED card grammar (BR-04 as data: no text key can be saved on an SMS card).
-            \App\Domain\Automation\Actions\ActionCards::assertValid($action);
+            // The CLOSED card grammar of every action (§8; BR-04 as data: no text key can be saved on an SMS card).
+            try {
+                ActionCards::assertValid($action);
+            } catch (ActionCardRefused $refused) {
+                throw $refused->at($position);
+            }
         }
     }
 

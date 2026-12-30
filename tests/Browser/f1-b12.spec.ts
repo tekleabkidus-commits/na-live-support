@@ -302,14 +302,53 @@ test.describe('B9-S06 — the rule editor', () => {
         await expect(page.locator('.bo-btn.sm.up')).toHaveCount(0); // no stray chrome
         // F06 — the SMS card has no template: the summary lists it, save is refused before the door
         await expect(page.getByTestId('wf-validation-summary')).toBeVisible();
-        await expect(page.getByTestId('wf-inline-validation').first()).toContainText(
-            'Send SMS template',
+        const problems = page.getByTestId('wf-inline-validation');
+        await expect(problems.filter({ hasText: 'Send SMS template' })).toContainText(
+            'Choose a template before saving.',
         );
+        // Every card says what it needs; only status, priority and AI task are born with a value.
+        await expect(problems.filter({ hasText: 'before saving.' })).toHaveCount(12);
         await page.getByTestId('wf-save-draft-bar').click();
         await expect(page.locator('.wf-savebar')).toContainText('Cannot save yet');
         await expect(page.getByTestId('wf-draft-saved')).toHaveCount(0);
         await shot(page, 'B9-S06-actions-build-1440-light');
         await axeClean(page, 'rule editor · 15 cards (light)');
+    });
+
+    test('§F F06: a card without its field says so and is not saved; what the save door refuses stands at the same card, and leaves with the card', async ({
+        page,
+    }) => {
+        await login(page);
+        await page.setViewportSize(V1440);
+        const id = await ensureRule(page, '[F1] card fields proof');
+        await page.goto(`/admin/workflow/rules/${id}`);
+        await page.getByTestId('wf-action-add').selectOption('add_note');
+        const card = page.getByTestId('wf-action-0');
+        await expect(card).toContainText('Write the note before saving.');
+        let sent = 0;
+        await page.route(`**/admin/workflow/rules/${id}`, async (route) => {
+            if (route.request().method() !== 'POST') return route.continue();
+            sent++;
+            // A field the card does not have, as an old or a foreign client could send it.
+            const body = route.request().postDataJSON() as { actions: Record<string, unknown>[] };
+            body.actions[0] = { ...body.actions[0], level: 'high' };
+            return route.continue({ postData: JSON.stringify(body) });
+        });
+        await page.getByTestId('wf-save-draft-bar').click();
+        await expect(page.locator('.wf-savebar')).toContainText('Cannot save yet');
+        expect(sent, 'the editor asked the door for a card it knew to be incomplete').toBe(0);
+
+        await card.locator('input').fill('[F1] a note');
+        await card.locator('input').blur();
+        await expect(card).not.toContainText('before saving.');
+        await page.getByTestId('wf-save-draft-bar').click();
+        await expect(card).toContainText('has a field that does not belong to it (level)');
+        await expect(page.getByTestId('wf-refusal')).toContainText('Cannot save yet');
+        await axeClean(page, 'rule editor · a refused card');
+        await card.getByRole('button', { name: 'Remove' }).click();
+        await expect(page.getByTestId('wf-validation-summary')).toHaveCount(0);
+        await expect(page.locator('.bad-line')).toHaveCount(0);
+        expect(sent).toBe(1);
     });
 
     test('§F F07 + F08: the dry-run drawer (event picker, truth badges with the evaluated value, per-action would-run, guards, zero side effects); save-as-draft keeps the active revision and shows the banner; the activate dialog names the atomic swap and the dry-run nudge; Cancel changes nothing', async ({
@@ -323,7 +362,8 @@ test.describe('B9-S06 — the rule editor', () => {
         await page.getByTestId('wf-cond-add').first().click();
         await page.getByTestId('wf-action-add').selectOption('add_note');
         await page
-            .getByTestId('wf-action-0')
+            .locator('.wf-acards .wf-acard')
+            .last() // the card just added; the rule may hold one from an earlier run
             .locator('input, textarea')
             .first()
             .fill('[F1] from the proof');
@@ -458,7 +498,9 @@ test.describe('B9-S07 — SLA policies', () => {
         await expect(page.getByTestId('wf-sla-breach')).toBeVisible();
         await page.getByTestId('wf-sla-breach').check();
         await expect(page.getByTestId('wf-sla-breach-reason')).toBeVisible();
-        await expect(ed).toContainText('A ticket with any other status stays as it is, also when it is opened later');
+        await expect(ed).toContainText(
+            'A ticket with any other status stays as it is, also when it is opened later',
+        );
         await expect(ed).toContainText('high-visibility audit events (SEC-06)');
         await axeClean(page, 'sla (light)');
         await shot(page, 'B9-S07-sla-build-1440-light');
