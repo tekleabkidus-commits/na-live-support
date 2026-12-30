@@ -679,6 +679,14 @@ return [
         'owning_doc' => 'Doc04',
     ],
     [
+        // Doc 06 FR-10: tickets:free-ended-slots gave the chat's one ticket slot back; its ticket had ended.
+        'action_key' => 'conversation.slot_freed',
+        'entity' => 'conversation',
+        'actor_types' => ['system'],
+        'required_fields' => ['conversation_id', 'ticket_id'],
+        'owning_doc' => 'Doc06',
+    ],
+    [
         // T-08/AC-09: what a retention run did, per tenant — the paper trail a
         // "where did that thread go" question resolves against.
         'action_key' => 'retention.completed',
