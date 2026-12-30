@@ -659,6 +659,23 @@ were red on the old code, and each part of the check that is taken out turns its
 in `inbox-customer-switch.spec.ts` (3 red on the page before, the fourth holds "another customer's chat is untouched").
 In these tests the action doors and the Copilot doors answer from the test; the server was not changed.
 
+## LAUNCH PREP — TWO LIVE TICKETS IN ONE CHAT: THE PANEL BELONGS TO THE CLICKED ONE (2026-12-30; Doc 06 FR-21, Doc 07 FR-15, FR-21, FR-23, FR-31; ADR 0045)
+
+A chat holds two live tickets after a split.
+
+- The ticket panel, its buttons, the keys, the ⌘K text and "Send and resolve" belong to the ticket that was clicked. The
+  panel shows its number.
+- When that ticket is closed, by this agent or by a colleague, the panel stays on it. Only a ticket that begins after
+  that takes its place.
+- The status door takes an optional `ticket_id`. A ticket of another chat, of another company, outside the scope or that
+  never was: one and the same 404, one log line (C-10). Not named: the newest live ticket inside the scope.
+- A reply that waits for the connection keeps the ticket its "and resolve" is about; so do the retry button and "Reopen
+  and send". Two refused status changes for two tickets are two lines.
+- "Open #" on a merged ticket opens the ticket it names, also in the same chat.
+
+**Proven by** `tests/Browser/inbox-two-live-tickets.spec.ts` (10) and six tests in `tests/Feature/Inbox/ComposerEndpointTest.php`:
+red on the code before, green now.
+
 ## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)
 
 The reply arrives, only the server's answer is lost. The agent closes the tab and opens the chat in a new one.
