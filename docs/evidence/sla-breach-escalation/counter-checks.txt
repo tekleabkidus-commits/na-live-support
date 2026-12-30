@@ -1,0 +1,11 @@
+Each line: one part of the code changed on purpose, then the 10 tests of BreachEscalationTest run. The code was put back after each.
+On the code of main before this change: 5 failed, 5 passed.
+the sweep does not call the hook                     3 failed, 7 passed
+the row does not say which sweep was first           1 failed, 9 passed
+a refused escalation is not caught                   1 failed, 9 passed
+the word {stage} is not filled in                    2 failed, 8 passed
+the door also takes the holder off the ticket        1 failed, 9 passed
+a new policy is not checked                          1 failed, 9 passed
+a changed policy is not checked                      1 failed, 9 passed
+other keys are saved too                             1 failed, 9 passed
+the length of the reason is not checked              1 failed, 9 passed

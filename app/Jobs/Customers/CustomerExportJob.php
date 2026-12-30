@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Jobs\Customers;
 
 use App\Domain\Conversations\Realtime\RealtimePusher;
+use App\Domain\Customers\Access\ScopedCustomer;
 use App\Domain\Customers\Panel\CustomerPayload;
 use App\Domain\Customers\Panel\FilesGallery;
-use App\Domain\Customers\Search\CustomerScope;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -28,8 +28,8 @@ use ZipArchive;
  *
  * SEC-06 (Doc 03's job semantics): the verdict is re-checked HERE, at
  * generation time — the requester must STILL hold customers.export and the
- * customer must STILL sit inside their customers-module scope (the same
- * CustomerScope brain as search/degrade). A revocation between click and run
+ * customer must STILL sit inside their customers-module scope (ScopedCustomer,
+ * the door's own check: what the door accepts, the job builds). A revocation between click and run
  * produces NO artifact.
  *
  * FS-05 BY CONSTRUCTION: the archive is written with ONE atomic put at the
@@ -75,11 +75,7 @@ final class CustomerExportJob implements ShouldQueue
 
         // SEC-06: the live re-check, both halves (key + scope), at run time.
         $map = app(CapabilityMapProvider::class)->mapFor($requester);
-        $scope = app(CustomerScope::class);
-        $inScope = $scope->constrainQuery(
-            DB::table('customers')->where('customers.id', $this->customerId),
-            $scope->signature($requester),
-        )->exists();
+        $inScope = app(ScopedCustomer::class)->visible($requester, $this->customerId);   // the door's own answer
         if (! $map->allows('customers.export') || ! $inScope) {
             app(RealtimePusher::class)->toUser($this->requesterId, 'customer.export.refused', ['export_id' => $this->exportId]);
 

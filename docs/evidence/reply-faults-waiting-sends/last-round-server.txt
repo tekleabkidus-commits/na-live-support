@@ -1,0 +1,42 @@
+LAST SMALL ROUND — SERVER (Pest), real output, local machine, 2026-12-29
+
+=== RED: the three new tests on the earlier code (b3fd384) — S4 fails; the two S6 tests pin what was right ===
+  ✓ it FR-20 (third review, S6): clearing the draft of a sent reply tou… 3.90s  
+  ✓ it FR-20 (third review, S6): the reply door clears only the SENDER'… 0.75s  
+  ⨯ it FR-20 (third review, S4): a draft save that names the key of a r… 0.54s  
+   FAILED  Tests\Feature\Inbox\ComposerEndpointTest > it FR-20 (third review…   
+  the text of a reply that was sent is a draft again
+Failed asserting that 'It is on its way to you.' is null.
+  ➜ 913▕     expect(composerDraft($this, $actor, $conversation))->toBeNull('the text of a reply that was sent is a draft again');
+  Tests:    1 failed, 2 passed (14 assertions)
+  Duration: 5.66s
+exit=1
+
+=== S6 shown red: DraftStore::clearSent with the PERSON condition removed ===
+  ⨯ it FR-20 (third review, S6): clearing the draft of a sent reply tou… 3.04s  
+  ⨯ it FR-20 (third review, S6): the reply door clears only the SENDER'… 0.74s  
+  a colleague's draft was cleared by another person's send
+Failed asserting that null is identical to 'The very same words'.
+  ➜ 887▕         ->and($bodyOf($colleague, $conversation))->toBe($text, 'a colleague\'s draft was cleared by another person\'s send')
+    888▕         ->and($bodyOf($actor, $other))->toBe($text, 'a draft in another conversation was cleared');
+  Failed asserting that null is identical to 'Hello, it is done.'.
+  Tests:    2 failed (9 assertions)
+exit=1
+
+=== S6 shown red: DraftStore::clearSent with the CONVERSATION condition removed ===
+  ⨯ it FR-20 (third review, S6): clearing the draft of a sent reply tou… 2.94s  
+  ✓ it FR-20 (third review, S6): the reply door clears only the SENDER'… 0.90s  
+  a draft in another conversation was cleared
+Failed asserting that null is identical to 'The very same words'.
+    887▕         ->and($bodyOf($colleague, $conversation))->toBe($text, 'a colleague\'s draft was cleared by another person\'s send')
+  ➜ 888▕         ->and($bodyOf($actor, $other))->toBe($text, 'a draft in another conversation was cleared');
+  Tests:    1 failed, 1 passed (10 assertions)
+exit=1
+
+=== GREEN: tests/Feature/Inbox/ComposerEndpointTest.php after the repair ===
+  ✓ it FR-20 (third review, S6): clearing the draft of a sent reply tou… 0.56s  
+  ✓ it FR-20 (third review, S6): the reply door clears only the SENDER'… 0.73s  
+  ✓ it FR-20 (third review, S4): a draft save that names the key of a r… 0.79s  
+  Tests:    36 passed (289 assertions)
+  Duration: 27.15s
+exit=0

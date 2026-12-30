@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Customers;
 
+use App\Domain\Customers\Access\ScopedCustomer;
 use App\Domain\Customers\Merge\CustomerMerge;
 use App\Domain\Customers\Merge\MergeBlocked;
 use App\Domain\Customers\Merge\MergePlan;
 use App\Domain\Customers\Merge\UnmergeCustomer;
+use App\Http\Controllers\Customers\Concerns\ResolvesCustomer;
 use App\Models\Customer;
 use App\Models\User;
 use App\Support\Problem\ErrorCode;
@@ -15,6 +17,8 @@ use App\Support\Problem\ProblemDetails;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
@@ -31,13 +35,15 @@ use InvalidArgumentException;
  */
 final class MergeController
 {
+    use ResolvesCustomer;
+
     public function preview(Request $request, string $customerId, MergePlan $plans): JsonResponse
     {
-        Customer::query()->findOrFail($customerId); // C-10
+        $this->customer($customerId); // C-10
 
         /** @var array{merged_id: string} $input */
         $input = $request->validate(['merged_id' => ['required', 'uuid']]);
-        Customer::query()->findOrFail($input['merged_id']);
+        $this->customer($input['merged_id']);
 
         try {
             $plan = $plans->build($customerId, $input['merged_id']);
@@ -66,7 +72,7 @@ final class MergeController
 
     public function merge(Request $request, string $customerId, CustomerMerge $merges): JsonResponse
     {
-        Customer::query()->findOrFail($customerId);
+        $this->customer($customerId);
 
         /** @var array{merged_id: string, choices?: array<string, string>, reason: string, confirm: string} $input */
         $input = $request->validate([
@@ -77,6 +83,7 @@ final class MergeController
             // B4-S04: the typed token is MERGE, Latin, in both layouts.
             'confirm' => ['required', 'in:MERGE'],
         ]);
+        $this->customer($input['merged_id']);   // both sides through the resolver: a miss is the one neutral 404
 
         /** @var User $actor */
         $actor = $request->user();
@@ -101,7 +108,7 @@ final class MergeController
 
     public function unmergePreview(string $customerId, string $snapshotId, UnmergeCustomer $unmerges): JsonResponse
     {
-        Customer::query()->findOrFail($customerId);
+        $this->snapshotOf($customerId, $snapshotId);
 
         try {
             return new JsonResponse($unmerges->preview($snapshotId));
@@ -112,7 +119,7 @@ final class MergeController
 
     public function unmerge(Request $request, string $customerId, string $snapshotId, UnmergeCustomer $unmerges): JsonResponse
     {
-        Customer::query()->findOrFail($customerId);
+        $this->snapshotOf($customerId, $snapshotId);
 
         /** @var array{reason: string} $input */
         $input = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:2000']]);
@@ -128,6 +135,18 @@ final class MergeController
         }
 
         return new JsonResponse(['restored' => true]);
+    }
+
+    /** The snapshot must belong to the customer in the address (either side of that merge); anything else is the neutral miss. */
+    private function snapshotOf(string $customerId, string $snapshotId): void
+    {
+        $this->customer($customerId);
+
+        $bound = Str::isUuid($snapshotId) && DB::table('customer_merge_snapshots')->where('id', $snapshotId)
+            ->where(static fn (\Illuminate\Database\Query\Builder $q) => $q->where('survivor_id', $customerId)->orWhere('merged_id', $customerId))->exists();
+        if (! $bound) {
+            throw app(ScopedCustomer::class)->miss($customerId);
+        }
     }
 
     private function blocked(MergeBlocked $e): JsonResponse

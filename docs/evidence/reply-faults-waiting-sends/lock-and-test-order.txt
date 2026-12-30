@@ -1,0 +1,34 @@
+Two test-only commits after the last small round (no product line changed).
+Every run on this machine, one after the other, on the branch joined with main 1a4b998.
+
+== 1. The draft door's lock, two database sessions: tests/Feature/Inbox/ComposerEndpointTest.php
+  ✓ it FR-20 / T-03 (the draft door's lock; title at the time of this run: N12): the draft save of a closing page WAITS for t… 3.45s  
+  ✓ it FR-20 / T-03 (the draft door's lock; title at the time of this run: N12): a reply WAITS for a draft save that holds th… 0.71s  
+  Tests:    2 passed (12 assertions)
+
+== 2. The same two tests with the lock line removed from the draft door (ComposerController::draft) — the first must fail
+  ⨯ it FR-20 / T-03 (N12): the draft save of a closing page WAITS for t… 2.31s  
+  ✓ it FR-20 / T-03 (N12): a reply WAITS for a draft save that holds th… 0.58s  
+  Expecting null not to be null 'the draft save did not wait f… there'.
+  Tests:    1 failed, 1 passed (6 assertions)
+
+== 3. Joined state: ComposerEndpointTest + IdempotencyKeyRaceTest + NotFoundDoorsTest + CrossTenantDoorsTest
+  Tests:    61 passed (649 assertions)
+  Duration: 37.12s
+
+== 4. pest --list-tests on the joined state
+listed: 3215
+
+== 5. Browser, joined state, one worker, no retries: inbox-composer + inbox-offline + inbox-waiting-sends
+Running 118 tests using 1 worker
+  118 passed (9.4m)
+
+== 6. The unstable run on GitHub that the first commit answers (earlier commit b3fd384, pull-request run 52601427283, Stage 4)
+    Expected: "mid-composition text the toast must not touch"
+    Received: "draft that must survive the flushmid-composition text the toast must not touch"
+    [chromium] › tests/Browser/inbox-offline.spec.ts:232:1 › FR-30: a build-id mismatch on sync shows the PASSIVE refresh banner — composition is never interrupted, nothing reloads on its own 
+  1 flaky
+  1 skipped
+  1) [chromium] › tests/Browser/inbox-offline.spec.ts:232:1 › FR-30: a build-id mismatch on sync shows the PASSIVE refresh banner — composition is never interrupted, nothing reloads on its own 
+  653 passed (42.9m)
+##[error]  1) [chromium] › tests/Browser/inbox-offline.spec.ts:232:1 › FR-30: a build-id mismatch on sync shows the PASSIVE refresh banner — composition is never interrupted, nothing reloads on its own 

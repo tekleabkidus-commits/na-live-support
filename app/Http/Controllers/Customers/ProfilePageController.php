@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Customers;
 
+use App\Http\Controllers\Customers\Concerns\ResolvesCustomer;
 use App\Models\Customer;
 use App\Models\User;
 use App\Support\Rbac\CapabilityMapProvider;
@@ -23,10 +24,12 @@ use Inertia\Response;
  */
 final class ProfilePageController
 {
+    use ResolvesCustomer;
+
     public function show(Request $request, string $customerId): Response
     {
         /** @var Customer $customer */
-        $customer = Customer::query()->findOrFail($customerId); // C-10: missing/cross-tenant = 404
+        $customer = $this->customer($customerId); // C-10: missing/cross-tenant = 404
 
         /** @var User $viewer */
         $viewer = $request->user();

@@ -58,10 +58,31 @@ final class CustomerSearch
                 throw $e;
             }
 
-            return ['degraded' => false, 'hits' => $this->annotate($query, array_map($this->curate(...), $result['hits']))];
+            return ['degraded' => false, 'hits' => $this->annotate($query, $this->confirmed($signature, array_map($this->curate(...), $result['hits'])))];
         } catch (Throwable) {
             return ['degraded' => true, 'hits' => $this->prefixSearch($query, $signature)];
         }
+    }
+
+    /**
+     * The index is a copy that follows by event; who may see a customer is decided by the ticket rows of NOW (Doc 03
+     * FR-03, SEC-02). A hit stays only when the database confirms it: same scope brain, one query, the engine's order.
+     * The list can be shorter than the limit, and nothing says by how much.
+     *
+     * @param  list<array{id: string, display_name: ?string, usernames: list<string>, phones: list<string>, emails: list<string>}>  $hits
+     * @return list<array{id: string, display_name: ?string, usernames: list<string>, phones: list<string>, emails: list<string>}>
+     */
+    private function confirmed(string $signature, array $hits): array
+    {
+        if ($hits === []) {
+            return [];
+        }
+        $visible = $this->scope->constrainQuery(
+            DB::table('customers')->whereNull('customers.merged_into_id')->whereIn('customers.id', array_column($hits, 'id')),
+            $signature,
+        )->pluck('customers.id')->flip();
+
+        return array_values(array_filter($hits, static fn (array $hit): bool => $visible->has($hit['id'])));
     }
 
     /**

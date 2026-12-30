@@ -118,3 +118,27 @@ test('no adapter-namespace method accepts message kinds or message rows — Deli
 
     expect($checkedMethods)->toBeGreaterThan(10, 'the sweep must actually have swept the namespace');
 });
+
+test('N-04: the note writer has no road to a customer — its only collaborators are the event publisher, the audit logger and message storage, and its source names no send door', function () {
+    $types = array_map(
+        static fn (ReflectionParameter $parameter): string => (string) $parameter->getType(),
+        (new ReflectionMethod(App\Domain\Conversations\Notes\NotesWriter::class, '__construct'))->getParameters(),
+    );
+    sort($types);
+
+    expect($types)->toBe([
+        App\Domain\Conversations\Storage\MessageRepository::class,
+        App\Support\Audit\AuditLogger::class,
+        App\Support\Events\EventPublisher::class,
+    ]);
+
+    // The CODE, without its comments (the class comment names the send door it must never reach).
+    $source = implode('', array_map(
+        static fn (array|string $token): string => is_array($token) ? (in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? '' : $token[1]) : $token,
+        token_get_all((string) file_get_contents(base_path('app/Domain/Conversations/Notes/NotesWriter.php'))),
+    ));
+    expect($source)->toContain("'direction' => 'in'"); // positive control: the code is really being read
+    foreach (['ComposeOutbound', 'AdapterRegistry', 'EnqueueOutboundLane', 'persistOutbound', 'DeliverablePayload', "'direction' => 'out'"] as $door) {
+        expect(str_contains($source, $door))->toBeFalse("the note writer names {$door} — a road toward a customer (N-04)");
+    }
+});
