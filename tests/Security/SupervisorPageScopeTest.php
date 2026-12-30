@@ -213,6 +213,26 @@ it('a sentiment alert outside the tickets scope stays, without holder, link and 
     expect($all['conversation_id'])->toBe($out)->and($all['holder'])->toBe('Fixture Holder Person')->and($all['body'])->toContain('fixture_intent');
 })->with(['Own', 'Team', 'Dept']);
 
+it('a QA pre-score row of a ticket outside the tickets scope is absent, and it is left out BEFORE the cut; scope All sees both', function (string $level) {
+    $s = supervisorPageScene();
+    $viewer = supervisorPageViewer($level);
+    $score = function (array $ticket, int $times = 1) use ($s): string {
+        $conversation = anotherConversation($s['id'], 'sup-'.Str::random(8), enforcedCustomer($s['id'], '2026-06-01 10:00:00+00'));
+        [$row] = inboxTicketRow($s['id'], $conversation, 'resolved', $ticket);
+        for ($i = 0; $i < $times; $i++) {
+            app(SupervisorLog::class)->write('qa_prescore', 'qa_prescore', ['score' => 71, 'flags' => []], null, $row->identifier());
+        }
+
+        return $row->identifier();
+    };
+    $in = $score(['assignee_id' => $viewer->identifier(), 'department_id' => $s['mine']]);
+    $out = $score(['department_id' => $s['other']], times: 61);   // newer, and more than the 60 rows the page reads
+
+    $props = supervisorPage($s, $viewer);
+    expect(array_column($props['qa'], 'ticket_id'))->toBe([$in])->and(json_encode($props))->not->toContain($out);
+    expect(array_column(supervisorPage($s, supervisorPageViewer('All'))['qa'], 'ticket_id'))->toContain($out);
+})->with(['Own', 'Team', 'Dept']);
+
 it('the hidden alert names no department when the ticket has none, and never the department of the RG queue to a person without the RG key', function () {
     $s = supervisorPageScene();
     $rgDepartment = (string) DB::table('queues')->where('is_rg', true)->value('department_id');

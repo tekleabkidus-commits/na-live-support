@@ -519,7 +519,10 @@ final class AiBackofficeController extends Controller
         $digest = null;
         $qa = [];
         /** @var list<object{id: string, task: string, action: string, response_payload: ?string, conversation_id: ?string, ticket_id: ?string, language: ?string, created_at: string}> $rows */
-        $rows = DB::table('ai_decisions')->where('surface', 'supervisor')->orderByDesc('created_at')->limit(60)
+        $rows = DB::table('ai_decisions')->where('surface', 'supervisor')
+            // Doc 03 FR-03: a pre-score is about one ticket, so it follows the tickets scope — before the cut.
+            ->where(static fn ($q) => $q->where('action', '!=', 'qa_prescore')->orWhereIn('ticket_id', app(\App\Domain\Tickets\Storage\TicketScope::class)->query($user)->select('id')))
+            ->orderByDesc('created_at')->limit(60)
             ->get(['id', 'task', 'action', 'response_payload', 'conversation_id', 'ticket_id', 'language', DB::raw('created_at::text AS created_at')])->all();
         $watched = array_values(array_unique(array_filter(array_map(static fn (object $r): ?string => $r->action === 'sentiment_watch' ? $r->conversation_id : null, $rows))));
         $details = $watched === [] ? [] : app(\App\Domain\Ai\Supervisor\SentimentDetails::class)->for($user, $watched);
