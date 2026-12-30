@@ -545,6 +545,29 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
 - The walk sees what a service holds after it was made. A service that is handed a context later, or keeps one in a static property, is not seen.
 - Services of the framework and of packages are not walked.
 
+## A SCHEDULED STEP IS TAKEN ONCE BY THE WRITE ITSELF, AND A RULE IS CHECKED WHEN IT IS SAVED (2026-12-30; Doc 12 §8/FR-01/FR-03, Doc 11 FR-16a/EC-08, Doc 01 T-05; not a document close-out)
+
+**Now**
+- **`automation:schedule-sweep`:** the write that sets the next run asks whether the rule is still due and active. One sweep gets the row, and it fires.
+- **`routing:rescue-sweep`:** before a ticket is flagged or returned, its row is read again and held until that step is written; a ticket the
+  agent holds no more is left alone. The same for a courtesy hold that ended. The lock of the two commands stays the first line.
+- **`lanes:supervise` and `outbox:relay` wait for a database that cuts them off several times in a row.** Both ask one
+  place whether the database is away (`App\Support\Database\DatabaseAway`); every other error still ends them, and
+  `outbox:relay --once` still ends on every error. `lanes:work` has no such list: it ends and the supervisor starts it again.
+- **A web request cleans up the database session at its start too,** not only at its end, and opens no connection for it.
+- **Moving a rule to the place where it stands** answers normally, with no event and no audit entry.
+- **The rule editor checks the fields of all fifteen actions** (five had the check). A field that the card does not have, or no value in the one
+  it needs, is refused with 422 and the field's name; the editor shows it at the card, in English and Amharic. A stored rule still opens,
+  activates and switches off; only saving it again asks. A company without a Withdrawals department does not get that seeded example rule.
+
+**Proven.** `DatabaseIsCutTwiceTest` (9): the real programs, cut four times by the real database.
+`ScheduledRunsAloneTest` (6 more): two real processes, with the lock and with the lock lost. `OctaneWorkerTenantTest` (2 more).
+`ActionCardFieldsTest` (57), `ScreensTest` (3 more), `FormPublishTest` (1 more), `f1-b12.spec.ts` (1 more). NUMBERS
+
+**Known limits**
+- The check asks for the fields, not for what they name: a queue, macro or status that does not exist still fails when the rule runs, and its log says so.
+- The machine Amharic of the new sentences waits for a native reader.
+
 ## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
 
 **Built**
@@ -1325,7 +1348,7 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
   test red, except the clean-up line that asks the serving application: no test needs it.
 - By reading, not by a test of its own: the scheduler.
 - Added 2026-12-30, 19 tests: `TenantDoorsAgreeTest` (16 more: each door and `runFor()`, with a transaction that is broken before or by the
-  work), `OctaneWorkerTenantTest` (2 more, the worker error) and `TenantWriteFailsUnderALockTest` (1 more: the error of the write after a
+  work), `OctaneWorkerTenantTest` (2 more, a request that fails late) and `TenantWriteFailsUnderALockTest` (1 more: the error of the write after a
   transaction reaches the caller). 13 of them are red on the code before.
 
 **Numbers** (joined with main `8c593088`): full suite (GitHub Stage 3's command, every folder, run alone): 3044 run against
