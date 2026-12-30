@@ -55,6 +55,10 @@ async function login(page: Page, email = AGENT_EMAIL): Promise<void> {
 
 async function openThread(page: Page, email = AGENT_EMAIL): Promise<void> {
     await login(page, email);
+    await openThreadSignedIn(page);
+}
+
+async function openThreadSignedIn(page: Page): Promise<void> {
     await page.setViewportSize(V1440);
     await page.goto('/inbox');
     await dismissCoachMarks(page);
@@ -155,4 +159,43 @@ test('COUNTERSIGNED OBLIGATIONS: the NO-SLOT fallback — a Read Only user sees 
     await page.getByTestId('tab-copilot').click();
     await expect(page.getByTestId('panel-copilot')).toBeVisible();
     await expect(page.getByTestId('copilot-tab')).toHaveCount(0);
+});
+
+/** One Copilot switch, flipped through the domain door (the grid's own drill is ai-backoffice.spec). */
+function copilotSwitch(bot: string, off: boolean): void {
+    artisan(
+        'tinker',
+        '--execute',
+        `use Illuminate\\Support\\Facades\\DB;
+$t = (string) DB::connection('pgsql_platform')->table('tenants')->where('name','Fixture Operator A')->value('id');
+app(App\\Support\\Tenancy\\TenantContext::class)->clear();
+app(App\\Support\\Tenancy\\TenantContext::class)->bind($t, App\\Support\\Tenancy\\ResolutionSource::Console);
+app(App\\Support\\Tenancy\\RlsSession::class)->set($t);
+app(App\\Domain\\Ai\\KillSwitch\\KillSwitches::class)->flip('copilot', 'telegram', '${bot}', ${off}, null, (string) DB::table('users')->where('email','agent@fixture.example')->value('id'));`,
+    );
+}
+
+test('FR-18: Copilot OFF for ONE bot reaches only its conversations — another bot off: the verbs stay; this bot off: they are gone, and the tab says that AI is unavailable without a word about a failover', async ({
+    page,
+}) => {
+    try {
+        copilotSwitch('fixture_direct_bot', true);
+        const answer = page.waitForResponse((r) => r.url().endsWith('/switch'));
+        await openThread(page);
+        expect((await (await answer).json()) as unknown).toEqual({ off: false });
+        await expect(page.getByTestId('ai-action-improve')).toBeVisible();
+        await expect(page.getByTestId('ai-actions-off')).toHaveCount(0);
+
+        copilotSwitch('fixture_brand_bot', true);
+        await openThreadSignedIn(page);
+        await expect(page.getByTestId('ai-actions-off')).toContainText('AI actions unavailable');
+        await expect(page.getByTestId('ai-action-improve')).toHaveCount(0);
+        await page.getByTestId('tab-copilot').click();
+        await expect(page.getByTestId('card-banner')).toContainText('AI unavailable');
+        await expect(page.getByTestId('card-banner')).not.toContainText('Failover');
+        await expect(page.getByTestId('copilot-regenerate')).toHaveCount(0);
+    } finally {
+        copilotSwitch('fixture_direct_bot', false);
+        copilotSwitch('fixture_brand_bot', false);
+    }
 });

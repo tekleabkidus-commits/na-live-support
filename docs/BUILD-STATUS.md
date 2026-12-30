@@ -26,6 +26,42 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — A DECIDED RESPONSIBLE-GAMING OVERRIDE ALWAYS LANDS ITS FLAG AND ITS HELP TEXT (2026-12-30; Doc 09 FR-13 / BR-01 / AC-04, N-10, C-06, C-09, C-14; not a document close-out)
+
+```
+BUILT:        app/Domain/Ai/Rg/RgOverride.php — two steps, each in a transaction of its own. Step 1: the flag with its
+              excerpt, the fixed text, the event ai.rg.flagged. Step 2: the ticket for the RG team, the decision row,
+              the event ai.handoff.created. Whatever happens in step 2, step 1 stays.
+              app/Domain/Ai/Rg/RgLanding.php — one question for everybody: what of this decision has landed? Read
+              from the rows, under a database lock, so each part happens once (C-09).
+              The retry of the classify job and conversations:ticketless-sweep finish an override that stopped.
+              A flag a person cleared is not set again by the same decision; a new message may set it. "Cleared" is read
+              from the history, along the way the flag was carried, never from a missing flag alone.
+              While profiles are merged or separated: step 1 locks the profile and reads again whose chat it is (the
+              order of ADR 0044); the ticket and its decision row take the customer the ticket's door read.
+              An operator text with an open placeholder falls back to the platform's approved text. The packet for the
+              specialist says whether the text was sent. ops:doctor does not count the fixed text as an answer.
+              When the ticket cannot be made: one error line with the ids of the company and the decision, no
+              customer text, and it is tried again.
+              No new dependency, setting, permission key, audit action or migration.
+PROVEN:       tests/Feature/Ai/RgOverrideAlwaysLandsTest.php (57 tests), among them five real processes at the same
+              moment, a real deadlock, and merge, unlink and undo from a second database session. The final tests on the old code: 35 failed, 100 passed
+              (7 of the 35 ask the new RgLanding directly, so they had to fail). On the new code: green.
+              31 guards were broken one at a time; each time a test turned red.
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts at the same
+              time), on main 91d04936: 3,346 passed, 12 skipped, 0 failed = 3,358 run, the same number as listed.
+              Joined with main a17e2cd0: the touched groups again, 1,810 passed, 8 skipped, 0 failed.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates on the host after a build). No gate file changed.
+              Not run here: the browser files and the 3 soak tests.
+              One existing assertion changed: TicketlessSweepTest "is this message still waiting?" — a decided
+              override still waits when the chat has a ticket (FR-13: "regardless of all other state").
+NOT DONE:     The chat's open ticket stays where it is: waits for a decision of the owner.
+BLOCKERS:     none.
+RISKS:        The every-minute sweep is OFF after a deploy (docs/DEPLOY-LARAVEL-CLOUD.md, step 6). It looks at messages
+              of the last 24 hours, of active companies, in chats and of customers that are not blocked.
+              Two RG messages of one customer are two decisions: each sends the fixed text once.
+```
+
 ## REPAIR — THE CUSTOMER SEARCH AND THE SUPERVISOR PAGE FOLLOW THE VIEWER'S SCOPE (2026-12-30; Doc 03 FR-03, Doc 08 SEC-02 / AC-07 / BR-03 / BR-05, Doc 09 FR-17 / FR-20, Doc 15 SEC-05; ADR 0040 points 8 and 9; not a document close-out)
 
 ```
@@ -527,6 +563,24 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## AUTOMATION RULES WORK FOR EVERY JOB OF A QUEUE WORKER (2026-12-30; Doc 12 FR-03/FR-23, Doc 01 T-05; not a document close-out)
+
+**Now**
+- **The registry of the rule actions is made for each job** (`scoped`, not `singleton`). Its fifteen actions hold the `TenantContext`, which
+  the framework makes new for each request and job; an action must hold the one of its own job. The same for `SessionRevoker`.
+- **No singleton of ours holds a service that is made new for each job,** itself or through anything it holds. A test walks all of them.
+- **The seeded example rule "urgent keywords"** names its value `priority`, as the action and the editor do.
+
+**Proven.** `AutomationEveryJobTest` (1): one real worker process, four jobs, two companies (A, A, B, A), all fifteen actions in each; every
+effect stands in the job's own company. `SharedServicesHoldNoCompanyTest` (5; three of them show that the walk finds a planted case).
+`FormPublishTest` (1 more): each seeded example rule is saved through the editor's own door and each of its actions does its work. Each repair
+taken out alone turns its test red. The whole server suite (`pest --exclude-group=soak`), joined with main `91d04936`: 3307 listed, 3307 run, 3295 passed, 12 skipped by their own rules, 0 failed.
+`make gates`: 17 of 17. PHPStan: no errors. Pint: pass.
+
+**Known limits**
+- The walk sees what a service holds after it was made. A service that is handed a context later, or keeps one in a static property, is not seen.
+- Services of the framework and of packages are not walked.
+
 ## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
 
 **Built**
@@ -642,6 +696,15 @@ the marks as they are.
 were red on the old code, and each part of the check that is taken out turns its test red.
 
 **For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.
+
+## LAUNCH PREP — THE REBUILD OF THE ROUTING STATE NAMES ITS COMPANY (2026-12-30; Doc 11 FS-01, Doc 01 T-05; not a document close-out)
+
+- `routing:rebuild --tenant=<uuid>` rebuilds the waiting lists, counters and timers of one company from the database, as Doc 11 FS-01
+  asks after a loss of Redis. It binds the company itself now, like the other commands for one company; it is run once per company.
+- Without `--tenant` it stops and says what is missing. T-05 allows no "all companies" mode for such commands, and FS-01 names none.
+- `RebuildDrillTest` runs the command in a process of its own, as on a server: the named company is rebuilt, another one is not touched.
+  All three tests of the file are red on the code before. Two other tests that call the command now name the company.
+- Not part of it: nobody runs the command by itself after a loss of Redis, and the alert of FS-01 belongs to Doc 18.
 
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
@@ -1395,9 +1458,9 @@ in the middle and stayed stopped.
 event → queue every consumer → only then mark the row. A refused row stays and is tried again; the error log carries the
 attempt number. Later events of the same company wait behind it; other companies go on. After a refusal the company rests
 (1, 2, 5, 15, 30, then 60 seconds). Each try queues all consumers of the row again (accepted, C-09); the relay keeps no
-memory of what the queue took, because a queue cache can come back empty. After a refusal the relay opens new connections
-to the queue cache, so it recovers by itself when the cache is back (proven with the real process and a real Redis that is
-stopped and started). One relay works at a time (a database lock); a relay that is locked out for more than 30 seconds
+memory of what the queue took, because a queue cache can come back empty. The relay
+recovers by itself when the cache is back, through the Redis connection of ADR 0043 (proven with the real process and a
+real Redis that is stopped and started). One relay works at a time (a database lock); a relay that is locked out for more than 30 seconds
 warns and gives no heartbeat. The attempt counter stops at 32,767 instead of breaking the relay. `outbox:relay` finishes the row
 in hand when told to stop and ends with exit code 0. `ops:doctor` shows a refused row in the line **"waiting events"**
 (the line "event relay" stays green: the process is alive).
@@ -1409,13 +1472,14 @@ older than 60 seconds and younger than 24 hours, in an active chat with NO ticke
 door again. "Answer" means the AI, an agent in the inbox, or the account owner on the phone. If the first decision already
 said "hand over" and the ticket is missing, `ResumeHandoff` runs that same decision again with its own key. Both jobs look
 again under a database lock right before they act. A decided responsible-gambling hand-over is carried out also after an
-answer, with the fixed template and no generated text (N-10, N-11). A message rests after each try (10 minutes, then
+answer, with the fixed template and no generated text (N-10, N-11); since 2026-12-30 it is asked about its own flag and
+ticket, not about "any ticket" (see that repair). A message rests after each try (10 minutes, then
 double) and is tried at most 6 times a day; one warning line says how many were sent.
 **The every-minute run is OFF after a deploy** (`TICKETLESS_SWEEP_SCHEDULED`, config `ai.ticketless_sweep.scheduled`; a
 config switch and not a tenant setting, because it switches a platform process for all companies). First run
 `conversations:ticketless-sweep --dry-run` by hand, look at the number, then switch it on: `docs/DEPLOY-LARAVEL-CLOUD.md`,
 step 6. `--limit` (default 50) is per company per run, oldest first. A run with nothing to do costs one read for the list
-of companies and one read per company with a recent customer message.
+of companies and two reads per company with a recent customer message (one until 2026-12-30).
 
 **3. A reply stayed "Queued" for ever.** **Now** `lanes:work` runs `LaneRepair` at start and every 60 seconds: a reply
 that is `queued`, or `failed_retryable` with its waiting time over and attempts left, older than 2 minutes and not in its
@@ -1461,6 +1525,81 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
   test; with real ages the older row is usually too fresh to be looked at.
 - `ops:doctor` shows replies that stay "Queued" only once its check "replies queued over 5 minutes" is in (a separate change).
 - No test kills the relay process between "queued" and "marked".
+
+## FIRST LIVE DAY — AFTER A CACHE OUTAGE THE APP WORKS AGAIN WITHOUT A RESTART (2026-12-29; CLAUDE.md §3 two Redis, Doc 01 C-06; ADR 0043, ADR 0028; not a document close-out)
+
+**Now**
+- **Every Redis connection ends a client it cannot trust and builds a new one** — also in `pipeline()`, `transaction()`
+  and the scan family. One place: `App\Support\Redis\RenewingPhpRedisConnector`, registered under the driver name
+  `phpredis`, so the cache, the queues, Horizon and the locks all use it.
+- **A call that throws, whatever it throws, ends its client:** it is closed and never used again; the next call builds a
+  new one. The failed call is **never sent a second time** by this class; the caller decides.
+- **After 2 seconds without a good answer** the next call first sends one `PING` with its own limit of 1 second. Only
+  the answer `PONG` counts; anything else, or none, ends the client.
+- **Time limits:** 10 seconds to open a connection, 60 seconds for an answer (`REDIS_CONNECT_TIMEOUT`,
+  `REDIS_READ_TIMEOUT`; defaults in `config/database.php`, live needs no new setting). For both, an empty value or zero is
+  the default, never "no limit". Over TLS the first one includes the handshake, so it is well above a pause of some seconds.
+- A client that is gone already is not opened again only to be closed.
+- When the client ended while a `WATCH` was open, the next transaction throws and is not run, also when a new client was
+  made at once. (Nobody uses `WATCH`.)
+- `OutboxRelay::renewQueueConnections()` is **removed**: the connection does it for every caller.
+
+**Proven** (`tests/Integration/RedisClientRenewsTest.php`, 44 tests; a real Redis behind a small forwarder that the test
+stops, starts, cuts, makes deaf or slow; evidence in `docs/evidence/redis-client-renews/`):
+- The real Octane server with the real Telegram webhook: all ten webhooks after the cache came back are accepted and
+  queued, in the same server process (before: 500 until a restart). After a silent break: accepted after 2.0 seconds,
+  exactly one job.
+- Ten keys of two companies each answer with their own value after (a) the caller's code broke off in the middle of a
+  pipeline or transaction, (b) one answer too many was handed to the client.
+- A job that may be tried once still runs when the cache is slow for 7 seconds while a worker takes it (real Horizon
+  supervisor and worker). Red with a read limit of 5 seconds, green with 60.
+- Over TLS, with a cache that pauses for 7 seconds: a command, a pipeline and a transaction on a quiet connection, and a
+  process that has no connection yet, all complete, once. Red with 2 seconds to open. One-off run: the real Octane server
+  answers the webhook 202 with one job (with 2 seconds: 500, no job).
+- A pipeline whose answer is cut is carried out once by the server, fails for the caller, and is not sent again.
+- The real `outbox:relay` works again by itself after the cache was away; red with the renewing connection off.
+
+**Which removal turned which test red** (`6-each-rule-removed-alone.txt`, every try is in the file, also those that
+stayed green):
+- "a throwing call ends its client" removed: the two "caller's own code breaks off" tests red;
+- "only PONG is a good answer" removed: the "answer nobody waits for" test red;
+- "close the ended client" removed: the same test red (third try; in the first two tries no test saw it);
+- "no PING inside a running callback" removed: its two tests red;
+- "the new client does not hold the watch" removed: the two WATCH tests red;
+- last round (`10-each-new-rule-removed-alone.txt`): "a lost watch is noted when the client ends", "… when a new one is
+  built" and "only a connected client is closed", each removed alone: one test red each.
+
+**CORRECTION of an over-claim.** The first version of this block said "each rule was taken out alone and a test turned
+red". Really shown then were four removals (the PING, its own limit, putting the limit back, the WATCH guard). The
+closing of a client that did not answer had no such run; the sentence was written from the list of rules, not from the
+list of runs. The review found it. Since then such a sentence names each removal with its output file.
+
+**Not red on this machine, kept as guards:** four tests "every later answer still belongs to its own question" (a
+script, a pipeline and a transaction with a script, a scan that give up on a slow server while no new client can be
+built) and "a connection that was given NO read time limit": red on phpredis 6.3.0 (lead's review), green on 6.4.0
+before the change because the library closes the socket. 6.4.0 is the version of this image (now named in
+`docker/app/Dockerfile`) and of live. The Horizon "works again by itself" test was never red either.
+
+**Which numbers are from which state** (honest). The state of today, joined with main `66ffa99f`: full suite (GitHub Stage 3's
+command, every folder, run alone) 3199 run against 3199 listed; 3185 passed, 14 skipped, 0 failed. `make gates` (alone) 17 of 17.
+PHPStan: no errors. Pint: pass. Earlier states: this branch joined with main `77353269`, head of the code commits then. Full suite (GitHub Stage 3's command, every folder, run alone): 2899 run against 2899 listed; 2886 passed,
+13 skipped, 0 failed. A first full run had 1 failure, `StackSmokeTest` "/up over TLS": the web-worker test's clean-up
+had deleted `public/frankenphp-worker.php`, which the stack's own app server needs; that deletion was taken out and the
+run repeated. `make gates` (alone): 17 of 17. PHPStan: no errors. Pint: pass.
+Then (joined with main `4d86e172`, image rebuilt with phpredis 6.4.0 named in the Dockerfile; it reports
+PHP 8.4.29, phpredis 6.4.0): full suite again (same command, alone): 2961 run against 2961 listed; 2947 passed,
+14 skipped, 0 failed. `make gates` (alone) 17 of 17; Pint pass. The 14th skip came in with main and skips itself.
+
+**KNOWN LIMITS**
+- A call made while the cache is away fails. When new connections are swallowed and not refused, the first call can take
+  about 40 seconds to fail, the next ones 10 each (without a limit: 240 seconds). A call that is cut in the middle fails.
+  Neither is repeated. A pause much longer than 10 seconds makes calls fail.
+- A connection that broke without a word within 2 seconds of its last good answer makes one call wait up to 60 seconds
+  and fail, as before this change.
+- Redis Cluster connections are not changed (none is configured). Reverb's own Redis client is not changed; it exists
+  only with `REVERB_SCALING_ENABLED`, which is off.
+- `pipeline()` and `transaction()` without a callback, `subscribe()` and `psubscribe()` hand out or use the raw
+  client; the application calls none of them (a test holds the blocking and listening calls).
 
 ## FIRST LIVE DAY — A CUSTOMER'S TELEGRAM MESSAGE IS NOT LOST ON THE WAY IN (2026-12-29; Doc 05 FR-07…FR-12, EC-03, SEC-04, FS-04; Doc 04 FR-08, FR-21, FS-05; not a document close-out)
 
@@ -1512,6 +1651,50 @@ Output: `docs/evidence/telegram-inbound/`.
   "Remove" button on the Connections page).
 - The banner of a disconnected account stays until the account is connected again or its bot is archived.
 - An open inbox learns a change within half a minute, on the page's own 30-second question about the agent's status.
+
+## THE AI SWITCHES ARE ASKED BY THE SERVER FOR EVERY SURFACE (2026-12-30; Doc 09 FR-18, AC-08; not a document close-out)
+
+**One question, one place.** Every call of a model says whose work it is: the surface, and the channel and bot of
+the conversation (`SwitchScope`). `AiOrchestrator` asks `KillSwitches` before the call, and again when the call has
+ended, with an answer or with an error. Work that is under an OFF ends quietly (`SurfaceSwitchedOff`): nothing is
+stored, sent or shown, and no job is marked as failed. The rule "all channels, this channel, this bot" is written once.
+
+| Surface | What asks | Under an OFF |
+|---|---|---|
+| Chatbot | the turn, for its conversation | the customer goes to a human, as before; an answer still being written is not sent |
+| Copilot | draft, improve, translate, summary, panel, insert, ticket subject, the notes a rule asks for — for their conversation | the card "AI unavailable" that existed already; "insert" is refused |
+| Copilot | the writing tools of the knowledge base — an article has no channel | only the all-channels switch stops them; the door refuses before a draft is made |
+| Supervisor | sentiment, QA pre-score, ticket summaries — for their conversation | not looked at while off |
+| Supervisor | hourly scan and daily digest — the whole company | the data of a switched-off channel or bot is left out, also from the comparison; with all channels off they do not run |
+
+**The first facts stay.** A second OFF for a switch that is already off changes nothing: "since, by, reason" are
+those of the first one, and there is no second audit entry or event.
+
+**The page.** A cell under a wider OFF is shown as off and names the switch that does it (one new text, English and
+Amharic). "Recent switch activity" comes with the answer of a flip. The verbs in the composer and the Copilot tab ask
+for their own conversation.
+
+**Not under a switch, on purpose** (a test holds the list): reading a customer's message and the detection of a
+gambling-help sentence (FR-13), the summary in the handover packet, voice and receipts as text, the persona preview,
+the search index. A test switches everything off and shows that a gambling-help sentence is still handed over.
+
+**Proof.** `SwitchesObeyedTest` (24): the table of AC-08 — nine switches and none, against the real tasks of the three
+surfaces, on two bots and the web chat — and a flip in the middle of the work. Each protection taken out turns a test
+red (20 tried). Browser: `ai-backoffice`, `ai-copilot`; `f1-b8` is unchanged, and its switch test passes alone on an
+empty database.
+
+**Run.** On main `91d04936`: whole suite 3,324 listed, 3,312 passed, 12 skipped; `make gates` 17 of 17; browser 61 passed
+(`f1-b8`, `f1-b9`, `ai-backoffice`, `ai-copilot`, `kb-manager`, `kb-a11y`). After joining main `a17e2cd0`: the AI, automation
+and knowledge base tests 306 passed, isolation 266, gates 17 of 17, browser 37 (with `supervisor-scope`).
+
+**Known limits.**
+- The digest counts the "alerts" of yesterday's finished scans as they were; that one number cannot be split by channel.
+- A digest that left a channel out does not say so in its text.
+- An answer that is overtaken by a switch is counted in the daily token quota, but has no row in the decision log.
+- A message that is already in the sending line when the switch goes OFF is still sent.
+- A page that is already open learns of a flip at its next action or when another conversation is opened.
+- The switches know no scope for the web chat alone (D09-N2, below): only the all-channels switch reaches it.
+- The rule editor shows its "AI is unavailable" note for any switch that is off, also one that does not reach the rule.
 
 ## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
 
@@ -3704,7 +3887,7 @@ The command names files later steps create (the record-note precedent): figures 
 | FR-10 | DONE ([D10] CLOSED at S10 step 6) | RetrievalTest + AC-02 over fixture-seeded chunks (published-only, AI-usable, language chain, internal = Copilot-only); LIVE Doc 10 articles feed retrieval through the publish-event consumer — PublishPipelineTest (publish → chunks → swap → the chatbot serves the new version with its version pin; unpublish retires) |
 | FR-11 | DONE | SimulationParityTest (AC-03) + ThresholdPublisher (BR-07) + the Backoffice sliders/simulation (BackofficeConfigTest, ai-backoffice.spec) |
 | FR-12 | DONE — **[D11] FLIPPED at S11 step 8 (P-C4 countersigned):** the handoff template interpolates Doc 11's live band phrase (`QueueWaitVariable`, bands only — SEC-05; ONE line in `HandoffDecision`, the six ChatbotTurnTest pins moved with the interpolation named) | every trigger (ChatbotTurnTest) + the FR-11 packet via createFromHandoff + FR-28 template + decision_id |
-| FR-13 | DONE — **[D11] FLIPPED at the S11 close: live RG-queue delivery is REAL since S11 step 5 (988f628 — RgIntake from `customer.rg_flag.set`/`ai.handoff.created`, BR-02 finality, `routing.rg_routed` audited; RgFinalityTest + sabotage #3 red)** | RgOverrideTest + RgDistressAuditTest (template byte-verified, flag source=ai, suppression via the event path); delivery: tests/Feature/Routing/RgFinalityTest.php |
+| FR-13 | DONE — **[D11] FLIPPED at the S11 close: live RG-queue delivery is REAL since S11 step 5 (988f628 — RgIntake from `customer.rg_flag.set`/`ai.handoff.created`, BR-02 finality, `routing.rg_routed` audited; RgFinalityTest + sabotage #3 red)** | RgOverrideAlwaysLandsTest + RgOverrideTest + RgDistressAuditTest (template byte-verified, flag source=ai, suppression via the event path); delivery: tests/Feature/Routing/RgFinalityTest.php |
 | FR-14 | DONE (pixel) / PARTIAL (streaming seam) | CopilotPanelTest + CopilotTab.vue + ai-copilot.spec (chips, debounced summary, card, KB top-3, similar tickets scope-checked, notices, low-confidence banner); pixel fidelity at the Batch 8 freeze; client token-streaming waits on Doc 07's Reverb client seam (server streaming proven, StreamingTest) — **FLIPPED at SESSION-F1 (was: PARTIAL **[B8]**):** pixel fidelity of the copilot panel landed at SESSION-F1 [B8] (0dfda21; register rows for B8-S03/S04); the client token-streaming half still waits on Doc 07's Reverb client seam — that half is the remaining PARTIAL, named |
 | FR-15 | DONE | ComposerActionsTest + TranslateTest + TranslateSendTest (original in message metadata through the countersigned 10b packet) + the composer actions UI (ai-copilot.spec) |
 | FR-16 | DONE | ArtifactOutcomeTest (all three outcomes, diff_ref identifiers + numeric metrics) |

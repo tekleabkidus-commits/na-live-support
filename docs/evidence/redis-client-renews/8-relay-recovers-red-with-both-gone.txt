@@ -1,0 +1,37 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Isolation\OutboxQueueRefusalTest
+  ✓ it does not mark a row relayed when the queue refused its consumer,… 2.18s  
+  ✓ it queues ALL consumers again when only a later one was refused — a… 0.16s  
+  ✓ it holds the later events of the SAME company behind a refused row,… 0.19s  
+  ✓ it finishes the row it is on when told to stop, and leaves the rest… 0.17s  
+  ✓ it outbox:relay stops clean on SIGTERM instead of being killed in t… 0.47s  
+  ✓ it outbox:relay stays alive when the database ends its connection (… 3.38s  
+  ✓ it keeps working when a row was refused more often than its counter… 0.18s  
+  ✓ it lets a refused company rest longer each time, and queues ALL con… 0.19s  
+  ✓ it does nothing while another relay is at work — two relays never q… 0.17s  
+  ✓ it says for how long another session has held the relay lock, so a…  0.07s  
+  ✓ it outbox:relay gives no sign of life and warns while another sessi… 0.03s  
+  ⨯ it outbox:relay recovers BY ITSELF after the queue cache was away:… 41.96s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Isolation\OutboxQueueRefusalTest > it outbox:relay recovers…   
+  the queue cache is back and the relay still cannot queue: it must be restarted by hand. 
+Failed asserting that false is true.
+
+  at tests/Isolation/OutboxQueueRefusalTest.php:475
+    471▕ 
+    472▕         // 3. The cache is back. Nobody restarts the relay.
+    473▕         $redis = $forwarder();
+    474▕ 
+  ➜ 475▕         expect($waitFor(static fn (): bool => outboxRowOf($during)->relayed_at !== null, 40))->toBeTrue('the queue cache is back and the relay still cannot queue: it must be restarted by hand. '.$relay->getErrorOutput())
+    476▕             ->and($relay->isRunning())->toBeTrue();
+    477▕     } finally {
+    478▕         $relay->stop(5);
+    479▕         $redis->stop(0);
+
+  1   tests/Isolation/OutboxQueueRefusalTest.php:475
+
+
+  Tests:    1 failed, 11 passed (84 assertions)
+  Duration: 49.24s
+
