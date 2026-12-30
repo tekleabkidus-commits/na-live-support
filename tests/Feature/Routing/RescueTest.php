@@ -723,6 +723,8 @@ it('FR-16a: a supervisor\'s Away or Offline starts nothing for an agent who was 
     app(AgentStatus::class)->force($admin, $agent->identifier(), $status);
     statusEvent(relayOutboxRow('agent.status_changed'));
     Redis::connection('volatile')->del(sprintf('t:%s:agent_heartbeat:%s', $tenantId, $agent->identifier())); // the browser is closed later
+    rescueTicketHeldBy($payments, $agent, $admin);
+    runListProjector(relayOutboxRow('ticket.assigned')); // and gets one more ticket
 
     expect(app(RescueTimers::class)->score($tenantId, HeartbeatRescue::KIND, $agent->identifier()))->toBeNull()
         ->and(app(HeartbeatRescue::class)->visit($agent->identifier())['outcome'])->toBe('released')
