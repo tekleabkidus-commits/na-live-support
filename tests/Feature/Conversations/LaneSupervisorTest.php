@@ -268,3 +268,32 @@ it('SS-04/ADR 0025: a worker killed in mid-send — the next worker never sends 
         forgetLaneTenants([$tenant]);
     }
 });
+
+it('FR-13: a worker told to stop while a send is on its way writes the answer down first: one try, counted, tried again later', function (): void {
+    [$tenant, $reply] = laneTenant(8144039005, '8144039005:FAKECREDeeeeeeeeeeeeeeeeeeeeeeeeeeee');
+    $peer = new Process(['php', base_path('tests/Support/Telegram/failing-peer.php'), 'late502'], timeout: 60);
+    $peer->start();
+    $peer->waitUntil(static fn (string $type, string $output): bool => str_contains($output, "\n"));
+    $worker = startLaneProcess(['lanes:work', '--tenant='.$tenant->identifier()], [
+        'TELEGRAM_API_BASE' => 'http://mock-telegram:8081', 'TELEGRAM_EGRESS_PROXY' => 'http://'.strtok($peer->getOutput(), "\n"),
+    ]);
+
+    try {
+        eventually(fn (): bool => str_contains($peer->getOutput(), 'arrived POST'), 'the reply is on its way to Telegram', $worker);
+        expect(laneDeliveryState($tenant, $reply))->toBe('sending');
+        $worker->signal(SIGTERM);
+        expect($worker->wait())->toBe(0);
+
+        $row = DB::connection('pgsql_platform')->table('messages')->where('tenant_id', $tenant->identifier())->where('id', $reply)->first();
+        $error = json_decode($row->delivery_error, true);
+        expect($row->delivery_state)->toBe('failed_retryable')
+            ->and($error['reason'])->toBe('channel_unavailable')
+            ->and($error['attempts'])->toBe(1)
+            ->and($error)->toHaveKey('next_attempt_at')
+            ->and(substr_count($peer->getOutput(), 'arrived POST'))->toBe(1);
+    } finally {
+        $worker->stop(5);
+        $peer->stop(1);
+        forgetLaneTenants([$tenant]);
+    }
+});

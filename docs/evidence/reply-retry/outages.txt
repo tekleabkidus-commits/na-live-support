@@ -1,0 +1,24 @@
+One worker cycle per second. down = seconds the channel is away; each chat has two replies, a and b;
+poll = the health question every 300 s is answered once the channel is back. <second>:<reply> that arrived.
+
+down 180, 5 chats, poll on: 10 of 10 arrived, each once, 0 skips
+ 299:1a 299:2a 299:3a 299:4a 299:5a 300:1b 300:2b 300:3b 300:4b 300:5b
+down 180, 5 chats, poll off: 10 of 10 arrived, each once, 5 skips
+ 602:1b 602:2b 602:3b 602:4b 602:5b 603:1a 603:2a 603:3a 603:4a 603:5a
+down 720, 5 chats, poll on: 10 of 10 arrived, each once, 5 skips
+ 758:1b 758:2b 758:3b 758:4b 758:5b 759:1a 759:2a 759:3a 759:4a 759:5a
+down 180, 1 chat, poll on: 2 of 2 arrived, each once, 0 skips
+ 299:1a 300:1b
+down 720, 1 chat, poll on: 2 of 2 arrived, each once, 1 skip
+ 758:1b 759:1a
+down 180, 80 chats, poll on: 160 of 160 arrived, each once, 0 skips
+ from 299 to 305 (the rate limit of FR-16 paces them)
+
+A channel that works for some chats only: 20 chats, every second one fails, changing, for 200 seconds, poll on:
+ 40 of 40 arrived, each once, 0 skips
+One chat fails for itself for 800 s with "channel unavailable", in the others a reply arrives every 5 s (from second 3):
+ tried at 0, 1, 4, 6, 36, 156, 756 (the one at 4 is the signal's); before the signal's try was free: 0, 1, 4, 9, 14, 19 and given up
+
+The same outages before this change, one chat with the replies 1, 2, 3:
+down 180: 1 failed for good at 156; 2 arrived at 193, 3 at 194
+down 720: 1, 2 and 3 failed for good at 156, 313 and 470

@@ -185,15 +185,15 @@ test('a reply that failed and waits for its retry is put back only when its wait
 
     $reply = repairLaneCompose($conversation, 'retry me');
 
-    // Four failed attempts, each after its waiting time: the next wait is BACKOFF[3] = 120 s.
+    // Five failed sends, each after its waiting time: the next wait is the last one, 600 s.
     $at = $now;
-    for ($attempt = 1; $attempt <= 4; $attempt++) {
+    for ($attempt = 1; $attempt <= 5; $attempt++) {
         $adapter->scriptResult(SendResult::failed(new AdapterError(DeliveryFailureReason::NetworkError)));
         app(LaneWorker::class)->processOnce($at);
         $at = $at->addSeconds(DeliveryStateMachine::BACKOFF_SECONDS[$attempt - 1]);
     }
     expect($reply->refresh()->delivery_state)->toBe('failed_retryable')
-        ->and($reply->delivery_error['attempts'])->toBe(4);
+        ->and($reply->delivery_error['attempts'])->toBe(5);
     $nextAttemptAt = CarbonImmutable::parse($reply->delivery_error['next_attempt_at']);
 
     wipeLanes($conversation);
@@ -205,7 +205,7 @@ test('a reply that failed and waits for its retry is put back only when its wait
     expect($repair->repair($early))->toBe(0)
         ->and(laneEntries($conversation))->toBe([], 'a retry was put back before its waiting time was over');
 
-    // Over: it goes back, and the worker makes attempt 5 — the last one FR-13 allows.
+    // Over: it goes back, and the worker makes the sixth send — the last one FR-13 allows.
     $due = $nextAttemptAt->addSecond();
     expect($repair->repair($due))->toBe(1)
         ->and(laneEntries($conversation))->toBe([$reply->identifier()]);
