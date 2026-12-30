@@ -72,3 +72,16 @@ it('waits for a database that is away; every other error still ends the program'
     'no right to read' => ['42501', 'Insufficient privilege: 7 ERROR: permission denied for table tenants', false],
     'a wrong column' => ['42703', 'Undefined column: 7 ERROR: column "x" does not exist', false],
 ]);
+
+it('asks only the database\'s own sentence, never our query or its values', function (string $code, string $says): void {
+    $error = new PDOException("SQLSTATE[{$code}]: {$says}");
+    $error->errorInfo = [$code, 7, $says];
+    $query = new QueryException('pgsql', 'update "outbox" set "last_error" = ?', ['server closed the connection unexpectedly; terminating connection'], $error);
+
+    expect($query->getMessage())->toContain('terminating connection')
+        ->and(DatabaseAway::isCauseOf($query))->toBeFalse();
+})->with([
+    'no right to write' => ['42501', 'Insufficient privilege: 7 ERROR: permission denied for table outbox'],
+    'a general error of another kind' => ['HY000', 'General error: 7 ERROR: something else'],
+    'a sentence that only sounds like it, with a code of its own' => ['P0001', 'Raise exception: 7 ERROR: server closed the connection unexpectedly'],
+]);

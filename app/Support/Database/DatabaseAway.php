@@ -31,15 +31,23 @@ final class DatabaseAway
     }
 
     /**
-     * 08xxx = no connection. A connection that is cut while it is used comes as HY000, "general error":
-     * then only the sentence tells. The framework knows those of the client side; "terminating connection"
-     * is what the server itself says when it ends a session, for whatever reason.
+     * 08xxx = no connection. A connection that is cut while it is used comes as HY000, "general error": only
+     * then, and only in the driver's own words, the sentence tells. The text of a QueryException also holds our
+     * query and its values, and those can hold any sentence. The framework knows the sentences of the client
+     * side; "terminating connection" is what the server itself says when it ends a session.
      */
     public static function isCauseOf(PDOException $e): bool
     {
         $code = self::code($e);
+        if ($code !== 'HY000') {
+            return in_array($code, self::NOT_READY, true) || str_starts_with($code, '08');
+        }
 
-        return in_array($code, self::NOT_READY, true) || str_starts_with($code, '08')
-            || str_contains($e->getMessage(), 'terminating connection') || (new self)->causedByLostConnection($e);
+        $driver = $e;
+        while ($driver->getPrevious() instanceof PDOException) {
+            $driver = $driver->getPrevious();
+        }
+
+        return str_contains($driver->getMessage(), 'terminating connection') || (new self)->causedByLostConnection($driver);
     }
 }
