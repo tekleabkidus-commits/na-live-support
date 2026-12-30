@@ -40,6 +40,11 @@ final class SlaTimersSweep extends Command
         }
         $result = $sweep->sweep((int) $this->option('limit'));
         $this->info(sprintf('warned %d, breached %d, dropped %d stale', $result['warned'], $result['breached'], $result['dropped']));
+        if ($result['failed'] > 0) {
+            $this->error(sprintf('%d timers failed and stay due (see the log: sla.timer_failed)', $result['failed']));
+
+            return self::FAILURE;
+        }
 
         return self::SUCCESS;
     }

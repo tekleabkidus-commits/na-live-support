@@ -1306,6 +1306,11 @@ Four rows are looked at again after open work is merged: Doc 07 AC-04 and AC-09,
 
 Proven: `tests/Feature/Sla/BreachEscalationTest.php` (10 tests, 5 red before). Evidence: `docs/evidence/sla-breach-escalation/`.
 
+**The sweep, one timer at a time (FR-10, 2026-12-30).** A timer that cannot be handled is written to the log (`sla.timer_failed`) and
+stays due; the other timers of that minute go on, and the command ends with exit code 1. The warning is told by the run that wrote it,
+in one transaction, as the breach already was; two runs that meet tell it once. Two tests in the same file, one with two real processes,
+red before. Known limit: a pass takes the 200 timers that are due longest, and timers that keep failing count among them.
+
 ## FIRST LIVE DAY — THE REPLY CLOCKS STOP WHEN AN AGENT ANSWERS (2026-12-28; Doc 12 FR-09, Doc 06 FR-24, Doc 07 FR-21; not a document close-out)
 
 **The bug.** `SlaLifecycleConsumer` looked for the author `staff`. `messages.author_type` can only hold `customer`, `agent`,
