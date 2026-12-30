@@ -22,8 +22,10 @@ use App\Domain\Routing\Pipeline\RoutingPipeline;
 use App\Domain\Tickets\Creation\CreateTicket;
 use App\Domain\Tickets\Creation\NewTicket;
 use App\Domain\Tickets\Creation\TicketSource;
+use App\Domain\Tickets\Split\SplitTicket;
 use App\Models\Conversation;
 use App\Models\Ticket;
+use App\Models\User;
 use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
@@ -76,6 +78,7 @@ if (($in['stand_at'] ?? '') === 'committed') {
 try {
     $result = match ($act) {
         'ticket' => ['id' => app(CreateTicket::class)->create(new NewTicket(Conversation::query()->findOrFail($in['chat']), TicketSource::Api))->identifier()],
+        'split' => ['id' => app(SplitTicket::class)->split(Ticket::query()->findOrFail($in['ticket']), [$in['message']], User::query()->findOrFail($in['actor']))->identifier()],
         'route' => ['id' => app(RoutingPipeline::class)->route(Ticket::query()->findOrFail($in['ticket']), 'created')['record_id']],
         'ticket then chat' => DB::transaction(static function () use ($in): array {
             DB::table('tickets')->where('id', $in['ticket'])->update(['updated_at' => now()]);

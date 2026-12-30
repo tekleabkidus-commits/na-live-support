@@ -11,6 +11,7 @@ use App\Domain\Customers\Merge\MergeNotDone;
 use App\Domain\Customers\Merge\UnmergeCustomer;
 use App\Domain\Org\Seeding\OrganizationSeeder;
 use App\Events\Conversations\RealtimePush;
+use App\Models\Role;
 use App\Models\User;
 use App\Support\Events\OutboxRelay;
 use Carbon\CarbonImmutable;
@@ -450,6 +451,37 @@ it('a new ticket at the same moment, from another process, ends on the survivor 
         endScene($s);
     }
 })->with(['the ticket', 'the merge']);
+
+it('a split at the same moment, from another process, ends on the survivor — whoever comes first', function (string $first): void {
+    $s = oneMergeScene();
+    try {
+        $role = Role::query()->create(['name' => 'Fixture Splitter', 'color' => 'role-agent', 'permissions' => ['tickets.split'], 'scopes' => ['tickets' => 'All']]);
+        User::query()->findOrFail($s->actor)->forceFill(['role_id' => $role->getKey()])->save();
+        $split = ['ticket' => $s->ticket, 'message' => reopenCustomerMessage($s->tenant, $s->chat), 'actor' => $s->actor];
+        if ($first === 'the split') {
+            // It stands with the chat in its hand until the merge waits for that chat.
+            $other = inAnotherProcess($s, 'split', $split + ['stand_after_sql' => 'FROM conversations WHERE id = ? FOR UPDATE', 'until' => 'somebody waits']);
+            $other->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'standing'));
+            oneMerge($s);
+        } else {
+            $other = null;
+            oneMerge($s, function (string $chunk) use ($s, $split, &$other): void {
+                if ($chunk === 'conversations') {
+                    $other = inAnotherProcess($s, 'split', $split);
+                    expect(somebodyWaits())->toBeTrue('the split did not wait');
+                }
+            });
+        }
+        $answer = itsAnswer($other);
+
+        expect($answer)->toHaveKey('id')->toHaveKey('waited', $first === 'the split' ? true : null)
+            ->and(seenFromOutside($s)['tickets'])->toBe(collect([$s->ticket => $s->a, $answer['id'] => $s->a])->sortKeys()->all())
+            ->and(json_decode((string) DB::connection('pgsql_platform')->table('outbox')->where('tenant_id', $s->tenant)
+                ->where('name', 'ticket.created')->value('payload'), true)['customer_id'])->toBe($first === 'the split' ? $s->b : $s->a);
+    } finally {
+        endScene($s);
+    }
+})->with(['the split', 'the merge']);
 
 it('a message in a known chat at the same moment waits, is stored once and belongs to the survivor', function (): void {
     $s = oneMergeScene();
