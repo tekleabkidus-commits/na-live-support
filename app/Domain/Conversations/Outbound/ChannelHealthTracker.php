@@ -45,6 +45,9 @@ final class ChannelHealthTracker
     /** Consecutive channel-class failures before a channel is called down. */
     public const DOWN_AFTER_FAILURES = 3;
 
+    /** After so long without a failed send, the failed sends are past. A waiting reply is tried at least every ten minutes (FR-13). */
+    public const PAST_AFTER_SECONDS = 900;
+
     private const TTL_SECONDS = 86_400;
 
     private const CONNECTION = 'volatile';
@@ -54,6 +57,9 @@ final class ChannelHealthTracker
 
     /** 1 = the channel answered a question since the last send that worked. */
     private const ANSWERED = 'answered';
+
+    /** When the last send failed because the channel was away: seconds, the clock of the database (C-11). */
+    private const FAILED_AT = 'failed_at';
 
     public function __construct(
         private readonly RedisFactory $redis,
@@ -90,8 +96,12 @@ final class ChannelHealthTracker
         $connection = $this->redis->connection(self::CONNECTION);
         $key = $this->key($channel, $channelRefId);
 
+        if (! $this->lastFailureIsRecent($key)) {
+            $connection->command('hset', [$key, 'streak', 0]);
+        }
         $incremented = $connection->command('hincrby', [$key, 'streak', 1]);
         $streak = is_numeric($incremented) ? (int) $incremented : 0;
+        $connection->command('hset', [$key, self::FAILED_AT, $this->databaseSeconds()]);
         $connection->command('expire', [$key, self::TTL_SECONDS]);
 
         $state = $connection->command('hget', [$key, 'status']);
@@ -130,18 +140,54 @@ final class ChannelHealthTracker
         return is_numeric($count) ? (int) $count : 0;
     }
 
-    /** The last sends failed because the channel was away, and none has arrived since. */
+    /** The last sends failed because the channel was away, the latest of them just now, and none has arrived since. */
     public function sendsFail(string $channel, string $channelRefId): bool
+    {
+        return $this->streakIsFull($channel, $channelRefId) && $this->lastFailureIsRecent($this->key($channel, $channelRefId));
+    }
+
+    /** "up" or "down", what the window sweep reads; null when the cache has nothing. */
+    public function status(string $channel, string $channelRefId): ?string
+    {
+        $status = $this->redis->connection(self::CONNECTION)->command('hget', [$this->key($channel, $channelRefId), 'status']);
+
+        return is_string($status) ? $status : null;
+    }
+
+    /** Doc 05's rollup tells its result, so that the two never disagree about what the window sweep pauses on. */
+    public function converge(string $channel, string $channelRefId, bool $down): void
+    {
+        $connection = $this->redis->connection(self::CONNECTION);
+        $key = $this->key($channel, $channelRefId);
+
+        $connection->command('hset', [$key, 'status', $down ? 'down' : 'up']);
+        $connection->command('expire', [$key, self::TTL_SECONDS]);
+    }
+
+    private function streakIsFull(string $channel, string $channelRefId): bool
     {
         $streak = $this->redis->connection(self::CONNECTION)->command('hget', [$this->key($channel, $channelRefId), 'streak']);
 
         return is_numeric($streak) && (int) $streak >= self::DOWN_AFTER_FAILURES;
     }
 
+    private function lastFailureIsRecent(string $key): bool
+    {
+        $failedAt = $this->redis->connection(self::CONNECTION)->command('hget', [$key, self::FAILED_AT]);
+
+        return is_numeric($failedAt) && $this->databaseSeconds() - (int) $failedAt <= self::PAST_AFTER_SECONDS;
+    }
+
+    private function databaseSeconds(): int
+    {
+        $seconds = DB::scalar('SELECT extract(epoch FROM clock_timestamp())::bigint');
+
+        return is_numeric($seconds) ? (int) $seconds : 0;
+    }
+
     private function wasAway(string $channel, string $channelRefId): bool
     {
-        return $this->redis->connection(self::CONNECTION)->command('hget', [$this->key($channel, $channelRefId), 'status']) === 'down'
-            || $this->sendsFail($channel, $channelRefId);
+        return $this->status($channel, $channelRefId) === 'down' || $this->streakIsFull($channel, $channelRefId);
     }
 
     private function announce(string $channel, string $channelRefId, string $status): void

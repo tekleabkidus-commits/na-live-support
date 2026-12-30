@@ -11,7 +11,6 @@ use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
-use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -21,8 +20,8 @@ use Illuminate\Support\Facades\DB;
  * Two halves feed it, per FR-29's "polled 5 min + event-driven":
  * - the POLLED half is TelegramHealthPoll (getWebhookInfo snapshot + FS-02
  *   silent-broken detection) calling apply();
- * - the EVENT-DRIVEN half is Doc 04's ChannelHealthTracker, untouched: send
- *   streaks flip the same redis health key the sweep reads, immediately.
+ * - the EVENT-DRIVEN half is Doc 04's ChannelHealthTracker: send streaks
+ *   flip the same redis health key the sweep reads, immediately.
  *
  * This class is the SOLE writer of telegram_bots.health_status. On a
  * transition it (in one transaction): updates the row with
@@ -34,8 +33,9 @@ use Illuminate\Support\Facades\DB;
  * Rollup rules (thresholds are the registered telegram.health.* settings,
  * shown on B6-S06 F04 as "the values currently deciding the badge"):
  * - DOWN:     failure rate ≥ down_failure_pct, or FS-02 says silent-broken, or
- *             the sends of the last hour ended in a streak of failures (FS-01:
- *             an outage is over when a send arrives, not when the rate is low).
+ *             the last sends all failed, the latest of them just now (FS-01: an
+ *             outage is over when a send arrives or when nothing is tried any
+ *             more, not when the rate is low).
  * - DEGRADED: failure rate ≥ degraded_failure_pct, or pending updates grew
  *             across polls while inbound continued, or the poll was not answered.
  * - HEALTHY:  otherwise.
@@ -47,7 +47,6 @@ final class HealthRollup
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
         private readonly TenantContext $context,
-        private readonly RedisFactory $redis,
         private readonly ChannelHealthTracker $sends,
     ) {}
 
@@ -64,13 +63,11 @@ final class HealthRollup
         $downPct = $this->intSetting('telegram.health.down_failure_pct', 50);
 
         $rate = $this->failureRatePct($bot->id);
-        // Without a failed reply in the last hour nobody asks any more, and nothing could end the streak.
-        $away = $rate > 0 && $this->sends->sendsFail('telegram', $bot->id);
 
-        if ($silence?->broken === true || $rate >= $downPct || $away) {
+        if ($silence?->broken === true || $rate >= $downPct || $this->sends->sendsFail('telegram', $bot->id)) {
             return 'down';
         }
-        if (! $answered && $this->currentStatus($bot->id) === 'down') {
+        if (! $answered && ($this->currentStatus($bot->id) === 'down' || $this->sends->status('telegram', $bot->id) === 'down')) {
             return 'down';
         }
         if ($rate >= $degradedPct || $silence?->suspicious === true || ! $answered) {
@@ -85,7 +82,17 @@ final class HealthRollup
     {
         $previous = $this->currentStatus($bot->id);
         if ($previous === $status) {
-            return; // A-22: no heartbeats, ever.
+            $told = $this->sends->status('telegram', $bot->id);
+            if ($status === 'down' && $told === null) {
+                $this->sends->converge('telegram', $bot->id, down: true); // the cache lost it
+            }
+            // "Up" beside a row that is down stays: a send has arrived. With a high share of failed replies
+            // the two would otherwise take turns, one event each time.
+            if ($status === 'down' || $told !== 'down') {
+                return; // A-22: no heartbeats, ever.
+            }
+            // The failed sends have said "down" since the last poll and nothing took it back: a transition.
+            $previous = 'down';
         }
 
         DB::transaction(function () use ($bot, $status, $previous): void {
@@ -112,10 +119,7 @@ final class HealthRollup
 
         // FS-01 convergence: the sweep's pause key, in the tracker's own
         // binary vocabulary ('down'/'up') — degraded does NOT pause expiry.
-        $this->redis->connection('volatile')->command('hset', [
-            sprintf('t:%s:channel-health:telegram:%s', $this->context->tenantId(), $bot->id),
-            'status', $status === 'down' ? 'down' : 'up',
-        ]);
+        $this->sends->converge('telegram', $bot->id, $status === 'down');
     }
 
     /**
