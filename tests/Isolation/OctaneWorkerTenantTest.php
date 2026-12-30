@@ -77,3 +77,15 @@ it('N-01: on one web worker no request hands its company to the next, and the co
         }
     });
 });
+
+it('N-01: a request that fails while its answer is written, or after it, hands its company to nobody', function (string $scene): void {
+    onARealWebWorker(function (Closure $ask, string $a) use ($scene): void {
+        // What the visitor gets of such a request is not the question here.
+        rescue(fn () => $ask($scene, ['a' => $a]), report: false);
+
+        $nobody = $ask('nobody');
+        expect($nobody['context'])->toBeNull()
+            ->and($nobody['session'])->toBe('')
+            ->and($nobody['read'])->toBe(['rows' => [], 'error' => '22P02']);
+    });
+})->with(['fails-while-it-streams', 'fails-after-the-answer']);
