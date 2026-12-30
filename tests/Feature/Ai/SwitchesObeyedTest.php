@@ -88,7 +88,7 @@ function switchLookDriver(): SwitchLookDriver
 }
 
 /** One conversation on a named channel and bot, its customer's language English, with one message in it. */
-function conversationOn(string $tenantId, string $channel, string $bot): Conversation
+function switchConversationOn(string $tenantId, string $channel, string $bot): Conversation
 {
     $customerId = (string) Str::uuid7();
     DB::table('customers')->insert(['id' => $customerId, 'tenant_id' => $tenantId, 'created_source' => 'telegram', 'language' => 'en']);
@@ -99,20 +99,20 @@ function conversationOn(string $tenantId, string $channel, string $bot): Convers
 }
 
 /** @return array{0: string, 1: object, 2: array<string, Conversation>, 3: SwitchLookDriver} */
-function threePlaces(): array
+function switchPlaces(): array
 {
     [, $tenantId, , , $actor] = supervisorScene();
     $configs = app(ConfigVersions::class);
     $configs->publish($configs->draft('thresholds', 'default', ['chatbot_enabled' => true, 'rg_min' => 0.8, 'handoff_below' => 0.3, 'auto_resolve_min' => 0.85, 'spam_min' => 0.9], (string) Str::uuid7()), (string) Str::uuid7());
 
     return [$tenantId, $actor, [
-        'telegram bot-a' => conversationOn($tenantId, 'telegram', 'bot-a'),
-        'telegram bot-b' => conversationOn($tenantId, 'telegram', 'bot-b'),
-        'webchat widget-1' => conversationOn($tenantId, 'webchat', 'widget-1'),
+        'telegram bot-a' => switchConversationOn($tenantId, 'telegram', 'bot-a'),
+        'telegram bot-b' => switchConversationOn($tenantId, 'telegram', 'bot-b'),
+        'webchat widget-1' => switchConversationOn($tenantId, 'webchat', 'widget-1'),
     ], switchLookDriver()];
 }
 
-function customerWrites(string $tenantId, Conversation $conversation, string $body = '[FIXTURE] it works again'): void
+function switchCustomerWrites(string $tenantId, Conversation $conversation, string $body = '[FIXTURE] it works again'): void
 {
     $id = (string) Str::uuid7();
     DB::table('messages')->insert(['id' => $id, 'tenant_id' => $tenantId, 'conversation_id' => $conversation->identifier(), 'direction' => 'in', 'author_type' => 'customer', 'author_id' => $conversation->customer_id, 'kind' => 'text', 'body' => $body, 'language' => 'en']);
@@ -122,7 +122,7 @@ function customerWrites(string $tenantId, Conversation $conversation, string $bo
 }
 
 /** @return array<string, mixed> the card the agent gets */
-function draftCard(Conversation $conversation, string $userId, ?string $requestId = null): array
+function switchDraftCard(Conversation $conversation, string $userId, ?string $requestId = null): array
 {
     $requestId ??= (string) Str::uuid7();
     (new CopilotTaskJob($requestId, 'draft', $conversation->identifier(), $userId))->handle(app(ComposerActions::class), app(CopilotStreamRelay::class), app(App\Domain\Ai\Concurrency\TenantSemaphore::class), app(App\Support\Cache\TenantCache::class));
@@ -131,12 +131,12 @@ function draftCard(Conversation $conversation, string $userId, ?string $requestI
     return is_array($card) ? $card : [];
 }
 
-function refreshPanel(Conversation $conversation, string $userId): void
+function switchPanelRefresh(Conversation $conversation, string $userId): void
 {
     (new CopilotPanelRefresh($conversation->identifier(), $userId))->handle(app(App\Domain\Ai\Copilot\CopilotPanel::class), app(App\Domain\Ai\Concurrency\TenantSemaphore::class));
 }
 
-function resolvedYesterday(string $tenantId, Conversation $conversation): string
+function switchResolvedYesterday(string $tenantId, Conversation $conversation): string
 {
     $ticketId = (string) Str::uuid7();
     DB::table('tickets')->insert(['id' => $ticketId, 'tenant_id' => $tenantId, 'conversation_id' => $conversation->identifier(), 'customer_id' => $conversation->customer_id, 'number' => random_int(1, 2_000_000_000), 'status' => 'resolved', 'priority' => 'normal', 'source' => 'agent']);
@@ -158,7 +158,7 @@ dataset('every switch', function (): array {
 });
 
 it('AC-08, the whole table: the work of all three surfaces stops exactly where the switch says, and goes on everywhere else', function (?string $surface, ?string $channel, ?string $bot): void {
-    [$tenantId, $actor, $places, $driver] = threePlaces();
+    [$tenantId, $actor, $places, $driver] = switchPlaces();
     try {
         if ($surface !== null) {
             app(KillSwitches::class)->flip($surface, $channel, $bot, true, '[FIXTURE] incident', $actor->identifier());
@@ -176,7 +176,7 @@ it('AC-08, the whole table: the work of all three surfaces stops exactly where t
                 'supervisor: pre-score' => $silent('supervisor', $place) ? 'not scored' : 'scored',
             ];
 
-            customerWrites($tenantId, $conversation);
+            switchCustomerWrites($tenantId, $conversation);
             $handedOver = DB::table('tickets')->where('conversation_id', $conversation->identifier())->exists();
             $answered = DB::table('messages')->where('conversation_id', $conversation->identifier())->where('author_type', 'ai')->where('body', 'like', '%Glad it works.%')->exists();
             $seen[$place]['chatbot'] = match ([$handedOver, $answered]) {
@@ -184,7 +184,7 @@ it('AC-08, the whole table: the work of all three surfaces stops exactly where t
             };
 
             $before = count($driver->asked);
-            $card = draftCard($conversation, $actor->identifier());
+            $card = switchDraftCard($conversation, $actor->identifier());
             $seen[$place]['copilot'] = match (true) {
                 ($card['text'] ?? null) === 'A drafted reply.' => 'a draft',
                 ($card['state'] ?? null) === 'degraded' && count($driver->asked) === $before => 'no draft',
@@ -192,7 +192,7 @@ it('AC-08, the whole table: the work of all three surfaces stops exactly where t
             };
 
             classifyRow($tenantId, $conversation->identifier(), 'technical', -2, 'clock_timestamp()');
-            resolvedYesterday($tenantId, $conversation);
+            switchResolvedYesterday($tenantId, $conversation);
         }
 
         $reported = array_column(app(SentimentWatch::class)->run()['items'], 'conversation_id');
@@ -209,10 +209,10 @@ it('AC-08, the whole table: the work of all three surfaces stops exactly where t
 })->with('every switch');
 
 it('AC-08: a chatbot answer that is still being written when the switch goes OFF is not sent — the customer goes to a human', function (): void {
-    [$tenantId, $actor, $places, $driver] = threePlaces();
+    [$tenantId, $actor, $places, $driver] = switchPlaces();
     try {
         $driver->during = fn () => app(KillSwitches::class)->flip('chatbot', 'telegram', 'bot-a', true, '[FIXTURE] stop it now', $actor->identifier());
-        customerWrites($tenantId, $places['telegram bot-a']);
+        switchCustomerWrites($tenantId, $places['telegram bot-a']);
 
         $bodies = DB::table('messages')->where('conversation_id', $places['telegram bot-a']->identifier())->where('direction', 'out')->pluck('body')->implode("\n");
         expect($driver->asked)->toContain('chatbot')
@@ -225,23 +225,23 @@ it('AC-08: a chatbot answer that is still being written when the switch goes OFF
 });
 
 it('AC-08: a Copilot draft, a panel summary and a pre-score that are still being written when the switch goes OFF are neither stored nor shown', function (): void {
-    [$tenantId, $actor, $places, $driver] = threePlaces();
+    [$tenantId, $actor, $places, $driver] = switchPlaces();
     try {
         $conversation = $places['telegram bot-a'];
         copilotCustomerMessage($tenantId, $conversation, '[FIXTURE] hello');
-        $ticketId = resolvedYesterday($tenantId, $conversation);
+        $ticketId = switchResolvedYesterday($tenantId, $conversation);
         app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($ticketId);
         $switches = app(KillSwitches::class);
 
         $driver->during = fn () => $switches->flip('copilot', 'telegram', 'bot-a', true, '[FIXTURE]', $actor->identifier());
-        $card = draftCard($conversation, $actor->identifier());
+        $card = switchDraftCard($conversation, $actor->identifier());
         expect($driver->asked)->toBe(['draft'])
             ->and($card['state'] ?? null)->toBe('degraded')
             ->and($card)->not->toHaveKey('text')
             ->and(DB::table('ai_decisions')->where('conversation_id', $conversation->identifier())->where('surface', 'copilot')->count())->toBe(0);
 
         $switches->flip('copilot', 'telegram', 'bot-a', false, null, $actor->identifier());
-        refreshPanel($conversation, $actor->identifier());
+        switchPanelRefresh($conversation, $actor->identifier());
         expect($driver->asked)->toBe(['draft', 'text'], 'the summary was asked for');
         $switches->flip('copilot', 'telegram', 'bot-a', false, null, $actor->identifier());
         Queue::fake();
@@ -259,7 +259,7 @@ it('AC-08: a Copilot draft, a panel summary and a pre-score that are still being
 });
 
 it('FR-18, what looks at the whole company: the hourly scan and the daily digest leave out the data of a switched-off bot, and count it again when it is back on', function (): void {
-    [$tenantId, $actor, $places] = threePlaces();
+    [$tenantId, $actor, $places] = switchPlaces();
     try {
         $manager = inboxScopedActor('All', 'Switch Manager');
         grantPermissions($manager, ['tickets.view', 'reports.view', 'reports.supervisor.live'], 'Switch Manager Role');
@@ -275,7 +275,7 @@ it('FR-18, what looks at the whole company: the hourly scan and the daily digest
         }
         // Tickets come from the read model the digest scopes by.
         foreach (['telegram bot-a', 'telegram bot-b'] as $place) {
-            app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket(resolvedYesterday($tenantId, $places[$place]));
+            app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket(switchResolvedYesterday($tenantId, $places[$place]));
         }
         $look = function () use ($manager): array {
             $scan = app(AnomalyScan::class)->run();
@@ -305,7 +305,7 @@ it('FR-18, what looks at the whole company: the hourly scan and the daily digest
 });
 
 it('the digest that is being written when the supervisor is switched OFF is not stored — not from the model, and not from the template', function (bool $broken): void {
-    [$tenantId, $actor, , $driver] = threePlaces();
+    [$tenantId, $actor, , $driver] = switchPlaces();
     try {
         $manager = inboxScopedActor('All', 'Switch Manager');
         grantPermissions($manager, ['tickets.view', 'reports.view', 'reports.supervisor.live'], 'Switch Manager Role');
@@ -321,12 +321,12 @@ it('the digest that is being written when the supervisor is switched OFF is not 
 })->with(['the provider answers' => [false], 'the provider does not answer' => [true]]);
 
 it('a digest counts again when ONE bot is switched OFF while it is being written, and is stored once', function (): void {
-    [$tenantId, $actor, $places, $driver] = threePlaces();
+    [$tenantId, $actor, $places, $driver] = switchPlaces();
     try {
         $manager = inboxScopedActor('All', 'Switch Manager');
         grantPermissions($manager, ['tickets.view', 'reports.view', 'reports.supervisor.live'], 'Switch Manager Role');
         foreach (['telegram bot-a', 'telegram bot-b'] as $place) {
-            app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket(resolvedYesterday($tenantId, $places[$place]));
+            app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket(switchResolvedYesterday($tenantId, $places[$place]));
         }
         $driver->during = fn () => app(KillSwitches::class)->flip('supervisor', 'telegram', 'bot-b', true, null, $actor->identifier());
         app(DailyDigest::class)->run();
@@ -345,7 +345,7 @@ it('the doors tell the agent the truth: the panel says it is off and starts no w
     $projector = app(App\Domain\Inbox\ReadModels\ListProjector::class);
     $doors = [];
     foreach (['bot-a', 'bot-b'] as $bot) {
-        $conversation = conversationOn($tenantId, 'telegram', $bot);
+        $conversation = switchConversationOn($tenantId, 'telegram', $bot);
         copilotCustomerMessage($tenantId, $conversation, '[FIXTURE] hello');
         $ticketId = (string) Str::uuid7();
         DB::table('tickets')->insert(['id' => $ticketId, 'tenant_id' => $tenantId, 'conversation_id' => $conversation->identifier(), 'customer_id' => $conversation->customer_id, 'number' => random_int(1, 2_000_000_000), 'status' => 'open', 'priority' => 'normal', 'source' => 'agent']);
@@ -356,8 +356,8 @@ it('the doors tell the agent the truth: the panel says it is off and starts no w
     // Written BEFORE the switch: a panel, and a draft card the agent has on the screen.
     $botA = Conversation::query()->where('channel_ref_id', 'bot-a')->firstOrFail();
     $earlier = (string) Str::uuid7();
-    refreshPanel($botA, $actor->identifier());
-    $artifact = draftCard($botA, $actor->identifier(), $earlier)['artifact_id'];
+    switchPanelRefresh($botA, $actor->identifier());
+    $artifact = switchDraftCard($botA, $actor->identifier(), $earlier)['artifact_id'];
     $ask($doors['bot-a'].'/panel')->assertOk()->assertJsonPath('summary', 'One. Two. Three.');
     $ask($doors['bot-a'].'/requests/'.$earlier)->assertOk()->assertJsonPath('text', 'A drafted reply.');
     $driver->asked = [];
@@ -389,7 +389,7 @@ it('the doors tell the agent the truth: the panel says it is off and starts no w
 it('the Copilot work that starts by itself obeys the same switch, and ends quietly: ticket subject, and the note a rule asks for', function (): void {
     [, $tenantId, , , $actor] = copilotScene();
     $driver = switchLookDriver();
-    $conversation = conversationOn($tenantId, 'telegram', 'bot-a');
+    $conversation = switchConversationOn($tenantId, 'telegram', 'bot-a');
     copilotCustomerMessage($tenantId, $conversation, '[FIXTURE] my deposit has not arrived');
     $ticketId = (string) Str::uuid7();
     DB::table('tickets')->insert(['id' => $ticketId, 'tenant_id' => $tenantId, 'conversation_id' => $conversation->identifier(), 'customer_id' => $conversation->customer_id, 'number' => random_int(1, 2_000_000_000), 'status' => 'open', 'priority' => 'normal', 'source' => 'agent']);
@@ -445,12 +445,12 @@ it('the writing tools of the knowledge base belong to no channel: only the all-c
 });
 
 it('the look for similar tickets (supervisor work) leaves out the tickets of a switched-off bot', function (): void {
-    [$tenantId, $actor, $places, $driver] = threePlaces();
+    [$tenantId, $actor, $places, $driver] = switchPlaces();
     try {
         $tickets = [];
         foreach (['telegram bot-a', 'telegram bot-b'] as $place) {
             copilotCustomerMessage($tenantId, $places[$place], '[FIXTURE] solved');
-            $tickets[$place] = resolvedYesterday($tenantId, $places[$place]);
+            $tickets[$place] = switchResolvedYesterday($tenantId, $places[$place]);
         }
         app(KillSwitches::class)->flip('supervisor', 'telegram', 'bot-a', true, null, $actor->identifier());
         expect(app(App\Domain\Ai\Copilot\TicketSummaryEmbedder::class)->run()['skipped'])->toBe(0, 'it was not taken up at all');
@@ -462,13 +462,13 @@ it('the look for similar tickets (supervisor work) leaves out the tickets of a s
 });
 
 it('a gambling-help sentence is still seen and handed over with every switch OFF (FR-13 outranks every switch)', function (): void {
-    [$tenantId, $actor, $places, $driver] = threePlaces();
+    [$tenantId, $actor, $places, $driver] = switchPlaces();
     try {
         foreach (KillSwitches::SURFACES as $surface) {
             app(KillSwitches::class)->flip($surface, null, null, true, null, $actor->identifier());
         }
         $driver->rgRisk = 0.95;
-        customerWrites($tenantId, $places['telegram bot-a'], '[FIXTURE] I cannot stop playing and I lost everything');
+        switchCustomerWrites($tenantId, $places['telegram bot-a'], '[FIXTURE] I cannot stop playing and I lost everything');
 
         expect(DB::table('ai_decisions')->where('conversation_id', $places['telegram bot-a']->identifier())->where('task', 'classify_message')->value('action'))->toBe('rg_override')
             ->and(DB::table('tickets')->where('conversation_id', $places['telegram bot-a']->identifier())->count())->toBe(1);
