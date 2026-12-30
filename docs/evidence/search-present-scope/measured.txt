@@ -1,0 +1,6 @@
+Measured once on a search index with 50,000 documents, made for this and deleted again.
+
+make ticket_id filterable, 50,000 documents there                   403 ms
+ask which documents of a ticket differ: none (the usual event)        1 ms
+bring a ticket with about 25 messages up to date                    154 ms
+bring a ticket with 5,000 messages up to date                       888 ms

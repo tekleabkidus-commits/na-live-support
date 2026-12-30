@@ -1,0 +1,143 @@
+LAST SMALL ROUND — BROWSER (Playwright, chromium, retries 0), the RED runs, real output, local machine, 2026-12-29
+
+=== RED 1: the first seven tests on the earlier head (b3fd384) ===
+  ✘  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2924:5 › Doc 04 T-03 (third review, S1): the same words typed again into an EMPTY box are a new reply — not the answer of an earlier send whose answer was lost (6.9s)
+  ✘  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2924:5 › Doc 04 T-03 (third review, S1): the same words typed again into an EMPTY box are a new note — not the answer of an earlier send whose answer was lost (3.0s)
+  ✘  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2978:1 › Doc 04 T-03 (third review, S2): a waiting reply that ends in a blank is not ALSO put back into the reply box from its draft (9.6s)
+  ✘  4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3020:1 › Doc 04 T-03 (third review, S2): a reply that ends in a blank leaves the box when its late answer says "sent" — the box showed it without the blank (9.4s)
+  ✘  5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3051:1 › Doc 04 T-03 (third review, S3): the late answer of an earlier reply does not take the key of the reply that was sent after it (3.6s)
+  ✘  6 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3101:1 › Doc 07 BR-01 (third review, S5): "Not sent" from an earlier try does not stay on the screen when the reply has been sent (9.3s)
+  ✘  7 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3133:1 › Doc 04 FR-20 (third review, S4): a reply that DID arrive is not brought back as a draft by the page that is closed before the answer came (2.7s)
+    Error: expect(received).not.toBe(expected) // Object.is equality
+    Expected: not "2c3ef05b-291f-42b1-9748-aff5498e06bd"
+    > 2968 |         expect(tried[1]?.key).not.toBe(tried[0]?.key);
+    Error: expect(received).not.toBe(expected) // Object.is equality
+    Expected: not "d0c08eb5-aa40-437b-ad11-f2923076eba8"
+    > 2968 |         expect(tried[1]?.key).not.toBe(tried[0]?.key);
+    Error: expect(locator).toHaveValue(expected) failed
+    Expected: ""
+    Received: "waits, with a blank at its end my97eibz"
+    > 3008 |     await expect(input).toHaveValue('');
+    Error: expect(locator).toHaveValue(expected) failed
+    Expected: ""
+    Received: "sent late, with a blank at its end my97etjz"
+    > 3045 |     await expect(input).toHaveValue('');
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "0d842bd8-6f19-4f4f-b17f-d6af3757fccf"
+    Received: "c75eb92a-2f8f-4ade-a7fa-a1b1035b72a3"
+    > 3096 |     expect(of(sent, second)[1]?.key).toBe(of(sent, second)[0]?.key);
+    Error: expect(locator).toHaveCount(expected) failed
+    Locator:  getByTestId('send-failed-line')
+    Expected: 0
+    Received: 1
+      - waiting for getByTestId('send-failed-line')
+    > 3128 |     await expect(page.getByTestId('send-failed-line')).toHaveCount(0);
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "c9066ad9-9c07-4677-acab-b1b1e387f3ea"
+    Received: undefined
+    > 3174 |     expect(leaving.unless_sent).toBe(hung.idempotency_key);
+  7 failed
+exit=1
+
+=== RED 2: five tests written after the first review, on the first version of this round (c5f7428). The other nine pass there. ===
+  ✓   1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2924:5 › Doc 04 T-03 (third review, S1): the same words typed again into an EMPTY box are a new reply — not the answer of an earlier send whose answer was lost (5.5s)
+  ✓   2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2924:5 › Doc 04 T-03 (third review, S1): the same words typed again into an EMPTY box are a new note — not the answer of an earlier send whose answer was lost (3.5s)
+  ✓   3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2978:1 › Doc 04 T-03 (third review, S2): a waiting reply that ends in a blank is not ALSO put back into the reply box from its draft (5.3s)
+  ✓   4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3020:1 › Doc 04 T-03 (third review, S2): a reply that ends in a blank leaves the box when its late answer says "sent" — the box showed it without the blank (5.0s)
+  ✓   5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3051:1 › Doc 04 T-03 (third review, S3): the late answer of an earlier reply does not take the key of the reply that was sent after it (4.5s)
+  ✓   6 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3109:1 › Doc 04 T-03 (third review, S1/S3): a reply begun while the earlier one was still on its way is not called its replacement once that one was answered "sent" (3.3s)
+  ✘   7 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3142:1 › Doc 04 T-03 (third review, S1): words typed after a BLANK that was left in the box are a new reply too — the box was empty to the eye (3.7s)
+  ✘   8 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3183:1 › Doc 04 T-03 (third review, S1): a reply whose saved draft comes BACK BY ITSELF keeps its key — also after a note was begun in the emptied box (4.5s)
+  ✓   9 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3237:1 › Doc 04 T-03 (third review, S1): the same words begun again by hand stay a NEW reply after their own draft was saved and the agent went away and came back (6.9s)
+  ✘  10 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3282:1 › Doc 04 T-03 (third review, S1/S3): a reply begun while the earlier one was on its way is not called its replacement when that one went out from the waiting list (5.1s)
+  ✘  11 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3322:1 › Doc 04 T-03 (third review, S2): a reply that ended in a blank is taken out of the box by its late answer also when the agent has typed on below it (9.9s)
+  ✘  12 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3356:1 › Doc 07 BR-01 (third review, S5): "Not sent" does not stay either when it is the EARLIER try whose late answer says "sent" (9.8s)
+  ✓  13 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3387:1 › Doc 07 BR-01 (third review, S5): "Not sent" from an earlier try does not stay on the screen when the reply has been sent (6.3s)
+  ✓  14 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3419:1 › Doc 04 FR-20 (third review, S4): a reply that DID arrive is not brought back as a draft by the page that is closed before the answer came (4.7s)
+    Error: expect(received).not.toBe(expected) // Object.is equality
+    Expected: not "a7ad9b9e-9c9b-45c3-be8e-ea6bea4b6462"
+    > 3175 |     expect(tried[1]?.key).not.toBe(tried[0]?.key);
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "20cdcb13-2c59-4f6f-af0b-2fd016c74b6e"
+    Received: "1ebbf481-9bea-45fe-bb31-e483872abac1"
+    > 3231 |     expect(tried[1]?.key).toBe(tried[0]?.key);
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 1
+    + Received  + 3
+    > 3316 |     expect([of(sent, second)[0]?.supersedes ?? []].flat()).toEqual([]);
+    Error: expect(locator).toHaveValue(expected) failed
+    - Expected  - 0
+    + Received  + 1
+    > 3348 |     await expect(input).toHaveValue(more);
+    Error: expect(locator).toHaveCount(expected) failed
+    Locator:  getByTestId('send-failed-line')
+    Expected: 0
+    Received: 1
+      - waiting for getByTestId('send-failed-line')
+    > 3382 |     await expect(page.getByTestId('send-failed-line')).toHaveCount(0);
+  5 failed
+  9 passed (2.2m)
+exit=1
+
+=== RED 3: five tests written after the second review, on the second version of this round (d03aff1) ===
+  ✘  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3387:1 › Doc 04 T-03 (third review, S1): the same words begun again by hand stay a NEW reply also when the answer to their draft save never came (6.7s)
+  ✘  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3440:1 › Doc 04 T-03 (third review, S1): the reply of the open "reopen and send" question keeps its key when the agent types in the box behind the question (3.0s)
+  ✘  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3479:1 › Doc 04 T-03 (third review, S1): a reply that comes back from the OTHER TAB after a note was begun here keeps its key (9.5s)
+  ✘  4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3536:1 › Doc 04 T-03 (third review, S1/S3): a reply begun meanwhile does not name again what the answered reply had already named (4.5s)
+  ✘  5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3585:1 › Doc 07 BR-01 (third review, S5): "Not sent" of ANOTHER send stays when an earlier reply is answered and only its part leaves the box (9.6s)
+    Error: expect(received).not.toBe(expected) // Object.is equality
+    Expected: not "f63ec74a-84b7-4cfa-92d7-ef0f5409b366"
+    > 3432 |     expect(tried[1]?.key).not.toBe(tried[0]?.key);
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 1
+    Received: 2
+    > 3473 |     expect(new Set(of(sent, reply).map((one) => one.key)).size).toBe(1);
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "cd35c13e-3a6a-497e-b618-635814d0f8f5"
+    Received: "9db6bcfa-3b45-472c-8a93-c9c35bd53449"
+    > 3530 |     expect(tried[1]?.key).toBe(tried[0]?.key);
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 1
+    + Received  + 3
+    > 3580 |     expect([of(sent, next)[0]?.supersedes ?? []].flat()).toEqual([]);
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByTestId('send-failed-line')
+    Expected: visible
+    Error: element(s) not found
+      - waiting for getByTestId('send-failed-line')
+    > 3613 |     await expect(page.getByTestId('send-failed-line')).toBeVisible();
+  5 failed
+exit=1
+
+=== Two tests shown red with their repair switched off (dropSeriesOf made unconditional; settleEnded made a no-op) ===
+  ✘  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3051:1 › Doc 04 T-03 (third review, S3): the late answer of an earlier reply does not take the key of the reply that was sent after it (3.8s)
+  ✘  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3237:1 › Doc 04 T-03 (third review, S1): the same words begun again by hand stay a NEW reply after their own draft was saved and the agent went away and came back (6.4s)
+    Error: expect(received).toBe(expected) // Object.is equality
+    > 3104 |     expect(of(sent, second)[1]?.key).toBe(of(sent, second)[0]?.key);
+    Error: expect(received).not.toBe(expected) // Object.is equality
+    > 3274 |     expect(tried[1]?.key).not.toBe(tried[0]?.key);
+  2 failed
+exit=1
+
+=== GREEN: all nineteen tests of this round after the repairs (db98add) ===
+  ✓   1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2924:5 › Doc 04 T-03 (third review, S1): the same words typed again into an EMPTY box are a new reply — not the answer of an earlier send whose answer was lost (5.3s)
+  ✓   2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2924:5 › Doc 04 T-03 (third review, S1): the same words typed again into an EMPTY box are a new note — not the answer of an earlier send whose answer was lost (3.3s)
+  ✓   3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2978:1 › Doc 04 T-03 (third review, S2): a waiting reply that ends in a blank is not ALSO put back into the reply box from its draft (5.1s)
+  ✓   4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3020:1 › Doc 04 T-03 (third review, S2): a reply that ends in a blank leaves the box when its late answer says "sent" — the box showed it without the blank (4.8s)
+  ✓   5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3051:1 › Doc 04 T-03 (third review, S3): the late answer of an earlier reply does not take the key of the reply that was sent after it (4.4s)
+  ✓   6 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3109:1 › Doc 04 T-03 (third review, S1/S3): a reply begun while the earlier one was still on its way is not called its replacement once that one was answered "sent" (3.2s)
+  ✓   7 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3142:1 › Doc 04 T-03 (third review, S1): words typed after a BLANK that was left in the box are a new reply too — the box was empty to the eye (3.6s)
+  ✓   8 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3183:1 › Doc 04 T-03 (third review, S1): a reply whose saved draft comes BACK BY ITSELF keeps its key — also after a note was begun in the emptied box (4.2s)
+  ✓   9 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3237:1 › Doc 04 T-03 (third review, S1): the same words begun again by hand stay a NEW reply after their own draft was saved and the agent went away and came back (6.1s)
+  ✓  10 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3282:1 › Doc 04 T-03 (third review, S1/S3): a reply begun while the earlier one was on its way is not called its replacement when that one went out from the waiting list (4.7s)
+  ✓  11 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3322:1 › Doc 04 T-03 (third review, S2): a reply that ended in a blank is taken out of the box by its late answer also when the agent has typed on below it (6.0s)
+  ✓  12 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3356:1 › Doc 07 BR-01 (third review, S5): "Not sent" does not stay either when it is the EARLIER try whose late answer says "sent" (4.8s)
+  ✓  13 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3387:1 › Doc 04 T-03 (third review, S1): the same words begun again by hand stay a NEW reply also when the answer to their draft save never came (6.3s)
+  ✓  14 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3440:1 › Doc 04 T-03 (third review, S1): the reply of the open "reopen and send" question keeps its key when the agent types in the box behind the question (3.0s)
+  ✓  15 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3479:1 › Doc 04 T-03 (third review, S1): a reply that comes back from the OTHER TAB after a note was begun here keeps its key (6.6s)
+  ✓  16 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3536:1 › Doc 04 T-03 (third review, S1/S3): a reply begun meanwhile does not name again what the answered reply had already named (5.7s)
+  ✓  17 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3585:1 › Doc 07 BR-01 (third review, S5): "Not sent" of ANOTHER send stays when an earlier reply is answered and only its part leaves the box (5.9s)
+  ✓  18 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3619:1 › Doc 07 BR-01 (third review, S5): "Not sent" from an earlier try does not stay on the screen when the reply has been sent (5.4s)
+  ✓  19 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:3651:1 › Doc 04 FR-20 (third review, S4): a reply that DID arrive is not brought back as a draft by the page that is closed before the answer came (4.3s)
+  19 passed (2.0m)
+exit=0

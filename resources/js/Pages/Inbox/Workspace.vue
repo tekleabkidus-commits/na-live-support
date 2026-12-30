@@ -26,6 +26,7 @@ import BulkConfirmDialog from '../../Components/Inbox/BulkConfirmDialog.vue';
 import BulkProgressDrawer from '../../Components/Inbox/BulkProgressDrawer.vue';
 import CoachMarks from '../../Components/Inbox/CoachMarks.vue';
 import CommandPalette from '../../Components/Inbox/CommandPalette.vue';
+import KeptDeleteAsk from '../../Components/Inbox/KeptDeleteAsk.vue';
 import ContextPanel from '../../Components/Inbox/ContextPanel.vue';
 import CustomerPanel from '../../Components/Customers/CustomerPanel.vue';
 import MergeDialog from '../../Components/Inbox/MergeDialog.vue';
@@ -54,14 +55,23 @@ import {
     type NotifyEvent,
 } from '../../lib/notifier';
 import {
+    SEND_GIVE_UP_MINUTES,
+    advanceSendClock,
+    clearOfflineStore,
     flushQueue,
     initOfflineMachine,
     recoverStore,
     refreshQueueMirror,
+    removeKept,
+    setAutoRetry,
     setJitterMax,
+    setRetrySteps,
+    setSendTimeout,
+    signOutWarning,
     signalDrop,
     signalUp,
 } from '../../lib/offline';
+import { storedIds, type QueuedSend } from '../../lib/sendQueue';
 import {
     anchorServerNow,
     serverClockOffsetMs,
@@ -161,6 +171,8 @@ const props = defineProps<{
     features: { voice_recording: boolean };
     serverNow: string;
     userId: string;
+    // Doc 07 SEC-03: the same for one sign-in, different after a new one.
+    sessionMark?: string;
 }>();
 
 const prefsStore = useInboxPrefs();
@@ -216,10 +228,80 @@ connection.$patch({
 // agent, refetch. Bump the constant on any session-store shape change.
 const CLIENT_STORE_SCHEMA = '1';
 const offlineAnnouncement = ref('');
+const offlineAnnouncementKind = ref('');
 
 function announceOffline(kind: string): void {
+    offlineAnnouncementKind.value = kind;
     offlineAnnouncement.value = props.t.offline?.['announce_' + kind] ?? kind;
 }
+
+// ── Kept texts (owner rulings 2026-12-29): a waiting send that was refused or set
+// aside keeps its text until the agent puts it back or deletes it; one that needs a
+// decision points to its conversation. Nothing here ever draws a REFUSED text.
+function offlineLabel(key: string, replacements: Record<string, string> = {}): string {
+    let value = props.t.offline?.[key] ?? '';
+    for (const [token, replacement] of Object.entries(replacements)) {
+        // A function: the replacement is put in as it is (a customer's name may hold `$&`).
+        value = value.replace(':' + token, () => replacement);
+    }
+    return value;
+}
+function openConversation(conversationId: string): void {
+    if (activeThread.value !== conversationId) {
+        // Only for ANOTHER conversation: the open thread is never rebuilt under the
+        // agent's hands (it holds what they are typing).
+        activeAnchor.value = null;
+        activeTicketMeta.value = null;
+    }
+    activeThread.value = conversationId;
+    mobileScreen.value = 'thread';
+}
+/**
+ * "Put the text back in the reply box": open its conversation; its reply box takes the
+ * text once it is there to stay. A conversation without a reply box takes nothing —
+ * the text is then shown here (connection.stranded), and stays kept.
+ */
+function restoreKept(send: QueuedSend): void {
+    if (!connection.noBoxFor(send)) {
+        connection.restoreRequest = { id: send.id, conversationId: send.conversationId };
+    }
+    openConversation(send.conversationId);
+}
+watch(
+    () => connection.composerAbsent,
+    (absent) => {
+        if (absent !== null && connection.restoreRequest?.conversationId === absent) {
+            connection.restoreRequest = null; // no box to put it into
+        }
+    },
+);
+/**
+ * "Delete this text" asks first: one press deletes nothing. The question stands in
+ * the notice of the text it is about, one at a time.
+ */
+const deleteAsk = ref<string | null>(null);
+async function deleteKept(id: string): Promise<void> {
+    deleteAsk.value = null;
+    await removeKept(id);
+}
+/** The two translated sentences of the sign-out warning (lib/offline.ts signOutWarning). */
+function signOutSentences(): { signout_warning: string; signout_warning_one: string } {
+    return {
+        signout_warning: props.t.offline?.signout_warning ?? '',
+        signout_warning_one: props.t.offline?.signout_warning_one ?? '',
+    };
+}
+/** Whose conversation, reply or note, and why — in words, never a machine code. */
+function refusedLine(send: QueuedSend): string {
+    return offlineLabel(send.mode === 'note' ? 'flush_refused_note' : 'flush_refused_reply', {
+        customer: send.customer || (props.t.offline?.flush_customer ?? ''),
+        why: send.said || (props.t.offline?.flush_refused_why ?? ''),
+    });
+}
+/** The conversation whose reply box is on screen (none on the phone's list screen). */
+const conversationOnScreen = computed(() =>
+    isMobile.value && mobileScreen.value === 'list' ? null : activeThread.value,
+);
 
 /**
  * FS-05: reset + refetch, COMPOSER TEXT ABOVE ALL. The snapshot happens
@@ -310,6 +392,9 @@ onMounted(() => {
             }
             connection.viewRefetchTick += 1;
         },
+        userId: props.userId,
+        tenantId: props.tenantId,
+        sessionMark: props.sessionMark ?? '',
     });
 
     // The scripted seam (FR-29): what the live feed's callbacks drive in
@@ -326,8 +411,26 @@ onMounted(() => {
             skew: connection.skewDetected,
             rebuilt: connection.storeRebuilt,
             clockOffsetMs: serverClockOffsetMs(),
+            serverWaiting: connection.serverWaiting,
+            sendRetry: connection.sendRetry,
+            lockWait: connection.lockWait,
+            setAside: connection.setAside.length,
+            held: connection.held.length,
+            refusedCount: connection.refused.length,
+            owner: props.userId,
         }),
-        flush: () => void flushQueue(),
+        // Forced: the wait after a temporary error is the page's own business, not a test's.
+        flush: () => flushQueue({ force: true }),
+        advanceSendClock: (ms: number) => advanceSendClock(ms),
+        setSendTimeout: (ms: number) => setSendTimeout(ms),
+        setAutoRetry: (on: boolean) => setAutoRetry(on),
+        setRetrySteps: (steps: number[], steadyMs: number) => setRetrySteps(steps, steadyMs),
+        signOutWarning: () => signOutWarning(props.userId, signOutSentences()),
+        clearStore: () => clearOfflineStore(props.userId),
+        // As the sign-out control calls them: the person is named by the caller.
+        signOutWarningFor: (owner: string) => signOutWarning(owner, signOutSentences()),
+        clearStoreFor: (owner: string) => clearOfflineStore(owner),
+        storedIds: () => storedIds(),
         refreshMirror: () => void refreshQueueMirror(),
         setJitterMax: (ms: number) => setJitterMax(ms),
         recover: () => void recoverSession(),
@@ -1515,7 +1618,13 @@ function dismissCoach(): void {
 
         <!-- ═══ FR-29/FR-30/FS-05 (step 13): the whole-workspace banner stack
              (B1-S02's drawn strips). Live region: state flips are announced. -->
-        <p class="sr-only" role="status" aria-live="polite" data-testid="offline-announcement">
+        <p
+            class="sr-only"
+            role="status"
+            aria-live="polite"
+            data-testid="offline-announcement"
+            :data-kind="offlineAnnouncementKind"
+        >
             {{ offlineAnnouncement }}
         </p>
         <p
@@ -1582,15 +1691,186 @@ function dismissCoach(): void {
                 }}
             </template>
         </p>
+        <!-- Rows from before a waiting send had an owner, or unreadable ones: counted,
+             deleted, and said — outside a store rebuild too. -->
         <p
-            v-for="failure in connection.flushFailures"
+            v-if="connection.lostFromStore > 0 && !connection.storeRebuilt"
+            data-testid="sends-lost-notice"
+            role="status"
+            class="px-3 py-2 text-xs"
+            :style="{ background: 'var(--ds-inset-bg)', color: 'var(--ds-text-ink)' }"
+        >
+            {{ offlineLabel('sends_lost', { count: String(connection.lostFromStore) }) }}
+        </p>
+        <!-- The server is reachable but does not take the oldest waiting send. The inbox
+             stays usable; the sends go out by themselves. -->
+        <p
+            v-if="connection.state === 'online' && connection.serverWaiting"
+            data-testid="server-waiting-line"
+            role="status"
+            class="px-3 py-2 text-xs font-semibold"
+            :style="{ background: 'var(--ds-window-soon-bg)', color: 'var(--ds-window-soon-fg)' }"
+        >
+            {{
+                connection.queued.length === 1
+                    ? offlineLabel('server_waiting_one')
+                    : offlineLabel('server_waiting', { count: String(connection.queued.length) })
+            }}
+        </p>
+        <!-- BR-01: a refused waiting send is rolled back in the open. Its text is kept on
+             the device but never drawn here; the agent puts it back or deletes it. -->
+        <div
+            v-for="failure in connection.refused"
             :key="failure.id"
             data-testid="flush-failure-banner"
+            :data-mode="failure.mode"
+            role="status"
+            class="flex flex-wrap items-center gap-2 px-3 py-2 text-xs"
+            :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
+        >
+            <span data-testid="flush-failure-line">{{ refusedLine(failure) }}</span>
+            <!-- The stable code stays visible as a reference (C-04) — after the words,
+                 never in their place. -->
+            <span
+                v-if="failure.reason && failure.reason !== 'send_failed'"
+                data-testid="flush-failure-code"
+                class="opacity-70"
+                >{{ offlineLabel('flush_refused_code', { code: failure.reason }) }}</span
+            >
+            <KeptDeleteAsk
+                v-if="deleteAsk === failure.id"
+                class="ms-auto"
+                :t="t.offline"
+                @yes="deleteKept(failure.id)"
+                @no="deleteAsk = null"
+            />
+            <template v-else>
+                <button
+                    v-if="!connection.noBoxFor(failure)"
+                    type="button"
+                    data-testid="flush-failure-restore"
+                    class="ms-auto underline"
+                    @click="restoreKept(failure)"
+                >
+                    {{ t.offline.flush_restore }}
+                </button>
+                <button
+                    type="button"
+                    data-testid="flush-failure-close"
+                    class="underline"
+                    @click="deleteAsk = failure.id"
+                >
+                    {{ t.offline.kept_delete }}
+                </button>
+            </template>
+        </div>
+        <!-- The server did not take this send for ten minutes: set aside WITH its text,
+             so the sends behind it could go on. -->
+        <div
+            v-for="aside in connection.setAside"
+            :key="aside.id"
+            data-testid="set-aside-banner"
             role="status"
             class="px-3 py-2 text-xs"
             :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
         >
-            {{ (t.offline.flush_failed ?? '').replace(':reason', failure.reason) }}
+            <p>
+                {{
+                    offlineLabel(aside.mode === 'note' ? 'set_aside_note' : 'set_aside', {
+                        minutes: String(SEND_GIVE_UP_MINUTES),
+                    })
+                }}
+            </p>
+            <p
+                data-testid="set-aside-text"
+                class="mt-1 max-h-24 overflow-auto whitespace-pre-wrap rounded border p-2"
+                :style="{ borderColor: 'var(--ds-border)' }"
+            >
+                {{ aside.body }}
+            </p>
+            <KeptDeleteAsk
+                v-if="deleteAsk === aside.id"
+                class="mt-1"
+                :t="t.offline"
+                @yes="deleteKept(aside.id)"
+                @no="deleteAsk = null"
+            />
+            <p v-else class="mt-1 flex flex-wrap gap-3">
+                <button
+                    v-if="!connection.noBoxFor(aside)"
+                    type="button"
+                    data-testid="set-aside-restore"
+                    class="underline"
+                    @click="restoreKept(aside)"
+                >
+                    {{ t.offline.flush_restore }}
+                </button>
+                <button
+                    type="button"
+                    data-testid="set-aside-delete"
+                    class="underline"
+                    @click="deleteAsk = aside.id"
+                >
+                    {{ t.offline.kept_delete }}
+                </button>
+            </p>
+        </div>
+        <!-- A kept text of the open conversation, which has no reply box (out of scope,
+             closed, spam) or whose reply box takes no customer reply now (reply window
+             closed, connection paused, blocked): shown HERE, so it can be read, copied,
+             or deleted. -->
+        <div
+            v-for="lone in connection.stranded"
+            :key="lone.id"
+            data-testid="stranded-text-banner"
+            role="status"
+            class="px-3 py-2 text-xs"
+            :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
+        >
+            <p>{{ offlineLabel(lone.mode === 'note' ? 'stranded_note' : 'stranded') }}</p>
+            <p
+                data-testid="stranded-text"
+                class="mt-1 max-h-24 overflow-auto whitespace-pre-wrap rounded border p-2"
+                :style="{ borderColor: 'var(--ds-border)' }"
+            >
+                {{ lone.body }}
+            </p>
+            <KeptDeleteAsk
+                v-if="deleteAsk === 'stranded:' + lone.id"
+                class="mt-1"
+                :t="t.offline"
+                @yes="deleteKept(lone.id)"
+                @no="deleteAsk = null"
+            />
+            <p v-else class="mt-1">
+                <button
+                    type="button"
+                    data-testid="stranded-delete"
+                    class="underline"
+                    @click="deleteAsk = 'stranded:' + lone.id"
+                >
+                    {{ t.offline.kept_delete }}
+                </button>
+            </p>
+        </div>
+        <!-- A kept reply in ANOTHER conversation waits for the agent's decision. -->
+        <p
+            v-for="conversationId in connection.heldElsewhere(conversationOnScreen)"
+            :key="conversationId"
+            data-testid="held-send-notice"
+            role="status"
+            class="flex flex-wrap items-center gap-2 px-3 py-2 text-xs"
+            :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
+        >
+            {{ t.offline.held_elsewhere }}
+            <button
+                type="button"
+                data-testid="held-send-open"
+                class="ms-auto underline"
+                @click="openConversation(conversationId)"
+            >
+                {{ t.offline.held_open }}
+            </button>
         </p>
 
         <!-- ═══ Desktop / tablet (≥768): the region row ═══ -->
