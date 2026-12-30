@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
 
 /*
@@ -46,12 +47,20 @@ function otherWorker(string $tenantId, int $times, string ...$ticketIds): Proces
     return $worker;
 }
 
+/** The lists' locks in THIS database (the server has other ones): held, or waited for. */
+function listLocks(bool $held): int
+{
+    return DB::connection('pgsql_platform')->table('pg_locks')->where('locktype', 'advisory')
+        ->whereRaw('database = (SELECT oid FROM pg_database WHERE datname = current_database())')
+        ->whereIn('classid', [ListProjector::TICKET_LOCK, ListProjector::CUSTOMER_LOCK])->where('granted', $held)->count();
+}
+
 /** The other worker has finished — or stands before a lock and waits for us. */
 function finishedOrWaiting(Process $worker): string
 {
     $until = hrtime(true) + 20_000_000_000;
     while ($worker->isRunning() && hrtime(true) < $until) {
-        if (DB::connection('pgsql_platform')->table('pg_locks')->where('locktype', 'advisory')->where('granted', false)->exists()) {
+        if (listLocks(false) > 0) {
             return 'waiting';
         }
         usleep(20_000);
@@ -174,15 +183,15 @@ it('two workers that take the tickets of one customer in OPPOSITE order never bl
 
         $one = otherWorker($tenantId, 60, $a, $b);
         $two = otherWorker($tenantId, 60, $b, $a);
-        for ($i = 0; $i < 30; $i++) { // the group's marks change all the time, so both write both rows
+        for ($i = 0; $one->isRunning() || $two->isRunning(); $i++) { // the group's marks change all the time, so both write both rows
             DB::table('tickets')->where('id', $a)->update(['status' => $i % 2 === 0 ? 'resolved' : 'open']);
-            usleep(40_000);
+            usleep(10_000);
         }
         endWell($one);
         endWell($two);
 
         expect($deadlocks())->toBe($before)
-            ->and(DB::connection('pgsql_platform')->table('pg_locks')->where('locktype', 'advisory')->where('classid', ListProjector::TICKET_LOCK)->count())->toBe(0, 'a lock was left behind');
+            ->and(listLocks(true))->toBe(0, 'a lock was left behind');
     });
 });
 
@@ -205,6 +214,65 @@ it('a worker that FAILS half way gives its lock back, and the next one repairs r
 
         expect(whatTheListsSay($id, $me))->toBe(['status' => 'open', 'my_open' => true]);
     });
+});
+
+it('a worker that fails at its OWN lists has told the customer\'s other ticket all the same', function (): void {
+    [$tenant] = ticketFixture('closed');
+    activateTenant($tenant);
+    $me = User::factory()->create();
+    $first = lockTicket($tenant->identifier(), null, ['assignee_id' => $me->identifier()]);
+    $second = lockTicket($tenant->identifier(), (string) $first->customer_id);
+    app(ListProjector::class)->recomputeTicket($first->identifier());
+    app(ViewZsets::class)->remove(SystemViews::userView('my_open', $me->identifier()), $first->identifier()); // back only when it is told
+
+    $marked = false;
+    DB::listen(static function (QueryExecuted $query) use (&$marked): void {
+        if (str_starts_with($query->sql, 'update "ticket_list_items" set "dual_channel"')) {
+            $marked = true;
+        } elseif ($marked && str_starts_with($query->sql, 'select * from "ticket_list_items"')) {
+            $marked = false; // the marks of both rows are written, the lists are not
+            throw new RuntimeException('fixture: the fast cache is away');
+        }
+    });
+    expect(static fn () => app(ListProjector::class)->recomputeTicket($second->identifier()))->toThrow(RuntimeException::class, 'the fast cache is away')
+        ->and(whatTheListsSay($first->identifier(), $me))->toBe(['status' => 'open', 'my_open' => true]);
+});
+
+it('Doc 06 FR-18: somebody who stopped following does not come back into the list through a worker that read the followers earlier', function (): void {
+    twoWorkers(function (string $tenantId, User $me): void {
+        $id = lockTicket($tenantId)->identifier();
+        DB::table('ticket_followers')->insert(['id' => (string) Str::uuid7(), 'ticket_id' => $id, 'user_id' => $me->identifier(), 'tenant_id' => $tenantId]);
+        app(ListProjector::class)->recomputeTicket($id);
+
+        $other = null;
+        onceAfter(
+            static fn (QueryExecuted $q): bool => str_starts_with($q->sql, 'select "user_id" from "ticket_followers"'),
+            function () use (&$other, $tenantId, $id, $me): void {
+                DB::table('ticket_followers')->where('ticket_id', $id)->delete();
+                $other = otherWorker($tenantId, 0, $id, $me->identifier()); // 0 times: the event "no longer follows"
+                finishedOrWaiting($other);
+            },
+        );
+        app(ListProjector::class)->recomputeTicket($id);
+        endWell($other);
+
+        expect(app(ViewZsets::class)->allIds(SystemViews::userView('following', $me->identifier())))->toBe([]);
+    });
+});
+
+it('an id in capital letters is the same ticket, so it is the same lock', function (): void {
+    [$tenant] = ticketFixture('closed');
+    activateTenant($tenant);
+    $id = lockTicket($tenant->identifier())->identifier();
+    $keys = [];
+    DB::listen(static function (QueryExecuted $query) use (&$keys): void {
+        if (str_contains($query->sql, 'pg_advisory_lock(')) {
+            $keys[] = $query->bindings[2];
+        }
+    });
+    app(ListProjector::class)->recomputeTicket(strtoupper($id));
+
+    expect($keys)->toBe([$id]);
 });
 
 it('a lock that is not given back does not stop the lists: after two seconds the work is done without it, and the log says so', function (): void {

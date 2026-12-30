@@ -44,7 +44,7 @@ final class ListProjector
     /** Advisory-lock namespaces: "tklr" (one ticket's row and lists) and "cust" (one customer's group flags). */
     public const TICKET_LOCK = 0x746B6C72;
 
-    private const CUSTOMER_LOCK = 0x63757374;
+    public const CUSTOMER_LOCK = 0x63757374;
 
     public function __construct(
         private readonly TicketListItems $items,
@@ -157,22 +157,29 @@ final class ListProjector
      */
     public function recomputeTicket(string $ticketId, bool $withGroup = true): void
     {
-        $siblings = ListLock::hold(self::TICKET_LOCK, $ticketId, fn (): array => $this->recomputeAlone($ticketId, $withGroup));
-
-        foreach ($siblings as $siblingTicketId) {
-            $this->recomputeTicket($siblingTicketId, withGroup: false);
+        $ticketId = strtolower($ticketId); // the database does not care, a lock and a Redis member do
+        $siblings = [];
+        try {
+            ListLock::hold(self::TICKET_LOCK, $ticketId, function () use ($ticketId, $withGroup, &$siblings): void {
+                $this->recomputeAlone($ticketId, $withGroup, $siblings);
+            });
+        } finally {
+            // Also when this ticket's own lists failed: the flags are written, and a retry finds no change.
+            foreach ($siblings as $siblingTicketId) {
+                $this->recomputeTicket($siblingTicketId, withGroup: false);
+            }
         }
     }
 
-    /** @return list<string> the customer's other tickets whose flags changed: their views are synced next */
-    private function recomputeAlone(string $ticketId, bool $withGroup): array
+    /** @param  list<string>  $siblings  out: the customer's other tickets whose flags changed */
+    private function recomputeAlone(string $ticketId, bool $withGroup, array &$siblings): void
     {
         /** @var object{assignee_id: string|null}|null $before */
         $before = DB::table('ticket_list_items')->where('ticket_id', $ticketId)->select('assignee_id')->first();
 
         $row = $this->items->recompute($ticketId);
         if ($row === null) {
-            return [];
+            return;
         }
 
         // Doc 05 EC-04 (the closing row, step 9): the customer-group flags —
@@ -182,13 +189,12 @@ final class ListProjector
         // deltas below carry fresh flags; siblings whose flags flipped are
         // re-synced WITHOUT re-grouping (the depth guard — a group of N needs
         // exactly one group pass).
-        $siblings = [];
         if ($withGroup) {
             $siblings = $this->recomputeCustomerGroup($row);
             /** @var ListItemRow|null $reread */
             $reread = DB::table('ticket_list_items')->where('ticket_id', $ticketId)->first();
             if ($reread === null) {
-                return [];
+                return;
             }
             $row = $reread;
         }
@@ -285,8 +291,6 @@ final class ListProjector
         // A follower REMOVAL is synced when its event names the user (below);
         // recompute alone cannot know who left, and scanning every user's set
         // would be the stampede T-01 forbids.
-
-        return $siblings;
     }
 
     /**
@@ -321,7 +325,6 @@ final class ListProjector
      */
     private function writeGroupFlags(object $row): array
     {
-
         /** @var list<object{ticket_id: string, conversation_id: string, status: string, last_activity_at: string|null, dual_channel: bool, older_channel_activity: bool}> $group */
         $group = DB::table('ticket_list_items')
             ->where('customer_id', $row->customer_id)
@@ -749,12 +752,11 @@ final class ListProjector
     private function affectedTicketIds(string $name, array $payload): array
     {
         // Follower removal must sync the named user's set (recompute cannot
-        // know who left).
+        // know who left). Under the ticket's lock: a worker that read the
+        // followers earlier has written its lists by then.
         if ($name === 'ticket.follower_removed') {
-            $this->syncOut(
-                SystemViews::userView('following', self::str($payload, 'user_id')),
-                self::str($payload, 'ticket_id'),
-            );
+            $left = self::str($payload, 'ticket_id');
+            ListLock::hold(self::TICKET_LOCK, $left, fn () => $this->syncOut(SystemViews::userView('following', self::str($payload, 'user_id')), $left));
         }
 
         // S08 escalation #3 part 2 (T-03/EC-01): a CUSTOMER merge re-pointed
