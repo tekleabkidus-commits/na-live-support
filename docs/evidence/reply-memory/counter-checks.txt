@@ -1,0 +1,18 @@
+Every part of the change taken away, one after another; the test files of this change each time.
+GREEN nothing changed | Tests:    100 passed (500 assertions)
+RED   1 nobody hears of the skip | Tests:    1 failed, 99 passed (499 assertions)
+RED   1 the note also stands on a reply that is sent or failed | Tests:    1 failed, 99 passed (492 assertions)
+RED   1 the note is on every retrying reply | Tests:    1 failed, 99 passed (492 assertions)
+RED   1 the page does not get the sentence | Tests:    1 failed, 99 passed (499 assertions)
+RED   b the reply forgets the outage when it fails for good | Tests:    1 failed, 99 passed (499 assertions)
+RED   b the reply forgets the outage when it is tried again | Tests:    1 failed, 99 passed (495 assertions)
+RED   c the recoveries are read after the send | Tests:    1 failed, 99 passed (499 assertions)
+RED   f the end of an outage leaves the old mark | Tests:    1 failed, 99 passed (498 assertions)
+RED   f a wait of zero stays zero | Tests:    1 failed, 99 passed (500 assertions)
+RED   f too many requests does not slow the bot down | Tests:    1 failed, 99 passed (500 assertions)
+RED   f every error slows the bot down | Tests:    1 failed, 99 passed (500 assertions)
+RED   g a blocked customer hides that the reply may have arrived | Tests:    3 failed, 97 passed (488 assertions)
+RED   the worker begins the send of the next chat (old code) | LaneSupervisorTest: 1 failed, 1 passed (11 assertions)
+
+Before the change (tests first): 8 failed, 60 passed in the four lane files; 2 failed, 54 passed in the two inbox files.
+The try that is held back by our own pacing had no test for its own next time; one was added.
