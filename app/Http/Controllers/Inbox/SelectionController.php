@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Inbox;
 
 use App\Domain\Inbox\Selection\SelectionTokens;
 use App\Domain\Tickets\Bulk\BulkOperation;
+use App\Domain\Tickets\Bulk\BulkParamsRefused;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
@@ -58,6 +59,8 @@ final class SelectionController extends Controller
 
         try {
             $result = $tokens->execute($user, $tokenId, $input['action'], $input['params'] ?? []);
+        } catch (BulkParamsRefused $e) {
+            return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage());
         } catch (DomainException $e) {
             return $e->getMessage() === 'token_consumed'
                 ? ProblemDetails::response(ErrorCode::ValidationFailed, 409, __('inbox.selection.consumed'))

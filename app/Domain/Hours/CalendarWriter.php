@@ -7,6 +7,7 @@ namespace App\Domain\Hours;
 use App\Domain\Sla\Clock\CalendarSnapshot;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
+use App\Support\Database\OwnRow;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
@@ -42,6 +43,7 @@ final class CalendarWriter
     public function create(string $name, string $timezone, array $weekdays, string $actorId, bool $isTenantDefault = false, ?string $departmentId = null): string
     {
         $this->assertShape($timezone, $weekdays);
+        $this->assertDepartment($departmentId);
         $tenantId = $this->context->tenantId();
         $calendarId = (string) Str::uuid7();
 
@@ -68,6 +70,8 @@ final class CalendarWriter
             ? $changes['weekdays']
             : json_decode((string) $calendar->weekdays, true, 8, JSON_THROW_ON_ERROR);
         $this->assertShape($timezone, $weekdays);
+
+        $this->assertDepartment($changes['department_id'] ?? null);
 
         $update = array_intersect_key($changes, array_flip(['name', 'timezone', 'is_tenant_default', 'department_id', 'active']));
         if (array_key_exists('weekdays', $changes)) {
@@ -172,5 +176,12 @@ final class CalendarWriter
         }
 
         return $calendar;
+    }
+
+    private function assertDepartment(mixed $departmentId): void
+    {
+        if ($departmentId !== null && ! OwnRow::exists('departments', $departmentId)) {
+            throw new InvalidArgumentException('unknown department');
+        }
     }
 }
