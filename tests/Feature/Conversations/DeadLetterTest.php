@@ -110,6 +110,22 @@ function parkPoison(array $raw, ?string $claimant = null): MessageDeadLetter
 
 // ── The ×3 contract and the park ─────────────────────────────────────────────
 
+test('a message whose every try ends in a deadlock is parked with its payload, and nothing of it is half stored', function () {
+    $tenant = deadLetterFixture();
+    commitFixtures();
+    try {
+        deadlocksAt('insert into "messages"', 3); // one try of the job is three tries of the transaction
+        $letter = parkPoison(healthyRaw(77));
+
+        expect($letter->payload)->toEqual(healthyRaw(77))
+            ->and($letter->error_message)->toContain('deadlock')
+            ->and(Message::query()->count())->toBe(0)
+            ->and(DB::table('conversations')->count())->toBe(0);
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+});
+
 test('FS-05: tries is exactly 3 — the crash-loop budget is a frozen contract', function () {
     expect((new NormalizeInbound('fakechan', 'bot-1', []))->tries)->toBe(3);
 });

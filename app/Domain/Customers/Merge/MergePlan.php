@@ -10,7 +10,7 @@ use InvalidArgumentException;
 /**
  * THE CONSEQUENCES, from live queries at confirm time (FR-11's step 3;
  * inherited row 6's law: the checklist is server-computed from the SAME
- * queries the merge executes — never a second engine). The saga executes
+ * queries the merge executes — never a second engine). The merge executes
  * exactly this plan; the confirm step renders exactly this plan; AC-03's
  * snapshot is built from exactly this plan. One brain.
  *
