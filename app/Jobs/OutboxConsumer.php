@@ -7,6 +7,7 @@ namespace App\Jobs;
 use App\Support\Tenancy\TenantAware;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Log;
 
 /**
  * ADR 0011's consumer contract, as a TYPE rather than a convention.
@@ -37,6 +38,16 @@ abstract class OutboxConsumer implements ShouldQueue
 
     /** The Horizon family this consumer runs on (Doc 01's per-family supervisors). */
     abstract protected function queueFamily(): string;
+
+    /**
+     * The event came late and something newer already decided: nothing is done, and one line says so.
+     *
+     * @param  array<string, string>  $about  whose event it was: ids, never content
+     */
+    protected function overtaken(string $event, array $about): void
+    {
+        Log::info('outbox.event_overtaken', ['event_id' => $this->eventId, 'event' => $event, 'consumer' => class_basename($this)] + $about);
+    }
 
     /** Seconds the queue holds the job back. Only a consumer whose spec names a wait has one. */
     protected function delaySeconds(): ?int
