@@ -384,9 +384,23 @@ Red then green for this round (local; outputs in `last-round-server.txt`, `last-
   - `make gates` (alone): **17 passed, 0 failed, 0 skipped**. Pint PASS, PHPStan "No errors", ESLint 0 errors, vue-tsc clean.
   - Browser: the three reply files **118 passed, 0 failed**; `ai-copilot.spec.ts` + `inbox-store-recovery.spec.ts` +
     `inbox-customer-switch.spec.ts` **16 passed**. The other browser files were not run here; GitHub's Stage 4 runs them.
-- Not proven by a test: that the lock in the draft door (S4) keeps a reply and a draft save apart when they arrive at
-  the same moment — it is read in the code; a test would need two connections at once. The browser test S-4 proves
-  what the closing page sends; that the server then stores nothing is the Pest test.
+- **Added afterwards, two commits that touch only tests (2026-12-30; `lock-and-test-order.txt`):**
+  - The lock in the draft door (S4) now has its test, with two database sessions at once (`ComposerEndpointTest`,
+    "the draft door's lock", the pattern of `IdempotencyKeyRaceTest`): a draft save that names the key of a reply WAITS
+    while that reply is being written and then stores nothing; a reply WAITS for a draft save that holds its key and
+    then clears the draft. With the lock line removed, the first test fails. The second test passes with and without
+    that line, so only the first one proves it. Not proven: the same with two real browsers.
+  - One browser test was unstable on GitHub on the earlier commit `b3fd384` (Stage 4 of one of its two runs:
+    653 passed, 1 skipped, 1 unstable — `inbox-offline.spec.ts:232`, FR-30). Cause: the offline golden test before it
+    ended with a draft in the reply box. With this change a send clears only the draft of the sent text, so that draft
+    stayed and was loaded into the reply box while the next test was typing. The golden test now empties the box at its
+    end and waits until the server has cleared the draft; no assertion changed. Not proven: that this was the only
+    cause — the failure did not show on this machine before or after.
+  - Joined with main `1a4b998` before the last runs. On that state, one after the other: the two server files above
+    with main's two "not found" files **61 passed**; `pest --list-tests` **3215 listed**; the three reply browser files
+    **118 passed, 0 failed**; `make gates` (alone) **17 passed, 0 failed, 0 skipped**; Pint, PHPStan, ESLint (0 errors),
+    vue-tsc clean. **Not run on this state here:** `pest --exclude-group=soak` as a whole (GitHub's Stage 3 runs it) and
+    the other browser files (GitHub's Stage 4).
 - Joined with main three times in this round (`8297ee1`, `8c59308`, `66ffa99`). Main's own change to
   `resources/js/lib/offline.ts` (the build id, merged there) is kept as it is.
 
