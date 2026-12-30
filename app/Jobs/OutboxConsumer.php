@@ -6,7 +6,9 @@ namespace App\Jobs;
 
 use App\Support\Tenancy\TenantAware;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -38,6 +40,13 @@ abstract class OutboxConsumer implements ShouldQueue
 
     /** The Horizon family this consumer runs on (Doc 01's per-family supervisors). */
     abstract protected function queueFamily(): string;
+
+    /** The events of this name that were published after this one; the caller says about what. */
+    protected function newer(string $event): Builder
+    {
+        return DB::table('outbox')->where('name', $event)
+            ->where('id', '>', fn (Builder $own): Builder => $own->from('outbox')->where('event_id', $this->eventId)->select('id'));
+    }
 
     /**
      * The event came late and something newer already decided: nothing is done, and one line says so.

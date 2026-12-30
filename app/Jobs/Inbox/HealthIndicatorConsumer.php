@@ -7,7 +7,6 @@ namespace App\Jobs\Inbox;
 use App\Domain\Inbox\Health\ChannelHealthState;
 use App\Domain\Inbox\Realtime\ViewDeltaPusher;
 use App\Jobs\OutboxConsumer;
-use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -45,9 +44,7 @@ final class HealthIndicatorConsumer extends OutboxConsumer
         $payload = json_decode($event->payload, true, 16, JSON_THROW_ON_ERROR);
 
         // The newest change of this channel decides; it has an event of its own.
-        $newer = DB::table('outbox')->where('id', '>', fn (Builder $own): Builder => $own->from('outbox')->where('event_id', $this->eventId)->select('id'))
-            ->where('name', $event->name)->whereRaw("payload->>'channel' = ? AND payload->>'channel_ref_id' = ?", [$payload['channel'], $payload['channel_ref_id']]);
-        if ($newer->exists()) {
+        if ($this->newer($event->name)->whereRaw("payload->>'channel' = ? AND payload->>'channel_ref_id' = ?", [$payload['channel'], $payload['channel_ref_id']])->exists()) {
             $this->overtaken($event->name, ['channel_ref_id' => $payload['channel_ref_id']]);
 
             return;

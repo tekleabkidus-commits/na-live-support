@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
  * webchat channel — a ref naming no widget row writes nothing, so no channel
  * literal is needed (N-20). Lands on the CURRENT day's counters row (C2's day
  * bucket, from the DB clock at the tenant's display timezone). C-09: the
- * same status re-applied is the same row.
+ * same status re-applied is the same row; a change that a newer one has settled does nothing.
  */
 final class ChannelHealthConsumer extends OutboxConsumer
 {
@@ -48,6 +48,12 @@ final class ChannelHealthConsumer extends OutboxConsumer
             return;
         }
 
+        // The newest change of this widget decides; it has an event of its own.
+        if ($this->newer($event->name)->whereRaw("payload->>'channel_ref_id' = ?", [$ref])->exists()) {
+            $this->overtaken($event->name, ['channel_ref_id' => $ref]);
+
+            return;
+        }
         $tz = $settings->get('tenant.display_timezone');
         $tz = is_string($tz) && $tz !== '' ? $tz : 'UTC';
         /** @var object{day: string} $bucket */
