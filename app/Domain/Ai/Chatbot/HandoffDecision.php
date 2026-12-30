@@ -129,6 +129,11 @@ final class HandoffDecision
         });
     }
 
+    /**
+     * For the agent, never for the customer. OPEN (the owner decides): no kill switch stops this call, so with
+     * every surface OFF a model still writes it. This is the one place: name a SwitchScope in the call
+     * below, and the fixed text at the end takes over.
+     */
     private function summary(Conversation $conversation, string $language, string $reason): string
     {
         $recent = DB::table('messages')
