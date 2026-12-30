@@ -13,10 +13,13 @@ use App\Domain\Tickets\Spam\SpamTicket;
 use App\Domain\Tickets\Transitions\TicketStatus;
 use App\Domain\Tickets\Transitions\TicketTransitionService;
 use App\Domain\Tickets\Transitions\TransitionContext;
+use App\Jobs\Tickets\TicketReopenConsumer;
 use App\Models\Conversation;
 use App\Models\Ticket;
 use App\Models\User;
+use Illuminate\Contracts\Queue\Job;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /*
@@ -70,6 +73,24 @@ function moveTo(Ticket $ticket, TicketStatus ...$path): void
 function theCustomerWritesIn(Conversation $chat): void
 {
     runReopenConsumer(reopenSeedEvent($chat, reopenCustomerMessage((string) $chat->getAttribute('tenant_id'), $chat->identifier())));
+}
+
+/** The scheduler's own command finds what no job looked at. Everything is committed; the caller cleans up. */
+function sweepOnce(string $tenantId): string
+{
+    Cache::flush();
+    asPlatformWorker(static fn (): int => Artisan::call('conversations:ticketless-sweep'));
+    $said = Artisan::output();
+    bindTenant($tenantId);
+
+    return $said;
+}
+
+function writtenSecondsAgo(string $message, int $seconds): void
+{
+    $platform = DB::connection('pgsql_platform');
+    $platform->update("UPDATE messages SET body = '[FIXTURE] I wait', created_at = now() - make_interval(secs => ?) WHERE id = ?", [$seconds, $message]);
+    $platform->update('UPDATE conversations c SET last_customer_message_at = m.created_at FROM messages m WHERE m.id = ? AND c.id = m.conversation_id', [$message]);
 }
 
 it('FR-08: solved, and the customer writes again — the same ticket is open again and holds its chat', function (TicketStatus ...$path): void {
@@ -199,6 +220,79 @@ it('tickets:free-ended-slots: the dry run counts and changes nothing; the real r
             ->and($look->table('audit_log')->where('tenant_id', $tenantId)->where('action_key', 'conversation.slot_freed')->pluck('entity_id')->all())->toBe([$stuck]);
         asPlatformWorker(fn (): int => Artisan::call('tickets:free-ended-slots', ['--dry-run' => true]));
         expect(Artisan::output())->toContain('0 chat(s) in all');
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+});
+
+it('FR-08: the customer wrote while the ticket was open, and a person ended it without an answer - neither the sweep nor a later try of the job opens it again', function (TicketStatus ...$path): void {
+    $s = chatMarkedByAMerge();
+    $tenantId = (string) $s['chat']->getAttribute('tenant_id');
+    registerFakeChannel();
+    switchAiOff();
+    $message = reopenCustomerMessage($tenantId, $s['chat']->identifier());
+    $event = reopenSeedEvent($s['chat'], $message);
+    moveTo($s['ticket'], TicketStatus::Open, ...$path);
+    commitFixtures();
+    try {
+        writtenSecondsAgo($message, 300);
+        expect(sweepOnce($tenantId))->toContain('0 message(s) not handed over');
+
+        $again = Mockery::mock(Job::class);
+        $again->shouldReceive('attempts')->andReturn(2);
+        app()->call([(new TicketReopenConsumer($event))->setJob($again), 'handle']);
+
+        expect(DB::table('tickets')->where('conversation_id', $s['chat']->identifier())->pluck('status', 'id')->all())
+            ->toBe([$s['ticket']->identifier() => end($path)->value]);
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+})->with(['solved' => [TicketStatus::Resolved], 'closed' => [TicketStatus::Resolved, TicketStatus::Closed]]);
+
+it('tickets:free-ended-slots, then the sweep: a message of the last 24 hours that the held slot kept away gets its ticket opened again, once', function (): void {
+    $s = chatMarkedByAMerge();
+    [$tenantId, $chat, $ticket] = [(string) $s['chat']->getAttribute('tenant_id'), $s['chat']->identifier(), $s['ticket']->identifier()];
+    registerFakeChannel();
+    switchAiOff();
+    moveTo($s['ticket'], TicketStatus::Open, TicketStatus::Resolved);
+    DB::table('conversations')->where('id', $chat)->update(['open_ticket_id' => $ticket]); // as it was left before
+    $message = reopenCustomerMessage($tenantId, $chat);
+    reopenSeedEvent($s['chat'], $message);
+    commitFixtures();
+    try {
+        DB::connection('pgsql_platform')->update("UPDATE tickets SET resolved_at = now() - interval '1 hour' WHERE id = ?", [$ticket]);
+        writtenSecondsAgo($message, 300);
+        sweepOnce($tenantId);
+        expect($s['ticket']->refresh()->status())->toBe(TicketStatus::Resolved); // the held slot stops the job
+
+        asPlatformWorker(static fn (): int => Artisan::call('tickets:free-ended-slots'));
+        bindTenant($tenantId);
+        expect(sweepOnce($tenantId))->toContain('1 message(s) not handed over')
+            ->and(sweepOnce($tenantId))->toContain('0 message(s) not handed over');
+
+        expect($s['ticket']->refresh()->status())->toBe(TicketStatus::Open)
+            ->and(slotOf($s['chat']))->toBe($ticket)
+            ->and(DB::table('tickets')->where('conversation_id', $chat)->count())->toBe(1);
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+});
+
+it('FS-05: the nightly look finds a second open ticket beside the one a merge marked, and no fault in a split', function (): void {
+    $s = chatMarkedByAMerge();
+    [$tenantId, $chat] = [(string) $s['chat']->getAttribute('tenant_id'), $s['chat']->identifier()];
+    $message = reopenCustomerMessage($tenantId, $chat);
+    app(App\Domain\Tickets\Split\SplitTicket::class)->split($s['ticket'], [$message], $s['actor']);
+    commitFixtures();
+    try {
+        expect(asPlatformWorker(static fn (): int => Artisan::call('tickets:invariant-audit')))->toBe(0, Artisan::output());
+
+        DB::connection('pgsql_platform')->table('tickets')->insert([
+            'id' => (string) Illuminate\Support\Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $chat, 'customer_id' => $s['chat']->customer_id,
+            'number' => random_int(1, 2_000_000_000), 'status' => 'open', 'priority' => 'normal', 'source' => 'agent',
+        ]);
+        expect(asPlatformWorker(static fn (): int => Artisan::call('tickets:invariant-audit')))->toBe(1)
+            ->and(Artisan::output())->toContain('1 conversation(s) with duplicate open-family');
     } finally {
         cleanupTenants([$tenantId]);
     }

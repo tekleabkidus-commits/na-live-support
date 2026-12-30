@@ -926,6 +926,8 @@ show nothing. The time of NFR-02 at the formal size stays with Doc 19.
 - **A new ticket takes the chat first and then its number**, like a split. Before, the two could wait for each other.
 - **The ticket that a merge marked as linked work keeps the slot of its chat** ("one open ticket", Doc 06 FR-10), gives it
   back when it ends, and is reopened by a new message like any other ticket. Only the child of a split has no slot.
+  The search for messages without a ticket (`TicketlessSweep`) and the nightly look at double tickets (`TicketInvariantAudit`)
+  follow the same rule: linked work with an origin is a split, linked work without one is the ticket of its chat.
 - **`tickets:free-ended-slots`** frees the slot of chats whose slot names a ticket that has ended. `--dry-run` only counts.
   Nothing starts it by itself. Each freed slot has its audit entry (`conversation.slot_freed`).
 
@@ -933,7 +935,8 @@ show nothing. The time of NFR-02 at the formal size stays with Doc 19.
 unlink with a lost COMMIT, a lost connection, the limits, a chat held by somebody else, a second session that wants the same
 rows; a ticket made while the chat moves; a message that waits for each of the three, in a new
 chat and in a known one; the second click), `DeadlockIsTriedAgainTest` (the unlink), `MergeUndoTest` (the
-pins), `SlotAfterMergeTest`. In `RgOverrideAlwaysLandsTest` three stops moved (in two tests, for "the ticket"): the other
+pins), `SlotAfterMergeTest` (with the sweep). In `ReturningCustomerTest` the linked work has an origin now, as every split has. In
+`RgOverrideAlwaysLandsTest` three stops moved (in two tests, for "the ticket"): the other
 session takes the number first and then the chat, and both tests stop at the claim of the chat instead of at the number,
 because the chat is the first lock now; what they check is unchanged.
 
