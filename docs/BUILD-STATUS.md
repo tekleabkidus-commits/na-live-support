@@ -798,6 +798,30 @@ again and changed back. That is why the line does not promise "pressing Send aga
 - Not covered: the first script itself (named in the page's HTML), and a click inside the application that leads to a page whose script
   does not load: that click still does nothing.
 
+## LAUNCH PREP — AN EVENT THAT COMES LATE FOLLOWS WHAT IS TRUE NOW (2026-12-30; CLAUDE.md C-09, Doc 11 FR-07/FR-16/BR-02, Doc 12 FR-14 to FR-17, Doc 16 T-05, Doc 07 FR-21; not a document close-out)
+
+Events can arrive late, twice or in another order (C-09). These consumers now ask whether something newer has settled the matter:
+
+| Consumer | When its event comes late |
+|---|---|
+| `SlaLifecycleConsumer` | the clocks end the same as in the right order; only the ticket's present priority counts; one change of a ticket's clocks at a time (an advisory lock per ticket) |
+| `TicketTransferredRouter` | routes only when the ticket is still in that department; keeps the queue that the transfer named; no transfer event takes a ticket out of the gambling-help queue (N-11) |
+| `RescueConsumer` | the newest loss or return of the agent decides |
+| `TicketResolvedSms` | is sent only while the ticket is resolved |
+| `HealthIndicatorConsumer`, `ChannelHealthConsumer` | the newest change of a channel decides what the inbox light and the widget's Health tab show |
+| `ListProjectorConsumer`, bells only | "assigned to you" and "the reply window closes" ring only while they are true |
+| `AiOutcomeEnrichmentConsumer` | the newest of resolved and reopened decides |
+
+Such an event writes one log line, `outbox.event_overtaken` (ids only). No setting, no migration, no event ledger.
+"Not spam", reopen and unmerge in a chat that has a newer open ticket answer 422 with the existing sentence, and the page shows it.
+
+**Proof.** 48 PHP tests and one browser test fail on the code before and pass now (`LateSlaEventTest`, `LateRoutingEventTest`,
+`LateBellTest`, `LateOutcomeTest`, new cases in five other files). Each guard was taken out once and a test turned red. Full suite in this session, after
+joining main at `754a1117`: 3,830 listed, 3,818 passed, 12 skipped; `make gates` 17 of 17.
+
+**Known limits.** An SMS that already waits for the end of the quiet hours is not looked at again. Other refusals of the three
+buttons still only reload the page.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
@@ -1682,10 +1706,8 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
 
 **KNOWN LIMITS — found, NOT fixed here**
 - **A lost `TicketReopenConsumer` job:** repaired on 2026-12-30, see "A customer who comes back is found again".
-- **`TicketReopenConsumer` and the retarget step of `SlaLifecycleConsumer` decide from the current state.** A copy of an
-  event that arrives long after the first can decide differently (for example reopen a ticket that was solved in between).
-  A repair by comparing times does not work as it stands: the solve time is the real clock, a message's time is the start
-  of its transaction. It needs its own decision.
+- **`TicketReopenConsumer` and the retarget step of `SlaLifecycleConsumer`, when their event comes long after the first copy:**
+  repaired on 2026-12-30, see "A customer who comes back is found again" and "An event that comes late follows what is true now".
 - **A reply untouched for more than 24 hours and in no lane stays "Queued".** `LaneRepair` does not send it, so that a
   customer does not get a very old answer. Nothing marks it failed.
 - **A job the queue accepted and then lost** is repaired only for a customer's message without a
