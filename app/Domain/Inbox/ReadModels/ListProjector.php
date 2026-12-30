@@ -41,6 +41,11 @@ use Illuminate\Support\Str;
  */
 final class ListProjector
 {
+    /** Advisory-lock namespaces: "tklr" (one ticket's row and lists) and "cust" (one customer's group flags). */
+    public const TICKET_LOCK = 0x746B6C72;
+
+    private const CUSTOMER_LOCK = 0x63757374;
+
     public function __construct(
         private readonly TicketListItems $items,
         private readonly ViewZsets $zsets,
@@ -142,15 +147,32 @@ final class ListProjector
         }
     }
 
-    /** Recompute one ticket's row and re-evaluate every membership it touches. */
+    /**
+     * Recompute one ticket's row and re-evaluate every membership it touches.
+     *
+     * ONE WORKER AT A TIME per ticket, from the first read to the last list (ListLock): of two
+     * that read the ticket at different moments, the later one also writes later. Nobody holds
+     * two ticket locks: the siblings' turn comes after this ticket's lock is given back, so
+     * there is no order in which two workers could block each other.
+     */
     public function recomputeTicket(string $ticketId, bool $withGroup = true): void
+    {
+        $siblings = ListLock::hold(self::TICKET_LOCK, $ticketId, fn (): array => $this->recomputeAlone($ticketId, $withGroup));
+
+        foreach ($siblings as $siblingTicketId) {
+            $this->recomputeTicket($siblingTicketId, withGroup: false);
+        }
+    }
+
+    /** @return list<string> the customer's other tickets whose flags changed: their views are synced next */
+    private function recomputeAlone(string $ticketId, bool $withGroup): array
     {
         /** @var object{assignee_id: string|null}|null $before */
         $before = DB::table('ticket_list_items')->where('ticket_id', $ticketId)->select('assignee_id')->first();
 
         $row = $this->items->recompute($ticketId);
         if ($row === null) {
-            return;
+            return [];
         }
 
         // Doc 05 EC-04 (the closing row, step 9): the customer-group flags —
@@ -160,14 +182,13 @@ final class ListProjector
         // deltas below carry fresh flags; siblings whose flags flipped are
         // re-synced WITHOUT re-grouping (the depth guard — a group of N needs
         // exactly one group pass).
+        $siblings = [];
         if ($withGroup) {
-            foreach ($this->recomputeCustomerGroup($row) as $siblingTicketId) {
-                $this->recomputeTicket($siblingTicketId, withGroup: false);
-            }
+            $siblings = $this->recomputeCustomerGroup($row);
             /** @var ListItemRow|null $reread */
             $reread = DB::table('ticket_list_items')->where('ticket_id', $ticketId)->first();
             if ($reread === null) {
-                return;
+                return [];
             }
             $row = $reread;
         }
@@ -264,6 +285,8 @@ final class ListProjector
         // A follower REMOVAL is synced when its event names the user (below);
         // recompute alone cannot know who left, and scanning every user's set
         // would be the stampede T-01 forbids.
+
+        return $siblings;
     }
 
     /**
@@ -275,14 +298,29 @@ final class ListProjector
      * badged row whose conversation is not the freshest. Returns the SIBLING
      * ticket ids whose flags changed (the caller re-syncs their views).
      *
+     * The flags belong to the whole group, so the customer has a lock of its own, always
+     * taken AFTER a ticket's and never the other way round. One ticket alone needs none.
+     *
      * @param  ListItemRow  $row
      * @return list<string>
      */
     private function recomputeCustomerGroup(object $row): array
     {
-        if ($row->customer_id === null) {
+        $customerId = $row->customer_id;
+        if ($customerId === null || (! $row->dual_channel && ! $row->older_channel_activity
+            && DB::table('ticket_list_items')->where('customer_id', $customerId)->where('ticket_id', '!=', $row->ticket_id)->doesntExist())) {
             return [];
         }
+
+        return ListLock::hold(self::CUSTOMER_LOCK, $customerId, fn (): array => $this->writeGroupFlags($row));
+    }
+
+    /**
+     * @param  ListItemRow  $row
+     * @return list<string>
+     */
+    private function writeGroupFlags(object $row): array
+    {
 
         /** @var list<object{ticket_id: string, conversation_id: string, status: string, last_activity_at: string|null, dual_channel: bool, older_channel_activity: bool}> $group */
         $group = DB::table('ticket_list_items')
