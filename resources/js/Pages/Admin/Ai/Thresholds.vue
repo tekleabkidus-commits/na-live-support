@@ -29,7 +29,6 @@ type Flip = {
     at: string;
     from: string;
     to: string;
-    conversation_id: string | null;
 };
 const KEYS = ['auto_resolve_min', 'handoff_below', 'spam_min', 'rg_min'] as const;
 type Key = (typeof KEYS)[number];

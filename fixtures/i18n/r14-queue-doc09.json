@@ -670,6 +670,13 @@
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
     },
     {
+      "key": "ai.backoffice.decisions_scoped",
+      "am": "እዚህ የተዘረዘሩት በእርስዎ ወሰን ውስጥ ያሉ ውሳኔዎች ብቻ ናቸው።",
+      "en": "Only decisions in your scope are listed here.",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
+    },
+    {
       "key": "ai.backoffice.decisions_title",
       "am": "የAI ውሳኔዎች",
       "en": "AI decisions",
