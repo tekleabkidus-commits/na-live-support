@@ -230,6 +230,7 @@ return [
                 'notify' => 'Name at least one user or role before saving.', 'send_sms_template' => 'Choose a template before saving.', 'webhook_out' => 'Choose a destination before saving.',
                 'run_ai_task' => 'Choose a task before saving.', 'escalate' => 'Write the reason before saving.', 'suppress' => 'Write the reason before saving.',
             ],
+            'card_value_missing' => 'This action has no value. Write one before saving. For an empty value, remove the action and add it again.',
             'card_unknown_field' => 'This action has a field that does not belong to it (:field). Remove the action and add it again.',
             'webhook_destination_help' => 'Destinations are the admin-managed allowlist; a URL cannot be typed here (SEC-02).',
             'destinations_title' => 'Webhook destinations',

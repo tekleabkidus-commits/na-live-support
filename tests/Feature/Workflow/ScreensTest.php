@@ -124,8 +124,9 @@ it('rules: a card with a wrong or a missing field answers 422 and names the fiel
 
     $fields = $as()->get('https://localhost/admin/workflow/rules/'.$ruleId)->viewData('page')['props']['action_fields'];
     expect(array_keys($fields))->toEqualCanonicalizing(App\Domain\Automation\Actions\ActionRegistry::TYPES)
-        ->and($fields['set_priority'])->toBe(['required' => ['priority'], 'one_of' => []])
-        ->and($fields['assign'])->toBe(['required' => [], 'one_of' => ['queue_id', 'assignee_id']])
+        ->and($fields['set_priority'])->toBe(['required' => ['priority'], 'one_of' => [], 'present' => []])
+        ->and($fields['assign'])->toBe(['required' => [], 'one_of' => ['queue_id', 'assignee_id'], 'present' => []])
+        ->and($fields['set_custom_field'])->toBe(['required' => ['key'], 'one_of' => [], 'present' => ['value']])
         ->and(array_keys((array) __('workflow.ui.rules.card_missing', [], 'en')))->toEqualCanonicalizing(array_keys($fields))
         ->and(array_keys((array) __('workflow.ui.rules.card_missing', [], 'am')))->toEqualCanonicalizing(array_keys($fields));
 });

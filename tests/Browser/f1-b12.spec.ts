@@ -351,6 +351,75 @@ test.describe('B9-S06 — the rule editor', () => {
         expect(sent).toBe(1);
     });
 
+    test('§F F06: the first click on Save counts, also when leaving the field moves the page; a refusal stays with its card; the blocked line goes with the problem; a card without its value says so', async ({
+        page,
+    }) => {
+        await login(page);
+        await page.setViewportSize(V1440);
+        const id = await ensureRule(page, '[F1] first click proof');
+        await page.goto(`/admin/workflow/rules/${id}`);
+        await page.getByTestId('wf-action-add').selectOption('add_note');
+        await page.getByTestId('wf-action-add').selectOption('add_note');
+        const cards = page.locator('.wf-acards .wf-acard');
+        const count = await cards.count();
+        const [first, last] = [cards.nth(count - 2), cards.nth(count - 1)];
+        await first.locator('input').fill('[F1] first');
+        const save = page.getByTestId('wf-save-draft-bar');
+        await save.click();
+        await expect(page.getByTestId('wf-refusal')).toContainText('Cannot save yet');
+
+        // The field is left by the click itself: the red lines go, and all below them moves up.
+        const door = `**/admin/workflow/rules/${id}`;
+        const sent: { actions: Record<string, unknown>[] }[] = [];
+        let answer: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => (answer = resolve));
+        await page.route(door, async (route) => {
+            if (route.request().method() !== 'POST') return route.continue();
+            const body = route.request().postDataJSON() as { actions: Record<string, unknown>[] };
+            sent.push(structuredClone(body));
+            body.actions[count - 1] = { ...body.actions[count - 1], level: 'high' };
+            await held;
+            return route.continue({ postData: JSON.stringify(body) });
+        });
+        await last.locator('input').click();
+        await page.keyboard.type('[F1] last');
+        const box = (await save.boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height - 3);
+        await page.mouse.down();
+        await page.waitForTimeout(80);
+        await page.mouse.up();
+        await expect.poll(() => sent.length).toBe(1);
+        expect(sent[0]!.actions[count - 1]!.body).toBe('[F1] last');
+
+        // While the door thinks, the card is moved: the refusal is about that card, not about its old place.
+        await last.getByRole('button', { name: 'Move action up' }).click();
+        await expect(first.locator('input')).toHaveValue('[F1] last');
+        answer();
+        await expect(first).toContainText('has a field that does not belong to it (level)');
+        await expect(last).not.toContainText('has a field that does not belong');
+        await expect(page.getByTestId('wf-refusal')).toContainText('Cannot save yet');
+        await first.getByRole('button', { name: 'Remove' }).click();
+        await expect(page.getByTestId('wf-refusal')).toHaveCount(0);
+
+        // An old card without its value (a custom field): the text asks for the value, not for the field.
+        await page.unroute(door);
+        await page.route(door, (route) =>
+            route.request().method() === 'POST'
+                ? route.fulfill({
+                      status: 422,
+                      contentType: 'application/problem+json',
+                      body: JSON.stringify({
+                          code: 'validation_failed',
+                          detail: 'fixture',
+                          errors: { [`actions.${count - 2}.value`]: ['field_missing'] },
+                      }),
+                  })
+                : route.continue(),
+        );
+        await save.click();
+        await expect(cards.nth(count - 2)).toContainText('This action has no value.');
+    });
+
     test('§F F07 + F08: the dry-run drawer (event picker, truth badges with the evaluated value, per-action would-run, guards, zero side effects); save-as-draft keeps the active revision and shows the banner; the activate dialog names the atomic swap and the dry-run nudge; Cancel changes nothing', async ({
         page,
     }) => {

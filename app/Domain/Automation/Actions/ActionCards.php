@@ -86,13 +86,14 @@ final class ActionCards
     /**
      * What the editor asks for before it saves; the check above stays the judge.
      *
-     * @return array<string, array{required: list<string>, one_of: list<string>}>
+     * @return array<string, array{required: list<string>, one_of: list<string>, present: list<string>}>
      */
     public static function forEditor(): array
     {
         return array_map(static fn (array $grammar): array => [
             'required' => $grammar['required'] ?? [],
             'one_of' => $grammar['one_of'] ?? [],
+            'present' => $grammar['present'] ?? [],
         ], self::GRAMMAR);
     }
 
