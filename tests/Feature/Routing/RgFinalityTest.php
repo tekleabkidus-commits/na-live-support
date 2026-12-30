@@ -36,6 +36,9 @@ it('BR-02 table: no rule, boost, strategy, bulk action, AI suggestion, rule-tran
     'ai_suggestion' => Diversion::AiSuggestion,
     'rule_transfer' => Diversion::RuleTransfer,
     'automation' => Diversion::Automation,
+    'manual_transfer' => Diversion::ManualTransfer,
+    'merge' => Diversion::Merge,
+    'restructure' => Diversion::Restructure,
 ]);
 
 it('BR-02 exception, exactly as narrow as drawn: INDIVIDUAL manual reassign by RG-permitted staff only', function () use ($rgPermitted) {
