@@ -538,9 +538,9 @@ function statusEvent(string $eventId): void
     (new RescueConsumer($eventId))->handle(app(HeartbeatRescue::class), app(OrphanRescue::class), app(App\Domain\Routing\Reopen\CourtesyHold::class));
 }
 
-it('FR-16a: a supervisor who sets the lost agent to Away while the sweep is there does not end the flag', function (): void {
+it('FR-16a: a supervisor who sets the lost agent to Away while the sweep is there does not end the flag, and gets no new one', function (): void {
     [$tenantId, $payments, $admin, $agent, $ticket] = flaggedTicket();
-    rescueTicketHeldBy($payments, $agent, $admin);
+    $second = rescueTicketHeldBy($payments, $agent, $admin);
     app(RescueTimers::class)->arm($tenantId, HeartbeatRescue::KIND, $agent->identifier(), 1);
     $forced = false;
     DB::listen(function ($event) use (&$forced, $agent, $admin): void {
@@ -552,7 +552,8 @@ it('FR-16a: a supervisor who sets the lost agent to Away while the sweep is ther
 
     app(HeartbeatRescue::class)->visit($agent->identifier());
 
-    expect($forced)->toBeTrue()->and(app(RescueFlags::class)->live($ticket->identifier()))->not->toBeNull();
+    expect($forced)->toBeTrue()->and(app(RescueFlags::class)->live($ticket->identifier()))->not->toBeNull()
+        ->and(app(RescueFlags::class)->live($second->identifier()))->toBeNull(); // and nothing new is written
 });
 
 it('FR-16a: an old status event does not end the flag when a supervisor has set the agent to Away since', function (string $old): void {
