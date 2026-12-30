@@ -387,6 +387,23 @@ it('a supervisor run under an OFF puts nothing aside for later, and the two sent
     }
 });
 
+it('FR-17: the feed says what the scan compares with, and where the digest arrives', function (string $language, string $hour, string $days, array $gone): void {
+    // The scan itself is proven above: "usual at this hour" is the same hour of the last 7 days, divided by 7.
+    foreach (['anomaly_intent_body', 'anomaly_volume_body'] as $key) {
+        expect(__('ai.backoffice.'.$key, [], $language))->toContain($hour)->toContain($days);
+    }
+    expect(__('ai.backoffice.anomaly_sentiment_body', [], $language))->toContain($days)->not->toContain($hour);
+
+    // registries/notifications.php: notify.ai.digest goes to the bell, by default to nothing else.
+    $all = implode(' ', array_map(static fn (string $k): string => (string) __('ai.backoffice.'.$k, [], $language), ['anomaly_intent_body', 'anomaly_volume_body', 'digest_note']));
+    foreach ($gone as $word) {
+        expect($all)->not->toContain($word);
+    }
+})->with([
+    'English' => ['en', 'same hour', 'last 7 days', ['4-week', 'weekday', 'email']],
+    'Amharic' => ['am', 'ተመሳሳይ ሰዓት', '7 ቀናት', ['4-ሳምንት', 'የሳምንት ቀን', 'ኢሜይል']],
+]);
+
 it('the doors tell the agent the truth: the panel says it is off and starts no work, and a request answers with the card that says so — for this bot only', function (): void {
     [$tenant, $tenantId, , , $actor] = copilotScene();
     $driver = switchLookDriver();

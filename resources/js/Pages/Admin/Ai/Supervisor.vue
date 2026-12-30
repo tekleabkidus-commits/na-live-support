@@ -127,7 +127,7 @@ function hhmm(iso: string | null | undefined): string {
             <p v-if="!feed.length" class="ai-who">{{ t.feed_empty }}</p>
         </section>
 
-        <!-- J03: the daily digest — exactly six bullets, delivered here and by email -->
+        <!-- J03: the daily digest — exactly six bullets -->
         <section class="sv-sec" :aria-label="t.digest_title" data-testid="sv-digest">
             <div v-if="digest" class="sv-item sv-item-digest">
                 <div class="sv-ih">

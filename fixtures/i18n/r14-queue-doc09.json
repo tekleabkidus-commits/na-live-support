@@ -55,8 +55,8 @@
     },
     {
       "key": "ai.backoffice.anomaly_intent_body",
-      "am": "በዚህ መስኮት :current ውይይቶች ከ:baseline መነሻ ጋር (ተመሳሳይ የሳምንት ቀን፣ የ4-ሳምንት አማካይ)።",
-      "en": ":current conversations this window vs a baseline of :baseline (same weekday, 4-week average).",
+      "am": "በዚህ መስኮት :current ውይይቶች ከ:baseline መነሻ ጋር (ባለፉት 7 ቀናት በተመሳሳይ ሰዓት የነበረው አማካይ)።",
+      "en": ":current conversations this window vs a baseline of :baseline (average of the same hour over the last 7 days).",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
     },
@@ -69,8 +69,8 @@
     },
     {
       "key": "ai.backoffice.anomaly_sentiment_body",
-      "am": "ስሜት አሁን :current ከ:baseline መነሻ ጋር።",
-      "en": "Sentiment now :current vs a baseline of :baseline.",
+      "am": "ስሜት አሁን :current ከ:baseline መነሻ ጋር (ያለፉት 7 ቀናት አማካይ)።",
+      "en": "Sentiment now :current vs a baseline of :baseline (average of the last 7 days).",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
     },
@@ -83,8 +83,8 @@
     },
     {
       "key": "ai.backoffice.anomaly_volume_body",
-      "am": "በዚህ መስኮት :current ውይይቶች ከ:baseline መነሻ ጋር (ተመሳሳይ የሳምንት ቀን፣ የ4-ሳምንት አማካይ)።",
-      "en": ":current conversations this window vs a baseline of :baseline (same weekday, 4-week average).",
+      "am": "በዚህ መስኮት :current ውይይቶች ከ:baseline መነሻ ጋር (ባለፉት 7 ቀናት በተመሳሳይ ሰዓት የነበረው አማካይ)።",
+      "en": ":current conversations this window vs a baseline of :baseline (average of the same hour over the last 7 days).",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
     },
@@ -832,8 +832,8 @@
     },
     {
       "key": "ai.backoffice.digest_note",
-      "am": "ስድስት ነጥቦች፣ በአስተዳዳሪ ወሰን — እዚህና በኢሜይል ይደርሳል፣ በተቀባይ ቋንቋ።",
-      "en": "Six bullets, per manager scope — delivered here and by email, localized per recipient.",
+      "am": "ስድስት ነጥቦች፣ በአስተዳዳሪ ወሰን — እዚህ ይደርሳል፣ በተቀባይ ቋንቋ።",
+      "en": "Six bullets, per manager scope — delivered here, localized per recipient.",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
     },
