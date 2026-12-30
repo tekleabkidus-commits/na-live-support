@@ -114,6 +114,26 @@ $scenes = [
 
         return [];
     },
+    // The cache answers once and then never again, while the connection stays open: how long does the request wait?
+    'silent-cache' => static function (): array {
+        set_time_limit(30); // as Octane does for each worker (config/octane.php, max_execution_time)
+        $cache = Illuminate\Support\Facades\Redis::connection('volatile');
+        $answered = $cache->ping();
+        touch((string) getenv('FIXTURE_CUT_FILE').'.deaf');
+        usleep(300_000);
+        if (getenv('FIXTURE_NEW_ONES_ANSWER') === 'yes') {
+            unlink((string) getenv('FIXTURE_CUT_FILE').'.deaf'); // only the open connection is silent, for good
+        }
+        $began = hrtime(true);
+        $error = null;
+        try {
+            $cache->get('fixture:silent');
+        } catch (Throwable $e) {
+            $error = $e::class;
+        }
+
+        return ['answered' => (bool) $answered, 'error' => $error, 'seconds' => (hrtime(true) - $began) / 1e9];
+    },
     // A request that binds nobody: what did the one before it leave behind?
     'nobody' => static function () use ($read): array {
         $callbacks = static fn (string $name): int => count((array) (new ReflectionProperty(Illuminate\Database\Connection::class, $name))->getValue(DB::connection('pgsql')));

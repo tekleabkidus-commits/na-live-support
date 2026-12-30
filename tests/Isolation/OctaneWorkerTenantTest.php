@@ -15,8 +15,11 @@ use Symfony\Component\Process\Process;
 | So these tests start FrankenPHP with one worker (tests/Support/Database/octane-worker.php).
 */
 
-/** @param Closure(Closure(string, array<string, string>=): array<string, mixed>, string, string): void $scenes */
-function onARealWebWorker(Closure $scenes): void
+/**
+ * @param  Closure(Closure(string, array<string, string>=): array<string, mixed>, string, string): void  $scenes
+ * @param  array<string, string>  $env
+ */
+function onARealWebWorker(Closure $scenes, array $env = [], int $patience = 20): void
 {
     [$a, $b] = [createTenant()->identifier(), createTenant()->identifier()];
     commitFixtures();
@@ -28,10 +31,10 @@ function onARealWebWorker(Closure $scenes): void
         'APP_ENV' => 'testing', 'APP_KEY' => (string) config('app.key'), 'DB_DATABASE' => (string) $db['database'], 'LOG_CHANNEL' => 'stderr',
         // SEC-06 refuses plain HTTP: the test stands for the proxy in front, on the same machine.
         'TRUSTED_PROXIES' => '127.0.0.1',
-    ], timeout: 120);
+    ] + $env, timeout: 120);
     $server->start();
 
-    $ask = static fn (string $scene, array $query = []): array => (array) Http::timeout(20)
+    $ask = static fn (string $scene, array $query = []): array => (array) Http::timeout($patience)
         ->withHeaders(['X-Forwarded-Proto' => 'https'])->get("http://127.0.0.1:{$port}/octane-worker.php/scene/{$scene}", $query)->throw()->json();
     try {
         $first = null;
@@ -108,3 +111,37 @@ it('T-05: the clean-up at the start of a request opens no connection of its own'
 
     expect($atTheStart)->toBe(0);
 });
+
+it('ADR 0043: a web request does not wait longer than its own time for a cache that says nothing; a queue worker keeps the full minute', function (string $newOnesAnswer, float $atMost): void {
+    $port = random_int(32001, 34000);
+    $cutFile = sys_get_temp_dir().'/web-cache-'.$port;
+    $cache = config('database.redis.volatile');
+    $forwarder = new Process([PHP_BINARY, base_path('tests/Support/Network/tcp-relay.php'), (string) $port, (string) $cache['host'], (string) $cache['port'], $cutFile]);
+    $forwarder->setTimeout(120)->start();
+    $forwarder->waitUntil(static fn (string $type, string $said): bool => str_contains($said, 'listening'));
+
+    try {
+        onARealWebWorker(function (Closure $ask) use ($cutFile, $atMost): void {
+            $scene = rescue(fn () => $ask('silent-cache'), null, false);
+            @unlink($cutFile.'.deaf');
+
+            expect($scene)->not->toBeNull('the request got no answer in 45 seconds')
+                ->and($scene['answered'])->toBeTrue()
+                ->and($scene['error'])->toBe(RedisException::class)
+                ->and($scene['seconds'])->toBeGreaterThan(10.0)->toBeLessThan($atMost);
+        }, ['REDIS_VOLATILE_URL' => '', 'REDIS_VOLATILE_HOST' => '127.0.0.1', 'REDIS_VOLATILE_PORT' => (string) $port, 'FIXTURE_CUT_FILE' => $cutFile, 'FIXTURE_NEW_ONES_ANSWER' => $newOnesAnswer], patience: 45);
+    } finally {
+        $forwarder->stop(0);
+        foreach (glob($cutFile.'*') ?: [] as $file) {
+            unlink($file);
+        }
+    }
+
+    // This process is a console program, as every queue worker, the relay and the scheduler are.
+    foreach (['volatile', 'durable', 'horizon'] as $name) {
+        expect(Illuminate\Support\Facades\Redis::connection($name)->client()->getOption(Redis::OPT_READ_TIMEOUT))->toEqual(60.0);
+    }
+})->with([
+    'one connection is silent: one wait' => ['yes', 18.0],
+    'the whole cache is silent: the new connection waits as well' => ['no', 30.0],
+]);

@@ -1512,6 +1512,9 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
 - **Time limits:** 10 seconds to open a connection, 60 seconds for an answer (`REDIS_CONNECT_TIMEOUT`,
   `REDIS_READ_TIMEOUT`; defaults in `config/database.php`, live needs no new setting). For both, an empty value or zero is
   the default, never "no limit". Over TLS the first one includes the handshake, so it is well above a pause of some seconds.
+- **A web request waits 14 seconds at most for one answer** (`RenewingPhpRedisConnector::WEB_READ_SECONDS`; a smaller
+  `REDIS_READ_TIMEOUT` counts, a larger one does not). Octane's 30 seconds do not end a read that waits. Queue workers, the
+  relay and the scheduler keep the 60 seconds.
 - A client that is gone already is not opened again only to be closed.
 - When the client ended while a `WATCH` was open, the next transaction throws and is not run, also when a new client was
   made at once. (Nobody uses `WATCH`.)
@@ -1567,8 +1570,9 @@ PHP 8.4.29, phpredis 6.4.0): full suite again (same command, alone): 2961 run ag
 - A call made while the cache is away fails. When new connections are swallowed and not refused, the first call can take
   about 40 seconds to fail, the next ones 10 each (without a limit: 240 seconds). A call that is cut in the middle fails.
   Neither is repeated. A pause much longer than 10 seconds makes calls fail.
-- A connection that broke without a word within 2 seconds of its last good answer makes one call wait up to 60 seconds
-  and fail, as before this change.
+- A connection that broke without a word within 2 seconds of its last good answer makes one call wait and fail:
+  up to 14 seconds in a web request, up to 60 in a worker (as before this change). When the whole cache is silent, the
+  new connection waits as well: 28 seconds measured in a web request (one call). More such calls in one request add up.
 - Redis Cluster connections are not changed (none is configured). Reverb's own Redis client is not changed; it exists
   only with `REVERB_SCALING_ENABLED`, which is off.
 - `pipeline()` and `transaction()` without a callback, `subscribe()` and `psubscribe()` hand out or use the raw
