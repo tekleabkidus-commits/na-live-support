@@ -672,6 +672,25 @@ before: passive, no forced reload, typed text stays.
 fixed word "dev"; it now expects the id of the built files. Run once by hand: a changed manifest on the server, the banner after 18 s.
 **Not proven:** a real release on the live system. Output: `docs/evidence/build-id/`.
 
+## LAUNCH PREP — "LIVE UPDATES DELAYED" SAYS THE TRUTH IN MORE CASES (2026-12-30; Doc 07 FS-01, BR-01; not a document close-out)
+
+- **The banner also comes when the time of the last update is not known** (a new company, or a fast
+  cache that lost it). Then the database is asked whether a change has waited longer than 30 seconds;
+  the banner shows the time of the oldest one. No new text, no new table, no new setting.
+- **Everybody who looks at a list is told**, also a person who is Away or may only read. Their question
+  is no sign of presence and changes no status.
+- **It comes less often without a reason:** only kinds of events that the list worker really gets count
+  (`ConsumerRegistry` is the one list), and an event counts as late only after 30 seconds, also after a
+  quiet time.
+- **The browser drill of the relay** has a ticket of its own and waits until every earlier change has
+  arrived before it stops the relay. Its checks are the same as before.
+- Tests: `tests/Feature/Inbox/UpdatesWaitingTest.php`, `tests/Browser/inbox-status.spec.ts`,
+  `tests/Browser/relay-outage-drill.spec.ts`. Cost: 1 to 3 ms for one question, with 200,000 events.
+- **Known limits.** (1) If the time is not known AND the relay works AND only the list worker stands
+  still, the banner sees waiting ticket events, but not waiting messages. (2) While a worker catches up
+  after an outage, the banner is already gone, because the worker has just been at work. (3) A page that
+  is opened during an outage shows the banner at its first question, after up to 30 seconds.
+
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
 Owner ruling: go live with a Telegram-only MVP. Docs 15–17 are paused; the full browser battery and the load
