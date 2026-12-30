@@ -1117,12 +1117,13 @@ built) and "a connection that was given NO read time limit": red on phpredis 6.3
 before the change because the library closes the socket. 6.4.0 is the version of this image (now named in
 `docker/app/Dockerfile`) and of live. The Horizon "works again by itself" test was never red either.
 
-**Which numbers are from which state** (honest): everything on this branch joined with main `77353269`, head of the
-code commits. Full suite (GitHub Stage 3's command, every folder, run alone): 2899 run against 2899 listed; 2886 passed,
+**Which numbers are from which state** (honest). The state of today, joined with main `66ffa99f`: full suite (GitHub Stage 3's
+command, every folder, run alone) 3199 run against 3199 listed; 3185 passed, 14 skipped, 0 failed. `make gates` (alone) 17 of 17.
+PHPStan: no errors. Pint: pass. Earlier states: this branch joined with main `77353269`, head of the code commits then. Full suite (GitHub Stage 3's command, every folder, run alone): 2899 run against 2899 listed; 2886 passed,
 13 skipped, 0 failed. A first full run had 1 failure, `StackSmokeTest` "/up over TLS": the web-worker test's clean-up
 had deleted `public/frankenphp-worker.php`, which the stack's own app server needs; that deletion was taken out and the
 run repeated. `make gates` (alone): 17 of 17. PHPStan: no errors. Pint: pass.
-On the final state (joined with main `4d86e172`, image rebuilt with phpredis 6.4.0 named in the Dockerfile; it reports
+Then (joined with main `4d86e172`, image rebuilt with phpredis 6.4.0 named in the Dockerfile; it reports
 PHP 8.4.29, phpredis 6.4.0): full suite again (same command, alone): 2961 run against 2961 listed; 2947 passed,
 14 skipped, 0 failed. `make gates` (alone) 17 of 17; Pint pass. The 14th skip came in with main and skips itself.
 
