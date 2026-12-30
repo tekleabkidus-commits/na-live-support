@@ -139,6 +139,20 @@ it('a STOP that could not be written is taken when the gateway sends it again (N
     expect(DB::table('sms_optouts')->where('phone', '+251900005577')->count())->toBe(1);
 });
 
+it('a STOP that is taken a second time, because its mark was lost, writes nothing more', function (): void {
+    $doors = unsignedDoors();
+    $stop = ['from' => '251900005588', 'text' => 'STOP'];
+    gatewaySays($doors['mo'], $stop)->assertStatus(202)->assertJsonPath('opted_out', true);
+    Redis::connection('volatile')->del(webhookMarks($doors['tenant'])[0]);
+
+    gatewaySays($doors['mo'], $stop)->assertStatus(202)->assertJsonPath('opted_out', true);
+
+    bindTenant($doors['tenant']);
+    expect(DB::table('sms_optouts')->where('phone', '+251900005588')->count())->toBe(1)
+        ->and(DB::table('outbox')->where('name', 'sms.optout.added')->count())->toBe(1)
+        ->and(DB::table('audit_log')->where('action_key', 'sms.optout.added')->count())->toBe(1);
+});
+
 it('while the first try still runs, or died, a repeat is not told "accepted"; soon after it is taken', function (): void {
     $doors = unsignedDoors();
     $redis = Redis::connection('volatile');
@@ -153,7 +167,7 @@ it('while the first try still runs, or died, a repeat is not told "accepted"; so
     $redis->set($left[0], $left[1], 'EX', 60); // a killed process gives nothing back
 
     Queue::fake();
-    gatewaySays($doors['dlr'], DELIVERY_REPORT)->assertForbidden()->assertJsonPath('code', 'webhook_rejected');
+    gatewaySays($doors['dlr'], DELIVERY_REPORT)->assertStatus(503)->assertHeader('Retry-After', '60')->assertJsonPath('code', 'webhook_rejected');
     Queue::assertNothingPushed();
 
     $redis->del($left[0]); // its minute is over

@@ -60,6 +60,9 @@ use Symfony\Component\HttpFoundation\Response;
  * spent ONLY after the signature verifies, so an attacker without the secret
  * cannot burn a legitimate gateway's nonces out of the cache.
  *
+ * SPENT WHEN TAKEN (ADR 0049): the nonce is claimed here and marked "taken" when the door has answered below 500;
+ * a door that failed gives it back, and the gateway's next try is a first one.
+ *
  * CONSTANT-TIME POSTURE (ruling, decision 2): every comparison is
  * hash_equals, pinned by WebhookComparatorPinTest — an architecture pin,
  * honestly labeled: nanosecond memcmp timing is below measurement noise, so
@@ -152,7 +155,7 @@ final class VerifyWebhookSecret
 
         return match ($claim) {
             NonceClaim::First => $spend,
-            // Refused, never "accepted": nobody knows yet whether it will be taken. The gateway tries again.
+            // 503, never "accepted": nobody knows yet whether it will be taken. The gateway tries again.
             NonceClaim::Running => throw WebhookRejected::stillRunning(),
             NonceClaim::Taken => throw $replay(),
         };
