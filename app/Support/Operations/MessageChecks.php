@@ -35,16 +35,17 @@ final class MessageChecks
      * others wait longer than the second one, so nothing is over yet.
      *
      * Only what stood in front of a reply can hold it: a newer one that was sent proves that the
-     * lane went past it. A retry comes after two minutes at most, so one that nobody took up for
-     * five is lost like a queued one.
+     * lane went past it. The longest wait for a retry is ten minutes (FR-13), so such a reply
+     * waits for no good reason only when its own time for the next try is over.
      */
     private const WAITING_REPLIES = <<<'SQL'
         WITH waiting AS MATERIALIZED (
             SELECT t.id AS tenant_id, q.*, greatest(q.created_at, q.updated_at) AS since,
-                   greatest(q.created_at, q.updated_at, t.state_changed_at) < now() - make_interval(mins => :late) AS late
+                   greatest(q.created_at, q.updated_at, q.next_try, t.state_changed_at) < now() - make_interval(mins => :late) AS late
               FROM tenants t
              CROSS JOIN LATERAL (
                 SELECT m.conversation_id, m.created_at, m.updated_at,
+                       CASE WHEN m.delivery_state = 'failed_retryable' THEN (m.delivery_error->>'next_attempt_at')::timestamptz END AS next_try,
                        m.channel_meta->'split'->>'id' AS split_id, (m.channel_meta->'split'->>'index')::int AS split_index
                   FROM messages m
                  WHERE m.tenant_id = t.id AND m.direction = 'out' AND m.delivery_state IN ('queued', 'failed_retryable')
@@ -52,14 +53,14 @@ final class MessageChecks
                 OFFSET 0
              ) q
              WHERE t.state = 'active'
-               AND greatest(q.created_at, q.updated_at, t.state_changed_at) < now() - make_interval(mins => :soon_again)
+               AND greatest(q.created_at, q.updated_at, q.next_try, t.state_changed_at) < now() - make_interval(mins => :soon_again)
         ), judged AS (
         SELECT w.since, w.late, w.since > now() - interval '24 hours' AS recent, EXISTS (
                 SELECT 1 FROM messages p
                  WHERE p.tenant_id = w.tenant_id AND p.conversation_id = w.conversation_id
                    AND p.created_at > now() - interval '35 days' AND p.created_at <= w.since
                    AND p.direction = 'out' AND p.delivery_state NOT IN ('queued', 'delivered')
-                   AND p.updated_at > now() - CASE WHEN p.delivery_state = 'failed_final' AND p.channel_meta->'split' IS NOT NULL
+                   AND greatest(p.updated_at, CASE WHEN p.delivery_state = 'failed_retryable' THEN (p.delivery_error->>'next_attempt_at')::timestamptz END) > now() - CASE WHEN p.delivery_state = 'failed_final' AND p.channel_meta->'split' IS NOT NULL
                                                    THEN interval '11 minutes' ELSE interval '5 minutes' END) AS held
           FROM waiting w
           JOIN conversations c ON c.id = w.conversation_id AND c.tenant_id = w.tenant_id AND c.state <> 'blocked'

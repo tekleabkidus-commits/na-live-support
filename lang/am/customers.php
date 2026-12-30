@@ -19,6 +19,7 @@ return [
     'merge' => [
         'linked_work_note' => 'በደንበኛ ውህደት ምክንያት እንደ የተያያዘ ሥራ ተለይቷል — ሁለቱም መገለጫዎች ክፍት ጥያቄ ነበራቸው (የተፈቀደ ባለብዙ-ክፍት)።',
         'running' => 'ከእነዚህ መገለጫዎች አንዱ አሁን በመዋሃድ ወይም በመለያየት ላይ ነው። ከጥቂት ጊዜ በኋላ እንደገና ይሞክሩ።',
+        'not_done' => 'ውህደቱን አሁን ማከናወን አልተቻለም። ምንም ነገር አልተቀየረም። እባክዎ እንደገና ይሞክሩ።',
     ],
     'identity' => [
         // Doc 13 FR-07 / A-61 — the THIRD provenance label (Doc 08 BR-01 wording: asserted by the site, never established by the platform).

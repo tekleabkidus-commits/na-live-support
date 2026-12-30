@@ -1172,8 +1172,8 @@ entries:
       no sent->failed edge to take, so a late channel invalidation becomes a
       post_send_failed annotation instead. The sent->failed sabotage was pasted red
       then restored green (S20 step 4).
-      Recorded as not yet covered: the waits of 30 s, 2 min and 10 min by value, and the
-      seven same-state pairs.
+      The five waits by value: OutboundPipelineTest and OutageRetryTest.
+      Recorded as not yet covered: the seven same-state pairs.
   - ac_ref: "Doc04 AC-03"
     suite_path: tests/Feature/Conversations/LaneFifoTest.php
     type: automated

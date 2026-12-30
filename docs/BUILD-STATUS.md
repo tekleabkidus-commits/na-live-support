@@ -35,28 +35,34 @@ BUILT:        app/Domain/Ai/Pipeline/TicketlessSweep.php — the repair for mess
               looks at the message (also for gambling harm, beside an open ticket too) and hands over when no ticket is open.
               A ticket that ended after the message means that a person had it. Open linked work (FR-21) does not count
               as the ticket of the message.
-              app/Jobs/OutboxConsumer.php — a consumer of an event tries again at once, and then after 30 seconds.
-              app/Jobs/Tickets/TicketReopenConsumer.php — 8 tries in 55 seconds, one shortly before every try of
-              the hand-over, so that a ticket is reopened and not doubled (BR-05).
+              app/Jobs/Tickets/TicketReopenConsumer.php — 8 tries in about 10 seconds. The waits follow what real workers
+              do after they lost the database: one try stands shortly before every try of the hand-over, so that a ticket
+              is reopened and not doubled (BR-05). From its second try on the job does nothing when a ticket of the chat
+              ended after the message: a person had it. Every other consumer of an event keeps its three tries.
               No new dependency, setting, permission key, audit action, event or migration.
-PROVEN:       tests/Feature/Conversations/ReturningCustomerTest.php (44 tests), red first: 19 of 25, then 7 of 39, then 1 of 43.
-              Eight kinds of chat, each once without a loss and once through the repair, and the repair twice more.
-              31 deliberate breaks of the code each turned a test red. One more stays green: the older line that names
-              the company on a job that is sent again (the job takes the company from the context as well).
-              Real queue workers, AI off, all eight kinds: database away for 10 seconds: a person has the message after
-              11 to 38 seconds; both jobs lost: 63 to 64 seconds. One open ticket each.
-              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with
-              main 731733b3: 3,637 passed, 12 skipped, 0 failed = 3,649 run, the same number as listed.
-              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates on the
-              host after a build). No gate file changed. Not run here: the browser files and the 3 soak tests.
-              Two existing tests changed, no assertion: TicketlessSweepTest "leaves alone: …" (its ended tickets now have
-              an end time, after the message; one more title and comment follow the code), and the helper of
-              AiSwitchedOffTest (it skips the new wait before the last try).
+PROVEN:       tests/Feature/Conversations/ReturningCustomerTest.php (76 tests), red first: 19 of 25, 7 of 39, 1 of 43, then
+              9 of 76 for the tries of the jobs. Eight kinds of chat, each once without a loss, once through the repair and
+              twice more; each also after an outage of 5, 20 and 90 seconds; a person who ends the ticket or corrects a
+              transfer after an outage.
+              Real Horizon workers, the database really cut, a person at work 1 to 8 seconds after it (cuts of 3.5,
+              11 and 25 seconds, 54 chats): what the person did stays, no second ticket. Outage of 5, 20 and 90 seconds, repair on: a person
+              has the message of a customer who came back after 6, 21 and 93 to 96 seconds, one open ticket each.
+              Full suite, the command of GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
+              3b0ec25d: 3,755 passed, 12 skipped, 0 failed = 3,767 run, the same number as listed. After it, one assertion
+              was added to ReturningCustomerTest; that file and its neighbours ran again: green.
+              Deliberate breaks of the code: 31 of the repair and 7 of the reopen job's tries each turned a test red. One
+              more stays green: the older line that names the company on a job that is sent again.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two
+              bundle gates on the host after a build). No gate file changed.
+              Not run here: the browser files and the 3 soak tests.
+              One existing test file changed: TicketlessSweepTest "leaves alone: …" (its ended tickets now have
+              an end time, after the message; one more title and comment follow the code).
 NOT DONE:     nothing of this repair.
 BLOCKERS:     none.
-RISKS:        With the scheduled repair OFF, an outage longer than about 30 seconds still loses these messages.
-              When the database comes back in the seconds just before a try of the hand-over, a new ticket can stand
-              beside the ended one. A person has the message then too.
+RISKS:        With the scheduled repair OFF, an outage longer than about 10 seconds can still lose these messages.
+              A new ticket can stand beside the ended one, never two open ones, and a person has the message then too:
+              when the database comes back in the second just before a try of the hand-over, and when a try has
+              failed and a person ends the ticket in the few seconds before the next try of the hand-over.
               A message's time is the start of its transaction: a ticket resolved in the moment in which the message
               was being stored counts as "ended after it".
 ```
@@ -782,6 +788,16 @@ again and changed back. That is why the line does not promise "pressing Send aga
   All three tests of the file are red on the code before. Two other tests that call the command now name the company.
 - Not part of it: nobody runs the command by itself after a loss of Redis, and the alert of FS-01 belongs to Doc 18.
 
+## LAUNCH PREP — A PAGE IS NEVER EMPTY BECAUSE ONE OF ITS FILES DID NOT ARRIVE (2026-12-30; Doc 07 BR-01; not a document close-out)
+
+- A page is made of several files. When the connection broke while a STYLESHEET was loading, the whole page stayed white. Now the page
+  comes up without it and asks for that stylesheet once more, in place. The page is never loaded again by itself, so a text that somebody
+  is writing stays, and there is no circle.
+- When a SCRIPT does not load, the page cannot start. It says so with the sentence the sign-in page has for this (English and Amharic).
+- Proven by `tests/Browser/page-parts.spec.ts` (3, all red on the page before).
+- Not covered: the first script itself (named in the page's HTML), and a click inside the application that leads to a page whose script
+  does not load: that click still does nothing.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
@@ -866,6 +882,31 @@ last step) and looks at both profiles.
 **Open** — the new Amharic sentence (`merge.running` in `lang/am/customers.php`) needs a native reader. The lock ends with
 its connection: when the connection is lost, the undo of the failed merge runs without it. No test stops a whole process in
 the middle of a merge.
+
+## LAUNCH PREP — A MERGE OF TWO CUSTOMERS IS ONE STEP FOR THE DATABASE (2026-12-29; Doc 08 FR-11/FR-13/NFR-02/T-03/FS-02, Doc 04 FR-10; ADR 0044; not a document close-out)
+
+**Built**
+- **The merge is one database transaction.** Everybody else sees the two profiles as they were, or merged. When anything
+  fails, also when the process dies, the database takes all of it back. The compensation of the old saga is gone, and with
+  it the audit key `customer.merge_compensated`.
+- **It has limits of its own** (2 s for a lock, half a second for a ticket, 5 s for the whole). It gives way to other work
+  on the same tickets. A merge that got no lock, no time or no connection says one sentence:
+  "The merge could not be done right now. Nothing was changed. Please try again." When only the answer of the database got
+  lost, the program looks whether the merge is saved.
+- **A new chat opens on the profile that is live at that moment.** The door of an incoming message waits for a merge or an
+  undo of this profile and follows it. A chat that exists already is stored with the same statements as before.
+- **A deadlock is tried again**, three times in all: the merge, its undo, an RG flag and its clear (each as an act of its
+  own, not inside a larger transaction), an incoming message and the offline form of the website widget (which is not switched on: Wave 2).
+
+**Proven** — `MergeOneTransactionTest.php` (real other processes and connections: a killed process, a lost answer to the
+COMMIT, a new ticket, a first message, a flag and routing at the same moment, the relay, the limits),
+`DeadlockIsTriedAgainTest.php`, `MergeSagaTest.php` and `MergeLostConnectionTest.php` in `tests/Feature/Customers`; one test
+each in `DeadLetterTest.php` and `WidgetOfflineFormTest.php`. This replaces the last two sentences of the RG section above.
+
+**NOT DONE** — the step drawer of Doc 08 §9 (a progress list during the merge) is not built; ADR 0044 says why it would
+show nothing. The time of NFR-02 at the formal size stays with Doc 19.
+
+**Open** — the new Amharic sentence (`merge.not_done` in `lang/am/customers.php`) needs a native reader.
 
 ## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
 
@@ -1182,6 +1223,41 @@ mail: red with the old mail classes, green with the new ones. Output: `docs/evid
 **Also: a sign-in test that failed by chance.** `LockoutTest` (Doc 02 SEC-05, limit per address) drew its address from a range other
 tests sign in from, so part of the limit could already be used. It now has a range of its own; its checks are unchanged. Forced with
 one earlier sign-in from the same address: red before, green after. That this happened in the red run of `main` is likely, not seen.
+
+## LAUNCH PREP — A REPLY OUTLIVES A SHORT OUTAGE (2026-12-30; Doc 04 FR-13, FR-15, FR-16, FS-01; Doc 05 FR-18, FR-20, FR-29, FS-01, EC-08; not a document close-out)
+
+**What it does now**
+- **FR-13:** a reply is sent once and tried again five times, after 1 s, 5 s, 30 s, 2 min and 10 min. The last wait was never used
+  before: a reply was given up after the fifth send, about 2½ minutes after the first.
+- **FR-15:** the last wait ends after the 10-minute cap. So newer replies of the chat go first, the late one follows, the parts of a
+  split text stay in order, and `conversation.lane_skipped` is told once per reply. A split text that was passed and then fails for
+  good does not hold the chat a second time.
+- **FS-01, drain on recovery:** when the channel comes back, replies that failed because it was away are tried at once, in order inside
+  a chat, at the pace of FR-16 and FR-20. Two signals: a send that arrives in any chat, and Telegram's answer to the health question
+  every 5 minutes. The second one counts once per outage and calls nothing healthy; the reply that arrives does that. A reply that waits
+  for another reason, or for another bot, is not woken. The signal brings one try, once per reply. When it fails, the reply still has all
+  its retries at their own times: a channel that works for some chats only does not use them up.
+- **FR-18:** the next try waits for the longer of the step (FR-13) and the time that Telegram asks for. The wait counts from the answer
+  and is never cut short. **EC-08:** when the time that Telegram asks for does not fit into the reply window
+  the reply ends at once with "window expired". **FR-20:** when our own pacing refuses, no attempt is used;
+  the wait ends when the pacing allows the send, and after 10 minutes the newer replies pass (FR-15).
+- `ops:doctor`, "waiting replies": a reply counts as lost 5 minutes after its own next try was due, not 5 minutes after the last one.
+
+**To know**
+- A message that fails for itself with "channel unavailable" now holds its chat up to 10 minutes, as FR-13 and FR-15 say.
+- After an outage of more than 10 minutes the newer replies go first (FR-15); after a shorter one the order is kept, when a signal comes
+  before the cap. The web chat has the first signal only.
+- So a reply can be sent once more than FR-13's six times, when a signal came in between. That try is FS-01's, not one of the five.
+- A send that is on its way when the worker is told to stop is written down first: one try, counted, tried again later.
+- An unknown answer (Telegram may have taken the message) stays final, as before (ADR 0025).
+
+**Tests:** `OutageRetryTest` plays the outages second by second; `LaneTwoWorkersTest` has two workers on one skipped reply (told once, sent
+once, taken out by its id); `LaneSupervisorTest` stops a real worker in the middle of a send that fails. Two tests had the old numbers written down and were changed: in
+`OutboundPipelineTest` the fifth failed send was the last one, now it is the sixth; `LaneRepairTest` walks five waits, not four.
+A channel that answers "too many requests, retry after 1" for 20 seconds to 21 chats: every reply arrives once, none is given up.
+Evidence: `docs/evidence/reply-retry/`. Whole server suite without soak, joined with "A LONG RUN KEEPS ITS LOCK": 3474 listed and run,
+3458 passed, 12 skipped by their own rules, 4 failed because the machine has no PHP `zip`. Again on the
+last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 skipped, the same 4 failed; gates 17 of 17.
 
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 
@@ -4643,7 +4719,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | FR-21 | DONE | PanelEndpointTest + customers-panel.spec AC-08 (slot fill, 12-frame pass); inbox-customer-switch.spec: the Customer tab and its dot follow the chat that is open now (on a switch the tab empties at once, a late answer is ignored, a failed look-up shows an error with Retry) |
 | FR-22 | DONE | CustomerEventConsumerContractsTest + event-catalog gate (+12 closed payloads; extant-path note: the plan named "CustomerEventsTest" — the proofs live in the contracts suite + catalog gate) |
 | NFR-01 | **PARTIAL [D19]** | dev figure printed (p99 1.108 ms vs 5) — L2 formal profile bucketed |
-| NFR-02 | **PARTIAL [D19]** | saga + progress + notification built (MergeSagaTest); 40.6 ms dev round; formal 10k/500 scale bucketed |
+| NFR-02 | **PARTIAL [D19]** | **2026-12-29 (ADR 0044): one transaction, no chunks saved one by one;** progress messages leave together after the commit (MergeSagaTest, MergeOneTransactionTest); 501 chats + 501 tickets 40 ms on an idle dev machine; the formal 10k/500 scale stays bucketed |
 | NFR-03 | **PARTIAL [D19]** | 3.890 ms p99 dev; formal profile bucketed |
 | NFR-04 | **PARTIAL [D19]** | 5.698 ms p99 dev corpus; 1 M formal bucketed |
 | NFR-05 | DONE | drift ≤0 + alerts, weekly (proven in RollupConsumerTest — extant path for the plan's "RollupDriftTest" — + CustomersConsistencyCheck) |
@@ -4664,12 +4740,12 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | BR-07 | DONE | CustomerNotesTest + onboarding i18n strings (no onboarding page — advisor correction 3) |
 | T-01 | DONE | SCHEMA AMENDMENT 2 (countersigned 1a) + CustomerGrantPhysicsTest |
 | T-02 | DONE | ResolverMatrixTest race proof (single-upsert) |
-| T-03 | DONE | MergeSagaTest chaos (compensation; progress; projector consumes customer.merged — part 2) |
+| T-03 | DONE — **by ADR 0044 not as a saga** | one transaction instead of chunks with compensation (MergeOneTransactionTest); the projector consumes customer.merged (MergeSagaTest) |
 | T-04 | DONE | CustomerSearchScopeTest AC-07 (per-tenant index + scope filter; proxy deepen ruled) |
 | T-05 | DONE | RgVisibilityTest + grant physics (insert-only history; high-sensitivity bypass) |
 | T-06 | DONE | BlockingCascadeTest + sabotage #8 (belt and braces, both built) |
 | T-07 | DONE | PanelEndpointTest (header instant + stubs; C-10 + curated allowlists) |
-| T-08 | DONE | the three named suites (ResolverMatrix / MergeSaga chaos / RG per-role) |
+| T-08 | DONE | the three named suites (ResolverMatrix / merge chaos: MergeSagaTest, MergeLostConnectionTest and, with a killed process, MergeOneTransactionTest / RG per-role) |
 | SEC-01 | DONE | RgVisibilityTest + sabotage #1 (query-level, columns never loaded) |
 | SEC-02 | DONE | audit-coverage registry + reasons on merge/unlink/high-risk (deviation row 2's class-1 upgrade RULED standing) |
 | SEC-03 | DONE — **carry DISCHARGED at S09 step 1 (`b5feecf`, R-D09-1)** | the Doc 02 scrubber extended with phone (E.164 + local-Ethiopian) and email VALUE patterns (countersigned diff): plant→detect→remove across all five sinks — PhoneEmailScrubberPatternsTest + the `log-scrubber` gate; Doc 02's canonical suites green on the edit |
@@ -4689,7 +4765,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | EC-11 | DONE | ProfileFieldsTest (LWW + conflict toast naming the earlier writer + both audited) |
 | EC-12 | DONE | MergeCollisionTest (409 lists the EXACT tickets; D13's refusal drawn) |
 | FS-01 | DONE | DirectoryTest dead-port drill (labeled degrade, same scope brain; panel unaffected by construction) |
-| FS-02 | DONE | MergeSagaTest + sabotage #5 (compensation; never half-merged) |
+| FS-02 | DONE | never half-merged, by the database (ADR 0044): MergeSagaTest, MergeLostConnectionTest, MergeOneTransactionTest; sabotage #5 belonged to the compensation, which is gone |
 | FS-03 | DONE | RollupStalenessTest + H07's browser scene (step 12: stale = "the handler is behind", never "nothing happened") |
 | FS-04 | DONE | BlockingCascadeTest partial-cascade drill (guard holds; redelivery completes) |
 | FS-05 | DONE | CustomerExportTest (idempotent restart; partials never signed) |
@@ -4720,7 +4796,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | 2 | RG read through a cache → NFR-06 freshness red | step 4 | `S08-step4/sabotage-2-RED-01.txt` / `-2-16-RESTORED-01.txt` |
 | 3 | `(tenant,type,value)` unique index dropped (migration-level) → AC-01 race red | step 1b | `S08-step1/sabotage-3-RED-01/-RESTORED-01.txt` |
 | 4 | resolver taught to auto-link across types → no-cross-type red | step 2 | `S08-step2/sabotage-4-RED-01/-RESTORED-01.txt` |
-| 5 | merge compensation disabled → FS-02 chaos red | step 6 | `S08-step6/sabotage-5-RED-01.txt` / `-56-RESTORED-01.txt` |
+| 5 | merge compensation disabled → FS-02 chaos red (the compensation is gone since ADR 0044) | step 6 | `S08-step6/sabotage-5-RED-01.txt` / `-56-RESTORED-01.txt` |
 | 6 | snapshot map incomplete/pruned early → AC-03 byte-identical undo red | step 6 | `S08-step6/sabotage-6-RED-01.txt` / `-56-RESTORED-01.txt` |
 | 7 | unlink move-set computed differently from typed confirmation → AC-04 red | step 5 | `S08-step5/sabotage-7-RED-01/-RESTORED-01.txt` |
 | 8 | outbound customer-level guard removed → AC-06 mid-cascade send red | step 7 | `S08-step7/sabotage-8-RED-01.txt` / `-816-RESTORED-01.txt` |

@@ -168,6 +168,12 @@ it('waiting replies: ', function (string $expected, Closure $play): void {
     }],
     'to be tried again, but nobody did for 6 minutes' => ['PROBLEM', fn (PlatformScene $s, string $chat) => $s->reply($chat, 60, 'failed_retryable', ['updated_at' => PlatformScene::ago(6)])],
     'to be tried again in two minutes' => ['OK', fn (PlatformScene $s, string $chat) => $s->reply($chat, 60, 'failed_retryable', ['updated_at' => PlatformScene::ago(2)])],
+    'failed 9 minutes ago, and the last try comes in a minute' => ['OK', fn (PlatformScene $s, string $chat) => $s->reply($chat, 12, 'failed_retryable', ['updated_at' => PlatformScene::ago(9), 'delivery_error' => PlatformScene::nextTry(-1)])],
+    'its last try was due 6 minutes ago, and nobody did it' => ['PROBLEM', fn (PlatformScene $s, string $chat) => $s->reply($chat, 20, 'failed_retryable', ['updated_at' => PlatformScene::ago(16), 'delivery_error' => PlatformScene::nextTry(6)])],
+    'a reply behind one whose last try comes in a minute' => ['UNCLEAR', function (PlatformScene $s, string $chat): void {
+        $s->reply($chat, 12, 'failed_retryable', ['updated_at' => PlatformScene::ago(9), 'delivery_error' => PlatformScene::nextTry(-1)]);
+        $s->reply($chat, 8);
+    }],
     'old, but tried again a minute ago' => ['OK', fn (PlatformScene $s, string $chat) => $s->reply($chat, 300, with: ['updated_at' => PlatformScene::ago(1)])],
     'another reply of this chat is being tried now' => ['UNCLEAR', function (PlatformScene $s, string $chat): void {
         $s->reply($chat, 7, 'failed_retryable', ['updated_at' => PlatformScene::ago(1)]);
@@ -345,7 +351,7 @@ it('says how many messages are parked, and when the newest came, on the clock of
         PlatformScene::db()->table('tenants')->where('id', $scene->tenantId)->update(['timezone_name' => 'Africa/Addis_Ababa']);
         parkedMessage($scene, 1500);
         parkedMessage($scene, 60);
-        $newest = PlatformScene::db()->scalar("SELECT to_char((now() - interval '1 hour') AT TIME ZONE 'Africa/Addis_Ababa', 'DD.MM. HH24:MI')");
+        $newest = PlatformScene::db()->scalar("SELECT to_char(max(created_at) AT TIME ZONE 'Africa/Addis_Ababa', 'DD.MM. HH24:MI') FROM message_dead_letters WHERE tenant_id = ?", [$scene->tenantId]);
         expect(messageLine('parked messages')[1])->toContain("{$scene->company} (2, the newest {$newest})");
     });
 });
