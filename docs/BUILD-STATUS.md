@@ -592,6 +592,19 @@ Red then green for this round (local; outputs in `last-round-server.txt`, `last-
 - Local browser runs, not from this change: `inbox-thread.spec.ts:211` (download from the media host) fails on this machine; on GitHub it passed on the earlier head. The test that was `inbox-realtime.spec.ts:575` (now `:534`) was repaired on main and passes here since the merge.
 - Local wide server run after the merge: 1008 passed, 3 failed — all three are this machine's (the lane worker that runs here for the browser tests; a helper file outside the selection); run again in the right setting: 9 passed (`after-merge-of-main.txt`).
 
+## REPAIR — EVERY NEW TRY OF A CLOSE KEEPS ITS REASON (2026-12-30; Doc 02 FR-10/FR-12, Doc 07 SEC-01, ADR 0033; not a document close-out)
+
+**Now.** When one session of a person ends, their open pages are asked "are you still signed in?". When the WebSocket server refuses to
+close the connection, the close is tried again after 1, 5, 20 and 60 seconds, and each try now asks the same question. Before, it said
+"your rights changed", and every healthy page of that person was cut each time. A change of rights is as before: every try forgets the
+cached rights and says so. The closing itself, its number of tries and its record of a failure are not changed. A job that the version before put in
+the queue still runs.
+
+**Proven.** `LiveConnectionsTest` (3 more; the one for the ended session was red before). `inbox-realtime.spec.ts`: with a forced repeat of the
+SEC-01 test the FR-10 test was red twice in a row before and passes now; the whole file three times without a repeat: 12 passed each time.
+
+**Known limits.** On a page whose rights changed, a refused close still cuts the connection once with each new try. That is meant: the page asks for every channel again.
+
 ## REPAIR — THE AGENT CAN SEE (2026-12-29; Doc 07 FR-14/FR-28/FS-02/NFR-07, Doc 04 T-04/SEC-04, C-07, C-10; not a document close-out)
 
 Three faults that stopped an agent from seeing the work. Each was confirmed in the code, given a
