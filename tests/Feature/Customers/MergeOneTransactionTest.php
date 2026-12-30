@@ -500,11 +500,37 @@ it('a message in a known chat at the same moment waits, is stored once and belon
         expect($answer['chat'] ?? $answer)->toBe($s->chat)
             ->and($seen['chats'])->toBe([$s->chat => $s->a])
             ->and($seen['profiles'])->toHaveCount(2)
-            ->and(DB::connection('pgsql_platform')->table('messages')->where('conversation_id', $s->chat)->where('id', $answer['id'])->count())->toBe(1);
+            ->and(DB::connection('pgsql_platform')->table('messages')->where('conversation_id', $s->chat)->where('id', $answer['id'])->count())->toBe(1)
+            ->and(namedFor($answer))->toBe([$s->a]);
     } finally {
         endScene($s);
     }
 });
+
+it('a message in a known chat that waits for an undo or an unlink names the profile that has the chat then', function (string $act): void {
+    $s = oneMergeScene();
+    try {
+        [$run] = separation($s, $act);
+        $other = null;
+        // The act has the profile, the chat and the ticket at this place.
+        $place = $act === 'undo' ? 'update "customer_merge_snapshots"' : 'insert into "customers"';
+        DB::listen(function ($query) use ($s, $place, &$other): void {
+            if ($other === null && str_contains($query->sql, $place)) {
+                $other = inAnotherProcess($s, 'message', ['user' => 'user-b', 'bot' => 'fixture_bot']);
+                expect(somebodyWaits())->toBeTrue('the message did not wait');
+            }
+        });
+        $run();
+        $answer = itsAnswer($other);
+
+        $owner = seenFromOutside($s)['chats'][$s->chat];
+        expect($answer['chat'] ?? $answer)->toBe($s->chat)
+            ->and($owner)->not->toBe($act === 'undo' ? $s->a : $s->b)
+            ->and(namedFor($answer))->toBe([$owner]);
+    } finally {
+        endScene($s);
+    }
+})->with(['undo', 'unlink']);
 
 it('a responsible-gambling flag set from another process during the merge waits, and lands on the profile that is live then', function (bool $fails): void {
     $s = oneMergeScene();
@@ -609,6 +635,22 @@ function oneMessage(string $customerId, string $user, string $bot, string $text 
     $inbound = new NormalizedInbound($user, 'ext-'.uniqid(), new InboundSender($user, 'Fixture', null), MessageKind::Text, $text, [], null, [], CarbonImmutable::now('UTC'), uniqid());
 
     return app(InboundPersister::class)->persist('telegram', $bot, $inbound, $customerId);
+}
+
+/**
+ * The profiles that a message of another process names: as its author, and in its events.
+ *
+ * @param  array<string, mixed>  $answer
+ * @return list<string>
+ */
+function namedFor(array $answer): array
+{
+    $look = DB::connection('pgsql_platform');
+    $events = $look->table('outbox')->where('payload->conversation_id', $answer['chat'])
+        ->where(fn ($event) => $event->where('payload->message_id', $answer['id'])->orWhere('name', 'conversation.created'))
+        ->pluck('payload')->map(fn (string $payload): string => json_decode($payload, true)['customer_id']);
+
+    return $events->push($look->table('messages')->where('id', $answer['id'])->value('author_id'))->unique()->values()->all();
 }
 
 /** @return list<string> */
@@ -944,31 +986,32 @@ it('Doc 08 AC-04: a ticket that is made while the chat moves goes to the new pro
     }
 });
 
-it('Doc 08 AC-04: a first message in another bot that waits for an unlink opens its chat on the profile that has the account then', function (): void {
+it('Doc 08 AC-04 / FR-13: a first message in another bot that waits for an undo or an unlink opens its chat on the profile that has the account then', function (string $act): void {
     $s = oneMergeScene();
     try {
+        [$run] = separation($s, $act);
         $other = null;
-        DB::listen(function ($query) use ($s, &$other): void {
-            if ($other === null && str_contains($query->sql, 'insert into "customers"')) {
+        $place = $act === 'undo' ? 'update "customer_merge_snapshots"' : 'insert into "customers"';
+        DB::listen(function ($query) use ($s, $place, &$other): void {
+            if ($other === null && str_contains($query->sql, $place)) {
                 $other = inAnotherProcess($s, 'message', ['user' => 'user-b', 'bot' => 'another_bot']);
                 expect(somebodyWaits())->toBeTrue('the message did not wait');
             }
         });
-        $identity = DB::table('customer_identities')->where('customer_id', $s->b)->value('id');
-        $new = app(UnlinkIdentity::class)->unlink($identity, 'fixture: another person', $s->actor)['new_customer_id'];
+        $run();
         $answer = itsAnswer($other);
 
         $look = DB::connection('pgsql_platform');
+        $owner = $look->table('customer_identities')->where('tenant_id', $s->tenant)->where('value', 'user-b')->value('customer_id');
         expect($answer)->toHaveKey('chat')
-            ->and($look->table('customer_identities')->where('id', $identity)->value('customer_id'))->toBe($new)
-            ->and($look->table('conversations')->where('id', $answer['chat'])->value('customer_id'))->toBe($new, 'the chat is with the wrong profile')
+            ->and($owner)->not->toBe($act === 'undo' ? $s->a : $s->b)
+            ->and($look->table('conversations')->where('id', $answer['chat'])->value('customer_id'))->toBe($owner, 'the chat is with the wrong profile')
             ->and($look->table('messages')->where('conversation_id', $answer['chat'])->count())->toBe(1)
-            ->and($look->table('outbox')->where('payload->conversation_id', $answer['chat'])->whereIn('name', ['conversation.created', 'message.received'])
-                ->get()->map(fn ($row) => json_decode((string) $row->payload)->customer_id)->unique()->all())->toBe([$new]);
+            ->and(namedFor($answer))->toBe([$owner]);
     } finally {
         endScene($s);
     }
-});
+})->with(['undo', 'unlink']);
 
 it('a second click on unlink, while the first one is being saved, makes no further profile', function (): void {
     legacyIdentityShapeEnforce();

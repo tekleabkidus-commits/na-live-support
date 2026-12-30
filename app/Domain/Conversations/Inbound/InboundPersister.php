@@ -97,6 +97,12 @@ final class InboundPersister
                 ]);
             }
 
+            // The chat is ours from here on, and read again after the wait: the message and its events
+            // name the profile that has the chat now, and a block that came in the meantime counts.
+            $this->conversations->touchCustomerActivity($conversation);
+            $owner = $conversation->getAttribute('customer_id');
+            $customerId = is_string($owner) ? $owner : $customerId;
+
             // Doc 05 FR-11: only an adapter that REPORTS a connection line moves the
             // column — the key's presence decides, never the channel's name (N-20).
             // Before message.received, so its consumers read the current value.
@@ -111,8 +117,6 @@ final class InboundPersister
             $quarantined = $conversation->state === 'blocked';
 
             $message = $this->messages->persistInbound($conversation, $inbound, $customerId, $quarantined, $author);
-
-            $this->conversations->touchCustomerActivity($conversation);
 
             if ($quarantined) {
                 $this->audit->record(
@@ -130,7 +134,7 @@ final class InboundPersister
                 return $message;
             }
 
-            // After the conversation row is locked (touchCustomerActivity) and before the event:
+            // The conversation row is locked (touchCustomerActivity), and the event is not out yet:
             // its consumers read what the channel's hook wrote.
             if ($author === null) {
                 $this->customerMessageHooks->run($channel, $conversation, $inbound);

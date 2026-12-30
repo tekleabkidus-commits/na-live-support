@@ -48,7 +48,8 @@ when the process dies or the connection is lost. There is no compensation any mo
    deadlock, looks after a lost answer (the undo: the mark on the merge's record; the unlink: the new profile) and gives
    the sentence of point 5. What they check and what they move is read under these locks. An unlink belongs to the
    profile that the page showed: a second click finds the identity gone from there and is refused. A message that
-   makes a new chat asks, after it has waited for the profile, whose account it is now.
+   makes a new chat asks, after it has waited for the profile, whose account it is now; a message in a known chat locks
+   the chat first and names the profile that has it then.
 
 ## What it costs
 
