@@ -280,10 +280,11 @@ test.describe('B9-S06 — the rule editor', () => {
         await page.setViewportSize(V1440);
         const id = await ensureRule(page, '[F1] editor proof');
         await page.goto(`/admin/workflow/rules/${id}`);
-        const types = await page
-            .getByTestId('wf-action-add')
-            .locator('option:not([value=""])')
-            .evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+        const options = page.getByTestId('wf-action-add').locator('option:not([value=""])');
+        await expect(options).toHaveCount(15); // the page is drawn: evaluateAll does not wait
+        const types = await options.evaluateAll((os) =>
+            os.map((o) => (o as HTMLOptionElement).value),
+        );
         expect(types).toHaveLength(15);
         const cards = page.locator(
             '[data-testid^="wf-action-"]:not([data-testid="wf-action-add"])',
@@ -687,6 +688,7 @@ test.describe('B9-S08 — business hours', () => {
         await page.setViewportSize(V1440);
         await ensureDefaultCalendar(page);
         await page.goto('/admin/workflow/hours');
+        await expect(page.getByTestId('wf-hours-new')).toBeVisible(); // drawn: count() does not wait
         // one calendar per department (the schema's unique): a free department gets a new override,
         // otherwise the proof reads the override that already exists
         const free = page.locator('[data-no-override]').first();
