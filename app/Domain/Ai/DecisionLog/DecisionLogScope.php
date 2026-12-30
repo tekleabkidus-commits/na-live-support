@@ -84,8 +84,8 @@ final class DecisionLogScope
     }
 
     /**
-     * For the numbers over many rows: PostgreSQL would take seconds to compile (JIT) a query that runs in a fraction of
-     * one. SET LOCAL ends with the transaction and does not reach the next request of the worker.
+     * Every read that follows the rule below goes through here: PostgreSQL would take seconds to compile (JIT) a query
+     * that runs in a fraction of one. SET LOCAL ends with the transaction and does not reach the next request of the worker.
      *
      * @template T
      *

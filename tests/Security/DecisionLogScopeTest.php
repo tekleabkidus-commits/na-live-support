@@ -686,3 +686,53 @@ it('the text for a list that follows the scope exists in English and Amharic', f
     expect(__('ai.backoffice.decisions_scoped', [], 'en'))->toBe('Only decisions in your scope are listed here.')
         ->and(__('ai.backoffice.decisions_scoped', [], 'am'))->toBeString()->not->toBe('ai.backoffice.decisions_scoped')->not->toBe('Only decisions in your scope are listed here.');
 });
+
+function decisionLogReview(string $ticketId): string
+{
+    return decisionLogRow(['surface' => 'supervisor', 'task' => 'qa_prescore', 'action' => 'review_item', 'ticketId' => $ticketId]);
+}
+
+/**
+ * The questions about the decision log that one request asks, with the state of PostgreSQL's compiler (JIT) at that moment.
+ *
+ * @return list<array{jit: string, sql: string, bindings: list<mixed>}>
+ */
+function decisionLogQuestions(Closure $request): array
+{
+    DB::statement('SET jit = on');   // as a new server has it
+    $asked = [];
+    $watch = true;
+    DB::listen(static function (Illuminate\Database\Events\QueryExecuted $q) use (&$asked, &$watch): void {
+        if ($watch && str_contains($q->sql, 'ai_decisions near')) {
+            $watch = false;
+            $asked[] = ['jit' => (string) DB::selectOne('SHOW jit')->jit, 'sql' => $q->sql, 'bindings' => array_values($q->bindings)];
+            DB::statement('SET jit = on');   // the test holds one transaction, so without this the first reader would do it for the next one
+            $watch = true;
+        }
+    });
+    $request();
+    $watch = false;
+
+    return $asked;
+}
+
+it('every reader of the rule keeps the compiler of PostgreSQL out: it would take seconds for an answer of milliseconds', function (string $door, int $questions) {
+    $s = decisionLogScene();
+    decisionLogTurn($s['id'], decisionLogChat($s['id'])->identifier());
+    decisionLogReview(inboxTicketRow($s['id'], decisionLogChat($s['id']), 'open')[0]->identifier());
+    $viewer = decisionLogViewer('All', keys: ['ai.decisions.view', 'ai.thresholds.edit', 'tickets.view']);
+    $asked = decisionLogQuestions(match ($door) {
+        'the list' => fn () => decisionLogIds($s['tenant'], $viewer),
+        'the page' => fn () => decisionLogPage($s['tenant'], $viewer),
+        'the changed conversations' => fn () => decisionLogFlips($s['tenant'], $viewer, []),
+        'the draft button of the knowledge base' => function () use ($viewer) {
+            try {
+                app(App\Domain\Kb\Authoring\AuthoringTools::class)->draftFromConversations('fixture_nonsense', (string) Str::uuid7(), 'public', 'en', $viewer->identifier(), seesRg: false);
+            } catch (InvalidArgumentException) {   // nobody asked about it this week
+            }
+        },
+        default => fn () => test()->actingAs($viewer, 'staff')->get('https://localhost/admin/ai/supervisor')->assertOk(),
+    });
+
+    expect(array_column($asked, 'jit'))->toBe(array_fill(0, $questions, 'off'));
+})->with([['the list', 1], ['the page', 3], ['the changed conversations', 1], ['the draft button of the knowledge base', 1], ['the supervisor page', 1]]);

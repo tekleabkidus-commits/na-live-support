@@ -60,7 +60,7 @@ final class AiDecisionsController extends Controller
             }
         }
 
-        $rows = $query->get();
+        $rows = $scope->numbers(static fn () => $query->get());
         $nextCursor = null;
 
         if ($rows->count() > $limit) {

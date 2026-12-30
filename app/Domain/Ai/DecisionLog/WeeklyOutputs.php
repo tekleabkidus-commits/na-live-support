@@ -33,7 +33,7 @@ final class WeeklyOutputs
     {
         $condition = $withRg ? 'true' : $this->scope->rgAbsent('d');
         /** @var list<object{intent: ?string, kind: string, message_id: ?string, conversation_id: ?string}> $rows */
-        $rows = DB::select(<<<SQL
+        $rows = $this->scope->numbers(static fn (): array => DB::select(<<<SQL
             SELECT d.intent, 'no_grounding' AS kind, d.message_id, d.conversation_id, d.created_at, d.id
               FROM ai_decisions d
              WHERE d.surface = 'chatbot' AND d.action = 'handoff'
@@ -47,7 +47,7 @@ final class WeeklyOutputs
                AND d.created_at >= (SELECT clock_timestamp() - interval '7 days')
                AND {$condition}
              ORDER BY created_at, id
-        SQL);
+        SQL));
 
         /** @var array<string, array{intent: string, count: int, no_grounding: int, locked: int, message_ids: list<string>, sample_conversation_ids: list<string>}> $groups */
         $groups = [];
@@ -80,7 +80,7 @@ final class WeeklyOutputs
     {
         $condition = $withRg ? 'true' : $this->scope->rgAbsent('d');
         /** @var list<object{bucket: int|string, total: int|string, resolved: int|string, reopened: int|string, handoff: int|string, discarded: int|string}> $rows */
-        $rows = DB::select(<<<SQL
+        $rows = $this->scope->numbers(static fn (): array => DB::select(<<<SQL
             SELECT least(9, floor(confidence * 10))::int AS bucket,
                    count(*) AS total,
                    count(*) FILTER (WHERE outcome = 'resolved') AS resolved,
@@ -94,7 +94,7 @@ final class WeeklyOutputs
                AND {$condition}
              GROUP BY 1
              ORDER BY 1
-        SQL);
+        SQL));
 
         $curve = [];
         foreach ($rows as $row) {

@@ -49,35 +49,37 @@ final class SimulationEngine
             $query->where('d.endpoint_ref', $endpointRef);
         }
 
-        $total = 0;
-        $items = [];
-        foreach ($query->select(['d.response_payload', 'd.confidence', 'd.rg_risk', 'd.intent', DB::raw('d.created_at::text AS created_at'), 'cu.display_name'])->orderBy('d.created_at')->cursor() as $row) {
-            $response = json_decode(is_string($row->response_payload) ? $row->response_payload : '', true);
-            if (! is_array($response) || ! is_array($response['classification'] ?? null)) {
-                continue;
+        return $this->scope->numbers(static function () use ($query, $seesRg, $before, $after, $limit): array {
+            $total = 0;
+            $items = [];
+            foreach ($query->select(['d.response_payload', 'd.confidence', 'd.rg_risk', 'd.intent', DB::raw('d.created_at::text AS created_at'), 'cu.display_name'])->orderBy('d.created_at')->cursor() as $row) {
+                $response = json_decode(is_string($row->response_payload) ? $row->response_payload : '', true);
+                if (! is_array($response) || ! is_array($response['classification'] ?? null)) {
+                    continue;
+                }
+                $spam = is_numeric($response['classification']['spam'] ?? null) ? (float) $response['classification']['spam'] : 0.0;
+                $confidence = is_numeric($row->confidence) ? (float) $row->confidence : 0.0;
+                $risk = $seesRg && is_numeric($row->rg_risk) ? (float) $row->rg_risk : 0.0;
+                $from = RoutePolicy::outcomeFor($confidence, $risk, $spam, $before);
+                $to = RoutePolicy::outcomeFor($confidence, $risk, $spam, $after);
+                if ($from === $to) {
+                    continue;
+                }
+                $total++;
+                if (count($items) < $limit) {
+                    $items[] = [
+                        'who' => self::maskName(is_string($row->display_name) ? $row->display_name : ''),
+                        'intent' => is_string($row->intent) ? $row->intent : null,
+                        'confidence' => is_numeric($row->confidence) ? round((float) $row->confidence, 2) : null,
+                        'at' => is_string($row->created_at) ? substr($row->created_at, 0, 16) : '',
+                        'from' => $from,
+                        'to' => $to,
+                    ];
+                }
             }
-            $spam = is_numeric($response['classification']['spam'] ?? null) ? (float) $response['classification']['spam'] : 0.0;
-            $confidence = is_numeric($row->confidence) ? (float) $row->confidence : 0.0;
-            $risk = $seesRg && is_numeric($row->rg_risk) ? (float) $row->rg_risk : 0.0;
-            $from = RoutePolicy::outcomeFor($confidence, $risk, $spam, $before);
-            $to = RoutePolicy::outcomeFor($confidence, $risk, $spam, $after);
-            if ($from === $to) {
-                continue;
-            }
-            $total++;
-            if (count($items) < $limit) {
-                $items[] = [
-                    'who' => self::maskName(is_string($row->display_name) ? $row->display_name : ''),
-                    'intent' => is_string($row->intent) ? $row->intent : null,
-                    'confidence' => is_numeric($row->confidence) ? round((float) $row->confidence, 2) : null,
-                    'at' => is_string($row->created_at) ? substr($row->created_at, 0, 16) : '',
-                    'from' => $from,
-                    'to' => $to,
-                ];
-            }
-        }
 
-        return ['total' => $total, 'items' => $items];
+            return ['total' => $total, 'items' => $items];
+        });
     }
 
     /** "Abebe Tadesse" → "A··· T···" — the frame's anonymized display (§9). */
