@@ -192,6 +192,20 @@ function asPlatformWorker(callable $callback): mixed
 }
 
 /**
+ * The database ends the first $times statements that contain $sql with its own deadlock error (40P01).
+ * Commit the fixtures first: only a transaction that is the outermost one is tried again.
+ */
+function deadlocksAt(string $sql, int $times): void
+{
+    DB::connection()->beforeExecuting(function (string $statement) use ($sql, &$times): void {
+        if ($times > 0 && str_contains($statement, $sql)) {
+            $times--;
+            DB::unprepared("DO $$ BEGIN RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01'; END $$");
+        }
+    });
+}
+
+/**
  * Commit the harness transaction so ANOTHER CONNECTION can see the fixtures.
  *
  * Needed by anything that genuinely runs on a second connection in production — the outbox
@@ -252,6 +266,8 @@ function cleanupTenants(array $tenantIds): void
     // Two Telegram/SMS pairs point at each other (current published version): detach first.
     $platform->table('telegram_menus')->whereIn('tenant_id', $tenantIds)->update(['active_version_id' => null]);
     $platform->table('sms_templates')->whereIn('tenant_id', $tenantIds)->update(['live_version_id' => null]);
+    // Doc 12: a form and its published version do the same.
+    $platform->table('forms')->whereIn('tenant_id', $tenantIds)->update(['current_version_id' => null]);
 
     foreach ([
         // Docs 05/14: children before the bot / gateway / template they reference, and all of
@@ -271,6 +287,7 @@ function cleanupTenants(array $tenantIds): void
         // before articles, articles before categories (current_version_id is a soft ref).
         'kb_feedback', 'kb_review_comments', 'kb_slug_history', 'kb_article_versions',
         'kb_article_variants', 'kb_articles', 'kb_categories',
+        'form_flow_checkpoints', 'form_versions', 'forms',
         // Doc 12: stages reference instances, instances reference tickets and policies.
         'sla_instance_stages', 'sla_instances', 'sla_policies',
         // Doc 06: everything references tickets, tickets reference conversations —

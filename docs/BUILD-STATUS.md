@@ -862,6 +862,31 @@ last step) and looks at both profiles.
 its connection: when the connection is lost, the undo of the failed merge runs without it. No test stops a whole process in
 the middle of a merge.
 
+## LAUNCH PREP — A MERGE OF TWO CUSTOMERS IS ONE STEP FOR THE DATABASE (2026-12-29; Doc 08 FR-11/FR-13/NFR-02/T-03/FS-02, Doc 04 FR-10; ADR 0044; not a document close-out)
+
+**Built**
+- **The merge is one database transaction.** Everybody else sees the two profiles as they were, or merged. When anything
+  fails, also when the process dies, the database takes all of it back. The compensation of the old saga is gone, and with
+  it the audit key `customer.merge_compensated`.
+- **It has limits of its own** (2 s for a lock, half a second for a ticket, 5 s for the whole). It gives way to other work
+  on the same tickets. A merge that got no lock, no time or no connection says one sentence:
+  "The merge could not be done right now. Nothing was changed. Please try again." When only the answer of the database got
+  lost, the program looks whether the merge is saved.
+- **A new chat opens on the profile that is live at that moment.** The door of an incoming message waits for a merge or an
+  undo of this profile and follows it. A chat that exists already is stored with the same statements as before.
+- **A deadlock is tried again**, three times in all: the merge, its undo, an RG flag and its clear (each as an act of its
+  own, not inside a larger transaction), an incoming message and the offline form of the website widget (which is not switched on: Wave 2).
+
+**Proven** — `MergeOneTransactionTest.php` (real other processes and connections: a killed process, a lost answer to the
+COMMIT, a new ticket, a first message, a flag and routing at the same moment, the relay, the limits),
+`DeadlockIsTriedAgainTest.php`, `MergeSagaTest.php` and `MergeLostConnectionTest.php` in `tests/Feature/Customers`; one test
+each in `DeadLetterTest.php` and `WidgetOfflineFormTest.php`. This replaces the last two sentences of the RG section above.
+
+**NOT DONE** — the step drawer of Doc 08 §9 (a progress list during the merge) is not built; ADR 0044 says why it would
+show nothing. The time of NFR-02 at the formal size stays with Doc 19.
+
+**Open** — the new Amharic sentence (`merge.not_done` in `lang/am/customers.php`) needs a native reader.
+
 ## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
 
 Owner ruling: show the Telegram customer's name in the inbox list and in the open ticket; a name typed by staff
@@ -4638,7 +4663,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | FR-21 | DONE | PanelEndpointTest + customers-panel.spec AC-08 (slot fill, 12-frame pass); inbox-customer-switch.spec: the Customer tab and its dot follow the chat that is open now (on a switch the tab empties at once, a late answer is ignored, a failed look-up shows an error with Retry) |
 | FR-22 | DONE | CustomerEventConsumerContractsTest + event-catalog gate (+12 closed payloads; extant-path note: the plan named "CustomerEventsTest" — the proofs live in the contracts suite + catalog gate) |
 | NFR-01 | **PARTIAL [D19]** | dev figure printed (p99 1.108 ms vs 5) — L2 formal profile bucketed |
-| NFR-02 | **PARTIAL [D19]** | saga + progress + notification built (MergeSagaTest); 40.6 ms dev round; formal 10k/500 scale bucketed |
+| NFR-02 | **PARTIAL [D19]** | **2026-12-29 (ADR 0044): one transaction, no chunks saved one by one;** progress messages leave together after the commit (MergeSagaTest, MergeOneTransactionTest); 501 chats + 501 tickets 40 ms on an idle dev machine; the formal 10k/500 scale stays bucketed |
 | NFR-03 | **PARTIAL [D19]** | 3.890 ms p99 dev; formal profile bucketed |
 | NFR-04 | **PARTIAL [D19]** | 5.698 ms p99 dev corpus; 1 M formal bucketed |
 | NFR-05 | DONE | drift ≤0 + alerts, weekly (proven in RollupConsumerTest — extant path for the plan's "RollupDriftTest" — + CustomersConsistencyCheck) |
@@ -4659,12 +4684,12 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | BR-07 | DONE | CustomerNotesTest + onboarding i18n strings (no onboarding page — advisor correction 3) |
 | T-01 | DONE | SCHEMA AMENDMENT 2 (countersigned 1a) + CustomerGrantPhysicsTest |
 | T-02 | DONE | ResolverMatrixTest race proof (single-upsert) |
-| T-03 | DONE | MergeSagaTest chaos (compensation; progress; projector consumes customer.merged — part 2) |
+| T-03 | DONE — **by ADR 0044 not as a saga** | one transaction instead of chunks with compensation (MergeOneTransactionTest); the projector consumes customer.merged (MergeSagaTest) |
 | T-04 | DONE | CustomerSearchScopeTest AC-07 (per-tenant index + scope filter; proxy deepen ruled) |
 | T-05 | DONE | RgVisibilityTest + grant physics (insert-only history; high-sensitivity bypass) |
 | T-06 | DONE | BlockingCascadeTest + sabotage #8 (belt and braces, both built) |
 | T-07 | DONE | PanelEndpointTest (header instant + stubs; C-10 + curated allowlists) |
-| T-08 | DONE | the three named suites (ResolverMatrix / MergeSaga chaos / RG per-role) |
+| T-08 | DONE | the three named suites (ResolverMatrix / merge chaos: MergeSagaTest, MergeLostConnectionTest and, with a killed process, MergeOneTransactionTest / RG per-role) |
 | SEC-01 | DONE | RgVisibilityTest + sabotage #1 (query-level, columns never loaded) |
 | SEC-02 | DONE | audit-coverage registry + reasons on merge/unlink/high-risk (deviation row 2's class-1 upgrade RULED standing) |
 | SEC-03 | DONE — **carry DISCHARGED at S09 step 1 (`b5feecf`, R-D09-1)** | the Doc 02 scrubber extended with phone (E.164 + local-Ethiopian) and email VALUE patterns (countersigned diff): plant→detect→remove across all five sinks — PhoneEmailScrubberPatternsTest + the `log-scrubber` gate; Doc 02's canonical suites green on the edit |
@@ -4684,7 +4709,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | EC-11 | DONE | ProfileFieldsTest (LWW + conflict toast naming the earlier writer + both audited) |
 | EC-12 | DONE | MergeCollisionTest (409 lists the EXACT tickets; D13's refusal drawn) |
 | FS-01 | DONE | DirectoryTest dead-port drill (labeled degrade, same scope brain; panel unaffected by construction) |
-| FS-02 | DONE | MergeSagaTest + sabotage #5 (compensation; never half-merged) |
+| FS-02 | DONE | never half-merged, by the database (ADR 0044): MergeSagaTest, MergeLostConnectionTest, MergeOneTransactionTest; sabotage #5 belonged to the compensation, which is gone |
 | FS-03 | DONE | RollupStalenessTest + H07's browser scene (step 12: stale = "the handler is behind", never "nothing happened") |
 | FS-04 | DONE | BlockingCascadeTest partial-cascade drill (guard holds; redelivery completes) |
 | FS-05 | DONE | CustomerExportTest (idempotent restart; partials never signed) |
@@ -4715,7 +4740,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | 2 | RG read through a cache → NFR-06 freshness red | step 4 | `S08-step4/sabotage-2-RED-01.txt` / `-2-16-RESTORED-01.txt` |
 | 3 | `(tenant,type,value)` unique index dropped (migration-level) → AC-01 race red | step 1b | `S08-step1/sabotage-3-RED-01/-RESTORED-01.txt` |
 | 4 | resolver taught to auto-link across types → no-cross-type red | step 2 | `S08-step2/sabotage-4-RED-01/-RESTORED-01.txt` |
-| 5 | merge compensation disabled → FS-02 chaos red | step 6 | `S08-step6/sabotage-5-RED-01.txt` / `-56-RESTORED-01.txt` |
+| 5 | merge compensation disabled → FS-02 chaos red (the compensation is gone since ADR 0044) | step 6 | `S08-step6/sabotage-5-RED-01.txt` / `-56-RESTORED-01.txt` |
 | 6 | snapshot map incomplete/pruned early → AC-03 byte-identical undo red | step 6 | `S08-step6/sabotage-6-RED-01.txt` / `-56-RESTORED-01.txt` |
 | 7 | unlink move-set computed differently from typed confirmation → AC-04 red | step 5 | `S08-step5/sabotage-7-RED-01/-RESTORED-01.txt` |
 | 8 | outbound customer-level guard removed → AC-06 mid-cascade send red | step 7 | `S08-step7/sabotage-8-RED-01.txt` / `-816-RESTORED-01.txt` |

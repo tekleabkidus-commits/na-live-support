@@ -75,3 +75,23 @@ it('FR-15 refusals are inline and neutral: a missing required answer answers 422
     expect($r->json('errors'))->toHaveKey('phone');
     widgetClient($key, $token, $cookie)->postJson('/api/widget/v1/forms/'.(string) Illuminate\Support\Str::uuid7().'/steps', ['mode' => 'offline', 'complete' => true, 'answers' => []])->assertStatus(404);
 });
+
+it('a deadlock while the form is saved: it is tried again, and there is one message, one ticket and one set of events', function (string $sql): void {
+    [$tenant, , $key, $versionId, $token, $cookie] = offlineScene();
+    commitFixtures();
+    try {
+        deadlocksAt($sql, 2);
+        $receipt = widgetClient($key, $token, $cookie)->postJson('/api/widget/v1/forms/'.$versionId.'/steps', [
+            'mode' => 'offline', 'complete' => true, 'answers' => ['name' => 'አበበ ታደሰ', 'phone' => '+251900001234', 'story' => 'fixture story'],
+        ])->assertStatus(201)->json();
+
+        bindTenant($tenant);
+        $events = DB::table('outbox')->where('tenant_id', $tenant->identifier())->pluck('name')->countBy()->only(['conversation.created', 'message.received', 'ticket.created', 'form.submitted'])->sortKeys()->all();
+        expect(DB::table('tickets')->pluck('number')->all())->toBe([$receipt['ticket_number']])
+            ->and(DB::table('messages')->count())->toBe(1)
+            ->and(DB::table('conversations')->count())->toBe(1)
+            ->and($events)->toBe(['conversation.created' => 1, 'form.submitted' => 1, 'message.received' => 1, 'ticket.created' => 1]);
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+})->with(['at the message' => 'insert into "messages"', 'at the answers' => 'UPDATE tickets SET form_data']);
