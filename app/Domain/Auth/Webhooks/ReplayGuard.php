@@ -14,6 +14,11 @@ use Illuminate\Contracts\Redis\Factory as RedisFactory;
  * "mark it seen" together, so two concurrent replays cannot both pass (a
  * read-then-write pair would let them). O(1), per §12's budget note.
  *
+ * SPENT WHEN THE MESSAGE IS TAKEN, not when it arrives. The request first gets a claim that ends by itself after
+ * CLAIM_SECONDS; the middleware turns it into "taken" when the door has answered, and gives it back when the door has
+ * failed. A process that dies in between leaves a claim behind, and that one ends. So no message is called a replay
+ * that nobody has processed.
+ *
  * WHICH REDIS (ruling, decision 1): `volatile` — replay nonces are the
  * rate-limit/lockout-counter lifecycle family (CLAUDE.md §3), 5-minute TTL.
  * The named residual: LRU eviction inside the window would re-admit a replay
@@ -33,22 +38,28 @@ final class ReplayGuard
 {
     public const WINDOW_SECONDS = 300;
 
+    /** Longer than any request can last (config/octane.php: 30 s). */
+    public const CLAIM_SECONDS = 60;
+
+    private const RUNNING = 'running';
+
+    private const TAKEN = 'taken';
+
     public function __construct(
         private readonly RedisFactory $redis,
         private readonly string $connection,
     ) {}
 
     /**
-     * True if this nonce has never been seen in the window — and mark it
-     * seen, atomically. False means replay.
+     * Ask for this nonce, atomically: the first caller gets it, for as long as one request can last.
      *
      * The nonce is stored HASHED: it is attacker-chosen input, and raw
      * attacker bytes do not belong in Redis keys (key-pattern injection,
      * unbounded length). C-07 prefix discipline as everywhere.
      */
-    public function firstUse(string $tenantId, string $nonce): bool
+    public function claim(string $tenantId, string $nonce): NonceClaim
     {
-        $key = sprintf('t:%s:webhook-nonce:%s', $tenantId, hash('sha256', $nonce));
+        $key = $this->key($tenantId, $nonce);
 
         // phpredis takes SET options as an array, NOT protocol-style
         // variadics — the variadic form type-errors, and the first version
@@ -56,9 +67,35 @@ final class ReplayGuard
         // up as a cache outage: every valid DLR refused as
         // replay_cache_unavailable across the whole suite. The catch is
         // now connection-scoped so a coding bug here is a loud 500 again.
-        $result = $this->redis->connection($this->connection)
-            ->command('set', [$key, '1', ['nx', 'ex' => self::WINDOW_SECONDS]]);
+        $set = $this->command('set', [$key, self::RUNNING, ['nx', 'ex' => self::CLAIM_SECONDS]]);
+        if ($set !== false && $set !== null) {
+            return NonceClaim::First;
+        }
 
-        return $result !== false && $result !== null;
+        // Anything but "taken" (also a claim that ended this very moment) is a message nobody has taken yet.
+        return $this->command('get', [$key]) === self::TAKEN ? NonceClaim::Taken : NonceClaim::Running;
+    }
+
+    /** The message is taken: from now on, and for the whole window, the same one is a replay. */
+    public function taken(string $tenantId, string $nonce): void
+    {
+        $this->command('set', [$this->key($tenantId, $nonce), self::TAKEN, ['ex' => self::WINDOW_SECONDS]]);
+    }
+
+    /** The message was not taken: the next try is a first one. */
+    public function giveBack(string $tenantId, string $nonce): void
+    {
+        $this->command('del', [$this->key($tenantId, $nonce)]);
+    }
+
+    private function key(string $tenantId, string $nonce): string
+    {
+        return sprintf('t:%s:webhook-nonce:%s', $tenantId, hash('sha256', $nonce));
+    }
+
+    /** @param  list<mixed>  $arguments */
+    private function command(string $name, array $arguments): mixed
+    {
+        return $this->redis->connection($this->connection)->command($name, $arguments);
     }
 }

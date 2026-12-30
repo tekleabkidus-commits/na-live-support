@@ -329,6 +329,19 @@ it('"connection lost" then set away by a supervisor: the loss still counts, also
     expect(lateRescueTimer($scene))->toBeNull('an agent who is away on purpose is reported as lost');
 });
 
+it('a status that a supervisor sets on a lost agent is no late event: the timer stays, and no line says that something newer decides', function (): void {
+    $scene = lateRescueScene();
+    secondTryRuns(lateStatus($scene, 'online'));
+    secondTryRuns(lateConnectionLost($scene));
+    $deadline = lateRescueTimer($scene);
+    app(AgentStatus::class)->force($scene['admin'], $scene['agent']->identifier(), 'away');
+
+    Log::spy();
+    secondTryRuns(new RescueConsumer(relayOutboxRow('agent.status_changed')));
+    expect($deadline)->not->toBeNull()->and(lateRescueTimer($scene))->toBe($deadline);
+    Log::shouldNotHaveReceived('info', fn (string $line): bool => $line === 'outbox.event_overtaken');
+});
+
 it('"connection lost" carried out after the agent came back and left on purpose starts no rescue timer', function (): void {
     $scene = lateRescueScene();
     secondTryRuns(lateStatus($scene, 'online'));
