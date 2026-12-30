@@ -3,10 +3,13 @@
 declare(strict_types=1);
 
 use App\Domain\Automation\Rules\RuleWriter;
+use App\Domain\Inbox\ReadModels\ListProjector;
+use App\Domain\Inbox\ReadModels\ViewZsets;
 use App\Domain\Inbox\Status\AgentStatus;
 use App\Domain\Org\Seeding\OrganizationSeeder;
 use App\Domain\Routing\Reopen\CourtesyHold;
 use App\Domain\Routing\Rescue\HeartbeatRescue;
+use App\Domain\Routing\Rescue\RescueFlags;
 use App\Domain\Routing\Rescue\RescueTimers;
 use App\Domain\Sla\Instances\StageLifecycle;
 use App\Domain\Sms\Gateways\FixtureGatewaySeeder;
@@ -21,6 +24,7 @@ use App\Models\Ticket;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Timers\DueSet;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -192,7 +196,7 @@ function ticketsOfALostAgent(string $timer, int $tickets = 1): array
         app(AssignTicket::class)->assign($ticket->fresh(), $lost, $admin);
         $made[] = $ticket->fresh();
     }
-    app(AgentStatus::class)->set($lost, 'away');
+    app(AgentStatus::class)->set($lost, 'away', 'heartbeat_lost');
 
     return ['tenant' => $tenant, 'agent' => $lost, 'tickets' => $made, 'due' => $timer === CourtesyHold::KIND ? (string) app(CourtesyHold::class)->onReopened($made[0]) : $lost->identifier()];
 }
@@ -219,13 +223,38 @@ it('a ticket goes back also while somebody writes a row that only names it', fun
     }
 })->with([HeartbeatRescue::KIND, CourtesyHold::KIND]);
 
-it('an agent who comes back while the sweep is at work keeps what is left', function (): void {
+it('"the agent is back" waits for the sweep that is writing a flag of theirs', function (): void {
+    $scene = ticketsOfALostAgent(HeartbeatRescue::KIND);
+    commitFixtures();
+    $sweep = DB::connection('pgsql_platform');
+    $sweep->beginTransaction();
+    $sweep->select('SELECT 1 FROM tickets WHERE id = ? FOR NO KEY UPDATE', [$scene['tickets'][0]->identifier()]);
+    DB::connection('pgsql')->statement("SET lock_timeout = '300ms'");
+
+    try {
+        // Without the wait it would read past the flag that is not committed yet, and nobody would end that one.
+        expect(fn () => app(RescueFlags::class)->agentIsBack($scene['agent']->identifier(), (string) Illuminate\Support\Str::uuid7()))->toThrow(QueryException::class, 'lock timeout');
+    } finally {
+        $sweep->rollBack();
+        DB::connection('pgsql')->statement('RESET lock_timeout');
+        cleanupTenants([$scene['tenant']]);
+    }
+});
+
+it('an agent who comes back while the sweep is at work keeps what is left', function (string $status): void {
     $scene = ticketsOfALostAgent(HeartbeatRescue::KIND, 3);
     $back = false;
-    DB::listen(static function ($event) use ($scene, &$back): void {
+    $shown = null;
+    DB::listen(static function ($event) use ($scene, $status, &$back, &$shown): void {
         if (! $back && str_starts_with($event->sql, 'insert into "rescue_flags"')) {
             $back = true;
-            app(AgentStatus::class)->set($scene['agent'], 'online');
+            app(AgentStatus::class)->set($scene['agent'], $status);
+        }
+        if ($back && $shown === null && str_starts_with($event->sql, 'update "rescue_flags"')) {
+            $shown = false;
+        } elseif ($back && $shown === null && str_contains($event->sql, 'FOR NO KEY UPDATE') && DB::table('rescue_flags')->whereNull('cleared_at')->exists()) {
+            app(ListProjector::class)->recomputeTicket($scene['tickets'][0]->identifier()); // the list has heard of the flag
+            $shown = in_array($scene['tickets'][0]->identifier(), app(ViewZsets::class)->allIds('rescue'), true);
         }
     });
 
@@ -233,14 +262,16 @@ it('an agent who comes back while the sweep is at work keeps what is left', func
         $visited = app(HeartbeatRescue::class)->visit($scene['due']);
 
         expect($back)->toBeTrue()
+            ->and($shown)->toBeTrue()
             ->and($visited)->toBe(['flagged' => 1, 'returned' => 0, 'outcome' => 'flagged'])
             ->and(Ticket::query()->where('assignee_id', $scene['agent']->identifier())->count())->toBe(3)
-            ->and(DB::table('rescue_flags')->whereNull('cleared_at')->count())->toBe(0);
+            ->and(DB::table('rescue_flags')->whereNull('cleared_at')->count())->toBe(0)
+            ->and(app(ViewZsets::class)->allIds('rescue'))->toBe([]);
     } finally {
         commitFixtures();
         cleanupTenants([$scene['tenant']]);
     }
-});
+})->with(['online', 'away']);
 
 it('a ticket that went back to the queue is not taken from its new agent', function (string $timer, string $query, string $told, bool $lockLost): void {
     $tenant = activateTenant(createTenant())->identifier();
@@ -254,7 +285,7 @@ it('a ticket that went back to the queue is not taken from its new agent', funct
     [, $conversation] = conversationFixture();
     $ticket = app(CreateTicket::class)->create(new NewTicket($conversation, TicketSource::Agent, departmentId: $department));
     app(AssignTicket::class)->assign($ticket->fresh(), $lost, $admin);
-    app(AgentStatus::class)->set($lost, 'away');
+    app(AgentStatus::class)->set($lost, 'away', 'heartbeat_lost');
     $due = $timer === CourtesyHold::KIND ? app(CourtesyHold::class)->onReopened($ticket->fresh()) : $lost->identifier();
     app(RescueTimers::class)->arm($tenant, $timer, (string) $due, 1);
 

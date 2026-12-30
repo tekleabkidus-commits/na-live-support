@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Domain\Routing\Rescue;
 
+use App\Domain\Inbox\ReadModels\ListProjector;
 use App\Domain\Inbox\Status\AgentStatus;
 use App\Models\Ticket;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Query\Builder as Rows;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -19,12 +19,12 @@ use Illuminate\Support\Facades\DB;
  * routing.rescue.auto — returned to queue with a system note".
  *
  * ARMED on `agent.status_changed{reason: heartbeat_lost}` (one timer per agent, deadline =
- * DB now + minutes), DISARMED when the agent is online again; the sweep's visit RE-CHECKS
- * under DB time: the agent still away/heartbeat_lost (AgentStatus::current materializes
- * a dead heartbeat) and each ticket still assigned to them and open-family — then FLAGS
+ * DB now + minutes), DISARMED when the agent is no longer lost (Online, or Away by choice: Doc 07 FR-28,
+ * "Away keeps assignments"); the sweep's visit RE-CHECKS under DB time: the agent still lost (AgentStatus::current materializes
+ * a dead heartbeat; a supervisor's Away or Offline does not end the loss) and each ticket still assigned to them and open-family — then FLAGS
  * (`RescueFlags`, one live flag per ticket) and, with `routing.rescue.auto`, RETURNS through
- * the `SystemReturn` port (P-C6, landed 9b: Doc 06's unassignBySystem behind SystemReturnViaDoc06). A supervisor's manual return (Reassign)
- * clears the flag through the projector's `ticket.assigned` recompute.
+ * the `SystemReturn` port (P-C6, landed 9b: Doc 06's unassignBySystem behind SystemReturnViaDoc06).
+ * The flag ends when the agent is back (here), or when a supervisor acts (RescueFlags::settle, asked by the list projector).
  */
 final class HeartbeatRescue
 {
@@ -37,13 +37,12 @@ final class HeartbeatRescue
         private readonly RescueFlags $flags,
         private readonly AgentStatus $status,
         private readonly SystemReturn $return,
+        private readonly ListProjector $lists,
     ) {}
 
     public function minutes(): int
     {
-        $m = $this->settings->get('routing.rescue.minutes');
-
-        return is_numeric($m) ? max(1, (int) $m) : 10;
+        return $this->flags->minutes();
     }
 
     public function autoReturn(): bool
@@ -52,36 +51,35 @@ final class HeartbeatRescue
     }
 
     /**
-     * agent.status_changed: arm on heartbeat loss (only when they hold open tickets), disarm on return.
+     * agent.status_changed: arm on heartbeat loss (only when they hold open tickets), disarm when they are no longer lost.
+     * The event can be old, or come twice: whether the agent is lost NOW, and since when, says the row.
      *
-     * The event can be old. The newest loss or return of the agent decides, asked while their row is
-     * held, so that no newer one can come in between. (The row itself cannot tell: a lost agent
-     * and one who came back and left on purpose can look the same.)
-     *
-     * @return bool false: a newer loss or return decides, nothing was done
+     * @return bool false: the event is old and something newer decides, nothing was done
      */
     public function onStatusChanged(string $eventId, string $userId, string $status, ?string $reason): bool
     {
-        if ($status !== 'online' && $reason !== 'heartbeat_lost') {
-            return true;   // neither a loss nor a return
-        }
-
-        return DB::transaction(function () use ($eventId, $userId, $status): bool {
-            DB::table('agent_statuses')->where('user_id', $userId)->lockForUpdate()->first(['user_id']);
-            $newer = DB::table('outbox')->where('id', '>', static fn (Rows $own): Rows => $own->from('outbox')->where('event_id', $eventId)->select('id'))
-                ->where('name', 'agent.status_changed')->whereRaw("payload->>'user_id' = ?", [$userId])
-                ->whereRaw("(payload->>'status' = 'online' OR payload->>'reason' = 'heartbeat_lost')");
-            if ($newer->exists()) {
-                return false;
+        if ($reason !== 'heartbeat_lost') {
+            if ($this->status->lostSince($userId) !== null) {
+                // A supervisor set a status: the loss goes on counting. Any other event is old: the agent is lost again.
+                return $reason === 'forced' && $status !== 'online';
             }
-            if ($status === 'online') {
-                $this->timers->disarm($this->context->tenantId(), self::KIND, $userId);
-            } elseif ($this->openTickets($userId) !== []) {
-                $this->timers->arm($this->context->tenantId(), self::KIND, $userId, $this->timers->now() + $this->minutes() * 60);
+            // "Away" or "Offline" set by a supervisor brings nobody back.
+            foreach ($status === 'online' || $reason !== 'forced' ? $this->flags->agentIsBack($userId, $eventId) : [] as $ticketId) {
+                $this->lists->recomputeTicket($ticketId);
             }
+            $this->disarm($userId); // last: it looks once more, so an agent lost again meanwhile keeps the timer
 
             return true;
-        });
+        }
+        $since = $this->status->lostSince($userId);
+        if ($since === null) {
+            return false;
+        }
+        if ($this->openTickets($userId) !== []) {
+            $this->timers->arm($this->context->tenantId(), self::KIND, $userId, $since + $this->minutes() * 60);
+        }
+
+        return true;
     }
 
     /**
@@ -91,15 +89,15 @@ final class HeartbeatRescue
      */
     public function visit(string $userId): array
     {
-        $current = $this->status->current($userId);
-        if ($current['status'] === 'online') {
-            $this->timers->disarm($this->context->tenantId(), self::KIND, $userId);
+        $this->status->current($userId); // a browser that went silent is written down first
+        if (! $this->status->isLost($userId)) {
+            $this->disarm($userId);
 
             return ['flagged' => 0, 'returned' => 0, 'outcome' => 'released'];
         }
         $tickets = $this->openTickets($userId);
         if ($tickets === []) {
-            $this->timers->disarm($this->context->tenantId(), self::KIND, $userId);
+            $this->disarm($userId);
 
             return ['flagged' => 0, 'returned' => 0, 'outcome' => 'nothing_held'];
         }
@@ -121,13 +119,29 @@ final class HeartbeatRescue
                 $returned++;
             });
         }
-        $this->timers->disarm($this->context->tenantId(), self::KIND, $userId);   // flagged (and returned when auto): the timer's job is done
+        $this->disarm($userId);   // flagged (and returned when auto): the timer's job is done
 
         return ['flagged' => $flagged, 'returned' => $returned, 'outcome' => match (true) {
             $returned > 0 => 'returned',
-            $flagged > 0 || ! $this->isBack($userId) => 'flagged',
+            $flagged > 0 || $this->status->isLost($userId) => 'flagged',
             default => 'released', // they came back before the first step
         }];
+    }
+
+    /**
+     * The timer has done its job. A ticket that this agent got meanwhile armed nothing, because the timer was still
+     * there: so look once more AFTER it is gone. What comes later than this look arms the timer itself.
+     */
+    private function disarm(string $userId): void
+    {
+        $this->timers->disarm($this->context->tenantId(), self::KIND, $userId);
+        foreach ($this->status->isLost($userId) ? $this->openTickets($userId) : [] as $ticket) {
+            if ($this->flags->live($ticket->identifier()) === null) {
+                $this->timers->arm($this->context->tenantId(), self::KIND, $userId, $this->timers->now() + $this->minutes() * 60);
+
+                return;
+            }
+        }
     }
 
     /**
@@ -141,23 +155,26 @@ final class HeartbeatRescue
      */
     private function whileStillHeld(Ticket $listed, string $userId, Closure $step): void
     {
-        DB::transaction(function () use ($listed, $userId, $step): void {
+        $isBack = DB::transaction(function () use ($listed, $userId, $step): bool {
             $ticket = $this->heldBy($userId)->whereKey($listed->identifier())->lock('FOR NO KEY UPDATE')->first();
             if (! $ticket instanceof Ticket) {
-                return;
+                return false;
             }
-            if ($this->isBack($userId)) {
+            if ($this->status->isBack($userId)) {
                 $this->flags->clear($ticket->identifier()); // nobody has to rescue it any more
-            } else {
-                $step($ticket);
-            }
-        });
-    }
 
-    /** The row as it is. visit() has asked for the heartbeat already; here nobody is declared lost. */
-    private function isBack(string $userId): bool
-    {
-        return DB::table('agent_statuses')->where('user_id', $userId)->value('status') === 'online';
+                return true;
+            }
+            if (! $this->status->isLost($userId)) {
+                return false; // under a supervisor's status, and the browser is there: nothing new, and what is flagged stays
+            }
+            $step($ticket);
+
+            return false;
+        });
+        if ($isBack) {
+            $this->lists->recomputeTicket($listed->identifier());
+        }
     }
 
     /** @return list<Ticket> */

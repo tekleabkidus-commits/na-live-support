@@ -26,6 +26,21 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — A GATEWAY'S MESSAGE IS SPENT WHEN IT IS TAKEN (2026-12-30; Doc 02 FR-24, Doc 14 FR-13/FR-15; ADR 0049; not a document close-out)
+
+**Now**
+- **The replay mark of a signed or secret-URL webhook has two steps:** a claim of 60 seconds while the request runs, then "taken" for the whole
+  window of 5 minutes. A request that fails gives its claim back. The claim of a process that died ends by itself.
+- **A repeat while the first one still runs** gets 503 with `Retry-After`, never "accepted", so the gateway tries again.
+- **When the mark cannot be written after the message was taken,** the gateway still hears "accepted"; metric `webhook.replay_mark_not_written`.
+  A second run of the same message then changes nothing (a delivery report and a STOP are idempotent).
+- Unchanged: one use inside the window, refusal when the cache cannot be reached (A-1), the secret and the signature are checked first.
+
+**Known limit.** An unreachable cache is still answered with 403 (ruling A-1). A gateway that never repeats after a 403 does not send that message
+again; A-1 says when Doc 14 has to look at this once more.
+
+**Proven:** `WebhookTakenOnceTest`, `DlrAuthTest`, `DlrIngestionTest`, `WebhookHmacTest`; each rule was taken out once, and a test turned red.
+
 ## REPAIR — THE AI DECISION LOG FOLLOWS THE VIEWER'S SCOPE; THE SEARCH HEARS AN UNMERGE (2026-12-30; Doc 03 FR-03, Doc 08 BR-03 / SEC-02, Doc 09 FR-11 / FR-20, Doc 06 FR-20; ADR 0040 points 10 and 11)
 
 ```
@@ -735,6 +750,38 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
 - The walk sees what a service holds after it was made. A service that is handed a context later, or keeps one in a static property, is not seen.
 - Services of the framework and of packages are not walked.
 
+## REPAIR — A RESCUE FLAG ENDS, AND A HOLD LEAVES A RESOLVED TICKET ALONE (2026-12-30; Doc 11 FR-16/EC-08, Schema Amendment 5 addition 1; not a document close-out)
+
+**Now**
+- **The flag of a lost agent's ticket ends** when the agent is back, when somebody else gets the ticket, when it goes back to the queue, and when
+  it is resolved or closed. Before, with automatic return switched off, it stayed. The flag of an orphaned ticket ends when somebody takes the
+  ticket, when a supervisor transfers it, and when it is resolved or closed. What happened before the flag does not end it, however late the event
+  arrives.
+- **Only a lost agent is rescued** (Doc 11 FR-16a: the browser went silent, and the agent chose no status since). An agent's own Away or Offline ends the
+  flags, as Online does, and the tickets stay with the agent (Doc 07 FR-28).
+- **A loss goes on counting when a supervisor sets the lost agent to Away or Offline.** The timer keeps its deadline. When it is reached, and again
+  while the ticket is held, the browser is asked: still silent, then the ticket is flagged, and with automatic return on it goes back to the queue; there
+  again, then the ticket stays and nothing is flagged. For an agent who was not lost, a supervisor's Away or Offline starts nothing. The event log and the
+  outbox tell that there was a loss; `routing:rebuild` asks them too.
+- **A ticket that a lost agent gets** (given to them, also while the sweep is with this agent, or back after an undone merge or spam mark,
+  also by "Open" or the reopen door) starts their
+  rescue timer when none is running. The timer counts from the moment the agent was lost. An event that comes late, or
+  twice, neither moves it nor stops it.
+- **The Rescue list follows the flag at once:** the flag ends before the ticket's lists are read again.
+- **A courtesy hold that ends** leaves a ticket alone that was resolved or closed meanwhile (it keeps its agent, so a new reopening finds them), and
+  asks "is the agent back?" once more while it holds the ticket's row.
+
+**Known limits**
+- The page sends its heartbeat only while it believes the agent is Online. So under a supervisor's Away or Offline a browser counts as "there again" for
+  90 seconds after its last heartbeat. An agent who came back earlier than that, and chose no status, is treated like every other lost agent;
+  "Go online" or a status of their own ends it.
+- A loss that is older than 31 days does not count any more once a supervisor has set a status.
+- A flag that was left over before this repair ends with the next of these events, not by itself.
+- An orphaned ticket that a rule or a restructuring puts into a live queue keeps its flag until somebody takes it (as before this repair).
+- An orphaned ticket whose merge or spam mark is undone comes back to Unassigned without its flag.
+
+**Proven:** `RescueTest`, `ReopenHoldTest`, `ScheduledRunsAloneTest`; each rule was taken out once, and a test turned red.
+
 ## A SCHEDULED STEP IS TAKEN ONCE BY THE WRITE ITSELF, AND A RULE IS CHECKED WHEN IT IS SAVED (2026-12-30; Doc 12 §8/FR-01/FR-03, Doc 11 FR-16a/EC-08, Doc 01 T-05; not a document close-out)
 
 **Now**
@@ -750,6 +797,8 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
 - **A web request cleans up the database session at its start too,** not only at its end, and opens no connection for it.
   A session that names no company is not asked anything, so `/up` does not wait for a database that says nothing; one that may
   still name a company, or has a transaction open, is given up at the start of the next request.
+  **Limit:** with a transaction left open, giving up sends a ROLLBACK and waits for the answer. While the database says nothing, that one request
+  (also `/up`) waits: in a measurement nothing had ended it after 280 seconds. When the database speaks again it goes on, and the next request does not wait.
 - **Moving a rule to the place where it stands** answers normally, with no event and no audit entry.
 - **The rule editor checks the fields of all fifteen actions** (five had the check). A field that the card does not have, or no value in the one
   it needs, is refused with 422 and the field's name; the editor shows it at the card, in English and Amharic. A stored rule still opens,
@@ -971,24 +1020,26 @@ Events can arrive late, twice or in another order (C-09). These consumers now as
 
 | Consumer | When its event comes late |
 |---|---|
-| `SlaLifecycleConsumer` | the clocks end the same as in the right order; only the ticket's present priority counts; one change of a ticket's clocks at a time (an advisory lock per ticket) |
-| `TicketTransferredRouter` | routes only when the ticket is still in that department; keeps the queue that the transfer named; no transfer event takes a ticket out of the gambling-help queue (N-11) |
-| `RescueConsumer` | the newest loss or return of the agent decides |
+| `SlaLifecycleConsumer` | a late event starts no clock for what is answered, and only the ticket's present priority counts; one change of a ticket's clocks at a time (an advisory lock per ticket) |
+| `TicketTransferredRouter` | routes only when the ticket is still in that department; the event says which queue the transfer named (`named_queue_id`, may be missing), and that queue is kept while the ticket lies there; without one the order of Doc 11 FR-08 decides; no transfer event takes a ticket out of the gambling-help queue (N-11) |
+| `RescueConsumer` | whether the agent is lost now decides, and since when (their status row, the rule of #92) |
 | `TicketResolvedSms` | is sent only while the ticket is resolved |
 | `HealthIndicatorConsumer`, `ChannelHealthConsumer` | the newest change of a channel decides what the inbox light and the widget's Health tab show |
 | `ListProjectorConsumer`, bells only | "assigned to you" and "the reply window closes" ring only while they are true |
 | `AiOutcomeEnrichmentConsumer` | the newest of resolved and reopened decides |
 
 Such an event writes one log line, `outbox.event_overtaken` (ids only). No setting, no migration, no event ledger.
-"Not spam", reopen and unmerge in a chat that has a newer open ticket answer 422 with the existing sentence, and the page shows it.
+"Not spam", reopen, unmerge and "Open" in a chat that has a newer open ticket answer 422 with the existing sentence, and the page shows it.
 
-**Proof.** 48 PHP tests and one browser test fail on the code before and pass now (`LateSlaEventTest`, `LateRoutingEventTest`,
+**Proof.** 49 PHP tests and one browser test fail on the code before and pass now (`LateSlaEventTest`, `LateRoutingEventTest`,
 `LateBellTest`, `LateOutcomeTest`, new cases in five other files). Each guard was taken out once and a test turned red. Full suite in this session, after
-joining main at `d1aa6f32`: 4,175 listed, 4,162 passed, 13 skipped; `make gates` 17 of 17. A run before it had one red, a
+joining main at `3dac9734` and #92 at `f8acd2ad`: 4,265 listed, 4,252 passed, 13 skipped; `make gates` 17 of 17. An earlier run had one red, a
 Redis test that read the count file of an earlier test: its helper removes such files first now.
 
-**Known limits.** An SMS that already waits for the end of the quiet hours is not looked at again. Other refusals of the three
-buttons still only reload the page.
+**Known limits.** An SMS that already waits for the end of the quiet hours is not looked at again. Other refusals of these
+buttons still only reload the page. The queue that a transfer named is not kept when the ticket had a holder who lost it with the
+transfer, or when its first routing runs after the transfer: those runs do not know the name. The clocks of a ticket that ends
+resolved can differ from those of the right order.
 
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
