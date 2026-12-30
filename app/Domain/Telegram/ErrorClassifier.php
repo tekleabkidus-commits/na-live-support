@@ -54,7 +54,8 @@ final class ErrorClassifier
                 return new AdapterError(DeliveryFailureReason::WindowExpired);
             }
 
-            return new AdapterError(DeliveryFailureReason::RateLimited, $error->retryAfter);
+            // Zero means "was not asked" (TelegramAdapter); Telegram's own answer is never that.
+            return new AdapterError(DeliveryFailureReason::RateLimited, $error->retryAfter === null ? null : max(1, $error->retryAfter));
         }
 
         if ($error->httpStatus >= 500) {
