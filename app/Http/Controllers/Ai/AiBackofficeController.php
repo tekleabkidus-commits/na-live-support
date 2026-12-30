@@ -575,7 +575,7 @@ final class AiBackofficeController extends Controller
         if ($own !== null) {
             $payload = (array) json_decode($own->response_payload ?? '', true);
             $bullets = is_array($payload['bullets'] ?? null) ? array_values(array_filter($payload['bullets'], 'is_string')) : [];
-            $digest = ['at' => $own->created_at, 'bullets' => $bullets, 'language' => $own->language ?? 'en', 'source' => self::s($payload['source'] ?? 'template')];
+            $digest = ['at' => $own->created_at, 'bullets' => $bullets, 'language' => $own->language ?? 'en', 'source' => self::s($payload['source'] ?? 'template'), 'left_out' => ($payload['left_out'] ?? false) === true];
         }
 
         $rg = null;

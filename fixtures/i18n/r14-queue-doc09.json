@@ -1,7 +1,7 @@
 {
   "doc": "Doc09",
   "spec": "R-14 native-review queue — Doc 09's machine-authored Amharic (S09 step 13 join). Destructive tier: kill-switch confirm, guardrail deletion (remove), RG template edit, config rollback — reviewed first and unsoftened. SESSION-F1 [B8] appended the fidelity screens' keys (Persona / Thresholds / Guardrails / Kill switches / Providers / Decisions / Supervisor + Copilot / composer) - machine-authored, flagged.",
-  "count": 621,
+  "count": 622,
   "destructive_count": 26,
   "entries": [
     {
@@ -836,6 +836,13 @@
       "en": "Six bullets, per manager scope — delivered here and by email, localized per recipient.",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
+    },
+    {
+      "key": "ai.backoffice.digest_left_out",
+      "am": "ተቆጣጣሪው የጠፋባቸው ቻናሎች ወይም ቦቶች ውይይቶችና ቲኬቶች እዚህ አልተቆጠሩም።",
+      "en": "Conversations and tickets of a channel or bot where the Supervisor was switched off are not counted here.",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
     },
     {
       "key": "ai.backoffice.digest_template",
@@ -1679,8 +1686,8 @@
     },
     {
       "key": "ai.backoffice.off_consequence_supervisor",
-      "am": "የጀርባ ተግባራት ቆመዋል — ተሰልፈዋል፣ አልጠፉም።",
-      "en": "Background tasks are paused — queued, not lost.",
+      "am": "የጀርባ ተግባራት ቆመዋል። አሁን የተዘለለው በኋላ አይሠራም።",
+      "en": "Background tasks are paused. What is skipped now is not done later.",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
     },
@@ -1819,8 +1826,8 @@
     },
     {
       "key": "ai.backoffice.paused_body",
-      "am": "ምክንያት፦ :reason። የልዩነት ቅኝቶች፣ የQA ቅድመ-ውጤቶች እና ማጠቃለያዎች ተሰልፈዋል፣ አልጠፉም፤ ሲያገግም በራስ-ሰር ይፈሳሉ።",
-      "en": "Reason: :reason. Anomaly scans, QA pre-scores and digests are queued, not lost; they drain automatically on recovery.",
+      "am": "ምክንያት፦ :reason። ይህ ዙር አልተጠናቀቀም፤ በኋላም አይሠራም። ተቆጣጣሪው ሲመለስ ቀጣዩ ዙር በራሱ ይጀምራል።",
+      "en": "Reason: :reason. This run was not finished and is not done later. The next run starts by itself when the Supervisor is back.",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
     },

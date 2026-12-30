@@ -339,6 +339,54 @@ it('a digest counts again when ONE bot is switched OFF while it is being written
     }
 });
 
+it('the page says it when a digest left a channel or bot out — and only then', function (): void {
+    [$tenantId, $actor] = switchPlaces();
+    try {
+        $manager = inboxScopedActor('All', 'Switch Manager');
+        grantPermissions($manager, ['tickets.view', 'reports.view', 'reports.supervisor.live', 'ai.decisions.view'], 'Switch Manager Role');
+        $leftOut = function () use ($manager, $tenantId): bool {
+            app(DailyDigest::class)->run();
+            $page = test()->actingAs($manager->refresh(), 'staff')->get('https://localhost/admin/ai/supervisor')->assertOk();
+            bindTenant($tenantId);
+
+            return $page->viewData('page')['props']['digest']['left_out'];
+        };
+        $switches = app(KillSwitches::class);
+
+        expect($leftOut())->toBeFalse('nothing is off');
+        $switches->flip('chatbot', null, null, true, null, $actor->identifier());
+        expect($leftOut())->toBeFalse('another surface is off');
+        $switches->flip('supervisor', 'telegram', 'bot-b', true, null, $actor->identifier());
+        expect($leftOut())->toBeTrue('one bot is off');
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+});
+
+it('a supervisor run under an OFF puts nothing aside for later, and the two sentences about it do not promise that', function (): void {
+    [$tenantId, $actor, $places] = switchPlaces();
+    try {
+        switchResolvedYesterday($tenantId, $places['telegram bot-a']);
+        app(KillSwitches::class)->flip('supervisor', null, null, true, null, $actor->identifier());
+        config(['queue.default' => 'database']);
+        $events = DB::table('outbox')->count();
+        app(AnomalyScan::class)->run();
+        app(QaPrescore::class)->run();
+        app(DailyDigest::class)->run();
+        // What waits is the note "paused" for the feed, one for each run — not the work.
+        expect(DB::table('jobs')->pluck('payload')->map(fn ($job): string => json_decode((string) $job, true)['displayName'])->all())
+            ->toBe(array_fill(0, 3, App\Jobs\Ai\PersistAiDecisions::class))
+            ->and(DB::table('outbox')->count())->toBe($events);
+
+        foreach (['ai.backoffice.off_consequence_supervisor', 'ai.backoffice.paused_body'] as $key) {
+            expect(__($key, [], 'en'))->not->toContain('queued')->toContain('not done later')
+                ->and(__($key, [], 'am'))->not->toContain('ተሰልፈዋል')->toContain('በኋላ');
+        }
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+});
+
 it('the doors tell the agent the truth: the panel says it is off and starts no work, and a request answers with the card that says so — for this bot only', function (): void {
     [$tenant, $tenantId, , , $actor] = copilotScene();
     $driver = switchLookDriver();
