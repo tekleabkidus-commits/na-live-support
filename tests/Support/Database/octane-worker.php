@@ -92,10 +92,20 @@ $scenes = [
         return [];
     },
     // The answer is being written when it fails: Octane reports an error instead of the end of the request.
-    'fails-while-it-streams' => static function (string $a) use ($bind): Symfony\Component\HttpFoundation\StreamedResponse {
+    'fails-before-the-first-piece' => static function (string $a) use ($bind): Symfony\Component\HttpFoundation\StreamedResponse {
         $bind($a);
 
         return response()->stream(static fn () => throw new RuntimeException('fixture: the stream fails'));
+    },
+    // The same, after its first piece has reached the visitor: the headers are gone by then.
+    'fails-after-the-first-piece' => static function (string $a) use ($bind): Symfony\Component\HttpFoundation\StreamedResponse {
+        $bind($a);
+
+        return response()->stream(static function (): never {
+            echo 'the first piece';
+            flush();
+            throw new RuntimeException('fixture: the stream fails');
+        });
     },
     // The answer is out, and what the application does after it fails.
     'fails-after-the-answer' => static function (string $a) use ($bind): array {

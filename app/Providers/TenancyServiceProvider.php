@@ -10,10 +10,11 @@ use App\Support\Tenancy\TenantContext;
 use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Octane\Events\RequestReceived;
 use Laravel\Octane\Events\RequestTerminated;
 use Laravel\Octane\Events\TaskTerminated;
 use Laravel\Octane\Events\TickTerminated;
-use Laravel\Octane\Events\WorkerErrorOccurred;
+use PDO;
 
 /**
  * Wires tenancy into the framework lifecycle (Doc 01 T-05, R-01, EC-01).
@@ -62,7 +63,7 @@ final class TenancyServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->reapplyOnReconnect();
-        $this->clearOnOctaneTermination();
+        $this->clearAtOctaneBoundaries();
     }
 
     /**
@@ -124,15 +125,16 @@ final class TenancyServiceProvider extends ServiceProvider
     /**
      * Mechanism (2): scrub the database session at every Octane boundary.
      */
-    private function clearOnOctaneTermination(): void
+    private function clearAtOctaneBoundaries(): void
     {
         if (! class_exists(RequestTerminated::class)) {
             return;
         }
 
-        // WorkerErrorOccurred comes INSTEAD of the others when something fails after the application
-        // has answered: while the answer is written out, or in the work after it.
-        foreach ([RequestTerminated::class, TaskTerminated::class, TickTerminated::class, WorkerErrorOccurred::class] as $event) {
+        // The end of a request, and the START of the next one: a request that fails once its answer is
+        // on the way has no end event, and after its first piece Octane reports no error either
+        // (tests/Isolation/OctaneWorkerTenantTest). What it left is gone before anything reads it.
+        foreach ([RequestReceived::class, RequestTerminated::class, TaskTerminated::class, TickTerminated::class] as $event) {
             Event::listen($event, function (): void {
                 $this->scrub();
             });
@@ -153,7 +155,9 @@ final class TenancyServiceProvider extends ServiceProvider
         // Only touch connections that already exist. Resolving one here just to
         // clear it would open a connection on every idle tick.
         foreach (app('db')->getConnections() as $name => $connection) {
-            if ($name !== 'pgsql') {
+            // No open session, nothing to clear: a request that asks no question of the database
+            // must not wait for one either (the liveness page while the database is away).
+            if ($name !== 'pgsql' || ! $connection->getRawPdo() instanceof PDO) {
                 continue;
             }
 

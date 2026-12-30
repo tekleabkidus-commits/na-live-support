@@ -88,4 +88,23 @@ it('N-01: a request that fails while its answer is written, or after it, hands i
             ->and($nobody['session'])->toBe('')
             ->and($nobody['read'])->toBe(['rows' => [], 'error' => '22P02']);
     });
-})->with(['fails-while-it-streams', 'fails-after-the-answer']);
+})->with(['fails-before-the-first-piece', 'fails-after-the-first-piece', 'fails-after-the-answer']);
+
+it('T-05: the clean-up at the start of a request opens no connection of its own', function (): void {
+    $connection = Illuminate\Support\Facades\DB::connection('pgsql');
+    $session = $connection->getRawPdo();
+    $opened = 0;
+    $connection->setPdo(static function () use (&$opened, $session): PDO {
+        $opened++;
+
+        return $session;
+    });
+    try {
+        event(new Laravel\Octane\Events\RequestReceived(app(), app(), Illuminate\Http\Request::create('/')));
+        $atTheStart = $opened;
+    } finally {
+        $connection->setPdo($session);
+    }
+
+    expect($atTheStart)->toBe(0);
+});
