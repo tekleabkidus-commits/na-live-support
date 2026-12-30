@@ -29,9 +29,11 @@ trait VisitsActiveTenants
      * @param  string  $reason  why the platform connection is opened (SEC-02's log line)
      * @param  string  $candidates  SQL yielding the ids of tenants with work to do
      * @param  Closure(): void  $work  runs once per tenant, with that tenant bound
+     * @param  (Closure(): void)|null  $beforeEach  asked before each tenant, with none bound; what it throws
+     *                                              ends the walk (RunsAlone::stillAlone)
      * @return int how many tenants failed
      */
-    protected function visitActiveTenants(string $reason, string $candidates, Closure $work): int
+    protected function visitActiveTenants(string $reason, string $candidates, Closure $work, ?Closure $beforeEach = null): int
     {
         /** @var list<object{id: string}> $tenants */
         $tenants = PlatformConnection::run(
@@ -45,6 +47,8 @@ trait VisitsActiveTenants
 
         $failed = 0;
         foreach ($tenants as $tenant) {
+            $beforeEach?->__invoke();
+
             try {
                 $this->withinTenant($tenant->id, $work);
             } catch (Throwable $e) {

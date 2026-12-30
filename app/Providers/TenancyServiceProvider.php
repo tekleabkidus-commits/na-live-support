@@ -13,6 +13,7 @@ use Illuminate\Support\ServiceProvider;
 use Laravel\Octane\Events\RequestTerminated;
 use Laravel\Octane\Events\TaskTerminated;
 use Laravel\Octane\Events\TickTerminated;
+use Laravel\Octane\Events\WorkerErrorOccurred;
 
 /**
  * Wires tenancy into the framework lifecycle (Doc 01 T-05, R-01, EC-01).
@@ -129,7 +130,9 @@ final class TenancyServiceProvider extends ServiceProvider
             return;
         }
 
-        foreach ([RequestTerminated::class, TaskTerminated::class, TickTerminated::class] as $event) {
+        // WorkerErrorOccurred comes INSTEAD of the others when something fails after the application
+        // has answered: while the answer is written out, or in the work after it.
+        foreach ([RequestTerminated::class, TaskTerminated::class, TickTerminated::class, WorkerErrorOccurred::class] as $event) {
             Event::listen($event, function (): void {
                 $this->scrub();
             });

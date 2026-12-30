@@ -469,6 +469,36 @@ it('a broken outer transaction keeps its own error: the write that is made again
     }
 });
 
+it('the write that is made again after a transaction fails: the caller sees that error, and its query is not asked', function (): void {
+    [$old, $new] = [createTenant()->identifier(), createTenant()->identifier()];
+    commitFixtures();
+    $db = DB::connection('pgsql');
+    $asked = [];
+    try {
+        bindTenant($old);
+        $db->beginTransaction();
+        bindTenant($new);
+        $db->rollBack();
+        slowTenantWriteFor($new);
+        DB::listen(static function ($event) use (&$asked): void {
+            $asked[] = $event->sql;
+        });
+
+        // A query that row level security has nothing to say about: only the error of the write can stop it.
+        expect(fn () => $db->select("SELECT 'the query of the caller'"))->toThrow(Illuminate\Database\QueryException::class, '57014')
+            ->and($asked)->not->toContain("SELECT 'the query of the caller'");
+
+        // As after every failed write: nobody's rows, until the next good one.
+        dropSlowTenantWrite();
+        expect(tenantsSeenNow())->toBe(['rows' => [], 'error' => '22P02']);
+        app(RlsSession::class)->set($new);
+        expect(tenantsSeenNow())->toBe(['rows' => [$new], 'error' => null]);
+    } finally {
+        dropSlowTenantWrite();
+        cleanupTenants([$old, $new]);
+    }
+});
+
 it('only a write of the company inside a transaction costs a statement, and it costs one', function (): void {
     [$old, $new] = [createTenant()->identifier(), createTenant()->identifier()];
     commitFixtures();
