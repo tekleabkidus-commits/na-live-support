@@ -43,6 +43,27 @@ final class DecisionLogScope
         return $this->capabilities->verdictFor($viewer, 'customers.rg_flag.view')->allowed;
     }
 
+    /**
+     * The daily digest, the hourly scan and its bell (Doc 09 FR-17): sums without a person. May this viewer read the
+     * ones about responsible gaming? The one place to change that; today the answer is the same as for the rows.
+     */
+    public function seesRgSums(User $viewer): bool
+    {
+        return $this->seesRg($viewer);
+    }
+
+    /**
+     * The bell rows of this viewer. The bell is decided when a row is written; the key can be taken away after it, and
+     * older rows went to everybody.
+     */
+    public function bell(User $viewer): Builder
+    {
+        $rows = DB::table('inbox_notifications as n')->where('n.user_id', $viewer->identifier());
+
+        return $this->seesRgSums($viewer) ? $rows
+            : $rows->whereRaw("NOT (n.category = 'notify.ai.anomaly' AND (coalesce(n.payload->>'intent', '') = 'rg_risk' OR coalesce(n.payload->>'readers', '') = 'with_rg_key'))");
+    }
+
     /** @param literal-string $as the name ai_decisions has in the query */
     public function constrain(Builder $query, User $viewer, string $as = 'ai_decisions', bool $page = false): Builder
     {

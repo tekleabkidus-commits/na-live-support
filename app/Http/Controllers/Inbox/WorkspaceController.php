@@ -179,7 +179,7 @@ final class WorkspaceController extends Controller
             // a server count, never a client derivation).
             'agentStatus' => $this->statusWithAttribution($user),
             'awayIdleMinutes' => is_numeric($idle = app(\App\Support\Settings\SettingsRepository::class)->get('inbox.away.idle_minutes')) ? (int) $idle : 10,
-            'bellUnread' => DB::table('inbox_notifications')->where('user_id', $user->identifier())->whereNull('read_at')->count(),
+            'bellUnread' => app(\App\Domain\Ai\DecisionLog\DecisionLogScope::class)->bell($user)->whereNull('n.read_at')->count(),
             'initialThread' => $initialThread,
             // N-19: the flag hides the RENDER only (FR-18's voice button).
             'features' => [

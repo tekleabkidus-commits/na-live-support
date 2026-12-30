@@ -10,6 +10,7 @@ use App\Domain\Ai\Honesty\Disclosure;
 use App\Domain\Ai\KillSwitch\KillSwitches;
 use App\Domain\Ai\Simulation\SimulationEngine;
 use App\Domain\Ai\Simulation\ThresholdPublisher;
+use App\Domain\Ai\Supervisor\AnomalyScan;
 use App\Http\Controllers\Controller;
 use App\Jobs\Ai\PersonaPreviewJob;
 use App\Models\User;
@@ -532,6 +533,7 @@ final class AiBackofficeController extends Controller
             return $out;
         };
 
+        $seesRgSums = $scope->seesRgSums($user);
         $feed = [];
         $digest = null;
         $qa = [];
@@ -551,10 +553,8 @@ final class AiBackofficeController extends Controller
             if ($row->action === 'paused') {
                 $feed[] = ['kind' => 'paused', 'at' => $row->created_at, 'title' => $tr('paused_title', []), 'body' => $tr('paused_body', ['reason' => self::s($payload['reason'] ?? '—')]), 'conversation_id' => null, 'holder' => null];
             } elseif ($row->action === 'anomaly_scan') {
-                foreach (is_array($payload['alerts'] ?? null) ? $payload['alerts'] : [] as $alert) {
-                    if (! is_array($alert)) {
-                        continue;
-                    }
+                // Doc 08 BR-03: the scan keeps a second list for a reader without the RG key.
+                foreach (AnomalyScan::alertsFor($payload, $seesRgSums) as $alert) {
                     $kind = self::s($alert['kind'] ?? 'volume');
                     $vars = ['intent' => self::s($alert['intent'] ?? ''), 'pct' => self::s($alert['delta_pct'] ?? ''), 'since' => $this->hourOfScan(self::s($payload['since'] ?? '00:00'), $row->created_at), 'current' => self::s($alert['current'] ?? ''), 'baseline' => self::s($alert['baseline'] ?? ''), 'drop' => self::s(data_get($alert, 'i18n.params.drop'))];
                     // A topic that is new has nothing to compare with, so no percent.
@@ -594,7 +594,12 @@ final class AiBackofficeController extends Controller
         if ($own !== null) {
             $payload = (array) json_decode($own->response_payload ?? '', true);
             $bullets = is_array($payload['bullets'] ?? null) ? array_values(array_filter($payload['bullets'], 'is_string')) : [];
-            $digest = ['at' => $own->created_at, 'bullets' => $bullets, 'language' => $own->language ?? 'en', 'source' => self::s($payload['source'] ?? 'template'), 'left_out' => ($payload['left_out'] ?? false) === true];
+            // A digest that was written while this person had the RG key is not shown after the key was taken away.
+            $tellsRg = is_array($payload['facts'] ?? null) && array_key_exists('rg_fires', $payload['facts']);
+            if ($tellsRg && ! $seesRgSums) {
+                $t['digest_empty'] = __('ai.backoffice.digest_next');
+            }
+            $digest = $tellsRg && ! $seesRgSums ? null : ['at' => $own->created_at, 'bullets' => $bullets, 'language' => $own->language ?? 'en', 'source' => self::s($payload['source'] ?? 'template'), 'left_out' => ($payload['left_out'] ?? false) === true];
         }
 
         $rg = null;

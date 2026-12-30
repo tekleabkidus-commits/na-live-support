@@ -51,6 +51,9 @@ definition, and a new door must not be able to forget it.
     The list, its number, the simulation's list of changed outcomes and the supervisor alerts use it in their own query,
     before any limit. The quality tabs and the article drafts use the second rule only: they are company-wide.
 11. **The search copy follows an unmerge.** `ticket.unmerged` writes a holder back, so the customer search indexer hears it.
+12. **The sums follow the RG key too.** `DecisionLogScope::seesRgSums()` is the one place for the daily digest, the hourly
+    scan and its bell. The digest decides before the model gets the facts. The scan stores two lists of alerts, and its
+    event says who may read it (`readers`). The bell asks the key again when it is read.
 
 ## Not changed here
 
