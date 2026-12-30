@@ -351,6 +351,67 @@ test.describe('B9-S06 — the rule editor', () => {
         expect(sent).toBe(1);
     });
 
+    for (const viewport of [
+        { width: 1366, height: 768 },
+        { width: 1280, height: 720 },
+        { width: 1100, height: 800 },
+    ])
+        test(`§F F06: ${viewport.width}x${viewport.height}, a real mouse: add a note, type, press Save, let go: it is saved; a press that is pulled away saves nothing; the line about the problem goes with the repair`, async ({
+            page,
+        }) => {
+            await login(page);
+            await page.setViewportSize(viewport);
+            const id = await ensureRule(page, '[F1] first click proof');
+            await page.goto(`/admin/workflow/rules/${id}`);
+            await page.getByTestId('wf-action-add').selectOption('add_note');
+            const card = page.locator('.wf-acards .wf-acard').last();
+            const save = page.getByTestId('wf-save-draft-bar');
+            let sent = 0;
+            await page.route(`**/admin/workflow/rules/${id}`, (route) => {
+                if (route.request().method() !== 'POST') return route.continue();
+                sent++;
+                return route.fulfill({
+                    status: 503,
+                    contentType: 'application/problem+json',
+                    body: '{"detail":"fixture"}',
+                });
+            });
+            const press = async (pullAway: boolean): Promise<void> => {
+                await save.scrollIntoViewIfNeeded();
+                const box = (await save.boundingBox())!;
+                await page.mouse.move(box.x + box.width / 2, box.y + box.height - 4);
+                await page.mouse.down();
+                await page.waitForTimeout(120);
+                expect((await save.boundingBox())!.y, 'the bar moved under the mouse').toBe(box.y);
+                if (pullAway) await page.mouse.move(box.x + box.width / 2, box.y + box.height + 60);
+                await page.mouse.up();
+            };
+
+            // Save too early: the line says so. Then the card is repaired in the ordinary way.
+            await press(false);
+            await expect(page.getByTestId('wf-refusal')).toContainText('Cannot save yet');
+            await card.locator('input').click();
+            await page.keyboard.type('[F1] a note');
+            await press(true);
+            await page.waitForTimeout(200);
+            expect(sent, 'a press that was pulled away saved').toBe(0);
+            await press(false);
+            await expect.poll(() => sent).toBe(1);
+            await expect(page.getByTestId('wf-refusal')).toContainText('fixture');
+            await expect(page.getByTestId('wf-validation-summary')).toHaveCount(0);
+
+            // Repaired and left with the keyboard: no word about a problem that is gone.
+            await card.locator('input').fill('');
+            await card.locator('input').press('Tab');
+            await press(false);
+            await expect(page.getByTestId('wf-refusal')).toContainText('Cannot save yet');
+            await card.locator('input').fill('[F1] a note again');
+            await card.locator('input').press('Tab');
+            await expect(page.getByText('Cannot save yet')).toHaveCount(0);
+            await save.press('Enter');
+            await expect.poll(() => sent).toBe(2);
+        });
+
     test('§F F06: the first click on Save counts, also when leaving the field moves the page; a refusal stays with its card; the blocked line goes with the problem; a card without its value says so', async ({
         page,
     }) => {
@@ -400,6 +461,28 @@ test.describe('B9-S06 — the rule editor', () => {
         await expect(page.getByTestId('wf-refusal')).toContainText('Cannot save yet');
         await first.getByRole('button', { name: 'Remove' }).click();
         await expect(page.getByTestId('wf-refusal')).toHaveCount(0);
+
+        // The door says no to the rule itself while another card is just being added: its reason is shown.
+        await page.unroute(door);
+        let letGo: () => void = () => undefined;
+        const waiting = new Promise<void>((resolve) => (letGo = resolve));
+        let asked = false;
+        await page.route(door, async (route) => {
+            if (route.request().method() !== 'POST') return route.continue();
+            asked = true;
+            await waiting;
+            return route.fulfill({
+                status: 422,
+                contentType: 'application/problem+json',
+                body: '{"detail":"fixture: the clock is too fast"}',
+            });
+        });
+        await save.click();
+        await expect.poll(() => asked).toBe(true);
+        await page.getByTestId('wf-action-add').selectOption('add_note');
+        letGo();
+        await expect(page.getByTestId('wf-refusal')).toContainText('the clock is too fast');
+        await cards.last().getByRole('button', { name: 'Remove' }).click();
 
         // An old card without its value (a custom field): the text asks for the value, not for the field.
         await page.unroute(door);

@@ -227,7 +227,7 @@ function refuse(result: { refusal: string; problem: Problem | null }, sent: Acti
     }
     refusedCards.value = refused;
     // A card that was changed or removed in the meantime shows nothing: then the page says it.
-    blocked.value = validation.value.length > 0;
+    blocked.value = refused.some((r) => actions.value.some((a) => toRaw(a) === r.card));
     if (!blocked.value) refusal.value = tr(c.common.refused, { detail: result.refusal });
 }
 const validation = computed<{ index: number; text: string }[]>(() =>
