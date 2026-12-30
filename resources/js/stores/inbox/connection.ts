@@ -3,6 +3,7 @@
 // nothing else keeps its own opinion of whether the socket is alive (BR-01:
 // the inbox never lies about state — one source, visibly reconciled).
 import { defineStore } from 'pinia';
+import type { LeftTexts } from '../../lib/leftTexts';
 import type { SyncedState } from '../../lib/offline';
 import type { QueuedSend } from '../../lib/sendQueue';
 import type { SendSeries } from '../../lib/sendSeries';
@@ -118,6 +119,8 @@ export const useInboxConnection = defineStore('inbox-connection', {
         threadRemountTick: 0,
         composerLiveText: {} as Record<string, string>,
         preservedText: {} as Record<string, string>,
+        // Texts an agent left behind that the server does not hold (lib/leftTexts.ts).
+        leftTexts: {} as Record<string, LeftTexts>,
     }),
     getters: {
         readOnly: (state): boolean => state.state !== 'online',

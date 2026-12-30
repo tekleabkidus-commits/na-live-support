@@ -730,6 +730,30 @@ A chat holds two live tickets after a split.
 **Proven by** `tests/Browser/inbox-two-live-tickets.spec.ts` (10) and six tests in `tests/Feature/Inbox/ComposerEndpointTest.php`:
 red on the code before, green now.
 
+## LAUNCH PREP — NO WRITTEN TEXT IS LOST WHEN THE AGENT CHANGES THE CHAT (2026-12-30; Doc 04 FR-20/EC-06/T-03, Doc 07 FR-17/FR-22/FR-29/FR-31/SEC-03/BR-01, N-04; not a document close-out)
+
+**Built**
+- **A half-written internal note is there again** when the agent comes back to the chat: as a note, never in the reply box,
+  with the sign "Draft". The documents know a draft of a reply only and are silent about a note's draft. So the server does
+  not get it: it stays in the memory of this browser tab, belongs to the person who is signed in, and is gone after a
+  sign-out, a lost sign-in, a reload, or when another person signs in. When the person may no longer see the chat,
+  nothing is put back.
+- **A reply whose save did not succeed** is kept in the same way. When another device has written a later text, that one stays.
+- **A text begun as a note and then switched to Reply** is saved as a reply draft like any other. Switched back without
+  typing, no reply draft of it stays. A mere switch replaces no other saved reply of this chat.
+- What is typed while the chat is still loading stands below the kept text; also with an input method (Amharic keyboards).
+- The browser asks before the page goes also for a long note, and for a long text kept from another chat.
+- What is typed behind the question "reopen this ticket?" is saved, however fast the question is answered.
+- A reply that may have arrived is not called "not sent" later, also after a reload.
+- **Keys**: after a window (priority, help) is closed, the keyboard goes back to where it was without lighting a row the agent
+  has left; in the list the keyboard follows the light; in the search the chosen line stays chosen when lines come in above it.
+
+**Proven** — `tests/Browser/inbox-no-text-lost.spec.ts` (22) and six more in `inbox-acts-on-open-chat.spec.ts`.
+
+**Open** — the browser's question stays for a long note of a chat that the agent can no longer open; it ends with "Leave". The
+search (Ctrl+K) still opens behind some windows (merge, split, confirm). After a reload a half-written note is gone (the
+browser asks first).
+
 ## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)
 
 The reply arrives, only the server's answer is lost. The agent closes the tab and opens the chat in a new one.

@@ -11,6 +11,7 @@
 // (the R-26 fourth-sibling consequence, the countersign's posture).
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { customerLabel } from '../../../lib/customerLabel';
+import { noBoxHere } from '../../../lib/leftTexts';
 import { useInboxConnection } from '../../../stores/inbox/connection';
 import ComposerPane from './ComposerPane.vue';
 
@@ -334,6 +335,9 @@ watch(
     (absent) => {
         if (absent) {
             connection.composerAbsent = props.conversationId;
+            // A text this tab keeps for it: once the box is off the page.
+            const gone = loadState.value === 'scope-lost';
+            void nextTick(() => noBoxHere(props.conversationId, gone));
         } else if (connection.composerAbsent === props.conversationId) {
             connection.composerAbsent = null;
         }

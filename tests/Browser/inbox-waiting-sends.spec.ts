@@ -2203,7 +2203,11 @@ test('N-04 / Doc 04 FR-20: a note that is being written is never saved as a cust
     expect(await savedDraft(page, conversation)).toBe(begun);
     await expect(tab.getByTestId('composer-input')).toHaveValue(begun);
 
+    // The note is given up in the reply box: the saved reply that waited behind it is shown.
     await page.getByTestId('mode-reply').click();
+    await input.fill('');
+    await expect(input).toHaveValue(begun);
+    expect(drafts).toEqual([begun]);
     await input.fill('');
     await noDraftLeft(page, conversation);
 });
