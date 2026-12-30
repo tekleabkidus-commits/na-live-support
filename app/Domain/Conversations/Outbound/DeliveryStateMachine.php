@@ -54,8 +54,8 @@ final class DeliveryStateMachine
     /** FR-13's schedule, seconds: 1s, 5s, 30s, 2m, 10m. */
     public const BACKOFF_SECONDS = [1, 5, 30, 120, 600];
 
-    /** Attempts before failed(final) — the ×5 in FR-13. */
-    public const MAX_SEND_ATTEMPTS = 5;
+    /** FR-13's "retry ×5": the first send and one retry after each wait above, then failed(final). */
+    public const MAX_SEND_ATTEMPTS = 6;
 
     public function __construct(
         private readonly MessageRepository $messages,

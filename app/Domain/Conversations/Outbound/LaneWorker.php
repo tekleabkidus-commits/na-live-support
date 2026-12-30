@@ -33,14 +33,15 @@ use Illuminate\Support\Facades\DB;
  *  - a failed_retryable head inside its backoff window BLOCKS the lane
  *    (out-of-order prevention) until the 10-min cap, then lane-skip: the head
  *    demotes to the tail, `conversation.lane_skipped` fires (A-4's name) with
- *    its audit entry, and the lane drains past it;
+ *    its audit entry, once per reply, and the lane drains past it. The last wait of
+ *    FR-13 (10 min) ends after the cap, so the skipped reply still has one retry left;
  *  - FR-16: the rate gate refusing means the head WAITS in queued — not an
  *    error, not a drop, just "not this cycle";
  *  - a part of a split text never overtakes an earlier part (Doc 05 EC-09): while one
  *    before it is unsent, THAT part is this lane's business — see earlierUnsentPart();
  *  - otherwise: queued/failed_retryable → sending → adapter.send → sent, or
  *    failed_retryable with the FR-13 backoff schedule stamped, or failed_final
- *    (non-retryable class, or attempt ×5 exhausted).
+ *    (non-retryable class, or all five retries used).
  *
  * `$now` is always a parameter (§8 no-clock rule) — the lanes:work loop passes
  * wall time; every test passes a derived instant.
@@ -52,6 +53,9 @@ final class LaneWorker
 {
     /** FR-15: a blocked lane head holds the lane at most this long. */
     public const HEAD_BLOCK_CAP_SECONDS = 600;
+
+    /** In delivery_error: this reply held its lane for the whole cap once, and that was announced. */
+    private const SKIPPED_AT = 'lane_skipped_at';
 
     public function __construct(
         private readonly OutboundLanes $lanes,
@@ -158,7 +162,7 @@ final class LaneWorker
 
             if ($now->lessThan($nextAttemptAt)) {
                 if ($now->diffInSeconds($firstFailedAt, true) > self::HEAD_BLOCK_CAP_SECONDS) {
-                    $this->laneSkip($conversation, $message);
+                    $this->laneSkip($conversation, $message, $now);
                 }
 
                 return false; // the head blocks the lane (out-of-order prevention)
@@ -212,6 +216,7 @@ final class LaneWorker
         $reason = $error?->reason->value ?? 'unknown';
         $priorAttempts = $priorError['attempts'] ?? 0;
         $attempts = (is_int($priorAttempts) ? $priorAttempts : 0) + 1;
+        $skipped = array_intersect_key($priorError, [self::SKIPPED_AT => true]);
 
         // FR-14: non-retryable classes go final IMMEDIATELY with their reason code.
         if ($error === null || ! $error->retryable() || $attempts >= DeliveryStateMachine::MAX_SEND_ATTEMPTS) {
@@ -219,7 +224,7 @@ final class LaneWorker
                 'reason' => $reason,
                 'attempts' => $attempts,
                 'failed_at' => $now->toIso8601String(),
-            ], $reason);
+            ] + $skipped, $reason);
             $this->popIf($isHead, $conversation->identifier());
 
             return;
@@ -234,7 +239,7 @@ final class LaneWorker
                 ? $priorError['first_failed_at']
                 : $now->toIso8601String(),
             'next_attempt_at' => $now->addSeconds($backoff)->toIso8601String(),
-        ]);
+        ] + $skipped);
         // The head stays: that IS the lane block.
     }
 
@@ -280,12 +285,13 @@ final class LaneWorker
         }
 
         $failedAt = $earlier->delivery_error['failed_at'] ?? null;
+        $heldBefore = isset($earlier->delivery_error[self::SKIPPED_AT]);
 
-        if (is_string($failedAt) && $now->diffInSeconds(CarbonImmutable::parse($failedAt), true) <= self::HEAD_BLOCK_CAP_SECONDS) {
+        if (! $heldBefore && is_string($failedAt) && $now->diffInSeconds(CarbonImmutable::parse($failedAt), true) <= self::HEAD_BLOCK_CAP_SECONDS) {
             return false;
         }
 
-        if (($head->splitPosition()['index'] ?? 0) === ($earlier->splitPosition()['index'] ?? 0) + 1) {
+        if (! $heldBefore && ($head->splitPosition()['index'] ?? 0) === ($earlier->splitPosition()['index'] ?? 0) + 1) {
             $this->announceLaneSkip($conversationId, $earlier);
         }
         $this->lanes->popHead($conversationId);
@@ -301,11 +307,31 @@ final class LaneWorker
         }
     }
 
-    /** FR-15's cap: demote the stuck head, warn loudly, drain the lane past it. */
-    private function laneSkip(Conversation $conversation, Message $message): void
+    /**
+     * FR-15's cap: warn once, demote the stuck head, drain the lane past it. The reply waits
+     * on for its last retry, so this is asked again every cycle: a newer reply must still get
+     * past it, but the warning is given one time.
+     */
+    private function laneSkip(Conversation $conversation, Message $message, CarbonImmutable $now): void
     {
-        $this->announceLaneSkip($conversation->identifier(), $message);
-        $this->lanes->demoteHead($conversation->identifier());
+        $conversationId = $conversation->identifier();
+        $error = $message->delivery_error ?? [];
+
+        if (! isset($error[self::SKIPPED_AT])) {
+            DB::transaction(function () use ($conversationId, $message, $error, $now): void {
+                $this->messages->moveDeliveryState(
+                    $message,
+                    DeliveryState::FailedRetryable->value,
+                    DeliveryState::FailedRetryable->value,
+                    $error + [self::SKIPPED_AT => $now->toIso8601String()],
+                );
+                $this->announceLaneSkip($conversationId, $message);
+            });
+        }
+
+        if (count($this->lanes->entries($conversationId)) > 1) {
+            $this->lanes->demoteHead($conversationId);
+        }
     }
 
     private function announceLaneSkip(string $conversationId, Message $message): void

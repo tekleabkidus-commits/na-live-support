@@ -225,24 +225,27 @@ test('FR-13/FR-14 retryable path: backoff schedule stamps 1s then 5s; success on
     expect($message->refresh()->delivery_state)->toBe('sent');
 });
 
-test('FR-13: the fifth failed attempt goes failed_final with message.failed carrying the reason', function () {
+test('FR-13: the first send and five retries, then failed_final with message.failed carrying the reason', function () {
     [$conversation, $adapter] = outboundFixture();
     $now = CarbonImmutable::now('UTC');
 
     $message = composeToLane($conversation);
 
-    foreach ([1, 5, 30, 120] as $i => $backoff) {
+    foreach ([1, 5, 30, 120, 600] as $i => $backoff) {
         $adapter->scriptResult(SendResult::failed(new AdapterError(DeliveryFailureReason::NetworkError)));
         laneCycle($now);
-        $now = CarbonImmutable::parse($message->refresh()->delivery_error['next_attempt_at'])->addSecond();
-        expect($message->delivery_error['attempts'])->toBe($i + 1);
+        $next = CarbonImmutable::parse($message->refresh()->delivery_error['next_attempt_at']);
+        expect($message->delivery_error['attempts'])->toBe($i + 1)
+            ->and($next->getTimestamp())->toBe($now->addSeconds($backoff)->getTimestamp());
+        $now = $next->addSecond();
     }
 
     $adapter->scriptResult(SendResult::failed(new AdapterError(DeliveryFailureReason::NetworkError)));
     laneCycle($now);
 
     expect($message->refresh()->delivery_state)->toBe('failed_final')
-        ->and($message->delivery_error['attempts'])->toBe(5)
+        ->and($message->delivery_error['attempts'])->toBe(6)
+        ->and($adapter->sent)->toHaveCount(6)
         ->and(DB::table('outbox')->where('name', 'message.failed')->value('payload'))->toContain('network_error')
         ->and(app(OutboundLanes::class)->peekHead($conversation->identifier()))->toBeNull();
 });
