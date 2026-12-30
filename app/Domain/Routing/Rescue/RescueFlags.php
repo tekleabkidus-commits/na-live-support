@@ -97,11 +97,9 @@ final class RescueFlags
 
     private function askAgainWhenLost(string $ticketId): void
     {
-        $holder = DB::table('tickets as t')->join('agent_statuses as a', 'a.user_id', '=', 't.assignee_id')
-            ->where('t.id', $ticketId)->whereIn('t.status', SystemViews::OPEN_FAMILY)
-            ->where('a.status', 'away')->where('a.reason', 'heartbeat_lost')->value('a.user_id');
+        $holder = DB::table('tickets')->where('id', $ticketId)->whereIn('status', SystemViews::OPEN_FAMILY)->value('assignee_id');
         $tenantId = $this->context->tenantId();
-        if (! is_string($holder) || $this->live($ticketId) !== null || $this->timers->score($tenantId, HeartbeatRescue::KIND, $holder) !== null) {
+        if (! is_string($holder) || $this->status->lostSince($holder) === null || $this->live($ticketId) !== null || $this->timers->score($tenantId, HeartbeatRescue::KIND, $holder) !== null) {
             return;
         }
         $this->timers->arm($tenantId, HeartbeatRescue::KIND, $holder, $this->timers->now() + $this->minutes() * 60);

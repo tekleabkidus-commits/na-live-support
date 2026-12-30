@@ -706,9 +706,12 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
   it is resolved or closed. Before, with automatic return switched off, it stayed. The flag of an orphaned ticket ends when somebody takes the
   ticket, when a supervisor transfers it, and when it is resolved or closed. What happened before the flag does not end it, however late the event
   arrives.
-- **Only a lost agent is rescued** (Doc 11 FR-16a: the browser went silent, and nobody chose a status since). An agent's own Away or Offline ends the
-  flags, as Online does, and the tickets stay with the agent (Doc 07 FR-28). A supervisor's Away or Offline writes no new flag and returns nothing, but
-  does not end a flag that is there.
+- **Only a lost agent is rescued** (Doc 11 FR-16a: the browser went silent, and the agent chose no status since). An agent's own Away or Offline ends the
+  flags, as Online does, and the tickets stay with the agent (Doc 07 FR-28).
+- **A loss goes on counting when a supervisor sets the lost agent to Away or Offline.** The timer keeps its deadline. When it is reached, and again
+  while the ticket is held, the browser is asked: still silent, then the ticket is flagged, and with automatic return on it goes back to the queue; there
+  again, then the ticket stays and nothing is flagged. For an agent who was not lost, a supervisor's Away or Offline starts nothing. The event log and the
+  outbox tell that there was a loss; `routing:rebuild` asks them too.
 - **A ticket that a lost agent gets** (given to them, also while the sweep is with this agent, or back after an undone merge or spam mark,
   also by "Open" or the reopen door) starts their
   rescue timer when none is running. The timer counts from the moment the agent was lost. An event that comes late, or
@@ -718,6 +721,9 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
   asks "is the agent back?" once more while it holds the ticket's row.
 
 **Known limits**
+- The page sends its heartbeat only while it believes the agent is Online. So under a supervisor's Away or Offline a browser counts as "there again" for
+  90 seconds after its last heartbeat. An agent who came back earlier than that, and chose no status, is treated like every other lost agent;
+  "Go online" or a status of their own ends it.
 - A flag that was left over before this repair ends with the next of these events, not by itself.
 - An orphaned ticket that a rule or a restructuring puts into a live queue keeps its flag until somebody takes it (as before this repair).
 - An orphaned ticket whose merge or spam mark is undone comes back to Unassigned without its flag.

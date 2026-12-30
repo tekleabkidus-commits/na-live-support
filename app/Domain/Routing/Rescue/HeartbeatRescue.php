@@ -20,8 +20,8 @@ use Illuminate\Support\Facades\DB;
  *
  * ARMED on `agent.status_changed{reason: heartbeat_lost}` (one timer per agent, deadline =
  * DB now + minutes), DISARMED when the agent is no longer lost (Online, or Away by choice: Doc 07 FR-28,
- * "Away keeps assignments"); the sweep's visit RE-CHECKS under DB time: the agent still away/heartbeat_lost (AgentStatus::current materializes
- * a dead heartbeat) and each ticket still assigned to them and open-family — then FLAGS
+ * "Away keeps assignments"); the sweep's visit RE-CHECKS under DB time: the agent still lost (AgentStatus::current materializes
+ * a dead heartbeat; a supervisor's Away or Offline does not end the loss) and each ticket still assigned to them and open-family — then FLAGS
  * (`RescueFlags`, one live flag per ticket) and, with `routing.rescue.auto`, RETURNS through
  * the `SystemReturn` port (P-C6, landed 9b: Doc 06's unassignBySystem behind SystemReturnViaDoc06).
  * The flag ends when the agent is back (here), or when a supervisor acts (RescueFlags::settle, asked by the list projector).
@@ -57,10 +57,10 @@ final class HeartbeatRescue
     public function onStatusChanged(string $eventId, string $userId, string $status, ?string $reason): void
     {
         if ($reason !== 'heartbeat_lost') {
-            if ($this->status->isLost($userId)) {
-                return; // the event is old, and the agent lost again
+            if ($this->status->lostSince($userId) !== null) {
+                return; // the event is old and the agent lost again, or a supervisor set a status: the loss goes on counting
             }
-            // "Away" or "Offline" set by a supervisor brings nobody back: what is flagged stays.
+            // "Away" or "Offline" set by a supervisor brings nobody back.
             foreach ($status === 'online' || $reason !== 'forced' ? $this->flags->agentIsBack($userId, $eventId) : [] as $ticketId) {
                 $this->lists->recomputeTicket($ticketId);
             }
@@ -158,7 +158,7 @@ final class HeartbeatRescue
                 return true;
             }
             if (! $this->status->isLost($userId)) {
-                return false; // a supervisor set another status: nothing new, and what is flagged stays
+                return false; // under a supervisor's status, and the browser is there: nothing new, and what is flagged stays
             }
             $step($ticket);
 

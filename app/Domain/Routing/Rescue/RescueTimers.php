@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Routing\Rescue;
 
+use App\Domain\Inbox\Status\AgentStatus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 
@@ -21,6 +22,8 @@ final class RescueTimers
     public const ZSET = 'routing_rescue';
 
     private const CONNECTION = 'durable';
+
+    public function __construct(private readonly AgentStatus $status) {}
 
     public function member(string $tenantId, string $kind, string $id): string
     {
@@ -74,8 +77,8 @@ final class RescueTimers
 
     /**
      * FS-01 (the step-9 carry, landed step 10): REPLACE this tenant's members from truth — heartbeat
-     * deadlines from `agent_statuses` rows that are away/heartbeat_lost with open assigned tickets
-     * (deadline = since + routing.rescue.minutes), holds from open `reopened/waiting` decisions whose
+     * deadlines from the agents with open assigned tickets who are lost, also under a supervisor's Away or
+     * Offline (AgentStatus::lostSince; deadline = since + routing.rescue.minutes), holds from open `reopened/waiting` decisions whose
      * `hold_until` is ahead and whose ticket still sits with `hold_for`.
      */
     public function rebuild(string $tenantId, int $rescueMinutes): int
@@ -89,17 +92,19 @@ final class RescueTimers
             }
         }
         $n = 0;
-        /** @var list<object{user_id: string, s: string}> $lost */
-        $lost = DB::select(
-            "SELECT a.user_id, (EXTRACT(EPOCH FROM a.since) + ? * 60)::bigint AS s
+        /** @var list<object{user_id: string}> $silent */
+        $silent = DB::select(
+            "SELECT a.user_id
                FROM agent_statuses a
-              WHERE a.status = 'away' AND a.reason = 'heartbeat_lost'
+              WHERE a.status <> 'online' AND a.reason IN ('heartbeat_lost', 'forced')
                 AND EXISTS (SELECT 1 FROM tickets t WHERE t.assignee_id = a.user_id AND t.status IN ('new','open','pending_customer','pending_internal','escalated'))",
-            [$rescueMinutes],
         );
-        foreach ($lost as $row) {
-            $this->arm($tenantId, 'heartbeat', $row->user_id, (int) $row->s);
-            $n++;
+        foreach ($silent as $row) {
+            $since = $this->status->lostSince($row->user_id);
+            if ($since !== null) {
+                $this->arm($tenantId, 'heartbeat', $row->user_id, $since + $rescueMinutes * 60);
+                $n++;
+            }
         }
         /** @var list<object{id: string, s: string}> $holds */
         $holds = DB::select(
