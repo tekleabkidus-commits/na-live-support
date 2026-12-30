@@ -96,3 +96,33 @@ it('EC-08 expiry — THE REAL PATH (9b, P-C6 landed; CONVERTED from step 9\'s lo
     (new App\Jobs\Routing\TicketUnassignedRouter($assignedEvent))->handle(app(App\Domain\Routing\Pipeline\RoutingPipeline::class));
     expect(DB::table('routing_decisions')->where('ticket_id', $ticket->identifier())->where('trigger', 'unassigned')->count())->toBe(1);
 });
+
+it('EC-08: a ticket that was resolved during the hold keeps its agent', function (): void {
+    [$tenantId, $agent, $ticket] = holdScene();
+    app(AgentStatus::class)->set($agent, 'away');
+    app(App\Domain\Tickets\Reopen\ReopenTicket::class)->reopenByStaff($ticket, $agent, 'customer wrote back — fixture');
+    $id = (string) app(CourtesyHold::class)->onReopened($ticket->fresh());
+    app(TicketTransitionService::class)->transition($ticket->fresh(), TicketStatus::Resolved, TransitionContext::staff($agent));
+
+    expect(app(CourtesyHold::class)->visit($id))->toBe('released')
+        ->and($ticket->fresh()->assignee_id)->toBe($agent->identifier())
+        ->and(app(RescueTimers::class)->score($tenantId, CourtesyHold::KIND, $id))->toBeNull();
+});
+
+it('EC-08: an agent who comes back while the hold is being ended keeps the ticket', function (): void {
+    [, $agent, $ticket] = holdScene();
+    app(AgentStatus::class)->set($agent, 'away');
+    app(App\Domain\Tickets\Reopen\ReopenTicket::class)->reopenByStaff($ticket, $agent, 'customer wrote back — fixture');
+    $id = (string) app(CourtesyHold::class)->onReopened($ticket->fresh());
+    $back = false;
+    DB::listen(static function ($query) use ($agent, &$back): void {
+        if (! $back && str_starts_with($query->sql, 'select') && str_contains($query->sql, '"agent_statuses"')) {
+            $back = true; // the sweep has just read "away"
+            app(AgentStatus::class)->set($agent, 'online');
+        }
+    });
+
+    expect(app(CourtesyHold::class)->visit($id))->toBe('released')
+        ->and($back)->toBeTrue()
+        ->and($ticket->fresh()->assignee_id)->toBe($agent->identifier());
+});

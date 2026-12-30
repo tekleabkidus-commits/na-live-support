@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Domain\Automation\Rules\RuleWriter;
+use App\Domain\Inbox\ReadModels\ListProjector;
+use App\Domain\Inbox\ReadModels\ViewZsets;
 use App\Domain\Inbox\Status\AgentStatus;
 use App\Domain\Org\Seeding\OrganizationSeeder;
 use App\Domain\Routing\Reopen\CourtesyHold;
@@ -222,10 +224,17 @@ it('a ticket goes back also while somebody writes a row that only names it', fun
 it('an agent who comes back while the sweep is at work keeps what is left', function (): void {
     $scene = ticketsOfALostAgent(HeartbeatRescue::KIND, 3);
     $back = false;
-    DB::listen(static function ($event) use ($scene, &$back): void {
+    $shown = null;
+    DB::listen(static function ($event) use ($scene, &$back, &$shown): void {
         if (! $back && str_starts_with($event->sql, 'insert into "rescue_flags"')) {
             $back = true;
             app(AgentStatus::class)->set($scene['agent'], 'online');
+        }
+        if ($back && $shown === null && str_starts_with($event->sql, 'update "rescue_flags"')) {
+            $shown = false;
+        } elseif ($back && $shown === null && str_contains($event->sql, 'FOR NO KEY UPDATE') && DB::table('rescue_flags')->whereNull('cleared_at')->exists()) {
+            app(ListProjector::class)->recomputeTicket($scene['tickets'][0]->identifier()); // the list has heard of the flag
+            $shown = in_array($scene['tickets'][0]->identifier(), app(ViewZsets::class)->allIds('rescue'), true);
         }
     });
 
@@ -233,9 +242,11 @@ it('an agent who comes back while the sweep is at work keeps what is left', func
         $visited = app(HeartbeatRescue::class)->visit($scene['due']);
 
         expect($back)->toBeTrue()
+            ->and($shown)->toBeTrue()
             ->and($visited)->toBe(['flagged' => 1, 'returned' => 0, 'outcome' => 'flagged'])
             ->and(Ticket::query()->where('assignee_id', $scene['agent']->identifier())->count())->toBe(3)
-            ->and(DB::table('rescue_flags')->whereNull('cleared_at')->count())->toBe(0);
+            ->and(DB::table('rescue_flags')->whereNull('cleared_at')->count())->toBe(0)
+            ->and(app(ViewZsets::class)->allIds('rescue'))->toBe([]);
     } finally {
         commitFixtures();
         cleanupTenants([$scene['tenant']]);

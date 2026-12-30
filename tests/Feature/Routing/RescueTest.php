@@ -231,3 +231,95 @@ it('P-C1 physics: one LIVE flag per ticket (the second refused by the partial un
         expect($e->getMessage())->toContain('permission denied');
     }
 });
+
+/** A ticket that is flagged because its agent is lost (auto-return off), and shown in the Rescue list. */
+function flaggedTicket(): array
+{
+    [$tenantId, $payments, , $admin, $agent] = rescueScene();
+    $ticket = rescueTicketHeldBy($payments, $agent, $admin);
+    app(AgentStatus::class)->set($agent, 'away');
+    expect(app(HeartbeatRescue::class)->visit($agent->identifier()))->toBe(['flagged' => 1, 'returned' => 0, 'outcome' => 'flagged']);
+    runListProjector(relayOutboxRow('rescue.flagged'));
+    expect(app(ViewZsets::class)->allIds('rescue'))->toContain($ticket->identifier());
+
+    return [$tenantId, $payments, $admin, $agent, $ticket];
+}
+
+function expectOutOfRescue(App\Models\Ticket $ticket): void
+{
+    expect(DB::table('rescue_flags')->where('ticket_id', $ticket->identifier())->get(['cleared_at', 'auto_returned'])->sole())
+        ->cleared_at->not->toBeNull('the flag is still live')->auto_returned->toBeFalse()
+        ->and(SystemViews::directQuery('rescue')->pluck('id')->all())->not->toContain($ticket->identifier())
+        ->and(app(ViewZsets::class)->allIds('rescue'))->not->toContain($ticket->identifier());
+}
+
+it('FR-16a with auto-return off: the flag ends when the agent comes back', function (): void {
+    [, , , $agent, $ticket] = flaggedTicket();
+
+    app(AgentStatus::class)->set($agent, 'online');
+    (new RescueConsumer(relayOutboxRow('agent.status_changed')))->handle(app(HeartbeatRescue::class), app(OrphanRescue::class), app(App\Domain\Routing\Reopen\CourtesyHold::class));
+
+    expectOutOfRescue($ticket);
+});
+
+it('FR-16a: an old "online" does not end the flag of an agent who is lost again', function (): void {
+    [, , , $agent, $ticket] = flaggedTicket();
+    app(AgentStatus::class)->set($agent, 'online');
+    $online = relayOutboxRow('agent.status_changed');
+    app(AgentStatus::class)->set($agent, 'away');
+
+    (new RescueConsumer($online))->handle(app(HeartbeatRescue::class), app(OrphanRescue::class), app(App\Domain\Routing\Reopen\CourtesyHold::class));
+
+    expect(app(RescueFlags::class)->live($ticket->identifier()))->not->toBeNull();
+});
+
+it('FR-16a with auto-return off: the flag ends when a supervisor acts', function (string $event, Closure $act): void {
+    [, $payments, $admin, , $ticket] = flaggedTicket();
+
+    $act($ticket->fresh(), $admin, $payments);
+    runListProjector(relayOutboxRow($event));
+
+    expectOutOfRescue($ticket);
+})->with([
+    'gives it to a colleague' => ['ticket.assigned', fn ($ticket, $admin, $payments) => app(AssignTicket::class)->assign($ticket, ticketActor(['tickets.view', 'tickets.assign_self', 'tickets.status.change'], 'Fixture Colleague'), $admin)],
+    'puts it back in the queue' => ['ticket.assigned', fn ($ticket, $admin, $payments) => app(AssignTicket::class)->unassign($ticket, $admin)],
+    'resolves it' => ['ticket.status_changed', fn ($ticket, $admin, $payments) => app(App\Domain\Tickets\Transitions\TicketTransitionService::class)->transition($ticket, App\Domain\Tickets\Transitions\TicketStatus::Resolved, App\Domain\Tickets\Transitions\TransitionContext::staff($admin))],
+]);
+
+it('FR-16a: what happened before the flag does not end it, however late the event arrives', function (): void {
+    [, $payments, , $admin, $agent] = rescueScene();
+    $ticket = rescueTicketHeldBy($payments, $agent, $admin);
+    $assigned = relayOutboxRow('ticket.assigned');
+    app(AgentStatus::class)->set($agent, 'away');
+    app(HeartbeatRescue::class)->visit($agent->identifier());
+
+    runListProjector($assigned);
+
+    expect(app(RescueFlags::class)->live($ticket->identifier()))->not->toBeNull()
+        ->and(app(ViewZsets::class)->allIds('rescue'))->toContain($ticket->identifier());
+});
+
+it('FR-16c: the flag of an orphaned ticket that waited ends when somebody takes it, not when it only changes its status', function (): void {
+    [, $payments, , $admin, $agent] = rescueScene();
+    [, $conversation] = conversationFixture();
+    $ticket = app(CreateTicket::class)->create(new NewTicket($conversation, TicketSource::Agent, departmentId: $payments));
+    app(RescueFlags::class)->flag($ticket->identifier(), 'orphaned'); // what stays when nothing took it (FS-04)
+
+    app(AssignTicket::class)->assign($ticket->fresh(), $agent, $admin);
+    runListProjector(relayOutboxRow('ticket.status_changed')); // new → open
+    expect(app(RescueFlags::class)->live($ticket->identifier()))->not->toBeNull();
+    runListProjector(relayOutboxRow('ticket.assigned'));
+
+    expectOutOfRescue($ticket);
+});
+
+it('FR-16c: an orphaned ticket that goes back to nobody keeps its flag', function (): void {
+    [, $payments, , $admin, $agent] = rescueScene();
+    $ticket = rescueTicketHeldBy($payments, $agent, $admin);
+    app(RescueFlags::class)->flag($ticket->identifier(), 'orphaned');
+
+    app(AssignTicket::class)->unassign($ticket, $admin);
+    runListProjector(relayOutboxRow('ticket.assigned'));
+
+    expect(app(RescueFlags::class)->live($ticket->identifier()))->not->toBeNull();
+});

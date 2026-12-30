@@ -581,6 +581,18 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
 - The walk sees what a service holds after it was made. A service that is handed a context later, or keeps one in a static property, is not seen.
 - Services of the framework and of packages are not walked.
 
+## REPAIR — A RESCUE FLAG ENDS, AND A HOLD LEAVES A RESOLVED TICKET ALONE (2026-12-30; Doc 11 FR-16/EC-08, Schema Amendment 5 addition 1; not a document close-out)
+
+**Now**
+- **The flag of a lost agent's ticket ends** when the agent is back, when somebody else gets the ticket, when it goes back to the queue, and when
+  it is resolved or closed. Before, with automatic return switched off, it stayed. The flag of an orphaned ticket ends when somebody takes the
+  ticket, when it is transferred, resolved or closed. What happened before the flag does not end it, however late the event arrives.
+- **The Rescue list follows the flag at once:** the flag ends before the ticket's lists are read again.
+- **A courtesy hold that ends** leaves a ticket alone that was resolved or closed meanwhile (it keeps its agent, so a new reopening finds them), and
+  asks "is the agent back?" once more while it holds the ticket's row.
+
+**Known limit.** A flag that was left over before this repair ends with the next of these events, not by itself.
+
 ## A SCHEDULED STEP IS TAKEN ONCE BY THE WRITE ITSELF, AND A RULE IS CHECKED WHEN IT IS SAVED (2026-12-30; Doc 12 §8/FR-01/FR-03, Doc 11 FR-16a/EC-08, Doc 01 T-05; not a document close-out)
 
 **Now**

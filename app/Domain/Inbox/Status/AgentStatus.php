@@ -97,6 +97,12 @@ final class AgentStatus
         return ['status' => $row->status, 'reason' => $row->reason, 'since' => $row->since, 'set_by_user_id' => $row->set_by_user_id];
     }
 
+    /** The row as it is, for a step that runs after current(): nobody is declared lost here. */
+    public function isOnline(string $userId): bool
+    {
+        return DB::table('agent_statuses')->where('user_id', $userId)->value('status') === 'online';
+    }
+
     private function write(string $userId, string $status, string $reason, ?string $setByUserId): void
     {
         if (! in_array($status, self::STATUSES, true)) {

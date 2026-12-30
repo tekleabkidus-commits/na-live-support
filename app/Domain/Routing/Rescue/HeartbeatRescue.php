@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Routing\Rescue;
 
+use App\Domain\Inbox\ReadModels\ListProjector;
 use App\Domain\Inbox\Status\AgentStatus;
 use App\Models\Ticket;
 use App\Support\Settings\SettingsRepository;
@@ -36,6 +37,7 @@ final class HeartbeatRescue
         private readonly RescueFlags $flags,
         private readonly AgentStatus $status,
         private readonly SystemReturn $return,
+        private readonly ListProjector $lists,
     ) {}
 
     public function minutes(): int
@@ -55,6 +57,11 @@ final class HeartbeatRescue
     {
         if ($status === 'online') {
             $this->timers->disarm($this->context->tenantId(), self::KIND, $userId);
+            if ($this->status->isOnline($userId)) { // the event can be old, and the agent lost again
+                foreach ($this->flags->agentIsBack($userId) as $ticketId) {
+                    $this->lists->recomputeTicket($ticketId);
+                }
+            }
 
             return;
         }
@@ -108,7 +115,7 @@ final class HeartbeatRescue
 
         return ['flagged' => $flagged, 'returned' => $returned, 'outcome' => match (true) {
             $returned > 0 => 'returned',
-            $flagged > 0 || ! $this->isBack($userId) => 'flagged',
+            $flagged > 0 || ! $this->status->isOnline($userId) => 'flagged',
             default => 'released', // they came back before the first step
         }];
     }
@@ -124,23 +131,23 @@ final class HeartbeatRescue
      */
     private function whileStillHeld(Ticket $listed, string $userId, Closure $step): void
     {
-        DB::transaction(function () use ($listed, $userId, $step): void {
+        $isBack = DB::transaction(function () use ($listed, $userId, $step): bool {
             $ticket = $this->heldBy($userId)->whereKey($listed->identifier())->lock('FOR NO KEY UPDATE')->first();
             if (! $ticket instanceof Ticket) {
-                return;
+                return false;
             }
-            if ($this->isBack($userId)) {
+            if ($this->status->isOnline($userId)) {
                 $this->flags->clear($ticket->identifier()); // nobody has to rescue it any more
-            } else {
-                $step($ticket);
-            }
-        });
-    }
 
-    /** The row as it is. visit() has asked for the heartbeat already; here nobody is declared lost. */
-    private function isBack(string $userId): bool
-    {
-        return DB::table('agent_statuses')->where('user_id', $userId)->value('status') === 'online';
+                return true;
+            }
+            $step($ticket);
+
+            return false;
+        });
+        if ($isBack) {
+            $this->lists->recomputeTicket($listed->identifier());
+        }
     }
 
     /** @return list<Ticket> */
