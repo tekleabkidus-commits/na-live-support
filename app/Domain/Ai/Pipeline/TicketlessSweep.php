@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Ai\Pipeline;
 
+use App\Domain\Ai\Rg\RgLanding;
 use App\Jobs\Ai\ClassifyInboundMessage;
 use App\Jobs\Ai\ResumeHandoff;
 use App\Support\Tenancy\TenantContext;
@@ -30,23 +31,30 @@ use Throwable;
  *       → ClassifyInboundMessage for its own `message.received` event: the door itself.
  *         AI on and the chatbot allowed here: the door answers and makes NO ticket.
  *         AI off, or not allowed: the door hands off, which makes the ticket.
- *   (b) whose classify decision says "hand off" (handoff_path, bypass_handoff, rg_override)
+ *   (b) whose classify decision says "hand off" (handoff_path, bypass_handoff)
  *       → ResumeHandoff: the decided route, run again by its own executor.
  *   In both cases only when NOBODY ANSWERED after the message: not the AI, not an agent,
- *   not the account owner on the phone (see ANSWERED). One exception: a decided
- *   responsible-gambling handoff is carried out also after an answer (N-11).
+ *   not the account owner on the phone (see ANSWERED).
  *
- * WHAT IT LEAVES:
+ * AND, FIRST OF ALL, a decided responsible-gambling override that is not finished (Doc 09 FR-13,
+ * "regardless of all other state"): the same window, active conversation and customer, but asked
+ * about ITS message, not the newest one, and about its own flag and ticket (RgLanding), not about
+ * "any ticket" or "any answer" (N-11) → ResumeHandoff.
+ *
+ * WHAT IT LEAVES (the first two do not hold for the RG override above; its flag never waits, its
+ * ticket waits while the chat has another open one):
  *   - a conversation that has ANY ticket. Reopening an old one is TicketReopenConsumer's
  *     door (Doc 06 BR-05: reopen beats duplicate); a handoff here would make a duplicate;
  *   - a message somebody answered. The AI's decision rows are written by a job of their
- *     own (PersistAiDecisions), which can be lost like any other; a reply after the
- *     message proves the door was used, so the AI never answers one message twice;
+ *     own (PersistAiDecisions), which can be lost like any other (an rg_override is stored
+ *     at once); a reply after the message proves the door was used, so the AI never
+ *     answers one message twice;
  *   - a message older than 24 hours: the first run must not open tickets for old chats.
  *
  * SAFE TO RUN TWICE (C-09). The sweep writes nothing itself. Both jobs look again under
  * the message's turn lock and change nothing when the message is decided or the chat has
- * a ticket or an answer (stillWaits). A message rests after it was sent through (10
+ * a ticket or an answer (stillWaits). For an RG override neither stops the job; there
+ * RgLanding, asked under a lock, makes a copy harmless. A message rests after it was sent through (10
  * minutes, then longer, at most MAX_SENDS_PER_MESSAGE times a day), so a slow queue is
  * not filled with copies; that memory is a cache entry and may be lost — the jobs are
  * what makes a copy harmless.
@@ -64,7 +72,6 @@ final class TicketlessSweep
         SELECT tenant_id FROM conversations
          WHERE state = 'active'
            AND last_customer_message_at > now() - interval '24 hours'
-           AND last_customer_message_at < now() - interval '60 seconds'
         SQL;
 
     private const CANDIDATES = <<<'SQL'
@@ -99,10 +106,35 @@ final class TicketlessSweep
            AND c.last_customer_message_at > now() - make_interval(hours => :hours)
            AND m.created_at < now() - make_interval(secs => :seconds)
            AND NOT EXISTS (SELECT 1 FROM tickets k WHERE k.conversation_id = c.id)
-           AND CASE WHEN d.action = 'rg_override' THEN true
+           AND CASE WHEN d.action = 'rg_override' THEN false
                     WHEN d.id IS NOT NULL THEN d.action IN ('handoff_path', 'bypass_handoff') AND NOT (%1$s)
                     ELSE e.id IS NOT NULL AND NOT (%1$s)
                END
+         ORDER BY m.created_at, m.id
+         LIMIT :limit
+        SQL;
+
+    /**
+     * Decided responsible-gambling overrides whose flag or ticket is missing (%1$s, %2$s: RgLanding).
+     * A missing flag is taken whatever the chat holds. A missing ticket waits while the chat's one
+     * ticket slot is held by an open ticket: a try could change nothing then, and would use up the
+     * tries of the day.
+     */
+    private const UNFINISHED_RG = <<<'SQL'
+        SELECT c.id AS conversation_id, m.id AS message_id, d.id AS decision_id, NULL AS event_id
+          FROM conversations c
+          JOIN customers cu ON cu.id = c.customer_id AND NOT cu.blocked
+          JOIN ai_decisions d ON d.conversation_id = c.id AND d.task = 'classify_message' AND d.action = 'rg_override'
+                             AND d.created_at > now() - make_interval(hours => :hours)
+                             AND d.request_payload->'refresh' IS NULL
+          JOIN messages m ON m.id = d.message_id AND m.created_at > now() - make_interval(hours => :hours)
+                         AND m.created_at < now() - make_interval(secs => :seconds)
+                         AND NOT m.quarantined
+         WHERE c.state = 'active'
+           AND c.last_customer_message_at > now() - make_interval(hours => :hours)
+           AND (NOT (%1$s) OR (NOT %2$s AND NOT EXISTS (
+                    SELECT 1 FROM tickets o
+                     WHERE o.id = c.open_ticket_id AND o.status IN ('new', 'open', 'pending_customer', 'pending_internal', 'escalated'))))
          ORDER BY m.created_at, m.id
          LIMIT :limit
         SQL;
@@ -132,9 +164,9 @@ final class TicketlessSweep
           JOIN conversations c ON c.id = m.conversation_id AND c.state = 'active'
           JOIN customers cu ON cu.id = c.customer_id AND NOT cu.blocked
          WHERE m.id = :message AND m.created_at > now() - interval '25 hours'
-           AND m.deleted_at IS NULL AND NOT m.quarantined
-           AND NOT EXISTS (SELECT 1 FROM tickets k WHERE k.conversation_id = c.id)
-           AND (CAST(:rg AS boolean) OR NOT (%1$s))
+           AND NOT m.quarantined
+           AND (CAST(:rg AS boolean) OR (m.deleted_at IS NULL AND NOT (%1$s)
+                AND NOT EXISTS (SELECT 1 FROM tickets k WHERE k.conversation_id = c.id)))
         SQL;
 
     /** A message is sent through at most this often in a day; the gap doubles each time. */
@@ -154,19 +186,38 @@ final class TicketlessSweep
     {
         $tenantId = $this->context->tenantId();
 
-        /** @var list<object{conversation_id: string, message_id: string, decision_id: ?string, event_id: ?string}> $rows */
-        $rows = DB::select(sprintf(self::CANDIDATES, self::ANSWERED), [
-            'hours' => self::NEWER_THAN_HOURS,
-            'seconds' => self::OLDER_THAN_SECONDS,
-            'limit' => self::SCAN,
-        ]);
+        $window = ['hours' => self::NEWER_THAN_HOURS, 'seconds' => self::OLDER_THAN_SECONDS, 'limit' => self::SCAN];
+        $window = ['hours' => self::NEWER_THAN_HOURS, 'seconds' => self::OLDER_THAN_SECONDS, 'limit' => self::SCAN];
 
-        // A dry run counts every message found (it is the number a person wants to see
-        // before the first real run), without the limit and without the rests.
-        if ($dryRun) {
-            return count($rows);
+        // The RG rows are read AND sent before the others are looked for, with a limit of their
+        // own: neither list can hold up the other one.
+        $sent = 0;
+        foreach ([
+            sprintf(self::UNFINISHED_RG, RgLanding::FLAG_LANDED, RgLanding::TICKET_SETTLED),
+            sprintf(self::CANDIDATES, self::ANSWERED),
+        ] as $question) {
+            /** @var list<object{message_id: string, decision_id: ?string, event_id: ?string}> $rows */
+            $rows = DB::select($question, $window);
+
+            // A dry run counts every message found (it is the number a person wants to see
+            // before the first real run), without the limit and without the rests.
+            $sent += $dryRun ? count($rows) : $this->send($tenantId, $rows, $limit);
         }
 
+        if ($sent > 0 && ! $dryRun) {
+            // Each one is a message whose first job was lost, or whose handoff stopped half-way.
+            Log::warning('customer messages that were not handed over were sent through the door again', [
+                'metric' => 'conversations.ticketless_swept',
+                'count' => $sent,
+            ]);
+        }
+
+        return $sent;
+    }
+
+    /** @param  list<object{message_id: string, decision_id: ?string, event_id: ?string}>  $rows */
+    private function send(string $tenantId, array $rows, int $limit): int
+    {
         $sent = 0;
 
         foreach ($rows as $row) {
@@ -205,14 +256,6 @@ final class TicketlessSweep
             $sent++;
         }
 
-        if ($sent > 0) {
-            // Each one is a message whose first job was lost, or whose handoff stopped half-way.
-            Log::warning('customer messages without a ticket were sent through the door again', [
-                'metric' => 'conversations.ticketless_swept',
-                'count' => $sent,
-            ]);
-        }
-
         return $sent;
     }
 
@@ -222,9 +265,8 @@ final class TicketlessSweep
      * in the meantime, when the chat is not active or the customer is blocked, when the
      * message was removed.
      *
-     * $responsibleGambling: a decided RG handoff is carried out also after an answer.
-     * Nothing takes a flagged player out of the RG queue (N-11); an agent's answer does not
-     * make the RG ticket.
+     * $responsibleGambling: a decided RG override is carried out also after an answer, when the
+     * chat has a ticket, or when the customer removed the message (FR-13, N-11); what of it is missing, RgOverride asks itself.
      */
     public static function stillWaits(string $messageId, bool $responsibleGambling = false): bool
     {
@@ -263,7 +305,7 @@ final class TicketlessSweep
             Cache::put($this->key($tenantId, $messageId, 'rest'), 1, self::RESEND_AFTER_SECONDS * 2 ** ($sends - 1));
 
             if ($sends === self::MAX_SENDS_PER_MESSAGE) {
-                Log::error('ticketless sweep: a message still has no ticket after the last try of the day — a person must look', [
+                Log::error('ticketless sweep: a message is still not handed over after the last try of the day — a person must look', [
                     'message_id' => $messageId,
                     'sends' => $sends,
                 ]);
