@@ -91,7 +91,7 @@ final class LaneWorker
             // A lane entry with no row: the compose transaction rolled back after
             // the push raced in — impossible via ComposeOutbound (afterCommit),
             // but the lane never trusts itself over Postgres.
-            $this->lanes->popHead($conversationId);
+            $this->lanes->remove($conversationId, $headId);
 
             return false;
         }
@@ -99,7 +99,7 @@ final class LaneWorker
         $state = (string) $message->delivery_state;
 
         if (in_array($state, ['sent', 'delivered', 'failed_final', 'canceled'], true)) {
-            $this->lanes->popHead($conversationId);
+            $this->lanes->remove($conversationId, $headId);
 
             return false;
         }
@@ -121,7 +121,7 @@ final class LaneWorker
                 $state === 'queued' ? DeliveryState::Canceled : DeliveryState::FailedFinal,
                 reason: 'conversation_blocked',
             );
-            $this->lanes->popHead($conversationId);
+            $this->lanes->remove($conversationId, $headId);
 
             return false;
         }
@@ -158,7 +158,7 @@ final class LaneWorker
 
             if ($now->lessThan($nextAttemptAt)) {
                 if ($now->diffInSeconds($firstFailedAt, true) > self::HEAD_BLOCK_CAP_SECONDS) {
-                    $this->laneSkip($conversation, $message);
+                    $this->laneSkip($conversation, $message, $headId);
                 }
 
                 return false; // the head blocks the lane (out-of-order prevention)
@@ -196,7 +196,7 @@ final class LaneWorker
             }
 
             $this->machine->transition($message, DeliveryState::Sent);
-            $this->popIf($isHead, $conversation->identifier());
+            $this->takeOutIf($isHead, $conversation->identifier(), $message);
 
             // FS-01: first success after a down transition announces recovery.
             $this->health->observeSuccess($conversation->channel, $conversation->channel_ref_id);
@@ -220,7 +220,7 @@ final class LaneWorker
                 'attempts' => $attempts,
                 'failed_at' => $now->toIso8601String(),
             ], $reason);
-            $this->popIf($isHead, $conversation->identifier());
+            $this->takeOutIf($isHead, $conversation->identifier(), $message);
 
             return;
         }
@@ -274,7 +274,7 @@ final class LaneWorker
                 $head->delivery_state === DeliveryState::Queued->value ? DeliveryState::Canceled : DeliveryState::FailedFinal,
                 reason: 'earlier_part_canceled',
             );
-            $this->lanes->popHead($conversationId);
+            $this->lanes->remove($conversationId, $head->identifier());
 
             return false;
         }
@@ -288,24 +288,27 @@ final class LaneWorker
         if (($head->splitPosition()['index'] ?? 0) === ($earlier->splitPosition()['index'] ?? 0) + 1) {
             $this->announceLaneSkip($conversationId, $earlier);
         }
-        $this->lanes->popHead($conversationId);
+        $this->lanes->remove($conversationId, $head->identifier());
 
         return false;
     }
 
     /** The lane entry goes only when it is the row that was just decided. */
-    private function popIf(bool $isHead, string $conversationId): void
+    private function takeOutIf(bool $isHead, string $conversationId, Message $message): void
     {
         if ($isHead) {
-            $this->lanes->popHead($conversationId);
+            $this->lanes->remove($conversationId, $message->identifier());
         }
     }
 
-    /** FR-15's cap: demote the stuck head, warn loudly, drain the lane past it. */
-    private function laneSkip(Conversation $conversation, Message $message): void
+    /**
+     * FR-15's cap: move the entry in front to the tail, warn loudly, drain the lane past it. The
+     * entry in front is the stuck reply itself, or a later part of its split text.
+     */
+    private function laneSkip(Conversation $conversation, Message $message, string $headId): void
     {
         $this->announceLaneSkip($conversation->identifier(), $message);
-        $this->lanes->demoteHead($conversation->identifier());
+        $this->lanes->moveToTail($conversation->identifier(), $headId);
     }
 
     private function announceLaneSkip(string $conversationId, Message $message): void
