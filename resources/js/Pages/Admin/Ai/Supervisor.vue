@@ -32,6 +32,7 @@ const props = defineProps<{
         agent: string | null;
     }[];
     rg: null | {
+        scoped: boolean; // true = only the customers in this viewer's scope
         fires: number;
         cleared: number;
         kept: number;
@@ -90,7 +91,9 @@ function hhmm(iso: string | null | undefined): string {
             >
             <a v-if="rg" href="#sv-rg" class="sv-navrow" data-testid="sv-nav-rg"
                 >{{ t.nav_rg }}
-                <span class="ai-vchip">{{ fill(t.pending_n, { n: pending }) }}</span></a
+                <span class="ai-vchip">{{
+                    fill(rg.scoped ? t.pending_n_scoped : t.pending_n, { n: pending })
+                }}</span></a
             >
         </nav>
 
@@ -193,6 +196,7 @@ function hhmm(iso: string | null | undefined): string {
                 }}</span>
             </div>
             <p class="ai-who sv-rgnote">{{ t.rg_note }}</p>
+            <p v-if="rg.scoped" class="ai-who" data-testid="sv-rg-scoped">{{ t.rg_scoped }}</p>
             <div
                 v-for="(f, i) in rg.items"
                 :key="i"
@@ -236,7 +240,9 @@ function hhmm(iso: string | null | undefined): string {
                     }}</a>
                 </div>
             </div>
-            <p v-if="!rg.items.length" class="ai-who">{{ t.rg_empty }}</p>
+            <p v-if="!rg.items.length" class="ai-who" data-testid="sv-rg-empty">
+                {{ rg.scoped ? t.rg_empty_scoped : t.rg_empty }}
+            </p>
         </section>
     </AiSettingsShell>
 </template>

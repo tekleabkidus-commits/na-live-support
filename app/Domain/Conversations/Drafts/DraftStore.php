@@ -86,4 +86,28 @@ final class DraftStore
             ->where('conversation_id', $conversation->identifier())
             ->update(['body' => null, 'cleared_at' => DB::raw('now()')]);
     }
+
+    /**
+     * FR-20 for a page that says what its draft was: the draft is cleared when it IS the
+     * text that was sent, when it is the BEGINNING of that text (a half the page saved
+     * before the whole was typed — the page cannot always name it: the save of the whole
+     * may never have arrived), or when it is the earlier state the page names — and only
+     * then. A send can be answered late (a slow connection, the waiting list): by then
+     * the draft may hold the next text the agent is writing, and that one is not the
+     * server's to throw away. Both sides are compared as the server stores them.
+     */
+    public function clearSent(User $user, Conversation $conversation, string $sentBody, ?string $earlierState = null): void
+    {
+        MessageDraft::query()
+            ->where('user_id', $user->identifier())
+            ->where('conversation_id', $conversation->identifier())
+            ->where('body', '<>', '')
+            ->where(function ($draft) use ($sentBody, $earlierState): void {
+                $draft->whereRaw('starts_with(?::text, body)', [$sentBody]);
+                if ($earlierState !== null) {
+                    $draft->orWhere('body', $earlierState);
+                }
+            })
+            ->update(['body' => null, 'cleared_at' => DB::raw('now()')]);
+    }
 }

@@ -156,6 +156,19 @@ it('T-03: the same send repeated under its key writes no second set of parts', f
     expect(count(array_unique($keys)))->toBe(3, 'each part is its own send and needs its own key');
 });
 
+it('T-03: a split send knows its own text again — carriesText is true for the same long text and false for a changed one', function (): void {
+    $scene = splitScene();
+    $compose = app(ComposeOutbound::class);
+
+    $long = splitCompose($scene, longText(), 'fixture-key-p5');
+    $short = splitCompose($scene, 'a short text', 'fixture-key-p5b');
+
+    expect($compose->carriesText($scene['conversation'], $long, longText()))->toBeTrue()
+        ->and($compose->carriesText($scene['conversation'], $long, longText().' changed'))->toBeFalse()
+        ->and($compose->carriesText($scene['conversation'], $short, 'a short text'))->toBeTrue()
+        ->and($compose->carriesText($scene['conversation'], $short, 'another short text'))->toBeFalse();
+});
+
 it('a temporary failure of part 2 holds part 3 back, then order continues', function (): void {
     $scene = splitScene();
     splitCompose($scene, longText());

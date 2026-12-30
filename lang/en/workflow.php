@@ -498,7 +498,7 @@ return [
             'dg_foot' => 'EC-03: remaining_new = remaining_pct × target_new. The chip on the ticket explains the change either way (Doc 06 FR-22 badge). Armed instances snapshot the policy — this choice is read from the snapshot, not from later edits (BR-03).',
             'breach_title' => 'Breach escalation hook',
             'breach_on' => 'On breach, escalate automatically',
-            'breach_help' => 'Doc 06 FR-23 with a policy-authored reason. Optional.',
+            'breach_help' => 'When a target is missed, a ticket with the status Open is escalated once to supervisor review, with this reason (at least 10 characters). A ticket with any other status stays as it is, also when it is opened later. Optional (Doc 06 FR-23).',
             'breach_reason_label' => 'Escalation reason',
             'breach_reason_default' => 'SLA breached — {stage} target missed under this policy',
             'save_policy' => 'Save policy',

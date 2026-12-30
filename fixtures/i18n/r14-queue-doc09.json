@@ -1,7 +1,7 @@
 {
   "doc": "Doc09",
   "spec": "R-14 native-review queue — Doc 09's machine-authored Amharic (S09 step 13 join). Destructive tier: kill-switch confirm, guardrail deletion (remove), RG template edit, config rollback — reviewed first and unsoftened. SESSION-F1 [B8] appended the fidelity screens' keys (Persona / Thresholds / Guardrails / Kill switches / Providers / Decisions / Supervisor + Copilot / composer) - machine-authored, flagged.",
-  "count": 614,
+  "count": 621,
   "destructive_count": 26,
   "entries": [
     {
@@ -1146,6 +1146,13 @@
       "status": "machine-authored, awaiting native review"
     },
     {
+      "key": "ai.backoffice.holder_hidden",
+      "am": "የቅርብ ጊዜው ቲኬት ከወሰንዎ ውጭ ነው",
+      "en": "the newest ticket is outside your scope",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
+    },
+    {
       "key": "ai.backoffice.holder_named",
       "am": "አሁን ከ:name ጋር",
       "en": "currently with :name",
@@ -1692,6 +1699,13 @@
       "status": "machine-authored, awaiting native review"
     },
     {
+      "key": "ai.backoffice.off_wider",
+      "am": "በ“:scope” ማብሪያ/ማጥፊያ ጠፍቷል",
+      "en": "OFF by the switch “:scope”",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
+    },
+    {
       "key": "ai.backoffice.off_word",
       "am": "ጠፍቷል",
       "en": "Off",
@@ -1837,6 +1851,13 @@
       "en": ":n pending",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
+    },
+    {
+      "key": "ai.backoffice.pending_n_scoped",
+      "am": "በእርስዎ ወሰን ውስጥ :n በመጠባበቅ",
+      "en": ":n pending in your scope",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
     },
     {
       "key": "ai.backoffice.per_day",
@@ -2287,6 +2308,13 @@
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
     },
     {
+      "key": "ai.backoffice.rg_empty_scoped",
+      "am": "በእርስዎ ወሰን ውስጥ ባሉ ደንበኞች ላይ የAI ምልክት የለም። ይህ ስለ መላው ድርጅት አይናገርም።",
+      "en": "No AI fires among the customers in your scope. This does not speak for the whole company.",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
+    },
+    {
       "key": "ai.backoffice.rg_facts",
       "am": "rg_risk :score · አብነት ተልኳል · ወደ RG ወረፋ ተመርቷል · ማስተዋወቂያዎች ታግደዋል",
       "en": "rg_risk :score · template sent · routed to the RG queue · promotions suppressed",
@@ -2383,6 +2411,13 @@
       "en": "Review on the customer's RG card",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
+    },
+    {
+      "key": "ai.backoffice.rg_scoped",
+      "am": "እዚህ የተዘረዘሩትና የተቆጠሩት በእርስዎ ወሰን ውስጥ ያሉ ደንበኞች ብቻ ናቸው።",
+      "en": "Only customers in your scope are listed and counted here.",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
     },
     {
       "key": "ai.backoffice.rg_tag",
@@ -2516,6 +2551,20 @@
       "en": "Sentiment :sentiment · intent :intent · :holder",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
+    },
+    {
+      "key": "ai.backoffice.sentiment_hidden",
+      "am": "በ:department ያለ ቲኬት — ከወሰንዎ ውጭ ስለሆነ ዝርዝሩ አይታይም።",
+      "en": "A ticket in :department — outside your scope, so the details stay hidden.",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
+    },
+    {
+      "key": "ai.backoffice.sentiment_hidden_plain",
+      "am": "ከወሰንዎ ውጭ ያለ ውይይት ስለሆነ ዝርዝሩ አይታይም።",
+      "en": "A conversation outside your scope, so the details stay hidden.",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
     },
     {
       "key": "ai.backoffice.sentiment_title",

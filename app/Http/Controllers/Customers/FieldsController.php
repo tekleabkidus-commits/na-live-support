@@ -6,7 +6,7 @@ namespace App\Http\Controllers\Customers;
 
 use App\Domain\Customers\Fields\CustomerFieldValues;
 use App\Domain\Customers\Fields\FieldRetired;
-use App\Models\Customer;
+use App\Http\Controllers\Customers\Concerns\ResolvesCustomer;
 use App\Models\User;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
@@ -21,9 +21,11 @@ use Illuminate\Http\Request;
  */
 final class FieldsController
 {
+    use ResolvesCustomer;
+
     public function card(Request $request, string $customerId, CustomerFieldValues $fields): JsonResponse
     {
-        Customer::query()->findOrFail($customerId); // C-10
+        $this->customer($customerId); // C-10
 
         /** @var User $viewer */
         $viewer = $request->user();
@@ -37,7 +39,7 @@ final class FieldsController
 
     public function update(Request $request, string $customerId, CustomerFieldValues $fields): JsonResponse
     {
-        Customer::query()->findOrFail($customerId); // C-10
+        $this->customer($customerId); // C-10
 
         /** @var array{values: array<string, ?string>} $input */
         $input = $request->validate([

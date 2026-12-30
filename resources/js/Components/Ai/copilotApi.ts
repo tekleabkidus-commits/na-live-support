@@ -28,6 +28,7 @@ export type CopilotCard = {
 };
 
 export type CopilotPanel = {
+    off?: boolean; // FR-18: the Copilot is switched off for this conversation
     chips: {
         intent: string | null;
         sentiment: number | null;
@@ -68,6 +69,8 @@ async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const copilotApi = {
+    switch: (conversationId: string) =>
+        call<{ off: boolean }>(`/inbox/ai/copilot/${conversationId}/switch`),
     panel: (conversationId: string) =>
         call<CopilotPanel>(`/inbox/ai/copilot/${conversationId}/panel`),
     draft: (conversationId: string) =>

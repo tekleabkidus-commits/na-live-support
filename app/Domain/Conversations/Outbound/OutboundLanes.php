@@ -89,33 +89,40 @@ final class OutboundLanes
         return is_string($head) ? $head : null;
     }
 
-    /** Pop the head (it reached a terminal state); deindex an emptied lane. */
-    public function popHead(string $conversationId): void
+    /**
+     * Take ONE entry out: the one the worker decided on (it reached a terminal state), by its id.
+     * Never "whatever is in front": that can be the next reply by then, and it would be lost from
+     * the lane and overtaken (FR-15). An id that is gone already is no error. An emptied lane
+     * leaves the index in the same step, so a reply pushed in between keeps its index entry.
+     */
+    public function remove(string $conversationId, string $messageId): void
     {
-        $connection = $this->redis->connection(self::CONNECTION);
-
-        $connection->command('lpop', [$this->laneKey($conversationId)]);
-
-        $length = $connection->command('llen', [$this->laneKey($conversationId)]);
-
-        if (! is_int($length) || $length === 0) {
-            $connection->command('srem', [$this->indexKey(), $conversationId]);
-        }
+        $this->redis->connection(self::CONNECTION)->command('eval', [
+            <<<'LUA'
+                redis.call('LREM', KEYS[1], 1, ARGV[1])
+                if redis.call('LLEN', KEYS[1]) == 0 then redis.call('SREM', KEYS[2], ARGV[2]) end
+                return 1
+            LUA,
+            [$this->laneKey($conversationId), $this->indexKey(), $messageId, $conversationId],
+            2,
+        ]);
     }
 
     /**
-     * FR-15's lane-skip: the stuck head moves to the TAIL so the lane drains past
-     * it; its own retries continue on their backoff schedule from back there.
+     * FR-15's lane-skip: this entry moves to the TAIL so the lane drains past it; its own
+     * retries continue on their backoff schedule from back there. One step, by its id, and an
+     * entry that is gone already is not brought back.
      */
-    public function demoteHead(string $conversationId): void
+    public function moveToTail(string $conversationId, string $messageId): void
     {
-        $connection = $this->redis->connection(self::CONNECTION);
-
-        $head = $connection->command('lpop', [$this->laneKey($conversationId)]);
-
-        if (is_string($head)) {
-            $connection->command('rpush', [$this->laneKey($conversationId), $head]);
-        }
+        $this->redis->connection(self::CONNECTION)->command('eval', [
+            <<<'LUA'
+                if redis.call('LREM', KEYS[1], 1, ARGV[1]) == 1 then redis.call('RPUSH', KEYS[1], ARGV[1]) end
+                return 1
+            LUA,
+            [$this->laneKey($conversationId), $messageId],
+            1,
+        ]);
     }
 
     /** @return list<string> conversation ids with pending sends, for round-robin */

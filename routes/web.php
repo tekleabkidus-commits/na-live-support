@@ -530,13 +530,15 @@ Route::middleware([
     // ── The composer's doors (S07 step 11). MODE SAFETY IS STRUCTURAL:
     // reply and note are SEPARATE routes to SEPARATE services — the note
     // door has no adapter path beyond it (N-04; sabotage #14's target).
+    // RefuseForeignQueuedSend runs FIRST on both doors (Doc 07 SEC-03): a waiting send
+    // of another person is refused before the permission check can answer "forbidden".
     Route::post('thread/{conversationId}/reply', [App\Http\Controllers\Inbox\ComposerController::class, 'reply'])
-        ->middleware('permission:tickets.reply')->name('inbox.composer.reply');
+        ->middleware([App\Http\Middleware\RefuseForeignQueuedSend::class, 'permission:tickets.reply'])->name('inbox.composer.reply');
     // Doc 04 FR-13: failed(final) → manual retry (permission tickets.reply).
     Route::post('thread/{conversationId}/messages/{messageId}/retry', [App\Http\Controllers\Inbox\ComposerController::class, 'retry'])
         ->middleware(['permission:tickets.reply', 'audit:conversation.message_retried'])->name('inbox.composer.retry');
     Route::post('thread/{conversationId}/note', [App\Http\Controllers\Inbox\ComposerController::class, 'note'])
-        ->middleware(['permission:tickets.note', 'audit:conversation.note_added'])->name('inbox.composer.note');
+        ->middleware([App\Http\Middleware\RefuseForeignQueuedSend::class, 'permission:tickets.note', 'audit:conversation.note_added'])->name('inbox.composer.note');
     Route::get('thread/{conversationId}/draft', [App\Http\Controllers\Inbox\ComposerController::class, 'draftShow'])
         ->middleware('permission:tickets.reply')->name('inbox.composer.draft_show');
     Route::patch('thread/{conversationId}/draft', [App\Http\Controllers\Inbox\ComposerController::class, 'draft'])
@@ -552,6 +554,8 @@ Route::middleware([
     // the decision log's own column — the audit-exempt reasons name it.
     Route::get('ai/copilot/{conversationId}/panel', [App\Http\Controllers\Ai\CopilotController::class, 'panel'])
         ->middleware('permission:ai.copilot.use')->name('inbox.ai.copilot.panel');
+    Route::get('ai/copilot/{conversationId}/switch', [App\Http\Controllers\Ai\CopilotController::class, 'switch'])
+        ->middleware('permission:ai.copilot.use')->name('inbox.ai.copilot.switch');
     Route::post('ai/copilot/{conversationId}/draft', [App\Http\Controllers\Ai\CopilotController::class, 'draft'])
         ->middleware('permission:ai.copilot.use')->name('inbox.ai.copilot.draft');
     Route::post('ai/copilot/{conversationId}/actions/{action}', [App\Http\Controllers\Ai\CopilotController::class, 'action'])

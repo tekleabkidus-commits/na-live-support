@@ -13,6 +13,7 @@ use Illuminate\Support\ServiceProvider;
 use Laravel\Octane\Events\RequestTerminated;
 use Laravel\Octane\Events\TaskTerminated;
 use Laravel\Octane\Events\TickTerminated;
+use Laravel\Octane\Events\WorkerErrorOccurred;
 
 /**
  * Wires tenancy into the framework lifecycle (Doc 01 T-05, R-01, EC-01).
@@ -49,7 +50,10 @@ final class TenancyServiceProvider extends ServiceProvider
         // scoped(), never singleton() — see (1) above.
         $this->app->scoped(TenantContext::class);
 
-        $this->app->singleton(RlsSession::class);
+        // ONE object for the whole process, made here and not at its first use: it remembers what
+        // was written on a connection, and the connection lives longer than a web request. Made
+        // inside a request, it would belong to that request's clone of the application only.
+        $this->app->instance(RlsSession::class, new RlsSession);
 
         // Every physical Postgres connection passes through the guard (ADR 0027).
         $this->app->bind('db.connector.pgsql', GuardedPostgresConnector::class);
@@ -75,7 +79,11 @@ final class TenancyServiceProvider extends ServiceProvider
                 return;
             }
 
-            $context = $this->app->make(TenantContext::class);
+            // app(), never $this->app: on a web worker $this->app is the application the worker
+            // was started with, and the company is bound in the clone that serves the request.
+            // $this->app would answer "nobody is bound", and the request would fail to its end
+            // (tests/Isolation/OctaneWorkerTenantTest).
+            $context = app(TenantContext::class);
 
             // NOTHING TO DO IF NO TENANT IS BOUND, and doing nothing is important.
             //
@@ -102,18 +110,14 @@ final class TenancyServiceProvider extends ServiceProvider
                 return;
             }
 
-            // No re-entrancy guard, deliberately. An earlier version carried one,
-            // on the theory that issuing a statement from inside this hook could
-            // re-enter it via a reconnect. That theory was about the unbound branch,
-            // which no longer issues anything — so the guard became code that could
-            // not execute, which PHPStan correctly rejected. Reaching here means a
-            // connection was just established AND a tenant is bound: the statement
-            // runs on the live connection and fires no further event.
-            //
-            // The residual case — a connection dropping between establishment and
-            // this statement, repeatedly — is recorded as a risk in
-            // docs/BUILD-STATUS.md rather than defended with unreachable code.
-            $this->app->make(RlsSession::class)->set($context->tenantId(), $event->connection);
+            // This statement is the first use of the new connection: the framework
+            // announces a connection it has PREPARED, not one it has opened. When the
+            // database is away the statement fails, the framework prepares the next
+            // connection and announces it again, from inside this listener. RlsSession
+            // does not start a write inside a running one (RlsSession::apply), so
+            // the caller gets the connection error, once. A connection that could not
+            // be opened is dropped after it, so the next query comes through here again.
+            app(RlsSession::class)->set($context->tenantId(), $event->connection);
         });
     }
 
@@ -126,7 +130,9 @@ final class TenancyServiceProvider extends ServiceProvider
             return;
         }
 
-        foreach ([RequestTerminated::class, TaskTerminated::class, TickTerminated::class] as $event) {
+        // WorkerErrorOccurred comes INSTEAD of the others when something fails after the application
+        // has answered: while the answer is written out, or in the work after it.
+        foreach ([RequestTerminated::class, TaskTerminated::class, TickTerminated::class, WorkerErrorOccurred::class] as $event) {
             Event::listen($event, function (): void {
                 $this->scrub();
             });
@@ -135,7 +141,8 @@ final class TenancyServiceProvider extends ServiceProvider
 
     private function scrub(): void
     {
-        $context = $this->app->make(TenantContext::class);
+        // The clone that served the request, as above: its context is the one that is bound.
+        $context = app(TenantContext::class);
         $context->clear();
 
         // Per-request audit counters (see AuditLogger::$recorded). Accumulating them across
@@ -145,13 +152,13 @@ final class TenancyServiceProvider extends ServiceProvider
 
         // Only touch connections that already exist. Resolving one here just to
         // clear it would open a connection on every idle tick.
-        foreach ($this->app->make('db')->getConnections() as $name => $connection) {
+        foreach (app('db')->getConnections() as $name => $connection) {
             if ($name !== 'pgsql') {
                 continue;
             }
 
             try {
-                $this->app->make(RlsSession::class)->clear($connection);
+                app(RlsSession::class)->clear($connection);
             } catch (\Throwable) {
                 // A connection that is already gone needs no clearing, and a
                 // failure to scrub must not become the response the user sees.

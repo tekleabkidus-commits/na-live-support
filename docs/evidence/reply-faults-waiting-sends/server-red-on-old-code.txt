@@ -1,0 +1,120 @@
+===== u1-red =====
+  ⨯ it the reply path's new stable codes exist and have a title in Engl… 2.11s  
+   FAILED  Tests\Feature\Foundation\ComposerReplyCodesTest > it…   ValueError   
+  "queued_send_owner_mismatch" is not a valid backing value for enum App\Support\Problem\ErrorCode
+  ➜  14▕         $code = ErrorCode::from($value);
+  Tests:    1 failed (0 assertions)
+
+===== commit2-red =====
+  ✓ T-03: recomposing with the same idempotency key finds the ORIGINAL…  1.57s  
+  ⨯ T-03: composeOnce says whether THIS call created the row — a repeat… 0.04s  
+  ⨯ T-03: only an OUTBOUND row answers an outbound key — a note that ca… 0.05s  
+  ✓ T-03: a key is scoped to its conversation — the same key in another… 0.05s  
+   FAILED  Tests\Feature\Conversations\OutboundPipelineTest > T-03: c…  Error   
+   FAILED  Tests\Feature\Conversations\OutboundPipelineTest > T-03: only an…    
+  Tests:    2 failed, 2 passed (5 assertions)
+  ⨯ it T-03: a split send knows its own text again — carriesText is tru… 2.22s  
+   FAILED  Tests\Feature\Telegram\SplitTextLaneTest > it T-03: a spli…  Error   
+  Tests:    1 failed (0 assertions)
+  ⨯ it two sessions composing under ONE key: the second WAITS for the f… 1.68s  
+   FAILED  Tests\Isolation\IdempotencyKeyRaceTest > it two sessions composin…   
+  Tests:    1 failed (2 assertions)
+  ⨯ it two sessions composing under ONE key: the second WAITS for the f… 1.73s  
+   FAILED  Tests\Isolation\IdempotencyKeyRaceTest > it two sessions composin…   
+  Tests:    1 failed (1 assertions)
+
+===== commit3-red =====
+  ✓ it MODE SAFETY IS STRUCTURAL (AC-05's integration half, the Doc 04…  2.17s  
+  ✓ it FR-21: send-and-set-status executes reply THEN transition in ord… 0.54s  
+  ✓ it Doc 06 EC-08 (the closing row's prompt): replying on a RESOLVED…  0.49s  
+  ✓ it FR-22 drafts: save round-trips; the send CLEARS the draft (tombs… 0.46s  
+  ✓ it FR-05/BR-03 (ruling (c), step 14): a staff reply through the doo… 0.94s  
+  ✓ it A-37 (the D8 guard ruling), BOTH DIRECTIONS EXECUTED: a same-sta… 0.42s  
+  ⨯ it FR-29: a repeated Send & Resolve under the same key is answered…  0.43s  
+  ⨯ it FR-29: a repeated reply that carries confirm_reopen does NOT reo… 0.49s  
+  ⨯ it FR-21: a repeated reply never runs the status change again — it…  0.55s  
+  ⨯ it FR-22: a repeated reply writes nothing — a newer draft survives…  0.44s  
+  ⨯ it BR-02: a repeated reply is answered even after the conversation…  0.48s  
+  ⨯ it T-03: a known key with a DIFFERENT text is refused 422 idempoten… 0.42s  
+  ⨯ it T-03: a key that belongs to a colleague's message is refused 422… 0.46s  
+  ✓ it Doc 06 EC-08 is unchanged for a NEW send: a new key on a resolve… 0.44s  
+  Failed asserting that null is false.
+  Failed asserting that null is true.
+  Failed asserting that null is true.
+  Failed asserting that null is true.
+  Expected response status code [201] but received 422.
+Failed asserting that 422 is identical to 201.
+  Expected response status code [422] but received 201.
+Failed asserting that 201 is identical to 422.
+  Expected response status code [422] but received 201.
+Failed asserting that 201 is identical to 422.
+  Tests:    7 failed, 7 passed (74 assertions)
+
+===== commit456-red =====
+  ⨯ it FR-29 for notes: a note posted twice under one key is ONE note —… 0.47s  
+  ⨯ it T-03 for notes: a note key with a different text or a different…  0.46s  
+  ⨯ it SEC-03: the reply door refuses a waiting send that ANOTHER perso… 0.47s  
+  ⨯ it SEC-03: the note door refuses a waiting note that ANOTHER person… 0.48s  
+  ⨯ it SEC-03 and N-02: queued_by equal to the signed-in person, or abs… 0.86s  
+  ⨯ it FR-29: a changed text under a NEW key is a new message, and the…  0.51s  
+  ⨯ it FR-29 for notes: a changed note under a new key is a new note an… 0.44s  
+  Failed asserting that two strings are identical.
+  Expected response status code [422] but received 201.
+Failed asserting that 201 is identical to 422.
+  Expected response status code [409] but received 201.
+Failed asserting that 201 is identical to 409.
+  Expected response status code [409] but received 201.
+Failed asserting that 201 is identical to 409.
+  Expected response status code [201] but received 500.
+Failed asserting that 500 is identical to 201.
+  Failed asserting that an array has the key 'superseded'
+  Failed asserting that an array has the key 'superseded'
+  Tests:    7 failed, 15 passed (130 assertions)
+  ⨯ N-04: the note writer has no road to a customer — its only collabor… 1.52s  
+  Failed asserting that two arrays are identical.
+  Tests:    1 failed (1 assertions)
+  ⨯ it two sessions saving a note under ONE key: the second WAITS while… 0.25s  
+  Tests:    1 failed, 1 passed (7 assertions)
+
+===== mark-red =====
+  ⨯ it SEC-03: the inbox page gets a sessionMark that is the same for o… 1.88s  
+  Tests:    1 failed (25 assertions)
+
+===== followup-red =====
+  ⨯ it SEC-03: the refusal comes BEFORE the permission check — a second… 3.12s  
+  ⨯ it C-04: an over-long text is refused as JSON the page can read (42… 0.50s  
+   FAILED  Tests\Feature\Inbox\ComposerEndpointTest > it SEC-03: the refusal…   
+  Expected response status code [409] but received 403.
+Failed asserting that 403 is identical to 409.
+   FAILED  Tests\Feature\Inbox\ComposerEndpointTest > i…  ValidationException   
+  Tests:    2 failed (1 assertions)
+
+===== review-server-red =====
+  ⨯ it T-03: a repeat of a reply whose lane push was lost puts it onto…  2.94s  
+  ⨯ it FR-29 ruling D: after TWO changes of a text the page names every… 0.64s  
+  ⨯ it C-04: a text that is too long in BYTES (Amharic, three bytes a l… 1.44s  
+  ⨯ it SEC-03: the inbox page gets a sessionMark that is the same for o… 0.22s  
+   FAILED  Tests\Feature\Inbox\ComposerEndpointTest > it T-03: a repeat of a…   
+  The expected [App\Jobs\Conversations\EnqueueOutboundLane] job was pushed 1 time instead of 2 times.
+Failed asserting that 1 is identical to 2.
+    173▕                 "The expected [{$job}] job was pushed {$count} %s instead of {$times} %s.",
+   FAILED  Tests\Feature\Inbox\ComposerEndpointTest > it FR-29 ruling D: aft…   
+  Expected response status code [201] but received 422.
+Failed asserting that 422 is identical to 201.
+   FAILED  Tests\Feature\Inbox\ComposerEndpointTest > it C-0…  QueryException   
+  SQLSTATE[23514]: Check violation: 7 ERROR:  new row for relation "messages_2026_12" violates check constraint "messages_body_size_check" (Connection: pgsql, Host: postgres, Port: 5432, Database: na_live_support_test, S
+   FAILED  Tests\Feature\Inbox\WorkspaceSessionMarkTest > it SEC-03: the inb…   
+  Tests:    4 failed (40 assertions)
+
+===== lock-order-red =====
+MUTATION: the lookup moved BEFORE the lock in ComposeOutbound::composeOnce and NotesWriter::addNoteOnce
+  ⨯ T-03: composeOnce takes the key lock BEFORE it looks the key up — t… 2.60s  
+  ⨯ FR-29: addNoteOnce takes the key lock BEFORE it looks the key up —…  0.22s  
+  ✓ it two sessions composing under ONE key: the second WAITS for the f… 0.51s  
+  ✓ it two sessions saving a note under ONE key: the second WAITS while… 0.53s  
+   FAILED  Tests\Feature\Conversations\OutboundPipelineTest > T-03: composeO…   
+  Failed asserting that two arrays are identical.
+   FAILED  Tests\Feature\Conversations\NotesTypingDraftsTest > FR-29: addNot…   
+  Failed asserting that two arrays are identical.
+  Tests:    2 failed, 2 passed (16 assertions)
+

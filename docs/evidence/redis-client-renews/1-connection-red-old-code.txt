@@ -1,0 +1,21 @@
+  ⨯ it works again by itself after the server was away, in the same pro… 1.91s  
+  ⨯ it works again by itself after the server was away, in the same pro… 1.04s  
+  ⨯ it works again by itself after the server was away, in the same pro… 0.15s  
+  ⨯ it works again by itself after the server was away, in the same pro… 0.66s  
+  ⨯ it works again by itself after the server was away, in the same pro… 0.41s  
+  ✓ it NEVER sends a failed call a second time: the server carried it o… 0.28s  
+  ✓ it NEVER sends a failed call a second time: the server carried it o… 0.26s  
+  ⨯ it every Redis connection of the application is of the renewing kin… 0.04s  
+  pipeline() on 'durable' stays dead after the server is back
+  ➜ 107▕         expect(tryOn($connection, $how, $key))->toBe('ok', "{$how}() on '{$name}' stays dead after the server is back")
+  transaction() on 'durable' stays dead after the server is back
+  ➜ 107▕         expect(tryOn($connection, $how, $key))->toBe('ok', "{$how}() on '{$name}' stays dead after the server is back")
+  pipeline() on 'horizon' stays dead after the server is back
+  ➜ 107▕         expect(tryOn($connection, $how, $key))->toBe('ok', "{$how}() on '{$name}' stays dead after the server is back")
+  transaction() on 'horizon' stays dead after the server is back
+  ➜ 107▕         expect(tryOn($connection, $how, $key))->toBe('ok', "{$how}() on '{$name}' stays dead after the server is back")
+  pipeline() on 'volatile' stays dead after the server is back
+  ➜ 107▕         expect(tryOn($connection, $how, $key))->toBe('ok', "{$how}() on '{$name}' stays dead after the server is back")
+  connection 'volatile'
+  ➜ 169▕         expect(Redis::connection($name))->toBeInstanceOf(App\Support\Redis\RenewingPhpRedisConnection::class, "connection '{$name}'");
+  Tests:    6 failed, 2 passed (31 assertions)

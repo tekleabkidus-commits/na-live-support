@@ -56,22 +56,9 @@ it('makes an unscoped query fail loudly rather than return rows once cleared', f
         ->toThrow(Illuminate\Database\QueryException::class);
 });
 
-it('re-applies the variable when a bound connection is re-established mid-request', function () {
-    $tenant = createTenant();
-    $tenantId = (string) $tenant->getKey();
-
-    // A reconnect is not hypothetical: idle timeouts, failovers and
-    // pg_terminate_backend all produce one. Without re-application every
-    // subsequent query in the request would fail on a legitimate request.
-    DB::purge('pgsql');
-    DB::reconnect('pgsql');
-
-    expect(app(RlsSession::class)->current())->toBe($tenantId);
-})->skip(
-    fn (): bool => true,
-    'Covered by TenantResolutionTest end-to-end; a purge inside the test transaction '
-    .'discards the rolled-back fixture, so this needs a non-transactional harness (S1 gap, noted in BUILD-STATUS).',
-);
+// "re-applies the variable when a bound connection is re-established mid-request" was a skipped
+// test here. It is replaced by tests/Isolation/ReconnectGuardTest.php ("a connection that was cut
+// while the database is fine …"), which runs: in a process of its own, outside the test transaction.
 
 /**
  * The regression guard for a bug that cost an afternoon and would have cost a

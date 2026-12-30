@@ -8,6 +8,8 @@ use App\Domain\Ai\Config\ConfigVersions;
 use App\Domain\Ai\DecisionLog\DecisionRecord;
 use App\Domain\Ai\DecisionLog\DecisionWriter;
 use App\Domain\Ai\Honesty\FirstGreeting;
+use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Pipeline\FlowStateProvider;
 use App\Domain\Ai\Pipeline\RoutePolicy;
@@ -184,8 +186,9 @@ final class ChatbotTurn
         // ── The model, with EC-05's protocol ─────────────────────────────
         $started = microtime(true);
         $attempts = [];
+        $scope = SwitchScope::conversation('chatbot', $conversation);
         try {
-            $result = $this->orchestrator->execute('chatbot_turn', $assembled['messages']);
+            $result = $this->orchestrator->execute('chatbot_turn', $assembled['messages'], $scope);
             $attempts[] = $result;
 
             if ($this->refusals->isPolicyRefusal($result['response'])) {
@@ -201,7 +204,7 @@ final class ChatbotTurn
                 $this->log($classificationDecisionId, $conversation, $messageId, $language, $classification, $assembled, $result, null, 'invalid_action', $started, ['discard' => $validated->detail, 'attempt' => 1]);
                 $repair = $assembled['messages'];
                 $repair[] = ['role' => 'system', 'content' => 'Your previous output was invalid: '.$validated->detail.'. Return ONLY a valid JSON object per the schema — nothing else.'];
-                $result = $this->orchestrator->execute('chatbot_turn', $repair);
+                $result = $this->orchestrator->execute('chatbot_turn', $repair, $scope);
                 $attempts[] = $result;
                 $validated = $this->schema->validate(json_decode((string) $result['response']->content, true), $allowedRefs);
 
@@ -215,6 +218,10 @@ final class ChatbotTurn
         } catch (AllProvidersExhausted) {
             // FS-01: bypass-to-handoff within THIS turn — the customer never waits on a dead provider.
             return $this->handoffOut('degraded', $classificationDecisionId, $conversation, $messageId, $language, $classification, $allowedRefs);
+        } catch (SurfaceSwitchedOff) {
+            // AC-08: switched off while the answer was being written — it is not sent. The same way
+            // out as a message that arrives after the switch (FR-07 handoff_path).
+            return $this->handoffOut('low_confidence', $classificationDecisionId, $conversation, $messageId, $language, $classification, $allowedRefs);
         } catch (AiQuotaExhausted) {
             return $this->handoffOut('quota_exhausted', $classificationDecisionId, $conversation, $messageId, $language, $classification, $allowedRefs);
         }

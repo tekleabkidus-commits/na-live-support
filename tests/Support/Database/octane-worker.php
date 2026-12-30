@@ -1,0 +1,133 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+| A real web worker for tests/Isolation/OctaneWorkerTenantTest.php: FrankenPHP runs this file in
+| worker mode, and Octane's own Worker answers the requests. It is vendor/laravel/octane/bin/
+| frankenphp-worker.php with test routes added; the application code has none of them.
+|
+|   frankenphp php-server --listen 127.0.0.1:<port> --root tests/Support/Database --worker <this file>,1
+*/
+
+use App\Support\Tenancy\ResolutionSource;
+use App\Support\Tenancy\RlsSession;
+use App\Support\Tenancy\TenantContext;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Laravel\Octane\ApplicationFactory;
+use Laravel\Octane\FrankenPhp\FrankenPhpClient;
+use Laravel\Octane\RequestContext;
+use Laravel\Octane\Worker;
+
+$_ENV['APP_RUNNING_IN_CONSOLE'] = false;
+$basePath = dirname(__DIR__, 3);
+require_once $basePath.'/vendor/autoload.php';
+
+$worker = new Worker(new ApplicationFactory($basePath), $client = new FrankenPhpClient);
+$worker->boot();
+
+$bind = static function (string $tenantId): void {
+    $context = app(TenantContext::class);
+    $context->clear();
+    $context->bind($tenantId, ResolutionSource::StaffSession);
+    app(RlsSession::class)->set($tenantId);
+};
+/** What a plain read of the tenants table sees now: row level security is the judge. */
+$read = static function (): array {
+    try {
+        return ['rows' => DB::connection('pgsql')->table('tenants')->orderBy('id')->pluck('id')->all(), 'error' => null];
+    } catch (Throwable $e) {
+        return ['rows' => [], 'error' => (string) $e->getCode()];
+    }
+};
+/** Ends this worker's own database connection from another one. */
+$cut = static function (): void {
+    $pid = DB::connection('pgsql')->scalar('SELECT pg_backend_pid()');
+    config(['database.connections.pgsql_second' => config('database.connections.pgsql')]);
+    DB::connection('pgsql_second')->scalar('SELECT pg_terminate_backend(?, 5000)', [$pid]);
+    DB::purge('pgsql_second');
+};
+
+$scenes = [
+    'cut' => static function (string $a) use ($bind, $read, $cut): array {
+        $bind($a);
+        $before = $read();
+        $cut();
+
+        return ['before' => $before, 'after' => $read(), 'again' => $read()];
+    },
+    'cut-in-a-transaction' => static function (string $a, string $b) use ($bind, $read, $cut): array {
+        $bind($a);
+        try {
+            DB::connection('pgsql')->transaction(static function () use ($bind, $cut, $b): void {
+                $bind($b);
+                $cut();
+                DB::connection('pgsql')->table('tenants')->count();
+            });
+        } catch (Throwable) {
+        }
+
+        return ['after' => $read()];
+    },
+    'rollback' => static function (string $a, string $b) use ($bind, $read): array {
+        $bind($a);
+        DB::connection('pgsql')->beginTransaction();
+        $bind($b);
+        DB::connection('pgsql')->rollBack();
+
+        return ['after' => $read()];
+    },
+    // The last write of the request stands in a transaction, and nothing is asked after it.
+    'commit-and-end' => static function (string $a) use ($bind): array {
+        DB::connection('pgsql')->transaction(static fn () => $bind($a));
+
+        return [];
+    },
+    // The connection is gone when the clean-up at the end of the request wants to use it.
+    'cut-and-end' => static function (string $a) use ($bind, $cut): array {
+        $bind($a);
+        $cut();
+
+        return [];
+    },
+    // The answer is being written when it fails: Octane reports an error instead of the end of the request.
+    'fails-while-it-streams' => static function (string $a) use ($bind): Symfony\Component\HttpFoundation\StreamedResponse {
+        $bind($a);
+
+        return response()->stream(static fn () => throw new RuntimeException('fixture: the stream fails'));
+    },
+    // The answer is out, and what the application does after it fails.
+    'fails-after-the-answer' => static function (string $a) use ($bind): array {
+        $bind($a);
+        app()->terminating(static fn () => throw new RuntimeException('fixture: the work after the answer fails'));
+
+        return [];
+    },
+    // A request that binds nobody: what did the one before it leave behind?
+    'nobody' => static function () use ($read): array {
+        $callbacks = static fn (string $name): int => count((array) (new ReflectionProperty(Illuminate\Database\Connection::class, $name))->getValue(DB::connection('pgsql')));
+
+        return [
+            'session' => DB::connection('pgsql')->scalar("SELECT coalesce(current_setting('app.tenant_id', true), '')"),
+            'read' => $read(),
+            'questions_before_a_query' => $callbacks('beforeExecutingCallbacks'),
+            'questions_before_a_transaction' => $callbacks('beforeStartingTransaction'),
+        ];
+    },
+];
+
+$worker->application()->make('router')->get('/scene/{name}', static function (Request $request, string $name) use ($scenes): mixed {
+    $before = ['process' => getmypid(), 'context' => app(TenantContext::class)->tenantIdOrNull()];
+    $answer = $scenes[$name]((string) $request->query('a'), (string) $request->query('b'));
+
+    return is_array($answer) ? response()->json($before + $answer) : $answer;
+});
+
+$handle = static function () use ($worker, $client): void {
+    [$request, $context] = $client->marshalRequest(new RequestContext);
+    $worker->handle($request, $context);
+};
+while (frankenphp_handle_request($handle)) {
+}
+$worker->terminate();

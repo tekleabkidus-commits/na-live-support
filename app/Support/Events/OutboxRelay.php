@@ -10,7 +10,6 @@ use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Redis;
 use Throwable;
 
 /**
@@ -241,7 +240,6 @@ final class OutboxRelay
                     $refusals = ($this->resting[$row->tenant_id]['refusals'] ?? 0) + 1;
                     $wait = self::REFUSAL_WAIT_SECONDS[min($refusals, count(self::REFUSAL_WAIT_SECONDS)) - 1];
                     $this->resting[$row->tenant_id] = ['refusals' => $refusals, 'until' => $now + $wait];
-                    $this->renewQueueConnections();
                 }
             }
 
@@ -352,25 +350,6 @@ final class OutboxRelay
             ]);
 
         return self::RELAYED;
-    }
-
-    /**
-     * After a refusal the connections to the queue cache are thrown away, so the next try
-     * opens new ones. A long-lived process otherwise keeps a client that broke while the
-     * cache was away, and goes on failing after the cache is back.
-     */
-    private function renewQueueConnections(): void
-    {
-        $queue = config('queue.connections.'.config()->string('queue.default').'.connection');
-        $names = array_unique(array_filter(['horizon', config('horizon.use'), $queue], 'is_string'));
-
-        foreach ($names as $name) {
-            try {
-                Redis::purge($name);
-            } catch (Throwable) {
-                // Not a Redis queue (the sync driver of the tests), or no such connection.
-            }
-        }
     }
 
     private function countAttempt(string $outboxId): void

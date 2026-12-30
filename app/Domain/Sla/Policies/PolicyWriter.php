@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Sla\Policies;
 
+use App\Domain\Sla\Instances\BreachEscalation;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Database\OwnRow;
@@ -45,6 +46,7 @@ final class PolicyWriter
     {
         $this->assertDefinition($definition);
         $this->assertCalendar($definition);
+        BreachEscalation::assertValid($definition['breach_escalation'] ?? null);
         $policyId = (string) Str::uuid7();
         $max = DB::table('sla_policies')->max('position');
         $position = (is_numeric($max) ? (int) $max : 0) + 1;
@@ -75,6 +77,7 @@ final class PolicyWriter
             $this->assertMatchConditions((array) $changes['match_conditions']);
         }
         $this->assertCalendar($changes);
+        BreachEscalation::assertValid($changes['breach_escalation'] ?? null);
         $update = array_intersect_key($changes, array_flip(['name', 'position', 'clock_mode', 'calendar_id', 'warning_pct', 'retarget_mode', 'active']));
         foreach (['match_conditions', 'targets', 'pause_conditions', 'breach_escalation'] as $jsonKey) {
             if (array_key_exists($jsonKey, $changes)) {

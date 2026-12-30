@@ -15,6 +15,7 @@ use App\Domain\Routing\Estimator\EstimateEndpoint;
 use App\Domain\Routing\Strategies\RoundRobin;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\Database\OwnRow;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
 use App\Support\Rbac\PageCapabilities;
@@ -296,6 +297,7 @@ final class OrgScreensController extends Controller
      */
     public function deactivateQueue(Request $request, string $queueId): JsonResponse
     {
+        OwnRow::orNotFound('queues', $queueId);
         /** @var User $user */
         $user = $request->user();
         try {
@@ -333,6 +335,7 @@ final class OrgScreensController extends Controller
 
     public function updateDepartment(Request $request, string $departmentId): JsonResponse
     {
+        OwnRow::orNotFound('departments', $departmentId);
         /** @var array<string, mixed> $input */
         $input = $request->validate([
             'name' => ['sometimes', 'array'], 'description' => ['sometimes', 'nullable', 'string', 'max:500'],
@@ -355,6 +358,7 @@ final class OrgScreensController extends Controller
 
     public function reorderDepartment(Request $request, string $departmentId): JsonResponse
     {
+        OwnRow::orNotFound('departments', $departmentId);
         /** @var array{position: int} $input */
         $input = $request->validate(['position' => ['required', 'integer', 'min:0', 'max:1000']]);
         /** @var User $user */
@@ -370,6 +374,7 @@ final class OrgScreensController extends Controller
 
     public function updateQueue(Request $request, string $queueId): JsonResponse
     {
+        OwnRow::orNotFound('queues', $queueId);
         /** @var array<string, mixed> $input */
         $input = $request->validate([
             'name' => ['sometimes', 'string', 'max:120'], 'assignment_strategy' => ['sometimes', 'string'],
@@ -409,21 +414,29 @@ final class OrgScreensController extends Controller
 
     public function queueMemberAdd(Request $request, string $queueId): JsonResponse
     {
+        OwnRow::orNotFound('queues', $queueId);
+
         return $this->memberDoor($request, fn (string $userId, User $user) => app(QueueWriter::class)->addMember($queueId, $userId, $user->identifier()));
     }
 
     public function queueMemberRemove(Request $request, string $queueId): JsonResponse
     {
+        OwnRow::orNotFound('queues', $queueId);
+
         return $this->memberDoor($request, fn (string $userId, User $user) => app(QueueWriter::class)->removeMember($queueId, $userId, $user->identifier()));
     }
 
     public function teamMemberAdd(Request $request, string $teamId): JsonResponse
     {
+        OwnRow::orNotFound('teams', $teamId);
+
         return $this->memberDoor($request, fn (string $userId, User $user) => app(TeamWriter::class)->addMember($teamId, $userId, $user->identifier()));
     }
 
     public function teamMemberRemove(Request $request, string $teamId): JsonResponse
     {
+        OwnRow::orNotFound('teams', $teamId);
+
         return $this->memberDoor($request, fn (string $userId, User $user) => app(TeamWriter::class)->removeMember($teamId, $userId, $user->identifier()));
     }
 
@@ -450,6 +463,7 @@ final class OrgScreensController extends Controller
     /** J04's "Give Verification access" — Doc 03's J04 one-act grant (DepartmentAccess). */
     public function giveAccess(Request $request, string $departmentId): JsonResponse
     {
+        OwnRow::orNotFound('departments', $departmentId);
         /** @var array{user_id: string} $input */
         $input = $request->validate(['user_id' => ['required', 'string', 'uuid']]);
         /** @var User $user */

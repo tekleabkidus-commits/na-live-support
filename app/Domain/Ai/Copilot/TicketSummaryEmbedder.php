@@ -7,6 +7,8 @@ namespace App\Domain\Ai\Copilot;
 use App\Domain\Ai\Chatbot\ContextBuilder;
 use App\Domain\Ai\DecisionLog\DecisionRecord;
 use App\Domain\Ai\DecisionLog\DecisionWriter;
+use App\Domain\Ai\KillSwitch\KillSwitches;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Prompt\LayeredAssembly;
 use App\Support\Tenancy\TenantContext;
@@ -50,6 +52,7 @@ final class TicketSummaryEmbedder
                 $q->whereNull('ai_ticket_summaries.id')
                     ->orWhereColumn('tickets.resolved_at', '>', 'ai_ticket_summaries.embedded_at');
             })
+            ->whereRaw(KillSwitches::notStopped('supervisor', 'tickets.conversation_id')) // FR-18: taken up when it is on again
             ->orderBy('tickets.resolved_at')
             ->limit($limit)
             ->leftJoin('customers', 'customers.id', '=', 'tickets.customer_id')
@@ -94,13 +97,14 @@ final class TicketSummaryEmbedder
         $context = $this->contextBuilder->build($customerId, $language, $window);
         $assembled = $this->assembly->assemble('summarize_thread', self::SUMMARY_TEMPLATE, $context);
         $started = microtime(true);
-        $result = $this->orchestrator->execute('summarize_thread', $assembled['messages']);
+        $scope = SwitchScope::conversationId('supervisor', $conversationId);
+        $result = $this->orchestrator->execute('summarize_thread', $assembled['messages'], $scope);
         $summary = trim((string) $result['response']->content);
         if ($summary === '') {
             throw new \RuntimeException('empty summary');
         }
 
-        $vector = $this->orchestrator->executeEmbeddings([$summary])[0] ?? null;
+        $vector = $this->orchestrator->executeEmbeddings([$summary], $scope)[0] ?? null;
         if ($vector === null) {
             throw new \RuntimeException('no embedding');
         }

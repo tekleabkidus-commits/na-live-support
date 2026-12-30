@@ -41,21 +41,7 @@ function notFoundBodyFirst(): array
         'inbox.views.share', 'inbox.views.update', 'kb.ai.faq', 'kb.ai.simplify', 'kb.articles.move',
         'kb.articles.variants.store', 'kb.categories.destroy', 'kb.categories.reassign', 'kb.editor.autosave',
         'kb.feedback.note', 'kb.review.comment', 'kb.versions.diff', 'kb.workflow.request_changes', 'kb.workflow.visibility',
-        'org.department.delete', 'org.queue.delete', 'org.screens.department.access', 'org.screens.department.reorder',
-        'org.screens.queue.member.add', 'org.screens.queue.member.remove', 'org.screens.team.member.add',
-        'org.screens.team.member.remove', 'sms.optouts.restore', 'widget.forms.steps', 'workflow.forms.publish',
-    ];
-}
-
-/** They say "unknown" with 422 for every id they do not find, in the company or not. @return list<string> */
-function notFoundSaidWith422(): array
-{
-    return [
-        'org.screens.department.update', 'org.screens.queue.deactivate', 'org.screens.queue.update', 'workflow.destinations.update',
-        'workflow.fields.deactivate', 'workflow.fields.update', 'workflow.forms.update',
-        'workflow.hours.holiday.add', 'workflow.hours.holiday.remove', 'workflow.hours.update', 'workflow.keyword_sets.update',
-        'workflow.macros.preview', 'workflow.macros.update', 'workflow.rules.activate', 'workflow.rules.deactivate',
-        'workflow.rules.reorder', 'workflow.rules.update', 'workflow.sla.update',
+        'org.department.delete', 'org.queue.delete', 'sms.optouts.restore', 'widget.forms.steps',
     ];
 }
 
@@ -66,7 +52,7 @@ function notFoundAnsweredEmpty(): array
         'ai.backoffice.persona.preview_show', 'kb.articles.feedback', 'kb.articles.stats', 'kb.categories.impact',
         'kb.editor.lock.acquire', 'kb.editor.lock.heartbeat', 'kb.editor.lock.release', 'kb.editor.lock.takeover',
         'kb.resolve.citation', 'kb.resolve.slug', 'kb.review.comments', 'kb.versions.history', 'org.restructure.progress',
-        'workflow.fields.reactivate', 'workflow.fields.where_used', 'workflow.forms.preview',
+        'workflow.fields.where_used', 'workflow.forms.preview',
     ];
 }
 
@@ -116,7 +102,6 @@ function notFoundProblem(RoutingRoute $route, string $id, Illuminate\Testing\Tes
     $status = $answer->getStatusCode();
     $expected = match (true) {
         in_array($name, notFoundBodyFirst(), true) => [302, 422],
-        in_array($name, notFoundSaidWith422(), true) => [422],
         in_array($name, notFoundAnsweredEmpty(), true) => [200],
         default => [404],
     };
@@ -169,7 +154,7 @@ it('answers every staff address with an unknown id in one form, and counts it on
     expect(array_values(array_filter($problems)))->toBe([])
         ->and(count($asked))->toBeGreaterThan(200)
         // The lists name only routes that exist.
-        ->and(array_diff([...notFoundBodyFirst(), ...notFoundSaidWith422(), ...notFoundAnsweredEmpty(), ...array_keys(notFoundOwnCode())], [...$asked, 'widget.forms.steps']))->toBe([]);
+        ->and(array_diff([...notFoundBodyFirst(), ...notFoundAnsweredEmpty(), ...array_keys(notFoundOwnCode())], [...$asked, 'widget.forms.steps']))->toBe([]);
 });
 
 it('does the same on the addresses of the website chat', function (): void {
