@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Domain\Conversations\Adapters\InboundSender;
 use App\Domain\Customers\Identity\IdentityResolution;
+use App\Domain\Customers\Identity\UnlinkIdentity;
+use App\Domain\Customers\Merge\CustomerMerge;
 use App\Domain\Customers\Merge\MergeRunning;
 use App\Domain\Customers\Profile\CustomerNames;
 use App\Domain\Customers\Repair\ChatCustomerRepair;
@@ -394,7 +396,7 @@ it('a gambling-help mark that is set at the same moment counts: the chat stays w
     $flag = secondSession($s, 'flag', ['customer' => $s->account, 'actor' => $actor, 'stand_after_sql' => 'update "customers"', 'until' => 'somebody waits']);
     $flag->waitUntil(static fn (string $type, string $output): bool => str_contains($output, 'standing'));
 
-    expect(app(ChatCustomerRepair::class)->move($seen[0]))->toBeFalse()
+    expect(app(ChatCustomerRepair::class)->move($seen[0]))->toBeNull()
         ->and(saidAtTheEnd($flag))->toHaveKey('id')->toHaveKey('waited', true)
         ->and($chat->refresh()->customer_id)->toBe($s->account)
         ->and(DB::table('customers')->where('id', $s->account)->value('rg_flag'))->toBeTrue();
@@ -419,10 +421,76 @@ it('a message that comes at the same moment waits and names the person\'s profil
         }
     });
 
-    expect(app(ChatCustomerRepair::class)->move(app(ChatCustomerRepair::class)->find()[0]))->toBeTrue()
+    expect(app(ChatCustomerRepair::class)->move(app(ChatCustomerRepair::class)->find()[0]))->not->toBeNull()
         ->and($waited)->toBeTrue('the message did not wait')
         ->and(saidAtTheEnd($message))->toHaveKey('chat', $chat->identifier())
         ->and($chat->refresh()->customer_id)->toBe($person)
         ->and(DB::table('messages')->sole()->author_id)->toBe($person)
         ->and(json_decode((string) DB::table('outbox')->where('name', 'message.received')->sole()->payload, true)['customer_id'])->toBe($person);
 });
+
+/** A Business chat with this number on a profile that has nothing to do with the account. */
+function onSomebodyElse(object $s, ?string $line = 'conn-repair'): Conversation
+{
+    $chat = standsOn($s, telegramPerson('900000609', 'Fixture Sara'), '900000601');
+    $chat->forceFill(['business_connection_id' => $line])->save();
+
+    return $chat;
+}
+
+it('a Business chat on another profile than its number\'s is for a person', function (bool $numberIsKnown, bool $lineIsGone): void {
+    $s = accountWithAProfile();
+    $chat = onSomebodyElse($s, $lineIsGone ? null : 'conn-repair');
+    if ($lineIsGone) { // the last message came in on the bot itself, an earlier one on the line
+        DB::table('messages')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $s->tenant, 'conversation_id' => $chat->identifier(), 'direction' => 'in', 'author_type' => 'customer', 'kind' => 'text', 'body' => 'fixture', 'channel_meta' => '{"connection_id":"conn-repair"}']);
+    }
+    $numberIsKnown && telegramPerson('900000601', 'Fixture Hanna');
+    commitFixtures();
+    $before = whoOwnsWhat();
+
+    foreach ([true, false] as $dryRun) {
+        $run = repairChats($s, $dryRun);
+        expect($run['code'])->toBe(0)->and($run['says'])->toContain("chat {$chat->identifier()}: stays, a person has to look at it")
+            ->toContain('1 for a person to look at')->toContain('merge the person\'s profile into the profile the chat is on, then unlink')->not->toContain('Hanna')->not->toContain('900000');
+    }
+    expect(whoOwnsWhat())->toBe($before);
+})->with(['its number is another profile\'s' => true, 'its number is nobody\'s' => false])->with(['now on the line' => false, 'once on the line' => true]);
+
+it('a chat with the bot itself is not asked about, and with nothing to look at there is no advice', function (): void {
+    $s = accountWithAProfile();
+    onSomebodyElse($s, null);
+    telegramPerson('900000601', 'Fixture Hanna');
+
+    expect(repairChats($s, dryRun: true)['says'])->toContain('0 chat(s) to look at')->not->toContain('merge the person');
+});
+
+it('the way by hand: merge the two profiles, then unlink the person\'s Telegram account', function (): void {
+    $s = accountWithAProfile();
+    $chat = onSomebodyElse($s);
+    $on = (string) $chat->customer_id;
+    $person = telegramPerson('900000601', 'Fixture Hanna');
+    $by = User::factory()->create()->identifier();
+    commitFixtures();
+
+    app(CustomerMerge::class)->merge($on, $person, [], 'fixture', $by);
+    $moved = app(UnlinkIdentity::class)->unlink((string) DB::table('customer_identities')->where('value', '900000601')->value('id'), 'fixture', $by);
+
+    expect($chat->refresh()->customer_id)->toBe($moved['new_customer_id'])->not->toBe($on)
+        ->and(DB::table('tickets')->where('conversation_id', $chat->identifier())->distinct()->pluck('customer_id')->all())->toBe([$moved['new_customer_id']])
+        ->and(repairChats($s)['says'])->toContain('0 chat(s) to look at');
+});
+
+it('the number of tickets and the profile are the ones of the moment, not of the list', function (bool $dryRun): void {
+    $s = accountWithAProfile();
+    $chat = standsOn($s, $s->account, '900000601');
+    commitFixtures();
+    [$asked, $person] = [0, null];
+    DB::connection()->beforeExecuting(function (string $sql) use ($s, $chat, &$asked, &$person): void {
+        if (str_contains($sql, 'WITH account AS') && ++$asked === 2) { // the list is there, now this chat is looked at
+            inboxTicketRow($s->tenant, $chat, 'closed');
+            $person = telegramPerson('900000601', 'Fixture Hanna');
+        }
+    });
+
+    expect(repairChats($s, $dryRun)['says'])->toContain("chat {$chat->identifier()}: ".($dryRun ? 'would go' : 'went')." with 3 ticket(s) to profile {$person}");
+})->with(['dry run' => true, 'the run' => false]);

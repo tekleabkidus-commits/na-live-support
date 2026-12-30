@@ -315,3 +315,25 @@ it('a name that was saved since the profile was read is not written over', funct
         cleanupTenants([$tenantId]);
     }
 });
+
+it('a blocked customer who writes to another bot of the company is blocked there too, until the block ends', function (): void {
+    $bot = businessChatBot();
+    businessRoute($bot, businessUpdate(BUSINESS_PERSON, 'fixture question', 1));
+    $customer = (string) DB::table('customers')->value('id');
+    $by = App\Models\User::factory()->create()->identifier();
+    app(App\Domain\Customers\Blocking\BlockCustomer::class)->block($customer, 'fixture', $by);
+    $second = TelegramBot::query()->create(['telegram_bot_id' => 8144038608, 'username' => 'fixture_second_bot', 'display_name' => 'Fixture Second Bot', 'mode' => 'direct', 'status' => 'active']);
+
+    businessRoute($second, ['update_id' => 9, 'message' => ['message_id' => 9, 'date' => 1754700000, 'text' => 'fixture again', 'from' => ['id' => BUSINESS_PERSON, 'is_bot' => false, 'first_name' => 'Hanna'], 'chat' => ['id' => BUSINESS_PERSON, 'type' => 'private']]]);
+
+    $chat = DB::table('conversations')->where('channel_ref_id', $second->id)->sole();
+    expect($chat->customer_id)->toBe($customer)->and($chat->state)->toBe('blocked')
+        ->and(DB::table('messages')->where('conversation_id', $chat->id)->value('quarantined'))->toBeTrue()
+        ->and(DB::table('customer_block_cascade_items')->where('conversation_id', $chat->id)->whereNull('restored_at')->count())->toBe(1);
+
+    app(App\Domain\Customers\Blocking\BlockCustomer::class)->unblock($customer, 'fixture', $by);
+    $event = DB::table('outbox')->where('name', 'customer.unblocked')->first();
+    DB::table('events')->insertOrIgnore(['id' => $event->event_id, 'tenant_id' => $bot->tenant_id, 'name' => $event->name, 'schema_version' => 1, 'payload' => $event->payload]);
+    (new App\Jobs\Customers\BlockingCascadeConsumer($event->event_id))->handle(app(App\Domain\Conversations\Actions\ConversationBlocking::class));
+    expect(DB::table('conversations')->where('id', $chat->id)->value('state'))->toBe('active');
+});
