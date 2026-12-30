@@ -1,0 +1,106 @@
+AFTER THE MERGE OF main (1cfef09) — the same checks again, on the merged code
+
+===== the reply path's own server tests (the 8 test files this change touches) =====
+   PASS  Tests\Feature\Conversations\NotesTypingDraftsTest
+  ✓ FR-17: a note persists internal-only with note.added + audit, and a… 2.45s  
+  ✓ AC-04 runtime half: the compose path REFUSES kind=note before any r… 0.08s  
+  ✓ FR-18: staff composing signals the adapter at most once per 4 s win… 0.06s  
+  ✓ FR-18: the typing signal is capability-gated — a channel that canno… 0.05s  
+  ✓ EC-12: customer typing auto-expires by TTL physics — a dead Reverb…  0.06s  
+  ✓ T-07: one draft per (user, conversation) — saves upsert, the unique… 0.06s  
+  ✓ EC-06: last-writer-wins — the device holding a STALE updated_at los… 0.07s  
+  ✓ FR-20: cleared on send — a tombstone (the table cannot DELETE), and… 0.06s  
+  ✓ FR-26: draft.saved is LOCAL ONLY — absent from the catalog, so the…  0.06s  
+  ✓ FR-29: addNoteOnce takes the key lock BEFORE it looks the key up —…  0.06s  
+   PASS  Tests\Feature\Conversations\OutboundPipelineTest
+  ✓ FR-12: compose writes the queued row + message.queued event and dis… 0.06s  
+  ✓ FR-13 happy path: queued → sending → sent, external id recorded, la… 0.08s  
+  ✓ T-03: recomposing with the same idempotency key finds the ORIGINAL…  0.06s  
+  ✓ T-03: composeOnce says whether THIS call created the row — a repeat… 0.08s  
+  ✓ T-03: only an OUTBOUND row answers an outbound key — a note that ca… 0.05s  
+  ✓ T-03: a key is scoped to its conversation — the same key in another… 0.06s  
+  ✓ BR-02: composing INTO a blocked conversation refuses with conversat… 0.04s  
+  ✓ EC-04: blocked BETWEEN compose and send → canceled with reason, pre… 0.07s  
+  ✓ FR-13/FR-14 retryable path: backoff schedule stamps 1s then 5s; suc… 0.12s  
+  ✓ FR-13: the fifth failed attempt goes failed_final with message.fail… 0.12s  
+  ✓ FR-14: a non-retryable class goes failed_final IMMEDIATELY with its… 0.07s  
+  ✓ FR-16: over-limit sends WAIT in queued and drain once the bucket re… 0.12s  
+  ✓ FR-13: manual retry re-enters queued from failed_final and sends on… 0.13s  
+  ✓ T-03: composeOnce takes the key lock BEFORE it looks the key up — t… 0.07s  
+   PASS  Tests\Feature\Foundation\ComposerReplyCodesTest
+  ✓ it the reply path's new stable codes exist and have a title in Engl… 0.05s  
+   PASS  Tests\Feature\Inbox\ComposerEndpointTest
+  ✓ it MODE SAFETY IS STRUCTURAL (AC-05's integration half, the Doc 04…  0.55s  
+  ✓ it FR-21: send-and-set-status executes reply THEN transition in ord… 0.63s  
+  ✓ it Doc 06 EC-08 (the closing row's prompt): replying on a RESOLVED…  0.53s  
+  ✓ it FR-22 drafts: save round-trips; the send CLEARS the draft (tombs… 0.53s  
+  ✓ it FR-05/BR-03 (ruling (c), step 14): a staff reply through the doo… 1.09s  
+  ✓ it A-37 (the D8 guard ruling), BOTH DIRECTIONS EXECUTED: a same-sta… 0.51s  
+  ✓ it FR-29: a repeated Send & Resolve under the same key is answered…  0.56s  
+  ✓ it FR-29: a repeated reply that carries confirm_reopen does NOT reo… 0.48s  
+  ✓ it FR-21: a repeated reply never runs the status change again — it…  0.58s  
+  ✓ it FR-22: a repeated reply writes nothing — a newer draft survives…  0.55s  
+  ✓ it BR-02: a repeated reply is answered even after the conversation…  0.47s  
+  ✓ it T-03: a known key with a DIFFERENT text is refused 422 idempoten… 0.52s  
+  ✓ it T-03: a key that belongs to a colleague's message is refused 422… 0.51s  
+  ✓ it Doc 06 EC-08 is unchanged for a NEW send: a new key on a resolve… 0.49s  
+  ✓ it FR-29 for notes: a note posted twice under one key is ONE note —… 0.56s  
+  ✓ it T-03 for notes: a note key with a different text or a different…  0.67s  
+  ✓ it a note without a key behaves as before — two posts are two notes… 0.53s  
+  ✓ it SEC-03: the reply door refuses a waiting send that ANOTHER perso… 0.60s  
+  ✓ it SEC-03: the note door refuses a waiting note that ANOTHER person… 0.55s  
+  ✓ it SEC-03: the refusal comes BEFORE the permission check — a second… 0.57s  
+  ✓ it SEC-03 and N-02: queued_by equal to the signed-in person, or abs… 0.56s  
+  ✓ it FR-29: a changed text under a NEW key is a new message, and the…  0.69s  
+  ✓ it FR-29 for notes: a changed note under a new key is a new note an… 0.54s  
+  ✓ it C-04: an over-long text is refused as JSON the page can read (42… 0.52s  
+  ✓ it T-03: a repeat of a reply whose lane push was lost puts it onto…  0.53s  
+  ✓ it FR-29 ruling D: after TWO changes of a text the page names every… 0.58s  
+  ✓ it C-04: a text that is too long in BYTES (Amharic, three bytes a l… 0.44s  
+   PASS  Tests\Feature\Inbox\WorkspaceSessionMarkTest
+  ✓ it SEC-03: the inbox page gets a sessionMark that is the same for o… 0.23s  
+   PASS  Tests\Feature\Telegram\SplitTextLaneTest
+  ✓ it FR-16: a long reply leaves as parts 1, 2, 3 — every word once, i… 0.58s  
+  ✓ it a text that fits is untouched: one message, no annotation, no sp… 0.43s  
+  ✓ it T-03: the same send repeated under its key writes no second set…  0.56s  
+  ✓ it T-03: a split send knows its own text again — carriesText is tru… 0.51s  
+  ✓ it a temporary failure of part 2 holds part 3 back, then order cont… 0.50s  
+  ✓ it EC-09: part 2 fails for good — the lane holds, and retry RESUMES… 0.67s  
+  ✓ it EC-09 + FR-15: after 10 minutes the lane goes on WITHOUT the lat… 0.70s  
+  ✓ it EC-04: a conversation blocked between two parts sends nothing mo… 0.45s  
+  ✓ it Telegram counts an emoji as two: no part is over 4,096 in ITS un… 0.57s  
+  ✓ it FR-13: only a failed reply can be retried, only by someone who m… 0.73s  
+   PASS  Tests\Isolation\IdempotencyKeyRaceTest
+  ✓ it two sessions composing under ONE key: the second WAITS for the f… 0.54s  
+  ✓ it two sessions saving a note under ONE key: the second WAITS while… 0.46s  
+   PASS  Tests\Security\NoteIsolationTest
+  ✓ DeliverableKind is exactly the seven customer-content kinds — no no… 0.03s  
+  ✓ the single kind-conversion point refuses note and system, and maps…  0.03s  
+  ✓ a channel cannot originate a note: NormalizedInbound refuses kind=n… 0.03s  
+  ✓ DeliverablePayload is constructible only through kind-safe named co… 0.03s  
+  ✓ no adapter-namespace method accepts message kinds or message rows —… 0.05s  
+  ✓ N-04: the note writer has no road to a customer — its only collabor… 0.03s  
+  Tests:    71 passed (504 assertions)
+  Duration: 26.76s
+exit=0
+
+===== wide server run: tests/Feature/Inbox, Conversations, Foundation, Tickets + tests/Security + tests/Isolation =====
+  ⨯ it one worker per tenant is enforced: a second lanes:work refuses…  20.61s  
+  ⨯ it creates an http_generic gateway: the mapping stored, the credent… 0.05s  
+  ⨯ it SEC-01 write-only: replacing the credential mints a NEW ref and…  0.05s  
+  Tests:    3 failed, 10 skipped, 1008 passed (25603 assertions)
+  Duration: 380.27s
+exit=2
+The 3 failures are this machine's, not the code's: LaneSupervisorTest collides with the lane worker that runs here for the browser tests; the two SmsCredentialWriteOnlyTest rows use a helper from tests/Feature/Sms/GatewayWriterTest.php, which was not in this selection. Run again with the worker stopped and that file included:
+  Tests:    9 passed (82 assertions)   [LaneSupervisorTest + SmsCredentialWriteOnlyTest + GatewayWriterTest]
+
+===== tests/Browser/inbox-waiting-sends.spec.ts =====
+  34 passed (2.8m)
+exit=0
+
+===== existing specs, unchanged: inbox-offline, inbox-composer, inbox-store-recovery, inbox-shortcuts, ai-copilot, inbox-keyboard-shift, inbox-state-banners, inbox-status, inbox-thread =====
+  ✘  54 [chromium] › tests/Browser/inbox-thread.spec.ts:211:1 › review A/H: Download SAVES the file under a real name and the inbox tab stays — the raw file never replaces the inbox (media lives on another host) 
+  1 failed
+  58 passed (6.7m)
+exit=1
+The one failure (inbox-thread.spec.ts:211, 'Download SAVES the file') arrived with main; it waits for a download from the media host, and none of its files are touched by this change. Not explained on this machine — the GitHub run decides.

@@ -9,7 +9,7 @@
 // page. Opening marks read through the REAL marker writer — and a Read
 // Only viewer's 403 is swallowed SILENTLY into session-local read state
 // (the R-26 fourth-sibling consequence, the countersign's posture).
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { customerLabel } from '../../../lib/customerLabel';
 import { useInboxConnection } from '../../../stores/inbox/connection';
 import ComposerPane from './ComposerPane.vue';
@@ -317,6 +317,29 @@ const bannerVisible = computed(() => {
 const composerReplaced = computed(() =>
     ['closed', 'spam'].includes(String(latestTicket.value?.status ?? '')),
 );
+// This thread has NO reply box (out of scope, closed, spam): a kept text of this
+// conversation cannot be put back or decided here — the workspace is told, and
+// shows the text itself. Nothing kept is ever moved into a box that is not there.
+const composerAbsent = computed(
+    () =>
+        loadState.value === 'scope-lost' || (loadState.value === 'ready' && composerReplaced.value),
+);
+watch(
+    composerAbsent,
+    (absent) => {
+        if (absent) {
+            connection.composerAbsent = props.conversationId;
+        } else if (connection.composerAbsent === props.conversationId) {
+            connection.composerAbsent = null;
+        }
+    },
+    { immediate: true },
+);
+onBeforeUnmount(() => {
+    if (connection.composerAbsent === props.conversationId) {
+        connection.composerAbsent = null;
+    }
+});
 
 function bannerXsrf(): string {
     const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
@@ -818,6 +841,7 @@ onMounted(async () => {
             :sms-available="smsAvailable"
             :blocked-by-user="blockedByUser"
             :channel-unreachable="latestTicket?.channel_unreachable === true"
+            :thread-ready="loadState === 'ready'"
             :t="composerT"
             :voice-flag="voiceFlag"
             @sent="() => load()"

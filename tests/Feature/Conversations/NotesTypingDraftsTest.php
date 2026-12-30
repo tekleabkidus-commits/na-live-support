@@ -182,3 +182,19 @@ test('FR-26: draft.saved is LOCAL ONLY — absent from the catalog, so the outbo
     // No draft activity ever touched the bus.
     expect(DB::table('outbox')->count())->toBe(0);
 });
+
+test('FR-29: addNoteOnce takes the key lock BEFORE it looks the key up — two requests at the same moment cannot both find nothing', function () {
+    [$conversation, $staff] = notesFixture();
+    $order = [];
+    DB::listen(function ($query) use (&$order): void {
+        if (str_contains($query->sql, 'pg_advisory_xact_lock')) {
+            $order[] = 'lock';
+        } elseif (str_starts_with(ltrim($query->sql), 'select') && str_contains($query->sql, 'client_idempotency_key')) {
+            $order[] = 'look';
+        }
+    });
+
+    app(NotesWriter::class)->addNoteOnce($conversation, $staff, 'in order', 'fixture-key-n9');
+
+    expect($order)->toBe(['lock', 'look']);
+});

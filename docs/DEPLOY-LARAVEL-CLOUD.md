@@ -375,6 +375,14 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
   command can be run on that machine, `grep -l "^State:.Z" /proc/[0-9]*/status | wc -l` must say 0, or a small number that does not grow.
 - Run `php artisan ops:doctor` by hand always after a deploy, and when you want to read the warnings.
 - **A new version:** press **Deploy**. Customers do not notice it. The deploy runs the table updates.
+- **One time only, after the first deploy with the command `inbox:search-refresh`:** open **Commands > Open console** and run
+  `php artisan inbox:search-refresh`. It answers with one line for each company, `... ticket(s) queued`, and ends with
+  `inbox:search-refresh complete`. The work itself is done in the background, about five tickets a second in our test. Then run
+  `php artisan queue:monitor redis:search` again and again until it shows `[0]`, and `php artisan queue:failed`: it must show
+  no new line with `IndexSearchDocuments`. Then it is done. **Choose a quiet hour:** search answers all the time, but while
+  this runs every new message and ticket waits behind it before search finds it. How long: the number of tickets divided by
+  five, in seconds (3,000 tickets: about 10 minutes). **Never start it a second time before the queue shows `[0]`**; after that
+  it may be run again.
 - **Logs** are kept for 7 days on the Growth plan.
 
 | What you see | What to do |

@@ -1,0 +1,34 @@
+The search tests on the state of this pull request.
+
+   PASS  Tests\Security\SearchPresentScopeTest
+  ✓ it shows nothing of a ticket that went to someone else, also before… 2.40s
+  ✓ it gives the new assignee the older messages, and an unassigned tic… 2.47s
+  ✓ it follows a department move, for a department member on each side…  1.13s
+  ✓ it drops a hit without a ticket, and one whose ticket is gone, for…  0.89s
+  ✓ it says "unavailable" when the tickets cannot be asked, never an un… 0.74s
+  ✓ it follows the tickets through a split and a merge                   3.06s
+  ✓ it brings an index with the earlier fields up to date, for every ti… 1.29s
+  ✓ it brings a ticket with more messages than one step holds up to dat… 1.04s
+  ✓ it stops with an error when the documents of a ticket cannot be bro… 0.95s
+
+   PASS  Tests\Security\InboxSearchScopeTest
+  ✓ it AC-09 layer 1: tenant A's search NEVER returns tenant B's indexe… 0.86s
+  ✓ it AC-09 layer 2: the Own-scope filter is INJECTED server-side — no… 1.24s
+  ✓ it SEC-02: the HTTP door accepts a QUERY STRING and nothing else —…  0.93s
+  ✓ it FS-03: Meilisearch down → inline "unavailable", never a 500 — an… 0.44s
+  ✓ it RULING D1: Meilisearch down → the palette answers its OWN unavai… 0.06s
+  ✓ it RULING D2 (the recorded behavior change): a viewer WITHOUT custo… 0.40s
+  ✓ it RULING D4/SCOPE: an Own-scoped viewer's palette shows ONLY their… 0.66s
+  ✓ it T-04: indexing one more change is ONE task for the search server… 0.70s
+
+   PASS  Tests\Security\CustomerSearchScopeTest
+  ✓ it AC-07 layer 1: tenant A NEVER sees tenant B's indexed customers…  0.46s
+  ✓ it AC-07 layer 2: the customers-module scope filter is INJECTED ser… 0.69s
+  ✓ it SEC-02: the HTTP door accepts a QUERY STRING and nothing else —…  0.35s
+  ✓ it AC-07: HISTORICAL usernames hit (FR-06) — a renamed Telegram ide… 0.67s
+  ✓ it AC-07 / §14: Amharic name search returns the expected customers…  1.74s
+
+
+All files of this run (search, inbox, inbox budgets):
+  Tests:    191 passed (1213 assertions)
+  Duration: 135.92s

@@ -1,0 +1,170 @@
+===== the 26 first browser tests against the page of main (69235fe) =====
+  ✘   1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:439:1 › Doc 07 FR-29 (notes): a NOTE carries an idempotency key, and the same note sent again carries the SAME key (2.7s)
+  ✘   2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:469:1 › Doc 04 T-03: a reply whose answer was lost and that is then queued offline keeps its key (3.3s)
+  ✘   3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:500:1 › Doc 04 T-03: the key belongs to the exact text - a changed text goes out under a NEW key and names the first one (2.7s)
+  ✘   4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:542:1 › Doc 04 T-03: pressing send twice while offline queues ONE send (reply and note) (7.8s)
+  ✘   5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:583:1 › Doc 07 FR-29: a new reply joins the queue behind an older waiting send of the same conversation (7.9s)
+  ✘   6 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:625:1 › Doc 07 FR-29: a 503 on a waiting send keeps it, stops the queue and retries after 2, 4, 8, 16 then 30 seconds (7.9s)
+  ✘   7 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:687:1 › Doc 07 FR-29: Retry-After on a waiting send is honoured (429) (8.2s)
+  ✘   8 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:728:1 › Doc 07 FR-29: after ten minutes without an answer the send is set aside WITH its text, and the sends behind it go on (7.8s)
+  ✘   9 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:795:1 › Doc 06 EC-08: a waiting reply whose ticket was resolved meanwhile is neither sent nor deleted - the agent is asked (8.0s)
+  ✘  10 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:847:1 › Doc 06 EC-08: from another conversation a notice points to the held reply (8.4s)
+  ✘  11 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:882:1 › Doc 07 BR-01: a refused waiting send can be put back into the reply box without overwriting, and the notice survives a reload until used or clo
+  ✘  12 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:925:1 › Doc 07 BR-01 (a11y): a flush in which one send was refused never announces that all were sent (4.7s)
+  ✘  13 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:983:1 › Doc 07 FR-29: two tabs of one person - only one of them sends a waiting reply (4.8s)
+  ✘  14 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1030:1 › Doc 07 FS-05: rows stored before this repair are never sent - counted, deleted, reported (3.3s)
+  ✘  15 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1094:1 › Doc 07 SEC-03: clearOfflineStore deletes every kept text of the person and the warning states the count (3.0s)
+  ✘  16 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1127:1 › Doc 07 FR-29: after a temporary server error the waiting send goes out by itself — nobody has to press anything (32.9s)
+  ✘  17 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1164:1 › Doc 07 FR-29: the wait after a temporary error is kept by a second tab and by a reload (8.0s)
+  ✘  18 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1223:1 › Doc 07 SEC-03: kept texts in every state are counted by the sign-out warning and deleted by clearOfflineStore (33.2s)
+  ✘  19 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1298:1 › Doc 07 FR-29: an answer that is not a clear 'sent' (200 without a message id) keeps the waiting send (2.6s)
+  ✘  20 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1339:1 › Doc 07 FR-29 (notes) end to end: a note whose answer was lost and that is sent again is ONE note (8.5s)
+  ✘  21 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1364:1 › Doc 04 T-03 end to end: a reply whose answer was lost is ONE message, online and through the queue (9.8s)
+  ✓  22 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1549:1 › Doc 07 FR-21: a lost answer on "Send & Resolve" - sending again changes nothing by itself and asks nothing (16.2s)
+  ✘  23 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1581:1 › Doc 07 FR-21: a replay whose ticket is no longer in the asked status shows "Reply sent - the status change was refused" with the one-tap retry
+  ✘  24 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1622:1 › Doc 07 SEC-03: another person who signs in on the same browser never sees and never sends the first person's waiting reply (27.6s)
+  ✘  25 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1660:1 › Doc 07 SEC-03: the first person signs in again - the old waiting reply is not sent by itself; they are asked and decide (27.2s)
+  ✘  26 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1717:1 › Doc 07 SEC-03: a stale tab of the first person cannot send under the second person - the server refuses and nothing is written (38.7s)
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "string"
+    Received: "undefined"
+    > 461 |     expect(typeof first?.key).toBe('string');
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "29606999-f9ef-4c05-ae9d-39d473cf35a1"
+    Received: "08210791-9ab5-4206-8dae-d16598a660e8"
+    > 495 |     expect(again?.key).toBe(first?.key);
+    Error: expect(received).not.toBe(expected) // Object.is equality
+    Expected: not "8e9cefbc-8635-406d-b407-d8b9bec0ad8a"
+    > 535 |     expect(after?.key).not.toBe(before?.key);
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 1
+    Received: 2
+    > 563 |     await expect(page.getByTestId('queued-send-chip')).toHaveCount(1);
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+    > 606 |     await expect(refused).toHaveCount(0);
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+    > 650 |     await expect(refused).toHaveCount(0);
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+    > 707 |     await expect(refused).toHaveCount(0);
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+    > 751 |     await expect(refused).toHaveCount(0);
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+    > 820 |     await expect(refused).toHaveCount(0);
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+    > 870 |     await expect(refused).toHaveCount(0);
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 2
+    Received: 0
+    > 901 |     await expect(refused).toHaveCount(2);
+    Error: expect(received).not.toBe(expected) // Object.is equality
+    Expected: not "All queued replies were sent."
+    > 970 |     expect(await said(page)).not.toBe(allWereSent);
+    Error: expect(received).toHaveLength(expected)
+    Expected length: 1
+    Received length: 2
+    Received array:  [{"body": "one reply, two tabs my8m4xu5", "confirmReopen": false, "door": "reply", "key": "21cf7750-b5b2-4c39-9f19-9fe70a02b630", "queuedBy": undefined, "supersedes": undefined}, {"body": "one reply,
+    > 1023 |     expect(of(sent, reply)).toHaveLength(1);
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  -  1
+    + Received  + 10
+    > 1077 |     expect(sent).toEqual([]);
+    Error: page.evaluate: TypeError: window.__inboxOffline.signOutWarning is not a function
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 2
+    Received: 1
+    > 1153 |     await expect.poll(() => of(sent, reply).length, RETURNS).toBe(2);
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+    > 1187 |     await expect(refused).toHaveCount(0);
+    Error: expect(locator).toBeVisible() failed
+    Expected: visible
+    Error: element(s) not found
+    > 1255 |     await expect(dialog).toBeVisible(RETURNS);
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 1
+    + Received  + 1
+    > 1325 |     expect([kept.queued, kept.flushed, kept.failures]).toEqual([1, 0, []]);
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 1
+    Received: 2
+    > 1360 |     await expect(page.locator('[data-message]', { hasText: note })).toHaveCount(1);
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 1
+    Received: 2
+    > 1395 |     await expect(page.locator('[data-message]', { hasText: queued })).toHaveCount(1);
+    Error: expect(received).not.toBe(expected) // Object.is equality
+    Expected: not ""
+    > 1612 |     expect(detail).not.toBe('');
+    TimeoutError: locator.click: Timeout 20000ms exceeded.
+    > 1477 |     await row(page, text).locator('[data-role="row-open"]').click(ARRIVES);
+    TimeoutError: locator.click: Timeout 20000ms exceeded.
+    > 1477 |     await row(page, text).locator('[data-role="row-open"]').click(ARRIVES);
+    Error: expect(received).toBeGreaterThan(expected)
+    Expected: > 0
+    Received:   0
+    > 1747 |     await expect.poll(() => answers.length, RETURNS).toBeGreaterThan(0);
+  25 failed
+  1 passed (7.6m)
+
+===== the three two-person tests again, with the assertion moved to where the old fault shows =====
+  ✘  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1622:1 › Doc 07 SEC-03: another person who signs in on the same browser never sees and never sends the first person's waiting reply (15.5s)
+  ✘  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1660:1 › Doc 07 SEC-03: the first person signs in again - the old waiting reply is not sent by itself; they are asked and decide (7.9s)
+  ✘  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1718:1 › Doc 07 SEC-03: a stale tab of the first person cannot send under the second person - the server refuses and nothing is written (8.0s)
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  -  1
+    + Received  + 18
+    > 1640 |     expect(sent).toEqual([]);
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  -  1
+    + Received  + 18
+    > 1682 |     expect(sent).toEqual([]);
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  -  1
+    + Received  + 18
+    > 1738 |     expect(sent).toEqual([]);
+  3 failed
+
+===== the 8 tests added after the review, against the page BEFORE the review repairs =====
+  ✓  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1343:1 › Doc 07 BR-02 / N-04: a kept NOTE is never put into a customer reply, and a kept reply never into a note — an empty box takes the text in its 
+  ✓  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1402:1 › Doc 07 FR-29: a request that never ends is given up after the time limit — the send is kept, and the next try can go out (3.4s)
+  ✓  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1435:1 › Doc 07 FR-29 ruling D through the waiting list: a changed text that waited names the first one, and the agent is told only when that one had ar
+  ✘  4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1485:1 › Doc 07 FR-29: a reply that waits in one tab is sent by another tab of the same person that is online — "will send by itself" is true in every
+  ✘  5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1513:1 › Doc 07 BR-01: "put the text back" for a conversation that can no longer be opened loses nothing — the text stays kept and is shown (8.3s)
+  ✘  6 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1547:1 › Doc 07 SEC-03: a text deleted at sign-out stays deleted — an answer that arrives late does not bring it back (2.5s)
+  ✘  7 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1576:1 › Doc 07 FR-29 ruling D: after TWO changes the third text names both earlier keys (2.6s)
+  ✘  8 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1616:1 › Doc 06 EC-08: "reopen and send" sends the ONE reply the agent was shown — a second held reply is its own question (7.6s)
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 1
+    Received: 0
+    > 1506 |     await expect.poll(() => of(sent, reply).length, RETURNS).toBe(1);
+    Error: expect(locator).toHaveText(expected) failed
+    Expected: "refused, and its conversation is gone my8no71x"
+    Error: element(s) not found
+    > 1535 |     await expect(page.getByTestId('stranded-text')).toHaveText(reply);
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 1
+    + Received  + 7
+    > 1569 |     expect(await stored(page)).toEqual([]);
+    Error: expect(received).toEqual(expected) // deep equality
+    Expected: ["d445709b-c705-4ef9-84e5-246703f70a51", "98c0a1ae-f801-4ec5-9afe-222b71bfeb9b"]
+    Received: "98c0a1ae-f801-4ec5-9afe-222b71bfeb9b"
+    > 1608 |     expect(of(sent, third)[0]?.supersedes).toEqual([
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 1
+    Received: 2
+    > 1642 |     await expect.poll(() => sent.filter((one) => one.confirmReopen).length).toBe(1);
+  5 failed
+  3 passed (1.7m)

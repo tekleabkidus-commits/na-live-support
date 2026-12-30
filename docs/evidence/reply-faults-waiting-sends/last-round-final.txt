@@ -1,0 +1,75 @@
+LAST SMALL ROUND — FINAL STATE, real output, local machine, 2026-12-29
+Code state: bdabae1 (this branch joined with main 66ffa99). Every run below is on that state, one after the other.
+
+=== pest --list-tests ===
+listed, all groups: 3201   (exit=0)
+listed with --exclude-group=soak: 3198
+
+=== GitHub Stage 3's command: pest --exclude-group=soak (run: 3198 of 3198 listed) ===
+  Tests:    10 failed, 14 skipped, 3174 passed (64329 assertions)
+  Duration: 1578.44s
+exit=2
+The 10 failures, all of this machine (no live-connection server, TLS chain or SMS sidecar runs here):
+   FAILED  Tests\Feature\Sms\SidecarContractTest > it mTLS: a call without o…   
+   FAILED  Tests\Feature\Sms\SidecarContractTest >…  InvalidArgumentException   
+   FAILED  Tests\Integration\BroadcastDeliveryTest > it a push reaches a sub…   
+   FAILED  Tests\Integration\LiveConnectionSocketTest > it a website visitor…   
+   FAILED  Tests\Integration\LiveConnectionSocketTest > it cuts exactly the…    
+   FAILED  Tests\Integration\LiveConnectionSocketTest > it with a nameless c…   
+   FAILED  Tests\Integration\SessionRevocationSocketTest > it closes a live…    
+   FAILED  Tests\Integration\StackSmokeTest > reverb accepts a websocket con…   
+   FAILED  Tests\Integration\StackSmokeTest > the app certificate covers eve…   
+   FAILED  Tests\Integration\StackSmokeTest > the running app server answers…   
+The local lane worker was stopped for this run (LaneSupervisorTest collides with it otherwise).
+
+=== the 17 gates, alone ===
+  registry-check            PASS
+  string-lint               PASS
+  no-channel-conditionals   PASS
+  migration-safety          PASS
+  permission-mapping        PASS
+  audit-coverage            PASS
+  traceability              PASS
+  isolation-suite           PASS
+         WARN  Tests\Isolation\OctaneConnectionLifecycleTest
+         WARN  Tests\Isolation\OutboxChaosTest
+  log-scrubber              PASS
+  event-catalog             PASS
+  gate-skip-guard           PASS
+  adapter-conformance       PASS
+  ticket-status-writer      PASS
+  bundle-budget             PASS
+  widget-bundle-budget      PASS
+  widget-vocabulary         PASS
+  sms-no-free-text          PASS
+Gate summary: 17 passed, 0 failed, 0 skipped.
+exit=0
+
+=== lint ===
+head: bdabae1
+== eslint (CI command)
+✖ 44 problems (0 errors, 44 warnings)
+  0 errors and 12 warnings potentially fixable with the `--fix` option.
+
+== vue-tsc
+vue-tsc exit=0
+== pint
+    PASS   ........................................................ 1885 files  
+
+== phpstan
+
+ [OK] No errors                                                                 
+
+
+=== browser, chromium, retries 0: inbox-waiting-sends + inbox-composer + inbox-offline ===
+  118 passed (9.0m)
+exit=0
+(lines with a tick: 118)
+
+=== browser, neighbours: ai-copilot + inbox-store-recovery + inbox-customer-switch ===
+  16 passed (1.6m)
+exit=0
+
+=== earlier in this round (for the record) ===
+Stage 3's command on d03aff1 (main 8297ee1 inside): Tests:    10 failed, 14 skipped, 3027 passed (63341 assertions)
+Stage 3's command on aa7b952 (main 8c59308 inside): Tests:    10 failed, 14 skipped, 3027 passed (63341 assertions)

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Customers;
 
+use App\Domain\Customers\Access\ScopedCustomer;
+use App\Http\Controllers\Customers\Concerns\ResolvesCustomer;
 use App\Jobs\Customers\CustomerExportJob;
 use App\Models\Customer;
 use App\Models\User;
@@ -15,7 +17,9 @@ use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Symfony\Component\Uid\UuidV7;
 
 /**
@@ -31,6 +35,8 @@ use Symfony\Component\Uid\UuidV7;
  */
 final class ExportController
 {
+    use ResolvesCustomer;
+
     public function __construct(
         private readonly TenantContext $context,
         private readonly AuditLogger $audit,
@@ -38,7 +44,7 @@ final class ExportController
 
     public function request(Request $request, string $customerId): JsonResponse
     {
-        Customer::query()->findOrFail($customerId); // C-10
+        $this->customer($customerId); // C-10
 
         /** @var User $requester */
         $requester = $request->user();
@@ -50,9 +56,21 @@ final class ExportController
         return new JsonResponse(['export_id' => $exportId], 202);
     }
 
-    public function url(string $customerId, string $exportId): JsonResponse
+    public function url(Request $request, string $customerId, string $exportId): JsonResponse
     {
-        Customer::query()->findOrFail($customerId);
+        $this->customer($customerId);
+
+        /** @var User $viewer */
+        $viewer = $request->user();
+        // The download belongs to the person who asked for it, for this customer: the request's own audit entry
+        // (append-only) is the record that binds the three. Anything else is the neutral miss.
+        $requested = Str::isUuid($exportId) && DB::table('audit_log')
+            ->where('action_key', 'customer.export_requested')->where('entity', 'customer')
+            ->where('entity_id', $customerId)->where('actor_id', $viewer->identifier())
+            ->whereRaw("payload->>'export_id' = ?", [$exportId])->exists();
+        if (! $requested) {
+            throw app(ScopedCustomer::class)->miss($customerId);
+        }
 
         $disk = Storage::disk(config()->string('media.disk'));
         $key = CustomerExportJob::storageKey($this->context->tenantId(), $exportId);
@@ -71,7 +89,7 @@ final class ExportController
 
     public function initiateErasure(Request $request, string $customerId): JsonResponse
     {
-        Customer::query()->findOrFail($customerId); // C-10
+        $this->customer($customerId); // C-10
 
         /** @var array{reason: string} $input */
         $input = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:2000']]);

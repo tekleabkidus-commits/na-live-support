@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Customers;
 
+use App\Domain\Customers\Access\ScopedCustomer;
 use App\Domain\Customers\Identity\DuplicateIdentity;
 use App\Domain\Customers\Identity\LinkIdentity;
 use App\Domain\Customers\Identity\UnlinkIdentity;
 use App\Domain\Customers\Identity\UnlinkMoveSet;
+use App\Http\Controllers\Customers\Concerns\ResolvesCustomer;
 use App\Models\Customer;
 use App\Models\User;
 use App\Support\Problem\ErrorCode;
@@ -33,9 +35,11 @@ use Illuminate\Http\Request;
  */
 final class IdentityController
 {
+    use ResolvesCustomer;
+
     public function link(Request $request, string $customerId, LinkIdentity $linker): JsonResponse
     {
-        Customer::query()->findOrFail($customerId);   // C-10: 404, RLS-shaped
+        $this->customer($customerId);   // C-10: 404, RLS-shaped
 
         /** @var array{type: string, value: string, region?: string} $input */
         $input = $request->validate([
@@ -57,7 +61,10 @@ final class IdentityController
                 ErrorCode::IdentityAlreadyLinked,
                 409,
                 __('customers.identity.duplicate', ['type' => $e->type]),
-                extra: ['existing_customer_id' => $e->existingCustomerId, 'merge_offer' => true],
+                // The link to the other customer is given only to a viewer who may open that customer.
+                extra: app(ScopedCustomer::class)->visible($actor, $e->existingCustomerId)
+                    ? ['existing_customer_id' => $e->existingCustomerId, 'merge_offer' => true]
+                    : ['merge_offer' => false],
             );
         }
 
@@ -110,10 +117,11 @@ final class IdentityController
     /** @return array{identity: object{id: string, customer_id: string, type: string, value: string, channel: string}, conversation_ids: list<string>, ticket_ids: list<string>, open_ticket_ids: list<string>} */
     private function moveSetFor(string $customerId, string $identityId, UnlinkMoveSet $moveSet): array
     {
+        $this->customer($customerId);
         $set = $moveSet->for($identityId);
 
         if ($set === null || $set['identity']->customer_id !== $customerId) {
-            abort(404);   // C-10: wrong customer pairing is indistinguishable from missing
+            throw app(ScopedCustomer::class)->miss($customerId);   // C-10: wrong customer pairing is indistinguishable from missing
         }
 
         return $set;

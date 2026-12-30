@@ -1,0 +1,65 @@
+== FINAL STATE of the third round (the pushed head; main 4d86e17 inside)
+
+-- pest --list-tests, final state
+listed: 2967   exit=0
+
+-- reply-path server files, final state: tests/Feature/Inbox tests/Feature/Conversations tests/Unit tests/Security/NoteIsolationTest.php tests/Feature/Foundation/ComposerReplyCodesTest.php (the lane worker of this machine stopped for the run)
+  Tests:    425 passed (5302 assertions)
+  Duration: 236.35s
+exit=0
+
+-- pest --exclude-group=soak (GitHub Stage 3's command), run on commit 518df1e (2905 tests listed there): BEFORE the second join of main (4d86e17) and before the last page-only commit. Not repeated on the final state.
+  Tests:    11 failed, 13 skipped, 2878 passed (61624 assertions)
+  Duration: 1607.80s
+exit=2
+failed on this machine (they need the live-connection server, the TLS chain or the SMS sidecar, which this machine does not run, or collide with the lane worker that runs here for the browser tests):
+   FAILED  Tests\Feature\Conversations\LaneSupervisorTest…   RuntimeException   
+   FAILED  Tests\Feature\Sms\SidecarContractTest > it mTLS: a call without o…   
+   FAILED  Tests\Feature\Sms\SidecarContractTest >…  InvalidArgumentException   
+   FAILED  Tests\Integration\BroadcastDeliveryTest > it a push reaches a sub…   
+   FAILED  Tests\Integration\LiveConnectionSocketTest > it cuts exactly the…    
+   FAILED  Tests\Integration\LiveConnectionSocketTest > it a website visitor…   
+   FAILED  Tests\Integration\LiveConnectionSocketTest > it with a nameless c…   
+   FAILED  Tests\Integration\SessionRevocationSocketTest > it closes a live…    
+   FAILED  Tests\Integration\StackSmokeTest > the running app server answers…   
+   FAILED  Tests\Integration\StackSmokeTest > the app certificate covers eve…   
+   FAILED  Tests\Integration\StackSmokeTest > reverb accepts a websocket con…   
+
+-- LaneSupervisorTest alone, with that lane worker stopped (on 518df1e)
+  Tests:    5 passed (31 assertions)
+exit=0
+
+-- make gates (alone), final state
+  registry-check            PASS
+  string-lint               PASS
+  no-channel-conditionals   PASS
+  migration-safety          PASS
+  permission-mapping        PASS
+  audit-coverage            PASS
+  traceability              PASS
+  isolation-suite           PASS
+  log-scrubber              PASS
+  event-catalog             PASS
+  gate-skip-guard           PASS
+  adapter-conformance       PASS
+  ticket-status-writer      PASS
+  bundle-budget             PASS
+  widget-bundle-budget      PASS
+  widget-vocabulary         PASS
+  sms-no-free-text          PASS
+Gate summary: 17 passed, 0 failed, 0 skipped.
+exit=0
+
+-- eslint resources/js tests/Browser widget/src, final state
+✖ 44 problems (0 errors, 44 warnings)
+  0 errors and 12 warnings potentially fixable with the `--fix` option.
+
+exit=0
+-- vue-tsc --noEmit: exit 0; pint --test: PASS 1860 files; phpstan: No errors (final state)
+
+-- browser: inbox-waiting-sends + inbox-offline + inbox-composer, final state
+  97 passed (8.6m)
+exit=0
+-- browser neighbours: ai-copilot + inbox-store-recovery (on a1740a3, before the second join of main)
+  6 passed (53.6s)
+exit=0
