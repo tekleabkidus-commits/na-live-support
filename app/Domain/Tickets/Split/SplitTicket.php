@@ -108,6 +108,7 @@ final class SplitTicket
         return DB::transaction(function () use ($origin, $conversation, $selection, $actor, $departmentId, $formData, $subject): Ticket {
             // EC-04 under lock: the conversation row serializes concurrent splits.
             DB::selectOne('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [$conversation->identifier()]);
+            $conversation->refresh(); // whose chat it is NOW: a merge of two customers may have moved it while we waited (Doc 08 FS-02)
 
             $live = Ticket::query()
                 ->where('conversation_id', $conversation->identifier())

@@ -6,6 +6,7 @@ namespace App\Domain\Conversations\Storage;
 
 use App\Domain\Conversations\Adapters\AdapterRegistry;
 use App\Models\Conversation;
+use Closure;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -28,12 +29,14 @@ final class ConversationRepository
      *
      * The channel must be REGISTERED (the migration's docblock: registry-validated,
      * never a DDL enum — SS-02's zero-core-edits depends on this).
+     *
+     * @param  string|Closure(): string  $customerId  a closure is asked only when a chat must be created
      */
     public function findOrCreateForInbound(
         string $channel,
         string $channelRefId,
         string $externalChatId,
-        string $customerId,
+        string|Closure $customerId,
     ): Conversation {
         if (! in_array($channel, $this->adapters->channels(), true)) {
             throw new DomainException("channel '{$channel}' is not registered (FR-09).");
@@ -44,6 +47,7 @@ final class ConversationRepository
         if ($existing !== null) {
             return $existing;
         }
+        $customerId = $customerId instanceof Closure ? $customerId() : $customerId;
 
         try {
             // Nested transaction = savepoint: the caught violation below must not

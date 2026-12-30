@@ -38,6 +38,12 @@ use Illuminate\Support\Facades\DB;
  */
 final class InboundPersister
 {
+    /** A deadlock (40P01) is tried again, three times in all; after that the job of the message has its own tries. */
+    private const TRIES = 3;
+
+    /** How many merges are followed at most. */
+    private const MERGES = 10;
+
     public function __construct(
         private readonly ConversationRepository $conversations,
         private readonly MessageRepository $messages,
@@ -76,7 +82,9 @@ final class InboundPersister
                 $channel,
                 $channelRefId,
                 $inbound->externalChatId,
-                $customerId,
+                function () use (&$customerId): string {
+                    return $customerId = $this->liveProfile($customerId);
+                },
             );
 
             if ($conversation->wasRecentlyCreated) {
@@ -136,6 +144,27 @@ final class InboundPersister
             ]);
 
             return $message;
-        });
+        }, self::TRIES);
+    }
+
+    /**
+     * A new chat goes to the profile that is live now: this one, or the one it was merged into since it was
+     * looked up. The order of the locks is the one of CustomerMerge: the profile first, then the chat.
+     * FOR SHARE waits for a merge or an undo of this profile and lets other messages pass; each step reads the
+     * row as it is after the wait. A broken chain ends at the last profile reached: a message is never refused.
+     */
+    private function liveProfile(string $customerId): string
+    {
+        $seen = [];
+        while (! isset($seen[$customerId]) && count($seen) < self::MERGES) {
+            $seen[$customerId] = true;
+            $next = DB::table('customers')->where('id', $customerId)->sharedLock()->value('merged_into_id');
+            if (! is_string($next)) {
+                break;
+            }
+            $customerId = $next;
+        }
+
+        return $customerId;
     }
 }
