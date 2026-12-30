@@ -30,11 +30,16 @@ use Illuminate\Support\Str;
 final class DraftStore
 {
     /**
-     * @return array{draft: MessageDraft, conflict: bool}
+     * `$writer` and `$seq`: the page that saves, and its how-manieth save this is. A save that a
+     * later one of the same page has overtaken is not stored (`late`): the last words win.
+     * `$replyKey`: the reply on its way that this text begins with (cutSent below).
+     *
+     * @return array{draft: MessageDraft, conflict: bool, late?: bool}
      */
-    public function save(User $user, Conversation $conversation, ?string $body, ?CarbonImmutable $expectedUpdatedAt): array
+    public function save(User $user, Conversation $conversation, ?string $body, ?CarbonImmutable $expectedUpdatedAt, ?string $writer = null, ?int $seq = null, ?string $replyKey = null): array
     {
-        return DB::transaction(function () use ($user, $conversation, $body, $expectedUpdatedAt): array {
+        return DB::transaction(function () use ($user, $conversation, $body, $expectedUpdatedAt, $writer, $seq, $replyKey): array {
+            $about = ['writer' => $writer, 'writer_seq' => $seq, 'reply_key' => $replyKey];
             $existing = MessageDraft::query()
                 ->where('user_id', $user->identifier())
                 ->where('conversation_id', $conversation->identifier())
@@ -47,9 +52,14 @@ final class DraftStore
                     'user_id' => $user->identifier(),
                     'conversation_id' => $conversation->identifier(),
                     'body' => $body,
+                    ...$about,
                 ]);
 
                 return ['draft' => $draft, 'conflict' => false];
+            }
+
+            if ($writer !== null && $seq !== null && $existing->writer === $writer && $existing->writer_seq > $seq) {
+                return ['draft' => $existing, 'conflict' => false, 'late' => true];
             }
 
             // EC-06: the guard — a writer holding a STALE updated_at is the
@@ -61,7 +71,7 @@ final class DraftStore
                 return ['draft' => $existing, 'conflict' => true];
             }
 
-            $existing->fill(['body' => $body, 'cleared_at' => null])->save();
+            $existing->fill(['body' => $body, 'cleared_at' => null, ...$about])->save();
 
             return ['draft' => $existing, 'conflict' => false];
         });
@@ -109,5 +119,39 @@ final class DraftStore
                 }
             })
             ->update(['body' => null, 'cleared_at' => DB::raw('now()')]);
+    }
+
+    /**
+     * FR-20: the agent typed on below a reply that was on its way, and that was saved: the reply
+     * and the next line. The reply under `$replyKey` is stored now, so its words leave the draft
+     * and the next line stays. Only a draft that names this reply is cut: a new text that merely
+     * begins with the same words is the agent's.
+     */
+    public function cutSent(User $user, Conversation $conversation, string $sentBody, string $replyKey): void
+    {
+        DB::transaction(function () use ($user, $conversation, $sentBody, $replyKey): void {
+            $draft = MessageDraft::query()
+                ->where('user_id', $user->identifier())
+                ->where('conversation_id', $conversation->identifier())
+                ->where('reply_key', $replyKey)
+                ->lockForUpdate()
+                ->first();
+            $rest = $draft instanceof MessageDraft ? self::below((string) $draft->body, $sentBody) : null;
+
+            if ($draft instanceof MessageDraft && $rest !== null) {
+                $draft->fill(['body' => $rest, 'reply_key' => null])->save();
+            }
+        });
+    }
+
+    /** What stands on a new line below `$sent` in `$body`; null: nothing does. */
+    public static function below(string $body, string $sent): ?string
+    {
+        if ($sent === '' || ! str_starts_with($body, $sent)) {
+            return null;
+        }
+        $rest = substr($body, strlen($sent));
+
+        return preg_match('/^[ \t\r]*\n/', $rest) === 1 && trim($rest) !== '' ? ltrim($rest) : null;
     }
 }
