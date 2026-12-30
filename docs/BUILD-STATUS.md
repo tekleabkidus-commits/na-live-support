@@ -35,18 +35,21 @@ BUILT:        app/Domain/Ai/Rg/RgOverride.php — two steps, each in a transacti
               app/Domain/Ai/Rg/RgLanding.php — one question for everybody: what of this decision has landed? Read
               from the rows, under a database lock, so each part happens once (C-09).
               The retry of the classify job and conversations:ticketless-sweep finish an override that stopped.
-              A flag a person cleared is not set again by the same decision; a new message may set it.
+              A flag a person cleared is not set again by the same decision; a new message may set it. "Cleared" is read
+              from the history, along the way the flag was carried, never from a missing flag alone.
+              While profiles are merged or separated: step 1 locks the profile and reads again whose chat it is (the
+              order of ADR 0044); the ticket and its decision row take the customer the ticket's door read.
               An operator text with an open placeholder falls back to the platform's approved text. The packet for the
               specialist says whether the text was sent. ops:doctor does not count the fixed text as an answer.
               When the ticket cannot be made: one error line with the ids of the company and the decision, no
               customer text, and it is tried again.
               No new dependency, setting, permission key, audit action or migration.
-PROVEN:       tests/Feature/Ai/RgOverrideAlwaysLandsTest.php (38 tests), among them five real processes at the same
-              moment and a real deadlock. The final tests on the old code: 35 failed, 100 passed
+PROVEN:       tests/Feature/Ai/RgOverrideAlwaysLandsTest.php (57 tests), among them five real processes at the same
+              moment, a real deadlock, and merge, unlink and undo from a second database session. The final tests on the old code: 35 failed, 100 passed
               (7 of the 35 ask the new RgLanding directly, so they had to fail). On the new code: green.
-              21 guards were broken one at a time; each time a test turned red.
+              31 guards were broken one at a time; each time a test turned red.
               Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts at the same
-              time), on main 91d04936: 3,327 passed, 12 skipped, 0 failed = 3,339 run, the same number as listed.
+              time), on main 91d04936: 3,346 passed, 12 skipped, 0 failed = 3,358 run, the same number as listed.
               PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates on the host after a build). No gate file changed.
               Not run here: the browser files and the 3 soak tests.
               One existing assertion changed: TicketlessSweepTest "is this message still waiting?" — a decided
