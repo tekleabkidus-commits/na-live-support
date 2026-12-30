@@ -731,6 +731,26 @@ it('FR-16a: a supervisor\'s Away or Offline starts nothing for an agent who was 
         ->and(app(RescueTimers::class)->rebuild($tenantId, 10))->toBe(0);
 })->with(['away', 'offline'])->with(['present', 'Away by choice', 'came back', 'set Online by a supervisor']);
 
+it('FR-16a: a supervisor who sets the status in the middle of the look at it does not hide the loss', function (): void {
+    [$tenantId, $payments, , $admin, $agent] = rescueScene();
+    rescueTicketHeldBy($payments, $agent, $admin);
+    heartbeatLost($tenantId, $agent);
+    $lost = relayOutboxRow('agent.status_changed');
+    $forced = false;
+    DB::listen(function ($event) use (&$forced, $agent, $admin): void {
+        if (! $forced && str_contains($event->sql, 'from "agent_statuses"')) {
+            $forced = true;
+            app(AgentStatus::class)->force($admin, $agent->identifier(), 'away');
+        }
+    });
+
+    statusEvent($lost);
+    statusEvent(relayOutboxRow('agent.status_changed'));
+
+    expect($forced)->toBeTrue()
+        ->and(app(RescueTimers::class)->score($tenantId, HeartbeatRescue::KIND, $agent->identifier()))->not->toBeNull();
+});
+
 it('FR-16a / FS-01: the rebuild of the timers finds a loss under a supervisor\'s status, with its own deadline', function (string $status, bool $relayed): void {
     [$tenantId, $admin, $agent, , $since] = forcedWhileLost($status);
     if ($relayed) {

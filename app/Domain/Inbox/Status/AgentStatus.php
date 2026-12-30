@@ -115,7 +115,9 @@ final class AgentStatus
      */
     public function isLost(string $userId): bool
     {
-        return $this->lostSince($userId) !== null && (! $this->isForcedOff($userId) || ! $this->browserIsThere($userId));
+        [$since, $forced] = $this->loss($userId);
+
+        return $since !== null && (! $forced || ! $this->browserIsThere($userId));
     }
 
     /**
@@ -124,17 +126,27 @@ final class AgentStatus
      */
     public function lostSince(string $userId): ?int
     {
-        $since = $this->isForcedOff($userId)
-            ? $this->lossBeforeItWasForced($userId)
-            : DB::table('agent_statuses')->where('user_id', $userId)->where('status', 'away')->where('reason', 'heartbeat_lost')
-                ->selectRaw('EXTRACT(EPOCH FROM since)::bigint AS s')->value('s');
-
-        return is_numeric($since) ? (int) $since : null;
+        return $this->loss($userId)[0];
     }
 
-    private function isForcedOff(string $userId): bool
+    /**
+     * The row is read once: a supervisor's status that comes between two looks would hide the loss.
+     *
+     * @return array{0: int|null, 1: bool} [since when the agent is lost, under a supervisor's Away or Offline]
+     */
+    private function loss(string $userId): array
     {
-        return DB::table('agent_statuses')->where('user_id', $userId)->where('status', '<>', 'online')->where('reason', 'forced')->exists();
+        /** @var object{status: string, reason: string|null, s: int|string}|null $row */
+        $row = DB::table('agent_statuses')->where('user_id', $userId)
+            ->selectRaw('status, reason, EXTRACT(EPOCH FROM since)::bigint AS s')->first();
+        $forced = $row !== null && $row->status !== 'online' && $row->reason === 'forced';
+        $since = match (true) {
+            $forced => $this->lossBeforeItWasForced($userId),
+            $row?->status === 'away' && $row->reason === 'heartbeat_lost' => $row->s,
+            default => null,
+        };
+
+        return [is_numeric($since) ? (int) $since : null, $forced];
     }
 
     /**

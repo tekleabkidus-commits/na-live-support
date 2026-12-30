@@ -724,6 +724,7 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
 - The page sends its heartbeat only while it believes the agent is Online. So under a supervisor's Away or Offline a browser counts as "there again" for
   90 seconds after its last heartbeat. An agent who came back earlier than that, and chose no status, is treated like every other lost agent;
   "Go online" or a status of their own ends it.
+- A loss that is older than 31 days does not count any more once a supervisor has set a status.
 - A flag that was left over before this repair ends with the next of these events, not by itself.
 - An orphaned ticket that a rule or a restructuring puts into a live queue keeps its flag until somebody takes it (as before this repair).
 - An orphaned ticket whose merge or spam mark is undone comes back to Unassigned without its flag.
