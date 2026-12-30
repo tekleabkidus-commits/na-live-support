@@ -279,6 +279,7 @@ return [
         'on_label' => 'ON',
         'off_label' => 'OFF',
         'off_since' => 'OFF since :time by :actor',
+        'off_wider' => 'OFF by the switch “:scope”',
         'confirm_title' => 'Confirm',
         'confirm_off' => 'Turn this OFF now?',
         'confirm_on' => 'Turn this back ON?',

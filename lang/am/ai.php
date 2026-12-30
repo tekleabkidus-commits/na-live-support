@@ -268,6 +268,7 @@ return [
         'on_label' => 'በርቷል',
         'off_label' => 'ጠፍቷል',
         'off_since' => 'ከ:time ጀምሮ በ:actor ጠፍቷል',
+        'off_wider' => 'በ“:scope” ማብሪያ/ማጥፊያ ጠፍቷል',
         'confirm_title' => 'አረጋግጥ',
         'confirm_off' => 'አሁን ይጥፋ?',
         'confirm_on' => 'እንደገና ይብራ?',

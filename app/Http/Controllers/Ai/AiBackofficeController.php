@@ -455,7 +455,7 @@ final class AiBackofficeController extends Controller
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage());
         }
 
-        return new JsonResponse(['switch_id' => $id, 'grid' => $this->switches->grid()]);
+        return new JsonResponse(['switch_id' => $id, 'grid' => $this->switches->grid(), 'audit' => $this->switchAudit()]);
     }
 
     /** AC-08 banner: the OFF rows (read by the workspace strip). */

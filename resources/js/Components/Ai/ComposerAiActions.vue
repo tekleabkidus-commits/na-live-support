@@ -80,14 +80,14 @@ const isDigitRejection = computed(
         (card.value.notices ?? []).includes('ai.copilot.notice.digit_mismatch'),
 );
 
-// B01 AI-off: the kill-switch state the workspace banner reads (AC-08's door, every staff member) — the
-// cluster is GONE, not greyed, and one line says what still works (R-04's human fallback).
+// B01 AI-off: is the Copilot switched off for THIS conversation (FR-18 — its channel and its bot, asked of
+// the server) — the cluster is GONE, not greyed, and one line says what still works (R-04's human fallback).
 async function readKillSwitch(): Promise<void> {
+    const asked = props.conversationId;
+    if (!asked) return;
     try {
-        const r = await fetch('/admin/ai/banner', { headers: { Accept: 'application/json' } });
-        if (!r.ok) return;
-        const json = (await r.json()) as { off?: { surface: string }[] };
-        aiOff.value = (json.off ?? []).some((row) => row.surface === 'copilot');
+        const { off } = await copilotApi.switch(asked);
+        if (asked === props.conversationId) aiOff.value = off;
     } catch {
         /* unknown → the cluster stays; an outage surfaces as a degraded card */
     }
@@ -97,6 +97,7 @@ watch(
     () => props.conversationId,
     () => {
         card.value = null;
+        aiOff.value = false;
         void readKillSwitch();
     },
 );
@@ -122,6 +123,11 @@ async function run(action: ActionKey): Promise<void> {
                           : {}),
                   });
         card.value = (await awaitCard(props.conversationId, request_id)) as Card;
+        if (card.value.reason === 'switched_off') {
+            aiOff.value = true; // switched off since this conversation was opened
+            card.value = null;
+            return;
+        }
         announcement.value =
             card.value.state === 'artifact' && card.value.text
                 ? card.value.text

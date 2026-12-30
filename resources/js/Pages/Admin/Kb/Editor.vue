@@ -575,12 +575,13 @@ const aiRunning = ref<string | null>(null);
 let poll: ReturnType<typeof setInterval> | null = null;
 async function checkAi(): Promise<void> {
     try {
-        const res = await kbCall<{ off?: { surface: string }[] }>(
+        const res = await kbCall<{ off?: { surface: string; channel: string | null }[] }>(
             '/admin/ai/banner',
             undefined,
             'GET',
         );
-        aiOff.value = (res.off ?? []).some((o) => o.surface === 'copilot');
+        // an article belongs to no channel: only the switch for all channels reaches it (FR-18)
+        aiOff.value = (res.off ?? []).some((o) => o.surface === 'copilot' && o.channel === null);
     } catch {
         aiOff.value = false;
     }

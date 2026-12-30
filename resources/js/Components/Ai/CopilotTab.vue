@@ -143,6 +143,9 @@ async function loadPanel(): Promise<void> {
             next.summary = panel.value.summary;
         }
         panel.value = next;
+        // FR-18: switched off for this conversation — the card says so before anybody asks for a draft.
+        if (next.off) card.value = { state: 'degraded', reason: 'switched_off' };
+        else if (card.value?.reason === 'switched_off') card.value = null;
         failed.value = false;
         staleAt.value = null;
         if (next.summary_state === 'refreshing' && refreshTimer === null) {
@@ -480,7 +483,9 @@ defineExpose({ loadPanel });
                     <template v-else-if="card.state === 'degraded'">
                         <div class="cp-banner cp-banner-deg" data-testid="card-banner">
                             {{ t.degraded_title }}
-                            <small>{{ fill(t.degraded_sub, { time: hhmm(degradedSince) }) }}</small>
+                            <small v-if="card.reason !== 'switched_off'">{{
+                                fill(t.degraded_sub, { time: hhmm(degradedSince) })
+                            }}</small>
                         </div>
                     </template>
                     <!-- refused / busy -->

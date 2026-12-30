@@ -2306,6 +2306,9 @@ entries:
       confirmed flip OFF with "OFF since {time} by {actor}", gone after the
       flip back); the chatbot's live reaction at step 9 (ChatbotTurnTest FR-07
       handoff_path). Pixel fidelity of the strip remains [B8].
+      That the WORK asks the switches: tests/Feature/Ai/SwitchesObeyedTest.php —
+      every switch against the real tasks of all three surfaces on two bots and
+      another channel, at the start and again when the answer is there.
   - ac_ref: "Doc09 AC-09"
     suite_path: tests/Feature/Ai/FailoverDrillTest.php
     type: automated

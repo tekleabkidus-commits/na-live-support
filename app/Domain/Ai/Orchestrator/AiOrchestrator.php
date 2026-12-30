@@ -6,6 +6,8 @@ namespace App\Domain\Ai\Orchestrator;
 
 use App\Domain\Ai\Config\ConfigVersions;
 use App\Domain\Ai\Guards\NonFixturePayloadRefused;
+use App\Domain\Ai\KillSwitch\KillSwitches;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Providers\AllProvidersExhausted;
 use App\Domain\Ai\Providers\CircuitBreaker;
 use App\Domain\Ai\Providers\ProviderHealth;
@@ -26,6 +28,11 @@ use Throwable;
  * step-8 ladder's trigger). Decision logging joins at step 4 (the writer
  * wraps execute()); queueing is the callers' (FR-03: every task call is a
  * queued job on the ai family — the jobs land with their steps).
+ *
+ * THE SWITCHES (FR-18, AC-08) are asked HERE, for every call that names its
+ * SwitchScope: before the call, and again when the answer is there — an answer
+ * that was overtaken by a switch never reaches the caller (SurfaceSwitchedOff). The few calls that
+ * name none are listed, with the reason, in SwitchesObeyedTest.
  */
 final class AiOrchestrator
 {
@@ -35,15 +42,16 @@ final class AiOrchestrator
         private readonly ConfigVersions $configs,
         private readonly AiQuotaGate $quota,
         private readonly ProviderHealth $health,
+        private readonly KillSwitches $switches,
     ) {}
 
     /**
      * @param  list<array{role: string, content: string}>  $messages
      * @return array{response: ProviderResponse, provider: string, model: string, latency_ms: int}
      */
-    public function execute(string $task, array $messages): array
+    public function execute(string $task, array $messages, ?SwitchScope $scope = null): array
     {
-        return $this->run($task, $messages, null);
+        return $this->run($task, $messages, null, $scope);
     }
 
     /**
@@ -57,9 +65,9 @@ final class AiOrchestrator
      * @param  callable(string): void  $onDelta
      * @return array{response: ProviderResponse, provider: string, model: string, latency_ms: int}
      */
-    public function executeStreaming(string $task, array $messages, callable $onDelta): array
+    public function executeStreaming(string $task, array $messages, callable $onDelta, ?SwitchScope $scope = null): array
     {
-        return $this->run($task, $messages, $onDelta);
+        return $this->run($task, $messages, $onDelta, $scope);
     }
 
     /**
@@ -67,7 +75,24 @@ final class AiOrchestrator
      * @param  callable(string): void|null  $onDelta
      * @return array{response: ProviderResponse, provider: string, model: string, latency_ms: int}
      */
-    private function run(string $task, array $messages, ?callable $onDelta): array
+    private function run(string $task, array $messages, ?callable $onDelta, ?SwitchScope $scope): array
+    {
+        if ($scope === null) {
+            return $this->call($task, $messages, $onDelta);
+        }
+        $this->switches->demand($scope);
+        $result = $this->call($task, $messages, $onDelta);
+        $this->switches->demand($scope);
+
+        return $result;
+    }
+
+    /**
+     * @param  list<array{role: string, content: string}>  $messages
+     * @param  callable(string): void|null  $onDelta
+     * @return array{response: ProviderResponse, provider: string, model: string, latency_ms: int}
+     */
+    private function call(string $task, array $messages, ?callable $onDelta): array
     {
         $definition = TaskCatalog::definition($task);
 
@@ -151,7 +176,23 @@ final class AiOrchestrator
      * @param  list<string>  $inputs
      * @return list<list<float>>
      */
-    public function executeEmbeddings(array $inputs): array
+    public function executeEmbeddings(array $inputs, ?SwitchScope $scope = null): array
+    {
+        if ($scope === null) {
+            return $this->embed($inputs);
+        }
+        $this->switches->demand($scope);
+        $vectors = $this->embed($inputs);
+        $this->switches->demand($scope);
+
+        return $vectors;
+    }
+
+    /**
+     * @param  list<string>  $inputs
+     * @return list<list<float>>
+     */
+    private function embed(array $inputs): array
     {
         if ($this->quota->admit() === 'exhausted') {
             throw new AiQuotaExhausted('daily AI token quota exhausted (reserve mode) — no embeddings (EC-12)');
