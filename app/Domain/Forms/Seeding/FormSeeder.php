@@ -40,15 +40,18 @@ final class FormSeeder
                 continue;
             }
             // The example transfer names a department by slug; the action's own
-            // vocabulary is department_id — resolved here, at seed time.
-            $definition['actions'] = array_map(function (array $action): array {
+            // vocabulary is department_id — resolved here, at seed time. A company
+            // without that department does not get the example: it could not work.
+            foreach ($definition['actions'] as $i => $action) {
                 if (($action['type'] ?? '') === 'transfer_department' && is_string($action['department_slug'] ?? null)) {
-                    $action['department_id'] = DB::table('departments')->where('slug', $action['department_slug'])->value('id');
+                    $departmentId = DB::table('departments')->where('slug', $action['department_slug'])->value('id');
+                    if (! is_string($departmentId)) {
+                        continue 2;
+                    }
                     unset($action['department_slug']);
+                    $definition['actions'][$i] = ['department_id' => $departmentId] + $action;
                 }
-
-                return $action;
-            }, $definition['actions']);
+            }
             $this->rules->create(['name' => $name, ...$definition], $author);
             $rules++;
         }

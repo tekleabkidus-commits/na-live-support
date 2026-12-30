@@ -5,11 +5,10 @@ declare(strict_types=1);
 namespace App\Domain\Automation\Actions;
 
 use App\Support\Database\OwnRow;
-use InvalidArgumentException;
 
 /**
- * Doc 12 FR-03, C-10: the rows that the actions of a rule name are looked up when the rule is saved. An action without
- * a target stays possible in a draft (FR-07); it fails on its own when the rule runs.
+ * Doc 12 FR-03, C-10: the rows that the actions of a rule name are looked up when the rule is saved. Whether
+ * an action has a target at all is the question of its card (ActionCards).
  */
 final class ActionTargets
 {
@@ -35,28 +34,28 @@ final class ActionTargets
     public static function assertKnown(array $actions, array $already = []): void
     {
         $known = self::named($already);
-        foreach (self::named($actions) as $key => [$table, $word, $id]) {
+        foreach (self::named($actions) as $key => [$table, $word, $id, $field, $position]) {
             if (! isset($known[$key]) && ! OwnRow::exists($table, $id)) {
-                throw new InvalidArgumentException('unknown '.$word);
+                throw new ActionCardRefused('unknown '.$word, $field, ActionCardRefused::UNKNOWN_TARGET, $position);
             }
         }
     }
 
     /**
      * @param  array<array-key, mixed>  $actions
-     * @return array<string, array{0: string, 1: string, 2: mixed}>
+     * @return array<string, array{0: string, 1: string, 2: mixed, 3: string, 4: int}>
      */
     private static function named(array $actions): array
     {
         $named = [];
-        foreach (array_filter($actions, 'is_array') as $action) {
+        foreach (array_filter(array_values($actions), 'is_array') as $position => $action) {
             foreach (self::NAMED as [$type, $field, $table, $word]) {
                 if (($action['type'] ?? null) !== $type) {
                     continue;
                 }
                 foreach ((array) ($action[$field] ?? []) as $id) {
                     if ($id !== '' && $id !== null) {
-                        $named[$table.':'.(is_scalar($id) ? (string) $id : 'not an id')] = [$table, $word, $id];
+                        $named[$table.':'.(is_scalar($id) ? (string) $id : 'not an id')] = [$table, $word, $id, $field, $position];
                     }
                 }
             }

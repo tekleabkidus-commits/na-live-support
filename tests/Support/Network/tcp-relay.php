@@ -34,6 +34,8 @@ declare(strict_types=1);
 | connection once, as if it came from the server, and the file is removed. That is "an
 | answer that is still on its way to a client that has stopped waiting for it".
 |
+| The file <cut-file>.pings holds the number of PING commands that came from the clients of THIS forwarder.
+|
 | The file <cut-file>.open always holds the number of client connections that are open, and
 | the file <cut-file>.accepted the number that were ever made.
 */
@@ -59,6 +61,7 @@ $held = [];
 $slowUntil = [];
 $openWritten = -1;
 $accepted = 0;
+$pings = 0;
 
 while (true) {
     $read = [$server];
@@ -126,6 +129,9 @@ while (true) {
             }
 
             $data = fread($socket, 65536);
+            if ($socket === $client && $cutFile !== null && is_string($data) && ($sent = substr_count(strtoupper($data), "$4\r\nPING\r\n")) > 0) {
+                file_put_contents($cutFile.'.pings', (string) ($pings += $sent)); // before it goes on: whoever has the answer sees the number
+            }
             if ($data === '' || $data === false) {
                 fclose($client);
                 fclose($upstream);
