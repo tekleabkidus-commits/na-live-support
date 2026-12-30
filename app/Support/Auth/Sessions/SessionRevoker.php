@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Auth\Sessions;
 
+use App\Events\Realtime\AccessChanged;
 use App\Jobs\Realtime\CloseLiveConnections;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -167,7 +168,7 @@ final class SessionRevoker
                 $failed = $this->live->close([$userId]);
                 if ($failed !== []) {
                     $this->live->recordFailure([$userId], 1, implode('; ', $failed), final: false);
-                    dispatch(new CloseLiveConnections([$userId], attempt: 2));
+                    dispatch(new CloseLiveConnections([$userId], attempt: 2, reason: AccessChanged::SESSION_ENDED));
                 }
             });
         } catch (Throwable $e) {
