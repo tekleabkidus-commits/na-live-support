@@ -91,6 +91,7 @@ return [
                 'run_ai_task' => 'ከማስቀመጥዎ በፊት ተግባር ይምረጡ።', 'escalate' => 'ከማስቀመጥዎ በፊት ምክንያቱን ይጻፉ።', 'suppress' => 'ከማስቀመጥዎ በፊት ምክንያቱን ይጻፉ።',
             ],
             'card_value_missing' => 'ይህ ተግባር እሴት የለውም። ከማስቀመጥዎ በፊት እሴት ይጻፉ። ባዶ እሴት ከፈለጉ ተግባሩን ያስወግዱና እንደገና ይጨምሩ።',
+            'card_target_unknown' => 'ይህ ተግባር አሁን የሌለ ነገር ይጠቅሳል። እንደገና ይምረጡ።',
             'card_unknown_field' => 'ይህ ተግባር የእሱ ያልሆነ መስክ (:field) አለው። ተግባሩን ያስወግዱና እንደገና ይጨምሩ።',
             'sms_template_help' => 'የአብነት ማጣቀሻ ብቻ — ከደንቦች ነጻ-ጽሁፍ SMS የለም (BR-04)።', 'webhook_destination_help' => 'መድረሻዎች በአስተዳዳሪ የሚተዳደረው የፍቃድ ዝርዝር ናቸው፤ URL እዚህ ሊተየብ አይችልም (SEC-02)።', 'destinations_title' => 'የዌብሁክ መድረሻዎች', 'destination_new' => 'መድረሻ ጨምር', 'destination_url' => 'HTTPS URL', 'destination_refused' => 'ውድቅ ተደርጓል፦ :detail', 'destination_auto_disabled' => 'ከ8 ያልተሳኩ አቅርቦቶች በኋላ በራስ-ሰር ተሰናክሏል — ዒላማው ከተስተካከለ በኋላ እንደገና ያንቁ።',
             'ai_task' => ['summarize_thread' => 'ውይይትን አጠቃልል → የውስጥ ማስታወሻ', 'translate_last_message' => 'የመጨረሻውን የደንበኛ መልእክት ተርጉም → የውስጥ ማስታወሻ', 'classify_refresh' => 'ምደባን አድስ (በመጠባበቅ ላይ)'],

@@ -16,6 +16,9 @@ final class ActionCardRefused extends InvalidArgumentException
 
     public const FIELD_MISSING = 'field_missing';
 
+    /** The card names a row (a queue, a person, …) that does not exist. */
+    public const UNKNOWN_TARGET = 'unknown_target';
+
     public const UNKNOWN_TASK = 'unknown_task';
 
     public function __construct(string $message, public readonly string $field, public readonly string $problem, public readonly int $position = 0)

@@ -501,6 +501,20 @@ test.describe('B9-S06 — the rule editor', () => {
         );
         await save.click();
         await expect(cards.nth(count - 2)).toContainText('This action has no value.');
+
+        // What the card names was deleted in the meantime: the real door says so, and the card shows it.
+        await page.unroute(door);
+        await page.route(door, (route) => {
+            if (route.request().method() !== 'POST') return route.continue();
+            const body = route.request().postDataJSON() as { actions: Record<string, unknown>[] };
+            body.actions[count - 2] = {
+                type: 'assign',
+                queue_id: '01900000-0000-7000-8000-00000000dead',
+            };
+            return route.continue({ postData: JSON.stringify(body) });
+        });
+        await save.click();
+        await expect(cards.nth(count - 2)).toContainText('does not exist any more');
     });
 
     test('§F F07 + F08: the dry-run drawer (event picker, truth badges with the evaluated value, per-action would-run, guards, zero side effects); save-as-draft keeps the active revision and shows the banner; the activate dialog names the atomic swap and the dry-run nudge; Cancel changes nothing', async ({

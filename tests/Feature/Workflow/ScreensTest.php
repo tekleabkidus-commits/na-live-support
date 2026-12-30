@@ -120,6 +120,11 @@ it('rules: a card with a wrong or a missing field answers 422 and names the fiel
         $missing = $as()->postJson('https://localhost/admin/workflow/rules'.$door, $rule + ['actions' => [['type' => 'assign', 'queue_id' => '']]]);
         $missing->assertStatus(422);
         expect($missing->json('errors'))->toBe(['actions.0.queue_id' => ['field_missing']]);
+
+        $unknown = $as()->postJson('https://localhost/admin/workflow/rules'.$door, $rule + ['actions' => [$good, ['type' => 'assign', 'queue_id' => (string) Illuminate\Support\Str::uuid7()]]]);
+        $unknown->assertStatus(422);
+        expect($unknown->json('detail'))->toBe('unknown queue')
+            ->and($unknown->json('errors'))->toBe(['actions.1.queue_id' => ['unknown_target']]);
     }
 
     $fields = $as()->get('https://localhost/admin/workflow/rules/'.$ruleId)->viewData('page')['props']['action_fields'];

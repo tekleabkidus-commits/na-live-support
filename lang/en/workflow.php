@@ -231,6 +231,7 @@ return [
                 'run_ai_task' => 'Choose a task before saving.', 'escalate' => 'Write the reason before saving.', 'suppress' => 'Write the reason before saving.',
             ],
             'card_value_missing' => 'This action has no value. Write one before saving. For an empty value, remove the action and add it again.',
+            'card_target_unknown' => 'This action names something that does not exist any more. Choose it again.',
             'card_unknown_field' => 'This action has a field that does not belong to it (:field). Remove the action and add it again.',
             'webhook_destination_help' => 'Destinations are the admin-managed allowlist; a URL cannot be typed here (SEC-02).',
             'destinations_title' => 'Webhook destinations',

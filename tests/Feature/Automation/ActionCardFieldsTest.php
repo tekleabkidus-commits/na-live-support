@@ -5,7 +5,10 @@ declare(strict_types=1);
 use App\Domain\Automation\Actions\ActionCards;
 use App\Domain\Automation\Actions\ActionRegistry;
 use App\Domain\Automation\Rules\RuleWriter;
+use App\Models\Role;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /*
 |--------------------------------------------------------------------------
@@ -17,10 +20,35 @@ use Illuminate\Support\Facades\DB;
 | A rule that is stored already is not touched; the check runs when somebody saves it again.
 */
 
+/**
+ * The rows behind the short names in the cards below, in a new company.
+ *
+ * @return array<string, string>
+ */
+function cardTargets(): array
+{
+    $tenant = activateTenant(createTenant());
+    $user = User::factory()->create()->identifier();
+    $department = departmentFixture('Fixture Department');
+    $ids = [
+        'u' => $user, 'd' => $department,
+        'q' => (string) DB::table('departments')->where('id', $department)->value('default_queue_id'),
+        'r' => (string) Role::query()->create(['name' => 'Fixture Role', 'color' => 'role-agent', 'permissions' => ['tickets.view'], 'scopes' => ['tickets' => 'All']])->getKey(),
+        'm' => (string) Str::uuid7(), 'w' => (string) Str::uuid7(),
+    ];
+    DB::table('macros')->insert(['id' => $ids['m'], 'tenant_id' => $tenant->identifier(), 'name' => 'Fixture Macro', 'scope' => 'tenant', 'kind' => 'macro', 'body' => 'Fixture']);
+    DB::table('automation_webhook_destinations')->insert(['id' => $ids['w'], 'tenant_id' => $tenant->identifier(), 'name' => 'Fixture Destination', 'url' => 'https://fixture.example/hook', 'host' => 'fixture.example', 'created_by' => $user]);
+
+    return $ids;
+}
+
 /** @param array<string, mixed> $action */
 function saveOneAction(array $action): string
 {
-    activateTenant(createTenant());
+    $ids = cardTargets();
+    foreach (array_diff_key($action, ['type' => true, 'value' => true]) as $field => $value) {
+        $action[$field] = is_array($value) ? array_map(static fn (string $v): string => $ids[$v] ?? $v, $value) : ($ids[$value] ?? $value);
+    }
 
     return app(RuleWriter::class)->create([
         'name' => 'Fixture card', 'trigger' => 'ticket.created', 'conditions' => ['all' => []], 'actions' => [$action],
@@ -86,5 +114,5 @@ it('takes the second way to name a target', function (array $action): void {
     'a named agent' => [['type' => 'assign', 'assignee_id' => 'u']],
     'an agent, the queue left open' => [['type' => 'assign', 'queue_id' => '', 'assignee_id' => 'u']],
     'a department and its queue' => [['type' => 'transfer_department', 'department_id' => 'd', 'queue_id' => 'q']],
-    'an escalation target' => [['type' => 'escalate', 'reason' => 'a reason that is long enough', 'target_id' => 'x']],
+    'an escalation target' => [['type' => 'escalate', 'reason' => 'a reason that is long enough', 'target_id' => 'u']],
 ]);

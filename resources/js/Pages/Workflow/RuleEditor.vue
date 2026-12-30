@@ -220,9 +220,11 @@ function refuse(result: { refusal: string; problem: Problem | null }, sent: Acti
             card: toRaw(card),
             text: codes.includes('unknown_field')
                 ? tr(c.rules.card_unknown_field, { field: field ?? '' })
-                : field === 'value'
-                  ? c.rules.card_value_missing
-                  : c.rules.card_missing[card.type],
+                : codes.includes('unknown_target')
+                  ? c.rules.card_target_unknown
+                  : field === 'value'
+                    ? c.rules.card_value_missing
+                    : c.rules.card_missing[card.type],
         });
     }
     refusedCards.value = refused;

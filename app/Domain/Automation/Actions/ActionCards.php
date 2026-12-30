@@ -13,7 +13,7 @@ namespace App\Domain\Automation\Actions;
  * and NOTHING ELSE — a `body`, `text` or `message` key cannot be stored, so "no
  * free-text SMS from rules" is a property of the data, not of a check at send
  * time (BR-04's "structurally impossible"). It asks for the fields only: whether
- * the queue, the macro or the tag exists is the action's own question.
+ * the queue or the macro exists is the question of ActionTargets.
  */
 final class ActionCards
 {
