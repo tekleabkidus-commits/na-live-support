@@ -42,8 +42,9 @@ PROVEN:       tests/Security/DecisionLogScopeTest.php (new), SupervisorPageScope
               red first, then green. 31 parts of the new code were broken one by one: each time a test turned red.
               RgOverrideAlwaysLandsTest.php: one scene more for its merge test.
               Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
-              754a1117: 3,812 passed, 12 skipped, 0 failed = 3,824 run, the same number as listed. Browser on the same
-              state: supervisor-scope, f1-b8 and ai-backoffice: 36 passed.
+              979366ef: 3,970 passed, 12 skipped, 0 failed = 3,982 run, the same number as listed. Three of them (StackSmokeTest,
+              LiveConnectionSocketTest) need the whole stack; they were red on a test machine without it and passed on the
+              real one. Browser on the same state: supervisor-scope, f1-b8 and ai-backoffice: 36 passed.
               PHPStan (max): no errors. Pint: clean. ESLint: no errors. Gates: 17 of 17 (15 in the container; the two bundle gates
               on the host after a build). No gate file changed.
               Not run here: the other browser files and the 3 soak tests.
