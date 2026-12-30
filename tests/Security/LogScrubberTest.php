@@ -102,6 +102,19 @@ it('scrubs secret-shaped keys on the rendered sink and passes benign context thr
     expect(sinkContains($path, 'FAKECRED-liveness-value-1'))->toBeFalse('a password-keyed value reached the rendered sink');
 });
 
+it('names the text that has no translation, and still hides a secret under "key"', function (): void {
+    $path = scrubSinkFile();
+
+    __('fixture.no_such_text', [], 'am');
+    __('Call +251900001234', [], 'en');
+    Log::warning('fixture', ['key' => 'fixture-real-secret']);
+
+    expect(sinkContains($path, '"translation":"fixture.no_such_text"'))->toBeTrue()
+        ->and(sinkContains($path, '900001234'))->toBeFalse()
+        ->and(sinkContains($path, 'fixture-real-secret'))->toBeFalse()
+        ->and(sinkContains($path, '"key":"[scrubbed]"'))->toBeTrue();
+});
+
 it('scrubs the webhook auth headers in nested access-log shapes (step-11 inheritance)', function (): void {
     $path = scrubSinkFile();
 

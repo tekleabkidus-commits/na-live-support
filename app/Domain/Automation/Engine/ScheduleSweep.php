@@ -83,16 +83,19 @@ final class ScheduleSweep
         $next = (new CronExpression($rule->schedule_cron))
             ->getNextRunDate($now->setTimezone($tz), 0, false, $tz->getName());
         $nextUtc = \DateTimeImmutable::createFromInterface($next)->setTimezone(new \DateTimeZone('UTC'));
+        $stamp = ['schedule_next_run_at' => $nextUtc->format('Y-m-d H:i:sP'), 'updated_at' => DB::raw('clock_timestamp()')];
         if ($rule->schedule_next_run_at === null) {
-            DB::table('automation_rules')->where('id', $ruleId)
-                ->update(['schedule_next_run_at' => $nextUtc->format('Y-m-d H:i:sP'), 'updated_at' => DB::raw('clock_timestamp()')]);
-
-            return [0, 1];
+            return [0, DB::table('automation_rules')->where('id', $ruleId)->whereNull('schedule_next_run_at')->update($stamp)];
         }
 
-        // Due: re-arm FIRST (late-not-early; one firing per recovery), then fire.
-        DB::table('automation_rules')->where('id', $ruleId)
-            ->update(['schedule_next_run_at' => $nextUtc->format('Y-m-d H:i:sP'), 'updated_at' => DB::raw('clock_timestamp()')]);
+        // Due: re-arm FIRST (late-not-early; one firing per recovery), then fire. The write itself asks
+        // whether the rule is STILL due and active: of two sweeps at the same time one gets the row, and it fires.
+        $stillDue = DB::table('automation_rules')->where('id', $ruleId)->where('active', true)
+            ->where('schedule_next_run_at', '<=', DB::raw('clock_timestamp()'))
+            ->update($stamp);
+        if ($stillDue !== 1) {
+            return [0, 0];
+        }
 
         if (Feature::active('automation.rules_pause')) {
             return [0, 1]; // R-04: re-armed, silenced.
