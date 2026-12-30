@@ -687,6 +687,14 @@ return [
         'owning_doc' => 'Doc06',
     ],
     [
+        // Doc 05 FR-11 / Doc 08 FR-10: telegram:repair-chat-customers put the customer of a chat and its tickets right.
+        'action_key' => 'conversation.customer_corrected',
+        'entity' => 'conversation',
+        'actor_types' => ['system'],
+        'required_fields' => ['conversation_id', 'from_customer_id', 'to_customer_id', 'moved_tickets'],
+        'owning_doc' => 'Doc08',
+    ],
+    [
         // T-08/AC-09: what a retention run did, per tenant — the paper trail a
         // "where did that thread go" question resolves against.
         'action_key' => 'retention.completed',

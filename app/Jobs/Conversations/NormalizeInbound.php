@@ -139,8 +139,8 @@ final class NormalizeInbound implements ShouldQueue
             return;
         }
 
-        // Step 3: identity (the Doc 08 seam — match or create shell).
-        $customerId = $identity->resolve($this->channel, $inbound->sender);
+        // Step 3: identity (the Doc 08 seam — match or create shell) of the CUSTOMER, whoever wrote.
+        $customerId = $identity->resolve($this->channel, $inbound->customer());
 
         // Step 3b (A-27): is this inbound authored by staff, not the customer?
         // The resolver does its OWN server-side authority check; a null answer

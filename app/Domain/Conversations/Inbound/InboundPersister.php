@@ -84,7 +84,7 @@ final class InboundPersister
                 $channelRefId,
                 $inbound->externalChatId,
                 function () use ($channel, $inbound, &$customerId): string {
-                    return $customerId = $this->liveProfile($customerId, $channel, $inbound->sender->externalUserId);
+                    return $customerId = $this->liveProfile($customerId, $channel, $inbound->customer()->externalUserId);
                 },
             );
 
