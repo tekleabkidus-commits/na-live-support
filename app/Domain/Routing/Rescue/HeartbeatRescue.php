@@ -108,7 +108,7 @@ final class HeartbeatRescue
 
         return ['flagged' => $flagged, 'returned' => $returned, 'outcome' => match (true) {
             $returned > 0 => 'returned',
-            $flagged > 0 || $this->status->current($userId)['status'] !== 'online' => 'flagged',
+            $flagged > 0 || ! $this->isBack($userId) => 'flagged',
             default => 'released', // they came back before the first step
         }];
     }
@@ -116,7 +116,7 @@ final class HeartbeatRescue
     /**
      * The list may be old: another sweep, or a supervisor, was there since. So each step asks for the row
      * again, holds it until the step is written, and leaves a ticket alone that this agent holds no more,
-     * or when the agent is back by now. NO KEY: a row that only names the ticket (a split writes one) can
+     * or when the agent is back by now; then its flag goes too. NO KEY: a row that only names the ticket (a split writes one) can
      * still be written beside it; a plain FOR UPDATE shuts it out, and the split holds the chat that the
      * return needs next.
      *
@@ -126,10 +126,21 @@ final class HeartbeatRescue
     {
         DB::transaction(function () use ($listed, $userId, $step): void {
             $ticket = $this->heldBy($userId)->whereKey($listed->identifier())->lock('FOR NO KEY UPDATE')->first();
-            if ($ticket instanceof Ticket && $this->status->current($userId)['status'] !== 'online') {
+            if (! $ticket instanceof Ticket) {
+                return;
+            }
+            if ($this->isBack($userId)) {
+                $this->flags->clear($ticket->identifier()); // nobody has to rescue it any more
+            } else {
                 $step($ticket);
             }
         });
+    }
+
+    /** The row as it is. visit() has asked for the heartbeat already; here nobody is declared lost. */
+    private function isBack(string $userId): bool
+    {
+        return DB::table('agent_statuses')->where('user_id', $userId)->value('status') === 'online';
     }
 
     /** @return list<Ticket> */

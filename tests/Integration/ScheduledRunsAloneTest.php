@@ -234,7 +234,8 @@ it('an agent who comes back while the sweep is at work keeps what is left', func
 
         expect($back)->toBeTrue()
             ->and($visited)->toBe(['flagged' => 1, 'returned' => 0, 'outcome' => 'flagged'])
-            ->and(Ticket::query()->where('assignee_id', $scene['agent']->identifier())->count())->toBe(3);
+            ->and(Ticket::query()->where('assignee_id', $scene['agent']->identifier())->count())->toBe(3)
+            ->and(DB::table('rescue_flags')->whereNull('cleared_at')->count())->toBe(0);
     } finally {
         commitFixtures();
         cleanupTenants([$scene['tenant']]);
