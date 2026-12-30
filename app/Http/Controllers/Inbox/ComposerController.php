@@ -530,12 +530,14 @@ final class ComposerController extends Controller
     /** FR-22 drafts: LWW with the Doc 04 EC-06 conflict signal. */
     public function draft(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string|null, expected_updated_at?: string|null, unless_sent?: string} $input */
+        /** @var array{body: string|null, expected_updated_at?: string|null, unless_sent?: string, stale_draft?: string|null} $input */
         $input = $request->validate([
             'body' => ['present', 'nullable', 'string', 'max:16384'],
             'expected_updated_at' => ['sometimes', 'nullable', 'string', 'max:64'],
             // The key of the reply this text is on its way as (a page that closes mid-send).
             'unless_sent' => ['sometimes', 'string', 'max:64'],
+            // The state this page saved before (a letter typed after the send and taken back).
+            'stale_draft' => ['sometimes', 'nullable', 'string', 'max:16384'],
         ]);
 
         /** @var User $user */
@@ -560,6 +562,9 @@ final class ComposerController extends Controller
             $this->messages->lockIdempotencyKey($conversation, $replyKey);
             $sent = $this->messages->findByIdempotencyKey($conversation, $replyKey);
             if ($sent !== null && $sent->author_id === $user->identifier()) {
+                // What the row still holds of it goes too; another text stays (another tab's).
+                $this->drafts->clearSent($user, $conversation, (string) $input['body'], $input['stale_draft'] ?? null);
+
                 return ['draft' => $this->drafts->for($user, $conversation), 'conflict' => false, 'sent' => true];
             }
 
