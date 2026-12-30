@@ -160,8 +160,9 @@ it('a customer OUTSIDE the scope answers every door exactly like a customer that
     // The page door too (Inertia): the same 404.
     test()->actingAs($s['viewer'], 'staff')->get('https://localhost/customers/'.$s['out'])->assertStatus(404);
     bindTenant($s['tenant']);
-    // C-10: the same log metric line the ticket doors write.
-    Log::shouldHaveReceived('info')->withArgs(static fn (string $message, array $context = []): bool => ($context['metric'] ?? null) === 'security.cross_tenant_probe')->atLeast()->once();
+    // C-10: one line of the security metric for each refused answer, never two (NotFoundCounter writes it).
+    Log::shouldHaveReceived('info')->withArgs(static fn (string $message, array $context = []): bool => ($context['metric'] ?? null) === 'security.cross_tenant_probe')
+        ->times(2 * count(customerDoors()) + 1);
 })->with(['Own', 'Team', 'Dept', 'none']);
 
 it('a customer INSIDE the scope is served — the panel opens and a note is written', function (string $level) {

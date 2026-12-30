@@ -10,7 +10,6 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Doc 03 FR-03 / T-03 (customers module scope), C-10, Doc 08 SEC-05 — THE ONE WAY a door reads a
@@ -19,7 +18,7 @@ use Illuminate\Support\Facades\Log;
  *
  * A miss — no such customer, another tenant's, or outside the viewer's scope — is ONE answer:
  * the framework's own "model not found" for that id, so the three cases cannot be told apart
- * (C-10), plus the log metric line the ticket doors write.
+ * (C-10). The security metric's line for it is written once, by NotFoundCounter.
  *
  * A MERGED customer (Doc 08 BR-05: the old address never dies) is in scope when its SURVIVOR is
  * in scope — its tickets moved there (advisor ruling, docs/ANSWERS-FROM-DOC-AUTHOR.md).
@@ -66,8 +65,6 @@ final class ScopedCustomer
     /** @return ModelNotFoundException<Customer> the same exception findOrFail() throws for an unknown id */
     public function miss(string $customerId): ModelNotFoundException
     {
-        Log::info('customer door 404-pattern served', ['metric' => 'security.cross_tenant_probe']);
-
         /** @var ModelNotFoundException<Customer> $miss */
         $miss = new ModelNotFoundException;
 

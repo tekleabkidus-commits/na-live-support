@@ -17,7 +17,8 @@ definition, and a new door must not be able to forget it.
    Controllers reach it through the trait `ResolvesCustomer` (`$this->customer($id)`). Ids in a request body
    (`merged_id`) go through it too.
 2. **One miss.** No such customer, another tenant's customer, and a customer outside the viewer's scope give the same
-   answer: the framework's "not found" for that id (C-10), with the log metric line the ticket doors write.
+   answer: the framework's "not found" for that id (C-10). The security metric's line is written once per answer by
+   `NotFoundCounter`, as for every other address with an id.
 3. **A merged customer** is in scope when its survivor is in scope (Doc 08 BR-05: the old address stays alive for
    those who may see the survivor).
 4. **A customer with no ticket** is visible to scope All only (strict reading).
