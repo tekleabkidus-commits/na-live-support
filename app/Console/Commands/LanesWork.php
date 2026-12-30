@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Console\Concerns\ResolvesTenantOption;
+use App\Console\Concerns\StopsWhenAsked;
 use App\Domain\Conversations\Outbound\LaneRepair;
 use App\Domain\Conversations\Outbound\LaneWorker;
 use App\Domain\Conversations\Outbound\SendingReconciler;
@@ -48,6 +49,7 @@ use Illuminate\Support\Facades\Log;
 final class LanesWork extends Command
 {
     use ResolvesTenantOption;
+    use StopsWhenAsked;
 
     /** Idle pause between cycles; short enough that NFR-02's 2 s p95 holds. */
     private const CYCLE_SLEEP_MICROSECONDS = 200_000;
@@ -61,8 +63,6 @@ final class LanesWork extends Command
     /** Advisory-lock namespace: "lane" in ASCII; the second key is the tenant. */
     private const LOCK_NAMESPACE = 0x6C616E65;
 
-    private bool $stopping = false;
-
     protected $signature = 'lanes:work {--tenant= : The tenant whose lanes to consume} {--once : Run one cycle and exit}';
 
     protected $description = 'Consume per-conversation outbound FIFO lanes for one tenant (Doc 04 FR-15, T-02)';
@@ -70,9 +70,7 @@ final class LanesWork extends Command
     public function handle(LaneWorker $worker, SendingReconciler $reconciler, LaneRepair $repair): int
     {
         $this->bindTenantFromOption();
-        $this->trap([SIGTERM, SIGINT], function (): void {
-            $this->stopping = true;
-        });
+        $this->listenForStop();
 
         $tenantId = (string) $this->option('tenant');
 
@@ -115,7 +113,7 @@ final class LanesWork extends Command
                 if (! $this->option('once') && $attempts === 0) {
                     usleep(self::CYCLE_SLEEP_MICROSECONDS);
                 }
-            } while (! $this->option('once') && ! $this->stopping);
+            } while (! $this->option('once') && ! $this->stopAsked());
         } catch (LockLost) {
             Log::warning('lanes:work: ended, the database session was replaced and another worker has the lock now', ['tenant_id' => $tenantId, 'metric' => 'messaging.lanes.lock_lost']);
             $this->error(sprintf('lanes:work: the database session was replaced and the lock is held by another worker now — tenant %s, this worker ends.', $tenantId));

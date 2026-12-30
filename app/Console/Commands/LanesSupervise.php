@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Console\Concerns\StopsWhenAsked;
 use App\Domain\Foundation\Tenancy\TenantState;
 use App\Support\Operations\Heartbeat;
 use App\Support\Tenancy\PlatformActor;
@@ -38,6 +39,8 @@ use function Illuminate\Support\php_binary;
  */
 final class LanesSupervise extends Command
 {
+    use StopsWhenAsked;
+
     private const RESTART_BACKOFF_SECONDS = 5;
 
     /** Inside the service's stop_grace_period, so Docker never has to SIGKILL. */
@@ -55,21 +58,17 @@ final class LanesSupervise extends Command
     /** @var array<string, float> tenant id → monotonic seconds of the last start */
     private array $startedAt = [];
 
-    private bool $stopping = false;
-
     private bool $waitingAnnounced = false;
 
     public function handle(): int
     {
-        $this->trap([SIGTERM, SIGINT], function (): void {
-            $this->stopping = true;
-        });
+        $this->listenForStop();
 
         $interval = max(1, (int) $this->option('interval'));
         $tenantIds = [];
         $readAt = null;
 
-        while (! $this->stopping) {
+        while (! $this->stopAsked()) {
             if ($readAt === null || $this->monotonicSeconds() - $readAt >= $interval) {
                 $tenantIds = $this->activeTenantIds() ?? $tenantIds;
                 $readAt = $this->monotonicSeconds();
