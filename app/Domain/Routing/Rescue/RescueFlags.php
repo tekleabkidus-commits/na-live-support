@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Routing\Rescue;
 
 use App\Domain\Inbox\ReadModels\SystemViews;
+use App\Domain\Inbox\Status\AgentStatus;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
@@ -27,6 +28,7 @@ final class RescueFlags
         private readonly AuditLogger $audit,
         private readonly RescueTimers $timers,
         private readonly SettingsRepository $settings,
+        private readonly AgentStatus $status,
     ) {}
 
     public function live(string $ticketId): ?string
@@ -84,7 +86,8 @@ final class RescueFlags
         $given = match ($event) {
             'ticket.assigned', 'ticket.spam_unmarked' => $payload['ticket_id'] ?? null,
             'ticket.unmerged' => $payload['source_ticket_id'] ?? null,
-            'ticket.status_changed' => $ended !== [] ? $payload['ticket_id'] ?? null : null, // undone already: this event came late
+            // Out of spam by "Open" or by the reopen door; or this event ends the ticket, came late, and that is undone already.
+            'ticket.status_changed' => $ended !== [] || ($payload['old_status'] ?? null) === 'spam' ? $payload['ticket_id'] ?? null : null,
             default => null,
         };
         if (is_string($given)) {
@@ -115,7 +118,8 @@ final class RescueFlags
      * The same amendment: the flags of a lost agent end when that agent is back.
      *
      * Ticket by ticket, under the row the sweep holds while it writes a flag: without the wait this would read past
-     * a flag that is not committed yet. Only a flag that is OLDER than the event ends, as in settle().
+     * a flag that is not committed yet. When the agent is not back by now, only a flag that is OLDER than the event
+     * ends, as in settle().
      *
      * @return list<string> the tickets whose place in the lists has to be read again; also those of an earlier try
      */
@@ -123,11 +127,11 @@ final class RescueFlags
     {
         $held = DB::table('tickets')->where('assignee_id', $userId)->whereIn('status', SystemViews::OPEN_FAMILY)->orderBy('id')->pluck('id')->all();
         foreach ($held as $ticketId) {
-            DB::transaction(static function () use ($ticketId, $userId, $eventId): void {
+            DB::transaction(function () use ($ticketId, $userId, $eventId): void {
                 $stillTheirs = DB::table('tickets')->where('id', $ticketId)->where('assignee_id', $userId)->lock('FOR NO KEY UPDATE')->exists();
                 if ($stillTheirs) {
                     DB::table('rescue_flags')->where('ticket_id', $ticketId)->where('reason', 'heartbeat_lost')->whereNull('cleared_at')
-                        ->where('id', '<', $eventId)->update(['cleared_at' => DB::raw('clock_timestamp()')]);
+                        ->unless($this->status->isBack($userId), static fn ($newer) => $newer->where('id', '<', $eventId))->update(['cleared_at' => DB::raw('clock_timestamp()')]);
                 }
             });
         }

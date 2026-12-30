@@ -618,3 +618,35 @@ it('FR-16a: "lost" that is told again does not move the deadline, and arms nothi
     statusEvent($lost);
     expect($timers->score($tenantId, HeartbeatRescue::KIND, $agent->identifier()))->toBeNull();
 });
+
+it('FR-16a: a ticket that leaves spam by "Open" is asked for again, like one that leaves by "Not spam"', function (Closure $open): void {
+    [$tenantId, , , $agent, $ticket] = flaggedTicket();
+    $actor = grantAllPermissions(App\Models\User::factory()->create());
+    app(App\Domain\Tickets\Spam\SpamTicket::class)->mark($ticket->fresh(), $actor, 'fixture');
+    runListProjector(relayOutboxRow('ticket.status_changed'));
+    expectOutOfRescue($ticket);
+
+    $open($ticket->fresh(), $actor);
+    runListProjector(relayOutboxRow('ticket.status_changed'));
+
+    expect($ticket->fresh()->status()->value)->toBe('open')
+        ->and($ticket->fresh()->assignee_id)->toBe($agent->identifier())
+        ->and(app(RescueTimers::class)->score($tenantId, HeartbeatRescue::KIND, $agent->identifier()))->not->toBeNull()
+        ->and(app(HeartbeatRescue::class)->visit($agent->identifier())['flagged'])->toBe(1);
+})->with([
+    'the ticket panel' => [fn ($ticket, $actor) => app(App\Domain\Tickets\Transitions\TicketTransitionService::class)->transition($ticket, App\Domain\Tickets\Transitions\TicketStatus::Open, App\Domain\Tickets\Transitions\TransitionContext::staff($actor, 'fixture: not spam'))],
+    'the reopen door' => [fn ($ticket, $actor) => app(App\Domain\Tickets\Reopen\ReopenTicket::class)->reopenByStaff($ticket, $actor, 'fixture: not spam')],
+]);
+
+it('FR-16a: a flag that the sweep wrote a moment after the sign-in ends too, as the agent is back now', function (): void {
+    [$tenantId, $payments, , $admin, $agent] = rescueScene();
+    $ticket = rescueTicketHeldBy($payments, $agent, $admin);
+    heartbeatLost($tenantId, $agent);
+    app(AgentStatus::class)->set($agent, 'online');
+    $back = relayOutboxRow('agent.status_changed');
+    app(RescueFlags::class)->flag($ticket->identifier(), 'heartbeat_lost');
+
+    statusEvent($back);
+
+    expectOutOfRescue($ticket);
+});

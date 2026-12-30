@@ -709,7 +709,8 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
 - **Only a lost agent is rescued** (Doc 11 FR-16a: the browser went silent, and nobody chose a status since). An agent's own Away or Offline ends the
   flags, as Online does, and the tickets stay with the agent (Doc 07 FR-28). A supervisor's Away or Offline writes no new flag and returns nothing, but
   does not end a flag that is there.
-- **A ticket that a lost agent gets** (given to them, also while the sweep is with this agent, or back after an undone merge or spam mark) starts their
+- **A ticket that a lost agent gets** (given to them, also while the sweep is with this agent, or back after an undone merge or spam mark,
+  also by "Open" or the reopen door) starts their
   rescue timer when none is running. The timer counts from the moment the agent was lost. An event that comes late, or
   twice, neither moves it nor stops it.
 - **The Rescue list follows the flag at once:** the flag ends before the ticket's lists are read again.
