@@ -46,11 +46,13 @@ final class TicketTransferredRouter extends OutboxConsumer
         if (! is_string($ticketId)) {
             return;
         }
-        ListLock::hold(self::ONE_AT_A_TIME, strtolower($ticketId), fn () => $this->carryOut($pipeline, $ticketId, $payload['new_department_id'] ?? null));
+        ListLock::hold(self::ONE_AT_A_TIME, strtolower($ticketId), fn () => $this->carryOut($pipeline, $ticketId, $payload));
     }
 
-    private function carryOut(RoutingPipeline $pipeline, string $ticketId, mixed $newDepartmentId): void
+    /** @param array<string, mixed> $payload */
+    private function carryOut(RoutingPipeline $pipeline, string $ticketId, array $payload): void
     {
+        $newDepartmentId = $payload['new_department_id'] ?? null;
         $ticket = Ticket::query()->find($ticketId);
         if (! $ticket instanceof Ticket || $ticket->assignee_id !== null || ! in_array((string) $ticket->status, ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'], true)) {
             return; // already assigned, or not open-family — nothing to route
@@ -64,10 +66,13 @@ final class TicketTransferredRouter extends OutboxConsumer
         // transfer, or with it. It is offered to that queue's team and stays, whatever department it carries.
         $queueId = $ticket->getAttribute('queue_id');
         $rgDepartmentId = DB::table('queues')->where('id', $queueId)->where('is_rg', true)->whereNull('deleted_at')->value('department_id');
-        // A queue that the transfer named itself is kept; the pipeline passes over one of another department.
+        // Else only a queue that the transfer itself named is kept, while the ticket still lies there. Without one
+        // the order of FR-08 decides (the ticket's tag, then the default queue), also inside the same department.
+        $named = $payload['named_queue_id'] ?? null;
+        $kept = is_string($rgDepartmentId) || (is_string($named) && strtolower($named) === $queueId);
         $pipeline->route($ticket, 'transferred', [
             'explicit_department_id' => is_string($rgDepartmentId) ? $rgDepartmentId : $ticket->department_id,
-            'explicit_queue_id' => is_string($queueId) ? $queueId : null,
+            'explicit_queue_id' => $kept && is_string($queueId) ? $queueId : null,
         ]);
     }
 }

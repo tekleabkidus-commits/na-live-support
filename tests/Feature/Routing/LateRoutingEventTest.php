@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Domain\Inbox\Status\AgentStatus;
+use App\Domain\Org\Restructure\DeleteQueueWizard;
+use App\Domain\Org\Restructure\ReferenceInventory;
 use App\Domain\Org\Seeding\OrganizationSeeder;
 use App\Domain\Org\Structure\QueueWriter;
 use App\Domain\Routing\Pipeline\RoutingPipeline;
@@ -154,13 +156,80 @@ it('N-11: no transfer event takes a ticket out of the gambling-help queue, also 
     expect(lateQueueOf($scene))->toBe($help['queue'], 'the gambling-help ticket left its queue');
 })->with(['the mark was set, then cleared', 'a restructure kept it there', 'its own department has another default queue']);
 
-it('a transfer that names a queue leaves the ticket in it, also when the department has another default queue', function (): void {
+it('a transfer that names a queue leaves the ticket in it, also when the department has another default queue', function (bool $capitals): void {
     $scene = lateRoutingScene();
     $chosen = app(QueueWriter::class)->create($scene['payments'], 'Fixture chosen', $scene['admin']->identifier());
-    app(TransferTicket::class)->transfer($scene['ticket']->fresh(), $scene['payments'], $scene['admin'], $chosen);
+    app(TransferTicket::class)->transfer($scene['ticket']->fresh(), $scene['payments'], $scene['admin'], $capitals ? strtoupper($chosen) : $chosen);
     secondTryRuns(new TicketTransferredRouter(relayOutboxRow('ticket.transferred')));
 
     expect(lateQueueOf($scene))->toBe($chosen);
+})->with(['as it is' => false, 'its id in capital letters' => true]);
+
+/** A second queue of the department; with a tag, tickets that carry it go there (Doc 11 FR-08 step 2). */
+function lateSecondQueue(array $scene, string $departmentId, ?string $tag = null): string
+{
+    $queue = app(QueueWriter::class)->create($departmentId, 'Fixture second queue', $scene['admin']->identifier());
+    if ($tag !== null) {
+        app(QueueWriter::class)->update($queue, ['routing_tags' => [$tag]], $scene['admin']->identifier());
+        DB::table('tickets')->where('id', $scene['ticket']->identifier())->update(['tags' => '{'.$tag.'}']);
+    }
+
+    return $queue;
+}
+
+it('a transfer without a queue follows the ticket\'s tag, also when the ticket is in that department already', function (string $by): void {
+    $scene = lateRoutingScene();
+    secondTryRuns(lateTransfer($scene, $scene['general']));
+    expect(lateQueueOf($scene))->toBe(lateDefaultQueue($scene['general']));
+    $tagged = lateSecondQueue($scene, $scene['general'], 'fixture-tag');
+
+    if ($by === 'a rule') {
+        app(TransferTicket::class)->transferBySystem($scene['ticket']->fresh(), $scene['general'], 'rule:fixture');
+        secondTryRuns(new TicketTransferredRouter(relayOutboxRow('ticket.transferred')));
+    } else {
+        secondTryRuns(lateTransfer($scene, $scene['general']));
+    }
+
+    expect(lateQueueOf($scene))->toBe($tagged);
+})->with(['a rule', 'staff']);
+
+it('away and back, both carried out late: the ticket is in the department\'s default queue, as in the right order', function (): void {
+    $scene = lateRoutingScene();
+    app(TransferTicket::class)->transfer($scene['ticket']->fresh(), $scene['general'], $scene['admin'], lateSecondQueue($scene, $scene['general']));
+    $events = [lateTransfer($scene, $scene['payments']), lateTransfer($scene, $scene['general'])];
+    foreach ($events as $event) {
+        secondTryRuns($event);
+    }
+
+    expect(lateQueueOf($scene))->toBe(lateDefaultQueue($scene['general']));
+});
+
+it('a named queue counts only while the ticket still lies there; an event of before, which names none, is routed by the order of Doc 11 FR-08', function (string $how): void {
+    $scene = lateRoutingScene();
+    $named = lateSecondQueue($scene, $scene['general']);
+    app(TransferTicket::class)->transfer($scene['ticket']->fresh(), $scene['general'], $scene['admin'], $named);
+    $event = relayOutboxRow('ticket.transferred');
+    if ($how === 'moved since') {
+        app(PlaceInQueue::class)->place($scene['ticket']->fresh(), lateDefaultQueue($scene['general']), null, 'fixture', Move::RoutingRun);
+    } else {
+        $event = inboxSeedEvent('ticket.transferred', array_diff_key((array) json_decode((string) DB::table('events')->where('id', $event)->value('payload'), true), ['named_queue_id' => true]));
+    }
+    secondTryRuns(new TicketTransferredRouter($event));
+
+    expect(lateQueueOf($scene))->toBe(lateDefaultQueue($scene['general']));
+})->with(['moved since', 'an event of before']);
+
+it('the queue that the delete wizard chose is kept', function (): void {
+    $scene = lateRoutingScene();
+    $gone = lateSecondQueue($scene, $scene['payments']);
+    app(TransferTicket::class)->transfer($scene['ticket']->fresh(), $scene['payments'], $scene['admin'], $gone);
+    $target = lateSecondQueue($scene, $scene['general']);
+    $references = app(ReferenceInventory::class);
+    app(DeleteQueueWizard::class)->execute($gone, ['target_queue_id' => $target], $references->confirmationFor($references->ticketsOfQueue($gone)), $scene['admin']);
+    expect(lateQueueOf($scene))->toBe($target, 'fixture failed: the wizard did not move the ticket');
+    secondTryRuns(new TicketTransferredRouter(relayOutboxRow('ticket.transferred')));
+
+    expect(lateQueueOf($scene))->toBe($target);
 });
 
 it('a transfer whose department id was written in capital letters is carried out', function (): void {
