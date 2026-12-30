@@ -13,6 +13,8 @@ use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Doc 12 FR-10 / NFR-02 / FS-02 — the 1-minute sweep over due SLA candidates.
@@ -24,6 +26,8 @@ use Illuminate\Support\Facades\DB;
  * 1's honest-backdating reading) + late_fired. Breach likewise; the FR-08
  * breach-escalation hook goes through the one system escalation door
  * (BreachEscalation), in the transaction of the breach itself.
+ *
+ * One candidate that fails is logged and stays due for the next run; the others go on.
  */
 final class SlaTimerSweep
 {
@@ -34,44 +38,62 @@ final class SlaTimerSweep
         private readonly BreachEscalation $escalation,
     ) {}
 
-    /** @return array{warned: int, breached: int, dropped: int} */
+    /** @return array{warned: int, breached: int, dropped: int, failed: int} */
     public function sweep(int $limit = 200): array
     {
         /** @var object{now_us: string} $row */
         $row = DB::connection(PlatformConnection::NAME)->selectOne('SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::bigint AS now_us');
         $nowUs = (int) $row->now_us;
-        $result = ['warned' => 0, 'breached' => 0, 'dropped' => 0];
+        $result = ['warned' => 0, 'breached' => 0, 'dropped' => 0, 'failed' => 0];
 
         foreach ($this->timers->due($nowUs, $limit) as $stageId) {
-            /** @var object{tenant_id: string}|null $owner */
-            $owner = PlatformConnection::run(
-                PlatformActor::RetentionJob,
-                'Doc 12 FR-10 sweep: resolve a due stage candidate to its tenant',
-                static function () use ($stageId): ?object {
-                    /** @var object{tenant_id: string}|null $row */
-                    $row = DB::connection(PlatformConnection::NAME)
-                        ->selectOne('SELECT tenant_id FROM sla_instance_stages WHERE id = ?', [$stageId]);
-
-                    return $row;
-                },
-            );
-            if ($owner === null) {
-                $this->timers->drop($stageId); // a stale candidate (row gone) drops harmlessly
-                $result['dropped']++;
+            try {
+                $fired = $this->fireCandidate($stageId, $nowUs);
+            } catch (Throwable $e) {
+                $result['failed']++;
+                Log::error('an SLA timer could not be handled', [
+                    'metric' => 'sla.timer_failed',
+                    'stage_id' => $stageId,
+                    'exception' => $e::class,
+                    'error' => $e->getMessage(),
+                ]);
 
                 continue;
             }
-            $fired = $this->context->runFor($owner->tenant_id, ResolutionSource::Console, function () use ($owner, $stageId, $nowUs): array {
-                app(RlsSession::class)->set($owner->tenant_id);
-
-                return $this->fireOne($stageId, $nowUs);
-            });
             $result['warned'] += $fired['warned'];
             $result['breached'] += $fired['breached'];
             $result['dropped'] += $fired['dropped'];
         }
 
         return $result;
+    }
+
+    /** @return array{warned: int, breached: int, dropped: int} */
+    private function fireCandidate(string $stageId, int $nowUs): array
+    {
+        /** @var object{tenant_id: string}|null $owner */
+        $owner = PlatformConnection::run(
+            PlatformActor::RetentionJob,
+            'Doc 12 FR-10 sweep: resolve a due stage candidate to its tenant',
+            static function () use ($stageId): ?object {
+                /** @var object{tenant_id: string}|null $row */
+                $row = DB::connection(PlatformConnection::NAME)
+                    ->selectOne('SELECT tenant_id FROM sla_instance_stages WHERE id = ?', [$stageId]);
+
+                return $row;
+            },
+        );
+        if ($owner === null) {
+            $this->timers->drop($stageId); // a stale candidate (row gone) drops harmlessly
+
+            return ['warned' => 0, 'breached' => 0, 'dropped' => 1];
+        }
+
+        return $this->context->runFor($owner->tenant_id, ResolutionSource::Console, function () use ($owner, $stageId, $nowUs): array {
+            app(RlsSession::class)->set($owner->tenant_id);
+
+            return $this->fireOne($stageId, $nowUs);
+        });
     }
 
     /** FS-02: restore candidates from row truth after infrastructure loss (late-not-early). */
@@ -118,13 +140,18 @@ final class SlaTimerSweep
         $fired = ['warned' => 0, 'breached' => 0, 'dropped' => 0];
 
         if (! (bool) $stage->warned && $math['warn_at_us'] !== null && $math['warn_at_us'] <= $nowUs) {
-            DB::table('sla_instance_stages')->where('id', $stageId)->update([
-                'warned' => true,
-                'late_fired' => (bool) $stage->late_fired || $this->timers->isLate($nowUs, $math['warn_at_us']),
-                'updated_at' => DB::raw('clock_timestamp()'),
-            ]);
-            $this->publishFire('sla.warned', $stage, $math['warn_at_us'], $nowUs);
-            $fired['warned'] = 1;
+            $lateFired = (bool) $stage->late_fired || $this->timers->isLate($nowUs, $math['warn_at_us']);
+            // As for the breach below: the row says who was first, and only that one tells it.
+            $fired['warned'] = DB::transaction(function () use ($stage, $math, $nowUs, $lateFired): int {
+                $first = DB::table('sla_instance_stages')->where('id', $stage->id)->where('warned', false)->whereNull('cleared_at')
+                    ->update(['warned' => true, 'late_fired' => $lateFired, 'updated_at' => DB::raw('clock_timestamp()')]);
+                if ($first === 0) {
+                    return 0;
+                }
+                $this->publishFire('sla.warned', $stage, (int) $math['warn_at_us'], $nowUs);
+
+                return 1;
+            });
         }
         /** @var object{id: string, instance_id: string, stage: string, clock_start_at: string, pauses: string, retargeted: ?string, target_us: int|string, warned: bool, breached: bool, cleared_at: ?string, late_fired: bool}|null $stage */
         $stage = DB::table('sla_instance_stages')->where('id', $stageId)->first();
