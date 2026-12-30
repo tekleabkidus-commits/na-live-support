@@ -3,12 +3,15 @@
 declare(strict_types=1);
 
 use App\Domain\Telegram\Bots\BotProvisioner;
+use App\Domain\Telegram\Connections\ConnectionAlerts;
 use App\Domain\Telegram\Connections\ConnectionLifecycle;
 use App\Jobs\Conversations\ConfirmBatchTail;
 use App\Jobs\Telegram\RouteTelegramUpdate;
 use App\Models\Message;
 use App\Models\TelegramBot;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -151,6 +154,59 @@ it('EC-03: can_reply=false saves as PAUSED with inbound still flowing (once conf
     expect($state)->toBe('paused');
     expect(DB::table('telegram_business_connections')->where('connection_id', 'conn-life-1')->value('can_reply'))->toBeFalse();
     expect(DB::table('outbox')->where('name', 'telegram.connection.paused')->count())->toBe(1);
+});
+
+/** The update with the reply right written in one form, the other, both or none. */
+function replyRightUpdate(array $right): array
+{
+    return $right + array_diff_key(connectionUpdate(ownerId: 800800)['business_connection'], ['can_reply' => true, 'rights' => true]);
+}
+
+it('EC-03: the reply right is read in both forms, the old field and the list of rights; the narrower one counts', function (array $right, bool $may): void {
+    $bot = lifecycleBot();
+    $lifecycle = app(ConnectionLifecycle::class);
+    $lifecycle->applyUpdate($bot->id, connectionUpdate(ownerId: 800800)['business_connection']);
+    $lifecycle->confirm('conn-life-1', lifecycleAdmin());
+    bindTenant($bot->tenant_id);
+
+    $row = fn (): array => (array) DB::table('telegram_business_connections')->where('connection_id', 'conn-life-1')->first(['state', 'can_reply']);
+    expect($lifecycle->applyUpdate($bot->id, replyRightUpdate($right)))->toBe($may ? 'active' : 'paused')
+        ->and($row())->toBe(['state' => $may ? 'active' : 'paused', 'can_reply' => $may])
+        ->and(array_column(app(ConnectionAlerts::class)->forBanner(), 'state'))->toBe($may ? [] : ['paused']);
+
+    // The next update that gives the right back, in the new form alone: it works again, without a new confirmation.
+    expect($lifecycle->applyUpdate($bot->id, replyRightUpdate(['rights' => ['can_reply' => true]])))->toBe('active')
+        ->and($row())->toBe(['state' => 'active', 'can_reply' => true])
+        ->and(app(ConnectionAlerts::class)->forBanner())->toBe([]);
+})->with([
+    'old field: yes' => [['can_reply' => true], true],
+    'old field: no' => [['can_reply' => false], false],
+    'rights: yes' => [['rights' => ['can_reply' => true]], true],
+    'rights: no' => [['rights' => ['can_reply' => false]], false],
+    'rights without it' => [['rights' => ['can_read_messages' => true]], false],
+    'an empty list of rights' => [['rights' => []], false],
+    'both: yes' => [['can_reply' => true, 'rights' => ['can_reply' => true]], true],
+    'old yes, rights no' => [['can_reply' => true, 'rights' => ['can_reply' => false]], false],
+    'old yes, rights without it' => [['can_reply' => true, 'rights' => ['can_read_messages' => true]], false],
+    'old no, rights yes' => [['can_reply' => false, 'rights' => ['can_reply' => true]], false],
+    'neither' => [[], true],
+]);
+
+it('EC-03: an update that says nothing about the reply right is noted in the log, with ids only', function (): void {
+    $bot = lifecycleBot();
+    $noted = [];
+    Event::listen(MessageLogged::class, static function (MessageLogged $log) use (&$noted): void {
+        if (($log->context['metric'] ?? null) === 'telegram.connection.no_reply_right') {
+            $noted[] = $log->context;
+        }
+    });
+    $lifecycle = app(ConnectionLifecycle::class);
+    $lifecycle->applyUpdate($bot->id, replyRightUpdate(['rights' => ['can_reply' => true]]));
+    $lifecycle->applyUpdate($bot->id, replyRightUpdate(['can_reply' => false]));
+    expect($noted)->toBe([]);
+
+    $lifecycle->applyUpdate($bot->id, replyRightUpdate([]));
+    expect($noted)->toBe([['metric' => 'telegram.connection.no_reply_right', 'bot_id' => $bot->id, 'connection_id' => 'conn-life-1']]);
 });
 
 it('EC-01: a wrong-account rejection deletes the pending row so the checklist restarts', function (): void {

@@ -1,0 +1,12 @@
+ConnectionLifecycleTest, 23 tests: 23 passed (95 assertions). On the code before this change: 6 failed, 17 passed (70 assertions).
+
+Each line: one place of the code changed on purpose, then the same 23 tests.
+RED   the list of rights is not read | 6 failed, 17 passed (69 assertions)
+RED   a list without the right means yes | 3 failed, 20 passed (80 assertions)
+RED   an empty list counts as no list | 1 failed, 22 passed (90 assertions)
+RED   the old field is ignored beside the list | 1 failed, 22 passed (90 assertions)
+RED   the wider form counts | 3 failed, 20 passed (80 assertions)
+RED   the old field alone is not read | 2 failed, 21 passed (89 assertions)
+RED   neither form means no | 1 failed, 22 passed (90 assertions)
+RED   neither form is not noted | 1 failed, 22 passed (95 assertions)
+RED   every update is noted | 1 failed, 22 passed (94 assertions)

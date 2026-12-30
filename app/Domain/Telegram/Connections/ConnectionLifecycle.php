@@ -23,7 +23,7 @@ use Illuminate\Support\Str;
  *             routes (the routing guard refuses it) and alerts after
  *             10 min.
  *  - active   admin-confirmed "this is our account"; routes.
- *  - paused   can_reply=false (EC-03, redo step 2) or owner-side pause;
+ *  - paused   no reply right (EC-03, redo step 2) or owner-side pause;
  *             inbound still flows once an admin has confirmed the account
  *             (SEC-04), outbound frozen.
  *  - revoked  owner disconnected / is_enabled=false (FR-10): channel_unreachable
@@ -63,10 +63,18 @@ final class ConnectionLifecycle
         $user = is_array($connection['user'] ?? null) ? $connection['user'] : [];
         $accountUserId = is_int($user['id'] ?? null) ? $user['id'] : 0;
         $isEnabled = ($connection['is_enabled'] ?? true) === true;
-        $canReply = ($connection['can_reply'] ?? true) === true;
+        $replyRight = self::replyRight($connection);
+        $canReply = $replyRight ?? true;
 
         if ($connectionId === '' || $accountUserId === 0) {
             return 'ignored';
+        }
+        if ($replyRight === null && $isEnabled) {
+            Log::warning('telegram connection update says nothing about the reply right', [
+                'metric' => 'telegram.connection.no_reply_right',
+                'bot_id' => $botId,
+                'connection_id' => $connectionId,
+            ]);
         }
 
         $accountName = $this->accountName($user);
@@ -141,6 +149,23 @@ final class ConnectionLifecycle
 
             return $targetState;
         });
+    }
+
+    /**
+     * EC-03. Telegram has two forms of this right: the field `can_reply`, deprecated since Bot API 9.0, and the list
+     * `rights`, which holds only what is granted. Where both are there, the narrower one counts. Null: neither is.
+     *
+     * @param  array<string, mixed>  $connection
+     */
+    private static function replyRight(array $connection): ?bool
+    {
+        $field = $connection['can_reply'] ?? null;
+        $rights = $connection['rights'] ?? null;
+        if (is_array($rights)) {
+            return ($rights['can_reply'] ?? false) === true && ($field ?? true) === true;
+        }
+
+        return $field === null ? null : $field === true;
     }
 
     /** Two readings of the database clock; Postgres compares them, so their text form does not matter. */

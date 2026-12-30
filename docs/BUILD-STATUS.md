@@ -1521,6 +1521,20 @@ committed test.
   button, and the screen has no way to add a person to a team.
 - A person who opens a link they may not use, signed out, is still returned to that link after login and refused.
 
+## LAUNCH PREP — THE REPLY RIGHT OF A SUPPORT ACCOUNT IS READ IN BOTH FORMS (2026-12-30; Doc 05 EC-03, FR-09; not a document close-out)
+
+- Telegram writes the right to reply in two forms: the field `can_reply` and `can_reply` in the list `rights`. The connection is read in both;
+  where both are there, the narrower one counts. The installed library (Nutgram 4.49.0, `BusinessConnection` and `BusinessBotRights`) says in
+  its own words that the field is "deprecated since Bot API v9.0 Please use the "rights" field instead" and that the one in the list is
+  "Optional. True, if the bot can send and edit messages …": a list without it does not grant it.
+- An account without the right is "paused" and named in the red banner, as before. The next update that gives the right back makes it active.
+- An update with neither form counts as "may reply", as before, and leaves one line in the log with ids only.
+- `ConnectionLifecycleTest`: eleven forms and the log line, six of the twelve red on the code before; nine counter-checks:
+  `docs/evidence/reply-right/counter-checks.txt`.
+
+**Known limit.** The real capture in the fixtures holds both forms with the right granted. An update of a right that was taken away is made by hand
+in the tests, after the library's description.
+
 ## LAUNCH PREP — THE KEYBOARD AND THE CHAT WINDOW (2026-12-29; Doc 13 §13, EC-05; CLAUDE.md N-17; not a document close-out)
 
 **What the widget does now**
