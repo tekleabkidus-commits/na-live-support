@@ -12,6 +12,7 @@ use App\Domain\Conversations\Outbound\ComposeOutbound;
 use App\Domain\Conversations\Outbound\DeliveryStateMachine;
 use App\Domain\Conversations\Outbound\LaneRepair;
 use App\Domain\Conversations\Outbound\LaneWorker;
+use App\Domain\Conversations\Outbound\SendingReconciler;
 use App\Domain\Conversations\Storage\ConversationRepository;
 use App\Domain\Conversations\Storage\MessageRepository;
 use App\Models\Conversation;
@@ -460,3 +461,32 @@ test('FR-15: a lost reply is NOT sent after the account owner answered from the 
     app(LaneWorker::class)->processOnce($now->addMinutes(3));
     expect(repairSentBodies($adapter))->toBe(['still wanted']);
 });
+
+test('ADR 0025, EC-04: the worker died in the middle of a send and the customer is blocked: the reply still says what is known of it', function (bool $customer, ?string $accepted, string $state, ?string $reason) {
+    [$adapter, $repo] = repairLaneFixture();
+    $conversation = repairLaneConversation($repo, 'chat-blocked');
+    $reply = repairLaneCompose($conversation, 'fixture');
+    app(MessageRepository::class)->updateDeliveryState($reply, 'sending');
+    if ($accepted !== null) {
+        app(MessageRepository::class)->recordExternalMessageId($reply, $accepted);
+    }
+    $customer
+        ? Customer::query()->whereKey($conversation->customer_id)->update(['blocked' => true])
+        : Conversation::query()->whereKey($conversation->identifier())->update(['state' => 'blocked']);
+    $now = CarbonImmutable::now('UTC');
+
+    app(LaneWorker::class)->processOnce($now);
+    expect($reply->refresh()->delivery_state)->toBe('sending');
+
+    app(SendingReconciler::class)->reconcile($now->addMinutes(5));
+    app(LaneWorker::class)->processOnce($now->addMinutes(5));
+
+    expect($reply->refresh()->delivery_state)->toBe($state)
+        ->and($reply->delivery_error['reason'] ?? null)->toBe($reason)
+        ->and(laneEntries($conversation))->toBe([])
+        ->and($adapter->sent)->toBe([]);
+})->with([
+    'the chat is blocked, no answer known' => [false, null, 'failed_final', 'delivery_unknown'],
+    'the customer is blocked, no answer known' => [true, null, 'failed_final', 'delivery_unknown'],
+    'the chat is blocked, the channel had accepted it' => [false, 'fixture-out-1', 'sent', null],
+]);

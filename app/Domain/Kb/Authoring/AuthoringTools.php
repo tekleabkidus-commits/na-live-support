@@ -79,13 +79,14 @@ final class AuthoringTools
 
     /**
      * Doc 09 FR-20's one click: an intent cluster from the ids-only seam → a DRAFT with the questions as headings.
+     * Without the RG key the cluster of the RG intent is unknown, as in the list this is picked from (Doc 08 BR-03).
      *
      * @return array{article_id: string, variant_id: string, task: string, message_count: int}
      */
-    public function draftFromConversations(string $intent, string $categoryId, string $audience, string $language, string $actorId): array
+    public function draftFromConversations(string $intent, string $categoryId, string $audience, string $language, string $actorId, bool $seesRg): array
     {
         $cluster = null;
-        foreach ($this->weekly->topUnanswerable() as $group) {
+        foreach ($this->weekly->topUnanswerable(withRg: $seesRg) as $group) {
             if ($group['intent'] === $intent) {
                 $cluster = $group;
                 break;

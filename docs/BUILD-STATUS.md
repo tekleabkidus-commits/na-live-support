@@ -26,6 +26,38 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — THE AI DECISION LOG FOLLOWS THE VIEWER'S SCOPE; THE SEARCH HEARS AN UNMERGE (2026-12-30; Doc 03 FR-03, Doc 08 BR-03 / SEC-02, Doc 09 FR-11 / FR-20, Doc 06 FR-20; ADR 0040 points 10 and 11)
+
+```
+BUILT:        app/Domain/Ai/DecisionLog/DecisionLogScope.php — one rule for the rows of the AI decision log, inside the
+              query. Below the tickets scope All: the rows about conversations and tickets in the viewer's scope. Without
+              the RG key: a responsible-gaming case is absent as a whole, from the message that caused it to the end of
+              its ticket; a ticket that was merged goes on in the one it was merged into. Used by the list and its number, the simulation's list of changed outcomes and the supervisor
+              alerts; the quality tabs and the article drafts stay company-wide and use the second part.
+              A sentiment alert names the message that caused it.
+              app/Jobs/Customers/CustomerSearchIndexer.php hears ticket.unmerged.
+              One corrected and one new text (en + am; the Amharic waits for a native review).
+              Rulings: docs/ANSWERS-FROM-DOC-AUTHOR.md. No new dependency, setting, permission key, audit action, migration.
+PROVEN:       tests/Security/DecisionLogScopeTest.php (new), SupervisorPageScopeTest.php, CustomerSearchIndexerTest.php:
+              red first, then green. 31 parts of the new code were broken one by one: each time a test turned red.
+              RgOverrideAlwaysLandsTest.php: one scene more for its merge test.
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
+              979366ef: 3,970 passed, 12 skipped, 0 failed = 3,982 run, the same number as listed. Three of them (StackSmokeTest,
+              LiveConnectionSocketTest) need the whole stack; they were red on a test machine without it and passed on the
+              real one. Browser on the same state: supervisor-scope, f1-b8 and ai-backoffice: 36 passed.
+              PHPStan (max): no errors. Pint: clean. ESLint: no errors. Gates: 17 of 17 (15 in the container; the two bundle gates
+              on the host after a build). No gate file changed.
+              Not run here: the other browser files and the 3 soak tests.
+              Two existing tests were changed: SupervisorPageScopeTest, "the topic of an RG alert is told only to a person
+              with the RG key" (the alert is now absent for the others, so the test asks for that), and the merge test
+              of RgOverrideAlwaysLandsTest (one scene more; it asks everything it asked before).
+NOT DONE:     further points are decided separately.
+BLOCKERS:     none.
+RISKS:        At least one person needs the RG key, or the alerts of such a case are on nobody's page. Below the tickets
+              scope All the log does not show the chats that the bot answered without a ticket.
+NEXT SESSION: decided by the lead session.
+```
+
 ## LAUNCH PREP — OPS:DOCTOR ALSO WATCHES THE GAMBLING-HELP DECISIONS; TWO CLEARER LOG LINES (2026-12-30; Doc 18 FR-18 / NFR-03, Doc 09 FR-13, Doc 08 BR-03, C-08, C-13)
 
 ```
@@ -73,8 +105,8 @@ PROVEN:       tests/Feature/Conversations/ReturningCustomerTest.php (76 tests), 
               9 of 76 for the tries of the jobs. Eight kinds of chat, each once without a loss, once through the repair and
               twice more; each also after an outage of 5, 20 and 90 seconds; a person who ends the ticket or corrects a
               transfer after an outage.
-              Real Horizon workers, the database really cut, a person at work 1 to 8 seconds after it (cuts of 3.5,
-              11 and 25 seconds, 54 chats): what the person did stays, no second ticket. Outage of 5, 20 and 90 seconds, repair on: a person
+              Real Horizon workers, the database really cut (3.5, 11 and 25 seconds), a person at work after it: from the
+              second try of the reopen job on, what the person did stays. Outage of 5, 20 and 90 seconds, repair on: a person
               has the message of a customer who came back after 6, 21 and 93 to 96 seconds, one open ticket each.
               Full suite, the command of GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
               3b0ec25d: 3,755 passed, 12 skipped, 0 failed = 3,767 run, the same number as listed. After it, one assertion
@@ -89,6 +121,9 @@ PROVEN:       tests/Feature/Conversations/ReturningCustomerTest.php (76 tests), 
 NOT DONE:     nothing of this repair.
 BLOCKERS:     none.
 RISKS:        With the scheduled repair OFF, an outage longer than about 10 seconds can still lose these messages.
+              The FIRST try of the reopen job does not ask whether a person was there. When a person ends the ticket in the
+              first seconds after a cut, the behaviour is the one of before this repair: a second ticket can stand beside the
+              ended one, or the ended ticket is opened again (corrected on 2026-12-30: this text said more than is true).
               A new ticket can stand beside the ended one, never two open ones, and a person has the message then too:
               when the database comes back in the second just before a try of the hand-over, and when a try has
               failed and a person ends the ticket in the few seconds before the next try of the hand-over.
@@ -869,8 +904,11 @@ A chat holds two live tickets after a split.
 - A reply that waits for the connection keeps the ticket its "and resolve" is about; so do the retry button and "Reopen
   and send". Two refused status changes for two tickets are two lines.
 - "Open #" on a merged ticket opens the ticket it names, also in the same chat.
+- A plain reply names the ticket on the page too. The claim that comes with it and the question about a resolved ticket
+  are about that ticket, else the newest live one inside the scope. The question is asked only when no ticket of the chat
+  is live. When another ticket comes alive while the agent answers it, the reply is sent.
 
-**Proven by** `tests/Browser/inbox-two-live-tickets.spec.ts` (10) and six tests in `tests/Feature/Inbox/ComposerEndpointTest.php`:
+**Proven by** `tests/Browser/inbox-two-live-tickets.spec.ts` (11) and twelve tests in `tests/Feature/Inbox/ComposerEndpointTest.php`:
 red on the code before, green now.
 
 ## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)
@@ -1436,6 +1474,25 @@ A channel that answers "too many requests, retry after 1" for 20 seconds to 21 c
 Evidence: `docs/evidence/reply-retry/`. Whole server suite without soak, joined with "A LONG RUN KEEPS ITS LOCK": 3474 listed and run,
 3458 passed, 12 skipped by their own rules, 4 failed because the machine has no PHP `zip`. Again on the
 last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 skipped, the same 4 failed; gates 17 of 17.
+
+## LAUNCH PREP — A REPLY THAT NEWER ONES MAY PASS SAYS SO (2026-12-30; Doc 04 FR-13, FR-15, FS-01, SS-04; Doc 05 FR-18; not a document close-out)
+
+- **FR-15:** after ten minutes of trying, newer replies go first. The reply that is set aside says so in the conversation, live and when it
+  is opened later, in English and Amharic (`messaging.lane.skipped`), as long as it is still being tried.
+- **SS-04:** when a worker dies in a later try, the reply keeps what it knows of the outage: its chat is not held a second time and the
+  skip is told once. When the customer was blocked in between, the reply still says that it is not known whether it arrived (ADR 0025).
+- **FS-01:** a channel that comes back while a send is failing counts as back for that reply too.
+- A worker that is told to stop finishes the send on its way and does not begin the one of the next chat.
+
+**Known limits**
+- Once a reply that was set aside has been sent, the conversation shows it at the time it was written, above the newer one. FR-15 asks
+  for the notice while it waits.
+- The one extra try after an outage (FS-01) keeps the reply's own next time, or waits longer when the channel asks for longer.
+
+**Tests:** `OutageRetryTest`, `LaneRepairTest`, `LaneSupervisorTest` (a real worker), `ThreadEndpointTest`, `ConversationSignalTest`; in the
+browser `inbox-realtime.spec.ts` (live and opened again) and `inbox-thread.spec.ts`. Evidence: `docs/evidence/reply-memory/`.
+Whole server suite without soak, joined with `main` c1f61df0: 3708 listed and run, 3692 passed, 12 skipped, 4 failed because the machine
+has no PHP `zip`; gates 17 of 17. The two browser files: 25 passed, 1 failed on this machine only (the file download, `:249`).
 
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 

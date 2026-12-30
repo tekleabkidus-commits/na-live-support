@@ -279,6 +279,35 @@ test('NFR-02 / T-02: a new ticket, the next message, a reply, a note, a new owne
     }
 });
 
+test('Doc 04 FR-15: a reply that newer ones may pass says so in the open conversation by itself, and after a reload', async ({
+    browser,
+}) => {
+    const page = await signIn(browser, 'one');
+    const chat = newChat();
+    customersWrite([{ chat, text: `a question ${chat}` }]);
+    await openThread(page, `a question ${chat}`);
+
+    // It has failed for eleven minutes and its next try is an hour away. The worker of the lanes does the rest.
+    const at = (minutes: number): string => new Date(Date.now() + minutes * 60_000).toISOString();
+    inCompany(
+        COMPANY,
+        `$c = App\\Models\\Conversation::query()->where('external_chat_id', '${chat}')->firstOrFail();
+$m = App\\Models\\Message::query()->forceCreate(['conversation_id' => $c->identifier(), 'direction' => 'out', 'author_type' => 'agent', 'kind' => 'text', 'body' => 'a late answer ${chat}', 'delivery_state' => 'failed_retryable', 'delivery_error' => ['reason' => 'network_error', 'attempts' => 5, 'first_failed_at' => '${at(-11)}', 'next_attempt_at' => '${at(60)}']]);
+app(App\\Domain\\Conversations\\Outbound\\OutboundLanes::class)->push($c->identifier(), $m->identifier());`,
+    );
+
+    const note = bubble(page, `a late answer ${chat}`).locator('[data-role="set-aside"]');
+    const words =
+        'A stuck message was set aside so newer replies could send; it will keep retrying.';
+    await expect(note).toHaveText(words, ARRIVES);
+
+    // A reload opens the inbox without a conversation: open it again.
+    await openInbox(page);
+    await expect(note).toHaveCount(0);
+    await openThread(page, `a question ${chat}`);
+    await expect(note).toHaveText(words, ARRIVES);
+});
+
 test('T-03: two tickets that arrive together are counted as two', async ({ browser }) => {
     const page = await signIn(browser, 'one');
     const before = await railCount(page);

@@ -133,7 +133,9 @@ final class ConsumerRegistry
         'ticket.escalated' => [ListProjectorConsumer::class],
         'ticket.deescalated' => [ListProjectorConsumer::class],
         'ticket.merged' => [ListProjectorConsumer::class],
-        'ticket.unmerged' => [ListProjectorConsumer::class],
+        // Doc 08 T-04: an unmerge writes the source ticket's holder back, so the customer's search document follows.
+        // A merge changes no holder and no department.
+        'ticket.unmerged' => [ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class],
         'ticket.split' => [ListProjectorConsumer::class],
         'ticket.spam_marked' => [ListProjectorConsumer::class, RollupConsumer::class],
         'ticket.spam_unmarked' => [ListProjectorConsumer::class, RollupConsumer::class],
@@ -230,6 +232,8 @@ final class ConsumerRegistry
         'message.edited' => [ConversationSignalConsumer::class],
         'message.deleted' => [ConversationSignalConsumer::class],
         'note.added' => [ConversationSignalConsumer::class],
+        // Doc 04 FR-15: the reply that newer ones may pass says so in the open conversation.
+        'conversation.lane_skipped' => [ConversationSignalConsumer::class],
     ];
 
     /** @return list<class-string<OutboxConsumer>> */

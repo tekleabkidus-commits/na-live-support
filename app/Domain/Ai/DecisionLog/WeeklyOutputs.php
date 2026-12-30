@@ -19,27 +19,34 @@ use Illuminate\Support\Facades\DB;
  *  calibrationCurve() — confidence buckets (10) vs outcome over 30 days:
  *      resolved / resolved_then_reopened / handoff / discarded counts per
  *      bucket — the honest curve (R-06's triad is Doc 15's rendering).
+ *
+ *  Both are about the whole company. For a person without the RG key they are asked with $withRg = false:
+ *  then the rows that tell of responsible gaming are not in the numbers (DecisionLogScope, Doc 08 BR-03).
  *  rgPrecisionQueue() — delegates to RgCalibration (the [D09] EC-06 close).
  */
 final class WeeklyOutputs
 {
-    public function __construct(private readonly RgCalibration $rg) {}
+    public function __construct(private readonly RgCalibration $rg, private readonly DecisionLogScope $scope) {}
 
     /** @return list<array{intent: string, count: int, no_grounding: int, locked: int, message_ids: list<string>, sample_conversation_ids: list<string>}> */
-    public function topUnanswerable(int $limit = 10): array
+    public function topUnanswerable(int $limit = 10, bool $withRg = true): array
     {
+        $condition = $withRg ? 'true' : $this->scope->rgAbsent('d');
         /** @var list<object{intent: ?string, kind: string, message_id: ?string, conversation_id: ?string}> $rows */
-        $rows = DB::select(<<<'SQL'
-            SELECT intent, 'no_grounding' AS kind, message_id, conversation_id
-              FROM ai_decisions
-             WHERE surface = 'chatbot' AND action = 'handoff'
-               AND response_payload->>'handoff_reason' = 'no_grounding'
-               AND created_at >= clock_timestamp() - interval '7 days'
+        $rows = DB::select(<<<SQL
+            SELECT d.intent, 'no_grounding' AS kind, d.message_id, d.conversation_id, d.created_at, d.id
+              FROM ai_decisions d
+             WHERE d.surface = 'chatbot' AND d.action = 'handoff'
+               AND d.response_payload->>'handoff_reason' = 'no_grounding'
+               AND d.created_at >= (SELECT clock_timestamp() - interval '7 days')
+               AND {$condition}
             UNION ALL
-            SELECT d.intent, 'locked' AS kind, d.message_id, d.conversation_id
+            SELECT d.intent, 'locked' AS kind, d.message_id, d.conversation_id, d.created_at, d.id
               FROM ai_decisions d
              WHERE d.surface = 'copilot' AND d.action = 'low_confidence_locked'
-               AND d.created_at >= clock_timestamp() - interval '7 days'
+               AND d.created_at >= (SELECT clock_timestamp() - interval '7 days')
+               AND {$condition}
+             ORDER BY created_at, id
         SQL);
 
         /** @var array<string, array{intent: string, count: int, no_grounding: int, locked: int, message_ids: list<string>, sample_conversation_ids: list<string>}> $groups */
@@ -69,20 +76,22 @@ final class WeeklyOutputs
     }
 
     /** @return list<array{bucket: string, total: int, resolved: int, reopened: int, handoff: int, discarded: int}> */
-    public function calibrationCurve(): array
+    public function calibrationCurve(bool $withRg = true): array
     {
+        $condition = $withRg ? 'true' : $this->scope->rgAbsent('d');
         /** @var list<object{bucket: int|string, total: int|string, resolved: int|string, reopened: int|string, handoff: int|string, discarded: int|string}> $rows */
-        $rows = DB::select(<<<'SQL'
+        $rows = DB::select(<<<SQL
             SELECT least(9, floor(confidence * 10))::int AS bucket,
                    count(*) AS total,
                    count(*) FILTER (WHERE outcome = 'resolved') AS resolved,
                    count(*) FILTER (WHERE outcome = 'resolved_then_reopened') AS reopened,
                    count(*) FILTER (WHERE action = 'handoff') AS handoff,
                    count(*) FILTER (WHERE outcome = 'discarded') AS discarded
-              FROM ai_decisions
+              FROM ai_decisions d
              WHERE confidence IS NOT NULL
                AND surface IN ('chatbot', 'copilot')
-               AND created_at >= clock_timestamp() - interval '30 days'
+               AND created_at >= (SELECT clock_timestamp() - interval '30 days')
+               AND {$condition}
              GROUP BY 1
              ORDER BY 1
         SQL);
