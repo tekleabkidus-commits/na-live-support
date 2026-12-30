@@ -26,6 +26,41 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — A CUSTOMER WHO COMES BACK IS FOUND AGAIN WHEN THE BACKGROUND JOBS WERE LOST (2026-12-30; Doc 06 FR-08 / FR-10 / BR-05 / EC-09, Doc 09 FR-07 / FR-13, C-09; not a document close-out)
+
+```
+BUILT:        app/Domain/Ai/Pipeline/TicketlessSweep.php — the repair for messages without a ticket also takes the
+              newest message of a chat whose ticket ended BEFORE it. It sends the same two jobs as the relay, apart and
+              3 seconds after each other: TicketReopenConsumer decides about the old ticket, then ClassifyInboundMessage
+              looks at the message (also for gambling harm, beside an open ticket too) and hands over when no ticket is open.
+              A ticket that ended after the message means that a person had it. Open linked work (FR-21) does not count
+              as the ticket of the message.
+              app/Jobs/OutboxConsumer.php — a consumer of an event tries again at once, and then after 30 seconds.
+              app/Jobs/Tickets/TicketReopenConsumer.php — 8 tries in 55 seconds, one shortly before every try of
+              the hand-over, so that a ticket is reopened and not doubled (BR-05).
+              No new dependency, setting, permission key, audit action, event or migration.
+PROVEN:       tests/Feature/Conversations/ReturningCustomerTest.php (44 tests), red first: 19 of 25, then 7 of 39, then 1 of 43.
+              Eight kinds of chat, each once without a loss and once through the repair, and the repair twice more.
+              31 deliberate breaks of the code each turned a test red. One more stays green: the older line that names
+              the company on a job that is sent again (the job takes the company from the context as well).
+              Real queue workers, AI off, all eight kinds: database away for 10 seconds: a person has the message after
+              11 to 38 seconds; both jobs lost: 63 to 64 seconds. One open ticket each.
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with
+              main 731733b3: 3,637 passed, 12 skipped, 0 failed = 3,649 run, the same number as listed.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates on the
+              host after a build). No gate file changed. Not run here: the browser files and the 3 soak tests.
+              Two existing tests changed, no assertion: TicketlessSweepTest "leaves alone: …" (its ended tickets now have
+              an end time, after the message; one more title and comment follow the code), and the helper of
+              AiSwitchedOffTest (it skips the new wait before the last try).
+NOT DONE:     nothing of this repair.
+BLOCKERS:     none.
+RISKS:        With the scheduled repair OFF, an outage longer than about 30 seconds still loses these messages.
+              When the database comes back in the seconds just before a try of the hand-over, a new ticket can stand
+              beside the ended one. A person has the message then too.
+              A message's time is the start of its transaction: a ticket resolved in the moment in which the message
+              was being stored counts as "ended after it".
+```
+
 ## REPAIR — A DECIDED RESPONSIBLE-GAMING OVERRIDE ALWAYS LANDS ITS FLAG AND ITS HELP TEXT (2026-12-30; Doc 09 FR-13 / BR-01 / AC-04, N-10, C-06, C-09, C-14; not a document close-out)
 
 ```
@@ -1532,7 +1567,7 @@ One assertion in `tests/Isolation/OutboxChaosTest.php` changed: old `expect($sec
 
 **2. A customer message stayed without a ticket.** **Now** `conversations:ticketless-sweep`: the newest customer message,
 older than 60 seconds and younger than 24 hours, in an active chat with NO ticket and NO answer, goes through the normal
-door again. "Answer" means the AI, an agent in the inbox, or the account owner on the phone. If the first decision already
+door again. (Since 2026-12-30 also a chat whose ticket ended before the message: see that repair.) "Answer" means the AI, an agent in the inbox, or the account owner on the phone. If the first decision already
 said "hand over" and the ticket is missing, `ResumeHandoff` runs that same decision again with its own key. Both jobs look
 again under a database lock right before they act. A decided responsible-gambling hand-over is carried out also after an
 answer, with the fixed template and no generated text (N-10, N-11); since 2026-12-30 it is asked about its own flag and
@@ -1570,15 +1605,15 @@ order, the same weakness as the chance failure in the next section; this change 
 Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
 
 **KNOWN LIMITS — found, NOT fixed here**
-- **A lost `TicketReopenConsumer` job.** A customer writes into a chat that has an old (solved) ticket; if the queue loses
-  the reopen job after accepting it, the ticket stays solved. The sweep looks only at chats with no ticket.
+- **A lost `TicketReopenConsumer` job:** repaired on 2026-12-30, see "A customer who comes back is found again".
 - **`TicketReopenConsumer` and the retarget step of `SlaLifecycleConsumer` decide from the current state.** A copy of an
   event that arrives long after the first can decide differently (for example reopen a ticket that was solved in between).
   A repair by comparing times does not work as it stands: the solve time is the real clock, a message's time is the start
   of its transaction. It needs its own decision.
 - **A reply untouched for more than 24 hours and in no lane stays "Queued".** `LaneRepair` does not send it, so that a
   customer does not get a very old answer. Nothing marks it failed.
-- **A job the queue accepted and then lost** is repaired only for the first ticket and the reply lane.
+- **A job the queue accepted and then lost** is repaired only for a customer's message without a
+  ticket (since 2026-12-30 also after an earlier ticket ended) and the reply lane.
 - **An AI answer that crashed half-way** (decision says "chatbot answers", no reply was written) is not resumed.
 - A consumer that can never be queued holds back all later events of its company; "waiting events" in `ops:doctor` and the
   error log show it, a person must act.
