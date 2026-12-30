@@ -6,6 +6,7 @@ namespace App\Support\Database;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Doc 01 SEC-06 / C-10: an id that comes with a request is looked up before it is saved. The app connection reads
@@ -25,5 +26,13 @@ final class OwnRow
         return DB::table($table)->where('id', $id)
             ->when(in_array($table, self::SOFT_DELETED, true), static fn ($query) => $query->whereNull('deleted_at'))
             ->exists();
+    }
+
+    /** For the id in an address: 404 (C-10), before anything else of the request is read. */
+    public static function orNotFound(string $table, string $id): void
+    {
+        if (! self::exists($table, $id)) {
+            throw new NotFoundHttpException;
+        }
     }
 }

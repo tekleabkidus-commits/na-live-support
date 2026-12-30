@@ -1,0 +1,3 @@
+tests/Isolation/CrossTenantDoorsTest.php, 2026-12-30
+As it is:                                                             21 passed (116 assertions)
+The id of company B replaced by a row of company A in the comparison: 12 failed, 9 passed (the 12 new cases)

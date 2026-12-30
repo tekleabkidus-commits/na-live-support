@@ -269,7 +269,7 @@ it('Doc 12 FR-14: a personal macro belongs to its owner — for anybody else it 
 
     expect($same($post($manager, '/'.$own, ['body' => 'changed'])))->toBe($same($post($manager, '/'.$missing, ['body' => 'changed'])))
         ->and($same($post($manager, '/'.$own.'/preview', ['ticket_id' => $ticket->identifier()])))->toBe($same($post($manager, '/'.$missing.'/preview', ['ticket_id' => $ticket->identifier()])))
-        ->and($post($manager, '/'.$own, ['body' => 'changed'])->status())->toBe(422);
+        ->and($post($manager, '/'.$own, ['body' => 'changed'])->status())->toBe(404);
 
     $listed = fn (User $who): array => collect($this->withoutVite()->actingAs($who, 'staff')->get('https://localhost/admin/workflow/macros')->assertOk()->viewData('page')['props']['macros'])->pluck('id')->sort()->values()->all();
     expect($listed($manager))->toBe([$shared], 'the page showed the text of another person\'s own macro')

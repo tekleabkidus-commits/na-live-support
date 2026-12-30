@@ -30,9 +30,20 @@ definition, and a new door must not be able to forget it.
 7. **A source sweep keeps it true.** `tests/Security/CustomerDoorsUseResolverTest.php`: every route with a
    `{customerId}` calls the resolver, and no controller calls `Customer::find…` itself.
 
+## Added 2026-12-30: the search and the lists
+
+8. **A search hit is confirmed.** The search index is a copy that follows by event. `CustomerSearch` keeps the scope
+   filter it sends to the engine, and then confirms the hits with one query on the ticket rows of now. A merged profile
+   is not a hit. The answer has no total and does not say that a hit was taken out.
+9. **A list that names customers** uses the same rule as the doors: `ScopedCustomer::condition()`, one SQL condition
+   inside the list's own query, before any limit. The door and the condition share one SQL text, so they cannot differ.
+   First user: the RG review list of `/admin/ai/supervisor` (Doc 09 FR-20). The list and its numbers come from the same
+   rows. Scope All has no condition: it keeps a flagged customer with no ticket. Below scope All the page says that it
+   shows the viewer's scope. The weekly output (`WeeklyOutputs::rgPrecisionQueue()`) stays company-wide.
+
 ## Not changed here
 
-`CustomerScope` itself, the search and the directory.
+`CustomerScope` itself and the directory.
 
 ## Consequences
 

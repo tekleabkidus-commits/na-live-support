@@ -26,6 +26,7 @@ use App\Domain\Sla\Policies\PolicyWriter;
 use App\Domain\Tickets\Storage\TicketScope;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\Database\OwnRow;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
 use App\Support\Rbac\CapabilityMapProvider;
@@ -41,6 +42,7 @@ use Illuminate\Support\Facades\Lang;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Doc 12 §8/§9 (S12 step 14) — Backoffice → Workflow: Doc 12's OWN surfaces
@@ -200,6 +202,8 @@ final class WorkflowScreensController extends Controller
 
     public function updateRule(Request $request, string $ruleId, RuleWriter $writer): JsonResponse
     {
+        OwnRow::orNotFound('automation_rules', $ruleId);
+
         return $this->door(function () use ($request, $ruleId, $writer): array {
             $definition = $this->ruleDefinition($request);
             $revisionId = $writer->edit($ruleId, $definition, $this->user($request));
@@ -210,6 +214,8 @@ final class WorkflowScreensController extends Controller
 
     public function activateRule(Request $request, string $ruleId, RuleWriter $writer): JsonResponse
     {
+        OwnRow::orNotFound('automation_rules', $ruleId);
+
         return $this->door(function () use ($request, $ruleId, $writer): array {
             $revisionId = self::s($request->input('revision_id', ''));
             if ($revisionId === '') {
@@ -223,6 +229,8 @@ final class WorkflowScreensController extends Controller
 
     public function deactivateRule(Request $request, string $ruleId, RuleWriter $writer): JsonResponse
     {
+        OwnRow::orNotFound('automation_rules', $ruleId);
+
         return $this->door(function () use ($request, $ruleId, $writer): array {
             $writer->deactivate($ruleId, $this->user($request));
 
@@ -232,6 +240,8 @@ final class WorkflowScreensController extends Controller
 
     public function reorderRule(Request $request, string $ruleId, RuleWriter $writer): JsonResponse
     {
+        OwnRow::orNotFound('automation_rules', $ruleId);
+
         return $this->door(function () use ($request, $ruleId, $writer): array {
             $position = self::i($request->input('position', 0));
             if ($position < 1) {
@@ -271,6 +281,8 @@ final class WorkflowScreensController extends Controller
 
     public function updateKeywordSet(Request $request, string $setId, KeywordSets $sets): JsonResponse
     {
+        OwnRow::orNotFound('automation_keyword_sets', $setId);
+
         return $this->door(function () use ($request, $setId, $sets): array {
             $changes = [];
             if ($request->has('name')) {
@@ -299,6 +311,8 @@ final class WorkflowScreensController extends Controller
 
     public function updateDestination(Request $request, string $destinationId, WebhookDestinations $destinations): JsonResponse
     {
+        OwnRow::orNotFound('automation_webhook_destinations', $destinationId);
+
         return $this->door(function () use ($request, $destinationId, $destinations): array {
             $changes = [];
             if ($request->has('name')) {
@@ -356,6 +370,8 @@ final class WorkflowScreensController extends Controller
 
     public function updatePolicy(Request $request, string $policyId, PolicyWriter $writer): JsonResponse
     {
+        OwnRow::orNotFound('sla_policies', $policyId);
+
         return $this->door(function () use ($request, $policyId, $writer): array {
             $changes = $this->policyDefinition($request, partial: true);
             $writer->update($policyId, $changes, $this->user($request)->identifier());
@@ -423,6 +439,8 @@ final class WorkflowScreensController extends Controller
 
     public function updateCalendar(Request $request, string $calendarId, CalendarWriter $writer): JsonResponse
     {
+        OwnRow::orNotFound('business_calendars', $calendarId);
+
         return $this->door(function () use ($request, $calendarId, $writer): array {
             $changes = [];
             foreach (['name', 'timezone', 'weekdays', 'active'] as $key) {
@@ -439,6 +457,8 @@ final class WorkflowScreensController extends Controller
 
     public function addHoliday(Request $request, string $calendarId, CalendarWriter $writer): JsonResponse
     {
+        OwnRow::orNotFound('business_calendars', $calendarId);
+
         return $this->door(function () use ($request, $calendarId, $writer): array {
             $id = $writer->addHoliday($calendarId, self::s($request->input('date', '')), self::s($request->input('name', '')), (bool) $request->input('recurring_yearly', false), $this->user($request)->identifier());
 
@@ -448,6 +468,8 @@ final class WorkflowScreensController extends Controller
 
     public function removeHoliday(Request $request, string $holidayId, CalendarWriter $writer): JsonResponse
     {
+        OwnRow::orNotFound('business_calendar_holidays', $holidayId);
+
         return $this->door(function () use ($request, $holidayId, $writer): array {
             $writer->removeHoliday($holidayId, $this->user($request)->identifier());
 
@@ -514,14 +536,14 @@ final class WorkflowScreensController extends Controller
     public function updateMacro(Request $request, string $macroId, MacroWriter $writer, PaletteReader $palette): JsonResponse
     {
         $scope = \Illuminate\Support\Str::isUuid($macroId) ? $palette->readable($this->user($request))->where('id', $macroId)->value('scope') : null;
-        if ($scope !== null && $scope !== 'personal' && ($refusal = $this->refuseSharedMacros($request)) !== null) {
+        if ($scope === null) {
+            throw new NotFoundHttpException; // C-10: a macro this person cannot read is not there for them
+        }
+        if ($scope !== 'personal' && ($refusal = $this->refuseSharedMacros($request)) !== null) {
             return $refusal;
         }
 
-        return $this->door(function () use ($request, $macroId, $writer, $scope): array {
-            if ($scope === null) {
-                throw new InvalidArgumentException('unknown macro');
-            }
+        return $this->door(function () use ($request, $macroId, $writer): array {
             $changes = [];
             foreach (['name', 'body', 'kind', 'active', 'bundled_actions'] as $key) {
                 if ($request->has($key)) {
@@ -553,6 +575,10 @@ final class WorkflowScreensController extends Controller
 
     public function previewMacro(Request $request, string $macroId, PaletteReader $palette): JsonResponse
     {
+        if (! \Illuminate\Support\Str::isUuid($macroId) || $palette->readable($this->user($request))->where('id', $macroId)->doesntExist()) {
+            throw new NotFoundHttpException; // C-10
+        }
+
         return $this->door(function () use ($request, $macroId, $palette): array {
             return ['ok' => true] + $palette->preview($macroId, self::s($request->input('ticket_id', '')), $this->user($request));
         });
@@ -611,6 +637,8 @@ final class WorkflowScreensController extends Controller
 
     public function updateField(Request $request, string $fieldId, DefinitionWriter $writer): JsonResponse
     {
+        OwnRow::orNotFound('field_definitions', $fieldId);
+
         return $this->door(function () use ($request, $fieldId, $writer): array {
             $changes = [];
             foreach (['label', 'validation', 'agent_editable', 'customer_visible', 'position'] as $key) {
@@ -631,11 +659,15 @@ final class WorkflowScreensController extends Controller
 
     public function deactivateField(Request $request, string $fieldId, DefinitionWriter $writer): JsonResponse
     {
+        OwnRow::orNotFound('field_definitions', $fieldId);
+
         return $this->door(fn (): array => ['ok' => true] + $writer->deactivate($fieldId, $this->user($request)->identifier()));
     }
 
     public function reactivateField(Request $request, string $fieldId, DefinitionWriter $writer): JsonResponse
     {
+        OwnRow::orNotFound('field_definitions', $fieldId);
+
         return $this->door(function () use ($request, $fieldId, $writer): array {
             $writer->reactivate($fieldId, $this->user($request)->identifier());
 
@@ -728,6 +760,8 @@ final class WorkflowScreensController extends Controller
 
     public function updateForm(Request $request, string $formId, FormWriter $writer): JsonResponse
     {
+        OwnRow::orNotFound('forms', $formId);
+
         return $this->door(function () use ($request, $formId, $writer): array {
             $changes = [];
             foreach (['name', 'active', 'entity_bindings'] as $key) {
@@ -753,6 +787,8 @@ final class WorkflowScreensController extends Controller
 
     public function publishForm(Request $request, string $formId, FormPublisher $publisher): JsonResponse
     {
+        OwnRow::orNotFound('forms', $formId);
+
         return $this->door(function () use ($request, $formId, $publisher): array {
             /** @var array<string, mixed> $schema */
             $schema = is_array($request->input('schema')) ? $request->input('schema') : [];
