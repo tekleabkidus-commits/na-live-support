@@ -196,6 +196,7 @@ it('a mail that was queued before it was encrypted is still sent', function (): 
 
 it('AC-08: the events sink, after a real committed relay run, carries no sentinel', function (): void {
     $tenants = [];
+    $lastJob = DB::connection('pgsql_platform')->table('jobs')->max('id') ?? 0;
 
     try {
         // Staff flows only: the committed slice must stay bounded to one
@@ -233,14 +234,10 @@ it('AC-08: the events sink, after a real committed relay run, carries no sentine
         }
     } finally {
         cleanupTenants($tenants);
-        DB::connection('pgsql_platform')->table('jobs')
-            ->where('payload', 'like', '%fixture.example%')
-            ->orWhere('payload', 'like', '%FAKECRED%')
-            // The two mails are encrypted: only their names can still be read.
-            ->orWhere('payload', 'like', '%PasswordResetMail%')
-            ->orWhere('payload', 'like', '%InvitationMail%')
-            ->delete();
+        // Everything that was queued since the start: the mails, and what the relayed events set to work.
+        DB::connection('pgsql_platform')->table('jobs')->where('id', '>', $lastJob)->delete();
         expect(DB::connection('pgsql_platform')->table('jobs')->where('queue', 'mail')->count())->toBe(0, 'this test left mails behind for the next one');
+        expect(DB::connection('pgsql_platform')->table('jobs')->where('id', '>', $lastJob)->count())->toBe(0, 'this test left queued work behind for the next one');
     }
 });
 

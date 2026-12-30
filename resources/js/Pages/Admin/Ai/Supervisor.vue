@@ -21,7 +21,13 @@ type FeedItem = {
 const props = defineProps<{
     t: Record<string, string>;
     feed: FeedItem[];
-    digest: { at: string; bullets: string[]; language: string; source: string } | null;
+    digest: {
+        at: string;
+        bullets: string[];
+        language: string;
+        source: string;
+        left_out: boolean;
+    } | null;
     qa: {
         ticket_id: string;
         ticket_number: number | null;
@@ -121,7 +127,7 @@ function hhmm(iso: string | null | undefined): string {
             <p v-if="!feed.length" class="ai-who">{{ t.feed_empty }}</p>
         </section>
 
-        <!-- J03: the daily digest — exactly six bullets, delivered here and by email -->
+        <!-- J03: the daily digest — exactly six bullets -->
         <section class="sv-sec" :aria-label="t.digest_title" data-testid="sv-digest">
             <div v-if="digest" class="sv-item sv-item-digest">
                 <div class="sv-ih">
@@ -138,6 +144,9 @@ function hhmm(iso: string | null | undefined): string {
                 <ul class="sv-bullets" data-testid="sv-digest-bullets">
                     <li v-for="(b, i) in digest.bullets" :key="i">{{ b }}</li>
                 </ul>
+                <p v-if="digest.left_out" class="sv-ib" data-testid="sv-digest-left-out">
+                    {{ t.digest_left_out }}
+                </p>
                 <p class="ai-who">{{ t.digest_note }}</p>
             </div>
             <p v-else class="ai-who">{{ t.digest_empty }}</p>

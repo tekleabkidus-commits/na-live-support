@@ -17,6 +17,7 @@ use App\Support\Audit\AuditLogger;
 use App\Support\Cache\TenantCache;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -537,8 +538,10 @@ final class AiBackofficeController extends Controller
                         continue;
                     }
                     $kind = self::s($alert['kind'] ?? 'volume');
-                    $vars = ['intent' => self::s($alert['intent'] ?? ''), 'pct' => self::s($alert['delta_pct'] ?? $alert['pct'] ?? ''), 'since' => substr(self::s($payload['since'] ?? $row->created_at), 11, 5), 'current' => self::s($alert['current'] ?? ''), 'baseline' => self::s($alert['baseline'] ?? ''), 'drop' => self::s($alert['drop'] ?? $alert['delta'] ?? '')];
-                    $feed[] = ['kind' => 'anomaly', 'at' => $row->created_at, 'title' => $tr('anomaly_'.$kind.'_title', $vars), 'body' => $tr('anomaly_'.$kind.'_body', $vars), 'conversation_id' => null, 'holder' => null];
+                    $vars = ['intent' => self::s($alert['intent'] ?? ''), 'pct' => self::s($alert['delta_pct'] ?? ''), 'since' => $this->hourOfScan(self::s($payload['since'] ?? '00:00'), $row->created_at), 'current' => self::s($alert['current'] ?? ''), 'baseline' => self::s($alert['baseline'] ?? ''), 'drop' => self::s(data_get($alert, 'i18n.params.drop'))];
+                    // A topic that is new has nothing to compare with, so no percent.
+                    $title = $kind === 'intent' && ! isset($alert['delta_pct']) ? '⚠ '.__('ai.supervisor.anomaly.intent_new', $vars) : $tr('anomaly_'.$kind.'_title', $vars);
+                    $feed[] = ['kind' => 'anomaly', 'at' => $row->created_at, 'title' => $title, 'body' => $tr('anomaly_'.$kind.'_body', $vars), 'conversation_id' => null, 'holder' => null];
                 }
             } elseif ($row->action === 'sentiment_watch') {
                 $detail = $details[$row->conversation_id ?? ''] ?? ['visible' => false, 'holder' => null, 'holder_hidden' => false, 'department' => null];
@@ -575,7 +578,7 @@ final class AiBackofficeController extends Controller
         if ($own !== null) {
             $payload = (array) json_decode($own->response_payload ?? '', true);
             $bullets = is_array($payload['bullets'] ?? null) ? array_values(array_filter($payload['bullets'], 'is_string')) : [];
-            $digest = ['at' => $own->created_at, 'bullets' => $bullets, 'language' => $own->language ?? 'en', 'source' => self::s($payload['source'] ?? 'template')];
+            $digest = ['at' => $own->created_at, 'bullets' => $bullets, 'language' => $own->language ?? 'en', 'source' => self::s($payload['source'] ?? 'template'), 'left_out' => ($payload['left_out'] ?? false) === true];
         }
 
         $rg = null;
@@ -598,6 +601,16 @@ final class AiBackofficeController extends Controller
         }
 
         return Inertia::render('Admin/Ai/Supervisor', ['t' => $t, 'feed' => $feed, 'digest' => $digest, 'qa' => $qa, 'rg' => $rg, 'setup' => $this->setupState()]);
+    }
+
+    /** AnomalyScan writes the hour it looked at as "14:00" in UTC; the page shows it on the company's clock (C-03). */
+    private function hourOfScan(string $since, string $writtenAt): string
+    {
+        $written = CarbonImmutable::parse($writtenAt)->utc();
+        $hour = $written->setTimeFromTimeString($since);
+        $zone = app(\App\Support\Settings\SettingsRepository::class)->get('tenant.display_timezone');
+
+        return ($hour->isAfter($written) ? $hour->subDay() : $hour)->setTimezone(is_string($zone) ? $zone : 'UTC')->format('H:i');
     }
 
     // ── internals ────────────────────────────────────────────────────────

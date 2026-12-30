@@ -697,6 +697,47 @@ were red on the old code, and each part of the check that is taken out turns its
 
 **For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.
 
+## LAUNCH PREP — THE INBOX ACTS ON THE OPEN CHAT (2026-12-29; Doc 07 US-01, FR-23, FR-31; Doc 08 FR-21; Doc 09 FR-14)
+
+- Every way of opening a chat (a row, J/K with O, the bell, a search hit, the banner of a merged ticket) goes through
+  one function in `Workspace.vue`. The keys I, P, T, S and E work on the chat that is open. A row lit by J/K and not
+  opened stays their target (US-01; the ruling of 2026-08-13 is unchanged).
+- The window of P, T, A and S keeps the ticket it was opened for until the choice is made. Ctrl+K names the ticket of
+  the open chat, and offers no "Resolve" while that chat is loading.
+- The ticket panel starts new for every ticket and the Copilot tab for every chat; an answer that comes late for the
+  chat before is not used.
+- The Customer tab keeps the chosen inner tab (Notes, Files) from customer to customer, and a name whose save ends
+  after a switch is shown wherever that customer is open.
+
+**Proven** — `inbox-acts-on-open-chat.spec.ts` (12; 11 red on the page before, the twelfth holds US-01) and four more
+in `inbox-customer-switch.spec.ts` (3 red on the page before, the fourth holds "another customer's chat is untouched").
+In these tests the action doors and the Copilot doors answer from the test; the server was not changed.
+
+## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)
+
+The reply arrives, only the server's answer is lost. The agent closes the tab and opens the chat in a new one.
+
+- Every draft save of a text that was tried as a reply without a clear answer now names that reply's key (after the
+  failure, after a reconnect, after a letter typed and taken back). The draft door already refuses the text of a reply
+  it has. A reply that did NOT arrive is still saved and comes back.
+- That save outlives the page. On a reload the browser ends the send first and the page after it; a reply that was sent
+  at once and did not arrive was lost there.
+- When the server says "that reply is here", it also clears what was saved of it before (a letter typed behind it and
+  taken back), and the other open tab lets go of that text — never of a newer one.
+- "Not sent" is said when our own server says so: its refusal code (a refusal, 429, 503) or its login page. When nobody knows (no
+  answer, time limit, a gateway's page, 408, 500, 502, 504, an answer that cannot be read): "No answer from the server. Your reply may have been sent: look in the
+  conversation." A note has words of its own. Both in English and Amharic.
+
+**Proven by** ten tests in `tests/Browser/inbox-waiting-sends.spec.ts` ("ANSWER was lost", "network was cut", "did NOT
+arrive", four times "the page is reloaded … after Send", "another tab on the same conversation", "said only when it is
+true", "after the session has ended") and one in `ComposerEndpointTest`: red on the code before, green now. In three older tests of that file (a reply that ends in a blank; a draft that
+comes back by itself; the same from the other tab) the first send now never arrives: the text of a reply that arrived
+does not come back any more. What they check is unchanged.
+
+**Still true, not repaired here:** a text that is already in the box of a SECOND tab, or was opened there before the
+server had taken the first send, is sent from there as a new message. The same for a reply that was changed, tried
+again and changed back. That is why the line does not promise "pressing Send again does not send it twice".
+
 ## LAUNCH PREP — THE REBUILD OF THE ROUTING STATE NAMES ITS COMPANY (2026-12-30; Doc 11 FS-01, Doc 01 T-05; not a document close-out)
 
 - `routing:rebuild --tenant=<uuid>` rebuilds the waiting lists, counters and timers of one company from the database, as Doc 11 FS-01
@@ -705,6 +746,16 @@ were red on the old code, and each part of the check that is taken out turns its
 - `RebuildDrillTest` runs the command in a process of its own, as on a server: the named company is rebuilt, another one is not touched.
   All three tests of the file are red on the code before. Two other tests that call the command now name the company.
 - Not part of it: nobody runs the command by itself after a loss of Redis, and the alert of FS-01 belongs to Doc 18.
+
+## LAUNCH PREP — A PAGE IS NEVER EMPTY BECAUSE ONE OF ITS FILES DID NOT ARRIVE (2026-12-30; Doc 07 BR-01; not a document close-out)
+
+- A page is made of several files. When the connection broke while a STYLESHEET was loading, the whole page stayed white. Now the page
+  comes up without it and asks for that stylesheet once more, in place. The page is never loaded again by itself, so a text that somebody
+  is writing stays, and there is no circle.
+- When a SCRIPT does not load, the page cannot start. It says so with the sentence the sign-in page has for this (English and Amharic).
+- Proven by `tests/Browser/page-parts.spec.ts` (3, all red on the page before).
+- Not covered: the first script itself (named in the page's HTML), and a click inside the application that leads to a page whose script
+  does not load: that click still does nothing.
 
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
@@ -790,6 +841,31 @@ last step) and looks at both profiles.
 **Open** — the new Amharic sentence (`merge.running` in `lang/am/customers.php`) needs a native reader. The lock ends with
 its connection: when the connection is lost, the undo of the failed merge runs without it. No test stops a whole process in
 the middle of a merge.
+
+## LAUNCH PREP — A MERGE OF TWO CUSTOMERS IS ONE STEP FOR THE DATABASE (2026-12-29; Doc 08 FR-11/FR-13/NFR-02/T-03/FS-02, Doc 04 FR-10; ADR 0044; not a document close-out)
+
+**Built**
+- **The merge is one database transaction.** Everybody else sees the two profiles as they were, or merged. When anything
+  fails, also when the process dies, the database takes all of it back. The compensation of the old saga is gone, and with
+  it the audit key `customer.merge_compensated`.
+- **It has limits of its own** (2 s for a lock, half a second for a ticket, 5 s for the whole). It gives way to other work
+  on the same tickets. A merge that got no lock, no time or no connection says one sentence:
+  "The merge could not be done right now. Nothing was changed. Please try again." When only the answer of the database got
+  lost, the program looks whether the merge is saved.
+- **A new chat opens on the profile that is live at that moment.** The door of an incoming message waits for a merge or an
+  undo of this profile and follows it. A chat that exists already is stored with the same statements as before.
+- **A deadlock is tried again**, three times in all: the merge, its undo, an RG flag and its clear (each as an act of its
+  own, not inside a larger transaction), an incoming message and the offline form of the website widget (which is not switched on: Wave 2).
+
+**Proven** — `MergeOneTransactionTest.php` (real other processes and connections: a killed process, a lost answer to the
+COMMIT, a new ticket, a first message, a flag and routing at the same moment, the relay, the limits),
+`DeadlockIsTriedAgainTest.php`, `MergeSagaTest.php` and `MergeLostConnectionTest.php` in `tests/Feature/Customers`; one test
+each in `DeadLetterTest.php` and `WidgetOfflineFormTest.php`. This replaces the last two sentences of the RG section above.
+
+**NOT DONE** — the step drawer of Doc 08 §9 (a progress list during the merge) is not built; ADR 0044 says why it would
+show nothing. The time of NFR-02 at the formal size stays with Doc 19.
+
+**Open** — the new Amharic sentence (`merge.not_done` in `lang/am/customers.php`) needs a native reader.
 
 ## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
 
@@ -1003,6 +1079,23 @@ fixed word "dev"; it now expects the id of the built files. Run once by hand: a 
   after an outage, the banner is already gone, because the worker has just been at work. (3) A page that
   is opened during an outage shows the banner at its first question, after up to 30 seconds.
 
+## LAUNCH PREP — ONE WORKER AT A TIME WRITES A TICKET INTO THE LISTS (2026-12-30; Doc 07 T-01, Doc 05 EC-04, Doc 06 FR-18; not a document close-out)
+
+- **Of two workers that read a ticket at different moments, the later one also writes later.** The ticket's row
+  and all its lists are written under one lock per ticket (`ListLock`, a database session lock like the ones for
+  merges and lanes). A page is still told after the row is visible.
+- **The marks of a customer's group** ("two chats", "older chat") have one lock per customer, always taken after a
+  ticket's. Nobody holds two ticket locks, so no order of tickets can block two workers.
+- **Somebody who stops following a ticket** leaves the list under the same lock.
+- After 2 seconds without the lock the work goes on and the log warns
+  (`inbox: the list lock was not free in time`); the hourly check compares.
+- A bulk change of tags and the building of a whole list do not take this lock.
+- Tests: `tests/Feature/Inbox/OneLockPerTicketTest.php`, with a second program and its own database connection.
+  Cost of 1,000 events, one worker: 8.3 s before and 8.3 s after.
+- Run on main `a17e2cd0` joined: whole suite 3,406 listed, 3,394 passed, 12 skipped; `make gates` 17 of 17.
+  Then on main `f0e00f2c` joined: the tests of inbox, tickets, SLA, realtime, integration and isolation 868 passed,
+  4 skipped; gates 17 of 17.
+
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
 Owner ruling: go live with a Telegram-only MVP. Docs 15–17 are paused; the full browser battery and the load
@@ -1068,6 +1161,10 @@ An id in the **address** of a workflow or organization door (26 doors: rules, ke
 macros, fields, forms, departments, queues, teams) is looked up before the rest of the request is read. An unknown one answers
 404 in the one form of C-04, whatever the body says. A personal macro of a colleague is unknown too.
 
+The same holds for the department of an escalation and for each row that an action of a rule names: queue, person, department, role,
+destination and macro. The rule is asked when it is saved. An action may still be saved without a target. A target that was deleted since
+does not stop an edit of the rule that already names it; a new rule cannot name it. Not part of it: a rule that escalates to nobody.
+
 `tests/Isolation/BodyIdDoorsTest.php` asks each door, the ticket doors with the scopes All, Team, Dept and Own, and compares
 the whole content of the company before and after.
 
@@ -1099,7 +1196,8 @@ one earlier sign-in from the same address: red before, green after. That this ha
   every 5 minutes. The second one counts once per outage and calls nothing healthy; the reply that arrives does that. A reply that waits
   for another reason, or for another bot, is not woken. The signal brings one try, once per reply. When it fails, the reply still has all
   its retries at their own times: a channel that works for some chats only does not use them up.
-- **FR-18:** the waiting time that Telegram asks for takes the place of the step. **EC-08:** when it does not fit into the reply window
+- **FR-18:** the next try waits for the longer of the step (FR-13) and the time that Telegram asks for. The wait counts from the answer
+  and is never cut short. **EC-08:** when the time that Telegram asks for does not fit into the reply window
   the reply ends at once with "window expired". **FR-20:** when our own pacing refuses, no attempt is used;
   the wait ends when the pacing allows the send, and after 10 minutes the newer replies pass (FR-15).
 - `ops:doctor`, "waiting replies": a reply counts as lost 5 minutes after its own next try was due, not 5 minutes after the last one.
@@ -1115,8 +1213,10 @@ one earlier sign-in from the same address: red before, green after. That this ha
 **Tests:** `OutageRetryTest` plays the outages second by second; `LaneTwoWorkersTest` has two workers on one skipped reply (told once, sent
 once, taken out by its id); `LaneSupervisorTest` stops a real worker in the middle of a send that fails. Two tests had the old numbers written down and were changed: in
 `OutboundPipelineTest` the fifth failed send was the last one, now it is the sixth; `LaneRepairTest` walks five waits, not four.
+A channel that answers "too many requests, retry after 1" for 20 seconds to 21 chats: every reply arrives once, none is given up.
 Evidence: `docs/evidence/reply-retry/`. Whole server suite without soak, joined with "A LONG RUN KEEPS ITS LOCK": 3474 listed and run,
-3458 passed, 12 skipped by their own rules, 4 failed because the machine has no PHP `zip`.
+3458 passed, 12 skipped by their own rules, 4 failed because the machine has no PHP `zip`. Again on the
+last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 skipped, the same 4 failed; gates 17 of 17.
 
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 
@@ -1337,6 +1437,11 @@ Four rows are looked at again after open work is merged: Doc 07 AC-04 and AC-09,
 - A running ticket keeps the policy it started with (BR-03), so a hook that was switched on before works for it too.
 
 Proven: `tests/Feature/Sla/BreachEscalationTest.php` (10 tests, 5 red before). Evidence: `docs/evidence/sla-breach-escalation/`.
+
+**The sweep, one timer at a time (FR-10, 2026-12-30).** A timer that cannot be handled is written to the log (`sla.timer_failed`) and
+stays due; the other timers of that minute go on, and the command ends with exit code 1. The warning is told by the run that wrote it,
+in one transaction, as the breach already was; two runs that meet tell it once. Two tests in the same file, one with two real processes,
+red before. Known limit: a pass takes the 200 timers that are due longest, and timers that keep failing count among them.
 
 ## FIRST LIVE DAY — THE REPLY CLOCKS STOP WHEN AN AGENT ANSWERS (2026-12-28; Doc 12 FR-09, Doc 06 FR-24, Doc 07 FR-21; not a document close-out)
 
@@ -1717,12 +1822,31 @@ and knowledge base tests 306 passed, isolation 266, gates 17 of 17, browser 37 (
 
 **Known limits.**
 - The digest counts the "alerts" of yesterday's finished scans as they were; that one number cannot be split by channel.
-- A digest that left a channel out does not say so in its text.
 - An answer that is overtaken by a switch is counted in the daily token quota, but has no row in the decision log.
 - A message that is already in the sending line when the switch goes OFF is still sent.
 - A page that is already open learns of a flip at its next action or when another conversation is opened.
 - The switches know no scope for the web chat alone (D09-N2, below): only the all-channels switch reaches it.
 - The rule editor shows its "AI is unavailable" note for any switch that is off, also one that does not reach the rule.
+
+## THE SUPERVISOR PAGE SAYS WHAT THE CODE DOES (2026-12-30; Doc 09 FR-17, FR-18, FS-01, CLAUDE.md C-03; not a document close-out)
+
+- **A skipped run is called skipped.** The hourly scan looks at the last hour, the pre-score and the digest at
+  yesterday. A run that did not take place under an OFF, or without a provider, is not made up later. Two sentences
+  said "queued, not lost"; now they say this.
+- **A digest that left a channel or bot out says so** under its six bullets.
+- **The anomaly notes** name the comparison the scan makes (the same hour of the last 7 days; for the mood all of the
+  last 7 days), show the hour on the clock of the company, the drop in points, and "appeared (no baseline)" for a new
+  topic. One test lets a real scan write and reads the page, in English and Amharic. The bell entry holds only
+  identifiers and shows none of these values.
+- The digest's note names the one place where it arrives: this page, with a bell entry.
+- Tests: the events-sink test of `SecretsNeverSerializeTest` takes away everything it queued, not only its mails.
+- Run: whole suite 3,516 listed, 3,504 passed, 12 skipped (main `775f6b82` joined, before the commit about the hour,
+  the drop and the new topic). With all commits and main `8692c6c0` joined: AI, automation, knowledge base, isolation
+  and security 1,003 passed, 8 skipped; three more need helpers of other test files and pass only in the whole suite.
+  Browser 34 passed (`ai-backoffice`, `supervisor-scope`, `f1-b8`), on an empty database. `make gates` 17 of 17.
+- **NOT DONE — drawn in B8-S10, not in the code, and asked for by no document:** the comparison with the same weekday
+  over 4 weeks; the email form of the digest; "Mute this scan 2 h"; "View the conversations" of an anomaly; the
+  recurring phrases in an anomaly note.
 
 ## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
 
@@ -4554,7 +4678,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | FR-21 | DONE | PanelEndpointTest + customers-panel.spec AC-08 (slot fill, 12-frame pass); inbox-customer-switch.spec: the Customer tab and its dot follow the chat that is open now (on a switch the tab empties at once, a late answer is ignored, a failed look-up shows an error with Retry) |
 | FR-22 | DONE | CustomerEventConsumerContractsTest + event-catalog gate (+12 closed payloads; extant-path note: the plan named "CustomerEventsTest" — the proofs live in the contracts suite + catalog gate) |
 | NFR-01 | **PARTIAL [D19]** | dev figure printed (p99 1.108 ms vs 5) — L2 formal profile bucketed |
-| NFR-02 | **PARTIAL [D19]** | saga + progress + notification built (MergeSagaTest); 40.6 ms dev round; formal 10k/500 scale bucketed |
+| NFR-02 | **PARTIAL [D19]** | **2026-12-29 (ADR 0044): one transaction, no chunks saved one by one;** progress messages leave together after the commit (MergeSagaTest, MergeOneTransactionTest); 501 chats + 501 tickets 40 ms on an idle dev machine; the formal 10k/500 scale stays bucketed |
 | NFR-03 | **PARTIAL [D19]** | 3.890 ms p99 dev; formal profile bucketed |
 | NFR-04 | **PARTIAL [D19]** | 5.698 ms p99 dev corpus; 1 M formal bucketed |
 | NFR-05 | DONE | drift ≤0 + alerts, weekly (proven in RollupConsumerTest — extant path for the plan's "RollupDriftTest" — + CustomersConsistencyCheck) |
@@ -4575,12 +4699,12 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | BR-07 | DONE | CustomerNotesTest + onboarding i18n strings (no onboarding page — advisor correction 3) |
 | T-01 | DONE | SCHEMA AMENDMENT 2 (countersigned 1a) + CustomerGrantPhysicsTest |
 | T-02 | DONE | ResolverMatrixTest race proof (single-upsert) |
-| T-03 | DONE | MergeSagaTest chaos (compensation; progress; projector consumes customer.merged — part 2) |
+| T-03 | DONE — **by ADR 0044 not as a saga** | one transaction instead of chunks with compensation (MergeOneTransactionTest); the projector consumes customer.merged (MergeSagaTest) |
 | T-04 | DONE | CustomerSearchScopeTest AC-07 (per-tenant index + scope filter; proxy deepen ruled) |
 | T-05 | DONE | RgVisibilityTest + grant physics (insert-only history; high-sensitivity bypass) |
 | T-06 | DONE | BlockingCascadeTest + sabotage #8 (belt and braces, both built) |
 | T-07 | DONE | PanelEndpointTest (header instant + stubs; C-10 + curated allowlists) |
-| T-08 | DONE | the three named suites (ResolverMatrix / MergeSaga chaos / RG per-role) |
+| T-08 | DONE | the three named suites (ResolverMatrix / merge chaos: MergeSagaTest, MergeLostConnectionTest and, with a killed process, MergeOneTransactionTest / RG per-role) |
 | SEC-01 | DONE | RgVisibilityTest + sabotage #1 (query-level, columns never loaded) |
 | SEC-02 | DONE | audit-coverage registry + reasons on merge/unlink/high-risk (deviation row 2's class-1 upgrade RULED standing) |
 | SEC-03 | DONE — **carry DISCHARGED at S09 step 1 (`b5feecf`, R-D09-1)** | the Doc 02 scrubber extended with phone (E.164 + local-Ethiopian) and email VALUE patterns (countersigned diff): plant→detect→remove across all five sinks — PhoneEmailScrubberPatternsTest + the `log-scrubber` gate; Doc 02's canonical suites green on the edit |
@@ -4600,7 +4724,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | EC-11 | DONE | ProfileFieldsTest (LWW + conflict toast naming the earlier writer + both audited) |
 | EC-12 | DONE | MergeCollisionTest (409 lists the EXACT tickets; D13's refusal drawn) |
 | FS-01 | DONE | DirectoryTest dead-port drill (labeled degrade, same scope brain; panel unaffected by construction) |
-| FS-02 | DONE | MergeSagaTest + sabotage #5 (compensation; never half-merged) |
+| FS-02 | DONE | never half-merged, by the database (ADR 0044): MergeSagaTest, MergeLostConnectionTest, MergeOneTransactionTest; sabotage #5 belonged to the compensation, which is gone |
 | FS-03 | DONE | RollupStalenessTest + H07's browser scene (step 12: stale = "the handler is behind", never "nothing happened") |
 | FS-04 | DONE | BlockingCascadeTest partial-cascade drill (guard holds; redelivery completes) |
 | FS-05 | DONE | CustomerExportTest (idempotent restart; partials never signed) |
@@ -4631,7 +4755,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | 2 | RG read through a cache → NFR-06 freshness red | step 4 | `S08-step4/sabotage-2-RED-01.txt` / `-2-16-RESTORED-01.txt` |
 | 3 | `(tenant,type,value)` unique index dropped (migration-level) → AC-01 race red | step 1b | `S08-step1/sabotage-3-RED-01/-RESTORED-01.txt` |
 | 4 | resolver taught to auto-link across types → no-cross-type red | step 2 | `S08-step2/sabotage-4-RED-01/-RESTORED-01.txt` |
-| 5 | merge compensation disabled → FS-02 chaos red | step 6 | `S08-step6/sabotage-5-RED-01.txt` / `-56-RESTORED-01.txt` |
+| 5 | merge compensation disabled → FS-02 chaos red (the compensation is gone since ADR 0044) | step 6 | `S08-step6/sabotage-5-RED-01.txt` / `-56-RESTORED-01.txt` |
 | 6 | snapshot map incomplete/pruned early → AC-03 byte-identical undo red | step 6 | `S08-step6/sabotage-6-RED-01.txt` / `-56-RESTORED-01.txt` |
 | 7 | unlink move-set computed differently from typed confirmation → AC-04 red | step 5 | `S08-step5/sabotage-7-RED-01/-RESTORED-01.txt` |
 | 8 | outbound customer-level guard removed → AC-06 mid-cascade send red | step 7 | `S08-step7/sabotage-8-RED-01.txt` / `-816-RESTORED-01.txt` |

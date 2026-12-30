@@ -127,7 +127,7 @@ final class UnmergeCustomer
                 'snapshot_id' => $snapshot->id,
                 'restored_id' => $snapshot->merged_id,
             ], actorId: $actorId);
-        });
+        }, RgFlagService::TRIES);
 
         $this->rollups->recompute($snapshot->survivor_id);
         $this->rollups->recompute($snapshot->merged_id);

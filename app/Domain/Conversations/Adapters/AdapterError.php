@@ -9,7 +9,7 @@ namespace App\Domain\Conversations\Adapters;
  *
  * `retryable` is derived from the reason — {@see DeliveryFailureReason::retryable()} —
  * so the pair can never disagree. `retryAfterSeconds` is the waiting time
- * the channel asked for; it takes the place of the backoff step (Doc 05 FR-18). Zero means
+ * the channel asked for; the next try waits at least that long (Doc 05 FR-18). Zero means
  * that our own pacing refused and the channel was not asked: no attempt was used (FR-16).
  */
 final class AdapterError

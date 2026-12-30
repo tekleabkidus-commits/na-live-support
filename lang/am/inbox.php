@@ -333,6 +333,9 @@ return [
         'held_decide' => 'አሁን ወስን',
         'notice_close' => 'ዝጋ',
         'send_not_sent' => 'አልተላከም — አገልጋዩ መልስ አልሰጠም። እባክዎ እንደገና ይሞክሩ።',
+        // Nobody knows whether it arrived (Doc 07 BR-01): the words are true both ways.
+        'send_unanswered' => 'አገልጋዩ መልስ አልሰጠም። መልስዎ ተልኮ ሊሆን ይችላል፦ በውይይቱ ውስጥ ይመልከቱ።',
+        'send_unanswered_note' => 'አገልጋዩ መልስ አልሰጠም። ማስታወሻዎ ተቀምጦ ሊሆን ይችላል፦ በውይይቱ ውስጥ ይመልከቱ።',
         'send_refused' => 'አልተላከም፦ :reason።',
         // EC-03 (step 13): the other-device draft toast (Doc 04 EC-06).
         'draft_synced' => 'ረቂቁ በሌላ መሣሪያ ላይ ተዘምኗል',
