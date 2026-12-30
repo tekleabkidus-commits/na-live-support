@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Support\Tenancy\RlsSession;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
 
 /*
@@ -113,7 +116,7 @@ it('N-01: a session that did name a company is never taken for one that names no
 })->with(['taken-back', 'nested-and-taken-back', 'emptied-and-taken-back', 'job-after-the-answer', 'taken-back-and-fails']);
 
 it('T-05: the clean-up at the start of a request opens no connection of its own', function (): void {
-    $connection = Illuminate\Support\Facades\DB::connection('pgsql');
+    $connection = DB::connection('pgsql');
     $session = $connection->getRawPdo();
     $opened = 0;
     $connection->setPdo(static function () use (&$opened, $session): PDO {
@@ -218,4 +221,25 @@ it('N-01: only RlsSession writes the company of a session, so it knows which ses
     // MessagesRetention: on the connection of the migrator, which the web never opens; nobody's id.
     expect($writers)->toBe(['Domain/Conversations/Retention/MessagesRetention.php'])
         ->and(file_get_contents(app_path('Support/Tenancy/RlsSession.php')))->toContain("sprintf(\"SELECT set_config('%s', ?, false)\", self::VARIABLE)");
+});
+
+it('N-01: a session that was emptied inside a transaction still counts as one that may name a company', function (): void {
+    $connection = DB::connection('pgsql');
+    $connection->rollBack(0); // the test's own transaction
+    $rls = app(RlsSession::class);
+
+    $rls->clear();
+    expect($rls->mayName($connection))->toBeFalse();
+
+    $rls->set((string) Str::uuid7());
+    expect($rls->mayName($connection))->toBeTrue();
+
+    $connection->beginTransaction();
+    $rls->clear();
+    expect($rls->mayName($connection))->toBeTrue(); // the transaction can still be taken back
+    $connection->rollBack();
+    expect($rls->mayName($connection))->toBeTrue();
+
+    $rls->clear();
+    expect($rls->mayName($connection))->toBeFalse();
 });
