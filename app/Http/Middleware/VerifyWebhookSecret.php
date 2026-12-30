@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Domain\Auth\Webhooks\NonceClaim;
 use App\Domain\Auth\Webhooks\ReplayGuard;
 use App\Domain\Auth\Webhooks\WebhookRejected;
 use App\Domain\Auth\Webhooks\WebhookReplayIgnored;
@@ -11,6 +12,7 @@ use App\Models\WebhookCredential;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -87,7 +89,7 @@ final class VerifyWebhookSecret
     {
         $credential = $this->credentialFor($request);
 
-        match ($mechanism) {
+        $spend = match ($mechanism) {
             'secret_header' => $this->verifySecretHeader($request, $credential, $headerName),
             'body_hmac' => $this->verifyBodyHmac($request, $credential),
             'url_secret' => $this->verifyUrlSecret($request, $credential),
@@ -97,10 +99,66 @@ final class VerifyWebhookSecret
             )),
         };
 
-        return $next($request);
+        if ($spend === null) {
+            return $next($request);
+        }
+
+        // The message is spent when it is taken: a job in the queue, or a row that is written.
+        $taken = false;
+        try {
+            $response = $next($request);
+            $taken = $response->getStatusCode() < 500;
+
+            return $response;
+        } finally {
+            $this->settle($spend, $taken);
+        }
     }
 
-    private function verifySecretHeader(Request $request, ?WebhookCredential $credential, string $headerName): void
+    /** @param  array{0: string, 1: string}  $spend  company and nonce */
+    private function settle(array $spend, bool $taken): void
+    {
+        try {
+            $taken ? $this->replayGuard->taken(...$spend) : $this->replayGuard->giveBack(...$spend);
+        } catch (\RedisException) {
+            // The answer is right without the mark; the claim ends by itself, and the handlers bear a repeat (Doc 14 FR-13).
+            Log::warning('webhook replay mark not written', ['security_metric' => 'webhook.replay_mark_not_written', 'taken' => $taken]);
+        }
+    }
+
+    /**
+     * @param  array{0: string, 1: string}  $spend
+     * @param  Closure(): \RuntimeException  $replay
+     * @return array{0: string, 1: string}
+     */
+    private function claim(array $spend, Closure $replay): array
+    {
+        try {
+            $claim = $this->replayGuard->claim(...$spend);
+        } catch (\RedisException $e) {
+            // phpredis's connection failure class — the ONLY client this
+            // stack runs (config/database.php pins REDIS_CLIENT=phpredis;
+            // a Predis alternative isn't installed, so catching its
+            // exception class would be dead code referencing a missing
+            // symbol).
+            // Ruling, decision 3 (filed interpretation): unverifiable-for-
+            // replay is REFUSED, never waved through; the gateway's retry
+            // carries availability. CONNECTION failures only — a broad
+            // Throwable here once converted a phpredis TypeError into a
+            // fake outage and refused every valid DLR; a coding bug must
+            // stay a loud 500, not a quiet 403.
+            throw WebhookRejected::replayCacheUnavailable();
+        }
+
+        return match ($claim) {
+            NonceClaim::First => $spend,
+            // Refused, never "accepted": nobody knows yet whether it will be taken. The gateway tries again.
+            NonceClaim::Running => throw WebhookRejected::stillRunning(),
+            NonceClaim::Taken => throw $replay(),
+        };
+    }
+
+    private function verifySecretHeader(Request $request, ?WebhookCredential $credential, string $headerName): null
     {
         if ($headerName === '') {
             throw new \LogicException('secret_header requires the header name as its second middleware parameter.');
@@ -121,9 +179,12 @@ final class VerifyWebhookSecret
         if (! hash_equals($storedHash, hash('sha256', $presented))) {
             throw WebhookRejected::secretRejected('secret_mismatch');
         }
+
+        return null; // nothing to spend: this surface touches no Redis
     }
 
-    private function verifyBodyHmac(Request $request, ?WebhookCredential $credential): void
+    /** @return array{0: string, 1: string} what this request spends: company and nonce */
+    private function verifyBodyHmac(Request $request, ?WebhookCredential $credential): array
     {
         $secret = $credential?->hmac_secret;
 
@@ -165,26 +226,7 @@ final class VerifyWebhookSecret
             throw new \LogicException('Webhook credential row carries no tenant id; RLS should make this impossible.');
         }
 
-        try {
-            $firstUse = $this->replayGuard->firstUse($tenantId, $nonce);
-        } catch (\RedisException $e) {
-            // phpredis's connection failure class — the ONLY client this
-            // stack runs (config/database.php pins REDIS_CLIENT=phpredis;
-            // a Predis alternative isn't installed, so catching its
-            // exception class would be dead code referencing a missing
-            // symbol).
-            // Ruling, decision 3 (filed interpretation): unverifiable-for-
-            // replay is REFUSED, never waved through; the gateway's retry
-            // carries availability. CONNECTION failures only — a broad
-            // Throwable here once converted a phpredis TypeError into a
-            // fake outage and refused every valid DLR; a coding bug must
-            // stay a loud 500, not a quiet 403.
-            throw WebhookRejected::replayCacheUnavailable();
-        }
-
-        if (! $firstUse) {
-            throw WebhookRejected::secretRejected('nonce_replayed');
-        }
+        return $this->claim([$tenantId, $nonce], static fn (): WebhookRejected => WebhookRejected::secretRejected('nonce_replayed'));
     }
 
     /**
@@ -192,8 +234,10 @@ final class VerifyWebhookSecret
      * secret_header (configured row → segment presence → digest compare); the
      * replay control runs ONLY after the secret verifies, so an attacker
      * without the secret cannot burn a gateway's replay entries.
+     *
+     * @return array{0: string, 1: string} what this request spends: company and nonce
      */
-    private function verifyUrlSecret(Request $request, ?WebhookCredential $credential): void
+    private function verifyUrlSecret(Request $request, ?WebhookCredential $credential): array
     {
         $storedHash = $credential?->header_secret_hash;
 
@@ -217,18 +261,10 @@ final class VerifyWebhookSecret
             throw new \LogicException('Webhook credential row carries no tenant id; RLS should make this impossible.');
         }
 
-        try {
-            // The body's digest is the replay key: a byte-identical callback
-            // within the window is a replay; a NEW status for the same message
-            // is a new body and passes to FR-13's precedence-safe handler.
-            $firstUse = $this->replayGuard->firstUse($tenantId, 'body:'.hash('sha256', $request->getContent()));
-        } catch (\RedisException $e) {
-            throw WebhookRejected::replayCacheUnavailable();
-        }
-
-        if (! $firstUse) {
-            throw WebhookReplayIgnored::withinWindow();
-        }
+        // The body's digest is the replay key: a byte-identical callback
+        // within the window is a replay; a NEW status for the same message
+        // is a new body and passes to FR-13's precedence-safe handler.
+        return $this->claim([$tenantId, 'body:'.hash('sha256', $request->getContent())], WebhookReplayIgnored::withinWindow(...));
     }
 
     private function credentialFor(Request $request): ?WebhookCredential

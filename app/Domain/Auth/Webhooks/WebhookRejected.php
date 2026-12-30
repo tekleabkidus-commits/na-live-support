@@ -46,6 +46,12 @@ final class WebhookRejected extends RuntimeException
         return new self($internalReason, 'webhook.secret_rejected');
     }
 
+    /** The same message is in another request's hands, or in those of one that died: the gateway must try again. */
+    public static function stillRunning(): self
+    {
+        return new self('still_running', 'webhook.replay_still_running');
+    }
+
     public static function replayCacheUnavailable(): self
     {
         return new self('replay_cache_unavailable', 'webhook.replay_cache_unavailable');
