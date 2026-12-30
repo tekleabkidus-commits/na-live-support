@@ -13,14 +13,17 @@ use InvalidArgumentException;
  */
 final class ActionTargets
 {
-    /** action type => key => [table, word for the refusal] */
+    /** [action type, its field, table, word for the refusal] */
     private const NAMED = [
-        'assign' => ['queue_id' => ['queues', 'queue'], 'assignee_id' => ['users', 'person']],
-        'transfer_department' => ['department_id' => ['departments', 'department'], 'queue_id' => ['queues', 'queue']],
-        'escalate' => ['target_id' => ['users', 'person']],
-        'notify' => ['user_ids' => ['users', 'person'], 'role_ids' => ['roles', 'role']],
-        'webhook_out' => ['destination_id' => ['automation_webhook_destinations', 'destination']],
-        'send_macro_reply' => ['macro_id' => ['macros', 'macro']],
+        ['assign', 'queue_id', 'queues', 'queue'],
+        ['assign', 'assignee_id', 'users', 'person'],
+        ['transfer_department', 'department_id', 'departments', 'department'],
+        ['transfer_department', 'queue_id', 'queues', 'queue'],
+        ['escalate', 'target_id', 'users', 'person'],
+        ['notify', 'user_ids', 'users', 'person'],
+        ['notify', 'role_ids', 'roles', 'role'],
+        ['webhook_out', 'destination_id', 'automation_webhook_destinations', 'destination'],
+        ['send_macro_reply', 'macro_id', 'macros', 'macro'],
     ];
 
     /**
@@ -47,10 +50,14 @@ final class ActionTargets
     {
         $named = [];
         foreach (array_filter($actions, 'is_array') as $action) {
-            $type = is_string($action['type'] ?? null) ? $action['type'] : '';
-            foreach (self::NAMED[$type] ?? [] as $field => [$table, $word]) {
+            foreach (self::NAMED as [$type, $field, $table, $word]) {
+                if (($action['type'] ?? null) !== $type) {
+                    continue;
+                }
                 foreach ((array) ($action[$field] ?? []) as $id) {
-                    $named[$table.':'.(is_scalar($id) ? (string) $id : 'not an id')] = [$table, $word, $id];
+                    if ($id !== '' && $id !== null) {
+                        $named[$table.':'.(is_scalar($id) ? (string) $id : 'not an id')] = [$table, $word, $id];
+                    }
                 }
             }
         }
