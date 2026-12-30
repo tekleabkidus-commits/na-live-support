@@ -129,3 +129,25 @@ it('FR-23/§21: the seeder mints the three forms PUBLISHED + three example rules
     expect($seeder->seed($agent))->toBe(['forms' => 0, 'rules' => 0]);
     expect(DB::table('forms')->where('id', $depositId)->value('current_version_id'))->toBe($edited['version_id']);
 });
+
+it('FR-03/FR-23: every seeded example rule passes the rule check, and each of its actions does its work', function (): void {
+    [$tenant, $ticket, $agent] = formScene();
+    app(App\Domain\Org\Seeding\OrganizationSeeder::class)->seed();
+    app(FormSeeder::class)->seed($agent);
+    $rules = DB::table('automation_rules')->orderBy('name')->pluck('id', 'name')->all();
+    expect(array_keys($rules))->toEqualCanonicalizing(array_keys(FormSeeder::exampleRules()));
+
+    foreach ($rules as $name => $ruleId) {
+        /** @var string $definition */
+        $definition = DB::table('automation_rule_revisions')->where('rule_id', $ruleId)->value('definition');
+        $actions = json_decode($definition, true, 16)['actions'];
+        // Saved again as it is, as the editor does it.
+        app(App\Domain\Automation\Rules\RuleWriter::class)->edit($ruleId, ['actions' => $actions], $agent);
+
+        $outcomes = runChain(automationActionScene($tenant, $ticket, $actions), $actions);
+        expect(array_column($outcomes, 'outcome'))->toBe(array_fill(0, count($actions), 'ok'), $name.': '.json_encode($outcomes));
+    }
+    $after = $ticket->refresh();
+    expect($after->getAttribute('priority'))->toBe('high')
+        ->and($after->getAttribute('department_id'))->toBe(DB::table('departments')->where('slug', 'withdrawals')->value('id'));
+});
