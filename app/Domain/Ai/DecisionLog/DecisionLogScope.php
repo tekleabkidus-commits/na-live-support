@@ -132,12 +132,21 @@ final class DecisionLogScope
     }
 
     /**
+     * A merge closes the source, but the work goes on in the ticket it was merged into (Doc 06 FR-20, EC-03): the end is
+     * that of the last ticket of the chain. 32 is the limit of MergeChain; a chain without an end counts as not ended.
+     *
      * @param  literal-string  $as
      * @return literal-string
      */
     private function end(string $as): string
     {
-        return "(CASE WHEN {$as}.status IN ('closed', 'spam') THEN {$as}.last_status_changed_at ELSE 'infinity' END)";
+        return "(CASE WHEN {$as}.merged_into IS NOT NULL THEN coalesce((
+                WITH RECURSIVE chain AS (
+                    SELECT t.status, t.last_status_changed_at, t.merged_into, 1 AS hop FROM tickets t WHERE t.tenant_id = {$as}.tenant_id AND t.id = {$as}.merged_into
+                    UNION ALL
+                    SELECT t.status, t.last_status_changed_at, t.merged_into, chain.hop + 1 FROM chain JOIN tickets t ON t.tenant_id = {$as}.tenant_id AND t.id = chain.merged_into WHERE chain.hop < 32)
+                SELECT CASE WHEN chain.status IN ('closed', 'spam') THEN chain.last_status_changed_at END FROM chain WHERE chain.merged_into IS NULL), 'infinity')
+            WHEN {$as}.status IN ('closed', 'spam') THEN {$as}.last_status_changed_at ELSE 'infinity' END)";
     }
 
     /**

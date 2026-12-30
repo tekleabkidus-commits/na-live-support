@@ -292,6 +292,51 @@ it('a case in a chat that already has an open ticket lasts to the end of that ti
     expect(decisionLogIds($s['tenant'], $viewer))->toBe([$after, ...array_reverse($before)]);
 });
 
+it('a case goes on in the ticket that its ticket was merged into, and ends with that one', function (int $merges) {
+    $s = decisionLogScene();
+    $customer = enforcedCustomer($s['id'], '2026-06-01 10:00:00+00');
+    $chat = anotherConversation($s['id'], 'log-'.Str::random(8), $customer);
+    $id = $chat->identifier();
+    $before = decisionLogTurn($s['id'], $id);
+    $cause = reopenCustomerMessage($s['id'], $id);
+    decisionLogTurn($s['id'], $id, 'rg_override', $cause);
+    [$ticket] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogHandover($id, $cause, $ticket->identifier());
+
+    $actor = grantAllPermissions(User::factory()->create());
+    for ($i = 0; $i < $merges; $i++) {
+        [$next] = inboxTicketRow($s['id'], anotherConversation($s['id'], 'log-'.Str::random(8), $customer), 'open');
+        app(App\Domain\Tickets\Merge\MergeTickets::class)->merge([$ticket->refresh()], $next, $actor);
+        $ticket = $next;
+    }
+    decisionLogTurn($s['id'], $id);
+    $viewer = decisionLogViewer('All');
+    expect(decisionLogIds($s['tenant'], $viewer))->toBe([$before]);
+
+    decisionLogMove($ticket->identifier(), 'resolved', 'closed');
+    $after = decisionLogTurn($s['id'], $id);
+    expect(decisionLogIds($s['tenant'], $viewer))->toBe([$after, $before]);
+})->with(['one merge' => [1], 'a chain of two' => [2]]);
+
+it('a chain of merges without an end keeps the case hidden', function () {
+    $s = decisionLogScene();
+    $customer = enforcedCustomer($s['id'], '2026-06-01 10:00:00+00');
+    $chat = anotherConversation($s['id'], 'log-'.Str::random(8), $customer);
+    $id = $chat->identifier();
+    $before = decisionLogTurn($s['id'], $id);
+    $cause = reopenCustomerMessage($s['id'], $id);
+    decisionLogTurn($s['id'], $id, 'rg_override', $cause);
+    [$ticket] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogHandover($id, $cause, $ticket->identifier());
+    [$other] = inboxTicketRow($s['id'], anotherConversation($s['id'], 'log-'.Str::random(8), $customer), 'open');
+    foreach ([[$ticket, $other], [$other, $ticket]] as [$from, $to]) {
+        DB::table('tickets')->where('id', $from->identifier())->update(['merged_into' => $to->identifier()]);
+    }
+    decisionLogTurn($s['id'], $id);
+
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$before]);
+});
+
 it('the order in which the queue writes the rows does not matter: the time of the message counts', function () {
     $s = decisionLogScene();
     $chat = decisionLogChat($s['id']);
