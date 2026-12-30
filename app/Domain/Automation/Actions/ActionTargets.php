@@ -50,9 +50,7 @@ final class ActionTargets
             $type = is_string($action['type'] ?? null) ? $action['type'] : '';
             foreach (self::NAMED[$type] ?? [] as $field => [$table, $word]) {
                 foreach ((array) ($action[$field] ?? []) as $id) {
-                    if ($id !== '' && $id !== null) {
-                        $named[$table.':'.(is_scalar($id) ? (string) $id : 'not an id')] = [$table, $word, $id];
-                    }
+                    $named[$table.':'.(is_scalar($id) ? (string) $id : 'not an id')] = [$table, $word, $id];
                 }
             }
         }
