@@ -1093,6 +1093,10 @@ An id in the **address** of a workflow or organization door (26 doors: rules, ke
 macros, fields, forms, departments, queues, teams) is looked up before the rest of the request is read. An unknown one answers
 404 in the one form of C-04, whatever the body says. A personal macro of a colleague is unknown too.
 
+The same holds for the department of an escalation and for each row that an action of a rule names: queue, person, department, role,
+destination and macro. The rule is asked when it is saved. An action may still be saved without a target. A target that was deleted since
+does not stop an edit of the rule that already names it; a new rule cannot name it. Not part of it: a rule that escalates to nobody.
+
 `tests/Isolation/BodyIdDoorsTest.php` asks each door, the ticket doors with the scopes All, Team, Dept and Own, and compares
 the whole content of the company before and after.
 
@@ -1710,12 +1714,31 @@ and knowledge base tests 306 passed, isolation 266, gates 17 of 17, browser 37 (
 
 **Known limits.**
 - The digest counts the "alerts" of yesterday's finished scans as they were; that one number cannot be split by channel.
-- A digest that left a channel out does not say so in its text.
 - An answer that is overtaken by a switch is counted in the daily token quota, but has no row in the decision log.
 - A message that is already in the sending line when the switch goes OFF is still sent.
 - A page that is already open learns of a flip at its next action or when another conversation is opened.
 - The switches know no scope for the web chat alone (D09-N2, below): only the all-channels switch reaches it.
 - The rule editor shows its "AI is unavailable" note for any switch that is off, also one that does not reach the rule.
+
+## THE SUPERVISOR PAGE SAYS WHAT THE CODE DOES (2026-12-30; Doc 09 FR-17, FR-18, FS-01, CLAUDE.md C-03; not a document close-out)
+
+- **A skipped run is called skipped.** The hourly scan looks at the last hour, the pre-score and the digest at
+  yesterday. A run that did not take place under an OFF, or without a provider, is not made up later. Two sentences
+  said "queued, not lost"; now they say this.
+- **A digest that left a channel or bot out says so** under its six bullets.
+- **The anomaly notes** name the comparison the scan makes (the same hour of the last 7 days; for the mood all of the
+  last 7 days), show the hour on the clock of the company, the drop in points, and "appeared (no baseline)" for a new
+  topic. One test lets a real scan write and reads the page, in English and Amharic. The bell entry holds only
+  identifiers and shows none of these values.
+- The digest's note names the one place where it arrives: this page, with a bell entry.
+- Tests: the events-sink test of `SecretsNeverSerializeTest` takes away everything it queued, not only its mails.
+- Run: whole suite 3,516 listed, 3,504 passed, 12 skipped (main `775f6b82` joined, before the commit about the hour,
+  the drop and the new topic). With all commits and main `8692c6c0` joined: AI, automation, knowledge base, isolation
+  and security 1,003 passed, 8 skipped; three more need helpers of other test files and pass only in the whole suite.
+  Browser 34 passed (`ai-backoffice`, `supervisor-scope`, `f1-b8`), on an empty database. `make gates` 17 of 17.
+- **NOT DONE — drawn in B8-S10, not in the code, and asked for by no document:** the comparison with the same weekday
+  over 4 weeks; the email form of the digest; "Mute this scan 2 h"; "View the conversations" of an anomaly; the
+  recurring phrases in an anomaly note.
 
 ## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
 

@@ -60,6 +60,45 @@ it('FR-17/US-05: withdrawal complaints tripling in the last hour vs the same hou
     }
 });
 
+it('FR-17: the page shows what a real scan wrote — a topic that grew, one that is new, the volume and the mood, each with its number and with the hour in the time zone of the company', function (string $locale): void {
+    [, $tenantId, $conversation, , $actor] = supervisorScene();
+    try {
+        for ($d = 1; $d <= 7; $d++) {
+            for ($i = 0; $i < 5; $i++) {
+                classifyRow($tenantId, $conversation->identifier(), 'withdrawals', 0, "date_trunc('hour', clock_timestamp()) - interval '{$d} days 50 minutes'");
+            }
+        }
+        for ($i = 0; $i < 17; $i++) {
+            classifyRow($tenantId, $conversation->identifier(), 'withdrawals', -2, "date_trunc('hour', clock_timestamp()) - interval '30 minutes'");
+        }
+        for ($i = 0; $i < 6; $i++) {
+            classifyRow($tenantId, $conversation->identifier(), 'deposits', -2, "date_trunc('hour', clock_timestamp()) - interval '30 minutes'");
+        }
+        $scan = app(AnomalyScan::class)->run();
+        expect(array_column($scan['alerts'], 'kind'))->toEqualCanonicalizing(['intent', 'intent', 'volume', 'sentiment']);
+
+        // The hour the scan looked at, on the clock of the company (UTC+3, no summer time).
+        $zone = app(App\Support\Settings\SettingsRepository::class)->get('tenant.display_timezone');
+        expect($zone)->toBe('Africa/Addis_Ababa');
+        $since = DB::table('ai_decisions')->where('id', $scan['decision_id'])
+            ->value(DB::raw("to_char((date_trunc('hour', created_at) - interval '1 hour') AT TIME ZONE 'Africa/Addis_Ababa', 'HH24:MI')"));
+
+        grantPermissions($actor, ['ai.decisions.view'], 'Supervisor Page Reader');
+        $actor->forceFill(['locale' => $locale])->save();
+        $page = $this->actingAs($actor->refresh(), 'staff')->get('https://localhost/admin/ai/supervisor')->assertOk();
+        $titles = array_column(array_filter($page->viewData('page')['props']['feed'], fn (array $i): bool => $i['kind'] === 'anomaly'), 'title');
+
+        expect($titles)->toEqualCanonicalizing([
+            __('ai.backoffice.anomaly_intent_title', ['intent' => 'withdrawals', 'pct' => 240, 'since' => $since], $locale),
+            '⚠ '.__('ai.supervisor.anomaly.intent_new', ['intent' => 'deposits', 'since' => $since], $locale),
+            __('ai.backoffice.anomaly_volume_title', ['pct' => 360, 'since' => $since], $locale),
+            __('ai.backoffice.anomaly_sentiment_title', ['drop' => 2, 'since' => $since], $locale),
+        ]);
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+})->with(['en', 'am']);
+
 it('FR-17 sentiment watch: a conversation whose latest classification is very negative becomes ONE feed item per 24 h; a later angry message in the same conversation adds none; spam and mild sentiment add none', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = supervisorScene();
     try {
