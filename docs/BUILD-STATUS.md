@@ -1052,7 +1052,8 @@ one earlier sign-in from the same address: red before, green after. That this ha
 **Tests:** `OutageRetryTest` plays the outages second by second; `LaneTwoWorkersTest` has two workers on one skipped reply (told once, sent
 once, taken out by its id); `LaneSupervisorTest` stops a real worker in the middle of a send that fails. Two tests had the old numbers written down and were changed: in
 `OutboundPipelineTest` the fifth failed send was the last one, now it is the sixth; `LaneRepairTest` walks five waits, not four.
-Evidence: `docs/evidence/reply-retry/`.
+Evidence: `docs/evidence/reply-retry/`. Whole server suite without soak, joined with "A LONG RUN KEEPS ITS LOCK": 3474 listed and run,
+3458 passed, 12 skipped by their own rules, 4 failed because the machine has no PHP `zip`.
 
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 

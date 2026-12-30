@@ -54,7 +54,10 @@ final class DeliveryStateMachine
     /** FR-13's schedule, seconds: 1s, 5s, 30s, 2m, 10m. */
     public const BACKOFF_SECONDS = [1, 5, 30, 120, 600];
 
-    /** FR-13's "retry ×5": the first send and one retry after each wait above, then failed(final). */
+    /**
+     * FR-13's "retry ×5": the first send and one retry after each wait above, then failed(final).
+     * Doc 05 FS-01's "automatic drain on recovery" can add one try per reply, outside this count.
+     */
     public const MAX_SEND_ATTEMPTS = 6;
 
     public function __construct(
