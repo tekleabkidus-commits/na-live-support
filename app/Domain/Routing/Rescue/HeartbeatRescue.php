@@ -52,25 +52,26 @@ final class HeartbeatRescue
 
     /**
      * agent.status_changed: arm on heartbeat loss (only when they hold open tickets), disarm when they are no longer lost.
-     * The event can be old, so the agent's row decides.
+     * The event can be old, or come twice: whether the agent is lost NOW, and since when, says the row.
      */
-    public function onStatusChanged(string $userId, ?string $reason): void
+    public function onStatusChanged(string $eventId, string $userId, string $status, ?string $reason): void
     {
         if ($reason !== 'heartbeat_lost') {
             if ($this->status->isLost($userId)) {
                 return; // the event is old, and the agent lost again
             }
-            foreach ($this->status->isBack($userId) ? $this->flags->agentIsBack($userId) : [] as $ticketId) {
+            // "Away" or "Offline" set by a supervisor brings nobody back: what is flagged stays.
+            foreach ($status === 'online' || $reason !== 'forced' ? $this->flags->agentIsBack($userId, $eventId) : [] as $ticketId) {
                 $this->lists->recomputeTicket($ticketId);
             }
             $this->disarm($userId); // last: it looks once more, so an agent lost again meanwhile keeps the timer
 
             return;
         }
-        if ($this->openTickets($userId) === []) {
-            return;
+        $since = $this->status->lostSince($userId);
+        if ($since !== null && $this->openTickets($userId) !== []) {
+            $this->timers->arm($this->context->tenantId(), self::KIND, $userId, $since + $this->minutes() * 60);
         }
-        $this->timers->arm($this->context->tenantId(), self::KIND, $userId, $this->timers->now() + $this->minutes() * 60);
     }
 
     /**

@@ -233,7 +233,7 @@ it('"the agent is back" waits for the sweep that is writing a flag of theirs', f
 
     try {
         // Without the wait it would read past the flag that is not committed yet, and nobody would end that one.
-        expect(fn () => app(RescueFlags::class)->agentIsBack($scene['agent']->identifier()))->toThrow(QueryException::class, 'lock timeout');
+        expect(fn () => app(RescueFlags::class)->agentIsBack($scene['agent']->identifier(), (string) Illuminate\Support\Str::uuid7()))->toThrow(QueryException::class, 'lock timeout');
     } finally {
         $sweep->rollBack();
         DB::connection('pgsql')->statement('RESET lock_timeout');

@@ -115,19 +115,19 @@ final class RescueFlags
      * The same amendment: the flags of a lost agent end when that agent is back.
      *
      * Ticket by ticket, under the row the sweep holds while it writes a flag: without the wait this would read past
-     * a flag that is not committed yet.
+     * a flag that is not committed yet. Only a flag that is OLDER than the event ends, as in settle().
      *
      * @return list<string> the tickets whose place in the lists has to be read again; also those of an earlier try
      */
-    public function agentIsBack(string $userId): array
+    public function agentIsBack(string $userId, string $eventId): array
     {
         $held = DB::table('tickets')->where('assignee_id', $userId)->whereIn('status', SystemViews::OPEN_FAMILY)->orderBy('id')->pluck('id')->all();
         foreach ($held as $ticketId) {
-            DB::transaction(static function () use ($ticketId, $userId): void {
+            DB::transaction(static function () use ($ticketId, $userId, $eventId): void {
                 $stillTheirs = DB::table('tickets')->where('id', $ticketId)->where('assignee_id', $userId)->lock('FOR NO KEY UPDATE')->exists();
                 if ($stillTheirs) {
                     DB::table('rescue_flags')->where('ticket_id', $ticketId)->where('reason', 'heartbeat_lost')->whereNull('cleared_at')
-                        ->update(['cleared_at' => DB::raw('clock_timestamp()')]);
+                        ->where('id', '<', $eventId)->update(['cleared_at' => DB::raw('clock_timestamp()')]);
                 }
             });
         }

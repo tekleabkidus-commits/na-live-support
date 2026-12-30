@@ -36,9 +36,10 @@ final class RescueConsumer extends OutboxConsumer
         switch ($event->name) {
             case 'agent.status_changed':
                 $userId = $payload['user_id'] ?? null;
-                if (is_string($userId)) {
+                $status = $payload['status'] ?? null;
+                if (is_string($userId) && is_string($status)) {
                     $reason = $payload['reason'] ?? null;
-                    $heartbeat->onStatusChanged($userId, is_string($reason) ? $reason : null);
+                    $heartbeat->onStatusChanged($this->eventId, $userId, $status, is_string($reason) ? $reason : null);
                 }
                 break;
             case 'org.queue.deleted':

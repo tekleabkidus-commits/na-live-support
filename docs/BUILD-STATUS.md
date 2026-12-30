@@ -671,11 +671,12 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
   it is resolved or closed. Before, with automatic return switched off, it stayed. The flag of an orphaned ticket ends when somebody takes the
   ticket, when a supervisor transfers it, and when it is resolved or closed. What happened before the flag does not end it, however late the event
   arrives.
-- **Only a lost agent is rescued** (the browser went silent and nobody chose a status since). An agent who comes back as Away or Offline keeps the
-  tickets, as Doc 07 FR-28 says, and their flags end. When a supervisor sets a lost agent to Away or Offline, no new flag is written; a flag that is there stays,
-  because the agent did nothing.
+- **Only a lost agent is rescued** (Doc 11 FR-16a: the browser went silent, and nobody chose a status since). An agent's own Away or Offline ends the
+  flags, as Online does, and the tickets stay with the agent (Doc 07 FR-28). A supervisor's Away or Offline writes no new flag and returns nothing, but
+  does not end a flag that is there.
 - **A ticket that a lost agent gets** (given to them, also while the sweep is with this agent, or back after an undone merge or spam mark) starts their
-  rescue timer when none is running. An old status event does not stop the timer of an agent who is lost again.
+  rescue timer when none is running. The timer counts from the moment the agent was lost. An event that comes late, or
+  twice, neither moves it nor stops it.
 - **The Rescue list follows the flag at once:** the flag ends before the ticket's lists are read again.
 - **A courtesy hold that ends** leaves a ticket alone that was resolved or closed meanwhile (it keeps its agent, so a new reopening finds them), and
   asks "is the agent back?" once more while it holds the ticket's row.

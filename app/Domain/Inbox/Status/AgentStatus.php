@@ -106,7 +106,16 @@ final class AgentStatus
     /** The same row: did the browser go silent, and nobody chose a status since? Away by choice is not lost (FR-28). */
     public function isLost(string $userId): bool
     {
-        return DB::table('agent_statuses')->where('user_id', $userId)->where('status', 'away')->where('reason', 'heartbeat_lost')->exists();
+        return $this->lostSince($userId) !== null;
+    }
+
+    /** Since when, in epoch seconds of the database (C-11); null when the agent is not lost. */
+    public function lostSince(string $userId): ?int
+    {
+        $since = DB::table('agent_statuses')->where('user_id', $userId)->where('status', 'away')->where('reason', 'heartbeat_lost')
+            ->selectRaw('EXTRACT(EPOCH FROM since)::bigint AS s')->value('s');
+
+        return is_numeric($since) ? (int) $since : null;
     }
 
     /** The same row: Online, or a status that this person chose. "Away" or "Offline" set by a supervisor brings nobody back. */

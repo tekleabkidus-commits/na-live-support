@@ -440,7 +440,7 @@ it('EC-06: the flag ends when the account of the lost agent is switched off', fu
 it('C-09: "the agent is back" repairs the list also when an earlier try ended the flag and then failed', function (): void {
     [, , , $agent, $ticket] = flaggedTicket();
     app(AgentStatus::class)->set($agent, 'online');
-    app(RescueFlags::class)->agentIsBack($agent->identifier()); // the first try got this far
+    app(RescueFlags::class)->agentIsBack($agent->identifier(), relayOutboxRow('agent.status_changed')); // the first try got this far
 
     (new RescueConsumer(relayOutboxRow('agent.status_changed')))->handle(app(HeartbeatRescue::class), app(OrphanRescue::class), app(App\Domain\Routing\Reopen\CourtesyHold::class));
 
@@ -588,3 +588,33 @@ it('FR-16a: an agent who is lost again while "is back" is handled has a flag or 
     expect($lost)->toBeTrue()
         ->and(app(RescueFlags::class)->live($ticket->identifier()) ?? app(RescueTimers::class)->score($tenantId, HeartbeatRescue::KIND, $agent->identifier()))->not->toBeNull();
 })->with(['after the first look' => 'from "agent_statuses"', 'after the flag ended' => 'update "rescue_flags"']);
+
+it('FR-16a: the flag ends for an agent who came back, also when a supervisor sets Away before the event is handled', function (string $chosen): void {
+    [, , $admin, $agent, $ticket] = flaggedTicket();
+    app(AgentStatus::class)->set($agent, $chosen);
+    $back = relayOutboxRow('agent.status_changed');
+    app(AgentStatus::class)->force($admin, $agent->identifier(), 'away');
+    $forced = relayOutboxRow('agent.status_changed');
+
+    statusEvent($back);
+    statusEvent($forced);
+
+    expectOutOfRescue($ticket);
+})->with(['online', 'away']);
+
+it('FR-16a: "lost" that is told again does not move the deadline, and arms nothing for an agent who is back', function (): void {
+    [$tenantId, $payments, , $admin, $agent] = rescueScene();
+    rescueTicketHeldBy($payments, $agent, $admin);
+    heartbeatLost($tenantId, $agent);
+    $lost = relayOutboxRow('agent.status_changed');
+    DB::table('agent_statuses')->where('user_id', $agent->identifier())->update(['since' => DB::raw("clock_timestamp() - interval '9 minutes'")]);
+    $timers = app(RescueTimers::class);
+
+    statusEvent($lost);
+    expect($timers->score($tenantId, HeartbeatRescue::KIND, $agent->identifier()) - $timers->now())->toBeGreaterThan(30)->toBeLessThanOrEqual(60);
+
+    app(AgentStatus::class)->set($agent, 'online');
+    statusEvent(relayOutboxRow('agent.status_changed'));
+    statusEvent($lost);
+    expect($timers->score($tenantId, HeartbeatRescue::KIND, $agent->identifier()))->toBeNull();
+});
