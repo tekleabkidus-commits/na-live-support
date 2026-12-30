@@ -426,7 +426,11 @@ it('outbox:relay recovers BY ITSELF after the queue cache was away: the real pro
 
     // The real Redis stays up; the relay reaches it through a forwarder that this test
     // stops and starts. For the relay that is exactly "the queue cache is away / is back".
-    $port = 16000 + random_int(0, 900);
+    // A port that is free now: the system is asked for one.
+    $probe = stream_socket_server('tcp://127.0.0.1:0');
+    expect($probe)->not->toBeFalse('the system gave no free port');
+    $port = (int) substr((string) strrchr((string) stream_socket_get_name($probe, false), ':'), 1);
+    fclose($probe);
     $forwarder = static function () use ($port): Process {
         $process = new Process(['php', base_path('tests/Support/Network/tcp-relay.php'), (string) $port, (string) config('database.redis.durable.host'), (string) config('database.redis.durable.port')]);
         $process->start();

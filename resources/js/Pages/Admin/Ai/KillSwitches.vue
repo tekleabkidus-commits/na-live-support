@@ -61,6 +61,7 @@ function fill(template: string | undefined, vars: Record<string, string | number
     return out;
 }
 const grid = ref<Row[]>(props.grid);
+const audit = ref(props.audit ?? []);
 const confirming = ref<{
     surface: string;
     channel: string | null;
@@ -129,6 +130,26 @@ function state(
         (r) => r.surface === surface && r.channel === channel && r.endpoint_ref === endpoint_ref,
     );
 }
+// FR-18: a wider switch that is OFF covers this cell too — the all-channels switch first, then the channel's.
+function wider(
+    surface: string,
+    channel: string | null,
+    endpoint_ref: string | null,
+): Row | undefined {
+    if (channel === null) return undefined;
+    const covering = [state(surface, null, null)];
+    if (endpoint_ref !== null) covering.push(state(surface, channel, null));
+    return covering.find((r) => r?.is_off);
+}
+function isOff(surface: string, channel: string | null, endpoint_ref: string | null): boolean {
+    return !!(
+        state(surface, channel, endpoint_ref)?.is_off || wider(surface, channel, endpoint_ref)
+    );
+}
+const confirmingWider = computed(() => {
+    const c = confirming.value;
+    return c ? wider(c.surface, c.channel, c.endpoint_ref) : undefined;
+});
 const offRows = computed(() => grid.value.filter((r) => r.is_off));
 function scopeLabel(r: { channel: string | null; endpoint_ref: string | null }): string {
     if (r.endpoint_ref)
@@ -167,15 +188,19 @@ async function confirmFlip(): Promise<void> {
     if (!confirming.value) return;
     busy.value = true;
     try {
-        const r = await adminCall<{ grid: Row[] }>('/admin/ai/kill-switches/flip', {
-            surface: confirming.value.surface,
-            channel: confirming.value.channel,
-            endpoint_ref: confirming.value.endpoint_ref,
-            off: confirming.value.off,
-            reason: reason.value || null,
-            confirm: true,
-        });
+        const r = await adminCall<{ grid: Row[]; audit: typeof audit.value }>(
+            '/admin/ai/kill-switches/flip',
+            {
+                surface: confirming.value.surface,
+                channel: confirming.value.channel,
+                endpoint_ref: confirming.value.endpoint_ref,
+                off: confirming.value.off,
+                reason: reason.value || null,
+                confirm: true,
+            },
+        );
         grid.value = r.grid;
+        audit.value = r.audit;
         message.value = '';
     } catch (e) {
         message.value = (e as Error).message;
@@ -267,9 +292,7 @@ const others = (c: { surface: string; label: string }): string =>
                                 <button
                                     type="button"
                                     role="switch"
-                                    :aria-checked="
-                                        !(state(s, c.channel, c.endpoint_ref)?.is_off ?? false)
-                                    "
+                                    :aria-checked="!isOff(s, c.channel, c.endpoint_ref)"
                                     :aria-label="(t['surface_' + s] ?? s) + ' · ' + c.label"
                                     :data-testid="
                                         'switch-' +
@@ -281,8 +304,8 @@ const others = (c: { surface: string; label: string }): string =>
                                     "
                                     class="ks-sw"
                                     :class="{
-                                        on: !(state(s, c.channel, c.endpoint_ref)?.is_off ?? false),
-                                        off: state(s, c.channel, c.endpoint_ref)?.is_off,
+                                        on: !isOff(s, c.channel, c.endpoint_ref),
+                                        off: isOff(s, c.channel, c.endpoint_ref),
                                     }"
                                     :disabled="busy"
                                     @click="ask(s, c)"
@@ -290,7 +313,7 @@ const others = (c: { surface: string; label: string }): string =>
                                     <span class="ks-track" aria-hidden="true"><i></i></span>
                                 </button>
                                 <span
-                                    v-if="state(s, c.channel, c.endpoint_ref)?.is_off"
+                                    v-if="isOff(s, c.channel, c.endpoint_ref)"
                                     class="ks-swl ks-swl-off"
                                     >{{ t.off_label }}</span
                                 >
@@ -308,6 +331,17 @@ const others = (c: { surface: string; label: string }): string =>
                                             actor:
                                                 state(s, c.channel, c.endpoint_ref)
                                                     ?.flipped_by_name ?? '—',
+                                        })
+                                    }}
+                                </span>
+                                <span
+                                    v-if="wider(s, c.channel, c.endpoint_ref)"
+                                    class="ks-offsince"
+                                    :data-testid="'wider-' + s"
+                                >
+                                    {{
+                                        fill(t.off_wider, {
+                                            scope: scopeLabel(wider(s, c.channel, c.endpoint_ref)!),
                                         })
                                     }}
                                 </span>
@@ -395,14 +429,14 @@ const others = (c: { surface: string; label: string }): string =>
                 <b>{{ t.audit_title }}</b>
                 <span class="ai-vchip">{{ t.audit_class }}</span>
             </div>
-            <div v-for="(a, i) in audit ?? []" :key="i" class="ks-arow">
+            <div v-for="(a, i) in audit" :key="i" class="ks-arow">
                 <span class="ks-aw"
                     >{{ t['surface_' + a.surface] ?? a.surface }} · {{ a.scope }} →
                     {{ a.off ? t.off_label : t.on_label }}</span
                 >
                 <span class="ks-at">{{ a.at }} · {{ a.actor }}</span>
             </div>
-            <p v-if="!(audit ?? []).length" class="ks-cs">{{ t.audit_empty }}</p>
+            <p v-if="!audit.length" class="ks-cs">{{ t.audit_empty }}</p>
             <p class="ks-cs ks-scope-note">{{ t.audit_note }}</p>
         </section>
 
@@ -440,7 +474,13 @@ const others = (c: { surface: string; label: string }): string =>
                         })
                     }}
                 </div>
-                <p>{{ confirming.off ? t.confirm_off_body : t.confirm_on_body }}</p>
+                <!-- under a wider OFF nothing resumes yet: the dialog says that, never the promise -->
+                <p v-if="confirmingWider" data-testid="ks-confirm-wider">
+                    {{ fill(t.off_wider, { scope: scopeLabel(confirmingWider) }) }}
+                </p>
+                <p v-if="confirming.off || !confirmingWider">
+                    {{ confirming.off ? t.confirm_off_body : t.confirm_on_body }}
+                </p>
                 <label class="block text-xs">
                     <span class="ai-lab">{{ t.reason }}</span>
                     <input v-model="reason" data-testid="killswitch-reason" class="ai-in" />

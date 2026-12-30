@@ -914,6 +914,15 @@ it('FR-20 (third review, S4): a draft save that names the key of a reply is not 
     $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $text, 'unless_sent' => 'fixture-key-s4'])->assertOk();
     expect(composerDraft($this, $actor, $conversation))->toBeNull('the text of a reply that was sent is a draft again');
 
+    // The page typed on, that state was saved, and it was taken back: it goes as well. Another
+    // text (written in another tab) is not the page's to clear.
+    foreach (['It is on its way to you. And' => null, 'Something else.' => 'Something else.'] as $row => $left) {
+        $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $row])->assertOk();
+        $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $text, 'unless_sent' => 'fixture-key-s4', 'stale_draft' => 'It is on its way to you. And'])
+            ->assertOk()->assertJsonPath('sent', true);
+        expect(composerDraft($this, $actor, $conversation))->toBe($left);
+    }
+
     // A key the server does not know (the reply never arrived): the draft IS stored.
     $this->actingAs($actor, 'staff')->patchJson($door, ['body' => 'Never arrived.', 'unless_sent' => 'fixture-key-unknown'])->assertOk();
     expect(composerDraft($this, $actor, $conversation))->toBe('Never arrived.');

@@ -1,0 +1,314 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+WORKER NOTES
+first queued-its-leaf
+first leaf-ran
+second queued-its-leaf
+second leaf-ran
+third queued-its-leaf
+third leaf-ran
+fourth queued-its-leaf
+fourth leaf-ran
+
+OUT
+  2026-12-29 23:25:03 Tests\Support\Redis\QueuesAnotherJob ........... RUNNING
+  2026-12-29 23:25:03 Tests\Support\Redis\QueuesAnotherJob ...... 13.84ms DONE
+  2026-12-29 23:25:03 Tests\Support\Redis\WritesALine ................ RUNNING
+  2026-12-29 23:25:03 Tests\Support\Redis\WritesALine ............ 2.35ms DONE
+  2026-12-29 23:25:09 Tests\Support\Redis\QueuesAnotherJob ........... RUNNING
+  2026-12-29 23:25:09 Tests\Support\Redis\QueuesAnotherJob ....... 4.54ms DONE
+  2026-12-29 23:25:09 Tests\Support\Redis\WritesALine ................ RUNNING
+  2026-12-29 23:25:09 Tests\Support\Redis\WritesALine ............ 2.35ms DONE
+  2026-12-29 23:25:10 Tests\Support\Redis\QueuesAnotherJob ........... RUNNING
+  2026-12-29 23:25:10 Tests\Support\Redis\QueuesAnotherJob ....... 3.48ms DONE
+  2026-12-29 23:25:10 Tests\Support\Redis\WritesALine ................ RUNNING
+  2026-12-29 23:25:10 Tests\Support\Redis\WritesALine ............ 2.84ms DONE
+
+WEBHOOK ANSWERS while away: 500 500 | after the cache came back: 202+job 202+job 202+job 202+job 202+job 202+job 202+job 202+job 202+job 202+job
+FIRST WEBHOOK after a break that the idle server did not see: 202, jobs added: 1
+WEBHOOK after a SILENT break: 202 after 2.0 s, jobs added: 1
+
+SLOW-CACHE WORKER NOTES
+warm
+once
+
+   FAIL  Tests\Integration\RedisClientRenewsTest
+  ✓ it works again by itself after the server was away, in the same pro… 2.18s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.85s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.74s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.74s  
+  ✓ it works again by itself after the server was away, in the same pro… 1.06s  
+  ✓ it NEVER sends a failed call a second time: the server carried it o… 0.26s  
+  ✓ it NEVER sends a failed call a second time: the server carried it o… 0.26s  
+  ✓ it every Redis connection of the application is of the renewing kin… 0.04s  
+  ✓ it HORIZON works again by itself after the queue cache was away: t… 10.34s  
+  ✓ it a WEB WORKER (Octane) queues the Telegram webhook again by itse… 11.55s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.46s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.08s  
+  ⨯ it gives a real command the full minute for its answer on every Red… 0.04s  
+  ⨯ it never turns an empty or zero time limit into a limit of zero, wh… 0.03s  
+  ⨯ it never turns an empty or zero time limit into a limit of zero, wh… 0.03s  
+  ⨯ it never turns an empty or zero time limit into a limit of zero, wh… 0.03s  
+  ⨯ it never turns an empty or zero time limit into a limit of zero, wh… 0.03s  
+  ⨯ it never turns an empty or zero time limit into a limit of zero, wh… 0.04s  
+  ✓ it keeps a time limit that is a real number of seconds               0.03s  
+  ⨯ it over TLS a cache that is slow for seven seconds costs time, not…  7.23s  
+  ⨯ it over TLS a cache that is slow for seven seconds costs time, not…  7.17s  
+  ⨯ it over TLS a cache that is slow for seven seconds costs time, not…  7.17s  
+  ⨯ it over TLS a cache that is slow for seven seconds costs time, not…  7.10s  
+  ⨯ it a client that is gone is not opened once more only to close it    2.07s  
+  ✓ it nothing in the application waits on Redis in a blocking command…  0.09s  
+  ✓ it the queue does not pop in a blocking way: block_for is not set,…  0.03s  
+  ✓ it the short time limit is for the PING only: after it a real comma… 0.05s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.46s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.46s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.46s  
+  ✓ it an answer that arrives for a question nobody waits for any more…  0.76s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.06s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.07s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.67s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.46s  
+  ⨯ it WATCH: the same when the server is there and a new client was ma… 1.46s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.06s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.05s  
+  ✓ it a connection that was given NO read time limit works after the P… 0.05s  
+  ✓ it a job that may be tried ONCE still runs when the queue cache is… 13.67s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it gives a real command…   
+  volatile: time to open
+Failed asserting that 2.0 is identical to 10.0.
+
+  at tests/Integration/RedisClientRenewsTest.php:538
+    534▕ }
+    535▕ 
+    536▕ it('gives a real command the full minute for its answer on every Redis connection, and ten seconds to open one', function (): void {
+    537▕     foreach (redisTimeLimitsWith('REDIS_READ_TIMEOUT', null) as $name => [$open, $answer]) {
+  ➜ 538▕         expect($open)->toBe(10.0, "{$name}: time to open")
+    539▕             ->and($answer)->toBe(60.0, "{$name}: time for an answer");
+    540▕     }
+    541▕ 
+    542▕     // Horizon's own connection is a copy of `durable`.
+
+  1   tests/Integration/RedisClientRenewsTest.php:538
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it never turns an empty…   
+  volatile with REDIS_CONNECT_TIMEOUT='0'
+Failed asserting that 0.0 is identical to 10.0.
+
+  at tests/Integration/RedisClientRenewsTest.php:554
+    550▕     foreach (redisTimeLimitsWith('REDIS_READ_TIMEOUT', $value) as $name => [, $answer]) {
+    551▕         expect($answer)->toBe(60.0, "{$name} with REDIS_READ_TIMEOUT='{$value}'");
+    552▕     }
+    553▕     foreach (redisTimeLimitsWith('REDIS_CONNECT_TIMEOUT', $value) as $name => [$open]) {
+  ➜ 554▕         expect($open)->toBe(10.0, "{$name} with REDIS_CONNECT_TIMEOUT='{$value}'");
+    555▕     }
+    556▕ })->with(['0', '', '0.0', '-1', 'abc']);
+    557▕ 
+    558▕ it('keeps a time limit that is a real number of seconds', function (): void {
+
+  1   tests/Integration/RedisClientRenewsTest.php:554
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it never turns an empty…   
+  volatile with REDIS_CONNECT_TIMEOUT=''
+Failed asserting that 0.0 is identical to 10.0.
+
+  at tests/Integration/RedisClientRenewsTest.php:554
+    550▕     foreach (redisTimeLimitsWith('REDIS_READ_TIMEOUT', $value) as $name => [, $answer]) {
+    551▕         expect($answer)->toBe(60.0, "{$name} with REDIS_READ_TIMEOUT='{$value}'");
+    552▕     }
+    553▕     foreach (redisTimeLimitsWith('REDIS_CONNECT_TIMEOUT', $value) as $name => [$open]) {
+  ➜ 554▕         expect($open)->toBe(10.0, "{$name} with REDIS_CONNECT_TIMEOUT='{$value}'");
+    555▕     }
+    556▕ })->with(['0', '', '0.0', '-1', 'abc']);
+    557▕ 
+    558▕ it('keeps a time limit that is a real number of seconds', function (): void {
+
+  1   tests/Integration/RedisClientRenewsTest.php:554
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it never turns an empty…   
+  volatile with REDIS_CONNECT_TIMEOUT='0.0'
+Failed asserting that 0.0 is identical to 10.0.
+
+  at tests/Integration/RedisClientRenewsTest.php:554
+    550▕     foreach (redisTimeLimitsWith('REDIS_READ_TIMEOUT', $value) as $name => [, $answer]) {
+    551▕         expect($answer)->toBe(60.0, "{$name} with REDIS_READ_TIMEOUT='{$value}'");
+    552▕     }
+    553▕     foreach (redisTimeLimitsWith('REDIS_CONNECT_TIMEOUT', $value) as $name => [$open]) {
+  ➜ 554▕         expect($open)->toBe(10.0, "{$name} with REDIS_CONNECT_TIMEOUT='{$value}'");
+    555▕     }
+    556▕ })->with(['0', '', '0.0', '-1', 'abc']);
+    557▕ 
+    558▕ it('keeps a time limit that is a real number of seconds', function (): void {
+
+  1   tests/Integration/RedisClientRenewsTest.php:554
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it never turns an empty…   
+  volatile with REDIS_CONNECT_TIMEOUT='-1'
+Failed asserting that -1.0 is identical to 10.0.
+
+  at tests/Integration/RedisClientRenewsTest.php:554
+    550▕     foreach (redisTimeLimitsWith('REDIS_READ_TIMEOUT', $value) as $name => [, $answer]) {
+    551▕         expect($answer)->toBe(60.0, "{$name} with REDIS_READ_TIMEOUT='{$value}'");
+    552▕     }
+    553▕     foreach (redisTimeLimitsWith('REDIS_CONNECT_TIMEOUT', $value) as $name => [$open]) {
+  ➜ 554▕         expect($open)->toBe(10.0, "{$name} with REDIS_CONNECT_TIMEOUT='{$value}'");
+    555▕     }
+    556▕ })->with(['0', '', '0.0', '-1', 'abc']);
+    557▕ 
+    558▕ it('keeps a time limit that is a real number of seconds', function (): void {
+
+  1   tests/Integration/RedisClientRenewsTest.php:554
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it never turns an empty…   
+  volatile with REDIS_CONNECT_TIMEOUT='abc'
+Failed asserting that 0.0 is identical to 10.0.
+
+  at tests/Integration/RedisClientRenewsTest.php:554
+    550▕     foreach (redisTimeLimitsWith('REDIS_READ_TIMEOUT', $value) as $name => [, $answer]) {
+    551▕         expect($answer)->toBe(60.0, "{$name} with REDIS_READ_TIMEOUT='{$value}'");
+    552▕     }
+    553▕     foreach (redisTimeLimitsWith('REDIS_CONNECT_TIMEOUT', $value) as $name => [$open]) {
+  ➜ 554▕         expect($open)->toBe(10.0, "{$name} with REDIS_CONNECT_TIMEOUT='{$value}'");
+    555▕     }
+    556▕ })->with(['0', '', '0.0', '-1', 'abc']);
+    557▕ 
+    558▕ it('keeps a time limit that is a real number of seconds', function (): void {
+
+  1   tests/Integration/RedisClientRenewsTest.php:554
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it over TLS a cache tha…   
+  failed after 5.0 s
+Failed asserting that two strings are identical.
+  -'ok'
+  +'Redis::connect(): SSL: Handshake timed out'
+  
+
+  at tests/Integration/RedisClientRenewsTest.php:635
+    631▕             $said = $e->getMessage();
+    632▕         }
+    633▕         $waited = (hrtime(true) - $began) / 1e9;
+    634▕ 
+  ➜ 635▕         expect($said)->toBe('ok', sprintf('failed after %.1f s', $waited))
+    636▕             ->and($waited)->toBeGreaterThan(5.0, 'the server was not slow: this proves nothing')
+    637▕             ->and((int) $connection->get($key))->toBe($how === 'a process that has no connection yet' ? 1 : 2, 'carried out once');
+    638▕         $connection->del($key);
+    639▕     });
+
+  1   tests/Integration/RedisClientRenewsTest.php:635
+  2   tests/Integration/RedisClientRenewsTest.php:591
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it over TLS a cache tha…   
+  failed after 5.0 s
+Failed asserting that two strings are identical.
+  -'ok'
+  +'Redis::connect(): SSL: Handshake timed out'
+  
+
+  at tests/Integration/RedisClientRenewsTest.php:635
+    631▕             $said = $e->getMessage();
+    632▕         }
+    633▕         $waited = (hrtime(true) - $began) / 1e9;
+    634▕ 
+  ➜ 635▕         expect($said)->toBe('ok', sprintf('failed after %.1f s', $waited))
+    636▕             ->and($waited)->toBeGreaterThan(5.0, 'the server was not slow: this proves nothing')
+    637▕             ->and((int) $connection->get($key))->toBe($how === 'a process that has no connection yet' ? 1 : 2, 'carried out once');
+    638▕         $connection->del($key);
+    639▕     });
+
+  1   tests/Integration/RedisClientRenewsTest.php:635
+  2   tests/Integration/RedisClientRenewsTest.php:591
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it over TLS a cache tha…   
+  failed after 5.0 s
+Failed asserting that two strings are identical.
+  -'ok'
+  +'Redis::connect(): SSL: Handshake timed out'
+  
+
+  at tests/Integration/RedisClientRenewsTest.php:635
+    631▕             $said = $e->getMessage();
+    632▕         }
+    633▕         $waited = (hrtime(true) - $began) / 1e9;
+    634▕ 
+  ➜ 635▕         expect($said)->toBe('ok', sprintf('failed after %.1f s', $waited))
+    636▕             ->and($waited)->toBeGreaterThan(5.0, 'the server was not slow: this proves nothing')
+    637▕             ->and((int) $connection->get($key))->toBe($how === 'a process that has no connection yet' ? 1 : 2, 'carried out once');
+    638▕         $connection->del($key);
+    639▕     });
+
+  1   tests/Integration/RedisClientRenewsTest.php:635
+  2   tests/Integration/RedisClientRenewsTest.php:591
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it over TLS a cache tha…   
+  failed after 2.0 s
+Failed asserting that two strings are identical.
+  -'ok'
+  +'Redis::connect(): SSL: Handshake timed out'
+  
+
+  at tests/Integration/RedisClientRenewsTest.php:635
+    631▕             $said = $e->getMessage();
+    632▕         }
+    633▕         $waited = (hrtime(true) - $began) / 1e9;
+    634▕ 
+  ➜ 635▕         expect($said)->toBe('ok', sprintf('failed after %.1f s', $waited))
+    636▕             ->and($waited)->toBeGreaterThan(5.0, 'the server was not slow: this proves nothing')
+    637▕             ->and((int) $connection->get($key))->toBe($how === 'a process that has no connection yet' ? 1 : 2, 'carried out once');
+    638▕         $connection->del($key);
+    639▕     });
+
+  1   tests/Integration/RedisClientRenewsTest.php:635
+  2   tests/Integration/RedisClientRenewsTest.php:591
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it a client that is gon…   
+  Failed asserting that 3 is identical to 2.
+
+  at tests/Integration/RedisClientRenewsTest.php:658
+    654▕         touch($switch.'.deaf');
+    655▕         usleep(400_000);
+    656▕         unlink($switch.'.deaf');
+    657▕         $now(110.0);
+  ➜ 658▕         expect($connection->get($key))->toBe('x')->and($made())->toBe(2);
+    659▕ 
+    660▕         $connection->del($key);
+    661▕     });
+    662▕ });
+
+  1   tests/Integration/RedisClientRenewsTest.php:658
+  2   tests/Integration/RedisClientRenewsTest.php:791
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it WATCH: the same when…   
+  Exception "RedisException" not thrown.
+
+  at tests/Integration/RedisClientRenewsTest.php:1044
+    1040▕             $connection->transaction(static function ($redis) use ($key, &$ran): void {
+    1041▕                 $ran = true;
+    1042▕                 $redis->incr($key);
+    1043▕             });
+  ➜ 1044▕         })->toThrow(RedisException::class, App\Support\Redis\RenewingPhpRedisConnection::WATCH_LOST);
+    1045▕         expect($ran)->toBeFalse()->and((int) $connection->get($key))->toBe(1, 'the transaction ran without its guard');
+    1046▕ 
+    1047▕         // The refusal ends it: watch, look and write again works.
+    1048▕         $connection->watch($key);
+
+  1   tests/Integration/RedisClientRenewsTest.php:1044
+  2   tests/Integration/RedisClientRenewsTest.php:791
+
+
+  Tests:    12 failed, 31 passed (188 assertions)
+  Duration: 88.93s
+

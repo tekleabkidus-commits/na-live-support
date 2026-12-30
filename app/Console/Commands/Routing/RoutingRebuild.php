@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands\Routing;
 
+use App\Console\Concerns\ResolvesTenantOption;
 use App\Domain\Routing\Capacity\AssignmentStats;
 use App\Domain\Routing\Pipeline\PositionInQueue;
 use App\Domain\Routing\Waiting\WaitingSets;
@@ -12,17 +13,21 @@ use Illuminate\Console\Command;
 /**
  * Doc 11 FS-01 — rebuild routing state from DB truth. Step 4: the assignment counters
  * (agent_assignment_stats from tickets). Step 6 adds the waiting ZSETs and RR pointers.
- * Runs for the BOUND tenant (the consistency-command pattern: capture-and-restore the
- * caller's binding is the caller's job — tests bind, ops binds via --tenant at step 6).
+ * One company at a time, named with --tenant (Doc 01 T-05, binding 4 of 4). After a loss of
+ * Redis it is run once for each company.
  */
 final class RoutingRebuild extends Command
 {
-    protected $signature = 'routing:rebuild';
+    use ResolvesTenantOption;
 
-    protected $description = 'Doc 11 FS-01: rebuild agent_assignment_stats (and, from step 6, the waiting ZSETs) from database truth for the bound tenant';
+    protected $signature = 'routing:rebuild {--tenant= : The company whose routing state to rebuild}';
+
+    protected $description = 'Doc 11 FS-01: rebuild agent_assignment_stats (and, from step 6, the waiting ZSETs) from database truth for one company';
 
     public function handle(AssignmentStats $stats, WaitingSets $waiting, PositionInQueue $position, \App\Domain\Routing\Temporary\ExpiryZset $expiry, \App\Domain\Routing\Estimator\Counters $counters, \App\Domain\Routing\Rescue\RescueTimers $rescue, \App\Domain\Routing\Rescue\HeartbeatRescue $heartbeat, \App\Support\Tenancy\TenantContext $context): int
     {
+        $this->bindTenantFromOption();
+
         $n = $stats->rebuild();
         $this->info(sprintf('routing:rebuild — %d agent counter(s) recomputed from tickets', $n));
         // FS-01: the waiting sets REPLACED from tickets with the engine's own score; RR pointers

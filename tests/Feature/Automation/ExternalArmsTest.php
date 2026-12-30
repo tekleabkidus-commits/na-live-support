@@ -53,7 +53,10 @@ it('webhook_out: names a destination BY ID from the allowlist, queues a signed d
         ['type' => 'webhook_out', 'destination_id' => $live],
         ['type' => 'add_note', 'body' => 'after the webhooks'],
     ];
-    $executionId = automationActionScene($tenant, $ticket, $actions);
+    // Saved with a destination that exists; gone when the rule runs.
+    $saved = $actions;
+    $saved[0]['destination_id'] = $live;
+    $executionId = automationActionScene($tenant, $ticket, $saved);
     $outcomes = runChain($executionId, $actions);
 
     expect($outcomes[0]['reason'])->toBe('unknown_destination')
@@ -146,7 +149,10 @@ it('notify: resolves users + role members from row truth, requires a REGISTERED 
         ['type' => 'notify', 'user_ids' => [(string) Illuminate\Support\Str::uuid7()]],
         ['type' => 'add_note', 'body' => 'after the notifies'],
     ];
-    $executionId = automationActionScene($tenant, $ticket, $actions);
+    // Saved with people who exist; two of them gone when the rule runs.
+    $saved = $actions;
+    $saved[0]['user_ids'][1] = $saved[2]['user_ids'][0] = $agentA->identifier();
+    $executionId = automationActionScene($tenant, $ticket, $saved);
     $outcomes = runChain($executionId, $actions);
 
     expect($outcomes[0]['outcome'])->toBe('ok')

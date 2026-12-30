@@ -87,6 +87,78 @@ test('AC-08 bannered + FR-18 grid: no banner while on; flip chatbot/telegram OFF
     await expect(page.getByTestId('ai-killswitch-banner')).toHaveCount(0);
 });
 
+test('FR-18: the grid shows what is true — under the all-channels OFF the Telegram cell is off too and names the switch that does it, its dialog makes no promise, and the recent activity is there without a reload', async ({
+    page,
+}) => {
+    await login(page);
+    await page.goto('/admin/ai/kill-switches');
+    const all = page.getByTestId('switch-chatbot-all-all');
+    const telegram = page.getByTestId('switch-chatbot-telegram-all');
+    const other = page.getByTestId('switch-copilot-telegram-all');
+    const flip = async (): Promise<void> => {
+        await all.click();
+        await page.getByTestId('killswitch-confirm-yes').click();
+    };
+    await expect(telegram).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('wider-chatbot')).toHaveCount(0);
+    await flip();
+    try {
+        await expect(all).toHaveAttribute('aria-checked', 'false');
+        await expect(telegram).toHaveAttribute('aria-checked', 'false');
+        await expect(page.getByTestId('wider-chatbot').first()).toHaveText(
+            /OFF by the switch “All channels”/,
+        );
+        await expect(other).toHaveAttribute('aria-checked', 'true');
+        await expect(page.getByTestId('ks-audit').locator('.ks-arow').first()).toContainText(
+            /Chatbot · .* → OFF/i,
+        );
+        await telegram.click();
+        await expect(page.getByTestId('ks-confirm-wider')).toContainText('All channels');
+        await page.getByTestId('killswitch-confirm').getByText('Cancel').click();
+    } finally {
+        await flip();
+        await expect(all).toHaveAttribute('aria-checked', 'true');
+    }
+    await expect(telegram).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('wider-chatbot')).toHaveCount(0);
+});
+
+test('FR-17/FR-18: under a digest that left a channel or bot out the page says so, and under a full one it does not', async ({
+    page,
+}) => {
+    await login(page);
+    // The digest is written at night; its content on the server is proven in SwitchesObeyedTest.
+    let leftOut = true;
+    await page.route('**/admin/ai/supervisor', async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(
+            /(<script data-page="app" type="application\/json">)(.*?)(<\/script>)/s,
+            (_, before: string, json: string, after: string) => {
+                const data = JSON.parse(json);
+                data.props.digest = {
+                    at: '2026-01-01 04:10:00+00',
+                    bullets: ['- 1', '- 2', '- 3', '- 4', '- 5', '- 6'],
+                    language: 'en',
+                    source: 'template',
+                    left_out: leftOut,
+                };
+
+                return before + JSON.stringify(data).replace(/</g, '\\u003c') + after;
+            },
+        );
+        await route.fulfill({ response, body });
+    });
+    const open = async (): Promise<void> => {
+        await page.goto('/admin/ai/supervisor');
+        await expect(page.getByTestId('sv-digest-bullets').locator('li')).toHaveCount(6);
+    };
+    await open();
+    await expect(page.getByTestId('sv-digest-left-out')).toHaveText(/are not counted here/);
+    leftOut = false;
+    await open();
+    await expect(page.getByTestId('sv-digest-left-out')).toHaveCount(0);
+});
+
 test('FR-11/BR-07 UI: publish stays disabled until a simulation of these exact values ran; the simulation renders as a text table with deltas', async ({
     page,
 }) => {

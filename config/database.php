@@ -5,6 +5,19 @@ declare(strict_types=1);
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+/*
+| The time limits of a Redis connection, in seconds (ADR 0043): to open it, and for an answer.
+| An empty value, zero, a negative number or a word is never taken as "a limit of zero", which
+| Redis clients read as "no limit": the default counts.
+*/
+$redisTimeLimit = static function (string $setting, float $default): float {
+    $seconds = (float) env($setting, $default);
+
+    return $seconds > 0.0 ? $seconds : $default;
+};
+$redisConnectTimeout = $redisTimeLimit('REDIS_CONNECT_TIMEOUT', 10.0);
+$redisReadTimeout = $redisTimeLimit('REDIS_READ_TIMEOUT', 60.0);
+
 return [
 
     /*
@@ -247,6 +260,18 @@ return [
         |
         */
 
+        /*
+        | TIME LIMITS (ADR 0043). A connection is opened within `timeout` seconds or not
+        | at all. Over TLS that includes the handshake, which the server itself must answer:
+        | the limit is well above the few seconds a slow server must survive. An answer may take `read_timeout` seconds: a full minute, because a
+        | server that is slow for some seconds is not dead, and a client that gives up on
+        | it loses the work the server is still doing. The connection that broke without a
+        | word is found by a PING with its own limit of one second, after a quiet time
+        | (RenewingPhpRedisConnection). Nothing here waits on Redis in a blocking command
+        | and the queue's block_for is not set (tests/Integration/RedisClientRenewsTest.php
+        | holds both).
+        */
+
         'volatile' => [
             'url' => env('REDIS_VOLATILE_URL'),
             'scheme' => env('REDIS_VOLATILE_SCHEME'), // `tls` on a managed Valkey (ADR 0028)
@@ -255,6 +280,8 @@ return [
             'password' => env('REDIS_VOLATILE_PASSWORD'),
             'port' => env('REDIS_VOLATILE_PORT', '6379'),
             'database' => '0',
+            'timeout' => $redisConnectTimeout,
+            'read_timeout' => $redisReadTimeout,
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
@@ -269,6 +296,8 @@ return [
             'password' => env('REDIS_DURABLE_PASSWORD'),
             'port' => env('REDIS_DURABLE_PORT', '6380'),
             'database' => '0',
+            'timeout' => $redisConnectTimeout,
+            'read_timeout' => $redisReadTimeout,
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
@@ -288,6 +317,8 @@ return [
             'password' => env('REDIS_VOLATILE_PASSWORD'),
             'port' => env('REDIS_VOLATILE_PORT', '6379'),
             'database' => '0',
+            'timeout' => $redisConnectTimeout,
+            'read_timeout' => $redisReadTimeout,
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),

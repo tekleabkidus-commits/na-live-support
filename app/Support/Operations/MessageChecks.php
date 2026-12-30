@@ -118,7 +118,8 @@ final class MessageChecks
                        AND a.created_at > m.created_at
                        AND a.author_type IN ('ai', 'agent') AND a.kind <> 'note' AND NOT a.is_internal
                        AND coalesce(a.delivery_state, '') NOT IN ('failed_final', 'canceled')
-                       AND coalesce(a.client_idempotency_key, '') NOT LIKE 'unsupported:%') -- "I cannot read this": the handover comes after it
+                       AND coalesce(a.client_idempotency_key, '') NOT LIKE 'unsupported:%' -- "I cannot read this": the handover comes after it
+                       AND coalesce(a.client_idempotency_key, '') NOT LIKE 'rg-override:%') -- a fixed text that promises a person: the handover comes after it
                 OR EXISTS (
                     SELECT 1 FROM ai_decisions d
                      WHERE d.tenant_id = m.tenant_id AND d.conversation_id = m.conversation_id
