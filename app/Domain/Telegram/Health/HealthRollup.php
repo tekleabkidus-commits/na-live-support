@@ -63,11 +63,13 @@ final class HealthRollup
         $downPct = $this->intSetting('telegram.health.down_failure_pct', 50);
 
         $rate = $this->failureRatePct($bot->id);
+        $away = $this->sends->sendsFail('telegram', $bot->id);
 
-        if ($silence?->broken === true || $rate >= $downPct || $this->sends->sendsFail('telegram', $bot->id)) {
+        if ($silence?->broken === true || $rate >= $downPct || $away) {
             return 'down';
         }
-        if (! $answered && ($this->sends->status('telegram', $bot->id) ?? $this->currentStatus($bot->id)) === 'down') {
+        $last = $this->sends->status('telegram', $bot->id) ?? $this->currentStatus($bot->id);
+        if (! $answered && $last === 'down') {
             return 'down';
         }
         if ($rate >= $degradedPct || $silence?->suspicious === true || ! $answered) {
@@ -81,7 +83,8 @@ final class HealthRollup
     public function apply(TelegramBot $bot, string $status): void
     {
         $previous = $this->currentStatus($bot->id);
-        if ($status !== 'down' && $this->sends->sendsFail('telegram', $bot->id)) {
+        $away = $this->sends->sendsFail('telegram', $bot->id);
+        if ($status !== 'down' && $away) {
             return; // since evaluate(): the sends have said "down" and the next poll writes it to the row
         }
         if ($previous === $status) {
