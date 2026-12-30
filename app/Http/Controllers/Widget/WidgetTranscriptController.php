@@ -71,6 +71,7 @@ final class WidgetTranscriptController extends Controller
             ->where('is_internal', false)
             ->where('quarantined', false)
             ->whereNull('deleted_at')
+            ->whereRaw("delivery_state IS DISTINCT FROM 'canceled'") // never sent; the visitor's own rows have no state
             ->orderBy('created_at')->orderBy('id')
             ->get(['created_at', 'author_type', 'author_id', 'kind', 'body', 'media']);
 

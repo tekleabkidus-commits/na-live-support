@@ -80,3 +80,33 @@ it('is rate-limited per visitor by widget.transcript.rate_per_hour (429 problem 
     app(SettingsRepository::class)->set('widget.transcript.mode', 'email', AuditActor::PlatformAdmin, tenantSurface: false);
     widgetClient($key, $token, $cookie)->get('/api/widget/v1/transcript')->assertStatus(404);
 });
+
+it('a reply that was CANCELED was never sent, so the visitor finds it neither in the thread nor in the transcript; staff still see it, and every other reply is there as before', function (): void {
+    [$tenant, , $key, $token, $cookie] = transcriptScene();
+    Queue::fake();
+    widgetClient($key, $token, $cookie)->postJson('/api/widget/v1/messages', ['client_message_id' => 'cm_t9', 'kind' => 'text', 'body' => 'hello'])->assertStatus(202);
+    drainWebchatInbound();
+    bindTenant($tenant);
+    $conversation = Conversation::query()->where('channel', 'webchat')->sole();
+    foreach (['queued', 'sending', 'sent', 'delivered', 'failed_retryable', 'failed_final', 'canceled'] as $state) {
+        DB::table('messages')->insert([
+            'id' => (string) Str::uuid7(), 'tenant_id' => $tenant->identifier(), 'conversation_id' => $conversation->identifier(),
+            'direction' => 'out', 'author_type' => 'ai', 'kind' => 'text', 'body' => "[FIXTURE] reply {$state}", 'media' => '[]', 'channel_meta' => '{}', 'delivery_state' => $state,
+        ]);
+    }
+    $expected = ['hello', '[FIXTURE] reply queued', '[FIXTURE] reply sending', '[FIXTURE] reply sent', '[FIXTURE] reply delivered', '[FIXTURE] reply failed_retryable', '[FIXTURE] reply failed_final'];
+
+    expect(widgetClient($key, $token, $cookie)->get('/api/widget/v1/messages')->assertOk()->json('data.*.body'))->toBe($expected);
+    // A page is as long as before: the hidden reply takes nobody's place.
+    $page = widgetClient($key, $token, $cookie)->get('/api/widget/v1/messages?limit=2')->assertOk();
+    expect($page->json('data.*.body'))->toBe(array_slice($expected, -2))->and($page->json('next_cursor'))->not->toBeNull();
+    $transcript = (string) widgetClient($key, $token, $cookie)->get('/api/widget/v1/transcript')->assertOk()->getContent();
+    expect($transcript)->toContain('reply failed_final')->not->toContain('reply canceled');
+
+    bindTenant($tenant);
+    [$ticket] = inboxTicketRow($tenant->identifier(), $conversation);
+    runListProjector(inboxSeedEvent('ticket.created', ['tenant_id' => $tenant->identifier(), 'ticket_id' => $ticket->identifier(), 'conversation_id' => $conversation->identifier(), 'customer_id' => $conversation->customer_id, 'source' => 'agent', 'actor_type' => 'agent', 'actor_id' => null]));
+    $staff = inboxScopedActor('All', 'Fixture Thread Reader');
+    $bodies = $this->actingAs($staff, 'staff')->getJson('https://localhost/inbox/thread/'.$conversation->identifier())->assertOk()->json();
+    expect(json_encode($bodies))->toContain('reply canceled');
+});
