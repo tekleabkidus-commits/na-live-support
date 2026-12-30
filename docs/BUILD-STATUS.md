@@ -26,6 +26,38 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — THE AI DECISION LOG FOLLOWS THE VIEWER'S SCOPE; THE SEARCH HEARS AN UNMERGE (2026-12-30; Doc 03 FR-03, Doc 08 BR-03 / SEC-02, Doc 09 FR-11 / FR-20, Doc 06 FR-20; ADR 0040 points 10 and 11)
+
+```
+BUILT:        app/Domain/Ai/DecisionLog/DecisionLogScope.php — one rule for the rows of the AI decision log, inside the
+              query. Below the tickets scope All: the rows about conversations and tickets in the viewer's scope. Without
+              the RG key: a responsible-gaming case is absent as a whole, from the message that caused it to the end of
+              its ticket; a ticket that was merged goes on in the one it was merged into. Used by the list and its number, the simulation's list of changed outcomes and the supervisor
+              alerts; the quality tabs and the article drafts stay company-wide and use the second part.
+              A sentiment alert names the message that caused it.
+              app/Jobs/Customers/CustomerSearchIndexer.php hears ticket.unmerged.
+              One corrected and one new text (en + am; the Amharic waits for a native review).
+              Rulings: docs/ANSWERS-FROM-DOC-AUTHOR.md. No new dependency, setting, permission key, audit action, migration.
+PROVEN:       tests/Security/DecisionLogScopeTest.php (new), SupervisorPageScopeTest.php, CustomerSearchIndexerTest.php:
+              red first, then green. 31 parts of the new code were broken one by one: each time a test turned red.
+              RgOverrideAlwaysLandsTest.php: one scene more for its merge test.
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
+              979366ef: 3,970 passed, 12 skipped, 0 failed = 3,982 run, the same number as listed. Three of them (StackSmokeTest,
+              LiveConnectionSocketTest) need the whole stack; they were red on a test machine without it and passed on the
+              real one. Browser on the same state: supervisor-scope, f1-b8 and ai-backoffice: 36 passed.
+              PHPStan (max): no errors. Pint: clean. ESLint: no errors. Gates: 17 of 17 (15 in the container; the two bundle gates
+              on the host after a build). No gate file changed.
+              Not run here: the other browser files and the 3 soak tests.
+              Two existing tests were changed: SupervisorPageScopeTest, "the topic of an RG alert is told only to a person
+              with the RG key" (the alert is now absent for the others, so the test asks for that), and the merge test
+              of RgOverrideAlwaysLandsTest (one scene more; it asks everything it asked before).
+NOT DONE:     further points are decided separately.
+BLOCKERS:     none.
+RISKS:        At least one person needs the RG key, or the alerts of such a case are on nobody's page. Below the tickets
+              scope All the log does not show the chats that the bot answered without a ticket.
+NEXT SESSION: decided by the lead session.
+```
+
 ## LAUNCH PREP — OPS:DOCTOR ALSO WATCHES THE GAMBLING-HELP DECISIONS; TWO CLEARER LOG LINES (2026-12-30; Doc 18 FR-18 / NFR-03, Doc 09 FR-13, Doc 08 BR-03, C-08, C-13)
 
 ```
@@ -73,8 +105,8 @@ PROVEN:       tests/Feature/Conversations/ReturningCustomerTest.php (76 tests), 
               9 of 76 for the tries of the jobs. Eight kinds of chat, each once without a loss, once through the repair and
               twice more; each also after an outage of 5, 20 and 90 seconds; a person who ends the ticket or corrects a
               transfer after an outage.
-              Real Horizon workers, the database really cut, a person at work 1 to 8 seconds after it (cuts of 3.5,
-              11 and 25 seconds, 54 chats): what the person did stays, no second ticket. Outage of 5, 20 and 90 seconds, repair on: a person
+              Real Horizon workers, the database really cut (3.5, 11 and 25 seconds), a person at work after it: from the
+              second try of the reopen job on, what the person did stays. Outage of 5, 20 and 90 seconds, repair on: a person
               has the message of a customer who came back after 6, 21 and 93 to 96 seconds, one open ticket each.
               Full suite, the command of GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
               3b0ec25d: 3,755 passed, 12 skipped, 0 failed = 3,767 run, the same number as listed. After it, one assertion
@@ -89,6 +121,9 @@ PROVEN:       tests/Feature/Conversations/ReturningCustomerTest.php (76 tests), 
 NOT DONE:     nothing of this repair.
 BLOCKERS:     none.
 RISKS:        With the scheduled repair OFF, an outage longer than about 10 seconds can still lose these messages.
+              The FIRST try of the reopen job does not ask whether a person was there. When a person ends the ticket in the
+              first seconds after a cut, the behaviour is the one of before this repair: a second ticket can stand beside the
+              ended one, or the ended ticket is opened again (corrected on 2026-12-30: this text said more than is true).
               A new ticket can stand beside the ended one, never two open ones, and a person has the message then too:
               when the database comes back in the second just before a try of the hand-over, and when a try has
               failed and a person ends the ticket in the few seconds before the next try of the hand-over.

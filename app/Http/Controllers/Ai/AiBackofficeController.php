@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Ai;
 
 use App\Domain\Ai\Config\ConfigVersions;
+use App\Domain\Ai\DecisionLog\DecisionLogScope;
 use App\Domain\Ai\Honesty\Disclosure;
 use App\Domain\Ai\KillSwitch\KillSwitches;
 use App\Domain\Ai\Simulation\SimulationEngine;
@@ -334,7 +335,10 @@ final class AiBackofficeController extends Controller
         $endpoint = isset($input['endpoint']) && $input['endpoint'] !== '' && $input['endpoint'] !== 'default' ? $input['endpoint'] : null;
         $after = ['rg_min' => (float) $input['rg_min'], 'spam_min' => (float) $input['spam_min'], 'handoff_below' => (float) $input['handoff_below'], 'auto_resolve_min' => (float) $input['auto_resolve_min']];
 
-        return new JsonResponse($this->simulation->flips($input['day'], $this->currentThresholds($endpoint), $after, $endpoint));
+        /** @var User $viewer */
+        $viewer = $request->user();
+
+        return new JsonResponse($this->simulation->flips($viewer, $input['day'], $this->currentThresholds($endpoint), $after, $endpoint));
     }
 
     /** BR-07: draft + publish through the token door, in one step. */
@@ -467,8 +471,11 @@ final class AiBackofficeController extends Controller
 
     // ── Decisions ────────────────────────────────────────────────────────
 
-    public function decisions(): Response
+    public function decisions(Request $request, DecisionLogScope $scope): Response
     {
+        /** @var User $viewer */
+        $viewer = $request->user();
+        $seesRg = $scope->seesRg($viewer);
         $weekly = app(\App\Domain\Ai\DecisionLog\WeeklyOutputs::class);
         /** @var list<object{id: string, kind: string, version: int|string}> $versions */
         $versions = DB::table('ai_config_versions')->get(['id', 'kind', 'version'])->all();
@@ -484,13 +491,22 @@ final class AiBackofficeController extends Controller
             $categories[] = ['id' => $cat->id, 'name' => is_array($name) ? self::s($name['en'] ?? reset($name)) : (string) $cat->name];
         }
 
+        [$today, $unanswerable, $calibration] = $scope->numbers(static fn (): array => [
+            $scope->constrain(DB::table('ai_decisions'), $viewer)->whereRaw("created_at >= (SELECT date_trunc('day', clock_timestamp()))")->count(),
+            $weekly->topUnanswerable(withRg: $seesRg),
+            $weekly->calibrationCurve(withRg: $seesRg),
+        ]);
+
         return Inertia::render('Admin/Ai/Decisions', [
             't' => __('ai.backoffice'),
             // F1 (B8-S09 I01/I04/I05): the today count, the config-version labels, the two quality tabs' reads.
-            'counts' => ['today' => (int) DB::table('ai_decisions')->whereRaw("created_at >= date_trunc('day', clock_timestamp())")->count()],
+            // The count is the list's: the same rule, so the two never differ. The quality tabs are company-wide.
+            'counts' => ['today' => $today],
+            'scoped' => ! $scope->seesAll($viewer),
             'config_versions' => $labels,
-            'unanswerable' => $weekly->topUnanswerable(),
-            'calibration' => $weekly->calibrationCurve(),
+            // No ids to the browser: the draft door finds the messages itself.
+            'unanswerable' => array_map(static fn (array $g): array => ['intent' => $g['intent'], 'count' => $g['count'], 'no_grounding' => $g['no_grounding'], 'locked' => $g['locked']], $unanswerable),
+            'calibration' => $calibration,
             'kb_categories' => $categories,
             'setup' => $this->setupState(),
         ]);
@@ -501,7 +517,7 @@ final class AiBackofficeController extends Controller
      * the latest digest, the QA pre-scores, and the RG precision review queue for the RG key only (J06: absent,
      * not locked, for everyone else). Reads only: the supervisor rows of the decision log are FR-17's outputs.
      */
-    public function supervisor(Request $request): Response
+    public function supervisor(Request $request, DecisionLogScope $scope): Response
     {
         /** @var User $user */
         $user = $request->user();
@@ -521,6 +537,8 @@ final class AiBackofficeController extends Controller
         $qa = [];
         /** @var list<object{id: string, task: string, action: string, response_payload: ?string, conversation_id: ?string, ticket_id: ?string, language: ?string, created_at: string}> $rows */
         $rows = DB::table('ai_decisions')->where('surface', 'supervisor')
+            // Doc 08 BR-03: without the RG key an alert that a responsible-gaming message caused is absent.
+            ->unless($scope->seesRg($user), static fn (\Illuminate\Database\Query\Builder $q) => $scope->withoutRg($q, page: true))
             // Doc 03 FR-03: a pre-score is about one ticket, so it follows the tickets scope — before the cut.
             ->where(static fn (\Illuminate\Database\Query\Builder $q) => $q->where('action', '!=', 'qa_prescore')->orWhereIn('ticket_id', app(\App\Domain\Tickets\Storage\TicketScope::class)->query($user)->select('id')))
             ->orderByDesc('created_at')->limit(60)
@@ -554,11 +572,9 @@ final class AiBackofficeController extends Controller
                     continue;
                 }
                 $holder = $detail['holder'];
-                // Doc 08 BR-03: the RG intent is not told to a person without the RG key.
-                $intent = ($payload['intent'] ?? null) === 'rg_risk' && ! $capabilities->allows('customers.rg_flag.view') ? '—' : self::s($payload['intent'] ?? '—');
                 $holderText = is_string($holder) ? $tr('holder_named', ['name' => $holder]) : $tr($detail['holder_hidden'] ? 'holder_hidden' : 'holder_none', []);
                 $feed[] = ['kind' => 'sentiment', 'at' => $row->created_at, 'title' => $tr('sentiment_title', []),
-                    'body' => $tr('sentiment_body', ['sentiment' => self::s($payload['sentiment'] ?? ''), 'intent' => $intent, 'holder' => $holderText]),
+                    'body' => $tr('sentiment_body', ['sentiment' => self::s($payload['sentiment'] ?? ''), 'intent' => self::s($payload['intent'] ?? '—'), 'holder' => $holderText]),
                     'conversation_id' => $row->conversation_id, 'holder' => $holder];
             } elseif ($row->action === 'qa_prescore' && count($qa) < 10) {
                 $ticket = is_string($row->ticket_id) ? DB::table('tickets as tk')->leftJoin('users as u', 'u.id', '=', 'tk.assignee_id')->where('tk.id', $row->ticket_id)->first(['tk.number', 'u.name']) : null;

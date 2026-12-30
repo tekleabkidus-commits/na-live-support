@@ -660,7 +660,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'source_ticket_id', 'target_ticket_id', 'restored_status', 'actor_type', 'actor_id'],
             'producers' => ['Doc06/UnmergeTicket'],
-            'consumers' => ['Doc07/Inbox', 'Doc12/SlaAutomation', 'Doc15/Reporting', 'Doc17/Audit'],
+            'consumers' => ['Doc07/Inbox', 'Doc08/SearchIndexer', 'Doc12/SlaAutomation', 'Doc15/Reporting', 'Doc17/Audit'],
             'description' => 'FR-20/AC-04: a merge link was reversed within its 24 h window — the source restored byte-identically from the snapshot (status, assignee, timer, anchors; target sets reset).',
         ],
         'ticket.split' => [

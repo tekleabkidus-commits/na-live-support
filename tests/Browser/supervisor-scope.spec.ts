@@ -81,3 +81,23 @@ test('scope Own: the line says whose numbers these are, and the empty list does 
     const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(axe.violations.map((v) => v.id)).toEqual([]);
 });
+
+test('the decision log says whose decisions it lists: a line about the scope for scope Own, none for scope All', async ({
+    page,
+}) => {
+    await open(page, 'supervisor-own@fixture.example');
+    await page.goto('/admin/ai/decisions');
+    await expect(page.getByTestId('dl-note')).toHaveText(
+        'Only decisions in your scope are listed here.',
+    );
+    await expect(page.getByTestId('dl-empty')).toContainText(
+        'Only decisions in your scope are listed here.',
+    );
+});
+
+test('the decision log for scope All: the plain line under the list', async ({ page }) => {
+    await open(page, 'supervisor-all@fixture.example');
+    await page.goto('/admin/ai/decisions');
+    await expect(page.getByTestId('dl-note')).toContainText('50 per page');
+    await expect(page.locator('.ai-shell')).not.toContainText('in your scope');
+});

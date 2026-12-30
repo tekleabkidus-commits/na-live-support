@@ -1515,7 +1515,7 @@ FR-20/AC-04: a merge link was reversed within its 24 h window — the source res
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `source_ticket_id`, `target_ticket_id`, `restored_status`, `actor_type`, `actor_id`
 - **Producers:** Doc06/UnmergeTicket
-- **Consumers:** Doc07/Inbox, Doc12/SlaAutomation, Doc15/Reporting, Doc17/Audit
+- **Consumers:** Doc07/Inbox, Doc08/SearchIndexer, Doc12/SlaAutomation, Doc15/Reporting, Doc17/Audit
 
 ## `ticket.untagged`
 
