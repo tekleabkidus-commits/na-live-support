@@ -657,6 +657,27 @@ on a server that starts fresh for every request and could not see it. The link i
 (`ShareTelegramNav`), a server test repeats what Octane does, and `telegram-screens` + `structure-admin` pass 36/36
 against a real Octane worker.
 
+## LAUNCH PREP — ONE ANSWER FOR "NOT FOUND" (2026-12-29; Doc 01 SEC-06, T-07; CLAUDE.md C-04, C-10; not a document close-out)
+
+Unknown ids answer in one form and are counted.
+
+- **One form:** when something is not found, a caller that reads JSON gets the C-04 form with the code `resource_not_found`
+  and the fixed text "not found" (`app/Support/Problem/NotFoundAnswer.php`). A person who opens a page keeps the normal
+  "not found" page.
+- **Counted once:** a 404 on an address with an id writes one log line with the metric `security.cross_tenant_probe`, the
+  company, the trace id of the answer and the name of the route, never the id (`NotFoundCounter.php`, called by
+  `ResolveTenant`, so no route can forget it). It looks nothing up. When the line cannot be written, the answer stays the same.
+- **Every address is asked:** `tests/Isolation/NotFoundDoorsTest.php` walks over all routes with a value in the address, also
+  those of the website chat. A new route that answers something else has to be named there with its reason.
+
+**Not done, by name.** The 11 inbox, routing and copilot controllers still write their line by hand and are skipped by the
+counter; moving them over is a later step. 18 workflow and organization addresses say "unknown" with 422 for every id they
+do not find, and 16 answer with an empty list, a zero or "unknown"; they keep their answer and are not counted. The addresses
+that check the body first are asked without a body in the walk. Response times are not measured in a test: such a test fails by
+chance. The number of database queries is compared instead.
+
+Evidence: `docs/evidence/not-found-answers/`.
+
 ## LAUNCH PREP — "A NEW VERSION IS HERE" FOLLOWS THE BUILT PAGE FILES (2026-12-29; Doc 07 FR-30)
 
 The build id is `APP_BUILD_ID` when that is set, else a hash of the built page files, else "dev" (`App\Support\BuildId`, read at every
