@@ -82,7 +82,6 @@ final class CreateTicket
                 // into whatever the connection does next.
                 DB::statement(sprintf("SET LOCAL lock_timeout = '%dms'", self::SEQUENCE_LOCK_TIMEOUT_MS));
 
-                $number = $this->sequence->next('ticket_number');
                 $ticketId = (string) Str::uuid7();
 
                 // FR-10/BR-05, CLAIMED BEFORE THE INSERT — and the order is the point.
@@ -104,6 +103,10 @@ final class CreateTicket
                 if (! $request->linkedWork) {
                     $this->conversations->claimOpenTicket($request->conversation, $ticketId);
                 }
+
+                // THE CHAT FIRST, THEN THE NUMBER: a split holds the chat when it comes here (EC-04).
+                // The other way round, a new ticket and a split in one chat wait for each other.
+                $number = $this->sequence->next('ticket_number');
 
                 $ticket = new Ticket;
                 $ticket->forceFill([

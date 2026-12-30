@@ -53,7 +53,7 @@ final class TicketInvariantAudit extends Command
                     "SELECT conversation_id, string_agg(id::text, ',' ORDER BY id) AS ids
                        FROM tickets
                       WHERE status IN ('new', 'open', 'pending_customer', 'pending_internal', 'escalated')
-                        AND linked_work = FALSE
+                        AND NOT (linked_work AND origin_ticket_id IS NOT NULL)
                       GROUP BY conversation_id
                      HAVING count(*) > 1",
                 );

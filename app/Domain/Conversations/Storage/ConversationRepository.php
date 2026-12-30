@@ -8,6 +8,7 @@ use App\Domain\Conversations\Adapters\AdapterRegistry;
 use App\Models\Conversation;
 use Closure;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -86,13 +87,14 @@ final class ConversationRepository
      * FR-04/BR-05: claim the one open-ticket slot ATOMICALLY. The UPDATE's WHERE is
      * the invariant — it succeeds only while the slot is empty, so two concurrent
      * opens serialize on the row and the loser gets `open_ticket_exists`. Doc 06 is
-     * the caller; this session ships the mechanism and its test.
+     * the caller; this session ships the mechanism and its test. A ticket that holds
+     * the slot already keeps it.
      */
     public function claimOpenTicket(Conversation $conversation, string $ticketId): void
     {
         $claimed = Conversation::query()
             ->whereKey($conversation->identifier())
-            ->whereNull('open_ticket_id')
+            ->where(static fn (Builder $slot) => $slot->whereNull('open_ticket_id')->orWhere('open_ticket_id', $ticketId))
             ->update(['open_ticket_id' => $ticketId]);
 
         if ($claimed === 1) {
