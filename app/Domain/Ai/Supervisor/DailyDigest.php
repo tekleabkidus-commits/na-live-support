@@ -56,6 +56,7 @@ final class DailyDigest
         private readonly ScopeSets $scopes,
         private readonly EventPublisher $events,
         private readonly TenantContext $context,
+        private readonly KillSwitches $switches,
     ) {}
 
     /** @return array{paused: ?string, digests: list<array{user_id: string, language: string, decision_id: string, source: string}>} */
@@ -89,6 +90,7 @@ final class DailyDigest
     {
         $locale = $user->getAttribute('locale');
         $language = in_array($locale, ['en', 'am'], true) ? $locale : 'en';
+        $off = $this->switches->offRows('supervisor');
         $facts = $this->facts($user);
 
         $factLines = ["digest_language: {$language}"];
@@ -125,6 +127,9 @@ final class DailyDigest
         }
 
         $bullets ??= $this->templateBullets($facts, $language);
+        if ($this->switches->offRows('supervisor') !== $off) {
+            return $this->forRecipient($user); // a channel or bot was switched while this was written: count again
+        }
 
         $decisionId = $this->log->write(
             'daily_digest', 'daily_digest',

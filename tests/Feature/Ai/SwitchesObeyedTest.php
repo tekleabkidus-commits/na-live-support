@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
+require_once __DIR__.'/../Kb/KbSceneHelpers.php';
+
 /*
  * Doc 09 FR-18 / AC-08: "each scope combination silences exactly its blast radius".
  * KillSwitchTest proves the QUESTION (isOff). This file proves that the WORK asks it: the real
@@ -40,6 +42,8 @@ final class SwitchLookDriver implements ProviderDriver
 
     public float $rgRisk = 0.01;
 
+    public bool $broken = false;
+
     public function complete(array $payload): ProviderResponse
     {
         app(FixturesOnlyEgress::class)->assertAllowed($payload);
@@ -54,6 +58,9 @@ final class SwitchLookDriver implements ProviderDriver
         $this->asked[] = $kind;
         if ($this->during !== null && $kind !== 'classify') {
             ($this->during)();
+        }
+        if ($this->broken && $kind !== 'classify') {
+            throw new RuntimeException('[FIXTURE] the provider did not answer');
         }
 
         return new ProviderResponse(is_string($content) ? $content : json_encode($content, JSON_THROW_ON_ERROR), 10, 10);
@@ -115,13 +122,18 @@ function customerWrites(string $tenantId, Conversation $conversation, string $bo
 }
 
 /** @return array<string, mixed> the card the agent gets */
-function draftCard(Conversation $conversation, string $userId): array
+function draftCard(Conversation $conversation, string $userId, ?string $requestId = null): array
 {
-    $requestId = (string) Str::uuid7();
+    $requestId ??= (string) Str::uuid7();
     (new CopilotTaskJob($requestId, 'draft', $conversation->identifier(), $userId))->handle(app(ComposerActions::class), app(CopilotStreamRelay::class), app(App\Domain\Ai\Concurrency\TenantSemaphore::class), app(App\Support\Cache\TenantCache::class));
     $card = app(App\Support\Cache\TenantCache::class)->get(CopilotTaskJob::cacheKey($requestId));
 
     return is_array($card) ? $card : [];
+}
+
+function refreshPanel(Conversation $conversation, string $userId): void
+{
+    (new CopilotPanelRefresh($conversation->identifier(), $userId))->handle(app(App\Domain\Ai\Copilot\CopilotPanel::class), app(App\Domain\Ai\Concurrency\TenantSemaphore::class));
 }
 
 function resolvedYesterday(string $tenantId, Conversation $conversation): string
@@ -218,6 +230,7 @@ it('AC-08: a Copilot draft, a panel summary and a pre-score that are still being
         $conversation = $places['telegram bot-a'];
         copilotCustomerMessage($tenantId, $conversation, '[FIXTURE] hello');
         $ticketId = resolvedYesterday($tenantId, $conversation);
+        app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($ticketId);
         $switches = app(KillSwitches::class);
 
         $driver->during = fn () => $switches->flip('copilot', 'telegram', 'bot-a', true, '[FIXTURE]', $actor->identifier());
@@ -228,10 +241,12 @@ it('AC-08: a Copilot draft, a panel summary and a pre-score that are still being
             ->and(DB::table('ai_decisions')->where('conversation_id', $conversation->identifier())->where('surface', 'copilot')->count())->toBe(0);
 
         $switches->flip('copilot', 'telegram', 'bot-a', false, null, $actor->identifier());
-        (new CopilotPanelRefresh($conversation->identifier(), $actor->identifier()))->handle(app(App\Domain\Ai\Copilot\CopilotPanel::class), app(App\Domain\Ai\Concurrency\TenantSemaphore::class));
+        refreshPanel($conversation, $actor->identifier());
+        expect($driver->asked)->toBe(['draft', 'text'], 'the summary was asked for');
         $switches->flip('copilot', 'telegram', 'bot-a', false, null, $actor->identifier());
         Queue::fake();
-        expect($this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/ai/copilot/'.$conversation->identifier().'/panel')->json('summary'))->toBeNull();
+        $this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/ai/copilot/'.$conversation->identifier().'/panel')
+            ->assertOk()->assertJsonPath('off', false)->assertJsonPath('summary', null);
         bindTenant($tenantId);
 
         $driver->during = fn () => $switches->flip('supervisor', 'telegram', null, true, '[FIXTURE]', $actor->identifier());
@@ -248,10 +263,14 @@ it('FR-18, what looks at the whole company: the hourly scan and the daily digest
     try {
         $manager = inboxScopedActor('All', 'Switch Manager');
         grantPermissions($manager, ['tickets.view', 'reports.view', 'reports.supervisor.live'], 'Switch Manager Role');
-        foreach (['telegram bot-a' => 7, 'telegram bot-b' => 2] as $place => $n) {
+        foreach (['telegram bot-a' => 7, 'telegram bot-b' => 9] as $place => $n) {
             for ($i = 0; $i < $n; $i++) {
-                classifyRow($tenantId, $places[$place]->identifier(), 'withdrawals', 0, "date_trunc('hour', clock_timestamp()) - interval '30 minutes'");
+                classifyRow($tenantId, $places[$place]->identifier(), 'withdrawals', $place === 'telegram bot-b' ? -2 : 0, "date_trunc('hour', clock_timestamp()) - interval '30 minutes'");
                 classifyRow($tenantId, $places[$place]->identifier(), 'deposits', 0, "date_trunc('day', clock_timestamp()) - interval '10 hours'");
+            }
+            // The same hour, three days ago: what "now" is compared with.
+            for ($i = 0; $i < 7; $i++) {
+                classifyRow($tenantId, $places[$place]->identifier(), 'withdrawals', 0, "date_trunc('hour', clock_timestamp()) - interval '3 days 30 minutes'");
             }
         }
         // Tickets come from the read model the digest scopes by.
@@ -263,14 +282,16 @@ it('FR-18, what looks at the whole company: the hourly scan and the daily digest
             $digest = collect(app(DailyDigest::class)->run()['digests'])->firstWhere('user_id', $manager->identifier());
             $facts = json_decode((string) DB::table('ai_decisions')->where('id', $digest['decision_id'])->value('response_payload'), true)['facts'];
 
-            return ['withdrawals this hour' => collect($scan['alerts'])->firstWhere('kind', 'intent')['current'] ?? 0, 'deposits yesterday' => $facts['top_intents']['deposits'] ?? 0, 'tickets' => $facts['tickets_created'], 'resolved' => $facts['tickets_resolved']];
+            $alerts = collect($scan['alerts'])->keyBy('kind');
+
+            return ['withdrawals this hour' => $alerts['intent']['current'] ?? 0, 'usual at this hour' => $alerts['intent']['baseline'] ?? 0, 'a drop in mood' => $alerts->has('sentiment'), 'deposits yesterday' => $facts['top_intents']['deposits'] ?? 0, 'tickets' => $facts['tickets_created'], 'resolved' => $facts['tickets_resolved']];
         };
-        $everything = ['withdrawals this hour' => 9, 'deposits yesterday' => 9, 'tickets' => 2, 'resolved' => 2];
+        $everything = ['withdrawals this hour' => 16, 'usual at this hour' => 2.0, 'a drop in mood' => true, 'deposits yesterday' => 16, 'tickets' => 2, 'resolved' => 2];
         $switches = app(KillSwitches::class);
 
         expect($look())->toBe($everything);
         $switches->flip('supervisor', 'telegram', 'bot-b', true, null, $actor->identifier());
-        expect($look())->toBe(['withdrawals this hour' => 7, 'deposits yesterday' => 7, 'tickets' => 1, 'resolved' => 1]);
+        expect($look())->toBe(['withdrawals this hour' => 7, 'usual at this hour' => 1.0, 'a drop in mood' => false, 'deposits yesterday' => 7, 'tickets' => 1, 'resolved' => 1]);
         $switches->flip('supervisor', 'telegram', 'bot-b', false, null, $actor->identifier());
         $switches->flip('chatbot', null, null, true, null, $actor->identifier());
         expect($look())->toBe($everything, 'another surface was switched off, not this one');
@@ -283,16 +304,36 @@ it('FR-18, what looks at the whole company: the hourly scan and the daily digest
     }
 });
 
-it('the digest that is being written when the supervisor is switched OFF is not stored — not from the model, and not from the template', function (): void {
+it('the digest that is being written when the supervisor is switched OFF is not stored — not from the model, and not from the template', function (bool $broken): void {
     [$tenantId, $actor, , $driver] = threePlaces();
     try {
         $manager = inboxScopedActor('All', 'Switch Manager');
         grantPermissions($manager, ['tickets.view', 'reports.view', 'reports.supervisor.live'], 'Switch Manager Role');
         $driver->during = fn () => app(KillSwitches::class)->flip('supervisor', null, null, true, null, $actor->identifier());
+        $driver->broken = $broken;
 
         expect(app(DailyDigest::class)->run())->toBe(['paused' => 'killswitch', 'digests' => []])
             ->and(DB::table('ai_decisions')->where('action', 'daily_digest')->count())->toBe(0)
             ->and(DB::table('outbox')->where('name', 'ai.digest.ready')->count())->toBe(0);
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+})->with(['the provider answers' => [false], 'the provider does not answer' => [true]]);
+
+it('a digest counts again when ONE bot is switched OFF while it is being written, and is stored once', function (): void {
+    [$tenantId, $actor, $places, $driver] = threePlaces();
+    try {
+        $manager = inboxScopedActor('All', 'Switch Manager');
+        grantPermissions($manager, ['tickets.view', 'reports.view', 'reports.supervisor.live'], 'Switch Manager Role');
+        foreach (['telegram bot-a', 'telegram bot-b'] as $place) {
+            app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket(resolvedYesterday($tenantId, $places[$place]));
+        }
+        $driver->during = fn () => app(KillSwitches::class)->flip('supervisor', 'telegram', 'bot-b', true, null, $actor->identifier());
+        app(DailyDigest::class)->run();
+
+        $stored = DB::table('ai_decisions')->where('action', 'daily_digest')->pluck('response_payload')->all();
+        expect($stored)->toHaveCount(1)
+            ->and(json_decode((string) $stored[0], true)['facts']['tickets_created'])->toBe(1);
     } finally {
         cleanupTenants([$tenantId]);
     }
@@ -311,14 +352,27 @@ it('the doors tell the agent the truth: the panel says it is off and starts no w
         $projector->recomputeTicket($ticketId);
         $doors[$bot] = 'https://localhost/inbox/ai/copilot/'.$conversation->identifier();
     }
+    $ask = fn (string $url, string $method = 'GET') => tap($this->actingAs($actor, 'staff')->json($method, $url), fn () => bindTenant($tenant));
+    // Written BEFORE the switch: a panel, and a draft card the agent has on the screen.
+    $botA = Conversation::query()->where('channel_ref_id', 'bot-a')->firstOrFail();
+    $earlier = (string) Str::uuid7();
+    refreshPanel($botA, $actor->identifier());
+    $artifact = draftCard($botA, $actor->identifier(), $earlier)['artifact_id'];
+    $ask($doors['bot-a'].'/panel')->assertOk()->assertJsonPath('summary', 'One. Two. Three.');
+    $ask($doors['bot-a'].'/requests/'.$earlier)->assertOk()->assertJsonPath('text', 'A drafted reply.');
+    $driver->asked = [];
+
     app(KillSwitches::class)->flip('copilot', 'telegram', 'bot-a', true, null, $actor->identifier());
     Queue::fake();
-    $ask = fn (string $url) => tap($this->actingAs($actor, 'staff')->getJson($url), fn () => bindTenant($tenant));
+    $ask($doors['bot-a'].'/requests/'.$earlier)->assertOk()->assertJsonPath('reason', 'switched_off')->assertJsonMissingPath('text');
+    $ask('https://localhost/inbox/ai/copilot/artifacts/'.$artifact.'/insert', 'POST')->assertStatus(409)
+        ->assertJsonPath('code', 'operation_refused')->assertJsonPath('detail', __('ai.ui.ai_off_line'))->assertJsonMissingPath('text');
+    expect(DB::table('ai_decisions')->where('id', $artifact)->value('outcome'))->toBeNull('nothing was inserted');
 
     expect($ask($doors['bot-a'].'/switch')->assertOk()->json())->toBe(['off' => true])
         ->and($ask($doors['bot-b'].'/switch')->assertOk()->json())->toBe(['off' => false]);
 
-    $ask($doors['bot-a'].'/panel')->assertOk()->assertJson(['off' => true, 'summary' => null, 'kb' => [], 'similar_tickets' => []]);
+    $ask($doors['bot-a'].'/panel')->assertOk()->assertJsonPath('off', true)->assertJsonPath('summary', null)->assertJsonPath('chips', null)->assertJsonPath('kb', [])->assertJsonPath('similar_tickets', []);
     Queue::assertNotPushed(CopilotPanelRefresh::class);
     $ask($doors['bot-b'].'/panel')->assertOk()->assertJson(['off' => false]);
     Queue::assertPushed(CopilotPanelRefresh::class, 1);
@@ -355,6 +409,41 @@ it('the Copilot work that starts by itself obeys the same switch, and ends quiet
     expect($written())->toBe(['One. Two. Three.', 1]);
 });
 
+it('the writing tools of the knowledge base belong to no channel: only the all-channels Copilot switch stops them — at the door before anything is made, and in the job quietly', function (): void {
+    $s = kbScene();
+    $driver = switchLookDriver();
+    $author = $s['admin'];
+    $switches = app(KillSwitches::class);
+    $a = kbArticle($s);
+    $copy = fn (): string => (string) DB::table('kb_article_variants')->where('id', $a['variant_id'])->value('working_copy');
+    $before = $copy();
+    $ask = fn (string $url, array $body = []) => tap($this->actingAs($author, 'staff')->postJson('https://localhost/admin/kb/'.$url, $body), fn () => bindTenant($s['tenant']));
+    $source = ['category_id' => $s['category_id'], 'audience' => 'public', 'language' => 'en', 'title' => '[FIXTURE] Terms', 'text' => '[FIXTURE] Some terms.'];
+    $simplify = fn () => app()->call([new App\Jobs\Kb\KbAuthoringJob('improve_text', $a['variant_id'], $author->identifier()), 'handle']);
+    $amharic = app(App\Domain\Kb\Articles\ArticleWriter::class)->addVariant($a['article_id'], 'am', '[FIXTURE] t', $author->identifier(), 'ai')['variant_id'];
+    $translate = fn () => app()->call([new App\Jobs\Kb\KbTranslateVariantJob($amharic, $a['variant_id'], $author->identifier()), 'handle']);
+
+    $switches->flip('copilot', null, null, true, null, $author->identifier());
+    Illuminate\Support\Facades\Bus::fake([App\Jobs\Kb\KbAuthoringJob::class, App\Jobs\Kb\KbTranslateVariantJob::class]);
+    $articles = DB::table('kb_articles')->count();
+    $variants = DB::table('kb_article_variants')->count();
+    foreach ([['drafts/from-source', $source], ['variants/'.$a['variant_id'].'/ai/simplify'], ['variants/'.$a['variant_id'].'/ai/faq'], ['articles/'.$a['article_id'].'/translate-all']] as $door) {
+        $ask(...$door)->assertStatus(409)->assertJsonPath('detail', __('ai.ui.ai_off_line'));
+    }
+    $simplify();
+    $translate();
+    Illuminate\Support\Facades\Bus::assertNothingDispatched();
+    expect([DB::table('kb_articles')->count(), DB::table('kb_article_variants')->count(), $copy(), $driver->asked])->toBe([$articles, $variants, $before, []]);
+
+    $switches->flip('copilot', null, null, false, null, $author->identifier());
+    $switches->flip('copilot', 'telegram', null, true, null, $author->identifier());
+    $switches->flip('supervisor', null, null, true, null, $author->identifier());
+    $ask('variants/'.$a['variant_id'].'/ai/simplify')->assertStatus(202);
+    $simplify();
+    $translate();
+    expect(count($driver->asked))->toBeGreaterThanOrEqual(2);
+});
+
 it('the look for similar tickets (supervisor work) leaves out the tickets of a switched-off bot', function (): void {
     [$tenantId, $actor, $places, $driver] = threePlaces();
     try {
@@ -364,7 +453,7 @@ it('the look for similar tickets (supervisor work) leaves out the tickets of a s
             $tickets[$place] = resolvedYesterday($tenantId, $places[$place]);
         }
         app(KillSwitches::class)->flip('supervisor', 'telegram', 'bot-a', true, null, $actor->identifier());
-        app(App\Domain\Ai\Copilot\TicketSummaryEmbedder::class)->run();
+        expect(app(App\Domain\Ai\Copilot\TicketSummaryEmbedder::class)->run()['skipped'])->toBe(0, 'it was not taken up at all');
         $has = fn (string $place): bool => DB::table('ai_ticket_summaries')->where('ticket_id', $tickets[$place])->exists();
         expect([$has('telegram bot-a'), $has('telegram bot-b')])->toBe([false, true]);
     } finally {
@@ -418,25 +507,52 @@ it('the answer to a flip carries the recent activity WITH this flip in it, so th
 it('STRUCTURE: every call of a model names the switch it obeys, or stands on this short list with its reason', function (): void {
     $withoutSwitch = [
         // The gambling-help detection rides on it (FR-13), and the chatbot switch is asked right after it (FR-07).
-        'app/Domain/Ai/Pipeline/InboundClassification.php' => 1,
-        'app/Domain/Ai/Rg/RgClassifier.php' => 1,
+        'Domain/Ai/Pipeline/InboundClassification.php',
+        'Domain/Ai/Rg/RgClassifier.php',
         // What a human gets when the chatbot is OFF: the packet's three sentences, and voice and receipts as text (FR-05, FR-11).
-        'app/Domain/Ai/Chatbot/HandoffDecision.php' => 1,
-        'app/Jobs/Ai/OcrReceiptConsumer.php' => 1,
-        'app/Jobs/Ai/TranscribeVoiceConsumer.php' => 1,
+        'Domain/Ai/Chatbot/HandoffDecision.php',
+        'Jobs/Ai/OcrReceiptConsumer.php',
+        'Jobs/Ai/TranscribeVoiceConsumer.php',
         // An admin's preview over five invented dialogs: no customer, nothing sent (FR-18).
-        'app/Jobs/Ai/PersonaPreviewJob.php' => 1,
+        'Jobs/Ai/PersonaPreviewJob.php',
+        // Numbers, not words: the search index, and the two searches INSIDE work that asks at its start and at its model call.
+        'Domain/Ai/Retrieval/KbIndexer.php',
+        'Domain/Ai/Retrieval/HybridRetriever.php',
+        'Domain/Ai/Copilot/SimilarTickets.php',
     ];
-    $found = [];
+    $obeys = [];
+    $bare = [];
     foreach (Symfony\Component\Finder\Finder::create()->files()->in(app_path())->name('*.php') as $file) {
-        $path = 'app/'.$file->getRelativePathname();
-        preg_match_all('/->execute(?:Streaming)?\((?:\'[a-z_]+\'|\$task|\$this->task),(?<rest>[^;]*);/s', (string) file_get_contents($file->getPathname()), $calls);
-        $bare = count(array_filter($calls['rest'], static fn (string $rest): bool => preg_match('/\$\w*scope\b|SwitchScope::/i', $rest) !== 1));
-        if ($bare > 0) {
-            $found[$path] = $bare;
+        $code = (string) file_get_contents($file->getPathname());
+        $path = $file->getRelativePathname();
+        if (! str_contains($code, 'AiOrchestrator') || $path === 'Domain/Ai/Orchestrator/AiOrchestrator.php') {
+            continue;
+        }
+        // Whatever stands between the brackets: one line or many, a word or a variable.
+        preg_match_all('/->execute(?:Streaming|Embeddings)?\((?<args>[^;]*);/s', $code, $calls);
+        foreach ($calls['args'] as $args) {
+            if (preg_match('/\$scope\b|SwitchScope::/', $args) !== 1) {
+                $bare[$path] = true;
+
+                continue;
+            }
+            preg_match_all("/SwitchScope::(\\w+)\\('(\\w+)'/", $code, $scopes);
+            $obeys[$path] = implode(', ', array_unique(array_map(static fn (string $kind, string $surface): string => $surface.' '.$kind, $scopes[1], $scopes[2])));
         }
     }
-    ksort($found);
-    ksort($withoutSwitch);
-    expect($found)->toBe($withoutSwitch);
+    ksort($obeys);
+
+    expect(array_keys($bare))->toEqualCanonicalizing($withoutSwitch)
+        ->and($obeys)->toBe([
+            'Domain/Ai/Chatbot/ChatbotTurn.php' => 'chatbot conversation',
+            'Domain/Ai/Copilot/ComposerActions.php' => 'copilot conversation',
+            'Domain/Ai/Copilot/CopilotPanel.php' => 'copilot conversation',
+            'Domain/Ai/Copilot/TicketSummaryEmbedder.php' => 'supervisor conversationId',
+            'Domain/Ai/Supervisor/DailyDigest.php' => 'supervisor wholeCompany',
+            'Domain/Ai/Supervisor/QaPrescore.php' => 'supervisor conversationId',
+            'Domain/Automation/Ai/AutomationAiTasks.php' => 'copilot conversation',
+            'Jobs/Ai/GenerateTicketSubject.php' => 'copilot conversationId',
+            'Jobs/Kb/KbAuthoringJob.php' => 'copilot wholeCompany',
+            'Jobs/Kb/KbTranslateVariantJob.php' => 'copilot wholeCompany',
+        ]);
 });

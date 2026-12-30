@@ -153,6 +153,8 @@ async function onInsert(): Promise<void> {
         card.value = null;
     } catch {
         announcement.value = props.t.insert_failed ?? '';
+        await readKillSwitch(); // it may have been switched off since: the line says so then
+        if (aiOff.value) card.value = null;
     }
 }
 

@@ -60,6 +60,12 @@ final class KillSwitches
         }
     }
 
+    /** @return list<string> the OFF rows of one surface — work that read many conversations asks if they are still the same */
+    public function offRows(string $surface): array
+    {
+        return array_column(array_filter($this->bannerState(), static fn (array $row): bool => $row['surface'] === $surface), 'id');
+    }
+
     /**
      * The same rule for work over MANY conversations: a condition that is true for the rows whose
      * conversation is NOT under a switch of this surface.
@@ -70,7 +76,7 @@ final class KillSwitches
      */
     public static function notStopped(string $surface, string $conversationId): string
     {
-        return "NOT EXISTS (SELECT 1 FROM ai_kill_switches k JOIN conversations sw ON sw.id = {$conversationId} WHERE "
+        return "NOT EXISTS (SELECT 1 FROM ai_kill_switches k, conversations sw WHERE sw.id = {$conversationId} AND "
             .self::covers("'{$surface}'", 'sw.channel', 'sw.channel_ref_id').')';
     }
 
@@ -131,8 +137,8 @@ final class KillSwitches
     }
 
     /**
-     * Returns the switch row id. A flip to the state the switch already has changes nothing: "OFF
-     * since, by, reason" are the facts of the FIRST flip, and nothing changed that could be an event.
+     * Returns the switch row id. A flip to the state its row already has changes nothing: "OFF since,
+     * by, reason" are the facts of the FIRST flip, and nothing changed that could be an event.
      */
     public function flip(string $surface, ?string $channel, ?string $endpointRef, bool $off, ?string $reason, string $actorId): string
     {

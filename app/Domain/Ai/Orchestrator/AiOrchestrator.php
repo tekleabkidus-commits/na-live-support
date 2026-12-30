@@ -81,10 +81,11 @@ final class AiOrchestrator
             return $this->call($task, $messages, $onDelta);
         }
         $this->switches->demand($scope);
-        $result = $this->call($task, $messages, $onDelta);
-        $this->switches->demand($scope);
-
-        return $result;
+        try {
+            return $this->call($task, $messages, $onDelta);
+        } finally {
+            $this->switches->demand($scope); // also after a failed call: the caller has a way out for that too
+        }
     }
 
     /**
@@ -182,10 +183,11 @@ final class AiOrchestrator
             return $this->embed($inputs);
         }
         $this->switches->demand($scope);
-        $vectors = $this->embed($inputs);
-        $this->switches->demand($scope);
-
-        return $vectors;
+        try {
+            return $this->embed($inputs);
+        } finally {
+            $this->switches->demand($scope);
+        }
     }
 
     /**

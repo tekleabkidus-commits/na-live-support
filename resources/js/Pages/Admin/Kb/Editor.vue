@@ -599,6 +599,13 @@ async function aiTool(kind: 'simplify' | 'faq' | 'translate_all'): Promise<void>
         if (kind === 'translate_all') return;
         const before = blocks.value.length;
         poll = setInterval(async () => {
+            await checkAi();
+            if (aiOff.value) {
+                // switched off while the tool ran: nothing will arrive, and the drawer says so
+                aiRunning.value = null;
+                if (poll) clearInterval(poll);
+                return;
+            }
             const rec = await kbCall<{ content: { blocks?: Block[] }; saved_at: string | null }>(
                 '/admin/kb/variants/' + props.variant.id + '/working-copy',
                 undefined,
@@ -616,6 +623,7 @@ async function aiTool(kind: 'simplify' | 'faq' | 'translate_all'): Promise<void>
     } catch (e) {
         message.value = (e as Error).message;
         aiRunning.value = null;
+        void checkAi();
     }
 }
 const aiBlocks = computed(() => blocks.value.filter((b) => b.ai));
@@ -636,6 +644,7 @@ async function draftFromSource(): Promise<void> {
         if (res.variant_id) window.location.href = '/admin/kb/variants/' + res.variant_id + '/edit';
     } catch (e) {
         message.value = (e as Error).message;
+        void checkAi();
     }
 }
 

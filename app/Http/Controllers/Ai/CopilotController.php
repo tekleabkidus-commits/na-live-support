@@ -134,9 +134,11 @@ final class CopilotController extends Controller
         /** @var User $user */
         $user = $request->user();
         $artifact = $this->artifacts->find($artifactId, $user->identifier());
-        if ($artifact === null || $this->resolveScoped($user, $artifact['conversation_id']) === null) {
+        $conversation = $artifact === null ? null : $this->resolveScoped($user, $artifact['conversation_id']);
+        if ($artifact === null || $conversation === null) {
             return $this->notFound();
         }
+        $this->switches->demand(SwitchScope::conversation('copilot', $conversation)); // a draft from before the switch
 
         $this->artifacts->inserted($artifactId, $user->identifier());
 
