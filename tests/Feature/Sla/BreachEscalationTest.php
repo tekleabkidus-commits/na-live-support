@@ -18,8 +18,10 @@ use App\Models\User;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
+use Symfony\Component\Process\Process;
 
 /*
 | Doc 12 FR-08, "breach escalation hook": on a breach the ticket is escalated by itself, through the one system door
@@ -190,4 +192,63 @@ it('a policy saves one of the two paths and a reason of ten characters, and noth
         $save($address, null)->assertOk();
         $save($address, ['path' => 'ticket.escalate'] + BREACH_HOOK)->assertOk();
     }
+});
+
+it('FR-10: one timer that cannot be handled does not stop the others, stays due, and the run says so', function (): void {
+    $broken = breachedTicket(BREACH_HOOK);
+    $good = breachedTicket(BREACH_HOOK);
+    // Its clock has a time zone that does not exist. It is due first.
+    DB::connection('pgsql_migrator')->statement("SELECT set_config('app.tenant_id', ?, false)", [$broken['tenant']->identifier()]);
+    $changed = DB::connection('pgsql_migrator')->table('sla_instances')->where('id', $broken['instance'])->update([
+        'calendar_snapshot' => json_encode(['timezone' => 'Fixture/Nowhere', 'weekdays' => (object) [], 'holidays' => []]),
+    ]);
+    expect($changed)->toBe(1);
+    $lane = Redis::connection('durable');
+    $lane->zadd(SlaTimers::ZSET, 1, $broken['stage']);
+    $lane->zadd(SlaTimers::ZSET, 2, $good['stage']);
+    app(TenantContext::class)->clear();
+    app(RlsSession::class)->clear();
+    Log::spy();
+
+    $this->artisan('sla:timers-sweep')->expectsOutputToContain('1 timers failed')->assertExitCode(1);
+
+    bindTenant($good['tenant']);
+    expect(breachResult($good))->toBe(['status' => 'escalated', 'breached' => true, 'breaches' => 1, 'escalations' => 1, 'audits' => 1]);
+    bindTenant($broken['tenant']);
+    expect(breachResult($broken))->toBe(['status' => 'open', 'breached' => false, 'breaches' => 0, 'escalations' => 0, 'audits' => 0])
+        ->and($lane->zscore(SlaTimers::ZSET, $broken['stage']))->not->toBeFalse();
+    Log::shouldHaveReceived('error')->withArgs(static fn (string $text, array $with): bool => $with['metric'] === 'sla.timer_failed' && $with['stage_id'] === $broken['stage'])->once();
+});
+
+it('FR-10: two runs at the same time, each a process of its own: the warning and the breach are told once', function (): void {
+    $scene = breachedTicket(BREACH_HOOK);
+    // Both have read the row as "not warned" and wait for it.
+    $gate = DB::connection('pgsql_platform');
+    $gate->beginTransaction();
+    $gate->table('sla_instance_stages')->where('id', $scene['stage'])->lockForUpdate()->first();
+    $runs = [];
+    try {
+        for ($i = 0; $i < 2; $i++) {
+            $runs[] = $run = new Process([PHP_BINARY, 'tests/Support/sla-sweep-now.php'], base_path(), timeout: 60);
+            $run->start();
+        }
+        $waiting = 0;
+        for ($i = 0; $i < 200 && $waiting < 2; $i++) {
+            usleep(100_000);
+            $waiting = (int) DB::connection('pgsql_migrator')->scalar('SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())');
+        }
+        expect($waiting)->toBe(2, 'the two runs did not meet: '.implode('', array_map(static fn (Process $run): string => $run->getOutput().$run->getErrorOutput(), $runs)));
+    } finally {
+        $gate->rollBack();
+        foreach ($runs as $run) {
+            $run->wait();
+        }
+    }
+
+    $did = array_map(static fn (Process $run): array => json_decode($run->getOutput(), true, 8, JSON_THROW_ON_ERROR), $runs);
+    bindTenant($scene['tenant']);
+    expect(array_sum(array_column($did, 'warned')))->toBe(1)
+        ->and(array_sum(array_column($did, 'breached')))->toBe(1)
+        ->and(DB::table('outbox')->where('name', 'sla.warned')->count())->toBe(1)
+        ->and(breachResult($scene))->toBe(['status' => 'escalated', 'breached' => true, 'breaches' => 1, 'escalations' => 1, 'audits' => 1]);
 });

@@ -22,6 +22,7 @@ return [
     'merge' => [
         'linked_work_note' => 'Flagged as linked work by a customer merge — both profiles held an open ticket (sanctioned multi-open).',
         'running' => 'One of these profiles is being merged or separated right now. Try again in a moment.',
+        'not_done' => 'The merge could not be done right now. Nothing was changed. Please try again.',
     ],
     'identity' => [
         // Doc 13 FR-07 / A-61 — the THIRD provenance label (Doc 08 BR-01 wording: asserted by the site, never established by the platform).

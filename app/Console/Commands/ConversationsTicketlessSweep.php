@@ -10,7 +10,7 @@ use App\Support\Tenancy\VisitsActiveTenants;
 use Illuminate\Console\Command;
 
 /**
- * The 1-minute sweep for a customer message without a ticket (TicketlessSweep has the
+ * The 1-minute sweep for a customer message that was not handed over (TicketlessSweep has the
  * reasoning). One pass per invocation; the scheduler provides the cadence.
  *
  * `--dry-run` sends nothing: it prints, per company, how many messages a real run would
@@ -18,7 +18,7 @@ use Illuminate\Console\Command;
  *
  * COST OF A RUN THAT FINDS NOTHING: one indexed read on the platform connection (which
  * active companies had a customer message in the last 24 hours — conversations'
- * tenant/recency index), then one read per such company. No write, no job, no AI call.
+ * tenant/recency index), then two reads per such company. No write, no job, no AI call.
  */
 final class ConversationsTicketlessSweep extends Command
 {
@@ -26,9 +26,9 @@ final class ConversationsTicketlessSweep extends Command
 
     protected $signature = 'conversations:ticketless-sweep
         {--dry-run : only print how many messages per company would be sent through the door}
-        {--limit=50 : messages per company in one run, oldest first}';
+        {--limit=50 : messages of each kind per company in one run, oldest first}';
 
-    protected $description = 'Send a customer message that has no ticket and no decision through the classify door again (Doc 09 FR-07)';
+    protected $description = 'Send a customer message that was not handed over through its door again (Doc 09 FR-07/FR-13)';
 
     public function handle(TicketlessSweep $sweep, TenantContext $context): int
     {
@@ -50,7 +50,7 @@ final class ConversationsTicketlessSweep extends Command
             },
         );
 
-        $this->info(sprintf('%s%d message(s) without a ticket', $dryRun ? 'dry run: ' : '', $total));
+        $this->info(sprintf('%s%d message(s) not handed over', $dryRun ? 'dry run: ' : '', $total));
 
         return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }

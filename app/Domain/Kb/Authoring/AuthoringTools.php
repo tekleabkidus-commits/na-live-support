@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Kb\Authoring;
 
 use App\Domain\Ai\DecisionLog\WeeklyOutputs;
+use App\Domain\Ai\KillSwitch\KillSwitches;
+use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Kb\Articles\ArticleWriter;
 use App\Jobs\Kb\KbAuthoringJob;
 use App\Support\Audit\AuditActor;
@@ -30,6 +33,7 @@ final class AuthoringTools
         private readonly ArticleWriter $articles,
         private readonly WeeklyOutputs $weekly,
         private readonly AuditLogger $audit,
+        private readonly KillSwitches $switches,
     ) {}
 
     /**
@@ -119,9 +123,14 @@ final class AuthoringTools
         return ['article_id' => $variant->article_id, 'variant_id' => $variantId, 'task' => $task];
     }
 
-    /** @param  array<string, mixed>  $facts identifiers and counts only */
+    /**
+     * @param  array<string, mixed>  $facts  identifiers and counts only
+     *
+     * @throws SurfaceSwitchedOff before anything is kept or queued (the draft is made in the same transaction)
+     */
     private function requested(string $task, string $variantId, string $actorId, array $facts): void
     {
+        $this->switches->demand(SwitchScope::wholeCompany('copilot'));
         $this->audit->record('kb.variant.ai_requested', 'kb_article_variant', $variantId, AuditActor::Staff, ['task' => $task] + $facts, actorId: $actorId);
     }
 }

@@ -108,7 +108,7 @@ final class LanesWork extends Command
                     $repairAt = hrtime(true) + self::REPAIR_EVERY_SECONDS * 1_000_000_000;
                 }
 
-                $attempts = $worker->processOnce(CarbonImmutable::now('UTC'), $stillAlone);
+                $attempts = $worker->processOnce(CarbonImmutable::now('UTC'), $stillAlone, static fn (): CarbonImmutable => CarbonImmutable::now('UTC'));
 
                 if (! $this->option('once') && $attempts === 0) {
                     usleep(self::CYCLE_SLEEP_MICROSECONDS);

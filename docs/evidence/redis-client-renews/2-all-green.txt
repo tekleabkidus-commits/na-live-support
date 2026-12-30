@@ -1,0 +1,34 @@
+WEBHOOK ANSWERS while away: 500 500 | after the cache came back: 202+job 202+job 202+job 202+job 202+job 202+job 202+job 202+job 202+job 202+job
+FIRST WEBHOOK after a break that the idle server did not see: 202, jobs added: 1
+  ✓ it works again by itself after the server was away, in the same pro… 2.60s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.48s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.61s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.58s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.43s  
+  ✓ it NEVER sends a failed call a second time: the server carried it o… 0.47s  
+  ✓ it NEVER sends a failed call a second time: the server carried it o… 0.46s  
+  ✓ it every Redis connection of the application is of the renewing kin… 0.04s  
+  ✓ it HORIZON works again by itself after the queue cache was away: t… 10.32s  
+  ✓ it a WEB WORKER (Octane) queues the Telegram webhook again by itsel… 6.28s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.48s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.10s  
+  Tests:    14 passed (76 assertions)
+WEBHOOK ANSWERS while away: 500 500 | after the cache came back: 202+job 202+job 202+job 202+job 202+job 202+job 202+job 202+job 202+job 202+job
+FIRST WEBHOOK after a break that the idle server did not see: 202, jobs added: 1
+  ✓ it works again by itself after the server was away, in the same pro… 2.60s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.53s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.47s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.41s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.41s  
+  ✓ it NEVER sends a failed call a second time: the server carried it o… 0.48s  
+  ✓ it NEVER sends a failed call a second time: the server carried it o… 0.48s  
+  ✓ it every Redis connection of the application is of the renewing kin… 0.04s  
+  ✓ it HORIZON works again by itself after the queue cache was away: t… 10.13s  
+  ✓ it a WEB WORKER (Octane) queues the Telegram webhook again by itsel… 6.25s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.48s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.48s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.11s  
+  Tests:    14 passed (76 assertions)

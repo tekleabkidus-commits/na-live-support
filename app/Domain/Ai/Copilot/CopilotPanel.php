@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Ai\Copilot;
 
 use App\Domain\Ai\Chatbot\ContextBuilder;
+use App\Domain\Ai\KillSwitch\KillSwitches;
+use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Prompt\LayeredAssembly;
 use App\Domain\Ai\Providers\AllProvidersExhausted;
@@ -52,12 +55,20 @@ final class CopilotPanel
         private readonly RealtimePusher $pusher,
         private readonly \App\Domain\Kb\Tombstones\CitationLinks $citationLinks, // S10 packet P3 (countersigned): title + version-pinned url on the KB card
         private readonly \App\Domain\Kb\Search\CopilotKbBlend $blend, // S10 packet P6 (countersigned): FR-17 — retrieval first, keyword fills to three
+        private readonly KillSwitches $switches,
     ) {}
 
     /** @return array<string, mixed> */
     public function read(User $user, Conversation $conversation): array
     {
         $conversationId = $conversation->identifier();
+        if ($this->switches->stops(SwitchScope::conversation('copilot', $conversation))) {
+            // FR-18: no work is started, and what was written before the switch is not shown.
+            return [
+                'off' => true, 'chips' => null, 'summary' => null, 'summary_state' => 'empty', 'kb' => [], 'similar_tickets' => [],
+                'notices' => ['ai.copilot.notice.degraded'], 'macros' => ['seam' => 'Doc12', 'items' => []], 'as_of_message_id' => null, 'summary_updated_at' => null,
+            ];
+        }
         $latest = $this->latestMessageId($conversationId);
         $cached = $this->cache->get($this->cacheKey($conversationId, $user->identifier()));
         $cached = is_array($cached) ? $cached : null;
@@ -76,6 +87,7 @@ final class CopilotPanel
         }
 
         return [
+            'off' => false,
             'chips' => $this->chips($conversationId),
             'summary' => $cached['summary'] ?? null,
             'summary_state' => $refreshing ? 'refreshing' : ($cached === null ? 'empty' : 'fresh'),
@@ -93,9 +105,13 @@ final class CopilotPanel
      * The job body. Returns what it cached (tests read it directly).
      *
      * @return array<string, mixed>
+     *
+     * @throws SurfaceSwitchedOff
      */
     public function refresh(User $user, Conversation $conversation): array
     {
+        $scope = SwitchScope::conversation('copilot', $conversation);
+        $this->switches->demand($scope);
         $conversationId = $conversation->identifier();
         $latest = $this->latestMessageId($conversationId);
         $language = $this->language($conversationId, $conversation);
@@ -108,9 +124,11 @@ final class CopilotPanel
             $window = $this->window($conversationId);
             $context = $this->contextBuilder->build(self::str($conversation->getAttribute('customer_id')), $language, $window);
             $assembled = $this->assembly->assemble('summarize_thread', ComposerActions::SUMMARIZE_TEMPLATE, $context);
-            $result = $this->orchestrator->execute('summarize_thread', $assembled['messages']);
+            $result = $this->orchestrator->execute('summarize_thread', $assembled['messages'], $scope);
             $summary = trim((string) $result['response']->content);
             $summary = $summary === '' ? null : $summary;
+        } catch (SurfaceSwitchedOff $off) {
+            throw $off;
         } catch (AllProvidersExhausted|AiQuotaExhausted) {
             $notices[] = 'ai.copilot.notice.degraded';
         } catch (Throwable) {
@@ -148,6 +166,7 @@ final class CopilotPanel
                 return $row?->at;
             })(),
         ];
+        $this->switches->demand($scope); // the search for articles and tickets took its time too
         $this->cache->put($this->cacheKey($conversationId, $user->identifier()), $payload, self::CACHE_TTL_SECONDS, 'TTL + as_of_message_id staleness check on read');
 
         $this->pusher->toUser($user->identifier(), 'ai.copilot.panel', ['conversation_id' => $conversationId] + $payload);

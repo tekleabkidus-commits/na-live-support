@@ -1,0 +1,6 @@
+The search of the first version (->name( only) on the five planted forms:
+arrow   seen
+facade  NOT SEEN
+listen  NOT SEEN
+text    NOT SEEN
+raw     NOT SEEN

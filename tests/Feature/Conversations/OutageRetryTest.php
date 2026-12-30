@@ -16,6 +16,7 @@ use App\Domain\Conversations\Outbound\OutboundLanes;
 use App\Domain\Conversations\Storage\ConversationRepository;
 use App\Models\Conversation;
 use App\Models\Customer;
+use App\Models\Message;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\Adapters\FakeChannelAdapter;
@@ -27,7 +28,7 @@ use Tests\Support\Adapters\FakeChannelAdapter;
  */
 
 /** A channel that is away until second `$back`, and remembers what was tried when. */
-final class OutageChannel extends FakeChannelAdapter
+class OutageChannel extends FakeChannelAdapter
 {
     public int $second = 0;
 
@@ -289,7 +290,7 @@ function busyChannel(OutageChannel $channel, int $times, int $seconds): void
     }
 }
 
-it('Doc 05 FR-18: the waiting time of the channel takes the place of the step, longer or shorter', function (int $seconds, array $tried) {
+it('Doc 04 FR-13, Doc 05 FR-18: the next try waits for the longer of the step and the time that the channel asks for', function (int $seconds, array $tried) {
     [$channel, $states] = playOutage(0, 130, ['one'], each: function (int $second, OutageChannel $channel) use ($seconds): void {
         if ($second === 0) {
             busyChannel($channel, 3, $seconds);
@@ -299,7 +300,58 @@ it('Doc 05 FR-18: the waiting time of the channel takes the place of the step, l
     expect($channel->tried)->toBe($tried)->and($states)->toBe(['one' => 'sent']);
 })->with([
     'longer' => [40, ['0 one', '40 one', '80 one', '120 one']],
-    'shorter' => [2, ['0 one', '2 one', '4 one', '6 one']],
+    'shorter than the later steps' => [2, ['0 one', '2 one', '7 one', '37 one']],
+]);
+
+it('Doc 04 FR-13, Doc 05 FR-18: twenty seconds of "too many requests, retry after 1": every reply arrives once, none is given up', function () {
+    [$channel, $states] = playOutage(0, 60, ['one'], each: function (int $second, OutageChannel $channel): void {
+        $channel->asksToWait = $second < 20 ? 1 : null;
+        if ($second === 0) {
+            foreach (range(1, 20) as $chat) {
+                secondChat('reply '.$chat);
+            }
+        }
+    });
+
+    expect($channel->arrived)->toHaveCount(21)
+        ->and(array_unique($channel->arrived))->toHaveCount(21)
+        ->and($states)->toBe(['one' => 'sent'])
+        ->and(Message::query()->where('direction', 'out')->where('delivery_state', '<>', 'sent')->count())->toBe(0);
+});
+
+it('FR-13, Doc 05 FR-18: the wait counts from the answer, not from the start of the round, and is never cut short', function (DeliveryFailureReason $reason, ?int $asked, string $next) {
+    $tenant = createTenant();
+    bindTenant($tenant);
+    // The answer comes 29.1 s after the round has begun.
+    $channel = new class(0) extends OutageChannel
+    {
+        public function send(OutboundMessage $message): SendResult
+        {
+            Illuminate\Support\Carbon::setTestNow('2026-12-01T08:00:29.900Z');
+
+            return parent::send($message);
+        }
+    };
+    app(AdapterRegistry::class)->register('fakechan', $channel, 'webchat-in', 'webchat-out');
+    $channel->scriptResult(SendResult::failed(new AdapterError($reason, $asked)));
+    secondChat('one');
+    bindTenant($tenant);
+
+    Illuminate\Support\Carbon::setTestNow('2026-12-01T08:00:00.800Z');
+    try {
+        $this->artisan('lanes:work', ['--tenant' => $tenant->identifier(), '--once' => true])->assertSuccessful();
+    } finally {
+        Illuminate\Support\Carbon::setTestNow();
+    }
+    bindTenant($tenant);
+
+    $reply = Message::query()->where('body', 'one')->sole();
+    expect($reply->delivery_state)->toBe('failed_retryable')
+        ->and(CarbonImmutable::parse($reply->delivery_error['next_attempt_at'])->format('H:i:s.v'))->toBe($next);
+})->with([
+    'the channel asks for 30 s' => [DeliveryFailureReason::RateLimited, 30, '08:00:59.900'],
+    'the first step' => [DeliveryFailureReason::NetworkError, null, '08:00:30.900'],
+    'our own pacing' => [DeliveryFailureReason::RateLimited, 0, '08:00:30.900'],
 ]);
 
 it('FR-16: our own pacing uses no attempt, however often it refuses', function () {
@@ -331,13 +383,14 @@ it('FR-16: a chat does not hang on our own pacing: after ten minutes the others 
 });
 
 it('FR-13: "too many requests" from the channel itself uses an attempt each time', function () {
-    [$channel, $states] = playOutage(0, 60, ['one'], each: function (int $second, OutageChannel $channel): void {
+    [$channel, $states] = playOutage(0, 800, ['one'], each: function (int $second, OutageChannel $channel): void {
         if ($second === 0) {
             busyChannel($channel, 12, 3);
         }
     });
 
-    expect($channel->tried)->toHaveCount(6)->and($states)->toBe(['one' => 'failed_final']);
+    expect($channel->tried)->toBe(['0 one', '3 one', '8 one', '38 one', '158 one', '758 one'])
+        ->and($states)->toBe(['one' => 'failed_final']);
 });
 
 it('Doc 05 EC-08: a send says how long the reply window stays open, and nothing when there is no window', function (?string $closesAt, ?int $left) {
@@ -417,5 +470,14 @@ it('Doc 05 FR-18: the channel asks for a longer wait in the try that the signal 
     });
 
     expect(array_slice($channel->tried, 5))->toBe(['200 one', '1100 one'])
+        ->and($states)->toBe(['one' => 'sent']);
+});
+
+it('FR-16: our own pacing holds a reply that has failed before only as long as the pacing lasts, not for a step', function () {
+    [$channel, $states] = playOutage(10, 60, ['one'], each: function (int $second, OutageChannel $channel): void {
+        $channel->paced = $second < 38 ? ['one'] : [];
+    });
+
+    expect($channel->tried)->toBe(['0 one', '1 one', '6 one', '36 one', '37 one', '38 one'])
         ->and($states)->toBe(['one' => 'sent']);
 });
