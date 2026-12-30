@@ -94,7 +94,7 @@ final class TicketReopenConsumer extends OutboxConsumer
             return;
         }
 
-        if ($this->onlyIfStillWaiting && ! TicketlessSweep::stillWaits($payload['message_id'], openTicketStops: true)) {
+        if ($this->onlyIfStillWaiting && ! TicketlessSweep::stillWaits($payload['message_id'])) {
             return;
         }
 

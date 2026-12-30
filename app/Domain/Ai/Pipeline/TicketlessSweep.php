@@ -304,7 +304,7 @@ final class TicketlessSweep
      * $responsibleGambling: a decided RG override is carried out also after an answer, when the
      * chat has a ticket, or when the customer removed the message (FR-13, N-11); what of it is missing, RgOverride asks itself.
      *
-     * $openTicketStops: for a job that makes or opens a ticket. NOT for ClassifyInboundMessage: a message is looked at for
+     * $openTicketStops: for ResumeHandoff, which makes a ticket. NOT for ClassifyInboundMessage: a message is looked at for
      * gambling harm beside an open ticket too (FR-13), and the ticket can be the one that TicketReopenConsumer opened
      * 3 seconds before. Without that risk the door answers nothing and makes no second ticket there (TurnDecision).
      */

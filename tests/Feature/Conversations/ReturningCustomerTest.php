@@ -231,6 +231,40 @@ it('leaves alone: an answer after the message, a blocked customer, a quarantined
     }
 });
 
+it('leaves alone: a chat with an open ticket, also one for linked work that holds the slot of the chat', function (bool $linked): void {
+    $tenantId = returningCompany();
+    try {
+        $chat = returning($tenantId, 'resolved');
+        $open = (string) Str::uuid7();
+        DB::table('tickets')->insert(['id' => $open, 'tenant_id' => $tenantId, 'conversation_id' => $chat['conversation']->identifier(), 'customer_id' => $chat['conversation']->customer_id,
+            'number' => random_int(1, 2_000_000_000), 'status' => 'open', 'priority' => 'normal', 'source' => 'agent', 'linked_work' => $linked]);
+        DB::table('conversations')->where('id', $chat['conversation']->identifier())->update(['open_ticket_id' => $open]);
+        commitFixtures();
+
+        expect(returningSweep($tenantId))->toContain('0 message(s) not handed over')
+            ->and(returningTickets($chat['conversation']))->toBe(['resolved/agent', 'open/agent']);
+    } finally {
+        returningDone($tenantId);
+    }
+})->with(['its own ticket' => false, 'linked work' => true]);
+
+it('a decided hand-over beside an old ticket goes 3 seconds after the reopen job', function (): void {
+    $tenantId = returningCompany();
+    try {
+        $stopped = returning($tenantId, 'resolved');
+        DB::table('ai_decisions')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'surface' => 'chatbot', 'task' => 'classify_message', 'provider' => 'none', 'model' => 'none', 'layer_hashes' => '{}',
+            'conversation_id' => $stopped['conversation']->identifier(), 'message_id' => $stopped['message'], 'action' => 'bypass_handoff', 'language' => 'en']);
+        commitFixtures();
+        Queue::fake();
+        returningSweep($tenantId);
+
+        Queue::assertPushed(TicketReopenConsumer::class, static fn (TicketReopenConsumer $job): bool => $job->delay === null);
+        Queue::assertPushed(ResumeHandoff::class, static fn (ResumeHandoff $job): bool => $job->delay === 3);
+    } finally {
+        returningDone($tenantId);
+    }
+});
+
 it('the two jobs go apart, as the relay sends them: when the first one is lost or fails for good, the second one still hands over', function (): void {
     $tenantId = returningCompany();
     try {
