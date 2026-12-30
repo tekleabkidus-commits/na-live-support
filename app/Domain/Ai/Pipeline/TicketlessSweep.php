@@ -99,7 +99,7 @@ final class TicketlessSweep
           LEFT JOIN LATERAL (
                 SELECT x.id, x.action
                   FROM ai_decisions x
-                 WHERE x.message_id = m.id AND x.task = 'classify_message'
+                 WHERE x.conversation_id = c.id AND x.message_id = m.id AND x.task = 'classify_message'
                    AND x.created_at > m.created_at - interval '5 minutes'
                    AND x.request_payload->'refresh' IS NULL
                  ORDER BY x.created_at, x.id
@@ -107,8 +107,8 @@ final class TicketlessSweep
           LEFT JOIN LATERAL (
                 SELECT x.id
                   FROM events x
-                 WHERE x.name = 'message.received'
-                   AND x.occurred_at > m.created_at - interval '5 minutes'
+                 WHERE d.id IS NULL AND x.name = 'message.received'
+                   AND x.occurred_at > m.created_at - interval '5 minutes' AND x.occurred_at < m.created_at + interval '1 hour'
                    AND x.payload->>'message_id' = m.id::text
                  LIMIT 1) e ON true
          WHERE c.state = 'active'
