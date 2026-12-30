@@ -264,6 +264,12 @@ it('answers 404 to an address with an id that the company does not have, whateve
     $own = addressIdCompany();
     $actor = bodyIdActor($own, 'All');
     $bodies = [[], ['user_id' => $actor->identifier(), 'position' => 1, 'name' => 'Fixture', 'date' => '2026-01-08', 'schema' => minimalFormSchema()]];
+    $counted = [];
+    Illuminate\Support\Facades\Event::listen(function (Illuminate\Log\Events\MessageLogged $line) use (&$counted): void {
+        if (($line->context['metric'] ?? null) === 'security.cross_tenant_probe') {
+            $counted[] = $line->context['route'] ?? 'no route';
+        }
+    });
     $ask = function (string $route, string $id, array $body) use ($own, $actor): array {
         $parameter = Illuminate\Support\Facades\Route::getRoutes()->getByName($route)?->parameterNames()[0];
         $answer = $this->actingAs($actor, 'staff')->postJson('https://localhost'.route($route, [$parameter => $id], false), $body);
@@ -276,8 +282,10 @@ it('answers 404 to an address with an id that the company does not have, whateve
 
     foreach (addressIdDoors() as $route => $kind) {
         foreach ($bodies as $body) {
+            $counted = [];
             $unknown = $ask($route, (string) Str::uuid7(), $body);
-            expect($unknown[0])->toBe(404, $route)
+            expect($counted)->toBe([$route], 'C-10: one line for one refused request')
+                ->and($unknown[0])->toBe(404, $route)
                 ->and($unknown[1]['code'])->toBe('resource_not_found', $route)
                 ->and($ask($route, $other[$kind], $body))->toBe($unknown, $route)
                 ->and($ask($route, 'not-an-id', $body))->toBe($unknown, $route);
@@ -290,6 +298,25 @@ it('answers 404 to an address with an id that the company does not have, whateve
     foreach (addressIdDoors() as $route => $kind) {
         expect($ask($route, $own[$kind], ['name' => ['not', 'a', 'name']])[0])->not->toBe(404, $route);
     }
+});
+
+it('answers these addresses with 404 when the log cannot be written', function (): void {
+    config(['app.debug' => false]);
+    $own = addressIdCompany();
+    $actor = bodyIdActor($own, 'All');
+    $tried = 0;
+    Illuminate\Support\Facades\Event::listen(function (Illuminate\Log\Events\MessageLogged $line) use (&$tried): void {
+        $tried++;
+        throw new RuntimeException('fixture: the log cannot be written');
+    });
+
+    foreach (array_keys(addressIdDoors()) as $route) {
+        $parameter = Illuminate\Support\Facades\Route::getRoutes()->getByName($route)?->parameterNames()[0];
+        $answer = $this->actingAs($actor, 'staff')->postJson('https://localhost'.route($route, [$parameter => (string) Str::uuid7()], false));
+        bindTenant($own['tenant']);
+        expect([$answer->getStatusCode(), $answer->json('code')])->toBe([404, 'resource_not_found'], $route);
+    }
+    expect($tried)->toBeGreaterThanOrEqual(count(addressIdDoors()));
 });
 
 it('a personal macro of a colleague is not there for another person', function (): void {
