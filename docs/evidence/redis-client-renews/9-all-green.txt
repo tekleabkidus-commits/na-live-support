@@ -1,0 +1,90 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+WORKER NOTES
+first queued-its-leaf
+first leaf-ran
+second queued-its-leaf
+second leaf-ran
+third queued-its-leaf
+third leaf-ran
+fourth queued-its-leaf
+fourth leaf-ran
+
+OUT
+  2026-12-29 18:18:31 Tests\Support\Redis\QueuesAnotherJob ........... RUNNING
+  2026-12-29 18:18:31 Tests\Support\Redis\QueuesAnotherJob ...... 11.77ms DONE
+  2026-12-29 18:18:31 Tests\Support\Redis\WritesALine ................ RUNNING
+  2026-12-29 18:18:31 Tests\Support\Redis\WritesALine ............ 2.04ms DONE
+  2026-12-29 18:18:37 Tests\Support\Redis\QueuesAnotherJob ........... RUNNING
+  2026-12-29 18:18:37 Tests\Support\Redis\QueuesAnotherJob ....... 3.36ms DONE
+  2026-12-29 18:18:37 Tests\Support\Redis\WritesALine ................ RUNNING
+  2026-12-29 18:18:37 Tests\Support\Redis\WritesALine ............ 2.12ms DONE
+  2026-12-29 18:18:38 Tests\Support\Redis\QueuesAnotherJob ........... RUNNING
+  2026-12-29 18:18:38 Tests\Support\Redis\QueuesAnotherJob ....... 3.34ms DONE
+  2026-12-29 18:18:38 Tests\Support\Redis\WritesALine ................ RUNNING
+  2026-12-29 18:18:38 Tests\Support\Redis\WritesALine ............ 1.73ms DONE
+
+WEBHOOK ANSWERS while away: 500 500 | after the cache came back: 202+job 202+job 202+job 202+job 202+job 202+job 202+job 202+job 202+job 202+job
+FIRST WEBHOOK after a break that the idle server did not see: 202, jobs added: 1
+WEBHOOK after a SILENT break: 202 after 2.0 s, jobs added: 1
+
+SLOW-CACHE WORKER NOTES
+warm
+once
+
+   PASS  Tests\Integration\RedisClientRenewsTest
+  ✓ it works again by itself after the server was away, in the same pro… 2.25s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.34s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.39s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.80s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.34s  
+  ✓ it NEVER sends a failed call a second time: the server carried it o… 0.26s  
+  ✓ it NEVER sends a failed call a second time: the server carried it o… 0.27s  
+  ✓ it every Redis connection of the application is of the renewing kin… 0.03s  
+  ✓ it HORIZON works again by itself after the queue cache was away: t… 10.33s  
+  ✓ it a WEB WORKER (Octane) queues the Telegram webhook again by itse… 11.66s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.48s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.48s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.10s  
+  ✓ it gives a real command the full minute for its answer on every Red… 0.04s  
+  ✓ it never turns an empty or zero REDIS_READ_TIMEOUT into a limit of…  0.05s  
+  ✓ it never turns an empty or zero REDIS_READ_TIMEOUT into a limit of…  0.04s  
+  ✓ it never turns an empty or zero REDIS_READ_TIMEOUT into a limit of…  0.06s  
+  ✓ it never turns an empty or zero REDIS_READ_TIMEOUT into a limit of…  0.04s  
+  ✓ it never turns an empty or zero REDIS_READ_TIMEOUT into a limit of…  0.04s  
+  ✓ it keeps a REDIS_READ_TIMEOUT that is a real number of seconds       0.04s  
+  ✓ it nothing in the application waits on Redis in a blocking command…  0.13s  
+  ✓ it the queue does not pop in a blocking way: block_for is not set,…  0.05s  
+  ✓ it the short time limit is for the PING only: after it a real comma… 0.09s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it an answer that arrives for a question nobody waits for any more…  0.78s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.08s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.06s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.67s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.48s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.07s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.06s  
+  ✓ it a connection that was given NO read time limit works after the P… 0.07s  
+  ✓ it a job that may be tried ONCE still runs when the queue cache is… 13.68s  
+
+   PASS  Tests\Isolation\OutboxQueueRefusalTest
+  ✓ it does not mark a row relayed when the queue refused its consumer,… 0.21s  
+  ✓ it queues ALL consumers again when only a later one was refused — a… 0.15s  
+  ✓ it holds the later events of the SAME company behind a refused row,… 0.19s  
+  ✓ it finishes the row it is on when told to stop, and leaves the rest… 0.15s  
+  ✓ it outbox:relay stops clean on SIGTERM instead of being killed in t… 0.35s  
+  ✓ it outbox:relay stays alive when the database ends its connection (… 3.40s  
+  ✓ it keeps working when a row was refused more often than its counter… 0.16s  
+  ✓ it lets a refused company rest longer each time, and queues ALL con… 0.17s  
+  ✓ it does nothing while another relay is at work — two relays never q… 0.16s  
+  ✓ it says for how long another session has held the relay lock, so a…  0.05s  
+  ✓ it outbox:relay gives no sign of life and warns while another sessi… 0.04s  
+  ✓ it outbox:relay recovers BY ITSELF after the queue cache was away:…  3.22s  
+
+  Tests:    49 passed (259 assertions)
+  Duration: 63.99s
+

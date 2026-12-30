@@ -1,0 +1,152 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Integration\RedisClientRenewsTest
+  ✓ it after a call gave up waiting and no new client could be built, e… 3.24s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.46s  
+  ⨯ it an answer that arrives for a question nobody waits for any more…  0.38s  
+  ⨯ it when the caller's own code breaks off in the middle of a pipelin… 0.06s  
+  ⨯ it when the caller's own code breaks off in the middle of a pipelin… 0.06s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.67s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.47s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.06s  
+  ⨯ it no PING goes out inside a running pipeline or transaction, however long the caller's own code takes with ('transaction')
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it an answer that arriv…   
+  Failed asserting that two arrays are identical.
+  -Array &0 []
+  +Array &0 [
+  +    0 => 't:company-b:probe-c7d465ce:5 answered '+PONG'',
+  +    1 => 't:company-b:probe-c7d465ce:4 answered 'value-of-t:company-b:probe-c7d465ce:5'',
+  +    2 => 't:company-b:probe-c7d465ce:3 answered 'value-of-t:company-b:probe-c7d465ce:4'',
+  +    3 => 't:company-b:probe-c7d465ce:2 answered 'value-of-t:company-b:probe-c7d465ce:3'',
+  +    4 => 't:company-b:probe-c7d465ce:1 answered 'value-of-t:company-b:probe-c7d465ce:2'',
+  +    5 => 't:company-a:probe-c7d465ce:5 answered 'value-of-t:company-b:probe-c7d465ce:1'',
+  +    6 => 't:company-a:probe-c7d465ce:4 answered 'value-of-t:company-a:probe-c7d465ce:5'',
+  +    7 => 't:company-a:probe-c7d465ce:3 answered 'value-of-t:company-a:probe-c7d465ce:4'',
+  +    8 => 't:company-a:probe-c7d465ce:2 answered 'value-of-t:company-a:probe-c7d465ce:3'',
+  +    9 => 't:company-a:probe-c7d465ce:1 answered 'value-of-t:company-a:probe-c7d465ce:2'',
+  +]
+  
+
+  at tests/Integration/RedisClientRenewsTest.php:699
+    695▕         // first: a shifted answer would give that company the first company's value.
+    696▕         $now(110.0);
+    697▕         $otherFirst = array_reverse($keys, true);
+    698▕ 
+  ➜ 699▕         expect(answersOfAnotherKey($connection, $otherFirst))->toBe([]);
+    700▕ 
+    701▕         $now(120.0);
+    702▕         expect(answersOfAnotherKey($connection, $keys))->toBe([]);
+    703▕
+
+  1   tests/Integration/RedisClientRenewsTest.php:699
+  2   tests/Integration/RedisClientRenewsTest.php:576
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it when the caller's ow…   
+  Failed asserting that two arrays are identical.
+  -Array &0 []
+  +Array &0 [
+  +    0 => 't:company-a:probe-2b1f09af:1 answered \Redis::__set_state(array(\n
+  +))',
+  +    1 => 't:company-a:probe-2b1f09af:2 answered \Redis::__set_state(array(\n
+  +))',
+  +    2 => 't:company-a:probe-2b1f09af:3 answered \Redis::__set_state(array(\n
+  +))',
+  +    3 => 't:company-a:probe-2b1f09af:4 answered \Redis::__set_state(array(\n
+  +))',
+  +    4 => 't:company-a:probe-2b1f09af:5 answered \Redis::__set_state(array(\n
+  +))',
+  +    5 => 't:company-b:probe-2b1f09af:1 answered \Redis::__set_state(array(\n
+  +))',
+  +    6 => 't:company-b:probe-2b1f09af:2 answered \Redis::__set_state(array(\n
+  +))',
+  +    7 => 't:company-b:probe-2b1f09af:3 answered \Redis::__set_state(array(\n
+  +))',
+  +    8 => 't:company-b:probe-2b1f09af:4 answered \Redis::__set_state(array(\n
+  +))',
+  +    9 => 't:company-b:probe-2b1f09af:5 answered \Redis::__set_state(array(\n
+  +))',
+  +]
+  
+
+  at tests/Integration/RedisClientRenewsTest.php:719
+    715▕ 
+    716▕             throw new RuntimeException('the caller fails in the middle');
+    717▕         }))->toThrow(RuntimeException::class, 'the caller fails in the middle');
+    718▕ 
+  ➜ 719▕         expect(answersOfAnotherKey($connection, $keys))->toBe([])
+    720▕             ->and($connection->get($first))->toBe($keys[$first]);
+    721▕ 
+    722▕         $connection->del(...array_keys($keys));
+    723▕     });
+
+  1   tests/Integration/RedisClientRenewsTest.php:719
+  2   tests/Integration/RedisClientRenewsTest.php:576
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it when the caller's ow…   
+  Failed asserting that two arrays are identical.
+  -Array &0 []
+  +Array &0 [
+  +    0 => 't:company-a:probe-93d66177:1 answered \Redis::__set_state(array(\n
+  +))',
+  +    1 => 't:company-a:probe-93d66177:2 answered \Redis::__set_state(array(\n
+  +))',
+  +    2 => 't:company-a:probe-93d66177:3 answered \Redis::__set_state(array(\n
+  +))',
+  +    3 => 't:company-a:probe-93d66177:4 answered \Redis::__set_state(array(\n
+  +))',
+  +    4 => 't:company-a:probe-93d66177:5 answered \Redis::__set_state(array(\n
+  +))',
+  +    5 => 't:company-b:probe-93d66177:1 answered \Redis::__set_state(array(\n
+  +))',
+  +    6 => 't:company-b:probe-93d66177:2 answered \Redis::__set_state(array(\n
+  +))',
+  +    7 => 't:company-b:probe-93d66177:3 answered \Redis::__set_state(array(\n
+  +))',
+  +    8 => 't:company-b:probe-93d66177:4 answered \Redis::__set_state(array(\n
+  +))',
+  +    9 => 't:company-b:probe-93d66177:5 answered \Redis::__set_state(array(\n
+  +))',
+  +]
+  
+
+  at tests/Integration/RedisClientRenewsTest.php:719
+    715▕ 
+    716▕             throw new RuntimeException('the caller fails in the middle');
+    717▕         }))->toThrow(RuntimeException::class, 'the caller fails in the middle');
+    718▕ 
+  ➜ 719▕         expect(answersOfAnotherKey($connection, $keys))->toBe([])
+    720▕             ->and($connection->get($first))->toBe($keys[$first]);
+    721▕ 
+    722▕         $connection->del(...array_keys($keys));
+    723▕     });
+
+  1   tests/Integration/RedisClientRenewsTest.php:719
+  2   tests/Integration/RedisClientRenewsTest.php:576
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it no P…  RedisException   
+  Connection lost and socket is in MULTI/watching mode
+
+  at vendor/laravel/framework/src/Illuminate/Collections/LazyCollection.php:207
+    203▕      * @return static<int, mixed>
+    204▕      */
+    205▕     public function collapse()
+    206▕     {
+  ➜ 207▕         return new static(function () {
+    208▕             foreach ($this as $values) {
+    209▕                 if (is_array($values) || $values instanceof Enumerable) {
+    210▕                     foreach ($values as $value) {
+    211▕                         yield $value;
+
+      [2m+18 vendor frames [22m
+  19  tests/TestCase.php:44
+
+
+  Tests:    4 failed, 7 passed (37 assertions)
+  Duration: 11.48s
+

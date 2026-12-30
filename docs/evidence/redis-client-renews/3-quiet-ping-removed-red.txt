@@ -1,0 +1,14 @@
+  ⨯ it after a QUIET period the first call works although the connectio… 3.66s  
+  ⨯ it after a QUIET period the first call works although the connectio… 1.47s  
+  ⨯ it after a QUIET period the first call works although the connectio… 1.48s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.10s  
+  the first pipeline after a quiet, silent break failed
+  ➜ 405▕         expect($call())->toBe('ok', "the first {$how} after a quiet, silent break failed")
+    406▕             ->and((int) $connection->get($key))->toBe(2, 'the call after the break was not carried out exactly once');
+  the first transaction after a quiet, silent break failed
+  ➜ 405▕         expect($call())->toBe('ok', "the first {$how} after a quiet, silent break failed")
+    406▕             ->and((int) $connection->get($key))->toBe(2, 'the call after the break was not carried out exactly once');
+  the first command after a quiet, silent break failed
+  ➜ 405▕         expect($call())->toBe('ok', "the first {$how} after a quiet, silent break failed")
+    406▕             ->and((int) $connection->get($key))->toBe(2, 'the call after the break was not carried out exactly once');
+  Tests:    3 failed, 1 passed (10 assertions)

@@ -20,11 +20,13 @@ FROM dunglas/frankenphp:1-php8.4
 
 WORKDIR /app
 
+# The Redis client library is named with its version (ADR 0043): a rebuild must not
+# change, without anybody deciding it, the library the Redis tests ran on.
 RUN install-php-extensions \
     pcntl \
     pdo_pgsql \
     pgsql \
-    redis \
+    redis:6.4.0 \
     intl \
     zip \
     gd \
