@@ -256,7 +256,7 @@ of them, all three different. The command in step 5 refuses anything weaker.
 
 **Time limits of the two caches — nothing to set.** Every ATTEMPT to open a connection to a cache waits
 at most 10 seconds; one call can make several attempts, so while a cache cannot be reached at all one
-call can take about 40 seconds before it fails. An answer may take up to 60 seconds: a cache that is slow for some
+call can take about 40 seconds before it fails. An answer may take up to 60 seconds, in a web request 14: a cache that is slow for some
 seconds is not dead. A connection that broke without a word is found after a quiet time by a short
 question with its own limit of 1 second, and replaced. These are built-in defaults. Only if a cache
 host needs other values, add `REDIS_CONNECT_TIMEOUT` and `REDIS_READ_TIMEOUT` (seconds) to the plain

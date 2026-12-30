@@ -12,11 +12,11 @@
 // the "first ✗ is where to look" line, the guard sentence, the activate CONFIRMATION (atomic swap ·
 // dry-run status · capability floor · history · audit), the draft-saved banner + the §21 nudge, the
 // execution log with expandable detail and the SEC-03 note, the < 1024 READ posture as sentences.
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw } from 'vue';
 import WorkflowShell from '../../Components/Workflow/WorkflowShell.vue';
 import WorkflowRefusal from '../../Components/Workflow/WorkflowRefusal.vue';
 import ConditionTree from '../../Components/Workflow/ConditionTree.vue';
-import { post, tr } from '../../Components/Workflow/workflowApi';
+import { post, tr, type Problem } from '../../Components/Workflow/workflowApi';
 
 type Action = Record<string, unknown> & { type: string };
 type Leaf = { fact: string; op: string; value: unknown; keyword_set_id?: string };
@@ -53,6 +53,7 @@ const props = defineProps<{
     definition: { conditions: Record<string, unknown>; actions: Action[] };
     triggers: string[];
     action_types: string[];
+    action_fields: Record<string, { required: string[]; one_of: string[]; present: string[] }>;
     ai_tasks: string[];
     keyword_sets: { id: string; name: string; active: boolean }[];
     destinations: {
@@ -83,6 +84,7 @@ const cron = ref(props.rule.schedule_cron ?? '');
 const conditions = ref<Record<string, unknown>>(props.definition.conditions ?? { all: [] });
 const actions = ref<Action[]>([...props.definition.actions]);
 const refusal = ref('');
+const blocked = ref(false); // Save was asked for, and a card has a problem
 const savedAt = ref('');
 const dirty = ref(false);
 const drawerOpen = ref(true);
@@ -189,16 +191,54 @@ const splitList = (raw: string): string[] =>
         .split(',')
         .map((s) => s.trim())
         .filter((s) => s);
-const cardProblem = (a: Action): string =>
-    a.type === 'send_sms_template' && !String(a.template_ref ?? '').trim()
-        ? c.rules.sms_template_missing
-        : '';
+const filled = (v: unknown): boolean =>
+    Array.isArray(v) ? v.some((x) => String(x).trim() !== '') : String(v ?? '').trim() !== '';
+// §8 — the error stands at the card: first what the editor sees itself (the field list is the
+// server's own), then what the save door refused. A changed card is a new object, so the second
+// kind leaves with the change.
+const refusedCards = shallowRef<{ card: Action; text: string }[]>([]);
+function cardProblem(a: Action): string {
+    const fields = props.action_fields[a.type] ?? { required: [], one_of: [], present: [] };
+    const missing =
+        fields.required.some((key) => !filled(a[key])) ||
+        (fields.one_of.length > 0 && !fields.one_of.some((key) => filled(a[key])));
+    if (missing) return c.rules.card_missing[a.type] ?? '';
+    if (fields.present.some((key) => a[key] === undefined)) return c.rules.card_value_missing;
+    return refusedCards.value.find((r) => r.card === toRaw(a))?.text ?? '';
+}
+/**
+ * The door named the card and the field (`actions.<n>.<field>`): show it there. `n` counts in the list
+ * that was SENT; the cards can have been moved while the door was thinking.
+ */
+function refuse(result: { refusal: string; problem: Problem | null }, sent: Action[]): void {
+    const refused: { card: Action; text: string }[] = [];
+    for (const [path, codes] of Object.entries(result.problem?.errors ?? {})) {
+        const [, n, field] = path.match(/^actions\.(\d+)\.(.+)$/) ?? [];
+        const card = sent[Number(n)];
+        if (n === undefined || card === undefined) continue;
+        refused.push({
+            card: toRaw(card),
+            text: codes.includes('unknown_field')
+                ? tr(c.rules.card_unknown_field, { field: field ?? '' })
+                : codes.includes('unknown_target')
+                  ? c.rules.card_target_unknown
+                  : field === 'value'
+                    ? c.rules.card_value_missing
+                    : c.rules.card_missing[card.type],
+        });
+    }
+    refusedCards.value = refused;
+    // A card that was changed or removed in the meantime shows nothing: then the page says it.
+    blocked.value = refused.some((r) => actions.value.some((a) => toRaw(a) === r.card));
+    if (!blocked.value) refusal.value = tr(c.common.refused, { detail: result.refusal });
+}
 const validation = computed<{ index: number; text: string }[]>(() =>
     actions.value.map((a, i) => ({ index: i, text: cardProblem(a) })).filter((p) => p.text !== ''),
 );
 const blockedLine = computed(() =>
     validation.value.length ? tr(c.rules.blocked_by, { n: validation.value.length }) : '',
 );
+const shownRefusal = computed(() => refusal.value || (blocked.value ? blockedLine.value : ''));
 const capabilityLine = computed(() =>
     tr(c.rules.capability_for, { types: actions.value.map((a) => actionWord(a.type)).join(' · ') }),
 );
@@ -215,17 +255,19 @@ function payload(): Record<string, unknown> {
 }
 async function saveDraft(): Promise<void> {
     refusal.value = '';
+    blocked.value = false;
     // F06 — inline validation blocks save before the door is asked
     if (validation.value.length > 0) {
-        refusal.value = blockedLine.value;
+        blocked.value = true;
         return;
     }
+    const sent = actions.value;
     const result = await post<{ revision_id: string }>(
         `/admin/workflow/rules/${props.rule.id}`,
         payload(),
     );
     if (!result.ok) {
-        refusal.value = tr(c.common.refused, { detail: result.refusal });
+        refuse(result, sent);
         return;
     }
     savedAt.value = nowHhmm();
@@ -240,12 +282,19 @@ async function saveDraft(): Promise<void> {
 }
 async function activate(): Promise<void> {
     refusal.value = '';
+    blocked.value = false;
+    if (validation.value.length > 0) {
+        blocked.value = true;
+        activateOpen.value = false;
+        return;
+    }
+    const sent = actions.value;
     const result = await post<{ revision_id: string }>(
         `/admin/workflow/rules/${props.rule.id}`,
         payload(),
     );
     if (!result.ok) {
-        refusal.value = tr(c.common.refused, { detail: result.refusal });
+        refuse(result, sent);
         activateOpen.value = false;
         return;
     }
@@ -261,6 +310,7 @@ async function activate(): Promise<void> {
 }
 async function runDry(): Promise<void> {
     refusal.value = '';
+    blocked.value = false;
     const result = await post<typeof dryResult.value & { ok: true }>(
         '/admin/workflow/rules/dry-run',
         {
@@ -337,6 +387,24 @@ async function loadAiBanner(): Promise<void> {
         aiOff.value = false;
     }
 }
+// A field gives its value when it is left. With a mouse that is at the button's mouse-DOWN: the red line and
+// the summary go, everything below moves up, and the button is no longer under the mouse when it is released:
+// the first click on Save was lost. So the field is left at the CLICK, before the button's own handler runs.
+const FIELD = 'input, textarea, select';
+const buttonOf = (e: Event): HTMLButtonElement | null =>
+    document.activeElement?.matches(FIELD) ? (e.target as Element).closest('button') : null;
+const keepField = (e: Event): void => {
+    if (buttonOf(e)) e.preventDefault();
+};
+const leaveField = (e: Event): void => buttonOf(e)?.focus({ preventScroll: true });
+onMounted(() => {
+    document.addEventListener('mousedown', keepField, true);
+    document.addEventListener('click', leaveField, true);
+});
+onBeforeUnmount(() => {
+    document.removeEventListener('mousedown', keepField, true);
+    document.removeEventListener('click', leaveField, true);
+});
 onMounted(() => {
     loadAiBanner();
     if (window.location.hash === '#dry-run') drawerOpen.value = true;
@@ -1009,7 +1077,7 @@ onMounted(() => {
                                 }}
                             </li>
                         </ul>
-                        <WorkflowRefusal :text="refusal" />
+                        <WorkflowRefusal :text="shownRefusal" />
                         <div class="wf-savebar">
                             <button
                                 v-if="can['automation.rules.edit']"
