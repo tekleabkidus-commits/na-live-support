@@ -71,7 +71,7 @@ final class TelegramRepairChatCustomers extends Command
             $dryRun ? 'dry run: ' : '', $sum['moved'], $dryRun ? 'would go' : 'went', $sum['person'], $sum['later'],
         ));
         if ($sum['person'] > 0) {
-            $this->line('a chat that stays: look at both profiles first. To give it to its person by hand, merge the person\'s profile into the profile the chat is on, then unlink the person\'s Telegram account from it (Doc 08 FR-10).');
+            $this->line('a chat that stays: look at both profiles first. To give it to its person by hand, join the person\'s profile into the profile the chat is on, then unlink the person\'s Telegram account from it (Doc 08 FR-10).');
         }
 
         return $failed === 0 && $sum['later'] === 0 ? self::SUCCESS : self::FAILURE;

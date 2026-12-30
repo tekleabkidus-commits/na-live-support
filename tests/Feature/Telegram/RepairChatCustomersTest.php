@@ -451,7 +451,7 @@ it('a Business chat on another profile than its number\'s is for a person', func
     foreach ([true, false] as $dryRun) {
         $run = repairChats($s, $dryRun);
         expect($run['code'])->toBe(0)->and($run['says'])->toContain("chat {$chat->identifier()}: stays, a person has to look at it")
-            ->toContain('1 for a person to look at')->toContain('merge the person\'s profile into the profile the chat is on, then unlink')->not->toContain('Hanna')->not->toContain('900000');
+            ->toContain('1 for a person to look at')->toContain('join the person\'s profile into the profile the chat is on, then unlink')->not->toContain('Hanna')->not->toContain('900000');
     }
     expect(whoOwnsWhat())->toBe($before);
 })->with(['its number is another profile\'s' => true, 'its number is nobody\'s' => false])->with(['now on the line' => false, 'once on the line' => true]);
@@ -461,10 +461,10 @@ it('a chat with the bot itself is not asked about, and with nothing to look at t
     onSomebodyElse($s, null);
     telegramPerson('900000601', 'Fixture Hanna');
 
-    expect(repairChats($s, dryRun: true)['says'])->toContain('0 chat(s) to look at')->not->toContain('merge the person');
+    expect(repairChats($s, dryRun: true)['says'])->toContain('0 chat(s) to look at')->not->toContain('join the person');
 });
 
-it('the way by hand: merge the two profiles, then unlink the person\'s Telegram account', function (): void {
+it('the way by hand: join the two profiles, then unlink the person\'s Telegram account', function (): void {
     $s = accountWithAProfile();
     $chat = onSomebodyElse($s);
     $on = (string) $chat->customer_id;
@@ -472,7 +472,7 @@ it('the way by hand: merge the two profiles, then unlink the person\'s Telegram 
     $by = User::factory()->create()->identifier();
     commitFixtures();
 
-    app(CustomerMerge::class)->merge($on, $person, [], 'fixture', $by);
+    app(CustomerMerge::class)->execute($on, $person, [], 'fixture', $by);
     $moved = app(UnlinkIdentity::class)->unlink((string) DB::table('customer_identities')->where('value', '900000601')->value('id'), 'fixture', $by);
 
     expect($chat->refresh()->customer_id)->toBe($moved['new_customer_id'])->not->toBe($on)

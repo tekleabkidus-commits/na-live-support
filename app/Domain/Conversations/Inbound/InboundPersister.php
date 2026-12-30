@@ -10,6 +10,7 @@ use App\Domain\Conversations\Storage\ConversationRepository;
 use App\Domain\Conversations\Storage\MessageRepository;
 use App\Domain\Customers\Blocking\CascadeMemory;
 use App\Domain\Customers\Identity\ChannelIdentityMap;
+use App\Models\Conversation;
 use App\Models\Message;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
