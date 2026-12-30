@@ -570,6 +570,27 @@ in Amharic, 26 checks each: `docs/evidence/launch-customer-name/`. That walk is 
   is the drawn state A13, held by `customers-panel.spec.ts`; changing it is an owner decision.
 - The ticket heading shows the name only. The avatar and channel line of the drawn frame B1-S01 are not built.
 
+## LAUNCH PREP — SEARCH FOLLOWS THE TICKET (2026-12-29; Doc 07 FR-23, SEC-02, AC-09, T-04; Doc 03 AC-03; CLAUDE.md C-09; not a document close-out)
+
+Search in the inbox follows the ticket's present assignee and department.
+
+- **When it answers:** a ticket or message is shown only when its ticket is in the person's scope at that moment. This is
+  the same rule every ticket door uses (`TicketScope`), next to the filter in the search server. A result without a ticket is
+  not shown. When the tickets cannot be asked, the answer is "search unavailable".
+- **When a ticket changes:** the indexer gives all documents of that ticket's messages the present assignee and department,
+  1,000 at a time, and writes only what differs. Measured with 50,000 documents: a ticket with 5,000 messages takes 0.9 s.
+- **One command** does this for every ticket: `inbox:search-refresh` (`--tenant` for one company). It runs once after the
+  release; see the hosting guide, section 8.
+
+**Known limits.** The new assignee finds the older messages after the search queue has worked, normally within seconds. A
+page can hold fewer than 20 results in that moment. The customers section of the results answers from the search index, as
+before. After a split, the selected messages stay in the index under the ticket
+they came with. After a merge, each conversation stays with its own ticket: the assignee of the merged ticket finds it, the
+assignee of the ticket it was merged into does not.
+
+Tests: `tests/Security/SearchPresentScopeTest.php`, `tests/Security/InboxSearchScopeTest.php`. Evidence:
+`docs/evidence/search-present-scope/`.
+
 ## LAUNCH PREP — SEVEN MORE PLACES SAVE THEIR EVENT TOGETHER WITH THE CHANGE (2026-12-28; Doc 01 T-03, C-09; not a document close-out)
 
 **The bug.** A real queue worker, and a web page, have no database transaction open. In these places the change was saved,

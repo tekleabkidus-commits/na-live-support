@@ -1,0 +1,11 @@
+Each line: one part of the code changed on purpose, then the 17 search tests run. The code was put back after each.
+
+the check against the tickets table taken out                  2 failed, 15 passed
+the filter in the search server taken out                      2 failed, 15 passed
+the message documents not brought up to date                   6 failed, 11 passed
+"no assignee" not treated as a change                          1 failed, 16 passed
+the department not compared                                    1 failed, 16 passed
+only the first 1,000 documents                                 2 failed, 15 passed
+a step that changes nothing ends without an error              1 failed, 16 passed
+ticket_id not a filter field                                   14 failed, 3 passed
+a message handed over only after the new settings               1 failed, 9 passed (SearchPresentScopeTest alone)
