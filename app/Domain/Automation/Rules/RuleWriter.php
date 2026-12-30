@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Automation\Rules;
 
+use App\Domain\Automation\Actions\ActionCardRefused;
+use App\Domain\Automation\Actions\ActionCards;
 use App\Domain\Automation\Actions\ActionRegistry;
 use App\Domain\Automation\Actions\ActionTargets;
 use App\Domain\Automation\Engine\RuleCompiler;
@@ -157,13 +159,17 @@ final class RuleWriter
             }
         }
         $actions = is_array($definition['actions'] ?? null) ? $definition['actions'] : [];
-        foreach ($actions as $action) {
+        foreach (array_values($actions) as $position => $action) {
             $type = is_array($action) && is_string($action['type'] ?? null) ? $action['type'] : '';
             if (! in_array($type, ActionRegistry::TYPES, true)) {
                 throw new InvalidArgumentException(sprintf('unknown action type "%s" — the registry is closed (FR-03)', $type));
             }
-            // Step 13: the external arms' CLOSED card grammar (BR-04 as data: no text key can be saved on an SMS card).
-            \App\Domain\Automation\Actions\ActionCards::assertValid($action);
+            // The CLOSED card grammar of every action (§8; BR-04 as data: no text key can be saved on an SMS card).
+            try {
+                ActionCards::assertValid($action);
+            } catch (ActionCardRefused $refused) {
+                throw $refused->at($position);
+            }
         }
     }
 
@@ -204,8 +210,10 @@ final class RuleWriter
      * head edit that bites immediately — the trigger's compiled cache
      * invalidates. Positions of the rules between the old and new slots shift
      * by one; nothing else changes. Audited as automation.rule.updated.
+     *
+     * @return bool false = the rule stands there already: nothing changed, no event, no audit entry
      */
-    public function reposition(string $ruleId, int $position, User $actor): void
+    public function reposition(string $ruleId, int $position, User $actor): bool
     {
         /** @var object{id: string, position: int, trigger: string, active_revision_id: ?string}|null $rule */
         $rule = DB::table('automation_rules')->where('id', $ruleId)->first(['id', 'position', 'trigger', 'active_revision_id']);
@@ -214,7 +222,7 @@ final class RuleWriter
         }
         $from = (int) $rule->position;
         if ($position === $from) {
-            return;
+            return false;
         }
         DB::transaction(function () use ($ruleId, $from, $position, $actor, $rule): void {
             if ($position < $from) {
@@ -227,6 +235,8 @@ final class RuleWriter
             $this->announce($ruleId, $rule->active_revision_id ?? (is_string($latest) ? $latest : null), 'updated', $actor);
         });
         $this->compiler->invalidate($rule->trigger);
+
+        return true;
     }
 
     private function announce(string $ruleId, ?string $revisionId, string $kind, User $actor): void

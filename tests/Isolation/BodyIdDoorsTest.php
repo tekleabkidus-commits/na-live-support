@@ -363,7 +363,7 @@ it('a personal macro of a colleague is not there for another person', function (
     expect(DB::table('macros')->where('id', $own['macro'])->value('name'))->toBe('Fixture Macro');
 });
 
-it('a rule can be saved without a target, and edited when its target was deleted since', function (): void {
+it('a rule is not saved without a target, and can be edited when its target was deleted since', function (): void {
     $own = addressIdCompany();
     $actor = bodyIdActor($own, 'All');
     $save = function (string $address, array $action, string $name = 'Fixture') use ($own, $actor) {
@@ -373,8 +373,9 @@ it('a rule can be saved without a target, and edited when its target was deleted
         return $answer;
     };
 
-    // The editor adds an action with an empty target; it is chosen afterwards.
-    $save('', ['type' => 'transfer_department', 'department_id' => ''])->assertOk();
+    // The editor adds an action with an empty target; it is chosen before the rule is saved (Doc 12 §8).
+    expect($save('', ['type' => 'transfer_department', 'department_id' => ''])->assertStatus(422)->json('errors'))
+        ->toBe(['actions.0.department_id' => ['field_missing']]);
     $rule = (string) $save('', ['type' => 'assign', 'queue_id' => $own['queue']])->assertOk()->json('rule_id');
     DB::table('queues')->where('id', $own['queue'])->update(['deleted_at' => DB::raw('clock_timestamp()')]);
 
