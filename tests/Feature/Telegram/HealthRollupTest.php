@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Domain\Conversations\Adapters\DeliveryFailureReason;
+use App\Domain\Conversations\Outbound\ChannelHealthTracker;
+use App\Domain\Telegram\Api\TelegramTransportError;
 use App\Domain\Telegram\Health\HealthRollup;
 use App\Domain\Telegram\Health\SilentWebhookVerdict;
 use App\Models\TelegramBot;
@@ -158,6 +161,30 @@ it('FS-02 through the POLL: getWebhookInfo growth on a silent normally-active bo
         cleanupTenants([$f['tenant']]);
     }
 });
+
+it('FS-01 through the POLL: an answer of Telegram after an outage lets the waiting replies go, and claims nothing', function (bool $answers): void {
+    $f = healthBot();
+    $tracker = app(ChannelHealthTracker::class);
+    for ($i = 0; $i < ChannelHealthTracker::DOWN_AFTER_FAILURES; $i++) {
+        $tracker->observeFailure('telegram', $f['bot']->id, DeliveryFailureReason::NetworkError);
+    }
+    // The rollup works from its own numbers and may say "up" in between: that is no recovery.
+    app('redis')->connection('volatile')->command('hset', [sprintf('t:%s:channel-health:telegram:%s', $f['tenant'], $f['bot']->id), 'status', 'up']);
+
+    $api = new ScriptedTelegramApi;
+    $api->script($answers ? ['pending_update_count' => 0] : TelegramTransportError::forMethod('getWebhookInfo', 'ConnectException', 'connection refused'));
+    app()->instance(App\Domain\Telegram\Api\TelegramApi::class, $api);
+
+    try {
+        expect(runScheduledCommand('telegram:health-poll'))->toBe(0);
+        bindTenant($f['tenant']);
+
+        expect($tracker->recoveries('telegram', $f['bot']->id))->toBe($answers ? 1 : 0)
+            ->and(DB::table('outbox')->where('name', 'channel.health.changed')->pluck('payload')->filter(static fn ($p) => str_contains((string) $p, 'healthy')))->toHaveCount(0);
+    } finally {
+        cleanupTenants([$f['tenant']]);
+    }
+})->with(['Telegram answers' => [true], 'Telegram does not answer' => [false]]);
 
 it('NFR (FR-29 rollup ≤1 s): evaluate + panel metrics + apply complete inside the budget (dev-hardware-indicative)', function (): void {
     $f = healthBot();

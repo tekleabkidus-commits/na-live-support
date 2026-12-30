@@ -1198,6 +1198,41 @@ mail: red with the old mail classes, green with the new ones. Output: `docs/evid
 tests sign in from, so part of the limit could already be used. It now has a range of its own; its checks are unchanged. Forced with
 one earlier sign-in from the same address: red before, green after. That this happened in the red run of `main` is likely, not seen.
 
+## LAUNCH PREP — A REPLY OUTLIVES A SHORT OUTAGE (2026-12-30; Doc 04 FR-13, FR-15, FR-16, FS-01; Doc 05 FR-18, FR-20, FR-29, FS-01, EC-08; not a document close-out)
+
+**What it does now**
+- **FR-13:** a reply is sent once and tried again five times, after 1 s, 5 s, 30 s, 2 min and 10 min. The last wait was never used
+  before: a reply was given up after the fifth send, about 2½ minutes after the first.
+- **FR-15:** the last wait ends after the 10-minute cap. So newer replies of the chat go first, the late one follows, the parts of a
+  split text stay in order, and `conversation.lane_skipped` is told once per reply. A split text that was passed and then fails for
+  good does not hold the chat a second time.
+- **FS-01, drain on recovery:** when the channel comes back, replies that failed because it was away are tried at once, in order inside
+  a chat, at the pace of FR-16 and FR-20. Two signals: a send that arrives in any chat, and Telegram's answer to the health question
+  every 5 minutes. The second one counts once per outage and calls nothing healthy; the reply that arrives does that. A reply that waits
+  for another reason, or for another bot, is not woken. The signal brings one try, once per reply. When it fails, the reply still has all
+  its retries at their own times: a channel that works for some chats only does not use them up.
+- **FR-18:** the next try waits for the longer of the step (FR-13) and the time that Telegram asks for. The wait counts from the answer
+  and is never cut short. **EC-08:** when the time that Telegram asks for does not fit into the reply window
+  the reply ends at once with "window expired". **FR-20:** when our own pacing refuses, no attempt is used;
+  the wait ends when the pacing allows the send, and after 10 minutes the newer replies pass (FR-15).
+- `ops:doctor`, "waiting replies": a reply counts as lost 5 minutes after its own next try was due, not 5 minutes after the last one.
+
+**To know**
+- A message that fails for itself with "channel unavailable" now holds its chat up to 10 minutes, as FR-13 and FR-15 say.
+- After an outage of more than 10 minutes the newer replies go first (FR-15); after a shorter one the order is kept, when a signal comes
+  before the cap. The web chat has the first signal only.
+- So a reply can be sent once more than FR-13's six times, when a signal came in between. That try is FS-01's, not one of the five.
+- A send that is on its way when the worker is told to stop is written down first: one try, counted, tried again later.
+- An unknown answer (Telegram may have taken the message) stays final, as before (ADR 0025).
+
+**Tests:** `OutageRetryTest` plays the outages second by second; `LaneTwoWorkersTest` has two workers on one skipped reply (told once, sent
+once, taken out by its id); `LaneSupervisorTest` stops a real worker in the middle of a send that fails. Two tests had the old numbers written down and were changed: in
+`OutboundPipelineTest` the fifth failed send was the last one, now it is the sixth; `LaneRepairTest` walks five waits, not four.
+A channel that answers "too many requests, retry after 1" for 20 seconds to 21 chats: every reply arrives once, none is given up.
+Evidence: `docs/evidence/reply-retry/`. Whole server suite without soak, joined with "A LONG RUN KEEPS ITS LOCK": 3474 listed and run,
+3458 passed, 12 skipped by their own rules, 4 failed because the machine has no PHP `zip`. Again on the
+last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 skipped, the same 4 failed; gates 17 of 17.
+
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 
 In the conversation, a reply the system is still trying to send says "Retrying…" and has no button. A reply that failed for good says

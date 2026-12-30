@@ -9,7 +9,9 @@ use App\Domain\Conversations\Adapters\OutboundMedia;
 use App\Domain\Conversations\Adapters\OutboundMessage;
 use App\Domain\Conversations\Adapters\ReplyWindow;
 use App\Domain\Conversations\Adapters\SendState;
+use App\Domain\Telegram\Api\TelegramApiError;
 use App\Domain\Telegram\Outbound\MessageSplitter;
+use App\Domain\Telegram\Outbound\TelegramRateLimiter;
 use App\Domain\Telegram\TelegramAdapter;
 use Tests\Support\Adapters\ScriptedTelegramApi;
 
@@ -108,4 +110,50 @@ it('EC-09 (sabotage #15): a resume recomputes the SAME segments and picks up at 
     $partsToSend = array_slice($resume, $failedIndex - 1);
     expect($partsToSend[0]['index'])->toBe($failedIndex, 'EC-09: resume sends the FAILED part, not part 1');
     expect($partsToSend[0]['text'])->toBe($first[$failedIndex - 1]['text'], 'byte-identical to the original failed part');
+});
+
+it('EC-08/FR-18 through the adapter: a wait that fits the window is handed on, one that does not ends the reply now', function (?int $windowLeft, string $reason, ?int $wait): void {
+    $api = new ScriptedTelegramApi;
+    $api->script(TelegramApiError::fromResponse('sendMessage', 429, [
+        'ok' => false, 'error_code' => 429, 'description' => 'Too Many Requests: retry after 300', 'parameters' => ['retry_after' => 300],
+    ]));
+
+    $result = outboundAdapter($api)->send(new OutboundMessage(
+        externalChatId: 'chat-1',
+        payload: DeliverablePayload::text('hello'),
+        channelMeta: ['bot_id' => 'bot-1', 'business_connection_id' => 'conn-1', 'window_seconds_left' => $windowLeft],
+    ));
+
+    expect($result->error?->reason->value)->toBe($reason)
+        ->and($result->error?->retryAfterSeconds)->toBe($wait);
+})->with([
+    'twenty minutes left' => [1200, 'rate_limited', 300],
+    'two minutes left' => [120, 'window_expired', null],
+    'no window' => [null, 'rate_limited', 300],
+]);
+
+it('FR-20: when our own pacing refuses, Telegram is not asked and the answer says so with zero seconds', function (): void {
+    bindTenant(createTenant());
+    $api = new ScriptedTelegramApi;
+    $adapter = new TelegramAdapter(
+        api: $api,
+        capabilities: outboundAdapter($api)->capabilities(),
+        botKey: 'out-bot',
+        tokenResolver: static fn (array $channelMeta): string => '8144038606:FAKECREDkkkkkkkkkkkkkkkkkkkkkkkkkk',
+        rateLimiterResolver: static fn (): TelegramRateLimiter => app(TelegramRateLimiter::class),
+    );
+    $send = static fn () => $adapter->send(new OutboundMessage(
+        externalChatId: 'chat-paced', payload: DeliverablePayload::text('hello'), channelMeta: ['bot_id' => 'bot-paced'],
+    ));
+
+    // The chat may send three at once (telegram.rate.chat_burst); a loop of ten passes that
+    // however slow the machine is.
+    $refused = null;
+    for ($i = 0; $i < 10 && $refused === null; $i++) {
+        $refused = $send()->error;
+    }
+
+    expect($refused?->reason->value)->toBe('rate_limited')
+        ->and($refused?->retryAfterSeconds)->toBe(0)
+        ->and($api->calls)->toHaveCount($i - 1);
 });
