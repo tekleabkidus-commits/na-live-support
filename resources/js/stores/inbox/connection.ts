@@ -54,6 +54,7 @@ export const useInboxConnection = defineStore('inbox-connection', {
             {
                 kind: 'temporary' | 'refused' | 'reopen';
                 reason: string;
+                unanswered?: 'reply' | 'note';
                 text: string;
                 then: string | null;
             }

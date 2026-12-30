@@ -697,6 +697,47 @@ were red on the old code, and each part of the check that is taken out turns its
 
 **For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.
 
+## LAUNCH PREP — THE INBOX ACTS ON THE OPEN CHAT (2026-12-29; Doc 07 US-01, FR-23, FR-31; Doc 08 FR-21; Doc 09 FR-14)
+
+- Every way of opening a chat (a row, J/K with O, the bell, a search hit, the banner of a merged ticket) goes through
+  one function in `Workspace.vue`. The keys I, P, T, S and E work on the chat that is open. A row lit by J/K and not
+  opened stays their target (US-01; the ruling of 2026-08-13 is unchanged).
+- The window of P, T, A and S keeps the ticket it was opened for until the choice is made. Ctrl+K names the ticket of
+  the open chat, and offers no "Resolve" while that chat is loading.
+- The ticket panel starts new for every ticket and the Copilot tab for every chat; an answer that comes late for the
+  chat before is not used.
+- The Customer tab keeps the chosen inner tab (Notes, Files) from customer to customer, and a name whose save ends
+  after a switch is shown wherever that customer is open.
+
+**Proven** — `inbox-acts-on-open-chat.spec.ts` (12; 11 red on the page before, the twelfth holds US-01) and four more
+in `inbox-customer-switch.spec.ts` (3 red on the page before, the fourth holds "another customer's chat is untouched").
+In these tests the action doors and the Copilot doors answer from the test; the server was not changed.
+
+## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)
+
+The reply arrives, only the server's answer is lost. The agent closes the tab and opens the chat in a new one.
+
+- Every draft save of a text that was tried as a reply without a clear answer now names that reply's key (after the
+  failure, after a reconnect, after a letter typed and taken back). The draft door already refuses the text of a reply
+  it has. A reply that did NOT arrive is still saved and comes back.
+- That save outlives the page. On a reload the browser ends the send first and the page after it; a reply that was sent
+  at once and did not arrive was lost there.
+- When the server says "that reply is here", it also clears what was saved of it before (a letter typed behind it and
+  taken back), and the other open tab lets go of that text — never of a newer one.
+- "Not sent" is said when our own server says so: its refusal code (a refusal, 429, 503) or its login page. When nobody knows (no
+  answer, time limit, a gateway's page, 408, 500, 502, 504, an answer that cannot be read): "No answer from the server. Your reply may have been sent: look in the
+  conversation." A note has words of its own. Both in English and Amharic.
+
+**Proven by** ten tests in `tests/Browser/inbox-waiting-sends.spec.ts` ("ANSWER was lost", "network was cut", "did NOT
+arrive", four times "the page is reloaded … after Send", "another tab on the same conversation", "said only when it is
+true", "after the session has ended") and one in `ComposerEndpointTest`: red on the code before, green now. In three older tests of that file (a reply that ends in a blank; a draft that
+comes back by itself; the same from the other tab) the first send now never arrives: the text of a reply that arrived
+does not come back any more. What they check is unchanged.
+
+**Still true, not repaired here:** a text that is already in the box of a SECOND tab, or was opened there before the
+server had taken the first send, is sent from there as a new message. The same for a reply that was changed, tried
+again and changed back. That is why the line does not promise "pressing Send again does not send it twice".
+
 ## LAUNCH PREP — THE REBUILD OF THE ROUTING STATE NAMES ITS COMPANY (2026-12-30; Doc 11 FS-01, Doc 01 T-05; not a document close-out)
 
 - `routing:rebuild --tenant=<uuid>` rebuilds the waiting lists, counters and timers of one company from the database, as Doc 11 FS-01
