@@ -174,3 +174,25 @@ it('B12-S02: the history door — capability holders get the preserved revisions
     $denied = $this->actingAs($plain, 'staff')->getJson('https://localhost/inbox/messages/'.$edited.'/history');
     $denied->assertStatus(403);
 });
+
+it('Doc 04 FR-15: a reply that a newer one has overtaken says so while it is still tried, and only then', function (): void {
+    [$tenant, $tenantId, $conversation] = threadScene();
+    activateTenant($tenant);
+    $actor = inboxScopedActor('All', 'S10 Thread');
+    $skipped = json_encode(['reason' => 'network_error', 'lane_skipped_at' => '2026-12-01T08:10:01+00:00'], JSON_THROW_ON_ERROR);
+    $reply = fn (string $state, string $error): string => threadMessage($tenantId, $conversation->identifier(), ['direction' => 'out', 'author_type' => 'agent', 'body' => 'Fixture', 'delivery_state' => $state, 'delivery_error' => $error]);
+    $expected = [
+        $reply('failed_retryable', $skipped) => true,
+        $reply('sending', $skipped) => true,
+        $reply('failed_retryable', '{"reason":"network_error"}') => false,
+        // It arrived, or it is not tried any more: the state of the reply says that.
+        $reply('sent', $skipped) => false,
+        $reply('failed_final', $skipped) => false,
+    ];
+
+    $messages = collect($this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/thread/'.$conversation->identifier())->assertOk()->json('messages'));
+
+    expect($messages->whereIn('id', array_keys($expected))->pluck('set_aside', 'id')->all())->toEqual($expected);
+    $this->actingAs($actor, 'staff')->get('https://localhost/inbox')->assertInertia(fn (Inertia\Testing\AssertableInertia $page) => $page
+        ->where('t.thread.set_aside', __('messaging.lane.skipped')));
+});

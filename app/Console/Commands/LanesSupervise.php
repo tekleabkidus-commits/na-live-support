@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Console\Concerns\StopsWhenAsked;
 use App\Domain\Foundation\Tenancy\TenantState;
+use App\Support\Database\DatabaseAway;
 use App\Support\Operations\Heartbeat;
 use App\Support\Tenancy\PlatformActor;
 use App\Support\Tenancy\PlatformConnection;
@@ -35,7 +36,7 @@ use function Illuminate\Support\php_binary;
  *
  * BEFORE THE SCHEMA EXISTS, or while Postgres is away, the tenant list is UNKNOWN,
  * which is not the same as EMPTY: running workers are left alone and the read is
- * tried again (the outbox:relay reasoning, same SQLSTATE family).
+ * tried again (DatabaseAway, the same answer as for outbox:relay).
  */
 final class LanesSupervise extends Command
 {
@@ -165,16 +166,12 @@ final class LanesSupervise extends Command
                     ->all()),
             );
         } catch (QueryException $e) {
-            $state = is_string($e->errorInfo[0] ?? null) ? $e->errorInfo[0] : (string) $e->getCode();
-            // Undefined table, starting up / shutting down, no database yet, no connection.
-            $notReady = in_array($state, ['42P01', '57P01', '57P03', '3D000'], true) || str_starts_with($state, '08');
-
-            if (! $notReady) {
+            if (! DatabaseAway::isCauseOf($e)) {
                 throw $e;
             }
 
             if (! $this->waitingAnnounced) {
-                $this->warn(sprintf('lanes:supervise: tenant list not readable yet (%s) — waiting.', $state));
+                $this->warn(sprintf('lanes:supervise: tenant list not readable yet (%s) — waiting.', DatabaseAway::code($e)));
                 $this->waitingAnnounced = true;
             }
 

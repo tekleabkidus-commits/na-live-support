@@ -26,6 +26,76 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## LAUNCH PREP — OPS:DOCTOR ALSO WATCHES THE GAMBLING-HELP DECISIONS; TWO CLEARER LOG LINES (2026-12-30; Doc 18 FR-18 / NFR-03, Doc 09 FR-13, Doc 08 BR-03, C-08, C-13)
+
+```
+BUILT:        app/Support/Operations/MessageChecks.php — two lines: decisions that were not carried out, per company, and
+              active companies in which nobody may see the marks. Companies and numbers only, never a customer.
+              The line "messages without a ticket" no longer counts open linked work as the ticket of the message
+              (unless it holds the ticket slot of the chat, or the chat's own ticket was merged into it).
+              app/Support/Operations/Alerts.php, AlertMail.php — one log line for each alert email that was sent: which
+              lines started, which ended, to how many addresses. Never the address.
+              app/Support/I18n/TelemetricTranslator.php — the log names the text without a translation in the field
+              "translation". The log cleaner is unchanged.
+              app/Domain/Ai/Pipeline/TicketlessSweep.php — the query finds a decision by its chat and looks for the event
+              only where it is needed.
+              docs/DEPLOY-LARAVEL-CLOUD.md — the two lines, and the log line of the emails.
+              No new dependency, setting, permission key, audit action, event or migration.
+PROVEN:       tests/Feature/Foundation/OpsDoctorGamblingHelpTest.php (new), OpsDoctorMessageLinesTest, OpsAlertsTest,
+              LogScrubberTest, TicketlessSweepTest (additions); red first: 4, then 4 more after an independent review.
+              Full suite, the command of GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
+              3b0ec25d: 3,806 passed, 12 skipped, 0 failed = 3,818 run, the same number as listed.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates on the
+              host after a build). No gate file changed. 14 deliberate breaks of the code each turned a test red.
+              The query, on five companies with 2,000 chats and 6,000 messages in one day each: 0.9 seconds for all
+              five instead of 110, with the same answer. Not run here: the browser files and the 3 soak tests.
+              One existing test changed: I18nFallbackTest asks for the new name of the log field.
+NOT DONE:     nothing of this step.
+BLOCKERS:     none.
+RISKS:        "Marked now or earlier, but without a ticket" is only a warning: the chat may have another open ticket.
+```
+
+## REPAIR — A CUSTOMER WHO COMES BACK IS FOUND AGAIN WHEN THE BACKGROUND JOBS WERE LOST (2026-12-30; Doc 06 FR-08 / FR-10 / BR-05 / EC-09, Doc 09 FR-07 / FR-13, C-09; not a document close-out)
+
+```
+BUILT:        app/Domain/Ai/Pipeline/TicketlessSweep.php — the repair for messages without a ticket also takes the
+              newest message of a chat whose ticket ended BEFORE it. It sends the same two jobs as the relay, apart and
+              3 seconds after each other: TicketReopenConsumer decides about the old ticket, then ClassifyInboundMessage
+              looks at the message (also for gambling harm, beside an open ticket too) and hands over when no ticket is open.
+              A ticket that ended after the message means that a person had it. Open linked work (FR-21) does not count
+              as the ticket of the message.
+              app/Jobs/Tickets/TicketReopenConsumer.php — 8 tries in about 10 seconds. The waits follow what real workers
+              do after they lost the database: one try stands shortly before every try of the hand-over, so that a ticket
+              is reopened and not doubled (BR-05). From its second try on the job does nothing when a ticket of the chat
+              ended after the message: a person had it. Every other consumer of an event keeps its three tries.
+              No new dependency, setting, permission key, audit action, event or migration.
+PROVEN:       tests/Feature/Conversations/ReturningCustomerTest.php (76 tests), red first: 19 of 25, 7 of 39, 1 of 43, then
+              9 of 76 for the tries of the jobs. Eight kinds of chat, each once without a loss, once through the repair and
+              twice more; each also after an outage of 5, 20 and 90 seconds; a person who ends the ticket or corrects a
+              transfer after an outage.
+              Real Horizon workers, the database really cut, a person at work 1 to 8 seconds after it (cuts of 3.5,
+              11 and 25 seconds, 54 chats): what the person did stays, no second ticket. Outage of 5, 20 and 90 seconds, repair on: a person
+              has the message of a customer who came back after 6, 21 and 93 to 96 seconds, one open ticket each.
+              Full suite, the command of GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
+              3b0ec25d: 3,755 passed, 12 skipped, 0 failed = 3,767 run, the same number as listed. After it, one assertion
+              was added to ReturningCustomerTest; that file and its neighbours ran again: green.
+              Deliberate breaks of the code: 31 of the repair and 7 of the reopen job's tries each turned a test red. One
+              more stays green: the older line that names the company on a job that is sent again.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two
+              bundle gates on the host after a build). No gate file changed.
+              Not run here: the browser files and the 3 soak tests.
+              One existing test file changed: TicketlessSweepTest "leaves alone: …" (its ended tickets now have
+              an end time, after the message; one more title and comment follow the code).
+NOT DONE:     nothing of this repair.
+BLOCKERS:     none.
+RISKS:        With the scheduled repair OFF, an outage longer than about 10 seconds can still lose these messages.
+              A new ticket can stand beside the ended one, never two open ones, and a person has the message then too:
+              when the database comes back in the second just before a try of the hand-over, and when a try has
+              failed and a person ends the ticket in the few seconds before the next try of the hand-over.
+              A message's time is the start of its transaction: a ticket resolved in the moment in which the message
+              was being stored counts as "ended after it".
+```
+
 ## REPAIR — A DECIDED RESPONSIBLE-GAMING OVERRIDE ALWAYS LANDS ITS FLAG AND ITS HELP TEXT (2026-12-30; Doc 09 FR-13 / BR-01 / AC-04, N-10, C-06, C-09, C-14; not a document close-out)
 
 ```
@@ -522,6 +592,19 @@ Red then green for this round (local; outputs in `last-round-server.txt`, `last-
 - Local browser runs, not from this change: `inbox-thread.spec.ts:211` (download from the media host) fails on this machine; on GitHub it passed on the earlier head. The test that was `inbox-realtime.spec.ts:575` (now `:534`) was repaired on main and passes here since the merge.
 - Local wide server run after the merge: 1008 passed, 3 failed — all three are this machine's (the lane worker that runs here for the browser tests; a helper file outside the selection); run again in the right setting: 9 passed (`after-merge-of-main.txt`).
 
+## REPAIR — EVERY NEW TRY OF A CLOSE KEEPS ITS REASON (2026-12-30; Doc 02 FR-10/FR-12, Doc 07 SEC-01, ADR 0033; not a document close-out)
+
+**Now.** When one session of a person ends, their open pages are asked "are you still signed in?". When the WebSocket server refuses to
+close the connection, the close is tried again after 1, 5, 20 and 60 seconds, and each try now asks the same question. Before, it said
+"your rights changed", and every healthy page of that person was cut each time. A change of rights is as before: every try forgets the
+cached rights and says so. The closing itself, its number of tries and its record of a failure are not changed. A job that the version before put in
+the queue still runs.
+
+**Proven.** `LiveConnectionsTest` (3 more; the one for the ended session was red before). `inbox-realtime.spec.ts`: with a forced repeat of the
+SEC-01 test the FR-10 test was red twice in a row before and passes now; the whole file three times without a repeat: 12 passed each time.
+
+**Known limits.** On a page whose rights changed, a refused close still cuts the connection once with each new try. That is meant: the page asks for every channel again.
+
 ## REPAIR — THE AGENT CAN SEE (2026-12-29; Doc 07 FR-14/FR-28/FS-02/NFR-07, Doc 04 T-04/SEC-04, C-07, C-10; not a document close-out)
 
 Three faults that stopped an agent from seeing the work. Each was confirmed in the code, given a
@@ -580,6 +663,40 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
 **Known limits**
 - The walk sees what a service holds after it was made. A service that is handed a context later, or keeps one in a static property, is not seen.
 - Services of the framework and of packages are not walked.
+
+## A SCHEDULED STEP IS TAKEN ONCE BY THE WRITE ITSELF, AND A RULE IS CHECKED WHEN IT IS SAVED (2026-12-30; Doc 12 §8/FR-01/FR-03, Doc 11 FR-16a/EC-08, Doc 01 T-05; not a document close-out)
+
+**Now**
+- **`automation:schedule-sweep`:** the write that sets the next run asks whether the rule is still due and active. One sweep gets the row, and it fires.
+- **`routing:rescue-sweep`:** before a ticket is flagged or returned, its row is read again and held until that step is written; a ticket the
+  agent holds no more is left alone. The same for a courtesy hold that ended. The lock of the two commands stays the first line.
+  The row is held so that a row which only names the ticket can still be written beside it. An agent who comes back during
+  the sweep keeps the tickets that are left, and their rescue flags go.
+- **`lanes:supervise` and `outbox:relay` wait for a database that cuts them off several times in a row.** Both ask one
+  place whether the database is away (`App\Support\Database\DatabaseAway`); every other error still ends them, and
+  `outbox:relay --once` still ends on every error. `lanes:work` has no such list: it ends and the supervisor starts it again.
+- **A web request waits 14 seconds at most for one answer of the cache** (ADR 0043; workers keep 60).
+- **A web request cleans up the database session at its start too,** not only at its end, and opens no connection for it.
+  A session that names no company is not asked anything, so `/up` does not wait for a database that says nothing; one that may
+  still name a company, or has a transaction open, is given up at the start of the next request.
+- **Moving a rule to the place where it stands** answers normally, with no event and no audit entry.
+- **The rule editor checks the fields of all fifteen actions** (five had the check). A field that the card does not have, or no value in the one
+  it needs, is refused with 422 and the field's name; the editor shows it at the card, in English and Amharic. A stored rule still opens,
+  activates and switches off; only saving it again asks. What a rule names and does not exist is shown at its card too.
+  The save bar stays where it is until the click is finished; a refusal stays with its own card. A company without a Withdrawals department does not get that seeded example rule.
+
+**Proven.** `DatabaseIsCutTwiceTest` (12): the real programs, cut four times by the real database.
+`ScheduledRunsAloneTest` (33 now): two real processes, with the lock and with the lock lost. `OctaneWorkerTenantTest` (19 now): a real
+FrankenPHP worker; `/up` with three workers and a database that says nothing: twelve times, each below 2 seconds.
+`ActionCardFieldsTest` (57), `ScreensTest` (3 more), `FormPublishTest` (1 more), `f1-b12.spec.ts` (5 more; a real mouse at three window sizes). Full suite on the joined state with
+main `731733b3` (GitHub Stage 3's command, every folder, run alone): 3702 run against 3702 listed; 3690 passed, 12 skipped,
+0 failed. `make gates` (alone): 17 of 17. The browser file: 40 passed, 2 failed; the same two (business hours, macro preview)
+fail on main without this change when the file runs alone on a fresh database.
+
+**Known limits**
+- A status, priority, tag or custom field that does not exist still fails when the rule runs, and its log says so.
+- `automation:schedule-sweep` writes the next run first and starts the rule then: a process that dies between the two leaves that one run out.
+- The machine Amharic of the new sentences waits for a native reader.
 
 ## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
 
@@ -712,6 +829,23 @@ were red on the old code, and each part of the check that is taken out turns its
 **Proven** — `inbox-acts-on-open-chat.spec.ts` (12; 11 red on the page before, the twelfth holds US-01) and four more
 in `inbox-customer-switch.spec.ts` (3 red on the page before, the fourth holds "another customer's chat is untouched").
 In these tests the action doors and the Copilot doors answer from the test; the server was not changed.
+
+## LAUNCH PREP — TWO LIVE TICKETS IN ONE CHAT: THE PANEL BELONGS TO THE CLICKED ONE (2026-12-30; Doc 06 FR-21, Doc 07 FR-15, FR-21, FR-23, FR-31; ADR 0045)
+
+A chat holds two live tickets after a split.
+
+- The ticket panel, its buttons, the keys, the ⌘K text and "Send and resolve" belong to the ticket that was clicked. The
+  panel shows its number.
+- When that ticket is closed, by this agent or by a colleague, the panel stays on it. Only a ticket that begins after
+  that takes its place.
+- The status door takes an optional `ticket_id`. A ticket of another chat, of another company, outside the scope or that
+  never was: one and the same 404, one log line (C-10). Not named: the newest live ticket inside the scope.
+- A reply that waits for the connection keeps the ticket its "and resolve" is about; so do the retry button and "Reopen
+  and send". Two refused status changes for two tickets are two lines.
+- "Open #" on a merged ticket opens the ticket it names, also in the same chat.
+
+**Proven by** `tests/Browser/inbox-two-live-tickets.spec.ts` (10) and six tests in `tests/Feature/Inbox/ComposerEndpointTest.php`:
+red on the code before, green now.
 
 ## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)
 
@@ -1162,7 +1296,7 @@ macros, fields, forms, departments, queues, teams) is looked up before the rest 
 404 in the one form of C-04, whatever the body says. A personal macro of a colleague is unknown too.
 
 The same holds for the department of an escalation and for each row that an action of a rule names: queue, person, department, role,
-destination and macro. The rule is asked when it is saved. An action may still be saved without a target. A target that was deleted since
+destination and macro. The rule is asked when it is saved. Whether an action has a target at all is asked by the check of its fields. A target that was deleted since
 does not stop an edit of the rule that already names it; a new rule cannot name it. Not part of it: a rule that escalates to nobody.
 
 `tests/Isolation/BodyIdDoorsTest.php` asks each door, the ticket doors with the scopes All, Team, Dept and Own, and compares
@@ -1233,6 +1367,25 @@ last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 sk
 
 **Known limits.** In an outage of more than an hour without a new failed reply, a window that ended looks open until somebody sends; that
 send ends as "window expired". One health question without an answer shows "degraded" for up to five minutes; no mail depends on it.
+
+## LAUNCH PREP — A REPLY THAT NEWER ONES MAY PASS SAYS SO (2026-12-30; Doc 04 FR-13, FR-15, FS-01, SS-04; Doc 05 FR-18; not a document close-out)
+
+- **FR-15:** after ten minutes of trying, newer replies go first. The reply that is set aside says so in the conversation, live and when it
+  is opened later, in English and Amharic (`messaging.lane.skipped`), as long as it is still being tried.
+- **SS-04:** when a worker dies in a later try, the reply keeps what it knows of the outage: its chat is not held a second time and the
+  skip is told once. When the customer was blocked in between, the reply still says that it is not known whether it arrived (ADR 0025).
+- **FS-01:** a channel that comes back while a send is failing counts as back for that reply too.
+- A worker that is told to stop finishes the send on its way and does not begin the one of the next chat.
+
+**Known limits**
+- Once a reply that was set aside has been sent, the conversation shows it at the time it was written, above the newer one. FR-15 asks
+  for the notice while it waits.
+- The one extra try after an outage (FS-01) keeps the reply's own next time, or waits longer when the channel asks for longer.
+
+**Tests:** `OutageRetryTest`, `LaneRepairTest`, `LaneSupervisorTest` (a real worker), `ThreadEndpointTest`, `ConversationSignalTest`; in the
+browser `inbox-realtime.spec.ts` (live and opened again) and `inbox-thread.spec.ts`. Evidence: `docs/evidence/reply-memory/`.
+Whole server suite without soak, joined with `main` c1f61df0: 3708 listed and run, 3692 passed, 12 skipped, 4 failed because the machine
+has no PHP `zip`; gates 17 of 17. The two browser files: 25 passed, 1 failed on this machine only (the file download, `:249`).
 
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 
@@ -1523,7 +1676,7 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
   test red, except the clean-up line that asks the serving application: no test needs it.
 - By reading, not by a test of its own: the scheduler.
 - Added 2026-12-30, 19 tests: `TenantDoorsAgreeTest` (16 more: each door and `runFor()`, with a transaction that is broken before or by the
-  work), `OctaneWorkerTenantTest` (2 more, the worker error) and `TenantWriteFailsUnderALockTest` (1 more: the error of the write after a
+  work), `OctaneWorkerTenantTest` (2 more, a request that fails late) and `TenantWriteFailsUnderALockTest` (1 more: the error of the write after a
   transaction reaches the caller). 13 of them are red on the code before.
 
 **Numbers** (joined with main `8c593088`): full suite (GitHub Stage 3's command, every folder, run alone): 3044 run against
@@ -1618,7 +1771,7 @@ One assertion in `tests/Isolation/OutboxChaosTest.php` changed: old `expect($sec
 
 **2. A customer message stayed without a ticket.** **Now** `conversations:ticketless-sweep`: the newest customer message,
 older than 60 seconds and younger than 24 hours, in an active chat with NO ticket and NO answer, goes through the normal
-door again. "Answer" means the AI, an agent in the inbox, or the account owner on the phone. If the first decision already
+door again. (Since 2026-12-30 also a chat whose ticket ended before the message: see that repair.) "Answer" means the AI, an agent in the inbox, or the account owner on the phone. If the first decision already
 said "hand over" and the ticket is missing, `ResumeHandoff` runs that same decision again with its own key. Both jobs look
 again under a database lock right before they act. A decided responsible-gambling hand-over is carried out also after an
 answer, with the fixed template and no generated text (N-10, N-11); since 2026-12-30 it is asked about its own flag and
@@ -1656,15 +1809,15 @@ order, the same weakness as the chance failure in the next section; this change 
 Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
 
 **KNOWN LIMITS — found, NOT fixed here**
-- **A lost `TicketReopenConsumer` job.** A customer writes into a chat that has an old (solved) ticket; if the queue loses
-  the reopen job after accepting it, the ticket stays solved. The sweep looks only at chats with no ticket.
+- **A lost `TicketReopenConsumer` job:** repaired on 2026-12-30, see "A customer who comes back is found again".
 - **`TicketReopenConsumer` and the retarget step of `SlaLifecycleConsumer` decide from the current state.** A copy of an
   event that arrives long after the first can decide differently (for example reopen a ticket that was solved in between).
   A repair by comparing times does not work as it stands: the solve time is the real clock, a message's time is the start
   of its transaction. It needs its own decision.
 - **A reply untouched for more than 24 hours and in no lane stays "Queued".** `LaneRepair` does not send it, so that a
   customer does not get a very old answer. Nothing marks it failed.
-- **A job the queue accepted and then lost** is repaired only for the first ticket and the reply lane.
+- **A job the queue accepted and then lost** is repaired only for a customer's message without a
+  ticket (since 2026-12-30 also after an earlier ticket ended) and the reply lane.
 - **An AI answer that crashed half-way** (decision says "chatbot answers", no reply was written) is not resumed.
 - A consumer that can never be queued holds back all later events of its company; "waiting events" in `ops:doctor` and the
   error log show it, a person must act.
@@ -1688,6 +1841,9 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
 - **Time limits:** 10 seconds to open a connection, 60 seconds for an answer (`REDIS_CONNECT_TIMEOUT`,
   `REDIS_READ_TIMEOUT`; defaults in `config/database.php`, live needs no new setting). For both, an empty value or zero is
   the default, never "no limit". Over TLS the first one includes the handshake, so it is well above a pause of some seconds.
+- **A web request waits 14 seconds at most for one answer** (`RenewingPhpRedisConnector::WEB_READ_SECONDS`; a smaller
+  `REDIS_READ_TIMEOUT` counts, a larger one does not). Octane's 30 seconds do not end a read that waits. Queue workers, the
+  relay and the scheduler keep the 60 seconds.
 - A client that is gone already is not opened again only to be closed.
 - When the client ended while a `WATCH` was open, the next transaction throws and is not run, also when a new client was
   made at once. (Nobody uses `WATCH`.)
@@ -1743,8 +1899,10 @@ PHP 8.4.29, phpredis 6.4.0): full suite again (same command, alone): 2961 run ag
 - A call made while the cache is away fails. When new connections are swallowed and not refused, the first call can take
   about 40 seconds to fail, the next ones 10 each (without a limit: 240 seconds). A call that is cut in the middle fails.
   Neither is repeated. A pause much longer than 10 seconds makes calls fail.
-- A connection that broke without a word within 2 seconds of its last good answer makes one call wait up to 60 seconds
-  and fail, as before this change.
+- A connection that broke without a word within 2 seconds of its last good answer makes one call wait and fail:
+  up to 14 seconds in a web request, up to 60 in a worker (as before this change). When the whole cache is silent, the
+  new connection waits as well: 28 seconds measured in a web request (one call). More such calls in one request add up.
+  Before this limit a web request had no answer within 45 seconds in the same two cases (`OctaneWorkerTenantTest`).
 - Redis Cluster connections are not changed (none is configured). Reverb's own Redis client is not changed; it exists
   only with `REVERB_SCALING_ENABLED`, which is off.
 - `pipeline()` and `transaction()` without a callback, `subscribe()` and `psubscribe()` hand out or use the raw

@@ -256,7 +256,7 @@ of them, all three different. The command in step 5 refuses anything weaker.
 
 **Time limits of the two caches — nothing to set.** Every ATTEMPT to open a connection to a cache waits
 at most 10 seconds; one call can make several attempts, so while a cache cannot be reached at all one
-call can take about 40 seconds before it fails. An answer may take up to 60 seconds: a cache that is slow for some
+call can take about 40 seconds before it fails. An answer may take up to 60 seconds, in a web request 14: a cache that is slow for some
 seconds is not dead. A connection that broke without a word is found after a quiet time by a short
 question with its own limit of 1 second, and replaced. These are built-in defaults. Only if a cache
 host needs other values, add `REDIS_CONNECT_TIMEOUT` and `REDIS_READ_TIMEOUT` (seconds) to the plain
@@ -313,17 +313,20 @@ Do this on the first day. It stops nothing, so you can do it at any time, and as
 
 ### Switch on the repair for messages without a ticket
 
-A customer message whose background job was lost gets its ticket from a repair that runs every minute.
+A customer message whose background jobs were lost gets its ticket from a repair that runs every minute.
+A customer who comes back after an earlier ticket ended is included: the old ticket is opened again, or a new
+one is made, as it would have been without the loss.
 It also finishes the hand-over of a customer with a gambling problem that the AI saw, when that hand-over
 stopped half-way. That is one more reason to switch it on.
 It is **off** after a deploy, so that it cannot open tickets for old chats before you have looked.
 
 1. In the console run `php artisan conversations:ticketless-sweep --dry-run`. It changes nothing and
    prints, for each company, how many customer messages of the last 24 hours were not handed over: they have
-   no ticket and no answer, or the AI saw a gambling problem and that hand-over is not finished. Not counted:
+   no answer and no ticket that was open after the message, or the AI saw a gambling problem and that hand-over is not finished. Not counted:
    a chat that already has the flag and still has another open ticket. It is taken when that ticket ends.
 2. If the number is what you expect (on a new system: 0), add the setting `TICKETLESS_SWEEP_SCHEDULED=true`
-   and deploy again. If it is large, ask before you switch it on: each of those chats gets a ticket. A chat of the
+   and deploy again. If it is large, ask before you switch it on: each of those chats gets a ticket, or its old one is opened
+   again. A chat of the
    second kind gets what is still missing of the flag, the fixed help text and the ticket. Nothing is sent twice,
    and beside an open ticket no second one is made.
 
@@ -379,6 +382,8 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
   Set it **before** a deployment, or deploy again after it: the platform reads its settings only then.
   A message, a chat or a disconnected phone that nobody repairs within 24 hours becomes a `WARNING`, without a second email. When the
   same parts go on and off all the time, you get four emails and then one an hour about all of it.
+  Each of these emails leaves one line in **Logs**: `ops:doctor handed an alert email to the mail server`, with the names of
+  the lines that started or ended and the number of addresses, never the address.
 - **Ask from outside too.** When the scheduler or the fast cache stops, no email can come. So give this address to an
   outside uptime checker (every minute, alarm on any answer that is not 200):
   `https://support.yourcompany.com/health/platform`. It answers only `ok`, or `bad` with code 503, when the workers, the
@@ -408,6 +413,8 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
 | Photos stay "scanning" | `ops:doctor`, line `virus scanner`. Usual cause: the monthly number of scans is used up. Such a photo is never let through; after 15 minutes staff see a mark, and the customer must send it again. |
 | A customer cannot send a file | Files over 10 MB are refused, because the scanner cannot take them. The customer is told. |
 | Replies do not leave | `ops:doctor`, lines `message lanes` and `waiting replies` |
+| `ops:doctor`, line `gambling-help decisions` | AI decided that a customer needs gambling help, and the customer was not marked. The line names companies and numbers, never the customer. The repair of section 6, "Switch on the repair for messages without a ticket", does the rest for the last 24 hours in an active company. For older ones, for a paused company, and when the customer or the chat is blocked, ask the developer. "Marked now or earlier, but without a ticket" is only a `WARNING`: the chat may have another open ticket. |
+| `ops:doctor`, line `people for gambling help` | In these companies no active person has the permission `customers.rg_flag.view`, so the marks and alerts of these customers are on nobody's page. Give it to one person whose role reaches the customers. |
 | Nothing changes on the screen by itself | line `live updates` |
 | Page says 426 | The site was opened without https |
 
