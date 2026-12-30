@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Jobs\Customers;
 
 use App\Domain\Conversations\Actions\ConversationBlocking;
+use App\Domain\Customers\Blocking\CascadeMemory;
 use App\Jobs\OutboxConsumer;
 use App\Models\Conversation;
 use Illuminate\Support\Facades\DB;
-use Symfony\Component\Uid\UuidV7;
 
 /**
  * FR-18/T-06's cascade, DURABLE (ADR 0011; contract fixture
@@ -94,21 +94,8 @@ final class BlockingCascadeConsumer extends OutboxConsumer
             ->all();
 
         foreach ($activeIds as $conversationId) {
-            // The marker RE-ARMS on a re-block (the step-7 acceptance's owed
-            // cycle): a row left stamped by a prior unblock would make this
-            // cycle's restore find nothing and leave the conversation blocked
-            // forever — so the upsert CLEARS restored_at, and the raced case
-            // below withdraws the claim again.
-            /** @var object{id: string} $recorded */
-            $recorded = DB::selectOne(
-                <<<'SQL'
-                INSERT INTO customer_block_cascade_items (id, tenant_id, customer_id, conversation_id)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT (tenant_id, customer_id, conversation_id) DO UPDATE SET restored_at = NULL
-                RETURNING id
-                SQL,
-                [(string) new UuidV7, $tenantId, $customerId, $conversationId],
-            );
+            // Re-armed on a re-block; the raced case below withdraws the claim again.
+            $marker = CascadeMemory::remember($tenantId, $customerId, $conversationId);
 
             /** @var Conversation $conversation */
             $conversation = Conversation::query()->findOrFail($conversationId);
@@ -117,7 +104,7 @@ final class BlockingCascadeConsumer extends OutboxConsumer
             } else {
                 // Raced: someone blocked it between our list and our act — the
                 // cascade did NOT block this one; withdraw the claim.
-                DB::table('customer_block_cascade_items')->where('id', $recorded->id)
+                DB::table('customer_block_cascade_items')->where('id', $marker)
                     ->update(['restored_at' => DB::raw('clock_timestamp()')]);
             }
         }

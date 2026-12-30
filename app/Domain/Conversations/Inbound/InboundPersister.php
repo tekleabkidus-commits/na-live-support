@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Domain\Conversations\Inbound;
 
+use App\Domain\Conversations\Actions\ConversationBlocking;
 use App\Domain\Conversations\Adapters\NormalizedInbound;
 use App\Domain\Conversations\Storage\ConversationRepository;
 use App\Domain\Conversations\Storage\MessageRepository;
+use App\Domain\Customers\Blocking\CascadeMemory;
 use App\Domain\Customers\Identity\ChannelIdentityMap;
 use App\Models\Message;
 use App\Support\Audit\AuditActor;
@@ -52,6 +54,7 @@ final class InboundPersister
         private readonly AuditLogger $audit,
         private readonly CustomerMessageHooks $customerMessageHooks,
         private readonly ConnectionLines $lines,
+        private readonly ConversationBlocking $blocking,
     ) {}
 
     /** FR-21: the message this inbound edits — looked for in its own conversation only. */
@@ -100,6 +103,7 @@ final class InboundPersister
                     'customer_id' => $customerId,
                     'channel' => $channel,
                 ]);
+                $this->blockedWithItsCustomer($conversation, $customerId);
             }
 
             // The chat is ours from here on, and read again after the wait: the message and its events
@@ -160,6 +164,22 @@ final class InboundPersister
 
             return $message;
         }, self::TRIES);
+    }
+
+    /**
+     * Doc 08 FR-18: a block holds on every channel, so also in a chat that begins after it. The profile's row is held
+     * since liveProfile: a block or an unblock of this moment comes after us and finds the chat, and its marker.
+     */
+    private function blockedWithItsCustomer(Conversation $conversation, string $customerId): void
+    {
+        /** @var object{blocked: bool, blocked_reason: ?string}|null $customer */
+        $customer = DB::table('customers')->where('id', $customerId)->first(['blocked', 'blocked_reason']);
+        if ($customer === null || ! $customer->blocked) {
+            return;
+        }
+        $tenantId = $conversation->getAttribute('tenant_id');
+        CascadeMemory::remember(is_string($tenantId) ? $tenantId : '', $customerId, $conversation->identifier());
+        $this->blocking->block($conversation, null, __('customers.block.cascade_reason', ['reason' => $customer->blocked_reason ?? '']));
     }
 
     /**

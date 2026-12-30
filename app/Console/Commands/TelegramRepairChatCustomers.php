@@ -44,8 +44,9 @@ final class TelegramRepairChatCustomers extends Command
                 ));
 
                 $moved = 0;
-                foreach ($chats as $chat) {
-                    $how = $dryRun ? ($chat->forAPerson ? 'person' : 'moved') : $this->move($repair, $chat);
+                foreach ($chats as $listed) {
+                    // The list may be old by now: what is printed is what is true at this moment.
+                    [$how, $chat] = $this->oneChat($repair, $listed, $dryRun);
                     if ($how === null) {
                         continue;
                     }
@@ -69,30 +70,37 @@ final class TelegramRepairChatCustomers extends Command
             '%s%d chat(s) %s to the person of the chat, %d for a person to look at, %d to try again (active companies only)',
             $dryRun ? 'dry run: ' : '', $sum['moved'], $dryRun ? 'would go' : 'went', $sum['person'], $sum['later'],
         ));
+        if ($sum['person'] > 0) {
+            $this->line('a chat that stays: look at both profiles first. To give it to its person by hand, merge the person\'s profile into the profile the chat is on, then unlink the person\'s Telegram account from it (Doc 08 FR-10).');
+        }
 
         return $failed === 0 && $sum['later'] === 0 ? self::SUCCESS : self::FAILURE;
     }
 
-    /** @return 'moved'|'person'|'later'|null null = it stands right by now */
-    private function move(ChatCustomerRepair $repair, ChatToCheck $listed): ?string
+    /** @return array{'moved'|'person'|'later'|null, ChatToCheck} null = it stands right by now */
+    private function oneChat(ChatCustomerRepair $repair, ChatToCheck $listed, bool $dryRun): array
     {
         try {
             // Again, just before: the chat before this one may have made the profile that this one goes to.
             $chat = $repair->find($listed->chatId)[0] ?? null;
             if ($chat === null) {
-                return null;
+                return [null, $listed];
             }
-            if (! $chat->forAPerson && $repair->move($chat)) {
-                return 'moved';
+            if ($dryRun) {
+                return [$chat->forAPerson ? 'person' : 'moved', $chat];
+            }
+            $moved = $chat->forAPerson ? null : $repair->move($chat);
+            if ($moved !== null) {
+                return ['moved', $moved];
             }
 
-            return $repair->find($listed->chatId) === [] ? null : 'person';
+            return [$repair->find($listed->chatId) === [] ? null : 'person', $chat];
         } catch (MergeRunning|MergeNotDone) {
-            return 'later';
+            return ['later', $listed];
         } catch (PDOException $e) {
             report($e); // the database is away: the other chats, and what was done, are still told
 
-            return 'later';
+            return ['later', $listed];
         }
     }
 }
