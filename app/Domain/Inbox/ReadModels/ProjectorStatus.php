@@ -36,6 +36,9 @@ final class ProjectorStatus
 
     public const STALE_AFTER_SECONDS = 30;
 
+    /** `outbox.occurred_at` and the beat are whole seconds: an event can look this much newer than its own handling. */
+    private const ROUNDING_SECONDS = 1;
+
     public function __construct(
         private readonly RedisFactory $redis,
         private readonly TenantContext $context,
@@ -81,6 +84,9 @@ final class ProjectorStatus
      * WITHOUT A BEAT (a new company, or a fast cache that lost it) the age is that of the
      * oldest change still waiting, by the database's clock (C-11); nothing waits = no age.
      *
+     * statement_timestamp(), not clock_timestamp(): only a time that stands still during the
+     * query can bound an index, and `events` is a year of history.
+     *
      * @return array{stale_seconds: int|null, pending: bool}
      */
     public function answer(): array
@@ -95,7 +101,8 @@ final class ProjectorStatus
         return ['stale_seconds' => $stale, 'pending' => $stale > self::STALE_AFTER_SECONDS && ($this->oldestUnrelayed() > 0
             || DB::table('events')
                 ->whereIn('name', self::projectedEvents())
-                ->whereRaw('occurred_at > clock_timestamp() - make_interval(secs => ?)', [max(1, $stale)])
+                ->whereRaw('occurred_at > statement_timestamp() - make_interval(secs => ?)', [$stale - self::ROUNDING_SECONDS])
+                ->whereRaw('occurred_at < statement_timestamp() - make_interval(secs => ?)', [self::STALE_AFTER_SECONDS])
                 ->exists())];
     }
 
@@ -107,7 +114,7 @@ final class ProjectorStatus
         $age = DB::table('outbox')
             ->where('tenant_id', $this->context->tenantId())
             ->whereNull('relayed_at')
-            ->whereRaw('occurred_at < clock_timestamp() - make_interval(secs => ?)', [self::STALE_AFTER_SECONDS])
+            ->whereRaw('occurred_at < statement_timestamp() - make_interval(secs => ?)', [self::STALE_AFTER_SECONDS])
             ->orderBy('id')->limit(1)
             ->selectRaw('ceil(extract(epoch FROM clock_timestamp() - occurred_at))::int AS age')->value('age');
 
@@ -124,8 +131,8 @@ final class ProjectorStatus
         $recent = DB::table('events')
             ->where('tenant_id', $this->context->tenantId())
             ->whereIn('name', self::stampingEvents())
-            ->whereRaw('occurred_at < clock_timestamp() - make_interval(secs => ?)', [self::STALE_AFTER_SECONDS])
-            ->whereRaw("occurred_at > clock_timestamp() - interval '1 day'")
+            ->whereRaw('occurred_at < statement_timestamp() - make_interval(secs => ?)', [self::STALE_AFTER_SECONDS])
+            ->whereRaw("occurred_at > statement_timestamp() - interval '1 day'")
             ->orderByDesc('occurred_at')->limit(100)
             ->selectRaw("occurred_at, (payload->>'ticket_id')::uuid AS ticket_id");
 
@@ -133,7 +140,7 @@ final class ProjectorStatus
         $age = DB::query()->fromSub($recent, 'e')
             ->join('tickets as t', 't.id', '=', 'e.ticket_id')
             ->leftJoin('ticket_list_items as li', 'li.ticket_id', '=', 'e.ticket_id')
-            ->whereRaw('(li.ticket_id IS NULL OR li.updated_at < e.occurred_at)')
+            ->whereRaw('(li.ticket_id IS NULL OR li.updated_at < e.occurred_at - make_interval(secs => ?))', [self::ROUNDING_SECONDS])
             ->selectRaw('ceil(extract(epoch FROM clock_timestamp() - min(e.occurred_at)))::int AS age')->value('age');
 
         return $age ?? 0;

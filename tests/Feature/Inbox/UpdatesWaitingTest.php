@@ -162,19 +162,49 @@ it('FS-01: a known time and a quiet system — no banner; a known time and an up
 })->with('questions');
 
 it('FS-01: with a known time, only what the list worker GETS can be missing from a list — every other kind of event raises no banner', function (): void {
-    [$tenantId] = updatesWaitingScene();
-    beatAged($tenantId, 300);
-    $wrong = [];
-    foreach (ConsumerRegistry::map() + ['ticket.routed' => []] as $kind => $consumers) {
-        DB::beginTransaction(); // one kind at a time
-        inboxSeedEvent($kind, ['tenant_id' => $tenantId]);
-        if (app(ProjectorStatus::class)->answer()['pending'] !== in_array(ListProjectorConsumer::class, $consumers, true)) {
-            $wrong[] = $kind;
+    committedUpdates(function (string $tenantId): void {
+        beatAged($tenantId, 300);
+        $wrong = [];
+        foreach (ConsumerRegistry::map() + ['ticket.routed' => []] as $kind => $consumers) {
+            $event = relayedEvent($tenantId, $kind, 45, null); // one kind at a time
+            if (app(ProjectorStatus::class)->answer()['pending'] !== in_array(ListProjectorConsumer::class, $consumers, true)) {
+                $wrong[] = $kind;
+            }
+            asPlatformWorker(static fn () => DB::connection('pgsql_platform')->table('events')->where('id', $event)->delete());
+            bindTenant($tenantId);
         }
-        DB::rollBack();
-    }
 
-    expect($wrong)->toBe([], 'the banner and the registry do not agree about these kinds');
+        expect($wrong)->toBe([], 'the banner and the registry do not agree about these kinds');
+    });
+});
+
+it('FS-01: after a quiet time the first event is not late yet — the banner waits 30 s for it, as for every other', function (string $door): void {
+    committedUpdates(function (string $tenantId, User $actor, Ticket $ticket) use ($door): void {
+        beatAged($tenantId, 300);
+        relayedEvent($tenantId, 'ticket.assigned', 3, $ticket->identifier());
+        expect(bannerShows(askUpdates($actor, $door)))->toBeFalse('an event of 3 s ago was called late');
+
+        bindTenant($tenantId);
+        relayedEvent($tenantId, 'ticket.assigned', 45, $ticket->identifier());
+        expect(bannerShows(askUpdates($actor, $door)))->toBeTrue();
+    });
+})->with('questions');
+
+it('FS-01: an event is stored in whole seconds, so it can look a moment NEWER than its own handling — that is not late', function (): void {
+    committedUpdates(function (string $tenantId, User $actor, Ticket $ticket): void {
+        // Published at x.6 (stored: the next full second), handled at x.9.
+        relayedEvent($tenantId, 'ticket.status_changed', 100, $ticket->identifier());
+        $stored = asPlatformWorker(static fn (): int => (int) DB::connection('pgsql_platform')->table('events')->where('tenant_id', $tenantId)->selectRaw('ceil(extract(epoch FROM occurred_at))::bigint AS s')->value('s'));
+        asPlatformWorker(static fn () => DB::connection('pgsql_platform')->table('events')->where('tenant_id', $tenantId)->update(['occurred_at' => DB::raw("to_timestamp({$stored})")]));
+        bindTenant($tenantId);
+
+        Redis::connection('volatile')->command('set', [app(ProjectorStatus::class)->key(), (string) ($stored - 1)]);
+        expect(bannerShows(askUpdates($actor, 'heartbeat')))->toBeFalse('with a known time: a handled event was called late');
+
+        forgetBeat($tenantId);
+        DB::table('ticket_list_items')->where('ticket_id', $ticket->identifier())->update(['updated_at' => DB::raw("to_timestamp({$stored} - 0.1)")]);
+        expect(bannerShows(askUpdates($actor, 'heartbeat')))->toBeFalse('without a time: a handled event was called late');
+    });
 });
 
 it('FS-01 "projector down": the relay works, the list worker stands still and no time is known — a ticket event newer than the ticket\'s list row still counts as waiting', function (string $door): void {
