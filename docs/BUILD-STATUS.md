@@ -1510,7 +1510,8 @@ red (20 tried). Browser: `ai-backoffice`, `ai-copilot`; `f1-b8` is unchanged, an
 empty database.
 
 **Run.** On main `91d04936`: whole suite 3,324 listed, 3,312 passed, 12 skipped; `make gates` 17 of 17; browser 61 passed
-(`f1-b8`, `f1-b9`, `ai-backoffice`, `ai-copilot`, `kb-manager`, `kb-a11y`).
+(`f1-b8`, `f1-b9`, `ai-backoffice`, `ai-copilot`, `kb-manager`, `kb-a11y`). After joining main `a17e2cd0`: the AI, automation
+and knowledge base tests 306 passed, isolation 266, gates 17 of 17, browser 37 (with `supervisor-scope`).
 
 **Known limits.**
 - The digest counts the "alerts" of yesterday's finished scans as they were; that one number cannot be split by channel.
