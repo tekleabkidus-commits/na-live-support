@@ -577,6 +577,29 @@ it('NFR-02: 500 chats and 500 tickets fit into the time limit', function (): voi
     }
 });
 
+it('Doc 06 EC-04 / FS-03: a new ticket and a split in one chat at the same moment are both done — whoever comes first', function (string $first): void {
+    $s = oneMergeScene();
+    try {
+        $role = Role::query()->create(['name' => 'Fixture Splitter', 'color' => 'role-agent', 'permissions' => ['tickets.split'], 'scopes' => ['tickets' => 'All']]);
+        User::query()->findOrFail($s->actor)->forceFill(['role_id' => $role->getKey()])->save();
+        $acts = [
+            'ticket' => ['chat' => $s->chat],
+            'split' => ['ticket' => $s->ticket, 'message' => reopenCustomerMessage($s->tenant, $s->chat), 'actor' => $s->actor],
+        ];
+        // The first one stands with what it took first (the chat, and the ticket number) until the other waits for it.
+        $holds = $first === 'ticket' ? 'UPDATE tenant_sequences' : 'FROM conversations WHERE id = ? FOR UPDATE';
+        $one = inAnotherProcess($s, $first, $acts[$first] + ['stand_after_sql' => $holds, 'until' => 'somebody waits']);
+        $one->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'standing'));
+        $second = $first === 'ticket' ? 'split' : 'ticket';
+        $answers = [itsAnswer(inAnotherProcess($s, $second, $acts[$second])), itsAnswer($one)];
+
+        expect(array_column($answers, 'error'))->toBe([])->and($answers[1]['waited'])->toBeTrue()
+            ->and(DB::connection('pgsql_platform')->table('tickets')->where('conversation_id', $s->chat)->where('status', 'new')->count())->toBe(2);
+    } finally {
+        endScene($s);
+    }
+})->with(['ticket', 'split']);
+
 // ── The door of an incoming message (InboundPersister) ───────────────────────
 
 /** One message through the real door, in this process. */
