@@ -131,3 +131,30 @@ it('is structurally transition-only: the consumer names no heartbeat, no poll, n
         );
     }
 });
+
+it('"down" carried out after the channel is healthy again changes nothing (C-09): first try fails, "healthy" runs, second try', function (): void {
+    [$tenant] = ticketFixture('open');
+    $tell = function (string $ref, string $status) use ($tenant): HealthIndicatorConsumer {
+        DB::transaction(fn () => app(App\Support\Events\EventPublisher::class)->publish('channel.health.changed', [
+            'tenant_id' => $tenant->identifier(), 'channel' => 'telegram', 'channel_ref_id' => $ref, 'status' => $status,
+        ]));
+
+        return new HealthIndicatorConsumer(relayOutboxRow('channel.health.changed'));
+    };
+    $down = $tell('bot-fixture-1', 'down');
+    $other = $tell('bot-fixture-2', 'down');
+    firstTryFails($down);
+    secondTryRuns($tell('bot-fixture-1', 'healthy'));
+
+    Event::fake([RealtimePush::class]);
+    Illuminate\Support\Facades\Log::spy();
+    secondTryRuns($down);
+    expect(app(ChannelHealthState::class)->all())->toBe(['telegram:bot-fixture-1' => 'healthy'], 'a healthy channel is shown as down until its next change');
+    Event::assertNotDispatched(RealtimePush::class);
+    Illuminate\Support\Facades\Log::shouldHaveReceived('info')->once()->withArgs(fn (string $line, array $context = []): bool => $line === 'outbox.event_overtaken'
+        && $context === ['event_id' => $down->eventId, 'event' => 'channel.health.changed', 'consumer' => 'HealthIndicatorConsumer', 'channel_ref_id' => 'bot-fixture-1']);
+
+    // Another channel's newer event is not an answer to this one.
+    secondTryRuns($other);
+    expect(app(ChannelHealthState::class)->all()['telegram:bot-fixture-2'])->toBe('down');
+});
