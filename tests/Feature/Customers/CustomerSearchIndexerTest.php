@@ -117,3 +117,52 @@ it('REMOVES the tombstone on customer.merged (BR-05: tombstones redirect, they n
         dropCustomersSearchIndex();
     }
 });
+
+it('an unmerge that gives a ticket back to its holder brings the customer back into the holder\'s search', function (): void {
+    [$tenant, $conversation, $source] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    activateTenant($tenant);
+    $customerId = (string) $conversation->customer_id;
+    DB::table('customers')->where('id', $customerId)->update(['display_name' => 'Okapi Unmerged']);
+    $holder = customersScopedActor('Own', 'S08 Indexer Holder');
+    $lead = App\Models\User::factory()->create();
+    $role = App\Models\Role::query()->create(['name' => 'S08 Indexer Lead', 'color' => 'role-agent',
+        'permissions' => ['tickets.view', 'tickets.assign', 'tickets.merge'], 'scopes' => ['tickets' => 'All']]);
+    $lead->forceFill(['role_id' => $role->getKey()])->save();
+    DB::table('tickets')->where('id', $source->identifier())->update(['assignee_id' => $holder->identifier()]);
+    $source->refresh();
+    $target = inboxTicketRow($tenantId, anotherConversation($tenantId, 'okapi-target', $customerId), 'open')[0];
+    app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($source->identifier());
+    indexCustomer($customerId);
+
+    // As the relay does it: an event goes to the indexer only where the registry names it.
+    $follow = static function (Closure $action) use ($tenant): void {
+        bindTenant($tenant);
+        $before = DB::table('outbox')->pluck('id')->all();
+        $action();
+        bindTenant($tenant);
+        foreach (DB::table('outbox')->whereNotIn('id', $before)->orderBy('id')->get(['name', 'payload']) as $row) {
+            if (in_array(CustomerSearchIndexer::class, App\Support\Events\ConsumerRegistry::consumersFor((string) $row->name), true)) {
+                $eventId = searchIndexEvent($tenant->identifier(), (string) $row->name, (array) json_decode((string) $row->payload, true));
+                (new CustomerSearchIndexer($eventId))->handle(app(App\Domain\Customers\Search\CustomerSearchDocuments::class));
+            }
+        }
+    };
+    $found = static fn (): array => array_column(app(CustomerSearch::class)->search('Okapi', $holder)['hits'], 'id');
+
+    try {
+        expect($found())->toBe([$customerId]);
+        $follow(fn () => app(App\Domain\Tickets\Merge\MergeTickets::class)->merge([$source], $target, $lead));
+        expect($found())->toBe([$customerId], 'a merge takes no holder away');
+
+        $follow(fn () => $this->actingAs($lead, 'staff')->postJson('https://localhost/inbox/t/'.$source->identifier().'/unassign')->assertOk());
+        expect($found())->toBe([]);
+
+        $follow(fn () => $this->actingAs($lead, 'staff')->postJson('https://localhost/inbox/t/'.$source->identifier().'/unmerge')->assertOk());
+        expect(DB::table('tickets')->where('id', $source->identifier())->value('assignee_id'))->toBe($holder->identifier())
+            ->and($found())->toBe([$customerId], 'the holder has the ticket again but does not find the customer');
+    } finally {
+        bindTenant($tenant);
+        dropCustomersSearchIndex();
+    }
+});
