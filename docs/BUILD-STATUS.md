@@ -604,6 +604,42 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## AN ANSWER THAT WAITS IN THE SENDING LINE OBEYS CHATBOT OFF (2026-12-30; Doc 09 FR-18, AC-08)
+
+Chatbot OFF now also reaches an answer that is already written and still waits in the sending line (Doc 09 FR-18, AC-08).
+
+| Where | After Chatbot OFF |
+|---|---|
+| An answer that waits for its first send, or between two tries | is not sent; also not after "Send again", and not when it comes back into the line |
+| A long answer that is half out | the rest stays back; the line goes on at once |
+| The customer of a stopped answer | is handed over: the hand-over text once, one ticket |
+| Several AI providers in a row | the switch is asked again before the next one |
+
+**What always goes out**, with everything OFF: the hand-over text, the gambling-help text (word for word, N-10), the text for a blocked topic and the one for a language the assistant does not speak. The first test holds this.
+
+**The hand-over** is made by a consumer of `message.canceled` / `message.failed` (outbox, idempotent). It does nothing when the chat has an open ticket or a person answered, here or on the phone. Gambling help goes first (N-11): the consumer waits while the customer's newest message is not decided, and looks again right before the ticket. When it cannot be done, the log says `ai.handoff.not_carried_out`, and `ops:doctor` counts the chat among the customers without a ticket (not when a part of the answer had already arrived).
+
+**The AI disclosure (N-08).** It is said with the first words the customer really gets. A text that was canceled or failed does not count, a fixed text does not count on an answer that still waits, and the gambling-help text, which carries no disclosure, does not count either.
+
+**Web chat.** A canceled reply, and an answer that the switch stopped after a try, are not in the visitor's thread and not in the transcript. Every other reply is there as before, and staff see all of them.
+
+No new setting, no migration, no new text on a screen.
+
+**Proof.**
+
+- `WaitingAnswerAfterOffTest` (38) and `WidgetTranscriptTest` (3): on the old code 34 of the 41 fail; the three for the fixed texts pass there too.
+- With the every-minute sweep of #82, before the hand-over or after it, also for a customer who came back: one open ticket and one hand-over text.
+- Each protection was taken out once: a test turned red every time.
+- Two tests changed, nothing is checked less. `ReturningCustomerTest` counts the tries of a consumer as a worker does: it stops at `maxExceptions` errors (the new consumer: 12 looks, 3 errors). `SwitchesObeyedTest` no longer counts the random sample of the decision log as an event; it failed by chance about 3 times in 100.
+- Full suite in this session, after joining main at `754a1117`: 3,806 listed, 3,794 passed, 12 skipped; `make gates` 17 of 17; PHPStan without errors.
+
+**Known limits.**
+
+- A visitor who had the thread open while the answer waited has already read it.
+- The survey that follows a chat the assistant closed is not called back when its closing words are stopped.
+- OPEN, for the owner: the short summary for the agent in the hand-over is still written by a model when everything is OFF (`HandoffDecision::summary()`, the one place to switch it).
+- The disclosure can be said twice when an answer and a fixed text wait together and both go out.
+
 ## AUTOMATION RULES WORK FOR EVERY JOB OF A QUEUE WORKER (2026-12-30; Doc 12 FR-03/FR-23, Doc 01 T-05; not a document close-out)
 
 **Now**
@@ -1864,7 +1900,6 @@ and knowledge base tests 306 passed, isolation 266, gates 17 of 17, browser 37 (
 **Known limits.**
 - The digest counts the "alerts" of yesterday's finished scans as they were; that one number cannot be split by channel.
 - An answer that is overtaken by a switch is counted in the daily token quota, but has no row in the decision log.
-- A message that is already in the sending line when the switch goes OFF is still sent.
 - A page that is already open learns of a flip at its next action or when another conversation is opened.
 - The switches know no scope for the web chat alone (D09-N2, below): only the all-channels switch reaches it.
 - The rule editor shows its "AI is unavailable" note for any switch that is off, also one that does not reach the rule.
