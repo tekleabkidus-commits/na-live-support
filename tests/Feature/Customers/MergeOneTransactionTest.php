@@ -944,6 +944,32 @@ it('Doc 08 AC-04: a ticket that is made while the chat moves goes to the new pro
     }
 });
 
+it('Doc 08 AC-04: a first message in another bot that waits for an unlink opens its chat on the profile that has the account then', function (): void {
+    $s = oneMergeScene();
+    try {
+        $other = null;
+        DB::listen(function ($query) use ($s, &$other): void {
+            if ($other === null && str_contains($query->sql, 'insert into "customers"')) {
+                $other = inAnotherProcess($s, 'message', ['user' => 'user-b', 'bot' => 'another_bot']);
+                expect(somebodyWaits())->toBeTrue('the message did not wait');
+            }
+        });
+        $identity = DB::table('customer_identities')->where('customer_id', $s->b)->value('id');
+        $new = app(UnlinkIdentity::class)->unlink($identity, 'fixture: another person', $s->actor)['new_customer_id'];
+        $answer = itsAnswer($other);
+
+        $look = DB::connection('pgsql_platform');
+        expect($answer)->toHaveKey('chat')
+            ->and($look->table('customer_identities')->where('id', $identity)->value('customer_id'))->toBe($new)
+            ->and($look->table('conversations')->where('id', $answer['chat'])->value('customer_id'))->toBe($new, 'the chat is with the wrong profile')
+            ->and($look->table('messages')->where('conversation_id', $answer['chat'])->count())->toBe(1)
+            ->and($look->table('outbox')->where('payload->conversation_id', $answer['chat'])->whereIn('name', ['conversation.created', 'message.received'])
+                ->get()->map(fn ($row) => json_decode((string) $row->payload)->customer_id)->unique()->all())->toBe([$new]);
+    } finally {
+        endScene($s);
+    }
+});
+
 it('a second click on unlink, while the first one is being saved, makes no further profile', function (): void {
     legacyIdentityShapeEnforce();
     $tenant = createTenant();

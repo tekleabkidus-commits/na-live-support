@@ -7,6 +7,7 @@ namespace App\Domain\Conversations\Inbound;
 use App\Domain\Conversations\Adapters\NormalizedInbound;
 use App\Domain\Conversations\Storage\ConversationRepository;
 use App\Domain\Conversations\Storage\MessageRepository;
+use App\Domain\Customers\Identity\ChannelIdentityMap;
 use App\Models\Message;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -82,8 +83,8 @@ final class InboundPersister
                 $channel,
                 $channelRefId,
                 $inbound->externalChatId,
-                function () use (&$customerId): string {
-                    return $customerId = $this->liveProfile($customerId);
+                function () use ($channel, $inbound, &$customerId): string {
+                    return $customerId = $this->liveProfile($customerId, $channel, $inbound->sender->externalUserId);
                 },
             );
 
@@ -148,21 +149,26 @@ final class InboundPersister
     }
 
     /**
-     * A new chat goes to the profile that is live now: this one, or the one it was merged into since it was
-     * looked up. The order of the locks is the one of CustomerMerge: the profile first, then the chat.
-     * FOR SHARE waits for a merge or an undo of this profile and lets other messages pass; each step reads the
-     * row as it is after the wait. A broken chain ends at the last profile reached: a message is never refused.
+     * A new chat goes to the profile that has the sender's account now: the one that was looked up, the one it
+     * was merged into since, or the one an unlink or an undo gave the account to. The order of the locks is the
+     * one of CustomerMerge: the profile first, then the chat. FOR SHARE waits for a merge, an undo or an unlink
+     * of this profile and lets other messages pass; each step reads the rows as they are after the wait. A
+     * broken chain ends at the last profile reached: a message is never refused.
      */
-    private function liveProfile(string $customerId): string
+    private function liveProfile(string $customerId, string $channel, string $externalUserId): string
     {
         $seen = [];
+        $owner = $customerId;
         while (! isset($seen[$customerId]) && count($seen) < self::MERGES) {
             $seen[$customerId] = true;
-            $next = DB::table('customers')->where('id', $customerId)->sharedLock()->value('merged_into_id');
-            if (! is_string($next)) {
-                break;
+            $mergedInto = DB::table('customers')->where('id', $customerId)->sharedLock()->value('merged_into_id');
+            $ownerNow = DB::table('customer_identities')
+                ->where('type', ChannelIdentityMap::typeFor($channel))->where('value', $externalUserId)->value('customer_id');
+            if (is_string($ownerNow) && $ownerNow !== $owner) {
+                $customerId = $owner = $ownerNow;
+            } elseif (is_string($mergedInto)) {
+                $customerId = $mergedInto;
             }
-            $customerId = $next;
         }
 
         return $customerId;

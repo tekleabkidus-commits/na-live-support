@@ -815,6 +815,8 @@ show nothing. The time of NFR-02 at the formal size stays with Doc 19.
   tries (the undo only) and no limits.
 - **An unlink belongs to the profile the page showed.** A second click makes no further profile; it is refused with the
   sentence "is being merged or separated right now". The answer counts what was really moved.
+- **A first message that waits for an unlink opens its chat on the profile that has the account then**: when a new chat is
+  made, the door asks again, after the wait, whose account it is (before, it followed merges only).
 - **A pinned note does not stop an undo.** The note that was pinned before the merge is the pinned one again; another pin on
   the same profile is taken off, and the note itself stays.
 - **A new ticket takes the chat first and then its number**, like a split. Before, the two could wait for each other.
@@ -825,7 +827,7 @@ show nothing. The time of NFR-02 at the formal size stays with Doc 19.
 
 **Proven** — in `tests/Feature/Customers`: `MergeOneTransactionTest` (both orders of a new ticket and a split; the undo and the
 unlink with a lost COMMIT, a lost connection, the limits, a chat held by somebody else, a second session that wants the same
-rows; a ticket made while the chat moves; the second click), `DeadlockIsTriedAgainTest` (the unlink), `MergeUndoTest` (the
+rows; a ticket made while the chat moves; a first message that waits for the unlink; the second click), `DeadlockIsTriedAgainTest` (the unlink), `MergeUndoTest` (the
 pins), `SlotAfterMergeTest`. In `RgOverrideAlwaysLandsTest` two tests now stop at the claim of the chat instead of at the
 number, because that is the first lock now; what they check is unchanged.
 
