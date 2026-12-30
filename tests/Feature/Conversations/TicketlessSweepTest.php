@@ -199,7 +199,7 @@ it('AI on and the chatbot may answer here: the sweep sends the message through t
     }
 });
 
-it('leaves alone: a message under 60 seconds, one over 24 hours, a quarantined one, a chat that has a ticket (closed, or marked as spam), and a chat somebody already answered', function (): void {
+it('leaves alone: a message under 60 seconds, one over 24 hours, a quarantined one, a chat whose ticket ended after the message (closed, or marked as spam), and a chat somebody already answered', function (): void {
     $company = looseCompany();
     $tenantId = $company['tenant'];
 
@@ -207,15 +207,14 @@ it('leaves alone: a message under 60 seconds, one over 24 hours, a quarantined o
     $old = looseMessage($tenantId);
     $quarantined = looseMessage($tenantId, quarantined: true);
 
-    // Any ticket at all: reopening is TicketReopenConsumer's door (BR-05), not this one.
+    // A person had the message: the ticket ended after it. (One that ended before it: ReturningCustomerTest.)
     $withTicket = looseMessage($tenantId);
     DB::table('tickets')->insert([
         'id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $withTicket['conversation']->identifier(),
         'customer_id' => $withTicket['customer'], 'number' => random_int(1, 2_000_000_000), 'status' => 'closed', 'priority' => 'normal', 'source' => 'agent',
     ]);
 
-    // Also a ticket marked as spam whose mark can still be undone: TicketReopenConsumer
-    // makes nothing there on purpose (Doc 06 EC-09/FR-10), and neither does the sweep.
+    // The same with a mark as spam.
     $spam = looseMessage($tenantId);
     DB::table('tickets')->insert([
         'id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $spam['conversation']->identifier(),
@@ -234,6 +233,7 @@ it('leaves alone: a message under 60 seconds, one over 24 hours, a quarantined o
     looseCommit([
         $fresh['message'] => 20, $old['message'] => 25 * 3600, $quarantined['message'] => 300, $withTicket['message'] => 300, $spam['message'] => 300, $answered['message'] => 300,
     ]);
+    DB::connection('pgsql_platform')->update("UPDATE tickets SET closed_at = CASE WHEN status = 'closed' THEN now() - interval '1 minute' END, spam_marked_at = CASE WHEN status = 'spam' THEN now() - interval '1 minute' END WHERE tenant_id = ?", [$tenantId]);
 
     try {
         $output = runTicketlessSweep($tenantId);
@@ -492,7 +492,7 @@ it('N-11: a decided RESPONSIBLE-GAMBLING handoff still gets its RG ticket after 
     }
 });
 
-it('both jobs look again under the lock: an answer or a ticket that came between the sweep and the job stops them', function (): void {
+it('both jobs look again under the lock: an answer that came between the sweep and the job stops them, a ticket stops the hand-over', function (): void {
     $company = looseCompany();
     $tenantId = $company['tenant'];
     switchAiOff();
@@ -518,7 +518,7 @@ it('both jobs look again under the lock: an answer or a ticket that came between
 
     expect(looseTickets($decided['conversation']))->toBe([]);
 
-    // A ticket came in between (any ticket): the job makes no second one.
+    // A ticket came in between: ResumeHandoff makes no second one.
     $ticketed = looseMessage($tenantId);
     $ticketedDecision = looseDecision($ticketed);
     bindTenant($tenantId);
