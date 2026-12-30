@@ -28,7 +28,7 @@ use Illuminate\Support\Facades\Schedule;
 |   inbox:consistency-check       repairs towards the database's truth
 |   customers:consistency-check   writes counted numbers, never adds to them
 |   sms:missing-dlr-rate          the same end state; the change can be written down twice
-|   conversations:ticketless-sweep  each message has a lock of its own (MessageTurnLock)
+|   conversations:ticketless-sweep  each message has a lock of its own (MessageTurnLock); a chat has one slot for an open ticket
 |   ops:doctor                    it ends itself after 90 seconds (operations.limits)
 | The other nine would do harm, so they run alone (App\Support\Operations\RunsAlone).
 |
@@ -140,7 +140,7 @@ Schedule::command('sms:missing-dlr-rate')->hourly()->withoutOverlapping(55);
 
 // Doc 09 FR-07 / Doc 06 FR-11: a customer message whose "ai" job was lost has no ticket and
 // nobody is told. Every minute such a message (60 s old, no ticket, no decision) goes through
-// the classify door again, and a decided RG override that is not finished is finished (FR-13). A deadline check on rows, not a poll of a queue.
+// the classify door again (after an earlier ticket that ended, the reopen job is sent before it), and a decided RG override that is not finished is finished (FR-13). A deadline check on rows, not a poll of a queue.
 // OFF until somebody switches it on (TICKETLESS_SWEEP_SCHEDULED=true): on a live system
 // run `conversations:ticketless-sweep --dry-run` by hand first and look at the number.
 // withoutOverlapping(5): the mark of a run that was killed is gone after 5 minutes, not 24 hours.

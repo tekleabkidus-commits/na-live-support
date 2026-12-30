@@ -29,13 +29,13 @@ abstract class OutboxConsumer implements ShouldQueue
     public int $tries = 3;
 
     /**
-     * Seconds to wait before the second and the third try: a short outage of the database lasts longer than three tries
-     * in a row. Not longer than this for all: later events of the same ticket run meanwhile, and some consumers carry
-     * out what their event says. One that only reads the state of now may name longer waits.
+     * Seconds to wait before the second and the third try. At once for an accident of the moment (a deadlock); then
+     * after a short outage of the database, which lasts longer than three tries in a row. Not longer for all: later
+     * events of the same ticket run meanwhile, and some consumers carry out what their event says.
      *
      * @var list<int>
      */
-    public array $backoff = [5, 30];
+    public array $backoff = [0, 30];
 
     final public function __construct(public readonly string $eventId)
     {

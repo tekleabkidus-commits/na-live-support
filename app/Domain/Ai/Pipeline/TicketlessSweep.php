@@ -59,9 +59,9 @@ use Throwable;
  *     answers one message twice;
  *   - a message older than 24 hours: the first run must not open tickets for old chats.
  *
- * SAFE TO RUN TWICE (C-09). The sweep writes nothing itself. Both jobs look again under
- * the message's turn lock and change nothing when the message is decided or has
- * a ticket or an answer (stillWaits). For an RG override neither stops the job; there
+ * SAFE TO RUN TWICE (C-09). The sweep writes nothing itself. The jobs look again (stillWaits),
+ * the two AI jobs under the message's turn lock, and change nothing when the message is decided or
+ * answered; a job that makes or opens a ticket also not when it has one. For an RG override neither stops the job; there
  * RgLanding, asked under a lock, makes a copy harmless. A message rests after it was sent through (10
  * minutes, then longer, at most MAX_SENDS_PER_MESSAGE times a day), so a slow queue is
  * not filled with copies; that memory is a cache entry and may be lost — the jobs are
@@ -168,18 +168,19 @@ final class TicketlessSweep
 
     /**
      * "A person has this message in a ticket": the chat has an open one, or one that ended after the message. The time a
-     * closed ticket was RESOLVED counts: the automatic close comes days later. A ticket without its time is taken as open.
+     * closed ticket was RESOLVED counts: the automatic close comes days later. An ended ticket without its time hides the message.
+     * Linked work (FR-21) is not the chat's own ticket, unless it holds the chat's ticket slot.
      *
-     * Wants the aliases `c` (conversation: id) and `m` (message: created_at).
+     * Wants the aliases `c` (conversation: id, open_ticket_id) and `m` (message: created_at). %s: when an open ticket "ends".
      */
     private const TICKET_FOR_IT = <<<'SQL'
         EXISTS (
             SELECT 1 FROM tickets k
-             WHERE k.conversation_id = c.id
+             WHERE k.conversation_id = c.id AND (NOT k.linked_work OR k.id = c.open_ticket_id)
                AND coalesce(CASE k.status WHEN 'spam' THEN k.spam_marked_at
                                           WHEN 'resolved' THEN k.resolved_at
                                           WHEN 'closed' THEN coalesce(k.resolved_at, k.closed_at)
-                                          ELSE 'infinity' END, 'infinity') >= m.created_at)
+                                          ELSE %s END, 'infinity') >= m.created_at)
         SQL;
 
     /** The same question for ONE message, asked by the jobs under the message's lock. */
@@ -219,7 +220,7 @@ final class TicketlessSweep
         $sent = 0;
         foreach ([
             sprintf(self::UNFINISHED_RG, RgLanding::FLAG_LANDED, RgLanding::TICKET_SETTLED),
-            sprintf(self::CANDIDATES, self::ANSWERED, self::TICKET_FOR_IT),
+            sprintf(self::CANDIDATES, self::ANSWERED, sprintf(self::TICKET_FOR_IT, "'infinity'")),
         ] as $question) {
             /** @var list<object{message_id: string, decision_id: ?string, event_id: ?string, came_back: bool}> $rows */
             $rows = DB::select($question, $window);
@@ -294,17 +295,24 @@ final class TicketlessSweep
     }
 
     /**
-     * Asked by both jobs, under the message's turn lock, right before they act: is this
+     * Asked by the jobs right before they act, by the two AI jobs under the message's turn lock (TicketReopenConsumer
+     * needs none: the chat has one slot for an open ticket, and its keys carry the event): is this
      * message still waiting? No — when a person has it in a ticket by now (TICKET_FOR_IT), when somebody answered
      * in the meantime, when the chat is not active or the customer is blocked, when the
      * message was removed.
      *
      * $responsibleGambling: a decided RG override is carried out also after an answer, when the
      * chat has a ticket, or when the customer removed the message (FR-13, N-11); what of it is missing, RgOverride asks itself.
+     *
+     * $openTicketStops: for a job that makes or opens a ticket. NOT for ClassifyInboundMessage: a message is looked at for
+     * gambling harm beside an open ticket too (FR-13), and the ticket can be the one that TicketReopenConsumer opened
+     * 3 seconds before. Without that risk the door answers nothing and makes no second ticket there (TurnDecision).
      */
-    public static function stillWaits(string $messageId, bool $responsibleGambling = false): bool
+    public static function stillWaits(string $messageId, bool $responsibleGambling = false, bool $openTicketStops = false): bool
     {
-        return DB::select(sprintf(self::STILL_WAITS, self::ANSWERED, self::TICKET_FOR_IT), ['message' => $messageId, 'rg' => $responsibleGambling ? 'true' : 'false']) !== [];
+        $ticketForIt = sprintf(self::TICKET_FOR_IT, $openTicketStops ? "'infinity'" : "'-infinity'");
+
+        return DB::select(sprintf(self::STILL_WAITS, self::ANSWERED, $ticketForIt), ['message' => $messageId, 'rg' => $responsibleGambling ? 'true' : 'false']) !== [];
     }
 
     /**

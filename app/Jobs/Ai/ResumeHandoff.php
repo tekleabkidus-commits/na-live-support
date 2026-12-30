@@ -67,7 +67,7 @@ final class ResumeHandoff implements ShouldQueue
         $ran = MessageTurnLock::run($messageId, function () use ($executor, $decision, $conversationId, $messageId): void {
             // Looked at again HERE, under the lock: a ticket or an answer can have come
             // between the sweep and this job.
-            if (! TicketlessSweep::stillWaits($messageId, responsibleGambling: $decision->action === 'rg_override')) {
+            if (! TicketlessSweep::stillWaits($messageId, responsibleGambling: $decision->action === 'rg_override', openTicketStops: true)) {
                 return;
             }
 

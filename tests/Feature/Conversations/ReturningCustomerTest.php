@@ -2,8 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Domain\Ai\Guards\FixturesOnlyEgress;
+use App\Domain\Ai\Providers\FakeDriver;
+use App\Domain\Ai\Providers\ProviderRegistry;
+use App\Domain\Ai\Providers\ProviderResponse;
 use App\Jobs\Ai\ClassifyInboundMessage;
 use App\Jobs\Ai\ResumeHandoff;
+use App\Jobs\OutboxConsumer;
 use App\Jobs\Routing\TicketCreatedRouter;
 use App\Jobs\Tickets\TicketReopenConsumer;
 use App\Models\Conversation;
@@ -27,7 +32,7 @@ use Illuminate\Support\Str;
  *
  * @return array{conversation: Conversation, message: string, event: string, ticket: ?string}
  */
-function returning(string $tenantId, string $past, int $secondsAgo = 300): array
+function returning(string $tenantId, string $past, int $secondsAgo = 300, string $body = '[FIXTURE] I am back'): array
 {
     $customer = (string) Str::uuid7();
     DB::table('customers')->insert(['id' => $customer, 'tenant_id' => $tenantId, 'created_source' => 'telegram', 'language' => 'en']);
@@ -49,7 +54,7 @@ function returning(string $tenantId, string $past, int $secondsAgo = 300): array
                 spam_marked_at = CASE WHEN status = \'spam\' THEN now() - make_interval(days => ?) END,
                 last_status_changed_at = now() - make_interval(days => ?) WHERE id = ?', [$survivor, $days + 1, $days, $days, $days, $ticket]);
     }
-    $platform->update('UPDATE messages SET body = \'[FIXTURE] I am back\', created_at = now() - make_interval(secs => ?) WHERE id = ?', [$secondsAgo, $message]);
+    $platform->update('UPDATE messages SET body = ?, created_at = now() - make_interval(secs => ?) WHERE id = ?', [$body, $secondsAgo, $message]);
     $platform->update('UPDATE conversations SET last_customer_message_at = now() - make_interval(secs => ?) WHERE id = ?', [$secondsAgo, $chat->identifier()]);
 
     return ['conversation' => $chat->refresh(), 'message' => $message, 'event' => $event, 'ticket' => $ticket];
@@ -86,6 +91,23 @@ function returningCompany(): string
     return $tenant->identifier();
 }
 
+/**
+ * AI is on and says this about every message.
+ *
+ * @param  array<string, mixed>  $classification
+ */
+function returningAiSays(array $classification): FakeDriver
+{
+    $driver = new FakeDriver(new FixturesOnlyEgress);
+    for ($i = 0; $i < 6; $i++) {
+        $driver->queue(new ProviderResponse((string) json_encode($classification), 400, 50));
+    }
+    app(ProviderRegistry::class)->swap('fake-returning', $driver);
+    config(['ai.default_routing.fast' => [['provider' => 'fake-returning', 'model' => 'm']], 'ai.default_routing.strong' => [['provider' => 'fake-returning', 'model' => 'm']]]);
+
+    return $driver;
+}
+
 function returningDone(string $tenantId): void
 {
     if (DB::connection('pgsql')->transactionLevel() > 0) {
@@ -99,6 +121,22 @@ function returningJobs(string $eventId): void
 {
     app()->call([new TicketReopenConsumer($eventId), 'handle']);
     app()->call([new ClassifyInboundMessage($eventId), 'handle']);
+}
+
+/**
+ * The seconds after the event at which a job is tried.
+ *
+ * @return list<int> all of them, or only the first and the last
+ */
+function returningTries(OutboxConsumer $job, bool $all = false): array
+{
+    $tries = [(int) $job->delay];
+    $waits = method_exists($job, 'backoff') ? $job->backoff() : $job->backoff;
+    for ($i = 1; $i < $job->tries; $i++) {
+        $tries[] = $tries[$i - 1] + ($waits[$i - 1] ?? $waits[count($waits) - 1] ?? 0);
+    }
+
+    return $all ? $tries : [$tries[0], $tries[count($tries) - 1]];
 }
 
 dataset('pasts', [
@@ -222,6 +260,13 @@ it('the copy of the sweep looks again: a ticket or an answer that came in betwee
         $copy->onlyIfStillWaiting = true;
         app()->call([$copy, 'handle']);
         expect(returningTickets($lost['conversation']))->toBe(['resolved/agent']);
+
+        $answered = returning($tenantId, 'resolved');
+        DB::table('messages')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $answered['conversation']->identifier(), 'direction' => 'in', 'author_type' => 'agent', 'kind' => 'text', 'body' => '[FIXTURE] from the phone']);
+        $copy = new TicketReopenConsumer($answered['event']);
+        $copy->onlyIfStillWaiting = true;
+        app()->call([$copy, 'handle']);
+        expect(returningTickets($answered['conversation']))->toBe(['resolved/agent'], 'answered');
     } finally {
         returningDone($tenantId);
     }
@@ -282,26 +327,67 @@ it('N-11: a gambling-help decision that stopped half-way opens its own ticket in
     }
 })->with(['resolved', 'closed', 'spam']);
 
-it('a consumer of an event waits between its tries: a short outage of the database does not use them up', function (): void {
-    foreach (Illuminate\Support\Arr::flatten(array_map(ConsumerRegistry::consumersFor(...), EventCatalog::names())) as $class) {
-        $job = new $class('00000000-0000-7000-8000-000000000001');
-        expect($job->tries)->toBe(3, $class)->and($job->backoff)->toHaveCount(2, $class)
-            ->and($job->backoff[0])->toBeGreaterThan(0, $class)->and(array_sum($job->backoff))->toBeGreaterThan(30, $class);
+it('AI on, FR-13: a message about gambling harm gets its flag and the fixed text also when the sweep opened the old ticket again', function (string $past): void {
+    $tenantId = returningCompany();
+    try {
+        returningAiSays(['intent' => 'other', 'confidence' => 0.9, 'sentiment' => -2, 'urgency' => 3, 'spam' => 0.0, 'rg_risk' => 0.97]);
+        $lost = returning($tenantId, $past, body: '[FIXTURE] I lost everything and I cannot stop gambling');
+
+        returningSweep($tenantId, 2);
+
+        $open = array_filter(returningTickets($lost['conversation']), static fn (string $t): bool => str_starts_with($t, 'open/') || str_starts_with($t, 'new/'));
+        $texts = DB::table('messages')->where('conversation_id', $lost['conversation']->identifier())->where('direction', 'out')->pluck('body')->all();
+        expect($open)->toHaveCount(1)
+            ->and((bool) DB::table('customers')->where('id', $lost['conversation']->customer_id)->value('rg_flag'))->toBeTrue('the flag')
+            ->and($texts)->toBe([(string) __('ai.rg.template', [], 'en')], 'the fixed text, once');
+    } finally {
+        returningDone($tenantId);
+    }
+})->with(['nothing', 'resolved', 'closed', 'closed long ago', 'spam', 'spam for good']);
+
+it('AI on: beside the ticket that was opened again the AI does not answer', function (): void {
+    $tenantId = returningCompany();
+    try {
+        $ai = returningAiSays(['intent' => 'other', 'confidence' => 0.9, 'sentiment' => 0, 'urgency' => 2, 'spam' => 0.0, 'rg_risk' => 0.0]);
+        $lost = returning($tenantId, 'resolved');
+
+        returningSweep($tenantId, 2);
+        expect(returningTickets($lost['conversation']))->toBe(['open/agent'])
+            ->and(DB::table('messages')->where('conversation_id', $lost['conversation']->identifier())->where('direction', 'out')->count())->toBe(0)
+            ->and($ai->seen)->toHaveCount(1, 'one question about the message, no answer from the AI');
+    } finally {
+        returningDone($tenantId);
     }
 });
 
-it('BR-05: no try of the reopen job comes later than the same try of the hand-over: else a new ticket stands beside the one that should reopen', function (): void {
+it('FR-21: an open ticket for linked work is not the ticket of the message: the ended main ticket is opened again', function (): void {
+    $tenantId = returningCompany();
+    try {
+        $lost = returning($tenantId, 'resolved');
+        DB::table('tickets')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $lost['conversation']->identifier(), 'customer_id' => $lost['conversation']->customer_id,
+            'number' => random_int(1, 2_000_000_000), 'status' => 'open', 'priority' => 'normal', 'source' => 'agent', 'linked_work' => true]);
+        commitFixtures();
+
+        returningSweep($tenantId, 2);
+        expect(returningTickets($lost['conversation']))->toBe(['open/agent', 'open/agent']);
+    } finally {
+        returningDone($tenantId);
+    }
+});
+
+it('a consumer of an event tries again at once and then after 30 seconds: a short outage of the database does not use its tries up', function (): void {
+    foreach (Illuminate\Support\Arr::flatten(array_map(ConsumerRegistry::consumersFor(...), EventCatalog::names())) as $class) {
+        [$first, $last] = returningTries(new $class('00000000-0000-7000-8000-000000000001'));
+        expect($last - $first)->toBeGreaterThanOrEqual(30, $class);
+    }
+});
+
+it('BR-05: the reopen job has a try in the 3 seconds before every try of the hand-over: else a new ticket stands beside the one that should reopen', function (): void {
     $event = '00000000-0000-7000-8000-000000000001';
-    $reopen = new TicketReopenConsumer($event);
-    $handOver = new ClassifyInboundMessage($event);
-    $tries = static function (TicketReopenConsumer|ClassifyInboundMessage $job): array {
-        [$second, $third] = method_exists($job, 'backoff') ? $job->backoff() : $job->backoff;
-        $first = (int) $job->delay;
+    [$reopen, $handOver] = [returningTries(new TicketReopenConsumer($event), all: true), returningTries(new ClassifyInboundMessage($event), all: true)];
 
-        return [$first, $first + $second, $first + $second + $third];
-    };
-
-    foreach (array_map(null, $tries($reopen), $tries($handOver)) as $try => [$first, $second]) {
-        expect($first)->toBeLessThan($second, 'try '.($try + 1));
+    expect($reopen[1])->toBe(0, 'one failed try is repeated at once');
+    foreach ($handOver as $at) {
+        expect(array_filter($reopen, static fn (int $try): bool => $try < $at && $try >= $at - 3))->not->toBe([], "the hand-over at {$at} s");
     }
 });
