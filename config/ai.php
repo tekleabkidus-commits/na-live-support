@@ -21,8 +21,9 @@ declare(strict_types=1);
 return [
     /*
     | The every-minute run of `conversations:ticketless-sweep` (a customer message without
-    | a ticket goes through the classify door again, and a responsible-gaming hand-over that
-    | stopped half-way is finished). OFF by default: on a system that is
+    | a ticket goes through the classify door again; an earlier ticket that ended is opened
+    | again or gets its successor; a responsible-gaming hand-over that stopped half-way is
+    | finished). OFF by default: on a system that is
     | already live the first run could open tickets for the chats of the last 24 hours, so
     | a person runs it with --dry-run first, looks at the number, and then sets this to
     | true. The command by hand works with the switch off. It is config and not a tenant

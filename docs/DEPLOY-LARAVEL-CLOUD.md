@@ -313,17 +313,20 @@ Do this on the first day. It stops nothing, so you can do it at any time, and as
 
 ### Switch on the repair for messages without a ticket
 
-A customer message whose background job was lost gets its ticket from a repair that runs every minute.
+A customer message whose background jobs were lost gets its ticket from a repair that runs every minute.
+A customer who comes back after an earlier ticket ended is included: the old ticket is opened again, or a new
+one is made, as it would have been without the loss.
 It also finishes the hand-over of a customer with a gambling problem that the AI saw, when that hand-over
 stopped half-way. That is one more reason to switch it on.
 It is **off** after a deploy, so that it cannot open tickets for old chats before you have looked.
 
 1. In the console run `php artisan conversations:ticketless-sweep --dry-run`. It changes nothing and
    prints, for each company, how many customer messages of the last 24 hours were not handed over: they have
-   no ticket and no answer, or the AI saw a gambling problem and that hand-over is not finished. Not counted:
+   no answer and no ticket that was open after the message, or the AI saw a gambling problem and that hand-over is not finished. Not counted:
    a chat that already has the flag and still has another open ticket. It is taken when that ticket ends.
 2. If the number is what you expect (on a new system: 0), add the setting `TICKETLESS_SWEEP_SCHEDULED=true`
-   and deploy again. If it is large, ask before you switch it on: each of those chats gets a ticket. A chat of the
+   and deploy again. If it is large, ask before you switch it on: each of those chats gets a ticket, or its old one is opened
+   again. A chat of the
    second kind gets what is still missing of the flag, the fixed help text and the ticket. Nothing is sent twice,
    and beside an open ticket no second one is made.
 
