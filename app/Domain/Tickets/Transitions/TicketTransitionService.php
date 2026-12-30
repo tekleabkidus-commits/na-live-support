@@ -79,9 +79,9 @@ final class TicketTransitionService
             // partial unique index owns "at most one open-family ROW". This service
             // drives the first; the index survives anything that bypasses it.
             //
-            // linked_work tickets (FR-21 split targets) take neither: they are the one
-            // sanctioned multi-open case, so they must not occupy the single slot.
-            if (! $ticket->linked_work) {
+            // Split targets (FR-21) take neither: they are the one sanctioned multi-open
+            // case, so they must not occupy the single slot.
+            if (! $ticket->isSplit()) {
                 $conversation = $this->conversationFor($ticket);
 
                 if ($from->isOpenFamily() && ! $to->isOpenFamily()) {
@@ -251,7 +251,7 @@ final class TicketTransitionService
 
         DB::transaction(function () use ($source, $from, $context): void {
             // FR-10: a source leaving the open family releases its conversation's slot.
-            if (! $source->linked_work && $from->isOpenFamily()) {
+            if (! $source->isSplit() && $from->isOpenFamily()) {
                 $this->conversations->releaseOpenTicket($this->conversationFor($source), $source->identifier());
             }
 
@@ -303,7 +303,7 @@ final class TicketTransitionService
         }
 
         DB::transaction(function () use ($source, $from, $restored, $context): void {
-            if (! $source->linked_work && $restored->isOpenFamily()) {
+            if (! $source->isSplit() && $restored->isOpenFamily()) {
                 $this->conversations->claimOpenTicket($this->conversationFor($source), $source->identifier());
             }
 

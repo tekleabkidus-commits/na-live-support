@@ -326,6 +326,48 @@ test('Doc 07 FR-21: "Send and resolve" is about the clicked ticket, directly and
         ]);
 });
 
+test('ADR 0045: a plain reply names the ticket on the page, directly and from the waiting list', async ({
+    page,
+}) => {
+    const sent: { then?: string; ticket_id?: string }[] = [];
+    await page.route('**/inbox/thread/*/reply', async (route) => {
+        sent.push(route.request().postDataJSON() as { then?: string; ticket_id?: string });
+        await route.fulfill({
+            status: 201,
+            json: {
+                message_id: '01900000-0000-7000-8000-000000000001',
+                delivery_state: 'queued',
+                transition: null,
+                superseded: null,
+            },
+        });
+    });
+    await open(page, A);
+    await page.getByTestId('composer-input').fill('a plain reply');
+    await page.getByTestId('composer-send').click();
+    await expect
+        .poll(() => sent.map((one) => [one.then, one.ticket_id]))
+        .toEqual([[undefined, A.id]]);
+
+    let through = false;
+    await page.route('**/inbox/sync**', async (route) => {
+        if (through) await route.continue();
+        else await route.abort('failed');
+    });
+    await page.evaluate(() => window.__inboxOffline.drop());
+    await page.getByTestId('composer-input').fill('a plain reply, later');
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('queued-send-chip')).toHaveCount(1);
+    await click(page, B);
+    through = true;
+    await expect
+        .poll(() => sent.map((one) => [one.then, one.ticket_id]), { timeout: 40_000 })
+        .toEqual([
+            [undefined, A.id],
+            [undefined, A.id],
+        ]);
+});
+
 test('ADR 0045: two waiting replies about two tickets, both status changes refused: each says so, names its ticket and asks again for its own', async ({
     page,
 }) => {
