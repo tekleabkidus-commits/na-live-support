@@ -46,8 +46,8 @@ final class ActionTargets
     private static function named(array $actions): array
     {
         $named = [];
-        foreach ($actions as $action) {
-            $type = is_array($action) && is_string($action['type'] ?? null) ? $action['type'] : '';
+        foreach (array_filter($actions, 'is_array') as $action) {
+            $type = is_string($action['type'] ?? null) ? $action['type'] : '';
             foreach (self::NAMED[$type] ?? [] as $field => [$table, $word]) {
                 foreach ((array) ($action[$field] ?? []) as $id) {
                     if ($id !== '' && $id !== null) {
