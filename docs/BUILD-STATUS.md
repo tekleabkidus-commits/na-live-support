@@ -724,6 +724,15 @@ were red on the old code, and each part of the check that is taken out turns its
 
 **For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.
 
+## LAUNCH PREP — THE REBUILD OF THE ROUTING STATE NAMES ITS COMPANY (2026-12-30; Doc 11 FS-01, Doc 01 T-05; not a document close-out)
+
+- `routing:rebuild --tenant=<uuid>` rebuilds the waiting lists, counters and timers of one company from the database, as Doc 11 FS-01
+  asks after a loss of Redis. It binds the company itself now, like the other commands for one company; it is run once per company.
+- Without `--tenant` it stops and says what is missing. T-05 allows no "all companies" mode for such commands, and FS-01 names none.
+- `RebuildDrillTest` runs the command in a process of its own, as on a server: the named company is rebuilt, another one is not touched.
+  All three tests of the file are red on the code before. Two other tests that call the command now name the company.
+- Not part of it: nobody runs the command by itself after a loss of Redis, and the alert of FS-01 belongs to Doc 18.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
