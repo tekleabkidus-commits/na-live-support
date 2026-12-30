@@ -392,6 +392,10 @@ it('BR-02/N-07: a closing text is a goodbye — one that speaks of money, or sta
     'an amount' => 'You have 2,000 in total. Bye!',
     'it has arrived' => 'Yes, it has arrived. Have a nice day!',
     'a fee' => 'There is no fee. Glad I could help!',
+    'it was sent' => 'We sent it this morning. Bye!',
+    'still pending' => 'It is still pending, goodbye.',
+    'Amharic: it has gone in' => 'አዎ፣ ገብቷል። መልካም ቀን!',
+    'Amharic: we sent it' => 'ልከናል፣ እናመሰግናለን።',
     'Amharic: a deposit' => 'አዎ ገቢዎ ደርሷል።',
     'Amharic: with a prefix' => 'ስለ ክፍያዎ አመሰግናለሁ።',
     'Amharic: Ethiopic digits' => 'አዎ ፪፻ ነው።',
@@ -403,12 +407,18 @@ it('BR-02/FR-10: when the message is about money, a resolve is not carried out, 
     expect($out)->toBe([firstAi(handoffCopy('en', $conversation))])->and($reason)->toBe('no_grounding');
 })->with(['deposits', 'withdrawals', 'bonuses', 'betting_rules']);
 
+it('BR-02: a thank-you that was classified as a money matter goes to a person too', function (): void {
+    [$conversation, $out, $reason] = turnWithOutput('deposits', '[FIXTURE] thanks that fixed it', ['action' => 'resolve', 'closing_text' => 'Glad that solved it!']);
+
+    expect($out)->toBe([firstAi(handoffCopy('en', $conversation))])->and($reason)->toBe('no_grounding');
+});
+
 it('FR-09: a resolve after a thank-you is carried out as before, in English and in Amharic', function (string $closing): void {
     [, $out, $reason] = turnWithOutput('other', '[FIXTURE] thanks, bye', ['action' => 'resolve', 'closing_text' => $closing]);
 
     expect($out)->toBe([firstAi($closing)])->and($reason)->toBeNull()
         ->and(DB::table('outbox')->where('name', 'ai.resolved')->count())->toBe(1);
-})->with(['Glad I could help!', 'Glad that solved it! Have a wonderful day, and feel free to write again if it gets no better.', 'እናመሰግናለን፣ መልካም ቀን ይሁንልዎ!', 'ስለረዳሁዎት ደስ ብሎኛል። ተገቢ ከሆነ እንደገና ይጻፉልን።']);
+})->with(['Glad I could help!', 'Glad that solved it! Have a wonderful day, and feel free to write again if it gets no better.', 'እናመሰግናለን፣ መልካም ቀን ይሁንልዎ!', 'I am glad that your problem is solved. Have a nice day!', 'አመሰግናለሁ፣ መልካም ቀን!', 'ችግሩ ስለተፈታ ደስ ብሎኛል። ችግሩ ተፈቷል።', 'ገባኝ፣ አመሰግናለሁ።', 'ስለረዳሁዎት ደስ ብሎኛል። ተገቢ ከሆነ እንደገና ይጻፉልን።']);
 
 it('T-03/AC-07: a text of the model that repeats system text is not sent — a person takes over (invalid_action)', function (array $output): void {
     [$tenantId, $customerId, $conversation] = turnTenant();

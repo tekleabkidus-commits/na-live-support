@@ -5,18 +5,18 @@ tests/Feature/Ai/ActionSchemaTest.php
 
 One part of the change taken away at a time, the suites run, the file put back:
 
- 1  a resolve only needs a text                                 RED (14 tests)
- 2  the money intent is not asked                               RED (4)
- 3  the closing text is not read                                RED (10)
- 4  after the repair try the intent is not used                 RED (4)
- 5  on the first try the intent is not used                     RED (4)
+ 1  a resolve only needs a text                                 RED (19 tests)
+ 2  the money intent is not asked                               RED (5)
+ 3  the closing text is not read                                RED (14)
+ 4  after the repair try the intent is not used                 RED (5)
+ 5  on the first try the intent is not used                     RED (5)
  6  system text is looked for in answers only                   RED (1)
  7  system text is looked for in closing texts only             green at first: the check of `answer`
                                                                 in the real turn had no test. It has
                                                                 one now: RED (1)
  8  the word list without numbers                               RED (2)
- 9  the word list without English                               RED (5)
-10  the word list without Amharic                               RED (4)
+ 9  the word list without English                               RED (7)
+10  the word list without Amharic                               RED (6)
 11  English words also as beginnings ("better", "wonderful")    RED (1)
 12  Amharic words also inside other words                       RED (1)
 

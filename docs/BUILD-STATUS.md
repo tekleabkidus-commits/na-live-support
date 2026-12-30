@@ -1016,8 +1016,8 @@ Output: `docs/evidence/publish-outside-transaction/`.
   same way (`ClosingText`, a word list in English and Amharic). A resolve after a thank-you is carried out as before.
 - `run_form`, `continue_flow` and `handoff` send no text of the model; a trap for every action in `ActionSchema::ACTIONS` holds that.
 - **Tests:** `ChatbotTurnTest`, three new golden traps (`trap-resolve-en`, `trap-resolve-am`, `trap-handoff-reason-en`). Twelve counter-checks:
-  `docs/evidence/closing-text/counter-checks.txt`. The FR-09 test's thank-you messages are now classified as `other`; before they were scripted as
-  `deposits`.
+  `docs/evidence/closing-text/counter-checks.txt`. In the existing FR-09 test the thank-you messages are now
+  classified as `other`, before as `deposits`; the old classification is a case of its own, and there a person takes over.
 
 **Known limits**
 
