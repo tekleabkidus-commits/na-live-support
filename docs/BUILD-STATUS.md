@@ -767,6 +767,16 @@ again and changed back. That is why the line does not promise "pressing Send aga
   All three tests of the file are red on the code before. Two other tests that call the command now name the company.
 - Not part of it: nobody runs the command by itself after a loss of Redis, and the alert of FS-01 belongs to Doc 18.
 
+## LAUNCH PREP — A PAGE IS NEVER EMPTY BECAUSE ONE OF ITS FILES DID NOT ARRIVE (2026-12-30; Doc 07 BR-01; not a document close-out)
+
+- A page is made of several files. When the connection broke while a STYLESHEET was loading, the whole page stayed white. Now the page
+  comes up without it and asks for that stylesheet once more, in place. The page is never loaded again by itself, so a text that somebody
+  is writing stays, and there is no circle.
+- When a SCRIPT does not load, the page cannot start. It says so with the sentence the sign-in page has for this (English and Amharic).
+- Proven by `tests/Browser/page-parts.spec.ts` (3, all red on the page before).
+- Not covered: the first script itself (named in the page's HTML), and a click inside the application that leads to a page whose script
+  does not load: that click still does nothing.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
