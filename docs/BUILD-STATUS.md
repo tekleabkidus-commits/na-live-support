@@ -26,6 +26,71 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — THE CUSTOMER SEARCH AND THE SUPERVISOR PAGE FOLLOW THE VIEWER'S SCOPE (2026-12-30; Doc 03 FR-03, Doc 08 SEC-02 / AC-07 / BR-03 / BR-05, Doc 09 FR-17 / FR-20, Doc 15 SEC-05; ADR 0040 points 8 and 9; not a document close-out)
+
+```
+BUILT:        app/Domain/Customers/Search/CustomerSearch.php — every hit of the search engine is confirmed with one query
+              on the ticket rows of now; the filter for the engine stays; a merged profile is not a hit; no total.
+              app/Domain/Customers/Access/ScopedCustomer.php — condition(): the rule of the customer doors as one SQL
+              condition for lists. Doors and lists share one SQL text; the doors answer as before.
+              /admin/ai/supervisor — the RG review list and its numbers: the viewer's customers scope, from the same
+              rows, before the limit. Scope All: every flagged customer, also one with no ticket. A smaller scope: one
+              line says so, and an empty list says that it does not speak for the whole company. Alerts, QA rows and
+              the link to a conversation: the viewer's tickets scope (app/Domain/Ai/Supervisor/SentimentDetails.php).
+              Daily digest: the viewer's own. The weekly output stays company-wide.
+              Six new texts (en + am; the Amharic waits for a native review). Rulings: docs/ANSWERS-FROM-DOC-AUTHOR.md.
+              No new dependency, setting, permission key, audit action or migration.
+PROVEN:       tests/Security/CustomerSearchFollowsTicketTest.php, SupervisorPageScopeTest.php,
+              CustomerSurvivorChainTest.php: red first, then green. The survivor tests also pass on the rule before it.
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts at the same
+              time), on main dfd5f5be: 3,241 passed, 13 skipped, 0 failed = 3,254 run, the same as listed. After it
+              only one registry row and this text changed. Browser, the supervisor page only: 6 passed.
+              PHPStan (max): no errors. Pint, ESLint: clean. Gates: 17 of 17 (15 in the container; the two bundle
+              gates on the host after a build). No gate file changed.
+              Not run here: the other browser files and the 3 soak tests.
+              No existing test was changed.
+NOT DONE:     further points are decided separately.
+BLOCKERS:     none.
+RISKS:        At least one person who reviews RG flags needs the customers scope All, or a flagged customer with no
+              ticket is on nobody's list. The numbers of the list come from the newest 100 rows, as before.
+NEXT SESSION: decided by the lead session.
+```
+
+## REPAIR — EVERY CUSTOMER DOOR READS ITS CUSTOMER THROUGH THE CUSTOMERS SCOPE (2026-12-29; Doc 03 FR-03 / T-03, C-10, Doc 08 SEC-05 / BR-05 / SEC-04 / BR-03; ADR 0040; not a document close-out)
+
+```
+BUILT:        app/Domain/Customers/Access/ScopedCustomer.php — the one resolver: a customer by id, through CustomerScope.
+              app/Http/Controllers/Customers/Concerns/ResolvesCustomer.php — the trait every customer controller uses.
+              All doors with a {customerId} (panel, tickets, notes, files, betting fields, profile, fields, export,
+              erasure request, block, identities, merge, unmerge, RG flag) and the profile page go through it; ids in
+              the request body (merged_id) too. Unknown customer, another tenant's customer and a customer outside the
+              viewer's scope give one and the same "not found" (C-10); NotFoundCounter writes one metric line for it.
+              Rulings (docs/ANSWERS-FROM-DOC-AUTHOR.md, ADR 0040): a merged profile is in scope when its survivor is;
+              a profile with no ticket is visible to scope All only; an export download is served only to the person
+              who requested it, for that customer (the record is the request's audit entry; no migration); an unmerge
+              snapshot must belong to the customer in the address; an identity-link conflict names the other customer
+              only to a viewer who may open it; the tab-badge door answers by the same scope; clearing the RG flag
+              answers one and the same for a person without customers.rg_flag.view.
+              CustomerExportJob asks the same resolver as the export door. The profile page shows the link to another
+              customer only when the server offers it.
+              No new dependency, setting, permission key, audit action or migration. CustomerScope is unchanged.
+PROVEN:       tests/Security/CustomerDoorScopeTest.php + tests/Security/CustomerDoorsUseResolverTest.php (sweep over
+              every {customerId} route; no controller reads a customer by id itself): 22 passed (119 assertions).
+              Run red first, then green (the red numbers went to the lead by message).
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts at the same
+              time), on main 1a4b9983: 3,176 passed, 13 skipped, 0 failed = 3,189 run; pest --list-tests shows 3,192
+              (3 soak). Browser, customer files only: 41 passed.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates on
+              the host after a build). No gate file changed.
+              Not run here: the other browser files and the 3 soak tests.
+              No existing test was changed; customers-profile.spec.ts has one new case.
+NOT DONE:     further points are decided separately.
+BLOCKERS:     none.
+RISKS:        A role whose Customers scope is narrower than its Tickets scope sees fewer customers than tickets;
+              the shipped role templates keep the levels equal.
+NEXT SESSION: review this pull request.
+```
+
 ## LAUNCH PREP — AN ENGINE ERROR NEVER TAKES A TICKET AWAY FROM THE RG TEAM (2026-12-29; CLAUDE.md N-11, Doc 11 BR-02/FS-04, Doc 08 BR-03; ADR 0036; not a document close-out)
 
 **The rule.** Doc 11 FS-04 says: when the routing engine fails on a ticket, park the ticket in the default queue.
@@ -257,6 +322,169 @@ new data 28 / 28 (`docs/evidence/launch-telegram/down-bot-fixture.txt`).
 - A customer who writes to one hybrid bot both directly and through the business account has one
   conversation, not two (Doc 05 FR-11/EC-04). Replies follow the line used last.
 - `tenant:provision-retry` still queues on `default`, which nothing reads.
+
+## REPAIR — WAITING REPLIES AND NOTES: SENT ONCE, NEVER LOST, NEVER UNDER ANOTHER NAME (2026-12-29; Doc 07 FR-29/FR-21/BR-01/BR-02/FS-05/SEC-03/R-04, Doc 04 T-03/FR-17/FR-20, Doc 06 EC-08, C-04; owner rulings C–I; not a document close-out)
+
+Five of the six reply faults the owner listed (numbers 2 to 6). Each was confirmed in the code, given a
+test that failed on the old code, then repaired. Fault 1 ("a colleague just replied", Doc 07 FR-16) is
+**not** in this change: the owner ruled a second pull request for it, after this one.
+The rulings are filed in `docs/ANSWERS-FROM-DOC-AUTHOR.md` ("OWNER RULING — waiting replies and notes").
+
+| # | Fault (owner's list) | Real? | Repair | Proven by |
+|---|---|---|---|---|
+| 2 | A waiting internal note can be saved twice, also with two inbox tabs | YES | A note carries the same key as a reply, stored in `messages.client_idempotency_key`; a repeat answers the first note and writes nothing (no row, event, audit entry or mention — a declared audit no-op). One lock per key on the server; one lock per person in the browser (Web Locks), so one tab sends | `ComposerEndpointTest` FR-29 note rows, `NoteIsolationTest`, `IdempotencyKeyRaceTest`, `NotesTypingDraftsTest` lock order; browser W-02, W-04, W-13, W-17, E-01 |
+| 3 | The customer can get the same reply twice when the agent presses Send again after the connection broke | YES | The key belongs to the exact text of one conversation and mode, and follows it into the waiting list. A changed text is a new message that names the keys it replaces; the agent is told "your first text was already sent" when it was (ruling D). The key look-up and the insert are under one lock; a repeat pushes a still-queued reply onto its lane again | `OutboundPipelineTest` T-03 rows, `IdempotencyKeyRaceTest`, `ComposerEndpointTest` ruling D rows; browser W-01, W-03, W-05, W-22, W-26, E-02 |
+| 4 | A waiting reply is thrown away after a short server error, and its text is gone | YES | 500/502/503/504, 429 and "no clear answer" keep the send and the order; retry after 2, 4, 8, 16 s, then every 30 s, `Retry-After` honoured; after 10 minutes it is set aside WITH its text and the later sends go on (ruling E). The inbox stays usable and says "The server is not answering — N replies are waiting and will send by themselves" (ruling F, en + am). A really refused send keeps its text with a "Put the text back in the reply box" button | browser W-06, W-07, W-08, W-11, W-12, W-16, W-19, W-20, W-21, W-23, W-24 |
+| 5 | A "send and resolve" that did arrive is shown as "not sent" | YES | A repeat of a known key returns the stored message and changes nothing by itself; if the ticket is not in the asked status the existing strip "Reply sent — the status change was refused" is shown with its retry button (ruling H) | `ComposerEndpointTest` ruling H rows; browser E-03, E-04 |
+| 6 | A waiting reply must never be sent under another person's name after a new sign-in on the same browser | YES | Every waiting row carries its writer and a mark of the sign-in (an HMAC the server gives the page; never the session id). Another person never sees or sends it; the writer is ASKED after a new sign-in (ruling I.3); both doors refuse a send queued by somebody else with 409 `queued_send_owner_mismatch`, before the permission check (ruling I.4, `RefuseForeignQueuedSend`). Ruling G: a reply whose ticket was resolved meanwhile is neither sent nor deleted — the Doc 06 EC-08 question is asked | `ComposerEndpointTest` SEC-03 rows, `WorkspaceSessionMarkTest`; browser W-09, W-10, W-14, W-15, W-18, W-25, W-27, E-05, E-06, E-07 |
+
+Also repaired on the way (each with its own red test): invalid input on the reply and note doors answers
+RFC 9457 JSON instead of a redirect (C-04); a text longer than one row in bytes (Amharic) answers 422
+`validation_failed` instead of a failed insert.
+
+**Red then green (local; evidence in `docs/evidence/reply-faults-waiting-sends/`):**
+- Final state (`final-state.txt`). After the merge of main `58fa18d`: `inbox-waiting-sends.spec.ts` + `inbox-offline.spec.ts` + `inbox-composer.spec.ts` **79 passed, 0 failed**; the 8 server test files this change touches, with three neighbours, **99 passed (811 assertions)**; `pest --list-tests` lists 2643 tests, exit 0; `make gates` **17 passed, 0 failed, 0 skipped**; `make lint` exit 0. One merge of main earlier (`c5ba835`; the last merge brought mail code only): all inbox browser files together **191 passed, 1 failed, 1 skipped** (the failed one is `inbox-thread.spec.ts:211`, see below); a wide server run **1265 passed, 2 failed, 10 skipped** (both failed ones are this machine's: a helper file outside the selection — with it, they pass).
+- One of the new tests (W-41) failed once in a local run and passed in the others. Cause: the test changed the server's thread answer through a helper that was still at work when the test ended; the late error was counted against the test. Repaired in the test file (requests still inside a test's own answer-maker when the test ends are let go); both tests that use the helper then passed 5 times in a row.
+- Two gates failed in one local run because that run overlapped with a second test run on the one local database (deadlocks). Run alone: 17 passed. Not a fault of the code; noted so the red run is not hidden.
+- Browser, first version, `tests/Browser/inbox-waiting-sends.spec.ts` (34 tests then): the first 26 on main's page — 25 failed, 1 passed (E-03 is a proof of the server's answer; it is red against the old server in Pest). The 8 added after the independent review, on the page before the review repairs — 5 failed, 3 passed (those 3 guard behaviour that was already right: W-20, W-21, W-22). On the repaired page: **34 passed**, before and after the merge of main `1cfef09`.
+- Server: every new test red first (`server-red-on-old-code.txt`), then green; after the merge the 8 touched test files give **71 passed (504 assertions)**. The lock order (lock BEFORE look-up) is proven by statement order and by a mutation that swaps the two lines (both new tests red, `lock-order-red`).
+- `make gates`: **17 passed, 0 failed, 0 skipped**. `make lint`: exit 0 (Pint, PHPStan "No errors", ESLint 0 errors, vue-tsc clean).
+- An independent review (4 reviewers, 4 verifiers) ran on the finished change; its confirmed findings are repaired in two extra commits, each with a red test.
+
+**Repairs after the lead session's review, and after an independent review of those repairs (2026-12-29, same pull request)**
+
+The lead session reviewed the first version and listed twelve points. Each got a test that failed first. An
+independent review of these repairs (3 reviewers, 3 verifiers) then confirmed eight more weak spots in the new
+code; they are repaired here too, each with its own red test. The points are review points, relayed by the advisor
+session; they are filed as engineering in `docs/ANSWERS-FROM-DOC-AUTHOR.md`, not as owner rulings.
+
+| Point | What was wrong | Repair | Proven by |
+|---|---|---|---|
+| 1 | A note that was being written could be saved as the customer-reply draft (N-04) | The text of a draft save is bound when its timer starts, in reply mode; a note is never saved as a draft and never handed to another tab. A text begun as a reply and added as a note leaves no reply draft of it behind (page and note door) | browser W-38, W-48; `ComposerEndpointTest` "N-04/BR-02" |
+| 2 | A reply that was answered late cleared the saved draft of a newer text (Doc 04 FR-20) | The page names what it had saved as the draft of the sent text (`stale_draft`); the reply door then clears the draft only when it is the sent text or that state (`DraftStore::clearSent`). A request without the field clears as before | browser W-32, W-39, W-47; `ComposerEndpointTest` "FR-20/FR-22" |
+| 3 | The same text could stand in the reply box again after it had been sent | When the waiting list has sent a reply, a box that shows exactly that text lets go of it (the box on screen and one opened later); the draft of a waiting reply, also its half-written state, is not loaded again; a box the agent left hands its key over with the text | browser W-33, W-37, W-40, W-49, W-50 |
+| 4 | An answer that came after the agent had opened another conversation was dropped | The waiting list takes the send: it retries, or asks, or keeps the text to put back | browser W-34 |
+| 5 | "Put the text back" into a box that takes no customer reply now lost the text | Nothing is moved into such a box; the workspace shows the text, and it stays kept | browser W-41 |
+| 6 | "Your first text was already sent" could be said about a reply that had not left | Said only for a sent or delivered reply; one still in the queue is pushed onto its lane again and called "still on its way"; a failed one is not mentioned | `ComposerEndpointTest` "FR-29 ruling D … only for a reply that was SENT"; browser W-42 |
+| 7 | The two sign-out functions did nothing, silently, when called without the inbox | `clearOfflineStore(ownerUserId)` and `signOutWarning(ownerUserId, t)` name the person and throw when none is named | browser W-43 (with W-15, W-18, W-25) |
+| 8 | Presses during a send were swallowed, and a refused direct send said nothing | The menu entries wait like the button; "Not sent — …" in the reply box, with the server's sentence for a refusal; a send without an answer is given up after the time limit | browser W-28, W-30, W-35 |
+| 9 | "Reopen and send" sent whatever the box held by then | It sends the reply the question was about, as a reply | browser W-31 |
+| 10 | The answer to a send could cut the beginning of a new text | The sent text is removed only when it is still the unbroken beginning of the box (on its own line) and the agent has not emptied the box since — also when the agent left meanwhile | browser W-29, W-44, W-51 |
+| 11 | A refused waiting send showed a machine code and not whose conversation; one press deleted the text | The notice names the customer, says reply or note, and gives the server's sentence; "Delete this text" asks first. A customer's name is shown as it is, whatever signs it holds | browser W-11, W-45 |
+| 12 | The question about a kept reply had no "later" and did not take the keyboard | "Decide later" (also Escape), the keyboard is in the question, keys there run no inbox shortcut, and a line in the reply box leads back | browser W-46, W-52 |
+
+Red then green for this round (local): server — the 3 new tests failed on the earlier state, then the four touched
+test files gave **53 passed (407 assertions)**; browser — 9 new and 3 adapted tests: 11 failed and 1 passed on the earlier page
+(the one that passed only reads the server's sentence, which that page already showed), then 12 passed; the 7 tests
+for the second review: 7 failed, then 7 passed. Outputs: `after-lead-review-server.txt`, `after-lead-review-browser.txt`,
+`after-second-review-browser.txt`, `final-state.txt`.
+
+**Third round: after the lead session's second review (2026-12-29, same pull request) — the bar was "nowhere worse than before this pull request"**
+
+The lead session reviewed the repairs again and compared them with the code on main. The exact rules of this
+change (one key per text, a draft cleared only when it belongs to the sent text) had edges that main's blunt rules
+(one key per reply box, every draft cleared at every send) did not have. Each edge that was worse than main got a
+test that failed first, then the smallest repair. The larger rebuild of the waiting reply is **not** in this pull
+request; **known limits of the waiting reply are recorded and belong to the planned rebuild**.
+
+| Point | What was wrong | Repair | Proven by |
+|---|---|---|---|
+| 1 | A reply with a blank at its end got a second key when it was sent again after a lost answer (the server stores it without the blank) | The key belongs to the text as the server stores it. The page carries the framework's list of characters that are taken off the ends (`resources/js/lib/sendSeries.ts`); a Pest test measures the framework and fails when the two lists differ | browser R-1a, R-1b; `tests/Unit/Inbox/ServerTrimListTest.php` (also shown red with one entry removed) |
+| 2 | A send that failed after the agent had left and come back to the same text was put on the waiting list although the text stood in the reply box again | When the box of that conversation shows the text (as it was, or typed on), nothing is put on the waiting list; the box keeps the text under its key and says "Not sent" (and asks Doc 06 EC-08's question itself when that was the answer) | browser R-2a, R-2b |
+| 3 | The line "Not sent — … Your text is still here" was shown also when the box no longer held the text | The two lines no longer say where the text is; the two "your first text" lines say "may" (en + am) | wording only |
+| 4 | The saved beginning of a reply came back as a draft when the save of the whole text had not arrived | `DraftStore::clearSent` clears a draft that is the sent text, the beginning of it, or the earlier state the page names; the page names the last draft the server answered for when its newer save failed | Pest "FR-20 (review 4)"; browser R-4a, R-4b |
+| 5 | Adding a note (also a Copilot summary inserted as a note) deleted the draft of a reply the agent had begun | A note names no earlier draft; the note door clears only a draft that is the note's own text or its beginning | Pest "N-04 (review 5)"; browser R-5a, R-5b |
+| 6 | A note that could not be saved was written as the customer-reply draft when the agent had switched to Reply meanwhile (N-04) | After a send, only a reply that still stands in the reply box is saved as a draft | browser R-6 |
+| 7 | A repeated reply left the draft of its own text behind | The repeat clears the draft of its own text, as the first answer would have; a newer text keeps its draft (ruling H, clarified in the answers file) | Pest "FR-20 (review 7)" |
+| 8 | A newer text written while Doc 06 EC-08's question was open lost its saved draft when the question was answered "send" | The confirmed send names only the earlier draft of the reply the question is about | browser R-8a (through the waiting list), R-8b (directly) |
+| 9 | A waiting note that went out emptied a reply box that held the same words | A box lets go of text of its own kind only; the reply keeps its words, and its draft is saved again | browser R-9 |
+| 10 | A reply typed and sent at once was lost when the page was reloaded or closed while the send was still on its way and never arrived | The page saves that text as the draft when it goes; sent again from the same tab it is the same send | browser R-10 |
+| — | Five guards of this change had no test of their own | tests only | browser P-1 to P-5 |
+
+Also in this round: the join with main's outbound lanes (`ComposeOutbound` keeps main's `OutboundLanes`; a known
+message is pushed onto its lane again through one method, `pushAgain`), and one seam for tests
+(`window.__inboxComposer.insertAi`, the Copilot insert door as the panel calls it).
+
+Red then green for this round (local; outputs in `third-round-server.txt`, `third-round-browser-red.txt`,
+`third-round-final.txt`):
+- Server: 3 new tests failed on the earlier code, then the composer, draft and note files gave **50 passed (415 assertions)**.
+- Browser: 18 new tests. 13 were red first: 11 failed on the earlier code (`f19ae1f`); R-8b was green there, failed after the repair of point 6 (shown) and passed with point 8; R-10 failed on the joined head. The 5 guard tests passed from the start (they pin what was already right). After the repairs: **97 passed, 0 failed** for `inbox-waiting-sends.spec.ts` + `inbox-offline.spec.ts` + `inbox-composer.spec.ts` (79 before this round + 18); `ai-copilot.spec.ts` + `inbox-store-recovery.spec.ts` 6 passed (one join of main earlier). The other browser files were not run here; GitHub's Stage 4 runs them.
+- `pest --list-tests` on the final state (main `4d86e17` inside): **2967 listed**, exit 0. The reply-path server files on the final state (`tests/Feature/Inbox`, `tests/Feature/Conversations`, `tests/Unit`, note isolation, reply codes): **425 passed (5302 assertions)**.
+- `pest --exclude-group=soak` (GitHub Stage 3's command) was run on this machine one join earlier (commit `518df1e`, 2905 listed there): **2902 run — 2878 passed, 13 skipped, 11 failed**. All 11 are this machine's: 10 need the live-connection server, the TLS chain or the SMS sidecar, which do not run here; 1 (`LaneSupervisorTest`) collides with the lane worker that runs here for the browser tests and gives **5 passed** alone with that worker stopped. **Not repeated on the final state** (after the second join of main and the last page-only commit); GitHub's Stage 3 runs all of it in the full stack.
+- `make gates` (alone, final state): **17 passed, 0 failed, 0 skipped**. Pint PASS, PHPStan "No errors", ESLint 0 errors, vue-tsc clean.
+- R-10 holds the send inside the page: a request held by the test tool is dropped together with the page, and with it the save the page makes while it goes.
+
+**Last small round: after the lead session's third review (2026-12-29, same pull request)**
+
+Six points, each with a test that failed first. An independent read-only review of the first version of this round
+found gaps in it; those got failing tests too and were repaired in the same round (points marked "review").
+The larger rebuild is still **not** in this pull request; **known limits of the waiting reply are recorded and
+belong to the planned rebuild**.
+
+| Point | What was wrong | Repair | Proven by |
+|---|---|---|---|
+| S1 | The key of a text lived too long: the same words typed again into the emptied box were taken for the earlier send — the server answered with the message it had, the box emptied, and nothing new went out | A text the agent **begins in an empty box** (typing, paste, macro, Copilot insert; empty as the server sees a text) is a new text: the key the box knew ends, the next send gets its own key and names the ended one, so the agent is told when that one had arrived. A text that **comes back by itself** (the saved draft, the other tab, a kept text, Doc 06 EC-08's question) keeps its key (`endSeries`, `reviveSeries`, `settleEnded` in `resources/js/lib/sendSeries.ts`) | browser S-1a, S-1b (reply, note), S-1d (a blank left in the box), S-1e (a note begun in between — review), S-1f, S-1g (review), S-1h (the open question — review), S-1i (the other tab — review) |
+| S2 | The waiting text, the sent text and the saved draft were compared letter by letter, but the server stores a text without the blanks at its ends: a reply that ended in a blank could wait to be sent **and** stand in the reply box | The three places compare the text as the server stores it; the sent part is also taken out of a box that was filled from the draft and typed on below | browser S-2a, S-2b, S-2c (review) |
+| S3 | The late answer of an earlier reply took away the key of the reply sent after it | A send lets go of its own key only. A text begun meanwhile no longer names a send that was answered or that the waiting list took, nor what that send had already named | browser S-3, S-3b (review), S-3c (review); guard S-1c |
+| S4 | A page that was closed while the answer was on its way back saved the text as a draft although the reply had arrived | That one draft save names the reply's key (`unless_sent`). The draft door, under the same lock as the reply (Doc 04 T-03), stores nothing when a reply of this author with that key exists in the conversation; a draft that lands first is cleared by the reply itself | Pest "FR-20 (third review, S4)"; browser S-4 (the page half; the server half is the Pest test) |
+| S5 | "Not sent" from an earlier try stayed on the screen after the reply was sent | The line goes when the send is answered "sent"; a late "sent" of another try clears it only when the box became empty | browser S-5, S-5b (review), S-5c (review) |
+| S6 | Two conditions of `DraftStore::clearSent` (whose draft, which conversation) had no test of their own | tests only | Pest two "FR-20 (third review, S6)" tests — shown red with each condition removed |
+
+Red then green for this round (local; outputs in `last-round-server.txt`, `last-round-browser-red.txt`,
+`last-round-final.txt`):
+- Server: 3 new tests. The S4 test failed on the earlier code; the two S6 tests pass on it (they pin what was right)
+  and were shown red with the person condition removed (2 failed) and with the conversation condition removed
+  (1 failed). After the repair `ComposerEndpointTest`: **36 passed (289 assertions)**.
+- Browser: 19 new tests. 17 were red first: 7 on the earlier head (`b3fd384`), 5 on the first version of this round
+  (`c5f7428`), 5 on its second version (`d03aff1`). The 2 guards (S-1c, S-1f) passed from the start; S-1f and S-3 were
+  shown red with their repair switched off. After the repairs: **118 passed, 0 failed** for
+  `inbox-waiting-sends.spec.ts` + `inbox-offline.spec.ts` + `inbox-composer.spec.ts`.
+- Final state (this branch joined with main `66ffa99`; code state `bdabae1`; every run on that state, one after the
+  other; `last-round-final.txt`):
+  - `pest --list-tests`: **3201 listed**, exit 0 (3198 without the soak group).
+  - `pest --exclude-group=soak` (GitHub Stage 3's command): **3198 run of 3198 listed — 3174 passed, 14 skipped,
+    10 failed**. All 10 are this machine's: they need the live-connection server, the TLS chain or the SMS sidecar,
+    which do not run here. (The local lane worker was stopped for the run; `LaneSupervisorTest` passed.) GitHub's
+    Stage 3 runs all of it in the full stack.
+  - `make gates` (alone): **17 passed, 0 failed, 0 skipped**. Pint PASS, PHPStan "No errors", ESLint 0 errors, vue-tsc clean.
+  - Browser: the three reply files **118 passed, 0 failed**; `ai-copilot.spec.ts` + `inbox-store-recovery.spec.ts` +
+    `inbox-customer-switch.spec.ts` **16 passed**. The other browser files were not run here; GitHub's Stage 4 runs them.
+- **Added afterwards, two commits that touch only tests (2026-12-30; `lock-and-test-order.txt`):**
+  - The lock in the draft door (S4) now has its test, with two database sessions at once (`ComposerEndpointTest`,
+    "the draft door's lock", the pattern of `IdempotencyKeyRaceTest`): a draft save that names the key of a reply WAITS
+    while that reply is being written and then stores nothing; a reply WAITS for a draft save that holds its key and
+    then clears the draft. With the lock line removed, the first test fails. The second test passes with and without
+    that line, so only the first one proves it. Not proven: the same with two real browsers.
+  - One browser test was unstable on GitHub on the earlier commit `b3fd384` (Stage 4 of one of its two runs:
+    653 passed, 1 skipped, 1 unstable — `inbox-offline.spec.ts:232`, FR-30). Cause: the offline golden test before it
+    ended with a draft in the reply box. With this change a send clears only the draft of the sent text, so that draft
+    stayed and was loaded into the reply box while the next test was typing. The golden test now empties the box at its
+    end and waits until the server has cleared the draft; no assertion changed. Not proven: that this was the only
+    cause — the failure did not show on this machine before or after.
+  - Joined with main `1a4b998` before the last runs. On that state, one after the other: the two server files above
+    with main's two "not found" files **61 passed**; `pest --list-tests` **3215 listed**; the three reply browser files
+    **118 passed, 0 failed**; `make gates` (alone) **17 passed, 0 failed, 0 skipped**; Pint, PHPStan, ESLint (0 errors),
+    vue-tsc clean. **Not run on this state here:** `pest --exclude-group=soak` as a whole (GitHub's Stage 3 runs it) and
+    the other browser files (GitHub's Stage 4).
+- Joined with main three times in this round (`8297ee1`, `8c59308`, `66ffa99`). Main's own change to
+  `resources/js/lib/offline.ts` (the build id, merged there) is kept as it is.
+
+**Three status rows corrected (they said DONE and were not, or over-claimed):** Doc 07 SEC-03 → PARTIAL; Doc 04 FR-20 → PARTIAL (no 2 s local draft save exists); Doc 07 FR-29 and R-04 → the "idempotent sends" claim dated and bounded (also the Doc 04 T-03 row and the SESSION-07 step 13 text).
+
+**Not done / not proven / open — read this before relying on it:**
+- **Ruling I(1), sign-out, is NOT live end to end.** This change provides `clearOfflineStore(ownerUserId)` (deletes every kept text of the person, and a late answer cannot bring one back) and `signOutWarning(ownerUserId, t)` (the count and the translated sentence "N replies are waiting and will be deleted."). The sign-out control is built by another session and must call both, in the order warning → show it → clear → sign out. Until then nothing deletes the kept texts at sign-out; rulings I(2)–I(4) hold without it. That the two functions work on a page WITHOUT the inbox is read in the code, not proven by a test: no such page calls them yet.
+- The short technical code of a refusal (for example `forbidden`) stays visible in brackets after the sentence in words. Accepted as built by the advisor session under the owner's delegation (2026-12-29); the owner may change it.
+- A text the agent continues BELOW a reply that is still on its way: if the agent leaves and that reply then goes out through the waiting list, the saved draft still begins with the sent part. The agent sees it in the box; nothing is sent by itself.
+- **Known limits of the waiting reply are recorded and belong to the planned rebuild** (its own pull request, after this one).
+- **Fault 1 is not built** (second pull request). "A colleague is typing" is not built, by ruling.
+- Provisional choices, NOT ruled by the owner in this session (the advisor session relayed them as "accepted for the pilot as built"): (a) waiting rows stored by the page from before this repair have no owner — they are never sent, they are counted, deleted and reported ("N queued replies could not be recovered"); (b) a DIRECT press of Send that gets a server error keeps the text in the reply box, says "Not sent", and is not put into the waiting list (unless the agent has left that box meanwhile); (c) one stopped send stops the person's whole waiting list for up to 10 minutes (order kept); (d) time the browser was offline or asleep counts towards the 10 minutes; (e) sign-out deletes only the rows of the person who signs out — hidden rows of a person who never returns stay on the device, unreadable to others through the page.
+- Two requests with one key at the same moment: the one that waits for the lock can, for a moment, show "the status change was refused" although the first one did resolve the ticket (the retry button then succeeds as a no-op). Low; not repaired.
+- A repeat after the agent LOST the permission or the scope answers 403/404 like any request — the page then keeps the text and says so.
+- The first-send strip still shows the server's `transition.detail` as raw English when a status change is refused on the FIRST send (the repeat path is translated).
+- The retry steps and the 10-minute limit are code constants. No setting was asked for; none is registered.
+- The Amharic strings of this change are machine-written and wait in the native-review queue.
+- Local browser runs, not from this change: `inbox-thread.spec.ts:211` (download from the media host) fails on this machine; on GitHub it passed on the earlier head. The test that was `inbox-realtime.spec.ts:575` (now `:534`) was repaired on main and passes here since the merge.
+- Local wide server run after the merge: 1008 passed, 3 failed — all three are this machine's (the lane worker that runs here for the browser tests; a helper file outside the selection); run again in the right setting: 9 passed (`after-merge-of-main.txt`).
 
 ## REPAIR — THE AGENT CAN SEE (2026-12-29; Doc 07 FR-14/FR-28/FS-02/NFR-07, Doc 04 T-04/SEC-04, C-07, C-10; not a document close-out)
 
@@ -535,6 +763,27 @@ in Amharic, 26 checks each: `docs/evidence/launch-customer-name/`. That walk is 
   is the drawn state A13, held by `customers-panel.spec.ts`; changing it is an owner decision.
 - The ticket heading shows the name only. The avatar and channel line of the drawn frame B1-S01 are not built.
 
+## LAUNCH PREP — SEARCH FOLLOWS THE TICKET (2026-12-29; Doc 07 FR-23, SEC-02, AC-09, T-04; Doc 03 AC-03; CLAUDE.md C-09; not a document close-out)
+
+Search in the inbox follows the ticket's present assignee and department.
+
+- **When it answers:** a ticket or message is shown only when its ticket is in the person's scope at that moment. This is
+  the same rule every ticket door uses (`TicketScope`), next to the filter in the search server. A result without a ticket is
+  not shown. When the tickets cannot be asked, the answer is "search unavailable".
+- **When a ticket changes:** the indexer gives all documents of that ticket's messages the present assignee and department,
+  1,000 at a time, and writes only what differs. Measured with 50,000 documents: a ticket with 5,000 messages takes 0.9 s.
+- **One command** does this for every ticket: `inbox:search-refresh` (`--tenant` for one company). It runs once after the
+  release; see the hosting guide, section 8.
+
+**Known limits.** The new assignee finds the older messages after the search queue has worked, normally within seconds. A
+page can hold fewer than 20 results in that moment. The customers section of the results answers from the search index, as
+before. After a split, the selected messages stay in the index under the ticket
+they came with. After a merge, each conversation stays with its own ticket: the assignee of the merged ticket finds it, the
+assignee of the ticket it was merged into does not.
+
+Tests: `tests/Security/SearchPresentScopeTest.php`, `tests/Security/InboxSearchScopeTest.php`. Evidence:
+`docs/evidence/search-present-scope/`.
+
 ## LAUNCH PREP — SEVEN MORE PLACES SAVE THEIR EVENT TOGETHER WITH THE CHANGE (2026-12-28; Doc 01 T-03, C-09; not a document close-out)
 
 **The bug.** A real queue worker, and a web page, have no database transaction open. In these places the change was saved,
@@ -672,6 +921,25 @@ before: passive, no forced reload, typed text stays.
 fixed word "dev"; it now expects the id of the built files. Run once by hand: a changed manifest on the server, the banner after 18 s.
 **Not proven:** a real release on the live system. Output: `docs/evidence/build-id/`.
 
+## LAUNCH PREP — "LIVE UPDATES DELAYED" SAYS THE TRUTH IN MORE CASES (2026-12-30; Doc 07 FS-01, BR-01; not a document close-out)
+
+- **The banner also comes when the time of the last update is not known** (a new company, or a fast
+  cache that lost it). Then the database is asked whether a change has waited longer than 30 seconds;
+  the banner shows the time of the oldest one. No new text, no new table, no new setting.
+- **Everybody who looks at a list is told**, also a person who is Away or may only read. Their question
+  is no sign of presence and changes no status.
+- **It comes less often without a reason:** only kinds of events that the list worker really gets count
+  (`ConsumerRegistry` is the one list), and an event counts as late only after 30 seconds, also after a
+  quiet time.
+- **The browser drill of the relay** has a ticket of its own and waits until every earlier change has
+  arrived before it stops the relay. Its checks are the same as before.
+- Tests: `tests/Feature/Inbox/UpdatesWaitingTest.php`, `tests/Browser/inbox-status.spec.ts`,
+  `tests/Browser/relay-outage-drill.spec.ts`. Cost: 1 to 3 ms for one question, with 200,000 events.
+- **Known limits.** (1) If the time is not known AND the relay works AND only the list worker stands
+  still, the banner sees waiting ticket events, but not waiting messages. (2) While a worker catches up
+  after an outage, the banner is already gone, because the worker has just been at work. (3) A page that
+  is opened during an outage shows the banner at its first question, after up to 30 seconds.
+
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
 Owner ruling: go live with a Telegram-only MVP. Docs 15–17 are paused; the full browser battery and the load
@@ -713,6 +981,9 @@ No product code changed.
 - `CrossTenantDoorsTest`: a staff member of company A sends an id of company B to seven doors and to the bulk door. The answer is the
   same as for an id that does not exist, and company B never changes. A bulk request leaves such an id out, counts it as skipped and
   does the rest; with no other id it is refused and nothing changes. The inbox doors count the attempt (C-10).
+  Added 2026-12-30: eleven doors that work only on a row in a certain state (reopen, not spam, merge, draft, second-step reset,
+  role, delete a category, ask for changes, the two AI text doors, the window tool). Each is also asked with a row of company A
+  that is in that state, and there it succeeds.
 - `GrantPhysicsTest`: changing or deleting a row of `audit_log` is refused by the database, tried on the company's own row.
 - `ForgedTenantIdFuzzTest`: all 500 forged requests reach the application, 167 in the body, 167 in the query, 166 in a header.
   **Corrected:** before, the 167 body requests were refused earlier and skipped, so 333 were checked, not 500.
@@ -957,6 +1228,21 @@ Laravel Cloud were not practised. The worker's memory was measured idle only (1.
 
 Four rows are looked at again after open work is merged: Doc 07 AC-04 and AC-09, Doc 11 AC-01, and a row for CLAUDE.md N-11.
 
+## LAUNCH PREP — A MISSED TARGET ESCALATES THE TICKET WHEN THE POLICY SAYS SO (2026-12-30; Doc 12 FR-08, Doc 06 FR-04/FR-23; not a document close-out)
+
+- "On breach, escalate automatically" in an SLA policy now escalates the ticket: through the one system door of Doc 06 FR-23,
+  to supervisor review, with the reason of the policy, an event and an audit entry. Once per breach.
+- **Which tickets:** Doc 12 FR-08 names no status; Doc 06 FR-04 allows "escalated" from "open" only. It is built within FR-04:
+  a ticket with another status stays as it is, also when it is opened later, the breach counts, and the log says why
+  (`sla.breach_not_escalated`). The page says this in both languages.
+- **Which path:** FR-08 names none. The page asks for no target, and two of FR-23's three paths need one, so it is supervisor
+  review. Policies saved earlier with the path `ticket.escalate` mean the same.
+- The status changes and nothing else: queue, department and holder stay (N-11 has its own test).
+- A policy is saved with a path and a reason of at least 10 characters (FR-23), or without the hook.
+- A running ticket keeps the policy it started with (BR-03), so a hook that was switched on before works for it too.
+
+Proven: `tests/Feature/Sla/BreachEscalationTest.php` (10 tests, 5 red before). Evidence: `docs/evidence/sla-breach-escalation/`.
+
 ## FIRST LIVE DAY — THE REPLY CLOCKS STOP WHEN AN AGENT ANSWERS (2026-12-28; Doc 12 FR-09, Doc 06 FR-24, Doc 07 FR-21; not a document close-out)
 
 **The bug.** `SlaLifecycleConsumer` looked for the author `staff`. `messages.author_type` can only hold `customer`, `agent`,
@@ -987,6 +1273,46 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
   that was answered unless a note is given. Doc 15's first-response figures need it as well.
 - **The robot's hand-over message stops `first_response`.** It is written just after the ticket, and FR-24 counts "staff or AI".
   This follows the documents; with AI off it means the clock does not measure how fast a PERSON answers.
+
+## FIRST LIVE DAYS — THE TENANT OF A DATABASE SESSION WHEN THE CONNECTION IS MADE AGAIN (2026-12-29; Doc 01 T-05, R-01, EC-01, CLAUDE.md N-01, C-14; no ADR, no new dependency; not a document close-out)
+
+**Now**
+- `RlsSession` never starts a write of the tenant inside a running one on the same connection. When the framework
+  makes a lost connection again in the middle of that write, it repeats the same statement on the new connection.
+- **When the tenant cannot be written, the session keeps no other company.** A lost connection (the framework's own
+  question decides) is dropped, and the next query makes a new one through `ConnectionEstablished`, where the tenant of the
+  running work is put back. A connection that lives is kept, with its advisory locks, and is emptied: row level security
+  refuses each read (22P02) until the next good write. If it cannot be emptied, it is dropped too.
+- **After a transaction** (commit, rollback, or a savepoint) the company that was wanted last is written once more before
+  the next question. This costs one statement, only after a transaction in which the tenant was written.
+- **Web workers:** the connection listener and the clean-up at the end of a request ask the application that serves the
+  request (Octane's clone), and one `RlsSession` serves the whole process.
+- While the database is away, the caller gets one `QueryException` with the connection error inside. It is the error of
+  the attempt to connect again, not the first "connection lost" error (the framework has let go of that one).
+
+**Proven** (reads as the `app` role: row level security is the judge)
+- `tests/Isolation/ReconnectGuardTest.php` (4), an application process of its own behind the test's forwarder: the database
+  goes away and comes back, the SAME process reads only its own company, then only B after B is bound, then nothing. Peak
+  memory under 64 MB. One error record, with `tenant_id` and `trace_id`. The real `queue:work --once` ends in the normal
+  way. This replaces the skipped reconnect test of `OctaneConnectionLifecycleTest.php`.
+- `tests/Isolation/OctaneWorkerTenantTest.php` (2), a real FrankenPHP worker: a request whose connection is cut goes on with
+  its own company, inside a transaction too; on one worker no request hands its company to the next.
+- `tests/Integration/TenantWriteFailsUnderALockTest.php` (22): a write that fails on a living or a lost connection, scheduled
+  sweeps and a customer merge that keep their lock, the end of a transaction in all its ways, the number of statements.
+- `tests/Isolation/TenantDoorsAgreeTest.php` (9): inside and after each door the context and the session name the same company.
+- 18 of these 37 tests are red on the code before; the other 19 hold what was right already. Rules removed alone turned a
+  test red, except the clean-up line that asks the serving application: no test needs it.
+- By reading, not by a test of its own: the scheduler.
+
+**Numbers** (joined with main `8c593088`): full suite (GitHub Stage 3's command, every folder, run alone): 3044 run against
+3044 listed; 3031 passed, 13 skipped, 0 failed. `make gates` (alone): 17 of 17. PHPStan: no errors. Pint: pass. Then joined with
+main `66ffa99f`: isolation and integration 283 passed, 4 skipped; routing, org, tickets, SMS, RBAC and security 992 passed, 8 skipped;
+0 failed; gates 17 of 17; PHPStan no errors. No full run of our own on this last state.
+
+**KNOWN LIMITS**
+- A query made while the database is away fails; it is not repeated.
+- Session-level advisory locks are gone when a connection is lost, as with every PostgreSQL client.
+- A tenant written past `RlsSession`, or a query sent straight to PDO, is not covered. `app/` does neither for company data.
 
 ## FIRST LIVE DAY — A PARTITION HOLDS NO WRITE RIGHT THAT ITS PARENT LACKS (2026-12-29; CLAUDE.md N-01, Doc 01 C-12; not a document close-out)
 
@@ -4289,6 +4615,14 @@ and needs a ruling**). Doors 7/7 (43 asserts), gates 13/13 at commit.
   stops in place (order preserved); a REFUSAL is removed + surfaced
   visibly (BR-01 — proven: a 403'd queued send banners its stable code
   and never blocks the send behind it). Boot flush covers the reload case.
+  **CORRECTED 2026-12-29 — two sentences above were over-claims.** "No
+  duplicate on retry is physics" was NOT true for an internal note (no
+  key), for a reply sent directly and then queued (a new key), and for two
+  requests with one key at the same moment (look-up and insert were not
+  under one lock). "A REFUSAL is removed" also removed the TEXT, and any
+  answer that was not "sent" (a short server error too) counted as a
+  refusal. Both are repaired: see "REPAIR — WAITING REPLIES AND NOTES" at
+  the top of this file.
 - **T-06 command objects** (`lib/commands.ts`): optimistic-apply paired
   with rollback, every consumer surfaces refusals (NFR-06's enforcement
   point) — the claim (optimistic assignee patch, rollback names the race
@@ -4767,7 +5101,7 @@ claimed from a summary; each one-liner names its executed proof.**
 | FR-26 | DONE | Bell with the enumerated event set, deep links, mark-all-read, quick mute; categories REGISTERED |
 | FR-27 | DONE | Leader plays once (sabotage #5), OS-focus respected, FR-27 defaults; FS-04 silent downgrade + one-time hint |
 | FR-28 | DONE | Online/Away/Offline with registered `inbox.away.idle_minutes`, 60 s cancelable countdown, heartbeat-loss system-away, force WITH attribution; `agent.status_changed` emitted — **ANNOTATED at the S11 close: the seam CLOSED at S11 step 6 (`AvailabilityConsumer` is its first durable consumer — the dispatcher's only trigger)** |
-| FR-29 | DONE | Amber pill ≤2 s, read-only cache, visible queued chips flushing IN ORDER with idempotency keys (AC-07 golden) |
+| FR-29 | DONE — **CORRECTED 2026-12-29: the "idempotency keys" part was over-claimed until this date** | Amber pill ≤2 s, read-only cache, visible queued chips flushing IN ORDER with idempotency keys (AC-07 golden). Until 2026-12-29 a note had no key, the key did not follow a reply into the waiting list, two requests with one key at the same moment could both insert, and any answer that was not "sent" deleted the waiting text. Repaired: `inbox-waiting-sends.spec.ts` (61), `ComposerEndpointTest`, `IdempotencyKeyRaceTest` — see "REPAIR — WAITING REPLIES AND NOTES" at the top, with its open limits. |
 | FR-30 | DONE | Version skew → passive refresh toast, never forced mid-composition (build id in handshake) |
 | FR-31 | DONE | Every binding end-to-end + overlay parity FROM the one map + input guards + no-conflict set (AC-08) |
 | NFR-01 | **PARTIAL** | Lighthouse budget structure DELIVERED (`make lhci`, real authed login); script-size binds; **TTI measured 1977 ms vs the 1500 ms spec under simulated fast-3G on dev hardware — flagged, not hidden**; the number binds under ENFORCE on Doc 19's L1 profile (pre-agreed §12 bucket) |
@@ -4800,7 +5134,7 @@ claimed from a summary; each one-liner names its executed proof.**
 | T-08 | **PARTIAL** | Lighthouse stage + soak structure DELIVERED (step 15); the L2 event-stream replay harness at scale is Doc 19's (the bucket the plan named) |
 | SEC-01 | DONE | Channel auth with Doc 03 scope at subscribe + re-auth on change (ViewChannelAuthTest) |
 | SEC-02 | DONE | The proxy is the ONLY search path; client-sent scope has NO code path (sabotage #2 + the no-client-key assert) |
-| SEC-03 | DONE | Wide mutations audited: selection execution, id-based bulk submit + stop (step 14's registry rows), view share/unshare, force-status |
+| SEC-03 | PARTIAL — **CORRECTED 2026-12-29 (was DONE; the old evidence, "wide mutations audited", is about something else than Doc 07 SEC-03's text)** | The only message text the page keeps on the device is the waiting-send list (IndexedDB, `lib/sendQueue.ts`). It is bound to the person and the sign-in: hidden from and never sent by another person, asked before an old one is sent, refused by the server for another person (`inbox-waiting-sends.spec.ts` E-05/E-06/E-07, `ComposerEndpointTest` SEC-03 rows); `clearOfflineStore()` deletes the person's kept texts and `signOutWarning()` counts them (W-15, W-18, W-25). **NOT LIVE: no sign-out control calls them yet (built by another session).** NOT BUILT: local IndexedDB drafts — drafts are server-side only. See "REPAIR — WAITING REPLIES AND NOTES" at the top. |
 | SEC-04 | DONE | Notification content = name + number only (NotificationContentTest; sabotage #19) |
 | SEC-05 | DONE | The print page: watermark, PUBLIC transcript, notes NEVER print (sabotage #20); tickets.export surface mounted (Doc 06 closing row) |
 | SEC-06 | DONE | Token single-use latch + user binding (sabotage #4); per-execution mint |
@@ -4838,7 +5172,7 @@ claimed from a summary; each one-liner names its executed proof.**
 | R-01 | DONE | Checker + rebuild + fallback designed in from day one — and exercised in anger this very session |
 | R-02 | DONE | FR-11 batching shipped as the product commitment; resort-frequency telemetry is a beta-operational follow-on (noted) |
 | R-03 | DONE | Route budgets in CI (blocking gate + lhci); tabs lazy by manifest (the gate prints the lazy set every run) |
-| R-04 | DONE | Leader election + idempotent sends + EC-03 fixtures; dual-tab soak rides the structure (SOAK_TABS noted in the harness) |
+| R-04 | DONE — **CORRECTED 2026-12-29: "idempotent sends" was true only for a reply sent directly, in one tab** | Leader election + idempotent sends + EC-03 fixtures; dual-tab soak rides the structure (SOAK_TABS noted in the harness). Since 2026-12-29 it also holds for notes, for waiting sends and across two tabs (one lock per person in the browser, one lock per key on the server): `inbox-waiting-sends.spec.ts` W-13/W-17/W-23, `IdempotencyKeyRaceTest`. |
 | R-05 | DONE | The two-level mobile contract is the deliberate scope; no native-shell creep |
 
 ### The sabotage ledger — 22 items reconciled item-by-item against the plan's enumerated list (amendments #21 A-33, #22 A-35 — both FILED before shipping)
@@ -7875,7 +8209,7 @@ remainder is stated and bucketed. A false DONE is a Sev-1.
 | FR-17 | DONE | Notes gated, one sanctioned writer, `note.mentioned` emitted; consumer is Doc 07/18's (bucket) |
 | FR-18 | DONE | Staff→adapter typing ≤1 per 4 s, capability-gated; customer→staff relay |
 | FR-19 | DONE | Presence channel `conversation.{id}` with scope-on-subscribe |
-| FR-20 | DONE | Per user per conversation, 2 s local / 10 s server cadence contract, cleared on send |
+| FR-20 | PARTIAL — **CORRECTED 2026-12-29 (was DONE)** | Per user per conversation, saved through the server door a moment after the last keystroke, cleared on send. NOT BUILT: the 2 s LOCAL save — the page has no local draft store (`grep -rn indexedDB resources/js` finds only the waiting-send list, `lib/sendQueue.ts`). |
 | FR-21 | DONE | Customer edits/deletes as revisions/tombstones, originals retained; **plus the step-9c idempotency boundary** (identical redelivery is not an edit) |
 | FR-22 | DONE | Staff edit/delete capability- and `telegram.message.delete`-gated, every one audited |
 | FR-23 | DONE | AI-authored messages refuse post-send edit, absolutely |
@@ -7903,7 +8237,7 @@ remainder is stated and bucketed. A false DONE is a Sev-1.
 | BR-06 | DONE | EXIF stripped at store for customer photo/sticker, proven byte-level on a GPS-tagged fixture |
 | T-01 | DONE | Partitioned `messages` on Doc 01 conventions; repository-only writes; ADR 0003 grants |
 | T-02 | DONE | Existing five families consumed (none duplicated) + Redis lane lists + lane workers |
-| T-03 | DONE | Inbound `dedupe_key` + outbound client idempotency key on the row; retry finds the original |
+| T-03 | DONE — **NOTE 2026-12-29** | Inbound `dedupe_key` + outbound client idempotency key on the row; retry finds the original. Until 2026-12-29 "retry finds the original" could be beaten by two requests at the same moment (look-up and insert were not under one lock) and did not cover notes; repaired (`IdempotencyKeyRaceTest`, `OutboundPipelineTest` and `NotesTypingDraftsTest` lock-order rows). |
 | T-04 | DONE | Streamed download, in-stream cap, clamd sidecar, tenant-prefixed S3, ≤3 thumbs, 10-min signed URLs |
 | T-05 | DONE | `media.needs_transcript`/`needs_ocr` after `media.stored`; `transcript_ref`/`ocr_ref` slots; provider-agnostic |
 | T-06 | DONE | Reverb auth enforces Doc 03 scope on subscribe; `v:1` payload versioning (closes inherited row 2) |
@@ -8193,8 +8527,8 @@ test is weaker than it looks:
 
 - `EventPublisher` refusing to publish outside a transaction cannot be proven by the current
   harness, because every test runs inside one, so `DB::transactionLevel()` is never 0.
-- The `ConnectionEstablished` re-application on reconnect needs a non-transactional harness:
-  a `DB::purge` inside the test transaction discards the rolled-back fixture.
+- (2026-12-29: the `ConnectionEstablished` re-application on reconnect now has its test, in a process of its own:
+  `tests/Isolation/ReconnectGuardTest.php`.)
 - `DeclareAuditAction`'s throw path needs `SettingsRepository` extracted to an interface
   before a stand-in can be substituted.
 - **A test that reads the database with no tenant bound fails loudly, and a test that has a
@@ -8210,8 +8544,8 @@ test is weaker than it looks:
   and fail to clear it and, under Octane, the next request on that connection inherits
   the previous tenant's visibility — while the Eloquent scope filters correctly, so
   nothing looks wrong. Three overlapping defences exist (scoped container binding,
-  clear-on-terminate, clear-in-`finally`); the one skipped test in the suite is the
-  reconnect case, which needs a non-transactional harness.
+  clear-on-terminate, clear-in-`finally`); the reconnect case, a skipped
+  test at that time, runs since 2026-12-29 (`ReconnectGuardTest`, `OctaneWorkerTenantTest`).
 - **A latent recursion in the `ConnectionEstablished` hook was fixed but is worth
   remembering.** Issuing a statement from inside that hook makes booting the application
   require a live database, so `route:list` and `config:cache` hang when the database is
@@ -8341,7 +8675,7 @@ brand-new `tenant_cold_summaries` table and an NFR-08 violation in scaffold `fai
 | SEC-05 | PARTIAL | Meter enforces check-before-work by construction (`QuotaTest`); real call sites arrive with Docs 04/05/09 |
 | SEC-06 | DONE | Resolver 404-not-403 + metric (fuzz/matrix); C-10 indistinguishability also proven for sockets |
 | SEC-07 | DONE | Event catalog fixes payload keys (ids only), enforced by the `event-catalog` gate every push |
-| EC-01 | PARTIAL | 4/5 cases proven (`OctaneConnectionLifecycleTest`); the reconnect re-application case is the 1 honest skip |
+| EC-01 | DONE | 4 cases in `OctaneConnectionLifecycleTest`; the reconnect case, a skip until 2026-12-29, in `ReconnectGuardTest` and `OctaneWorkerTenantTest` |
 | EC-02 | DONE | `GrantPhysicsTest` pins after_commit=true on durable queue; outbox half in `OutboxChaosTest` |
 | EC-03 | PARTIAL | Next-request refusal + banner proven (matrix); session INVALIDATION mechanics are Doc 02's Fortify work |
 | EC-04 | DONE | `ConcurrentProvisioningTest` — clean halt at step boundary, suspended stays suspended |
@@ -8364,7 +8698,7 @@ brand-new `tenant_cold_summaries` table and an NFR-08 violation in scaffold `fai
 | AC-06 | DONE | `I18nFallbackTest` — full-key sweep both directions, zero leakage, zero telemetry (Amharic still needs native review — standing item) |
 | AC-07 | PARTIAL | All measurable §12 rows dev-hardware-indicative, one (events insert) MARGINAL; AC-07 proper needs Doc 19 L1 + dashboards |
 | AC-08 | DONE | `SuspendedTenantMatrixTest` — full matrix, falsified by the plausible wrong fix |
-| R-01 | DONE | Mitigations built AND tested (`OctaneConnectionLifecycleTest`, scoped binding, clear-in-finally); reconnect case is EC-01's honest skip |
+| R-01 | DONE | Mitigations built AND tested (`OctaneConnectionLifecycleTest`, scoped binding, clear-in-finally); the reconnect case runs since 2026-12-29 (see EC-01) |
 | R-02 | PARTIAL | Event catalog with fixed payload keys is live+gated; consumer contract tests await first consumer |
 | R-03 | PARTIAL | Registry+gate live; owner sign-off is process; unused-key telemetry not built |
 | R-04 | PARTIAL | 80% alert proven; usage APIs for operators not built (platform console / Doc 16) |

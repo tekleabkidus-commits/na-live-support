@@ -1,0 +1,12 @@
+THE FIRST GITHUB RUN (861d788) FAILED IN STAGE 3 AND 3b — MY FAULT, REPAIRED
+A test helper I added (composerPost in ComposerEndpointTest.php) had the same name as a helper in
+tests/Feature/Sla/StaffReplyStopsClockTest.php. My local runs never loaded both files together.
+The helper is renamed (composerDoorPost). Nothing else changed in the tests.
+
+===== RED: pest --list-tests (loads every test file) =====
+  Cannot redeclare function composerPost() (previously declared in /app/tests/Feature/Inbox/ComposerEndpointTest.php:303)
+exit=1
+
+===== GREEN: pest --list-tests =====
+tests listed: 2549
+exit=0

@@ -1,0 +1,76 @@
+AFTER THE LEAD SESSION'S REVIEW (2026-12-29) - SERVER TESTS
+
+1) The three new tests on the code as it was (commit d7f0275): RED
+
+  ⨯ it FR-20/FR-22: a reply that is sent clears the draft only when the… 4.36s  
+  ⨯ it N-04/BR-02: a text saved as a reply draft and then added as an i… 0.64s  
+  ⨯ it FR-29 ruling D: "the earlier text arrived" is said only for a re… 0.67s  
+  Failed asserting that null is identical to 'The next reply, half written'.
+  Failed asserting that 'Internal: the player was rude, do not refund' is null.
+  Failed asserting that two arrays are identical.
+  Tests:    3 failed (11 assertions)
+exit=1
+
+2) After the repair - ComposerEndpointTest, NotesTypingDraftsTest, NoteIsolationTest, StaffReplyStopsClockTest: GREEN
+
+  ✓ it MODE SAFETY IS STRUCTURAL (AC-05's integration half, the Doc 04…  3.53s  
+  ✓ it FR-21: send-and-set-status executes reply THEN transition in ord… 0.71s  
+  ✓ it Doc 06 EC-08 (the closing row's prompt): replying on a RESOLVED…  0.62s  
+  ✓ it FR-22 drafts: save round-trips; the send CLEARS the draft (tombs… 0.65s  
+  ✓ it FR-05/BR-03 (ruling (c), step 14): a staff reply through the doo… 1.30s  
+  ✓ it A-37 (the D8 guard ruling), BOTH DIRECTIONS EXECUTED: a same-sta… 0.62s  
+  ✓ it FR-29: a repeated Send & Resolve under the same key is answered…  0.70s  
+  ✓ it FR-29: a repeated reply that carries confirm_reopen does NOT reo… 0.70s  
+  ✓ it FR-21: a repeated reply never runs the status change again — it…  0.73s  
+  ✓ it FR-22: a repeated reply writes nothing — a newer draft survives…  0.66s  
+  ✓ it BR-02: a repeated reply is answered even after the conversation…  0.63s  
+  ✓ it T-03: a known key with a DIFFERENT text is refused 422 idempoten… 0.60s  
+  ✓ it T-03: a key that belongs to a colleague's message is refused 422… 0.65s  
+  ✓ it Doc 06 EC-08 is unchanged for a NEW send: a new key on a resolve… 0.65s  
+  ✓ it FR-29 for notes: a note posted twice under one key is ONE note —… 0.59s  
+  ✓ it T-03 for notes: a note key with a different text or a different…  0.72s  
+  ✓ it a note without a key behaves as before — two posts are two notes… 0.58s  
+  ✓ it SEC-03: the reply door refuses a waiting send that ANOTHER perso… 0.61s  
+  ✓ it SEC-03: the note door refuses a waiting note that ANOTHER person… 0.54s  
+  ✓ it SEC-03: the refusal comes BEFORE the permission check — a second… 0.60s  
+  ✓ it SEC-03 and N-02: queued_by equal to the signed-in person, or abs… 0.62s  
+  ✓ it FR-29: a changed text under a NEW key is a new message, and the…  0.84s  
+  ✓ it FR-29 for notes: a changed note under a new key is a new note an… 0.65s  
+  ✓ it C-04: an over-long text is refused as JSON the page can read (42… 0.57s  
+  ✓ it T-03: a repeat of a reply whose lane push was lost puts it onto…  0.62s  
+  ✓ it FR-29 ruling D: after TWO changes of a text the page names every… 0.68s  
+  ✓ it C-04: a text that is too long in BYTES (Amharic, three bytes a l… 0.60s  
+  ✓ it FR-20/FR-22: for a page that says what its draft was, a sent rep… 0.81s  
+  ✓ it N-04/BR-02: a text saved as a reply draft and then added as an i… 0.63s  
+  ✓ it FR-29 ruling D: "the earlier text arrived" is said only for a re… 0.79s  
+  ✓ FR-17: a note persists internal-only with note.added + audit, and a… 0.10s  
+  ✓ AC-04 runtime half: the compose path REFUSES kind=note before any r… 0.07s  
+  ✓ FR-18: staff composing signals the adapter at most once per 4 s win… 0.08s  
+  ✓ FR-18: the typing signal is capability-gated — a channel that canno… 0.06s  
+  ✓ EC-12: customer typing auto-expires by TTL physics — a dead Reverb…  0.06s  
+  ✓ T-07: one draft per (user, conversation) — saves upsert, the unique… 0.08s  
+  ✓ EC-06: last-writer-wins — the device holding a STALE updated_at los… 0.08s  
+  ✓ FR-20: cleared on send — a tombstone (the table cannot DELETE), and… 0.07s  
+  ✓ FR-26: draft.saved is LOCAL ONLY — absent from the catalog, so the…  0.08s  
+  ✓ FR-29: addNoteOnce takes the key lock BEFORE it looks the key up —…  0.07s  
+  ✓ DeliverableKind is exactly the seven customer-content kinds — no no… 0.06s  
+  ✓ the single kind-conversion point refuses note and system, and maps…  0.04s  
+  ✓ a channel cannot originate a note: NormalizedInbound refuses kind=n… 0.03s  
+  ✓ DeliverablePayload is constructible only through kind-safe named co… 0.05s  
+  ✓ no adapter-namespace method accepts message kinds or message rows —… 0.05s  
+  ✓ N-04: the note writer has no road to a customer — its only collabor… 0.04s  
+  ✓ it an agent's public reply stops first_response and next_response,…  0.53s  
+  ✓ it an internal note stops nothing — not by its own event, and not e… 0.52s  
+  ✓ it "send and resolve": the ticket is already resolved when the repl… 0.50s  
+  ✓ it C-09: the same message.sent delivered again does not stop the cl… 1.66s  
+  ✓ it Doc 06 FR-24: a message written before the ticket existed is not… 0.35s  
+  ✓ it Doc 06 FR-24: a message written before the ticket existed is not… 0.34s  
+  ✓ it owner ruling 2026-12-28: a reply typed on the PHONE stops both r… 1.90s  
+  Tests:    53 passed (407 assertions)
+  Duration: 30.12s
+exit=0
+
+3) pest --list-tests on this state: every test file loads
+
+tests listed: 2552
+exit=0

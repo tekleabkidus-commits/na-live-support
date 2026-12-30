@@ -25,9 +25,12 @@ use Illuminate\Support\Str;
  *
  * T-03's outbound half: a caller-supplied idempotency key finds the ORIGINAL row
  * on retry — an offline composer reconciling (§9) or a double-clicked send never
- * writes a sibling. Uniqueness is this lookup + the compose path's single door,
- * not a DB unique (the messages migration records why a partitioned unique
- * cannot span retries across a month boundary).
+ * writes a sibling. Uniqueness is a transaction-level advisory lock on tenant +
+ * conversation + key, taken around the lookup AND the insert, plus the compose path's
+ * single door — not a DB unique (the messages migration records why a partitioned
+ * unique cannot span retries across a month boundary). Two requests with one key at
+ * the same moment therefore write one row: the second waits, then finds the first.
+ * A caller that is inside its own transaction holds the lock until that one ends.
  *
  * BR-02's early half: composing INTO a blocked conversation refuses immediately
  * with `conversation_blocked` — automations included, no exceptions. (EC-04 —
@@ -64,6 +67,32 @@ final class ComposeOutbound
         ?string $idempotencyKey = null,
         array $channelMeta = [],
     ): Message {
+        $result = $this->composeOnce($conversation, $authorType, $authorId, $kind, $body, $idempotencyKey, $channelMeta);
+
+        if (! $result->created) {
+            // A repeated Send for a reply that still waits and is in no lane puts it back
+            // (the lane is a list on the queue cache, and the cache can lose it).
+            $this->pushAgain($conversation, $result->message);
+        }
+
+        return $result->message;
+    }
+
+    /**
+     * compose(), and whether THIS call created the message: a repeat under a known key
+     * answers the original with created=false and writes, publishes and pushes nothing.
+     *
+     * @param  array<string, mixed>  $channelMeta
+     */
+    public function composeOnce(
+        Conversation $conversation,
+        string $authorType,
+        ?string $authorId,
+        string $kind,
+        ?string $body,
+        ?string $idempotencyKey = null,
+        array $channelMeta = [],
+    ): ComposeResult {
         if ($kind === 'note') {
             throw new DomainException('notes are not deliverable and never compose as outbound (SEC-07/BR-01) — use the notes path.');
         }
@@ -92,18 +121,25 @@ final class ComposeOutbound
             throw new DomainException('blank_variable: the body carries unresolved variable pills — resolve or remove them before sending (Doc 12 T-06/BR-04).');
         }
 
-        if ($idempotencyKey !== null) {
-            $original = $this->messages->findByIdempotencyKey($conversation, $idempotencyKey);
+        $parts = DB::transaction(function () use ($conversation, $authorType, $authorId, $kind, $body, $idempotencyKey, $channelMeta): array|Message {
+            if ($idempotencyKey !== null) {
+                // T-03: lock, THEN look, THEN write — one session at a time per key.
+                $this->messages->lockIdempotencyKey($conversation, $idempotencyKey);
+                $original = $this->messages->findByIdempotencyKey($conversation, $idempotencyKey);
 
-            if ($original instanceof Message) {
-                $this->backIntoLane($conversation, $original);
-
-                return $original; // T-03: the retry finds the original, never a sibling
+                if ($original instanceof Message) {
+                    return $original; // the retry finds the original, never a sibling
+                }
             }
-        }
 
-        $parts = DB::transaction(function () use ($conversation, $authorType, $authorId, $kind, $body, $idempotencyKey, $channelMeta): array {
             $texts = $this->texts($conversation, $kind, $body);
+            foreach ($texts as $text) {
+                // The table counts BYTES (messages_body_size_check). Said here, as a refusal
+                // the caller can answer — never a failed insert it would take for a server error.
+                if ($text !== null && strlen($text) > MessageRepository::MAX_BODY_BYTES) {
+                    throw new BodyTooLong('body_too_long: one message holds at most '.MessageRepository::MAX_BODY_BYTES.' bytes.');
+                }
+            }
             $total = count($texts);
             $splitId = $total > 1 ? (string) Str::uuid7() : null;
             $parts = [];
@@ -128,6 +164,10 @@ final class ComposeOutbound
             return $parts;
         });
 
+        if ($parts instanceof Message) {
+            return new ComposeResult($parts, false);
+        }
+
         $message = array_shift($parts);
 
         // afterCommit by bus default (C-06): the lane learns of the row only
@@ -139,20 +179,46 @@ final class ComposeOutbound
         )
             ->onQueue($this->registry->outboundFamily($conversation->channel));
 
-        return $message;
+        return new ComposeResult($message, true);
+    }
+
+    /**
+     * Is `$body` the text this stored send carries? A key belongs to one exact text, so a
+     * door that sees a known key with another text must not answer "sent". Exact for a
+     * long text that left as several parts. A part that was edited or deleted since no
+     * longer holds the original text: then the question cannot be answered, and is not asked.
+     */
+    public function carriesText(Conversation $conversation, Message $stored, string $body): bool
+    {
+        $parts = $this->messages->splitParts($stored);
+
+        foreach ($parts as $part) {
+            if ($part->getAttribute('edited_at') !== null || $part->getAttribute('deleted_at') !== null) {
+                return true;
+            }
+        }
+
+        return array_map(static fn (Message $part): ?string => $part->body, $parts)
+            === $this->texts($conversation, (string) $stored->kind, $body);
     }
 
     /**
      * A repeated Send for a reply that is still `queued` and in NO lane puts that same row
      * back (with the later parts of its split text that still wait). The lane is a list on
-     * the queue cache; when the cache lost it, the row waited for ever and pressing Send
+     * the queue cache; when the cache lost it — or the queue was down right after the commit,
+     * and the caller was told "server error" — the row waited for ever and pressing Send
      * again did nothing. No new row, no new key, no event: T-03 holds, and the lane worker
      * still decides the send from the row's state — a row that was sent is never sent again.
+     *
+     * Only what is MISSING from the lane goes back. Outside every transaction of the
+     * look-up: the lane is on the queue cache, not in the database.
+     *
+     * @return bool false when the row no longer waits (it left the queue) — nothing is pushed
      */
-    private function backIntoLane(Conversation $conversation, Message $original): void
+    public function pushAgain(Conversation $conversation, Message $original): bool
     {
         if ($original->delivery_state !== DeliveryState::Queued->value) {
-            return;
+            return false;
         }
 
         $inLane = $this->lanes->entries($conversation->identifier());
@@ -165,7 +231,7 @@ final class ComposeOutbound
         }
 
         if ($missing === []) {
-            return;
+            return true;
         }
 
         // Part 1 still waits in the lane and only later parts are gone: each goes back to
@@ -175,11 +241,13 @@ final class ComposeOutbound
                 $this->lanes->putInOrder($conversation->identifier(), $partId);
             }
 
-            return;
+            return true;
         }
 
         EnqueueOutboundLane::dispatch($conversation->identifier(), array_shift($missing), $missing)
             ->onQueue($this->registry->outboundFamily($conversation->channel));
+
+        return true;
     }
 
     /**

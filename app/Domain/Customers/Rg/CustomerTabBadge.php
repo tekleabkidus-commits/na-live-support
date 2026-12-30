@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Customers\Rg;
 
+use App\Domain\Customers\Access\ScopedCustomer;
 use App\Models\User;
 use App\Support\Rbac\CapabilityMapProvider;
 use Illuminate\Support\Facades\DB;
@@ -28,22 +29,24 @@ final class CustomerTabBadge
     public function __construct(
         private readonly RgFlagRepository $rg,
         private readonly CapabilityMapProvider $verdicts,
+        private readonly ScopedCustomer $customers,
     ) {}
 
     /** The conversation's customer id — the panel's fetch anchor (customers.view-gated at the doors). */
-    public function customerFor(?string $conversationId): ?string
+    public function customerFor(?string $conversationId, User $viewer): ?string
     {
         if ($conversationId === null) {
             return null;
         }
         $customerId = DB::table('conversations')->where('id', $conversationId)->value('customer_id');
 
-        return is_string($customerId) ? $customerId : null;
+        // Doc 03 FR-03: a customer outside the viewer's customers scope answers like a conversation that does not exist.
+        return is_string($customerId) && $this->customers->visible($viewer, $customerId) ? $customerId : null;
     }
 
     public function for(?string $conversationId, User $viewer): bool
     {
-        $customerId = $this->customerFor($conversationId);
+        $customerId = $this->customerFor($conversationId, $viewer);
         if ($customerId === null) {
             return false;
         }

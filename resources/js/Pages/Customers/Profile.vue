@@ -212,7 +212,9 @@ async function linkIdentity(): Promise<void> {
     if (status === 409) {
         // FR-09's block + the merge-instead offer (C02; C02-v2: the id may
         // sit outside your scope — you learn it exists and nothing more).
-        linkOffer.value = { existing_customer_id: String(body.existing_customer_id ?? '') };
+        // The server says whether there is an offer: without one there is no link, only the sentence.
+        if (body.merge_offer === true && typeof body.existing_customer_id === 'string')
+            linkOffer.value = { existing_customer_id: body.existing_customer_id };
         linkResult.value = String(body.detail ?? '');
         return;
     }
@@ -381,6 +383,7 @@ const tab = ref<'profile' | 'audit'>('profile');
                     </div>
                     <p
                         v-else-if="linkResult"
+                        data-testid="link-result"
                         class="mt-1 text-xs"
                         :style="{ color: 'var(--ds-text-muted)' }"
                     >

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Customers;
 
 use App\Domain\Customers\Profile\CustomerProfile;
-use App\Models\Customer;
+use App\Http\Controllers\Customers\Concerns\ResolvesCustomer;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,9 +18,11 @@ use Illuminate\Http\Request;
  */
 final class ProfileController
 {
+    use ResolvesCustomer;
+
     public function update(Request $request, string $customerId, CustomerProfile $profile): JsonResponse
     {
-        Customer::query()->findOrFail($customerId); // C-10
+        $this->customer($customerId); // C-10
 
         /** @var array{display_name?: string, language?: string, country?: string, tags?: list<string>, expected_updated_at?: string} $input */
         $input = $request->validate([
@@ -55,7 +57,7 @@ final class ProfileController
 
     public function applyDetected(Request $request, string $customerId, CustomerProfile $profile): JsonResponse
     {
-        Customer::query()->findOrFail($customerId);
+        $this->customer($customerId);
 
         /** @var User $actor */
         $actor = $request->user();

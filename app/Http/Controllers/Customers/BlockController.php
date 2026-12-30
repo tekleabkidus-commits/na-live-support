@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Customers;
 
 use App\Domain\Customers\Blocking\BlockCustomer;
-use App\Models\Customer;
+use App\Http\Controllers\Customers\Concerns\ResolvesCustomer;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,9 +19,11 @@ use Illuminate\Http\Request;
  */
 final class BlockController
 {
+    use ResolvesCustomer;
+
     public function block(Request $request, string $customerId, BlockCustomer $blocks): JsonResponse
     {
-        Customer::query()->findOrFail($customerId); // C-10
+        $this->customer($customerId); // C-10
 
         /** @var array{reason: string} $input */
         $input = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:2000']]);
@@ -40,7 +42,7 @@ final class BlockController
 
     public function unblock(Request $request, string $customerId, BlockCustomer $blocks): JsonResponse
     {
-        Customer::query()->findOrFail($customerId);
+        $this->customer($customerId);
 
         /** @var array{reason: string} $input */
         $input = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:2000']]);

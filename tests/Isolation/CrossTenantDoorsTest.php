@@ -3,8 +3,12 @@
 declare(strict_types=1);
 
 use App\Domain\Inbox\ReadModels\ListProjector;
+use App\Domain\Tickets\Spam\SpamTicket;
+use App\Models\Role;
+use App\Models\Ticket;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
@@ -146,3 +150,91 @@ it('refuses a bulk request with only a ticket of another company, like one that 
 
     $send($a['ticket'])->assertCreated();
 });
+
+/**
+ * One company with a row on which each door below really does its work, so the own request is a real control.
+ *
+ * @return array<string, string>
+ */
+function crossTenantReadyCompany(): array
+{
+    $company = crossTenantCompany();
+    $actor = grantAllPermissions(ticketActor([]));
+    $add = function (string $table, array $values) use ($company): string {
+        $id = (string) Str::uuid7();
+        DB::table($table)->insert(['id' => $id, 'tenant_id' => $company['tenant']] + $values);
+
+        return $id;
+    };
+    $ticket = fn (string $label, string $status): Ticket => machineClosedTicket(anotherConversation($company['tenant'], $label, $company['customer']), $status);
+
+    $closed = $ticket('closed', 'closed');
+    $second = $ticket('second', 'open');
+    $spam = $ticket('spam', 'open');
+    app(SpamTicket::class)->mark($spam, $actor, 'Fixture reason, long enough');
+    foreach ([$closed, $second, $spam] as $one) {
+        app(ListProjector::class)->recomputeTicket($one->identifier());
+    }
+    $person = User::factory()->create(['name' => 'Fixture Person']);
+    $person->forceFill(['two_factor_secret' => encrypt('fixture'), 'two_factor_confirmed_at' => '2026-09-01 10:00:00+00'])->save();
+    $category = $add('kb_categories', ['name' => json_encode(['en' => 'Fixture']), 'slug' => 'fixture', 'depth' => 1]);
+    $article = $add('kb_articles', ['category_id' => $category, 'audience' => 'public', 'source_language' => 'en', 'created_by' => $actor->identifier()]);
+    $telegram = anotherConversation($company['tenant'], 'telegram', $company['customer'])->identifier();
+    DB::table('conversations')->where('id', $telegram)->update(['channel' => 'telegram', 'reply_window_state' => 'open', 'reply_window_expires_at' => DB::raw("clock_timestamp() + interval '1 hour'")]);
+
+    return $company + [
+        'closed ticket' => $closed->identifier(),
+        'second ticket' => $second->identifier(),
+        'spam ticket' => $spam->identifier(),
+        'person' => $person->identifier(),
+        'other role' => (string) Role::query()->create(['name' => 'Fixture Other', 'color' => 'role-agent', 'permissions' => ['tickets.view'], 'scopes' => ['tickets' => 'All']])->getKey(),
+        'empty category' => $add('kb_categories', ['name' => json_encode(['en' => 'Fixture']), 'slug' => 'fixture-empty', 'depth' => 1]),
+        'variant in review' => $add('kb_article_variants', ['article_id' => $article, 'language' => 'en', 'title' => 'Fixture', 'slug' => 'fixture', 'status' => 'in_review', 'working_copy' => json_encode(['blocks' => [['id' => 'b1', 'type' => 'paragraph', 'text' => '[FIXTURE] text']]])]),
+        'telegram conversation' => $telegram,
+    ];
+}
+
+it('does the same at doors that work only on a row in a certain state', function (string $method, string $path, string $kind, array $body, array $same): void {
+    config(['app.debug' => false]);
+    Queue::fake(); // an AI door answers when the work is handed over (Doc 10 FR-06)
+    $b = crossTenantReadyCompany();
+    $a = crossTenantReadyCompany();
+    $actor = grantAllPermissions(ticketActor([]));
+    // "{id}" is the id that is asked about, "{name of a row}" is that row of the acting person's company.
+    $fill = fn (string $text, string $id): string => str_replace(['{id}', ...array_map(static fn (string $k): string => '{'.$k.'}', array_keys($a))], [$id, ...array_values($a)], $text);
+    $send = function (string $id) use ($method, $path, $body, $actor, $fill, $a): TestResponse {
+        $answer = $this->actingAs($actor, 'staff')->json($method, 'https://localhost'.$fill($path, $id), json_decode($fill(json_encode($body, JSON_THROW_ON_ERROR), $id), true));
+        bindTenant($a['tenant']);
+
+        return $answer;
+    };
+    $state = static fn (array $company): array => crossTenantState($company) + asTenant($company['tenant'], static fn (): array => array_map(
+        static fn (string $table): array => DB::table($table)->orderBy('id')->get()->all(),
+        ['tickets', 'conversations', 'users', 'roles', 'kb_categories', 'kb_article_variants'],
+    ));
+    $before = [$state($a), $state($b)];
+
+    $unknown = (string) Str::uuid7();
+    $missing = $send($unknown);
+    $foreign = $send($b[$kind]);
+
+    expect([$foreign->getStatusCode(), $missing->getStatusCode()])->toBe($same)
+        ->and(crossTenantBody($foreign, $b[$kind]))->toBe(crossTenantBody($missing, $unknown))
+        ->and([$state($a), $state($b)])->toEqual($before);
+
+    $send($a[$kind])->assertSuccessful();
+    expect($state($b))->toEqual($before[1]);
+})->with([
+    'reset of the second step' => ['DELETE', '/api/staff/admin/users/{id}/two-factor', 'person', ['confirm_name' => 'Fixture Person'], [404, 404]],
+    'another role' => ['PUT', '/api/staff/admin/users/{person}/role', 'other role', ['role_id' => '{id}'], [404, 404]],
+    'draft of a reply' => ['PATCH', '/inbox/thread/{id}/draft', 'conversation', ['body' => '[FIXTURE] draft'], [404, 404]],
+    'reopen' => ['POST', '/inbox/t/{id}/reopen', 'closed ticket', ['reason' => 'Fixture reason, long enough'], [404, 404]],
+    'not spam' => ['POST', '/inbox/t/{id}/unspam', 'spam ticket', ['reason' => 'Fixture reason, long enough'], [404, 404]],
+    'merge from' => ['POST', '/inbox/merge', 'second ticket', ['target_id' => '{ticket}', 'source_ids' => ['{id}']], [404, 404]],
+    'merge into' => ['POST', '/inbox/merge', 'second ticket', ['target_id' => '{id}', 'source_ids' => ['{ticket}']], [404, 404]],
+    'delete a category' => ['DELETE', '/admin/kb/categories/{id}', 'empty category', [], [422, 422]],
+    'ask for changes' => ['POST', '/admin/kb/variants/{id}/request-changes', 'variant in review', ['comment' => 'Fixture comment'], [404, 404]],
+    'simpler text' => ['POST', '/admin/kb/variants/{id}/ai/simplify', 'variant in review', [], [422, 422]],
+    'question forms' => ['POST', '/admin/kb/variants/{id}/ai/faq', 'variant in review', [], [422, 422]],
+    'end of the reply window' => ['POST', '/admin/telegram/tools/simulate-window-expiry', 'telegram conversation', ['conversation_id' => '{id}'], [422, 422]],
+]);

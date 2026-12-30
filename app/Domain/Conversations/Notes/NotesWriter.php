@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Conversations\Notes;
 
+use App\Domain\Conversations\Storage\MessageRepository;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
@@ -30,6 +31,12 @@ use Illuminate\Support\Facades\DB;
  * each match emits note.mentioned (name filed as interpretation A-4) — the
  * notification consumer is Doc 07/18's, we only put the fact on the bus.
  *
+ * A NOTE UNDER A KEY (Doc 07 FR-29, owner ruling 2026-12-29: "a note is a send"). The
+ * inbox sends a waiting note again when it never got the answer; addNoteOnce() then
+ * finds the first note and writes NOTHING — no row, no event, no audit entry, no
+ * mention. The key lives in the row's own column; message storage is only asked to
+ * lock the key and to look the note up. It gives this class no way to a customer.
+ *
  * PERMISSIONS are the ROUTE's obligation: tickets.note gates writing,
  * customers.notes.view gates reading, both seeded in the Doc 03 catalog;
  * Doc 07 mounts the surfaces with RequirePermission and the mapping gate
@@ -40,6 +47,7 @@ final class NotesWriter
     public function __construct(
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly MessageRepository $messages,
     ) {}
 
     public function addNote(Conversation $conversation, User $author, string $body): Message
@@ -48,44 +56,70 @@ final class NotesWriter
             throw new DomainException('an empty note is not a note.');
         }
 
-        return DB::transaction(function () use ($conversation, $author, $body): Message {
-            $note = Message::query()->create([
-                'conversation_id' => $conversation->identifier(),
-                'direction' => 'in',
-                'author_type' => 'agent',
-                'author_id' => $author->identifier(),
-                'kind' => 'note',
-                'body' => $body,
-                'is_internal' => true,
-            ]);
+        return DB::transaction(fn (): Message => $this->write($conversation, $author, $body, null));
+    }
 
-            $payload = [
-                'tenant_id' => $conversation->getAttribute('tenant_id'),
-                'message_id' => $note->identifier(),
-                'conversation_id' => $conversation->identifier(),
-                'author_id' => $author->identifier(),
-            ];
+    /**
+     * addNote() under an idempotency key: one key is one note. A repeat answers the
+     * first note with created=false and writes nothing. Two saves with one key at the
+     * same moment: the second waits for the first, then finds its note.
+     */
+    public function addNoteOnce(Conversation $conversation, User $author, string $body, string $key): NoteResult
+    {
+        if (trim($body) === '') {
+            throw new DomainException('an empty note is not a note.');
+        }
 
-            $this->events->publish('note.added', $payload);
+        return DB::transaction(function () use ($conversation, $author, $body, $key): NoteResult {
+            $this->messages->lockIdempotencyKey($conversation, $key);
+            $known = $this->messages->findNoteByIdempotencyKey($conversation, $key);
 
-            $this->audit->record(
-                actionKey: 'conversation.note_added',
-                entity: 'message',
-                entityId: $note->identifier(),
-                actorType: AuditActor::Staff,
-                actorId: $author->identifier(),
-                payload: [
-                    'conversation_id' => $conversation->identifier(),
-                    'message_id' => $note->identifier(),
-                ],
-            );
-
-            foreach ($this->mentionedUserIds($body) as $mentionedId) {
-                $this->events->publish('note.mentioned', $payload + ['mentioned_user_id' => $mentionedId]);
-            }
-
-            return $note;
+            return $known instanceof Message
+                ? new NoteResult($known, false)
+                : new NoteResult($this->write($conversation, $author, $body, $key), true);
         });
+    }
+
+    /** The one write of a staff note. The caller holds the transaction. */
+    private function write(Conversation $conversation, User $author, string $body, ?string $key): Message
+    {
+        $note = Message::query()->create([
+            'conversation_id' => $conversation->identifier(),
+            'direction' => 'in',
+            'author_type' => 'agent',
+            'author_id' => $author->identifier(),
+            'kind' => 'note',
+            'body' => $body,
+            'is_internal' => true,
+            'client_idempotency_key' => $key,
+        ]);
+
+        $payload = [
+            'tenant_id' => $conversation->getAttribute('tenant_id'),
+            'message_id' => $note->identifier(),
+            'conversation_id' => $conversation->identifier(),
+            'author_id' => $author->identifier(),
+        ];
+
+        $this->events->publish('note.added', $payload);
+
+        $this->audit->record(
+            actionKey: 'conversation.note_added',
+            entity: 'message',
+            entityId: $note->identifier(),
+            actorType: AuditActor::Staff,
+            actorId: $author->identifier(),
+            payload: [
+                'conversation_id' => $conversation->identifier(),
+                'message_id' => $note->identifier(),
+            ],
+        );
+
+        foreach ($this->mentionedUserIds($body) as $mentionedId) {
+            $this->events->publish('note.mentioned', $payload + ['mentioned_user_id' => $mentionedId]);
+        }
+
+        return $note;
     }
 
     /**

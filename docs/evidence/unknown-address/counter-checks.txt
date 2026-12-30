@@ -27,3 +27,5 @@ reactivateField        without its lookup   1 failed, 1 passed
 updateForm             without its lookup   1 failed, 1 passed
 publishForm            without its lookup   1 failed, 1 passed
 26 of 26 red
+
+The same 26 doors, on the state with #60 and #61: one line of the C-10 metric for each refused request, and 404 also when the log cannot be written.
