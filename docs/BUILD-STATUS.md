@@ -984,24 +984,26 @@ Events can arrive late, twice or in another order (C-09). These consumers now as
 
 | Consumer | When its event comes late |
 |---|---|
-| `SlaLifecycleConsumer` | the clocks end the same as in the right order; only the ticket's present priority counts; one change of a ticket's clocks at a time (an advisory lock per ticket) |
-| `TicketTransferredRouter` | routes only when the ticket is still in that department; keeps the queue that the transfer named; no transfer event takes a ticket out of the gambling-help queue (N-11) |
-| `RescueConsumer` | the newest loss or return of the agent decides |
+| `SlaLifecycleConsumer` | a late event starts no clock for what is answered, and only the ticket's present priority counts; one change of a ticket's clocks at a time (an advisory lock per ticket) |
+| `TicketTransferredRouter` | routes only when the ticket is still in that department; the event says which queue the transfer named (`named_queue_id`, may be missing), and that queue is kept while the ticket lies there; without one the order of Doc 11 FR-08 decides; no transfer event takes a ticket out of the gambling-help queue (N-11) |
+| `RescueConsumer` | whether the agent is lost now decides, and since when (their status row, the rule of #92) |
 | `TicketResolvedSms` | is sent only while the ticket is resolved |
 | `HealthIndicatorConsumer`, `ChannelHealthConsumer` | the newest change of a channel decides what the inbox light and the widget's Health tab show |
 | `ListProjectorConsumer`, bells only | "assigned to you" and "the reply window closes" ring only while they are true |
 | `AiOutcomeEnrichmentConsumer` | the newest of resolved and reopened decides |
 
 Such an event writes one log line, `outbox.event_overtaken` (ids only). No setting, no migration, no event ledger.
-"Not spam", reopen and unmerge in a chat that has a newer open ticket answer 422 with the existing sentence, and the page shows it.
+"Not spam", reopen, unmerge and "Open" in a chat that has a newer open ticket answer 422 with the existing sentence, and the page shows it.
 
-**Proof.** 48 PHP tests and one browser test fail on the code before and pass now (`LateSlaEventTest`, `LateRoutingEventTest`,
+**Proof.** 49 PHP tests and one browser test fail on the code before and pass now (`LateSlaEventTest`, `LateRoutingEventTest`,
 `LateBellTest`, `LateOutcomeTest`, new cases in five other files). Each guard was taken out once and a test turned red. Full suite in this session, after
-joining main at `d1aa6f32`: 4,175 listed, 4,162 passed, 13 skipped; `make gates` 17 of 17. A run before it had one red, a
+joining main at `3dac9734` and #92 at `f8acd2ad`: 4,265 listed, 4,252 passed, 13 skipped; `make gates` 17 of 17. An earlier run had one red, a
 Redis test that read the count file of an earlier test: its helper removes such files first now.
 
-**Known limits.** An SMS that already waits for the end of the quiet hours is not looked at again. Other refusals of the three
-buttons still only reload the page.
+**Known limits.** An SMS that already waits for the end of the quiet hours is not looked at again. Other refusals of these
+buttons still only reload the page. The queue that a transfer named is not kept when the ticket had a holder who lost it with the
+transfer, or when its first routing runs after the transfer: those runs do not know the name. The clocks of a ticket that ends
+resolved can differ from those of the right order.
 
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
