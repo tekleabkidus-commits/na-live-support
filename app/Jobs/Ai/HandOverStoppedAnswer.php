@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Jobs\Ai;
 
+use App\Domain\Ai\Chatbot\HandoffDecision;
+use App\Domain\Ai\Chatbot\HandoffOvertaken;
 use App\Domain\Ai\KillSwitch\WaitingAnswers;
-use App\Domain\Ai\Pipeline\RouteExecutor;
 use App\Domain\Conversations\Inbound\MessageTurnLock;
 use App\Jobs\OutboxConsumer;
+use App\Models\Conversation;
 use App\Models\Message;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -16,8 +18,8 @@ use Throwable;
 /**
  * Doc 09 FR-18: the chatbot was switched off while its answer waited in the sending line, and the
  * lane worker did not send it. The customer still waits for somebody, so they go where a message
- * that arrives after the switch goes: `handoff_path`, through the same RouteExecutor, with the
- * hand-over text and one ticket.
+ * that arrives after the switch goes (`handoff_path`): HandoffDecision, with the hand-over text and
+ * one ticket.
  *
  * It listens to message.canceled and message.failed and acts only on WaitingAnswers::STOPPED.
  *
@@ -25,7 +27,7 @@ use Throwable;
  * was handed over before, or a person answered (here or on the phone). GAMBLING HELP GOES FIRST
  * (N-11): a chat has one open ticket, and it must be that one. So while the customer's newest message is
  * not decided yet this job waits, and when a later message was decided `rg_override` it leaves
- * the customer to RgOverride.
+ * the customer to RgOverride. It looks before the summary is written and again right before the ticket.
  *
  * IDEMPOTENT (C-09): under the customer message's turn lock it looks before it acts, and the
  * hand-over writes its ticket, text and rows in one transaction, the ticket under `handoff:<decision>`.
@@ -40,9 +42,15 @@ final class HandOverStoppedAnswer extends OutboxConsumer
 
     private const LOOK_AGAIN_SECONDS = 10;
 
+    private const GO = 'go';
+
+    private const WAIT = 'wait';
+
+    private const DONE = 'done';
+
     /** The customer's message the answer was for: the decision names it; without that row, the last one before the answer. */
     private const ASKED = <<<'SQL'
-        SELECT m.id, m.created_at::text AS written, coalesce(d.language, m.language, 'en') AS language, d.response_payload AS decided
+        SELECT m.id, m.created_at::text AS written, coalesce(d.language, m.language, 'en') AS language, d.response_payload AS decided, d.id IS NOT NULL AS known
           FROM messages m
           JOIN conversations c ON c.id = m.conversation_id AND c.state = 'active'
           JOIN customers cu ON cu.id = c.customer_id AND NOT cu.blocked
@@ -64,18 +72,24 @@ final class HandOverStoppedAnswer extends OutboxConsumer
                           AND r.action = 'rg_override' AND r.created_at > CAST(:written AS timestamptz)) AS yes
         SQL;
 
-    /** The customer wrote again and the door has not decided about it: it can be about gambling. */
+    /**
+     * The customer wrote again and the door has not decided about it: it can be about gambling.
+     * Without the decision's row (it can be late) nobody knows which message the answer was for, so for
+     * a minute an undecided one counts as well when it is the message we found.
+     */
     private const UNDECIDED = <<<'SQL'
         SELECT 1
           FROM (SELECT n.id, n.created_at FROM messages n
                  WHERE n.conversation_id = :conversation AND n.direction = 'in' AND n.author_type = 'customer'
-                   AND NOT n.quarantined AND n.deleted_at IS NULL AND n.created_at > CAST(:written AS timestamptz)
+                   AND NOT n.quarantined AND n.deleted_at IS NULL
+                   AND (n.created_at > CAST(:written AS timestamptz)
+                        OR (NOT CAST(:known AS boolean) AND n.created_at = CAST(:written AS timestamptz) AND n.created_at > now() - interval '60 seconds'))
                  ORDER BY n.created_at DESC, n.id DESC LIMIT 1) n
          WHERE NOT EXISTS (SELECT 1 FROM ai_decisions d WHERE d.message_id = n.id AND d.task = 'classify_message'
                               AND d.request_payload->'refresh' IS NULL AND d.created_at > n.created_at - interval '5 minutes')
         SQL;
 
-    public function handle(RouteExecutor $executor, WaitingAnswers $answers): void
+    public function handle(HandoffDecision $handoffs, WaitingAnswers $answers): void
     {
         /** @var string|null $payload */
         $payload = DB::table('events')->where('id', $this->eventId)->value('payload');
@@ -91,22 +105,17 @@ final class HandOverStoppedAnswer extends OutboxConsumer
         }
 
         $conversationId = (string) $answer->conversation_id;
-        /** @var object{id: string, written: string, language: string, decided: ?string}|null $asked */
+        /** @var object{id: string, written: string, language: string, decided: ?string, known: bool}|null $asked */
         $asked = DB::selectOne(self::ASKED, ['decision' => $decisionId, 'conversation' => $conversationId, 'answered' => $answer->getRawOriginal('created_at')]);
         if ($asked === null) {
             return; // the chat is closed or blocked, or this is an old story
         }
 
         $waits = false;
-        $ran = MessageTurnLock::run($asked->id, function () use ($executor, $decisionId, $conversationId, $asked, &$waits): void {
-            /** @var object{yes: bool} $lookedAfter */
-            $lookedAfter = DB::selectOne(self::LOOKED_AFTER, ['conversation' => $conversationId, 'key' => 'handoff:'.$decisionId, 'written' => $asked->written]);
-            if ($lookedAfter->yes) {
-                return;
-            }
-
-            if (DB::select(self::UNDECIDED, ['conversation' => $conversationId, 'written' => $asked->written]) !== []) {
-                $waits = true;
+        $ran = MessageTurnLock::run($asked->id, function () use ($handoffs, $decisionId, $conversationId, $asked, &$waits): void {
+            $look = $this->look($conversationId, $decisionId, $asked);
+            if ($look !== self::GO) {
+                $waits = $look === self::WAIT;
 
                 return;
             }
@@ -120,12 +129,32 @@ final class HandOverStoppedAnswer extends OutboxConsumer
                 }
             }
 
-            $executor->execute('handoff_path', $decisionId, $conversationId, $asked->id, $asked->language, $classification);
+            try {
+                // The door's handoff_path (RouteDispatcher), with a second look after the summary.
+                $handoffs->handoff('low_confidence', $decisionId, Conversation::query()->findOrFail($conversationId), $asked->id, $asked->language, $classification,
+                    beforeTheTicket: fn () => $this->look($conversationId, $decisionId, $asked) === self::GO ? null : throw new HandoffOvertaken);
+            } catch (HandoffOvertaken) {
+                $waits = true;
+            }
         });
 
         if (($waits || ! $ran) && $this->job !== null) {
             $this->release(self::LOOK_AGAIN_SECONDS);
         }
+    }
+
+    /** @param  object{id: string, written: string, language: string, decided: ?string, known: bool}  $asked */
+    private function look(string $conversationId, string $decisionId, object $asked): string
+    {
+        /** @var object{yes: bool} $lookedAfter */
+        $lookedAfter = DB::selectOne(self::LOOKED_AFTER, ['conversation' => $conversationId, 'key' => 'handoff:'.$decisionId, 'written' => $asked->written]);
+        if ($lookedAfter->yes) {
+            return self::DONE;
+        }
+
+        $undecided = DB::select(self::UNDECIDED, ['conversation' => $conversationId, 'written' => $asked->written, 'known' => $asked->known ? 'true' : 'false']);
+
+        return $undecided === [] ? self::GO : self::WAIT;
     }
 
     /**

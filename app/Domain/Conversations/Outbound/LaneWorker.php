@@ -331,20 +331,26 @@ final class LaneWorker
     }
 
     /**
-     * An earlier part will not be sent on its own. Canceled, or stopped by the chatbot's switch:
-     * the rest is canceled with it.
+     * An earlier part will not be sent on its own. Canceled: the rest is canceled with it.
      * Failed: the lane holds, up to FR-15's cap, for somebody to press retry; after that the
      * later parts LEAVE the lane, still `queued`, so newer replies can go. RetryOutbound
      * brings them back. They never go out with a hole in the text.
      */
     private function waitBehind(string $conversationId, Message $earlier, Message $head, CarbonImmutable $now): bool
     {
-        if ($earlier->delivery_state === DeliveryState::Canceled->value || ($earlier->delivery_error['reason'] ?? null) === WaitingAnswers::STOPPED) {
+        if ($earlier->delivery_state === DeliveryState::Canceled->value) {
             $this->machine->transition(
                 $head,
                 $head->delivery_state === DeliveryState::Queued->value ? DeliveryState::Canceled : DeliveryState::FailedFinal,
                 reason: 'earlier_part_canceled',
             );
+            $this->lanes->remove($conversationId, $head->identifier());
+
+            return false;
+        }
+
+        if (($earlier->delivery_error['reason'] ?? null) === WaitingAnswers::STOPPED) {
+            // Nobody has to press retry: the lane goes on at once, to the hand-over text behind it.
             $this->lanes->remove($conversationId, $head->identifier());
 
             return false;

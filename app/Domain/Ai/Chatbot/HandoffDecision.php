@@ -14,6 +14,7 @@ use App\Domain\Tickets\Creation\HandoffPacket;
 use App\Models\Conversation;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantContext;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Uid\UuidV7;
 use Throwable;
@@ -47,6 +48,8 @@ final class HandoffDecision
      * @param  array<string, mixed>  $classification
      * @param  list<string>  $kbShown
      * @param  array<string, mixed>|null  $formData
+     * @param  (Closure(): void)|null  $beforeTheTicket  the summary takes seconds; a caller that looked
+     *                                                   first can look again here, and throw to make nothing
      * @return array{ticket_id: string, decision_id: string}
      */
     public function handoff(
@@ -59,6 +62,7 @@ final class HandoffDecision
         array $kbShown = [],
         ?array $formData = null,
         bool $sendTemplate = true,
+        ?Closure $beforeTheTicket = null,
     ): array {
         if (! in_array($reason, ActionSchema::HANDOFF_REASONS, true)) {
             $reason = 'low_confidence';
@@ -67,7 +71,8 @@ final class HandoffDecision
         $summary = $this->summary($conversation, $language, $reason);
         $confidence = is_numeric($classification['confidence'] ?? null) ? max(0.0, min(1.0, (float) $classification['confidence'])) : 0.5;
 
-        return DB::transaction(function () use ($reason, $triggerDecisionId, $conversation, $messageId, $language, $classification, $kbShown, $formData, $sendTemplate, $summary, $confidence): array {
+        return DB::transaction(function () use ($reason, $triggerDecisionId, $conversation, $messageId, $language, $classification, $kbShown, $formData, $sendTemplate, $summary, $confidence, $beforeTheTicket): array {
+            $beforeTheTicket?->__invoke();
             $ticket = $this->handoff->create($conversation, new HandoffPacket(
                 summary: $summary,
                 intent: is_string($classification['intent'] ?? null) ? $classification['intent'] : 'other',
@@ -86,7 +91,7 @@ final class HandoffDecision
             if ($sendTemplate) {
                 $template = __('ai.handoff.template', ['queue_wait' => app(\App\Domain\Routing\Estimator\QueueWaitVariable::class)->forConversation($conversation->identifier(), $language)], $language);   // P-C4 (S11 step 8): [D11]'s live band phrase joins the template — bands only, never a count (SEC-05)
                 // FR-19a: even a handoff-first conversation hears the disclosure.
-                $this->outbound->compose($conversation, 'ai', null, 'text', $this->greeting->prefixIfFirst($conversation->identifier(), $language, is_string($template) ? $template : (string) __('ai.handoff.template', [], 'en')), 'handoff:'.$triggerDecisionId);
+                $this->outbound->compose($conversation, 'ai', null, 'text', $this->greeting->prefixIfFirst($conversation->identifier(), $language, is_string($template) ? $template : (string) __('ai.handoff.template', [], 'en'), fixed: true), 'handoff:'.$triggerDecisionId);
             }
 
             $decisionId = (string) new UuidV7;

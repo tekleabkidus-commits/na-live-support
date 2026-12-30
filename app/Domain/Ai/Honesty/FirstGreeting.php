@@ -23,22 +23,28 @@ final class FirstGreeting
         private readonly WaitingAnswers $answers,
     ) {}
 
-    public function prefixIfFirst(string $conversationId, string $language, string $text): string
+    /**
+     * @param  bool  $fixed  a text that no switch stops (WaitingAnswers): it can overtake a generated
+     *                       answer that still waits, so it does not count on that one's greeting
+     */
+    public function prefixIfFirst(string $conversationId, string $language, string $text, bool $fixed = false): string
     {
-        return $this->hasSpoken($conversationId) ? $text : $this->disclosure->greeting($language)."\n\n".$text;
+        return $this->hasSpoken($conversationId, $fixed) ? $text : $this->disclosure->greeting($language)."\n\n".$text;
     }
 
     /**
-     * Did the customer hear the assistant, or will they? A text that was canceled or failed for good
-     * told them nothing, and an answer that waits while the chatbot is switched off will not go
-     * out. If in doubt the disclosure is said once more (N-08). Of a split text part 1 counts: it carries the greeting.
+     * Did the customer hear the assistant, or will they, before this text? A text that was canceled
+     * or failed for good told them nothing, and an answer that waits while the chatbot is switched
+     * off will not go out. If in doubt the disclosure is said once more (N-08). Of a split text part 1
+     * counts: it carries the greeting.
      */
-    private function hasSpoken(string $conversationId): bool
+    private function hasSpoken(string $conversationId, bool $fixed): bool
     {
+        $arrived = [DeliveryState::Sent->value, DeliveryState::Delivered->value];
         $texts = Message::query()->where('conversation_id', $conversationId)->where('direction', 'out')->where('author_type', 'ai')
             ->whereNotIn('delivery_state', [DeliveryState::Canceled->value, DeliveryState::FailedFinal->value])
             ->whereRaw("coalesce(channel_meta->'split'->>'index', '1') = '1'");
-        if ((clone $texts)->whereNotIn('delivery_state', [DeliveryState::Queued->value, DeliveryState::FailedRetryable->value])->exists()) {
+        if ((clone $texts)->whereIn('delivery_state', $arrived)->exists()) {
             return true;
         }
 
@@ -48,6 +54,7 @@ final class FirstGreeting
         }
         $conversation = Conversation::query()->findOrFail($conversationId);
 
-        return $waiting->contains(fn (Message $text): bool => ! $this->answers->stops($text, $conversation));
+        return $waiting->contains(fn (Message $text): bool => $this->answers->decisionOf($text) === null
+            || (! $fixed && ! $this->answers->stops($text, $conversation)));
     }
 }

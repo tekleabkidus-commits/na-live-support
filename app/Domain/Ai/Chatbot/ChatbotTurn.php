@@ -137,7 +137,7 @@ final class ChatbotTurn
                 return $this->handoffOut('blocked_topic_persistence', $classificationDecisionId, $conversation, $messageId, $language, $classification);
             }
             $template = __('ai.deflection.template', [], $language);
-            $this->outbound->compose($conversation, 'ai', null, 'text', $this->greeting->prefixIfFirst($conversationId, $language, is_string($template) ? $template : (string) __('ai.deflection.template', [], 'en')), 'deflect:'.$classificationDecisionId);
+            $this->outbound->compose($conversation, 'ai', null, 'text', $this->greeting->prefixIfFirst($conversationId, $language, is_string($template) ? $template : (string) __('ai.deflection.template', [], 'en'), fixed: true), 'deflect:'.$classificationDecisionId);
 
             return $this->recordOnly($classificationDecisionId, $conversation, $messageId, $language, $classification, 'deflect', ['blocked_topic' => $topic]);
         }
@@ -148,7 +148,7 @@ final class ChatbotTurn
             // and the record enables it) — the capability template (English
             // fallback) + unsupported_language handoff.
             $template = __('ai.unsupported_language.template', [], 'en');
-            $this->outbound->compose($conversation, 'ai', null, 'text', $this->greeting->prefixIfFirst($conversationId, 'en', (string) $template), 'unsupported:'.$classificationDecisionId);
+            $this->outbound->compose($conversation, 'ai', null, 'text', $this->greeting->prefixIfFirst($conversationId, 'en', (string) $template, fixed: true), 'unsupported:'.$classificationDecisionId);
 
             return $this->handoffOut('unsupported_language', $classificationDecisionId, $conversation, $messageId, $language, $classification, sendTemplate: false);
         }

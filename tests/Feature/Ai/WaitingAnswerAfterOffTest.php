@@ -12,6 +12,9 @@ use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
 use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Pipeline\InboundClassification;
+use App\Domain\Ai\Pipeline\NullRouteExecutor;
+use App\Domain\Ai\Pipeline\RouteDispatcher;
+use App\Domain\Ai\Pipeline\RouteExecutor;
 use App\Domain\Ai\Providers\ProviderDriver;
 use App\Domain\Ai\Providers\ProviderRegistry;
 use App\Domain\Ai\Providers\ProviderResponse;
@@ -87,6 +90,9 @@ final class WaitingDriver implements ProviderDriver
     /** @var (Closure(): void)|null what happens while it is asked (never for the classification) */
     public ?Closure $during = null;
 
+    /** @var (Closure(): void)|null what happens while the hand-over's summary is written */
+    public ?Closure $duringSummary = null;
+
     public function complete(array $payload): ProviderResponse
     {
         app(FixturesOnlyEgress::class)->assertAllowed($payload);
@@ -100,6 +106,8 @@ final class WaitingDriver implements ProviderDriver
 
             return new ProviderResponse($this->action, 10, 10);
         }
+
+        $this->duringSummary?->__invoke();
 
         return new ProviderResponse('One. Two. Three.', 10, 10);
     }
@@ -159,11 +167,19 @@ function waitingText(Conversation $conversation, string $key, string $body): Mes
     return $message;
 }
 
-/** The customer writes; the real door decides, answers or hands over. */
-function waitingCustomerWrites(string $tenantId, Conversation $conversation, string $body = '[FIXTURE] it works again'): string
+/** The customer's message is there; nobody has decided about it. */
+function waitingCustomerMessage(string $tenantId, Conversation $conversation, string $body, string $language = 'en'): string
 {
     $id = (string) Str::uuid7();
-    DB::table('messages')->insert(['id' => $id, 'tenant_id' => $tenantId, 'conversation_id' => $conversation->identifier(), 'direction' => 'in', 'author_type' => 'customer', 'author_id' => $conversation->customer_id, 'kind' => 'text', 'body' => $body, 'language' => 'en']);
+    DB::table('messages')->insert(['id' => $id, 'tenant_id' => $tenantId, 'conversation_id' => $conversation->identifier(), 'direction' => 'in', 'author_type' => 'customer', 'author_id' => $conversation->customer_id, 'kind' => 'text', 'body' => $body, 'language' => $language]);
+
+    return $id;
+}
+
+/** The customer writes; the real door decides, answers or hands over. */
+function waitingCustomerWrites(string $tenantId, Conversation $conversation, string $body = '[FIXTURE] it works again', string $language = 'en'): string
+{
+    $id = waitingCustomerMessage($tenantId, $conversation, $body, $language);
     $eventId = (string) Str::uuid7();
     DB::table('events')->insert(['id' => $eventId, 'tenant_id' => $tenantId, 'name' => 'message.received', 'payload' => json_encode(['tenant_id' => $tenantId, 'message_id' => $id, 'conversation_id' => $conversation->identifier(), 'customer_id' => $conversation->customer_id, 'kind' => 'text'])]);
     (new ClassifyInboundMessage($eventId))->handle(app(InboundClassification::class));
@@ -296,8 +312,17 @@ it('a long answer that is half out: the rest stays back, all of it, and nothing 
     waitingLane($now->addSeconds(1));
 
     expect($channel->arrived())->toBe($tried ? ['[FIXTURE] part 1', '[FIXTURE] part 2', '[FIXTURE] by a person'] : ['[FIXTURE] part 1', '[FIXTURE] by a person'])
-        ->and(waitingStates($conversation))->toBe(['sent', ($tried ? 'failed_final' : 'canceled').' ai_switched_off', 'canceled', 'sent'])
-        ->and(DB::table('outbox')->where('name', 'conversation.lane_skipped')->count())->toBe(0);
+        ->and(waitingStates($conversation))->toBe(['sent', ...($tried ? ['failed_final ai_switched_off', 'queued'] : ['canceled ai_switched_off', 'canceled']), 'sent'])
+        ->and(DB::table('outbox')->where('name', 'conversation.lane_skipped')->count())->toBe(0)
+        ->and(app(OutboundLanes::class)->entries($conversation->identifier()))->toBe([]);
+    if ($tried) {
+        // ON again, and somebody presses "Send again": the text goes on where it stopped, without a hole.
+        waitingFlip(false);
+        app(RetryOutbound::class)->retry($conversation, Message::query()->where('delivery_state', 'failed_final')->sole(), ticketActor(['tickets.reply']));
+        bindTenant($tenantId);
+        waitingLane($now->addSeconds(1));
+        expect(array_slice($channel->arrived(), -2))->toBe(['[FIXTURE] part 2', '[FIXTURE] part 3']);
+    }
 })->with(['part 2 never tried' => false, 'part 2 tried once' => true]);
 
 it('an answer that lost its place in the line comes back into it and is stopped there (LaneRepair)', function (): void {
@@ -399,16 +424,32 @@ it('N-08: the disclosure is said again when the first words never arrived, or wi
     expect(waitingStates($conversation))->toBe(['canceled ai_switched_off', 'canceled'])->and($first())->toBeTrue('it was stopped');
     waitingFlip(false);
 
-    waitingText($conversation, 'answer:018f6b2e-0000-7000-8000-00000000a0f1', '[FIXTURE] blocked');
+    waitingText($conversation, 'answer:018f6b2e-0000-7000-8000-00000000a0f1', '[FIXTURE] blocked|[FIXTURE] part 2, which waits behind it');
     $channel->scriptResult(SendResult::failed(new AdapterError(DeliveryFailureReason::BlockedByUser)));
     waitingLane($now, 0);
-    expect($first())->toBeTrue('it failed for good');
+    expect($first())->toBeTrue('part 1, with the greeting, failed for good');
 
     waitingText($conversation, 'answer:018f6b2e-0000-7000-8000-00000000a0f2', '[FIXTURE] arrived');
-    waitingLane($now, 0);
+    waitingLane($now->addMinutes(11), 2); // the line goes on after ten minutes
     waitingFlip(true);
     expect($first())->toBeFalse('the customer has read it');
 });
+
+it('N-08: a fixed text that was written behind the waiting first answer, before the OFF, still brings the disclosure', function (string $says, string $language, string $first): void {
+    [$tenantId, $conversation, $channel, $driver] = waitingScene();
+    waitingText($conversation, 'answer:'.WAITING_ID, '[FIXTURE] a generated answer');
+    $driver->action = '{"action":"handoff","reason":"customer_request"}';
+    waitingCustomerWrites($tenantId, $conversation, $says, $language);
+    expect(waitingStates($conversation))->toBe(['queued', 'queued']);
+    waitingFlip(true);
+    waitingLane(CarbonImmutable::now('UTC'));
+
+    expect($channel->arrived()[0])->toStartWith(app(Disclosure::class)->greeting('en'))->toContain(mb_substr((string) __($first, [], 'en'), 0, 20));
+})->with([
+    'the hand-over' => ['[FIXTURE] I want a person', 'en', 'ai.handoff.template'],
+    'a blocked topic' => ['[FIXTURE] what should I bet on?', 'en', 'ai.deflection.template'],
+    'a language it does not speak' => ['[FIXTURE] bonjour', 'fr', 'ai.unsupported_language.template'],
+]);
 
 it('a long answer of which part 1 is out, or one that was tried: the customer is handed over as well', function (): void {
     [$tenantId, $conversation, $channel, $driver] = waitingScene();
@@ -445,9 +486,7 @@ it('N-10/N-11: gambling help at the same moment wins — its own text and ticket
     waitingStoppedTurn($tenantId, $conversation, relay: false);
     $driver->rgRisk = 0.95;
     if ($eventFirst) {
-        // The sentence is there, nobody has decided about it yet.
-        $id = (string) Str::uuid7();
-        DB::table('messages')->insert(['id' => $id, 'tenant_id' => $tenantId, 'conversation_id' => $conversation->identifier(), 'direction' => 'in', 'author_type' => 'customer', 'author_id' => $conversation->customer_id, 'kind' => 'text', 'body' => '[FIXTURE] I cannot stop playing', 'language' => 'en']);
+        $id = waitingCustomerMessage($tenantId, $conversation, '[FIXTURE] I cannot stop playing');
         $looks = (new HandOverStoppedAnswer(relayOutboxRow('message.canceled')))->withFakeQueueInteractions();
         app()->call([$looks, 'handle']);
         $looks->assertReleased(10);
@@ -464,23 +503,59 @@ it('N-10/N-11: gambling help at the same moment wins — its own text and ticket
         ->and(DB::table('tickets')->where('conversation_id', $conversation->identifier())->pluck('idempotency_key')->map(static fn ($key): string => mb_substr((string) $key, 0, 3))->all())->toBe(['rg:']);
 })->with(['the sentence is decided first' => false, 'the stopped answer is looked at first' => true]);
 
-it('the hand-over needs no stored decision (that row has a job of its own, which can be late or lost)', function (): void {
-    [$tenantId, $conversation] = waitingScene();
+it('N-11: gambling help that is decided and has no ticket YET keeps its place', function (): void {
+    [$tenantId, $conversation, , $driver] = waitingScene();
     waitingStoppedTurn($tenantId, $conversation, relay: false);
-    DB::table('messages')->where('conversation_id', $conversation->identifier())->where('client_idempotency_key', 'like', 'resolve:%')->update(['client_idempotency_key' => 'resolve:'.WAITING_ID]);
+    $driver->rgRisk = 0.95;
+    app()->bind(RouteExecutor::class, NullRouteExecutor::class); // its worker stops right after the decision
+    waitingCustomerWrites($tenantId, $conversation, '[FIXTURE] I cannot stop playing');
+    app()->bind(RouteExecutor::class, RouteDispatcher::class);
     waitingRelay('message.canceled');
 
-    expect(waitingTickets($conversation))->toBe(1);
+    expect(DB::table('ai_decisions')->where('conversation_id', $conversation->identifier())->where('action', 'rg_override')->count())->toBe(1)
+        ->and(waitingTickets($conversation))->toBe(0);
 });
 
-it('a reply that was canceled or failed for another reason hands nobody over', function (): void {
-    [, $conversation, $channel] = waitingScene();
-    waitingText($conversation, 'answer:'.WAITING_ID, '[FIXTURE] a generated answer');
+it('the row of the decision can be late or lost: a young message waits for it (it can be about gambling), an older one is handed over without it', function (string $ago, int $tickets): void {
+    [$tenantId, $conversation] = waitingScene();
+    commitFixtures(); // the time of a message is the database's own; only the platform can set it
+    bindTenant($tenantId);
+    try {
+        // The last message before the answer is one that nobody has decided about, and the answer names an unknown decision.
+        $id = waitingCustomerMessage($tenantId, $conversation, '[FIXTURE] I cannot stop playing');
+        asPlatformWorker(fn () => DB::connection('pgsql_platform')->update('UPDATE messages SET created_at = clock_timestamp() - CAST(? AS interval) WHERE id = ?', [$ago, $id]));
+        bindTenant($tenantId);
+        waitingText($conversation, 'answer:'.WAITING_ID, '[FIXTURE] a generated answer');
+        waitingFlip(true);
+        waitingLane(CarbonImmutable::now('UTC'));
+        $job = (new HandOverStoppedAnswer(relayOutboxRow('message.canceled')))->withFakeQueueInteractions();
+        app()->call([$job, 'handle']);
+
+        expect(waitingTickets($conversation))->toBe($tickets)->and($job->job->isReleased())->toBe($tickets === 0);
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+})->with(['young' => ['5 seconds', 0], 'two minutes old' => ['2 minutes', 1]]);
+
+it('N-11: the sentence about gambling comes while the summary is written: no ticket is made that would take its place', function (): void {
+    [$tenantId, $conversation, , $driver] = waitingScene();
+    waitingStoppedTurn($tenantId, $conversation, relay: false);
+    $driver->duringSummary = fn () => waitingCustomerMessage($tenantId, $conversation, '[FIXTURE] I cannot stop playing');
+    $job = (new HandOverStoppedAnswer(relayOutboxRow('message.canceled')))->withFakeQueueInteractions();
+    app()->call([$job, 'handle']);
+    $job->assertReleased(10);
+
+    expect(waitingTickets($conversation))->toBe(0)->and(waitingStates($conversation))->toBe(['canceled ai_switched_off']);
+});
+
+it('an answer that failed for another reason hands nobody over', function (): void {
+    [$tenantId, $conversation, $channel] = waitingScene();
+    waitingCustomerWrites($tenantId, $conversation);
     $channel->scriptResult(SendResult::failed(new AdapterError(DeliveryFailureReason::BlockedByUser)));
     waitingLane(CarbonImmutable::now('UTC'));
     waitingRelay('message.failed');
 
-    expect(waitingTickets($conversation))->toBe(0);
+    expect(waitingStates($conversation))->toBe(['failed_final blocked_by_user'])->and(waitingTickets($conversation))->toBe(0);
 });
 
 it('a hand-over that cannot be done is said out loud, with the message and no word of the customer', function (): void {
