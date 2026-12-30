@@ -121,9 +121,13 @@ final class RlsSession
     }
 
     /**
-     * Give the session up, without a word to the database. A session that is gone names nobody, and the
-     * next query makes a new one. A transaction that was left open in it ends there, and the
-     * framework forgets what was to be done after its commit.
+     * Give the session up. A session that is gone names nobody, and the next query makes a new one. A
+     * transaction that was left open in it ends there, and the framework forgets what was to be done after
+     * its commit.
+     *
+     * Without a transaction the database is not asked anything. WITH one it is: PHP sends ROLLBACK before it
+     * drops the connection, and waits for the answer. When the database says nothing, that wait has no limit of
+     * its own; it happens once, in the first request after the one that left the transaction open.
      */
     public function giveUp(Connection $connection): void
     {

@@ -218,6 +218,44 @@ it('T-05: the page that says "the web server answers" does not wait for a databa
     }
 })->with(['a good end' => ['commit-and-end'], 'no end: it failed after its first piece' => ['fails-after-the-first-piece']]);
 
+it('T-05, the limit of it: with a transaction left open, the next request waits for as long as the database says nothing, once', function (): void {
+    $port = random_int(34001, 36000);
+    $cutFile = sys_get_temp_dir().'/web-database-'.$port;
+    $db = config('database.connections.pgsql');
+    $forwarder = new Process([PHP_BINARY, base_path('tests/Support/Network/tcp-relay.php'), (string) $port, (string) $db['host'], (string) $db['port'], $cutFile]);
+    $forwarder->setTimeout(120)->start();
+    $forwarder->waitUntil(static fn (string $type, string $said): bool => str_contains($said, 'listening'));
+
+    try {
+        onARealWebWorker(function (Closure $ask, string $a, string $b, int $web) use ($cutFile): void {
+            $up = static function () use ($web): float {
+                $began = hrtime(true);
+                expect(Http::timeout(60)->withHeaders(['X-Forwarded-Proto' => 'https'])->get("http://127.0.0.1:{$web}/octane-worker.php/up")->status())->toBe(200);
+
+                return (hrtime(true) - $began) / 1e9;
+            };
+            $ask('left-open', ['a' => $a]);
+            touch($cutFile.'.hold');
+            usleep(300_000);
+            $speaksAgain = new Process(['sh', '-c', 'sleep 4; rm -f "$0"', $cutFile.'.hold']);
+            $speaksAgain->start();
+            // To drop a connection with an open transaction, PHP sends ROLLBACK and waits for the answer.
+            expect($up())->toBeGreaterThan(3.0)->toBeLessThan(15.0);
+            $speaksAgain->wait();
+
+            touch($cutFile.'.hold');
+            usleep(300_000);
+            expect($up())->toBeLessThan(2.0); // it was given up: nobody waits for it again
+            unlink($cutFile.'.hold');
+        }, ['DB_HOST' => '127.0.0.1', 'DB_PORT' => (string) $port]);
+    } finally {
+        $forwarder->stop(0);
+        foreach (glob($cutFile.'*') ?: [] as $file) {
+            unlink($file);
+        }
+    }
+});
+
 it('N-01: only RlsSession writes the company of a session, so it knows which session may name one', function (): void {
     $writers = [];
     foreach (Illuminate\Support\Facades\File::allFiles(app_path()) as $file) {
