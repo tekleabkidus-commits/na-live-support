@@ -26,6 +26,40 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — THE AI DECISION LOG FOLLOWS THE VIEWER'S SCOPE; THE SEARCH HEARS AN UNMERGE (2026-12-30; Doc 03 FR-03, Doc 08 BR-03 / SEC-02, Doc 09 FR-11 / FR-20, Doc 06 FR-20; ADR 0040 points 10 and 11)
+
+```
+BUILT:        app/Domain/Ai/DecisionLog/DecisionLogScope.php — one rule for the rows of the AI decision log, inside the
+              query. Below the tickets scope All: the rows about conversations and tickets in the viewer's scope. Without
+              the RG key: a responsible-gaming case is absent as a whole, from the message that caused it to the end of
+              its ticket. Used by the list and its number, the simulation's list of changed outcomes and the supervisor
+              alerts; the quality tabs and the article drafts stay company-wide and use the second part.
+              A sentiment alert names the message that caused it.
+              app/Jobs/Customers/CustomerSearchIndexer.php hears ticket.unmerged.
+              One corrected and one new text (en + am; the Amharic waits for a native review).
+              Rulings: docs/ANSWERS-FROM-DOC-AUTHOR.md. No new dependency, setting, permission key, audit action, migration.
+PROVEN:       tests/Security/DecisionLogScopeTest.php (new), SupervisorPageScopeTest.php, CustomerSearchIndexerTest.php:
+              red first, then green. 31 parts of the new code were broken one by one: each time a test turned red.
+              RgOverrideAlwaysLandsTest.php: one scene more for its merge test.
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts), on main
+              9485c10b: 3,587 passed, 12 skipped, 1 failed = 3,600 run, the same as listed. The failed one was a new test
+              of this change that still used an older answer of the override; the test was corrected.
+              Then joined with main 365464cf: the touched groups (Security, Contract, Isolation; Ai, Kb, Customers,
+              Routing, Automation, Tickets): 1,758 passed, 8 skipped, 0 failed. Browser: supervisor-scope,
+              f1-b8 and ai-backoffice: 35 passed.
+              PHPStan (max): no errors. Pint, ESLint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates
+              on the host after a build). No gate file changed.
+              Not run here: the other browser files and the 3 soak tests.
+              Two existing tests were changed: SupervisorPageScopeTest, "the topic of an RG alert is told only to a person
+              with the RG key" (the alert is now absent for the others, so the test asks for that), and the merge test
+              of RgOverrideAlwaysLandsTest (one scene more; it asks everything it asked before).
+NOT DONE:     further points are decided separately.
+BLOCKERS:     none.
+RISKS:        At least one person needs the RG key, or the alerts of such a case are on nobody's page. Below the tickets
+              scope All the log does not show the chats that the bot answered without a ticket.
+NEXT SESSION: decided by the lead session.
+```
+
 ## REPAIR — A DECIDED RESPONSIBLE-GAMING OVERRIDE ALWAYS LANDS ITS FLAG AND ITS HELP TEXT (2026-12-30; Doc 09 FR-13 / BR-01 / AC-04, N-10, C-06, C-09, C-14; not a document close-out)
 
 ```
