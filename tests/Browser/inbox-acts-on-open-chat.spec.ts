@@ -333,6 +333,7 @@ async function copilotDoors(page: Page, holdPanel = false) {
             };
             return ofA && holdPanel ? answer(route, 'panel', json) : route.fulfill({ json });
         }
+        if (path.endsWith('/switch')) return route.fulfill({ json: { off: false } });
         if (path.endsWith('/draft')) return route.fulfill({ json: { request_id: 'r1' } });
         if (path.includes('/requests/')) {
             return answer(route, 'draft', { ...artifact, state: 'artifact', confidence: 0.9 });

@@ -6,6 +6,7 @@ namespace App\Jobs\Ai;
 
 use App\Domain\Ai\Concurrency\TenantSemaphore;
 use App\Domain\Ai\Copilot\CopilotPanel;
+use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
 use App\Models\Conversation;
 use App\Models\User;
 use App\Support\Tenancy\TenantAware;
@@ -49,6 +50,8 @@ final class CopilotPanelRefresh implements ShouldQueue
 
         try {
             $panel->refresh($user, $conversation);
+        } catch (SurfaceSwitchedOff) {
+            // FR-18: nothing to refresh, nothing failed — the panel's door says that it is off
         } finally {
             $semaphore->release();
         }

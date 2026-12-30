@@ -47,6 +47,7 @@ final class TelegramWindowSweep extends Command
                     $totals[$k] += $v;
                 }
             },
+            beforeEach: $this->stillAlone(...),
         );
 
         $this->info(sprintf('closing %d, expired %d, paused %d (FS-01)', $totals['closing'], $totals['expired'], $totals['paused']));

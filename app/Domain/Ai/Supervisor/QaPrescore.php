@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Domain\Ai\Supervisor;
 
 use App\Domain\Ai\Chatbot\ContextBuilder;
+use App\Domain\Ai\KillSwitch\KillSwitches;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Prompt\LayeredAssembly;
 use App\Support\Settings\SettingsRepository;
@@ -58,6 +60,7 @@ final class QaPrescore
             ->whereNotExists(function (\Illuminate\Database\Query\Builder $q): void {
                 $q->selectRaw('1')->from('ai_decisions')->whereColumn('ai_decisions.ticket_id', 'tickets.id')->where('ai_decisions.action', 'qa_prescore');
             })
+            ->whereRaw(KillSwitches::notStopped('supervisor', 'tickets.conversation_id')) // FR-18
             ->orderByRaw('md5(id::text)') // a stable pseudo-random sample, no app-side randomness
             ->limit($sample)
             ->get(['id', 'conversation_id', 'customer_id'])
@@ -102,7 +105,7 @@ final class QaPrescore
         $context = $this->contextBuilder->build($customerId, $language, $window);
         $assembled = $this->assembly->assemble('qa_prescore', sprintf(self::TEMPLATE, $rubricText), $context);
         $started = microtime(true);
-        $result = $this->orchestrator->execute('qa_prescore', $assembled['messages']);
+        $result = $this->orchestrator->execute('qa_prescore', $assembled['messages'], SwitchScope::conversationId('supervisor', $conversationId));
 
         $decoded = json_decode(trim((string) $result['response']->content), true);
         $score = is_array($decoded) && is_numeric($decoded['score'] ?? null) ? max(0, min(100, (int) $decoded['score'])) : null;

@@ -191,7 +191,13 @@ final class InboundClassification
                 ],
             )],
         ));
-        $this->decisions->flush();
+        if ($executeRoute && $route === 'rg_override') {
+            // This row is what a retry and the sweep read to finish a stopped override (FR-13), so
+            // it is stored before the override starts, not by a job of its own that can be lost.
+            $this->decisions->flushSync();
+        } else {
+            $this->decisions->flush();
+        }
 
         // The route EXECUTES through the seam its owning step implements
         // (step 7: rg_override; step 9: chatbot_turn + handoff_path;

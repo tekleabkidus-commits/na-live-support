@@ -7,6 +7,8 @@ namespace App\Jobs\Kb;
 use App\Domain\Ai\Copilot\DigitValidator;
 use App\Domain\Ai\DecisionLog\DecisionRecord;
 use App\Domain\Ai\DecisionLog\DecisionWriter;
+use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Prompt\LayeredAssembly;
 use App\Domain\Ai\Prompt\PiiRedaction;
@@ -102,7 +104,12 @@ final class KbTranslateVariantJob implements ShouldQueue
         $request = ['messages' => $assembled['messages'], 'masking_map' => $masked['map']];
 
         $started = microtime(true);
-        $result = $orchestrator->execute('translate', $assembled['messages']); // exhaustion/quota throw = the retry path
+        try {
+            // An article belongs to no channel: only the Copilot's all-channels switch stops this.
+            $result = $orchestrator->execute('translate', $assembled['messages'], SwitchScope::wholeCompany('copilot')); // exhaustion/quota throw = the retry path
+        } catch (SurfaceSwitchedOff) {
+            return; // FR-18: the draft stays as it is, and nothing failed
+        }
         $output = $redaction->unmask(trim((string) $result['response']->content), $masked['values']);
         $translated = self::parse($output, array_keys($texts));
         $sourceJoined = implode("\n", array_values($texts));

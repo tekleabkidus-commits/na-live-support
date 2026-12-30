@@ -9,6 +9,7 @@ use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
 use App\Support\Tenancy\TenantResolver;
 use Closure;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
@@ -65,14 +66,15 @@ final class BindTenantContextToJob
         $priorCorrelationId = $priorTenantId !== null ? $context->correlationId() : null;
 
         $context->clear();
-        $context->bind(
-            $resolved->tenantId,
-            $resolved->source,
-            is_string($correlationId) ? $correlationId : null,
-        );
-        $rls->set($resolved->tenantId);
 
         try {
+            $context->bind(
+                $resolved->tenantId,
+                $resolved->source,
+                is_string($correlationId) ? $correlationId : null,
+            );
+            $rls->set($resolved->tenantId);
+
             return $next($job);
         } finally {
             // A worker process handles job after job on one connection — the same reuse hazard
@@ -80,11 +82,20 @@ final class BindTenantContextToJob
             // hand its tenant to the next one. A-35: the caller's own binding, when one existed
             // (the sync driver runs jobs inline in the dispatcher's process), is RESTORED, not
             // destroyed — the job's binding is what gets cleared.
-            $rls->clear();
-            $context->clear();
             if ($priorTenantId !== null && $priorSource !== null) {
+                // The context goes first, because it cannot fail (see RunsWithinTenant).
+                $context->clear();
                 $context->bind($priorTenantId, $priorSource, $priorCorrelationId);
                 $rls->set($priorTenantId);
+            } else {
+                // On a worker nobody was bound before. When the database is away this write fails, and
+                // the context stays, so that the record of the failed job names its company (C-14); the
+                // next job gets a context of its own. In a transaction the work goes on: there it is cleared.
+                if (DB::connection()->transactionLevel() > 0) {
+                    $context->clear();
+                }
+                $rls->clear();
+                $context->clear();
             }
         }
     }

@@ -1,0 +1,23 @@
+== mutation: the limit is not put back
+  ⨯ it the short time limit is for the PING only: after it a real comma… 1.93s  
+  the PING left its short time limit on the client
+Failed asserting that 1.0 is identical to 3.0.
+  ➜ 537▕             ->and((float) $client->getOption(\Redis::OPT_READ_TIMEOUT))->toBe(3.0, 'the PING left its short time limit on the client');
+  Tests:    1 failed (2 assertions)
+== mutation: the ping has no limit of its own
+WEBHOOK after a SILENT break: 202 after 10.0 s, jobs added: 1
+  ⨯ it a WEB WORKER (Octane) queues the Telegram webhook again by itse… 21.32s  
+  ⨯ it after a QUIET period the first call works although the connectio… 3.48s  
+  ⨯ it after a QUIET period the first call works although the connectio… 3.48s  
+  ⨯ it after a QUIET period the first call works although the connectio… 3.48s  
+Failed asserting that 10.028832349 is less than 4.0.
+  the PING waited as long as a real command
+Failed asserting that 3.004960294 is less than 2.0.
+  ➜ 430▕             ->and($waited)->toBeLessThan(2.0, 'the PING waited as long as a real command')
+  the PING waited as long as a real command
+Failed asserting that 3.005492554 is less than 2.0.
+  ➜ 430▕             ->and($waited)->toBeLessThan(2.0, 'the PING waited as long as a real command')
+  the PING waited as long as a real command
+Failed asserting that 3.005065731 is less than 2.0.
+  ➜ 430▕             ->and($waited)->toBeLessThan(2.0, 'the PING waited as long as a real command')
+  Tests:    4 failed (32 assertions)

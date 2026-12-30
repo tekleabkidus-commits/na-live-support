@@ -136,14 +136,19 @@ const macroItems = computed(
 );
 
 async function loadPanel(): Promise<void> {
-    if (!props.conversationId) return;
+    const asked = props.conversationId;
+    if (!asked) return;
     try {
-        const next = (await copilotApi.panel(props.conversationId)) as PanelPlus;
+        const next = (await copilotApi.panel(asked)) as PanelPlus;
+        if (asked !== props.conversationId) return; // another chat is open by now
         // A02: mid-refresh keeps the old text visible — never a blank swap.
         if (next.summary_state === 'refreshing' && panel.value?.summary && !next.summary) {
             next.summary = panel.value.summary;
         }
         panel.value = next;
+        // FR-18: switched off for this conversation — the card says so before anybody asks for a draft.
+        if (next.off) card.value = { state: 'degraded', reason: 'switched_off' };
+        else if (card.value?.reason === 'switched_off') card.value = null;
         failed.value = false;
         staleAt.value = null;
         if (next.summary_state === 'refreshing' && refreshTimer === null && !closed) {
@@ -153,6 +158,7 @@ async function loadPanel(): Promise<void> {
             }, 3000);
         }
     } catch {
+        if (asked !== props.conversationId) return;
         if (panel.value?.summary) {
             // a failed refresh says STALE with its stamp (A02) — the old summary stays
             staleAt.value = panel.value.summary_updated_at ?? new Date().toISOString();
@@ -175,16 +181,18 @@ function startCooldown(seconds: number): void {
 }
 
 async function run(): Promise<void> {
-    if (!props.conversationId || busy.value || cooldownLeft.value > 0) return;
+    const asked = props.conversationId;
+    if (!asked || busy.value || cooldownLeft.value > 0) return;
     busy.value = true;
     discarded.value = false;
     const previous = card.value;
     card.value = { state: 'pending' };
     try {
-        const { request_id } = await copilotApi.draft(props.conversationId);
-        const next = (await awaitCard(props.conversationId, request_id)) as CopilotCard & {
+        const { request_id } = await copilotApi.draft(asked);
+        const next = (await awaitCard(asked, request_id)) as CopilotCard & {
             retry_after_seconds?: number;
         };
+        if (asked !== props.conversationId) return; // another chat is open by now
         if (next.regenerations) regenerations.value = next.regenerations;
         if (next.state === 'cooldown') {
             // A06: the previous draft stays; Regenerate counts down in place.
@@ -200,6 +208,7 @@ async function run(): Promise<void> {
                     : (props.t['state_' + next.state] ?? '');
         }
     } catch {
+        if (asked !== props.conversationId) return;
         card.value = { state: 'degraded', notices: ['ai.copilot.notice.degraded'] };
         degradedSince.value = new Date().toISOString();
     } finally {
@@ -216,6 +225,7 @@ async function onInsert(): Promise<void> {
         card.value = null;
     } catch {
         announcement.value = props.t.insert_failed ?? '';
+        void loadPanel(); // it may have been switched off since: the card says so then
     }
 }
 
@@ -328,8 +338,10 @@ defineExpose({ loadPanel });
         </template>
 
         <template v-else>
+            <!-- FR-18: switched off here — nobody looked, so no region may say "nothing found" -->
             <!-- A02: thread summary with its freshness stamp -->
             <section
+                v-if="!panel.off"
                 class="cp-region"
                 role="region"
                 :aria-label="t.region_summary"
@@ -360,6 +372,7 @@ defineExpose({ loadPanel });
 
             <!-- A03: chips — AI accent + TEXT, never colour alone; absent chips say so -->
             <section
+                v-if="!panel.off"
                 class="cp-region"
                 role="region"
                 :aria-label="t.region_classification"
@@ -482,7 +495,9 @@ defineExpose({ loadPanel });
                     <template v-else-if="card.state === 'degraded'">
                         <div class="cp-banner cp-banner-deg" data-testid="card-banner">
                             {{ t.degraded_title }}
-                            <small>{{ fill(t.degraded_sub, { time: hhmm(degradedSince) }) }}</small>
+                            <small v-if="card.reason !== 'switched_off'">{{
+                                fill(t.degraded_sub, { time: hhmm(degradedSince) })
+                            }}</small>
                         </div>
                     </template>
                     <!-- refused / busy -->
@@ -555,6 +570,7 @@ defineExpose({ loadPanel });
 
             <!-- A10: relevant KB, top 3, insert-as-link -->
             <section
+                v-if="!panel.off"
                 class="cp-region"
                 role="region"
                 :aria-label="t.region_kb"
@@ -581,6 +597,7 @@ defineExpose({ loadPanel });
 
             <!-- A11: similar resolved, scope-checked — out-of-scope rows are ABSENT -->
             <section
+                v-if="!panel.off"
                 class="cp-region"
                 role="region"
                 :aria-label="t.region_similar"

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Console\Concerns\StopsWhenAsked;
 use App\Support\Events\OutboxRelay;
 use App\Support\Operations\Heartbeat;
 use Illuminate\Console\Command;
@@ -53,6 +54,8 @@ use Illuminate\Support\Facades\Log;
  */
 final class RelayOutbox extends Command
 {
+    use StopsWhenAsked;
+
     protected $signature = 'outbox:relay
         {--once : relay a single batch and exit}
         {--batch=100 : rows per pass}
@@ -71,23 +74,17 @@ final class RelayOutbox extends Command
 
         $waitingAnnounced = false;
         $lockedOutAnnounced = false;
-        $stopping = false;
-        $this->trap([SIGTERM, SIGINT], static function () use (&$stopping): void {
-            $stopping = true;
-        });
-        $shouldStop = static function () use (&$stopping): bool {
-            return $stopping;
-        };
+        $this->listenForStop();
 
         do {
-            if ($stopping) {
+            if ($this->stopAsked()) {
                 $this->info('outbox:relay: stopped.');
 
                 return self::SUCCESS;
             }
 
             try {
-                $relayed = $relay->relayBatch($batch, $shouldStop);
+                $relayed = $relay->relayBatch($batch, $this->stopAsked(...));
             } catch (QueryException $e) {
                 // The SQLSTATE lives in errorInfo[0]; getCode() is only the
                 // SQLSTATE for post-connection errors — a CONNECTION failure
