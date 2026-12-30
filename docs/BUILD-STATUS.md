@@ -1070,6 +1070,31 @@ in Amharic, 26 checks each: `docs/evidence/launch-customer-name/`. That walk is 
   is the drawn state A13, held by `customers-panel.spec.ts`; changing it is an owner decision.
 - The ticket heading shows the name only. The avatar and channel line of the drawn frame B1-S01 are not built.
 
+## LAUNCH PREP — THE CUSTOMER OF A BUSINESS CHAT IS THE PERSON OF THAT CHAT (2026-12-30; Doc 05 FR-11, Doc 08 FR-04/FR-07/FR-10, Doc 04 FR-21/BR-03; ADR 0044; not a document close-out)
+
+**Built**
+- **The Telegram adapter names two facts of a message**: who wrote it, and whose chat it is. The profile is asked for the
+  second. Outside a Business chat both are the same person, as before.
+- **A name comes from the person.** What another person's message says about a customer fills an empty name and replaces
+  none, also when two messages are handled at the same moment. When the name that people see changes, `customer.updated`
+  tells the customer search.
+- **`telegram:repair-chat-customers`** checks and puts right the customer of Business chats, with their tickets, counters,
+  inbox rows and search. A person runs it, first with `--dry-run`. One transaction per chat under the locks of ADR 0044, one
+  audit entry (`conversation.customer_corrected`). A chat that needs a look first is listed for a person, with ids only and
+  without the reason. It may be run again.
+- **A message and its edit that come at the same moment are one message**, whichever of the two is saved first.
+
+**How to run the command** — at a quiet moment; nobody merges tickets or customers during the run, and no rule sets a
+marketing opt-out in that time; people reload their open pages after it. It looks at active companies only.
+
+**Proven** — in `tests/Feature/Telegram`: `BusinessChatCustomerTest` (17), `RepairChatCustomersTest` (28) and `QuickEditTest`
+(10), with real second processes and a lost answer to the COMMIT. The whole suite without soak
+(the command of GitHub's Stage 3), joined with main 979366ef and pull request 86 (5722bba6): 4,016 passed, 12 skipped,
+0 failed = 4,028 run, the same number as listed. PHPStan (max) and Pint clean, gates 17 of 17. Not run here: the browser files.
+
+**Not moved, on purpose** — history (audit, events, decisions, sent SMS, surveys) stays as it was written, and what staff
+entered on a profile stays there: nothing says which person it was about. The output counts such profiles.
+
 ## LAUNCH PREP — SEARCH FOLLOWS THE TICKET (2026-12-29; Doc 07 FR-23, SEC-02, AC-09, T-04; Doc 03 AC-03; CLAUDE.md C-09; not a document close-out)
 
 Search in the inbox follows the ticket's present assignee and department.
