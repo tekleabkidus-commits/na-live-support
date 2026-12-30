@@ -688,6 +688,7 @@ test.describe('B9-S08 — business hours', () => {
         await page.setViewportSize(V1440);
         await ensureDefaultCalendar(page);
         await page.goto('/admin/workflow/hours');
+        await expect(page.getByTestId('wf-hours-new')).toBeVisible(); // drawn: count() does not wait
         // one calendar per department (the schema's unique): a free department gets a new override,
         // otherwise the proof reads the override that already exists
         const free = page.locator('[data-no-override]').first();
