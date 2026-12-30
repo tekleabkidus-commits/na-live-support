@@ -125,6 +125,12 @@ final class PlatformScene
         return $id;
     }
 
+    /** What a reply that waits for its retry carries. Below zero: the time is still to come. */
+    public static function nextTry(int $minutesAgo): mixed
+    {
+        return DB::raw("json_build_object('reason', 'network_error', 'attempts', 5, 'next_attempt_at', now() - interval '{$minutesAgo} minutes')");
+    }
+
     public static function ago(int $minutes): mixed
     {
         return DB::raw("now() - interval '{$minutes} minutes'");

@@ -26,6 +26,47 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — A CUSTOMER WHO COMES BACK IS FOUND AGAIN WHEN THE BACKGROUND JOBS WERE LOST (2026-12-30; Doc 06 FR-08 / FR-10 / BR-05 / EC-09, Doc 09 FR-07 / FR-13, C-09; not a document close-out)
+
+```
+BUILT:        app/Domain/Ai/Pipeline/TicketlessSweep.php — the repair for messages without a ticket also takes the
+              newest message of a chat whose ticket ended BEFORE it. It sends the same two jobs as the relay, apart and
+              3 seconds after each other: TicketReopenConsumer decides about the old ticket, then ClassifyInboundMessage
+              looks at the message (also for gambling harm, beside an open ticket too) and hands over when no ticket is open.
+              A ticket that ended after the message means that a person had it. Open linked work (FR-21) does not count
+              as the ticket of the message.
+              app/Jobs/Tickets/TicketReopenConsumer.php — 8 tries in about 10 seconds. The waits follow what real workers
+              do after they lost the database: one try stands shortly before every try of the hand-over, so that a ticket
+              is reopened and not doubled (BR-05). From its second try on the job does nothing when a ticket of the chat
+              ended after the message: a person had it. Every other consumer of an event keeps its three tries.
+              No new dependency, setting, permission key, audit action, event or migration.
+PROVEN:       tests/Feature/Conversations/ReturningCustomerTest.php (76 tests), red first: 19 of 25, 7 of 39, 1 of 43, then
+              9 of 76 for the tries of the jobs. Eight kinds of chat, each once without a loss, once through the repair and
+              twice more; each also after an outage of 5, 20 and 90 seconds; a person who ends the ticket or corrects a
+              transfer after an outage.
+              Real Horizon workers, the database really cut, a person at work 1 to 8 seconds after it (cuts of 3.5,
+              11 and 25 seconds, 54 chats): what the person did stays, no second ticket. Outage of 5, 20 and 90 seconds, repair on: a person
+              has the message of a customer who came back after 6, 21 and 93 to 96 seconds, one open ticket each.
+              Full suite, the command of GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
+              3b0ec25d: 3,755 passed, 12 skipped, 0 failed = 3,767 run, the same number as listed. After it, one assertion
+              was added to ReturningCustomerTest; that file and its neighbours ran again: green.
+              Deliberate breaks of the code: 31 of the repair and 7 of the reopen job's tries each turned a test red. One
+              more stays green: the older line that names the company on a job that is sent again.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two
+              bundle gates on the host after a build). No gate file changed.
+              Not run here: the browser files and the 3 soak tests.
+              One existing test file changed: TicketlessSweepTest "leaves alone: …" (its ended tickets now have
+              an end time, after the message; one more title and comment follow the code).
+NOT DONE:     nothing of this repair.
+BLOCKERS:     none.
+RISKS:        With the scheduled repair OFF, an outage longer than about 10 seconds can still lose these messages.
+              A new ticket can stand beside the ended one, never two open ones, and a person has the message then too:
+              when the database comes back in the second just before a try of the hand-over, and when a try has
+              failed and a person ends the ticket in the few seconds before the next try of the hand-over.
+              A message's time is the start of its transaction: a ticket resolved in the moment in which the message
+              was being stored counts as "ended after it".
+```
+
 ## REPAIR — A DECIDED RESPONSIBLE-GAMING OVERRIDE ALWAYS LANDS ITS FLAG AND ITS HELP TEXT (2026-12-30; Doc 09 FR-13 / BR-01 / AC-04, N-10, C-06, C-09, C-14; not a document close-out)
 
 ```
@@ -1238,6 +1279,41 @@ mail: red with the old mail classes, green with the new ones. Output: `docs/evid
 tests sign in from, so part of the limit could already be used. It now has a range of its own; its checks are unchanged. Forced with
 one earlier sign-in from the same address: red before, green after. That this happened in the red run of `main` is likely, not seen.
 
+## LAUNCH PREP — A REPLY OUTLIVES A SHORT OUTAGE (2026-12-30; Doc 04 FR-13, FR-15, FR-16, FS-01; Doc 05 FR-18, FR-20, FR-29, FS-01, EC-08; not a document close-out)
+
+**What it does now**
+- **FR-13:** a reply is sent once and tried again five times, after 1 s, 5 s, 30 s, 2 min and 10 min. The last wait was never used
+  before: a reply was given up after the fifth send, about 2½ minutes after the first.
+- **FR-15:** the last wait ends after the 10-minute cap. So newer replies of the chat go first, the late one follows, the parts of a
+  split text stay in order, and `conversation.lane_skipped` is told once per reply. A split text that was passed and then fails for
+  good does not hold the chat a second time.
+- **FS-01, drain on recovery:** when the channel comes back, replies that failed because it was away are tried at once, in order inside
+  a chat, at the pace of FR-16 and FR-20. Two signals: a send that arrives in any chat, and Telegram's answer to the health question
+  every 5 minutes. The second one counts once per outage and calls nothing healthy; the reply that arrives does that. A reply that waits
+  for another reason, or for another bot, is not woken. The signal brings one try, once per reply. When it fails, the reply still has all
+  its retries at their own times: a channel that works for some chats only does not use them up.
+- **FR-18:** the next try waits for the longer of the step (FR-13) and the time that Telegram asks for. The wait counts from the answer
+  and is never cut short. **EC-08:** when the time that Telegram asks for does not fit into the reply window
+  the reply ends at once with "window expired". **FR-20:** when our own pacing refuses, no attempt is used;
+  the wait ends when the pacing allows the send, and after 10 minutes the newer replies pass (FR-15).
+- `ops:doctor`, "waiting replies": a reply counts as lost 5 minutes after its own next try was due, not 5 minutes after the last one.
+
+**To know**
+- A message that fails for itself with "channel unavailable" now holds its chat up to 10 minutes, as FR-13 and FR-15 say.
+- After an outage of more than 10 minutes the newer replies go first (FR-15); after a shorter one the order is kept, when a signal comes
+  before the cap. The web chat has the first signal only.
+- So a reply can be sent once more than FR-13's six times, when a signal came in between. That try is FS-01's, not one of the five.
+- A send that is on its way when the worker is told to stop is written down first: one try, counted, tried again later.
+- An unknown answer (Telegram may have taken the message) stays final, as before (ADR 0025).
+
+**Tests:** `OutageRetryTest` plays the outages second by second; `LaneTwoWorkersTest` has two workers on one skipped reply (told once, sent
+once, taken out by its id); `LaneSupervisorTest` stops a real worker in the middle of a send that fails. Two tests had the old numbers written down and were changed: in
+`OutboundPipelineTest` the fifth failed send was the last one, now it is the sixth; `LaneRepairTest` walks five waits, not four.
+A channel that answers "too many requests, retry after 1" for 20 seconds to 21 chats: every reply arrives once, none is given up.
+Evidence: `docs/evidence/reply-retry/`. Whole server suite without soak, joined with "A LONG RUN KEEPS ITS LOCK": 3474 listed and run,
+3458 passed, 12 skipped by their own rules, 4 failed because the machine has no PHP `zip`. Again on the
+last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 skipped, the same 4 failed; gates 17 of 17.
+
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 
 In the conversation, a reply the system is still trying to send says "Retrying…" and has no button. A reply that failed for good says
@@ -1622,7 +1698,7 @@ One assertion in `tests/Isolation/OutboxChaosTest.php` changed: old `expect($sec
 
 **2. A customer message stayed without a ticket.** **Now** `conversations:ticketless-sweep`: the newest customer message,
 older than 60 seconds and younger than 24 hours, in an active chat with NO ticket and NO answer, goes through the normal
-door again. "Answer" means the AI, an agent in the inbox, or the account owner on the phone. If the first decision already
+door again. (Since 2026-12-30 also a chat whose ticket ended before the message: see that repair.) "Answer" means the AI, an agent in the inbox, or the account owner on the phone. If the first decision already
 said "hand over" and the ticket is missing, `ResumeHandoff` runs that same decision again with its own key. Both jobs look
 again under a database lock right before they act. A decided responsible-gambling hand-over is carried out also after an
 answer, with the fixed template and no generated text (N-10, N-11); since 2026-12-30 it is asked about its own flag and
@@ -1660,15 +1736,15 @@ order, the same weakness as the chance failure in the next section; this change 
 Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
 
 **KNOWN LIMITS — found, NOT fixed here**
-- **A lost `TicketReopenConsumer` job.** A customer writes into a chat that has an old (solved) ticket; if the queue loses
-  the reopen job after accepting it, the ticket stays solved. The sweep looks only at chats with no ticket.
+- **A lost `TicketReopenConsumer` job:** repaired on 2026-12-30, see "A customer who comes back is found again".
 - **`TicketReopenConsumer` and the retarget step of `SlaLifecycleConsumer` decide from the current state.** A copy of an
   event that arrives long after the first can decide differently (for example reopen a ticket that was solved in between).
   A repair by comparing times does not work as it stands: the solve time is the real clock, a message's time is the start
   of its transaction. It needs its own decision.
 - **A reply untouched for more than 24 hours and in no lane stays "Queued".** `LaneRepair` does not send it, so that a
   customer does not get a very old answer. Nothing marks it failed.
-- **A job the queue accepted and then lost** is repaired only for the first ticket and the reply lane.
+- **A job the queue accepted and then lost** is repaired only for a customer's message without a
+  ticket (since 2026-12-30 also after an earlier ticket ended) and the reply lane.
 - **An AI answer that crashed half-way** (decision says "chatbot answers", no reply was written) is not resumed.
 - A consumer that can never be queued holds back all later events of its company; "waiting events" in `ops:doctor` and the
   error log show it, a person must act.

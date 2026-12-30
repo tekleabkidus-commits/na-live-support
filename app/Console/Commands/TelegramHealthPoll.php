@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Domain\Conversations\Outbound\ChannelHealthTracker;
 use App\Domain\Telegram\Api\TelegramApi;
 use App\Domain\Telegram\Health\HealthRollup;
 use App\Domain\Telegram\Health\SilentWebhookVerdict;
@@ -100,6 +101,9 @@ final class TelegramHealthPoll extends Command
             ? gmdate('c', (int) $info['last_error_date']) : null;
 
         if (is_array($info)) {
+            // FS-01: Telegram answered. Replies that wait because it was away are tried now.
+            app(ChannelHealthTracker::class)->observeAnswer('telegram', $bot->id);
+
             DB::update(
                 'UPDATE telegram_bots SET webhook_pending_updates = ?, webhook_last_error = ?, webhook_last_error_at = ?, last_polled_at = clock_timestamp() WHERE id = ?',
                 [$pending, $lastError, $lastErrorAt, $bot->id],
