@@ -948,7 +948,8 @@ Such an event writes one log line, `outbox.event_overtaken` (ids only). No setti
 
 **Proof.** 48 PHP tests and one browser test fail on the code before and pass now (`LateSlaEventTest`, `LateRoutingEventTest`,
 `LateBellTest`, `LateOutcomeTest`, new cases in five other files). Each guard was taken out once and a test turned red. Full suite in this session, after
-joining main at `754a1117`: 3,830 listed, 3,818 passed, 12 skipped; `make gates` 17 of 17.
+joining main at `d1aa6f32`: 4,175 listed, 4,162 passed, 13 skipped; `make gates` 17 of 17. A run before it had one red, a
+Redis test that read the count file of an earlier test: its helper removes such files first now.
 
 **Known limits.** An SMS that already waits for the end of the quiet hours is not looked at again. Other refusals of the three
 buttons still only reload the page.
