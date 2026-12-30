@@ -4346,6 +4346,149 @@ for (const how of ['by the waiting list', 'by its own late answer'] as const) {
     });
 }
 
+// W-50c
+test('Doc 07 BR-01: the same words begun again after the reply went out are still there when the agent leaves the chat at once and comes back', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    const conversation = await openThread(page, THREAD);
+    await noRetryTimerFor(page);
+    const reply = `ok, and gone again ${RUN}`;
+    const flying: Route[] = [];
+    let hold = true;
+    await page.route(REPLY_DOOR, async (route) => {
+        if (hold) flying.push(route);
+        else await created(route);
+    });
+    const input = page.getByTestId('composer-input');
+    await input.fill(reply);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(1);
+    await leaveTo(page, OTHER_THREAD);
+    hold = false;
+    await problem(flying[0] as Route, 503, 'server_error');
+    await expect.poll(() => of(sent, reply).length).toBe(2);
+    await expect.poll(() => stored(page)).toEqual([]);
+
+    // The words are typed again and the chat is left before the server says which draft it holds.
+    const asked: Route[] = [];
+    await page.route(`**/inbox/thread/${conversation}/draft`, (route) => {
+        if (route.request().method() === 'GET') asked.push(route);
+        else void route.continue();
+    });
+    await page
+        .locator('[data-ticket]', { hasText: THREAD })
+        .locator('[data-role="row-open"]')
+        .click();
+    await expect.poll(() => asked.length).toBe(1);
+    await input.fill(reply);
+    await leaveTo(page, OTHER_THREAD);
+    await page.unroute(`**/inbox/thread/${conversation}/draft`);
+    await (asked[0] as Route).continue();
+
+    await openRow(page, THREAD);
+    await expect(input).toHaveValue(reply);
+    await page.waitForTimeout(300);
+    await expect(input).toHaveValue(reply);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => of(sent, reply).length).toBe(3);
+    expect(of(sent, reply)[2]?.key).not.toBe(of(sent, reply)[0]?.key);
+    await expect(input).toHaveValue('');
+    await noDraftLeft(page, conversation);
+});
+
+// W-50d
+test('Doc 04 T-03: words begun while that reply still waited leave the box when it is sent, also when an earlier reply had gone out before', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    const conversation = await openThread(page, THREAD);
+    await noRetryTimerFor(page);
+    const [first, second] = [`goes out first ${RUN}`, `goes out second ${RUN}`];
+    const flying: Route[] = [];
+    await page.route(REPLY_DOOR, async (route) => {
+        if (textAt(route) === second) flying.push(route);
+        else await created(route);
+    });
+    const input = page.getByTestId('composer-input');
+    const back = await away(page);
+    await queue(page, first, 1);
+    await queue(page, second, 2);
+    await leaveTo(page, OTHER_THREAD);
+    await back();
+    await expect.poll(() => flying.length, RETURNS).toBe(1);
+    await expect.poll(async () => (await stored(page)).length).toBe(1);
+
+    const asked: Route[] = [];
+    await page.route(`**/inbox/thread/${conversation}/draft`, (route) => {
+        if (route.request().method() === 'GET') asked.push(route);
+        else void route.continue();
+    });
+    await page
+        .locator('[data-ticket]', { hasText: THREAD })
+        .locator('[data-role="row-open"]')
+        .click();
+    await expect.poll(() => asked.length).toBe(1);
+    await input.fill(second);
+    await created(flying[0] as Route);
+    await expect.poll(() => stored(page)).toEqual([]);
+    await page.unroute(`**/inbox/thread/${conversation}/draft`);
+    for (const route of asked) await route.continue();
+
+    await expect(input).toHaveValue('');
+    await noDraftLeft(page, conversation);
+    expect([of(sent, first).length, of(sent, second).length]).toEqual([1, 1]);
+});
+
+// W-50e
+test('Doc 04 T-03: a sent reply does not come back in front of what was written below it and after it, also when the agent leaves the chat at once', async ({
+    page,
+    context,
+}) => {
+    const sent = sendsOf(context);
+    const conversation = await openThread(page, THREAD);
+    const [reply, below, later] = [`is sent ${RUN}`, `written below it ${RUN}`, `later ${RUN}`];
+    const flying: Route[] = [];
+    await page.route(REPLY_DOOR, (route) => {
+        flying.push(route);
+    });
+    const input = page.getByTestId('composer-input');
+    await input.fill(reply);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => flying.length).toBe(1);
+    await input.fill(`${reply}\n${below}`);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(`${reply}\n${below}`);
+    await leaveTo(page, OTHER_THREAD);
+    const answered = page.waitForResponse(REPLY_DOOR);
+    await created(flying[0] as Route);
+    await (await answered).finished();
+
+    // Back, another text begun, and away before the server says which draft it holds.
+    const asked: Route[] = [];
+    await page.route(`**/inbox/thread/${conversation}/draft`, (route) => {
+        if (route.request().method() === 'GET') asked.push(route);
+        else void route.continue();
+    });
+    await page
+        .locator('[data-ticket]', { hasText: THREAD })
+        .locator('[data-role="row-open"]')
+        .click();
+    await expect.poll(() => asked.length).toBe(1);
+    await input.fill(later);
+    await leaveTo(page, OTHER_THREAD);
+    await page.unroute(`**/inbox/thread/${conversation}/draft`);
+    await (asked[0] as Route).continue();
+    await expect.poll(() => savedDraft(page, conversation)).toContain(later);
+
+    await openRow(page, THREAD);
+    await expect(input).toHaveValue(`${below}\n\n${later}`);
+    expect(of(sent, reply)).toHaveLength(1);
+    await input.fill('');
+    await noDraftLeft(page, conversation);
+});
+
 // W-51
 test('Doc 07 BR-01: a new reply written in a box the agent had emptied is not cut either when the agent leaves before the first send is answered', async ({
     page,

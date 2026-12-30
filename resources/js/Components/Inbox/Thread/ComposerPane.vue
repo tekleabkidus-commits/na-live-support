@@ -286,15 +286,15 @@ function putBack(text: string): void {
 // Doc 04 T-03: a text that BEGINS in an empty box is a new text — also when it has the
 // words of an earlier one. Its send is never answered with that earlier message. Empty as
 // the server sees a text: a blank or a line break that stayed behind is no text.
-// It began after the reply that this box was still to let go of had gone out: it is not that
-// reply, also when it says the same (sentAway below).
-let begunAfterSent = false;
+// The reply that had gone out already when this text began, and that the box was still to let
+// go of (sentAway below): the text is not that reply, also when it says the same.
+let begunAfter: (typeof connection.sentAway)[string] | null = null;
 watch(
     body,
     (value, before) => {
-        if (comingBack) begunAfterSent = false;
-        else if (serverForm(before) === '' && serverForm(value) !== '') {
-            begunAfterSent = connection.sentAway[props.conversationId] !== undefined;
+        if (comingBack || serverForm(value) === '') begunAfter = null;
+        else if (serverForm(before) === '') {
+            begunAfter = connection.sentAway[props.conversationId] ?? null;
         }
         // Not under Doc 06 EC-08's open question: its reply is still to be answered, and
         // what is typed behind the question does not take that reply's key away.
@@ -506,6 +506,9 @@ onBeforeUnmount(() => {
         if (pending === null && draftOnServer !== (text === '' ? null : text)) void saveDraft(text);
     }
     if (leftReply(props.conversationId)?.early === true) void saveEarly();
+    // When the next box gets back this text alone, it does not let go of it for the reply sent before.
+    const gone = connection.sentAway[props.conversationId];
+    if (gone !== undefined && gone === begunAfter && gone.mode === mode.value) gone.next = text;
     // FS-05's snapshot is about the box on the page; what is left behind is kept above, with
     // its kind.
     delete connection.composerLiveText[props.conversationId];
@@ -1026,7 +1029,10 @@ watch(
             // holds the same words: they are the agent's reply, and its draft is saved
             // again (the note door cleared a draft that was the note's own text).
             if (mode.value === 'reply' && body.value === sent.text) void saveDraft(sent.text);
-        } else if (begunAfterSent) {
+        } else if (
+            begunAfter === sent ||
+            (sent.next !== undefined && serverForm(body.value) === serverForm(sent.next))
+        ) {
             // The agent's next reply: nothing of it leaves.
         } else if (sent.exact) {
             // It went out from the waiting list: only a box that shows exactly it lets go.
@@ -1034,7 +1040,7 @@ watch(
         } else {
             removeSent(sent.text, sent.intact ?? true);
         }
-        begunAfterSent = false;
+        begunAfter = null;
         // It is sent: "Not sent" from another try of it is no longer true. (A box that still
         // holds text keeps its line: that is the line of another send.)
         if (before !== '' && body.value === '') sendFailure.value = null;

@@ -57,7 +57,14 @@ export const useInboxConnection = defineStore('inbox-connection', {
         sentAway: {} as Record<
             string,
             // `intact`: the box held the text as its beginning until the agent left.
-            { mode: 'reply' | 'note'; text: string; exact?: boolean; intact?: boolean }
+            // `next`: the text begun after it that a box was left with: that one stays.
+            {
+                mode: 'reply' | 'note';
+                text: string;
+                exact?: boolean;
+                intact?: boolean;
+                next?: string;
+            }
         >,
         // The reply box that is on the page now, per conversation: its mode and its text.
         openBox: {} as Record<string, { mode: 'reply' | 'note'; text: string; box: string }>,

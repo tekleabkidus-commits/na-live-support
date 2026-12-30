@@ -905,13 +905,13 @@ red on the code before, green now.
   Only to a reply that may have arrived nothing is joined: sent again, it must stay the same reply. Then the saved one comes after it.
 - **A reply draft belongs to its writer** (SEC-03): each save says whose text it is, and the server refuses a foreign one (409).
 - Back online, the page saves only what the server has not confirmed (EC-06). A save that arrives after its reply leaves no draft.
-- **The same words begun again after a reply went out are the next reply**: they stay in the box, also when the page learns late
-  what the server holds.
+- **The same words begun again after a reply went out are the next reply**: they stay, also when the page learns late
+  what the server holds, or when the agent leaves the chat at once and comes back.
 - **Keys**: after a window (priority, help) is closed, the keyboard goes back to where it was without lighting a row the agent
   has left (with no row lit, to where the window was opened from); in the list the keyboard follows the light; in the search the
   chosen line stays chosen when lines come in above it.
 
-**Proven** — `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, two in
+**Proven** — `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, five in
 `inbox-waiting-sends.spec.ts`, one in `ComposerEndpointTest`.
 
 **Open** — the browser's question stays for a long note of a chat that the agent can no longer open; it ends with "Leave". The
