@@ -11,7 +11,7 @@
         @vite(['resources/css/app.css', 'resources/js/app.ts'])
         @inertiaHead
     </head>
-    <body class="antialiased">
+    <body class="antialiased" data-load-failed="{{ __('auth.login.error_fallback') }}">
         @inertia
     </body>
 </html>
