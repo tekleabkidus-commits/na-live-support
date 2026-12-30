@@ -134,6 +134,12 @@ $scenes = [
 
         return ['answered' => (bool) $answered, 'error' => $error, 'seconds' => (hrtime(true) - $began) / 1e9];
     },
+    // Slow enough that several of them at once meet several workers.
+    'slow-hello' => static function (): array {
+        DB::connection('pgsql')->select('SELECT pg_sleep(0.2)');
+
+        return [];
+    },
     // A request that binds nobody: what did the one before it leave behind?
     'nobody' => static function () use ($read): array {
         $callbacks = static fn (string $name): int => count((array) (new ReflectionProperty(Illuminate\Database\Connection::class, $name))->getValue(DB::connection('pgsql')));
@@ -147,8 +153,9 @@ $scenes = [
     },
 ];
 
-$worker->application()->make('router')->get('/scene/{name}', static function (Request $request, string $name) use ($scenes): mixed {
-    $before = ['process' => getmypid(), 'context' => app(TenantContext::class)->tenantIdOrNull()];
+$self = bin2hex(random_bytes(4)); // the workers are threads of one process
+$worker->application()->make('router')->get('/scene/{name}', static function (Request $request, string $name) use ($scenes, $self): mixed {
+    $before = ['process' => getmypid(), 'worker' => $self, 'context' => app(TenantContext::class)->tenantIdOrNull()];
     $answer = $scenes[$name]((string) $request->query('a'), (string) $request->query('b'));
 
     return is_array($answer) ? response()->json($before + $answer) : $answer;

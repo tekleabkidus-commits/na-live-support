@@ -19,7 +19,7 @@ use Symfony\Component\Process\Process;
  * @param  Closure(Closure(string, array<string, string>=): array<string, mixed>, string, string): void  $scenes
  * @param  array<string, string>  $env
  */
-function onARealWebWorker(Closure $scenes, array $env = [], int $patience = 20): void
+function onARealWebWorker(Closure $scenes, array $env = [], int $patience = 20, int $workers = 1): void
 {
     [$a, $b] = [createTenant()->identifier(), createTenant()->identifier()];
     commitFixtures();
@@ -27,7 +27,7 @@ function onARealWebWorker(Closure $scenes, array $env = [], int $patience = 20):
     $port = random_int(30000, 32000);
     $script = base_path('tests/Support/Database/octane-worker.php');
     $db = config('database.connections.pgsql');
-    $server = new Process(['frankenphp', 'php-server', '--listen', '127.0.0.1:'.$port, '--root', dirname($script), '--worker', $script.',1'], base_path(), [
+    $server = new Process(['frankenphp', 'php-server', '--listen', '127.0.0.1:'.$port, '--root', dirname($script), '--worker', $script.','.$workers], base_path(), [
         'APP_ENV' => 'testing', 'APP_KEY' => (string) config('app.key'), 'DB_DATABASE' => (string) $db['database'], 'LOG_CHANNEL' => 'stderr',
         // SEC-06 refuses plain HTTP: the test stands for the proxy in front, on the same machine.
         'TRUSTED_PROXIES' => '127.0.0.1',
@@ -43,8 +43,8 @@ function onARealWebWorker(Closure $scenes, array $env = [], int $patience = 20):
             $first = rescue(fn () => $ask('nobody'), null, false);
         }
         expect($first)->not->toBeNull('the web worker did not answer: '.mb_substr($server->getErrorOutput(), -1500));
-        $scenes($ask, $a, $b);
-        expect($ask('nobody')['process'])->toBe($first['process'], 'another process answered: the tests need one worker');
+        $scenes($ask, $a, $b, $port);
+        expect($workers > 1 || $ask('nobody')['process'] === $first['process'])->toBeTrue('another process answered: the tests need one worker');
     } finally {
         $server->stop(5);
         cleanupTenants([$a, $b]);
@@ -89,7 +89,9 @@ it('N-01: a request that fails while its answer is written, or after it, hands i
         $nobody = $ask('nobody');
         expect($nobody['context'])->toBeNull()
             ->and($nobody['session'])->toBe('')
-            ->and($nobody['read'])->toBe(['rows' => [], 'error' => '22P02']);
+            // Refused, no rows. Its session was given up, and a new one has never named a company: "unrecognized
+            // configuration parameter", where an emptied session says 22P02.
+            ->and($nobody['read'])->toBe(['rows' => [], 'error' => '42704']);
     });
 })->with(['fails-before-the-first-piece', 'fails-after-the-first-piece', 'fails-after-the-answer']);
 
@@ -145,3 +147,58 @@ it('ADR 0043: a web request does not wait longer than its own time for a cache t
     'one connection is silent: one wait' => ['yes', 18.0],
     'the whole cache is silent: the new connection waits as well' => ['no', 30.0],
 ]);
+
+it('T-05: the page that says "the web server answers" does not wait for a database that says nothing, on any worker', function (string $lastScene): void {
+    $port = random_int(34001, 36000);
+    $cutFile = sys_get_temp_dir().'/web-database-'.$port;
+    $db = config('database.connections.pgsql');
+    $forwarder = new Process([PHP_BINARY, base_path('tests/Support/Network/tcp-relay.php'), (string) $port, (string) $db['host'], (string) $db['port'], $cutFile]);
+    $forwarder->setTimeout(120)->start();
+    $forwarder->waitUntil(static fn (string $type, string $said): bool => str_contains($said, 'listening'));
+
+    try {
+        onARealWebWorker(function (Closure $ask, string $a, string $b, int $web) use ($cutFile, $lastScene): void {
+            $url = "http://127.0.0.1:{$web}/octane-worker.php";
+            $all = static fn (string $path, int $times): array => Http::pool(static fn ($pool) => array_map(
+                static fn (int $i) => $pool->as((string) $i)->timeout(8)->withHeaders(['X-Forwarded-Proto' => 'https'])->get($url.$path), range(1, $times)));
+            // Every worker has an open database session, and its last request ended like this.
+            $met = [];
+            for ($round = 0; $round < 20 && count($met) < 3; $round++) {
+                foreach ($all('/scene/slow-hello', 6) as $answer) {
+                    $met[$answer->json('worker')] = true;
+                }
+            }
+            expect($met)->toHaveCount(3);
+            $all('/scene/'.$lastScene.'?a='.$a, 24);
+
+            touch($cutFile.'.deaf');
+            usleep(300_000);
+            $slowest = 0.0;
+            for ($i = 0; $i < 12; $i++) {
+                $began = hrtime(true);
+                expect(Http::timeout(8)->withHeaders(['X-Forwarded-Proto' => 'https'])->get($url.'/up')->status())->toBe(200);
+                $slowest = max($slowest, (hrtime(true) - $began) / 1e9);
+            }
+            unlink($cutFile.'.deaf');
+            expect($slowest)->toBeLessThan(2.0);
+        }, ['DB_HOST' => '127.0.0.1', 'DB_PORT' => (string) $port], workers: 3);
+    } finally {
+        $forwarder->stop(0);
+        foreach (glob($cutFile.'*') ?: [] as $file) {
+            unlink($file);
+        }
+    }
+})->with(['a good end' => ['commit-and-end'], 'no end: it failed after its first piece' => ['fails-after-the-first-piece']]);
+
+it('N-01: only RlsSession writes the company of a session, so it knows which session may name one', function (): void {
+    $writers = [];
+    foreach (Illuminate\Support\Facades\File::allFiles(app_path()) as $file) {
+        if (preg_match('/(set_config\(\s*[\'"]+|\bSET\s+(SESSION\s+|LOCAL\s+)?)app\.tenant_id/i', $file->getContents()) === 1) {
+            $writers[] = $file->getRelativePathname();
+        }
+    }
+
+    // MessagesRetention: on the connection of the migrator, which the web never opens; nobody's id.
+    expect($writers)->toBe(['Domain/Conversations/Retention/MessagesRetention.php'])
+        ->and(file_get_contents(app_path('Support/Tenancy/RlsSession.php')))->toContain("sprintf(\"SELECT set_config('%s', ?, false)\", self::VARIABLE)");
+});

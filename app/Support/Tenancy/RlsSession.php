@@ -81,8 +81,12 @@ final class RlsSession
     /** @var WeakMap<Connection, true> connections that ask putBackAfterTransaction() before each query */
     private WeakMap $watched;
 
+    /** @var WeakMap<Connection, true> connections whose session may name a company */
+    private WeakMap $mayName;
+
     public function __construct()
     {
+        $this->mayName = new WeakMap;
         $this->writtenInTransaction = new WeakMap;
         $this->watched = new WeakMap;
     }
@@ -98,6 +102,27 @@ final class RlsSession
     public function clear(?ConnectionInterface $connection = null): void
     {
         $this->apply('', $connection);
+    }
+
+    /**
+     * May this session name a company? Every write of the variable goes through this class
+     * (tests/Isolation/OctaneWorkerTenantTest), so a session it wrote no company into, or emptied again
+     * outside a transaction, names none: nobody has to ask the database, which can be away and silent.
+     * In doubt the answer is yes.
+     */
+    public function mayName(Connection $connection): bool
+    {
+        return isset($this->mayName[$connection]);
+    }
+
+    /**
+     * Give the session up, without a word to the database. A session that is gone names nobody, and the
+     * next query makes a new one. Also what the last request left open in it (a transaction) ends there.
+     */
+    public function giveUp(Connection $connection): void
+    {
+        $connection->disconnect();
+        unset($this->mayName[$connection], $this->writtenInTransaction[$connection]);
     }
 
     /**
@@ -140,6 +165,9 @@ final class RlsSession
         $this->applying[$key] = true;
         if ($connection instanceof Connection) {
             $this->remember($connection);
+            if ($value !== '') {
+                $this->mayName[$connection] = true;
+            }
         }
 
         try {
@@ -147,6 +175,9 @@ final class RlsSession
             // resolution and interpolating it would be an injection point into the
             // one statement that decides what every other statement can see.
             $connection->statement(sprintf("SELECT set_config('%s', ?, false)", self::VARIABLE), [$value]);
+            if ($value === '' && $connection instanceof Connection && $connection->transactionLevel() === 0) {
+                unset($this->mayName[$connection]);
+            }
         } catch (Throwable $e) {
             // The value could not be written, and the session must not go on with the company
             // it had before (N-01). Inside a transaction no statement works any more; there the
