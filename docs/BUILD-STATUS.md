@@ -982,7 +982,8 @@ one earlier sign-in from the same address: red before, green after. That this ha
   every 5 minutes. The second one counts once per outage and calls nothing healthy; the reply that arrives does that. A reply that waits
   for another reason, or for another bot, is not woken. No extra attempt.
 - **FR-18:** the waiting time that Telegram asks for takes the place of the step. **EC-08:** when it does not fit into the reply window
-  the reply ends at once with "window expired". **FR-20:** when our own pacing refuses, no attempt is used.
+  the reply ends at once with "window expired". **FR-20:** when our own pacing refuses, no attempt is used;
+  the wait ends when the pacing allows the send, and after 10 minutes the newer replies pass (FR-15).
 - `ops:doctor`, "waiting replies": a reply counts as lost 5 minutes after its own next try was due, not 5 minutes after the last one.
 
 **To know**

@@ -40,6 +40,9 @@ final class OutageChannel extends FakeChannelAdapter
     /** @var array<string, DeliveryFailureReason> a reply that fails for itself while the channel works */
     public array $ownFault = [];
 
+    /** @var list<string> replies that our own pacing refuses at the moment */
+    public array $paced = [];
+
     public function __construct(private readonly int $back)
     {
         parent::__construct(new Capabilities(
@@ -54,6 +57,10 @@ final class OutageChannel extends FakeChannelAdapter
 
         if ($this->second < $this->back) {
             return SendResult::failed(new AdapterError(DeliveryFailureReason::NetworkError));
+        }
+
+        if (in_array($message->payload->body, $this->paced, true)) {
+            return SendResult::failed(new AdapterError(DeliveryFailureReason::RateLimited, 0));
         }
 
         if (isset($this->ownFault[$message->payload->body])) {
@@ -296,6 +303,24 @@ it('FR-16: our own pacing uses no attempt, however often it refuses', function (
     });
 
     expect($channel->tried)->toHaveCount(13)->and($states)->toBe(['one' => 'sent']);
+});
+
+it('FR-16: a chat does not hang on our own pacing: after ten minutes the others pass, and the reply goes when the pacing allows it', function () {
+    [$channel, $states] = playOutage(0, 25, ['one', 'two'], each: function (int $second, OutageChannel $channel, Conversation $conversation): void {
+        $channel->paced = $second < 20 ? ['one'] : [];
+        if ($second === 2) {
+            // It has been refused for 595 seconds by now.
+            DB::table('messages')->where('conversation_id', $conversation->identifier())->where('body', 'one')
+                ->update(['delivery_error' => DB::raw("jsonb_set(delivery_error, '{first_failed_at}', '\"2026-12-01T07:50:07+00:00\"')")]);
+        }
+        // The worker looks several times a second.
+        app(LaneWorker::class)->processOnce(CarbonImmutable::parse('2026-12-01T08:00:00Z')->addSeconds($second));
+    });
+
+    expect($channel->arrived)->toBe(['two', 'one'])
+        ->and($channel->tried)->toContain('9 two', '20 one')
+        ->and($states)->toBe(['one' => 'sent', 'two' => 'sent'])
+        ->and(laneSkipsTold())->toBe([1, 1]);
 });
 
 it('FR-13: "too many requests" from the channel itself uses an attempt each time', function () {
