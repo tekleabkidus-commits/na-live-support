@@ -3665,3 +3665,26 @@ reads". No document says that a person with the RG key sees every flagged custom
 
 **For the company that uses the platform:** at least one person who reviews RG flags needs the customers scope All, or a
 flagged customer with no ticket is on nobody's list.
+
+## RULINGS THROUGH THE ADVISOR — the AI decision log follows the viewer's scope (2026-12-30; Doc 03 FR-03, Doc 08 BR-03, Doc 09 FR-11 / FR-20; ADR 0040)
+
+These answers came from the advisor session, which the owner gave the power to answer for him.
+
+**The question.** Doc 09 FR-20 gives the decision log to whoever holds `ai.decisions.view`. It does not say whose
+conversations that person sees, and Doc 08 BR-03 wants a responsible-gaming fact absent, not covered, for a person without
+the RG key.
+
+| Part | Ruling |
+|---|---|
+| Decision log: rows and the number of today | A row about a conversation or a ticket follows the viewer's tickets scope. A row about neither (anomaly scan, digest) stays. The number comes from the same rule as the rows. |
+| Rows about a responsible-gaming case | Without the RG key the whole case is absent, from the message that caused it to the end of its ticket: its rows, and every number on the page. The time of the message counts, not the order in which rows are written. After the ticket is closed, new messages of the conversation are ordinary again; when the ticket is opened again, the case goes on. The risk value of the other rows is not in the answer. |
+| Which rows belong to a case | The answer of the rule on the day of the row decides, not today's threshold. |
+| Quality tabs ("questions without an answer", calibration) | Company-wide, as before, with no ids. |
+| Simulation of new thresholds (Doc 09 FR-11) | The counts stay company-wide. The list of changed outcomes follows the viewer's scope. |
+| Article drafts from conversations | The messages behind the groups follow the same RG rule. |
+| Sentiment alerts on the supervisor page | Without the RG key an alert that belongs to such a case is absent; every other alert keeps its topic. Holders of the key see them all. |
+
+**For the company that uses the platform:** at least one person needs the RG key, or the alerts of such a case are on
+nobody's page (the shipped Super Admin role has it). Below the tickets scope All the decision log does not show the chats
+that the bot answered without a ticket: no department and no person holds them. Whoever judges the bot's quality needs the
+tickets scope All.
