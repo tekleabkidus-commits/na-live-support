@@ -42,6 +42,7 @@ use App\Models\Ticket;
 use App\Support\Events\ConsumerRegistry;
 use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -402,6 +403,44 @@ it('the customer whose answer was stopped is handed over: the hand-over text ONC
     waitingRelay('message.canceled');
     expect(waitingTickets($conversation))->toBe(1);
 });
+
+it('the every-minute sweep looks at the same message, before the hand-over or after it, also for a customer who came back: ONE open ticket, ONE hand-over text', function (bool $sweepFirst, bool $cameBack): void {
+    [$tenantId, $conversation, $channel] = waitingScene();
+    try {
+        $old = null;
+        if ($cameBack) {
+            $old = inboxTicketRow($tenantId, $conversation, 'resolved')[0]->identifier();
+        }
+        $messageId = waitingStoppedTurn($tenantId, $conversation, relay: false);
+        commitFixtures();
+        $platform = DB::connection('pgsql_platform');
+        $platform->update("UPDATE messages SET created_at = created_at - interval '5 minutes' WHERE conversation_id = ?", [$conversation->identifier()]);
+        $platform->update('UPDATE conversations SET last_customer_message_at = (SELECT created_at FROM messages WHERE id = ?) WHERE id = ?', [$messageId, $conversation->identifier()]);
+        if ($old !== null) {
+            $platform->update("UPDATE tickets SET resolved_at = now() - interval '1 day', last_status_changed_at = now() - interval '1 day' WHERE id = ?", [$old]);
+        }
+        $sweep = function () use ($tenantId): void {
+            Cache::flush();   // no rest: it really looks again
+            asPlatformWorker(static fn (): int => Artisan::call('conversations:ticketless-sweep'));
+            bindTenant($tenantId);
+        };
+        foreach ($sweepFirst ? [$sweep, 'event', $sweep, 'event'] : ['event', $sweep, 'event', $sweep] as $step) {
+            $step === 'event' ? waitingRelay('message.canceled') : $step();
+        }
+        waitingLane(CarbonImmutable::now('UTC'));
+
+        $open = DB::table('tickets')->where('conversation_id', $conversation->identifier())->whereNotIn('status', ['resolved', 'closed', 'spam'])->count();
+        expect($open)->toBe(1)
+            ->and(waitingTickets($conversation))->toBe($cameBack ? 2 : 1)
+            ->and($channel->arrived())->toHaveCount(1)
+            ->and($channel->arrived()[0])->toContain(waitingHandoverText());
+    } finally {
+        if (DB::connection('pgsql')->transactionLevel() > 0) {
+            DB::connection('pgsql')->rollBack();
+        }
+        cleanupTenants([$tenantId]);
+    }
+})->with(['the sweep first' => [true], 'the event first' => [false]])->with(['a new customer' => [false], 'a customer who came back' => [true]]);
 
 it('N-08: the hand-over text is then the FIRST words of the assistant, so it carries the AI disclosure', function (): void {
     [$tenantId, $conversation, $channel] = waitingScene();

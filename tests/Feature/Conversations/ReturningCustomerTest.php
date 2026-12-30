@@ -134,7 +134,8 @@ function returningJobs(string $eventId): void
 }
 
 /**
- * The planned seconds of a job's tries after the event. A worker adds the time until it looks again.
+ * The planned seconds of a job's tries after the event, when each of them fails: a worker stops at maxExceptions errors, if
+ * the job has that number. A worker adds the time until it looks again.
  *
  * @return list<int>
  */
@@ -142,7 +143,7 @@ function returningTries(OutboxConsumer $job): array
 {
     $tries = [(int) $job->delay];
     $waits = $job->backoff ?? [0];
-    for ($i = 1; $i < $job->tries; $i++) {
+    for ($i = 1; $i < min($job->tries, $job->maxExceptions ?? $job->tries); $i++) {
         $tries[] = $tries[$i - 1] + ($waits[$i - 1] ?? $waits[count($waits) - 1]);
     }
 
