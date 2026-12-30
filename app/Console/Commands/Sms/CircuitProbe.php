@@ -41,6 +41,7 @@ final class CircuitProbe extends Command
                     $totals[$k] += $v;
                 }
             },
+            beforeEach: $this->stillAlone(...),
         );
         $this->info(sprintf('sms circuits: %d half-opened, %d closed, %d re-opened', $totals['half_opened'], $totals['closed'], $totals['reopened']));
 

@@ -52,10 +52,11 @@ and the retarget step of `SlaLifecycleConsumer`. They are listed in BUILD-STATUS
 that starts while one is at work does nothing in that pass, so two relays never queue
 the same row twice.
 
-**After a refusal the relay opens new connections to the queue cache.** A long-lived
-process otherwise keeps a client that broke while the cache was away and goes on
-failing after the cache is back. Proven with the real `outbox:relay` and a real Redis
-that is stopped and started (`OutboxQueueRefusalTest`, "recovers BY ITSELF").
+**After the queue cache was away the relay works again by itself.** The relay has no
+mechanism of its own for that: every Redis connection of the application ends a client
+after a failed call and builds a new one (ADR 0043). Proven with the real
+`outbox:relay` and a real Redis that is stopped and started (`OutboxQueueRefusalTest`,
+"recovers BY ITSELF"); that test is red when the renewing connection is switched off.
 
 **The lock cannot be held by a dead session for long.** The relay's database session
 uses short keepalives, so a network that breaks silently frees the lock in about half a

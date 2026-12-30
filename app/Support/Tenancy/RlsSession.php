@@ -54,8 +54,9 @@ use WeakMap;
  *   - the connection was lost, or cannot be emptied: it is given up, and the next query puts the
  *     company of the running work into a new session;
  *   - the connection lives: it is kept, with its locks, and names no company until the next good write;
- *   - inside a transaction: the company wanted last is written again when the transaction has ended,
- *     before anything else is asked. No session goes on with the company from before.
+ *   - inside a transaction: when the transaction has ended, the company that is BOUND THEN is
+ *     written, before anything else is asked. It is not the company of the failed write: the work
+ *     that wanted that one may be over by then.
  */
 final class RlsSession
 {
@@ -74,7 +75,7 @@ final class RlsSession
     /** @var array<int, true> connections (by object id) on which a set or clear is running */
     private array $applying = [];
 
-    /** @var WeakMap<Connection, array{level: int, value: string}> the last write made inside a transaction */
+    /** @var WeakMap<Connection, int> the transaction level of the last write made inside a transaction */
     private WeakMap $writtenInTransaction;
 
     /** @var WeakMap<Connection, true> connections that ask putBackAfterTransaction() before each query */
@@ -138,7 +139,7 @@ final class RlsSession
 
         $this->applying[$key] = true;
         if ($connection instanceof Connection) {
-            $this->remember($connection, $value);
+            $this->remember($connection);
         }
 
         try {
@@ -166,7 +167,7 @@ final class RlsSession
      * transaction is remembered with its level, and the connection asks before each query and
      * before each new transaction whether that level has ended.
      */
-    private function remember(Connection $connection, string $value): void
+    private function remember(Connection $connection): void
     {
         if ($connection->transactionLevel() === 0) {
             unset($this->writtenInTransaction[$connection]);
@@ -174,7 +175,7 @@ final class RlsSession
             return;
         }
 
-        $this->writtenInTransaction[$connection] = ['level' => $connection->transactionLevel(), 'value' => $value];
+        $this->writtenInTransaction[$connection] = $connection->transactionLevel();
 
         if (! isset($this->watched[$connection])) {
             $this->watched[$connection] = true;
@@ -189,18 +190,20 @@ final class RlsSession
 
     /**
      * The level of the last write has ended, in whatever way (rollback, savepoint, a commit that
-     * failed): the company that was wanted last is written again, before anything else is asked.
+     * failed): the company bound now is written, or nobody, before anything else is asked. The
+     * session is right again also when the write of a door had failed and the door was left since.
      */
     private function putBackAfterTransaction(Connection $connection): void
     {
-        $written = $this->writtenInTransaction[$connection] ?? null;
+        $level = $this->writtenInTransaction[$connection] ?? null;
 
-        if ($written === null || $connection->transactionLevel() >= $written['level'] || isset($this->applying[spl_object_id($connection)])) {
+        if ($level === null || $connection->transactionLevel() >= $level || isset($this->applying[spl_object_id($connection)])) {
             return;
         }
 
         try {
-            $this->apply($written['value'], $connection);
+            // app(), as in TenancyServiceProvider: on a web worker the bound company is in the clone that serves.
+            $this->apply(app(TenantContext::class)->tenantIdOrNull() ?? '', $connection);
         } catch (QueryException $e) {
             // The transaction around it is broken already, so what the caller asks now fails as well:
             // that error is the one to show. The write is remembered for the end of that transaction.

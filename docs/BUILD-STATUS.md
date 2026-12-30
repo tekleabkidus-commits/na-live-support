@@ -527,6 +527,24 @@ mixed-session Step 0 work, re-proven solo on 2026-08-04 (pest 437 passed / 4355 
 gates 11/11, lint clean, alone in the stack with a single Claude process confirmed) — see
 this note. All subsequent S19 work is single-session.
 
+## AUTOMATION RULES WORK FOR EVERY JOB OF A QUEUE WORKER (2026-12-30; Doc 12 FR-03/FR-23, Doc 01 T-05; not a document close-out)
+
+**Now**
+- **The registry of the rule actions is made for each job** (`scoped`, not `singleton`). Its fifteen actions hold the `TenantContext`, which
+  the framework makes new for each request and job; an action must hold the one of its own job. The same for `SessionRevoker`.
+- **No singleton of ours holds a service that is made new for each job,** itself or through anything it holds. A test walks all of them.
+- **The seeded example rule "urgent keywords"** names its value `priority`, as the action and the editor do.
+
+**Proven.** `AutomationEveryJobTest` (1): one real worker process, four jobs, two companies (A, A, B, A), all fifteen actions in each; every
+effect stands in the job's own company. `SharedServicesHoldNoCompanyTest` (5; three of them show that the walk finds a planted case).
+`FormPublishTest` (1 more): each seeded example rule is saved through the editor's own door and each of its actions does its work. Each repair
+taken out alone turns its test red. The whole server suite (`pest --exclude-group=soak`), joined with main `91d04936`: 3307 listed, 3307 run, 3295 passed, 12 skipped by their own rules, 0 failed.
+`make gates`: 17 of 17. PHPStan: no errors. Pint: pass.
+
+**Known limits**
+- The walk sees what a service holds after it was made. A service that is handed a context later, or keeps one in a static property, is not seen.
+- Services of the framework and of packages are not walked.
+
 ## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
 
 **Built**
@@ -1279,14 +1297,17 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 **Now**
 - `RlsSession` never starts a write of the tenant inside a running one on the same connection. When the framework
   makes a lost connection again in the middle of that write, it repeats the same statement on the new connection.
-- **When the tenant cannot be written, the session keeps no other company.** A lost connection (the framework's own
+- **When the tenant cannot be written (outside a transaction), the session keeps no other company.** A lost connection (the framework's own
   question decides) is dropped, and the next query makes a new one through `ConnectionEstablished`, where the tenant of the
   running work is put back. A connection that lives is kept, with its advisory locks, and is emptied: row level security
   refuses each read (22P02) until the next good write. If it cannot be emptied, it is dropped too.
-- **After a transaction** (commit, rollback, or a savepoint) the company that was wanted last is written once more before
+- **After a transaction** (commit, rollback, or a savepoint) the company that is bound then is written once more before
   the next question. This costs one statement, only after a transaction in which the tenant was written.
+- **The doors into another company** (`RunsWithinTenant`, the job middleware, provisioning) put the context and the session back
+  however they end, also when they could not be entered (2026-12-30).
 - **Web workers:** the connection listener and the clean-up at the end of a request ask the application that serves the
-  request (Octane's clone), and one `RlsSession` serves the whole process.
+  request (Octane's clone), and one `RlsSession` serves the whole process. The clean-up also runs when Octane reports a worker
+  error instead of the end of the request (2026-12-30).
 - While the database is away, the caller gets one `QueryException` with the connection error inside. It is the error of
   the attempt to connect again, not the first "connection lost" error (the framework has let go of that one).
 
@@ -1299,10 +1320,13 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
   its own company, inside a transaction too; on one worker no request hands its company to the next.
 - `tests/Integration/TenantWriteFailsUnderALockTest.php` (22): a write that fails on a living or a lost connection, scheduled
   sweeps and a customer merge that keep their lock, the end of a transaction in all its ways, the number of statements.
-- `tests/Isolation/TenantDoorsAgreeTest.php` (9): inside and after each door the context and the session name the same company.
+- `tests/Isolation/TenantDoorsAgreeTest.php` (9): for the doors and cases it runs, the context and the session name the same company.
 - 18 of these 37 tests are red on the code before; the other 19 hold what was right already. Rules removed alone turned a
   test red, except the clean-up line that asks the serving application: no test needs it.
 - By reading, not by a test of its own: the scheduler.
+- Added 2026-12-30, 19 tests: `TenantDoorsAgreeTest` (16 more: each door and `runFor()`, with a transaction that is broken before or by the
+  work), `OctaneWorkerTenantTest` (2 more, the worker error) and `TenantWriteFailsUnderALockTest` (1 more: the error of the write after a
+  transaction reaches the caller). 13 of them are red on the code before.
 
 **Numbers** (joined with main `8c593088`): full suite (GitHub Stage 3's command, every folder, run alone): 3044 run against
 3044 listed; 3031 passed, 13 skipped, 0 failed. `make gates` (alone): 17 of 17. PHPStan: no errors. Pint: pass. Then joined with
@@ -1311,8 +1335,33 @@ main `66ffa99f`: isolation and integration 283 passed, 4 skipped; routing, org, 
 
 **KNOWN LIMITS**
 - A query made while the database is away fails; it is not repeated.
-- Session-level advisory locks are gone when a connection is lost, as with every PostgreSQL client.
+- Session-level advisory locks are gone when a connection is lost, as with every PostgreSQL client. Four long runs ask for theirs again:
+  see "A LONG RUN KEEPS ITS LOCK".
 - A tenant written past `RlsSession`, or a query sent straight to PDO, is not covered. `app/` does neither for company data.
+
+## A LONG RUN KEEPS ITS LOCK, OR IT ENDS (2026-12-30; Doc 04 FR-15/T-02, CLAUDE.md C-09; ADR 0024; not a document close-out)
+
+**Now**
+- **A database lock of a run ends with its database session.** `App\Support\Operations\SessionLock` remembers the session that has the lock.
+  When the framework made a new session, the lock is asked for again. The run has it again: it goes on. Another run has it: this run ends with
+  a warning in the log (`scheduler.lock_lost`, `messaging.lanes.lock_lost`) and exit code 1.
+- **Four runs do this:** `telegram:window-sweep`, `telegram:health-poll` and `sms:circuit-probe` before each company; `lanes:work` before each
+  lane, and at least every ten seconds when there is nothing to send. `lanes:supervise` starts a new worker for one that ended.
+- **A worker takes out of a lane the reply it decided on, by its id** (`OutboundLanes::remove`, `moveToTail`), in one step, and never whatever
+  is in front. So the order of FR-15 does not rest on the lock alone. That a reply is sent once rests on the step to `sending`, as before.
+
+- **A request to stop is not missed.** PHP before 8.4.27 forgets a signal that arrives while a call is failing, for example while the
+  database is away. `lanes:supervise`, `lanes:work` and `outbox:relay` now collect the signal themselves between two steps
+  (`App\Console\Concerns\StopsWhenAsked`), so a deployment does not have to end them the hard way.
+
+**Proven.** `LaneTwoWorkersTest` (5), `LaneLockAskedAgainTest` (3, real processes and the real supervisor), `LockAskedAgainTest` (9).
+Of these 17, 13 are red on the code from before. `StopIsNeverLostTest` (4, the real programs and a database that hangs up): 3 are red on the
+code from before with the signal extension of PHP 8.4.26, all green now, with that one and with 8.4.29. Twelve rules were broken on purpose, one at a time; each time a test turned red.
+The whole server suite (`pest --exclude-group=soak`), joined with main `91d04936`: 3340 listed, 3340 run, 3328 passed, 12 skipped by their own rules, 0 failed. `make gates`: 17 of 17. PHPStan: no errors. Pint: pass.
+
+**Known limits**
+- The lock is looked at before a company or a lane, not before every query. A session that is replaced in the middle of one is noticed at the next.
+- Horizon and `queue:work` are programs of the framework and collect their signals in its way. For them the repair is PHP 8.4.27 or newer.
 
 ## FIRST LIVE DAY — A PARTITION HOLDS NO WRITE RIGHT THAT ITS PARENT LACKS (2026-12-29; CLAUDE.md N-01, Doc 01 C-12; not a document close-out)
 
@@ -1360,9 +1409,9 @@ in the middle and stayed stopped.
 event → queue every consumer → only then mark the row. A refused row stays and is tried again; the error log carries the
 attempt number. Later events of the same company wait behind it; other companies go on. After a refusal the company rests
 (1, 2, 5, 15, 30, then 60 seconds). Each try queues all consumers of the row again (accepted, C-09); the relay keeps no
-memory of what the queue took, because a queue cache can come back empty. After a refusal the relay opens new connections
-to the queue cache, so it recovers by itself when the cache is back (proven with the real process and a real Redis that is
-stopped and started). One relay works at a time (a database lock); a relay that is locked out for more than 30 seconds
+memory of what the queue took, because a queue cache can come back empty. The relay
+recovers by itself when the cache is back, through the Redis connection of ADR 0043 (proven with the real process and a
+real Redis that is stopped and started). One relay works at a time (a database lock); a relay that is locked out for more than 30 seconds
 warns and gives no heartbeat. The attempt counter stops at 32,767 instead of breaking the relay. `outbox:relay` finishes the row
 in hand when told to stop and ends with exit code 0. `ops:doctor` shows a refused row in the line **"waiting events"**
 (the line "event relay" stays green: the process is alive).
@@ -1426,6 +1475,81 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
   test; with real ages the older row is usually too fresh to be looked at.
 - `ops:doctor` shows replies that stay "Queued" only once its check "replies queued over 5 minutes" is in (a separate change).
 - No test kills the relay process between "queued" and "marked".
+
+## FIRST LIVE DAY — AFTER A CACHE OUTAGE THE APP WORKS AGAIN WITHOUT A RESTART (2026-12-29; CLAUDE.md §3 two Redis, Doc 01 C-06; ADR 0043, ADR 0028; not a document close-out)
+
+**Now**
+- **Every Redis connection ends a client it cannot trust and builds a new one** — also in `pipeline()`, `transaction()`
+  and the scan family. One place: `App\Support\Redis\RenewingPhpRedisConnector`, registered under the driver name
+  `phpredis`, so the cache, the queues, Horizon and the locks all use it.
+- **A call that throws, whatever it throws, ends its client:** it is closed and never used again; the next call builds a
+  new one. The failed call is **never sent a second time** by this class; the caller decides.
+- **After 2 seconds without a good answer** the next call first sends one `PING` with its own limit of 1 second. Only
+  the answer `PONG` counts; anything else, or none, ends the client.
+- **Time limits:** 10 seconds to open a connection, 60 seconds for an answer (`REDIS_CONNECT_TIMEOUT`,
+  `REDIS_READ_TIMEOUT`; defaults in `config/database.php`, live needs no new setting). For both, an empty value or zero is
+  the default, never "no limit". Over TLS the first one includes the handshake, so it is well above a pause of some seconds.
+- A client that is gone already is not opened again only to be closed.
+- When the client ended while a `WATCH` was open, the next transaction throws and is not run, also when a new client was
+  made at once. (Nobody uses `WATCH`.)
+- `OutboxRelay::renewQueueConnections()` is **removed**: the connection does it for every caller.
+
+**Proven** (`tests/Integration/RedisClientRenewsTest.php`, 44 tests; a real Redis behind a small forwarder that the test
+stops, starts, cuts, makes deaf or slow; evidence in `docs/evidence/redis-client-renews/`):
+- The real Octane server with the real Telegram webhook: all ten webhooks after the cache came back are accepted and
+  queued, in the same server process (before: 500 until a restart). After a silent break: accepted after 2.0 seconds,
+  exactly one job.
+- Ten keys of two companies each answer with their own value after (a) the caller's code broke off in the middle of a
+  pipeline or transaction, (b) one answer too many was handed to the client.
+- A job that may be tried once still runs when the cache is slow for 7 seconds while a worker takes it (real Horizon
+  supervisor and worker). Red with a read limit of 5 seconds, green with 60.
+- Over TLS, with a cache that pauses for 7 seconds: a command, a pipeline and a transaction on a quiet connection, and a
+  process that has no connection yet, all complete, once. Red with 2 seconds to open. One-off run: the real Octane server
+  answers the webhook 202 with one job (with 2 seconds: 500, no job).
+- A pipeline whose answer is cut is carried out once by the server, fails for the caller, and is not sent again.
+- The real `outbox:relay` works again by itself after the cache was away; red with the renewing connection off.
+
+**Which removal turned which test red** (`6-each-rule-removed-alone.txt`, every try is in the file, also those that
+stayed green):
+- "a throwing call ends its client" removed: the two "caller's own code breaks off" tests red;
+- "only PONG is a good answer" removed: the "answer nobody waits for" test red;
+- "close the ended client" removed: the same test red (third try; in the first two tries no test saw it);
+- "no PING inside a running callback" removed: its two tests red;
+- "the new client does not hold the watch" removed: the two WATCH tests red;
+- last round (`10-each-new-rule-removed-alone.txt`): "a lost watch is noted when the client ends", "… when a new one is
+  built" and "only a connected client is closed", each removed alone: one test red each.
+
+**CORRECTION of an over-claim.** The first version of this block said "each rule was taken out alone and a test turned
+red". Really shown then were four removals (the PING, its own limit, putting the limit back, the WATCH guard). The
+closing of a client that did not answer had no such run; the sentence was written from the list of rules, not from the
+list of runs. The review found it. Since then such a sentence names each removal with its output file.
+
+**Not red on this machine, kept as guards:** four tests "every later answer still belongs to its own question" (a
+script, a pipeline and a transaction with a script, a scan that give up on a slow server while no new client can be
+built) and "a connection that was given NO read time limit": red on phpredis 6.3.0 (lead's review), green on 6.4.0
+before the change because the library closes the socket. 6.4.0 is the version of this image (now named in
+`docker/app/Dockerfile`) and of live. The Horizon "works again by itself" test was never red either.
+
+**Which numbers are from which state** (honest). The state of today, joined with main `66ffa99f`: full suite (GitHub Stage 3's
+command, every folder, run alone) 3199 run against 3199 listed; 3185 passed, 14 skipped, 0 failed. `make gates` (alone) 17 of 17.
+PHPStan: no errors. Pint: pass. Earlier states: this branch joined with main `77353269`, head of the code commits then. Full suite (GitHub Stage 3's command, every folder, run alone): 2899 run against 2899 listed; 2886 passed,
+13 skipped, 0 failed. A first full run had 1 failure, `StackSmokeTest` "/up over TLS": the web-worker test's clean-up
+had deleted `public/frankenphp-worker.php`, which the stack's own app server needs; that deletion was taken out and the
+run repeated. `make gates` (alone): 17 of 17. PHPStan: no errors. Pint: pass.
+Then (joined with main `4d86e172`, image rebuilt with phpredis 6.4.0 named in the Dockerfile; it reports
+PHP 8.4.29, phpredis 6.4.0): full suite again (same command, alone): 2961 run against 2961 listed; 2947 passed,
+14 skipped, 0 failed. `make gates` (alone) 17 of 17; Pint pass. The 14th skip came in with main and skips itself.
+
+**KNOWN LIMITS**
+- A call made while the cache is away fails. When new connections are swallowed and not refused, the first call can take
+  about 40 seconds to fail, the next ones 10 each (without a limit: 240 seconds). A call that is cut in the middle fails.
+  Neither is repeated. A pause much longer than 10 seconds makes calls fail.
+- A connection that broke without a word within 2 seconds of its last good answer makes one call wait up to 60 seconds
+  and fail, as before this change.
+- Redis Cluster connections are not changed (none is configured). Reverb's own Redis client is not changed; it exists
+  only with `REVERB_SCALING_ENABLED`, which is off.
+- `pipeline()` and `transaction()` without a callback, `subscribe()` and `psubscribe()` hand out or use the raw
+  client; the application calls none of them (a test holds the blocking and listening calls).
 
 ## FIRST LIVE DAY — A CUSTOMER'S TELEGRAM MESSAGE IS NOT LOST ON THE WAY IN (2026-12-29; Doc 05 FR-07…FR-12, EC-03, SEC-04, FS-04; Doc 04 FR-08, FR-21, FS-05; not a document close-out)
 
@@ -1775,7 +1899,8 @@ error is kept, except for errors about a value (SQLSTATE class 22), where it is 
 - **Nine commands run alone** (`App\Support\Operations\RunsAlone`): `automation:schedule-sweep`, `routing:rescue-sweep`, `sla:timers-sweep`,
   `sms:circuit-probe`, `sms:release-held`, `sms:sweep-expired`, `sms:sweep-queued-ttl`, `telegram:health-poll`, `telegram:window-sweep`. They
   take a database lock that ends with their process, as `lanes:work` does, on the same connection (`pgsql`), with keys of their own. A second
-  run ends at once, without an error, with one line in the log (`scheduler.already_running`). This also counts for a run by hand. Only
+  run ends at once, without an error, with one line in the log (`scheduler.already_running`). What happens when the database session is
+  replaced during a run is in "A LONG RUN KEEPS ITS LOCK". This also counts for a run by hand. Only
   `sla:timers-sweep --rebuild`, the repair by hand, is never skipped.
 - For the other commands `routes/console.php` says in one line each why two runs at once do no harm.
 
