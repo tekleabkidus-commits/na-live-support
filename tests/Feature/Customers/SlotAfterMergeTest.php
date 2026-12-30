@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Domain\Customers\Identity\UnlinkIdentity;
 use App\Domain\Customers\Merge\CustomerMerge;
 use App\Domain\Customers\Merge\UnmergeCustomer;
 use App\Domain\Tickets\Creation\CreateTicket;
 use App\Domain\Tickets\Creation\NewTicket;
 use App\Domain\Tickets\Creation\TicketSource;
 use App\Domain\Tickets\Reopen\ReopenTicket;
+use App\Domain\Tickets\Spam\SpamTicket;
 use App\Domain\Tickets\Transitions\TicketStatus;
 use App\Domain\Tickets\Transitions\TicketTransitionService;
 use App\Domain\Tickets\Transitions\TransitionContext;
@@ -37,7 +39,7 @@ function chatMarkedByAMerge(): array
     $tenant = createTenant();
     activateTenant($tenant);
     $tenantId = $tenant->identifier();
-    $actor = ticketActor(['tickets.reopen', 'tickets.merge', 'tickets.split', 'customers.merge'], 'Slot After Merge');
+    $actor = ticketActor(['tickets.reopen', 'tickets.merge', 'tickets.split', 'tickets.spam.mark', 'customers.merge'], 'Slot After Merge');
     $made = [];
     foreach (['a' => '2026-05-01 10:00:00+00', 'b' => '2026-06-01 10:00:00+00'] as $who => $since) {
         $customer = enforcedCustomer($tenantId, $since);
@@ -128,6 +130,36 @@ it('FR-20: the ticket is merged away and back — it gives the slot back and tak
 
     $service->reopenFromUnmerge($s['ticket']->refresh(), TicketStatus::New, TransitionContext::system('fixture'));
     expect(slotOf($s['chat']))->toBe($s['ticket']->identifier());
+});
+
+it('EC-09: the ticket is marked as spam and taken back - it gives the slot back and takes it again', function (): void {
+    $s = chatMarkedByAMerge();
+    app(SpamTicket::class)->mark($s['ticket'], $s['actor'], 'fixture: looks like an advert');
+    expect($s['ticket']->refresh()->status())->toBe(TicketStatus::Spam)->and(slotOf($s['chat']))->toBeNull();
+
+    app(SpamTicket::class)->unmark($s['ticket'], $s['actor'], 'fixture: it was no advert');
+    expect(slotOf($s['chat']))->toBe($s['ticket']->identifier());
+});
+
+it('Doc 08 AC-04: the chat goes to a profile of its own by an unlink - the slot goes with it, and the customer reopens the ticket there', function (): void {
+    $s = chatMarkedByAMerge();
+    $survivor = (string) $s['chat']->customer_id;
+    $identity = (string) Illuminate\Support\Str::uuid7();
+    DB::table('customer_identities')->insert([
+        'id' => $identity, 'tenant_id' => $s['chat']->getAttribute('tenant_id'), 'customer_id' => $survivor,
+        'channel' => $s['chat']->channel, 'external_user_id' => 'slot-b', 'type' => $s['chat']->channel, 'value' => 'slot-b',
+        'source' => 'channel_auto', 'metadata' => '{}', 'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    $moved = app(UnlinkIdentity::class)->unlink($identity, 'fixture: two people after all', $s['actor']->identifier());
+    expect($s['chat']->refresh()->customer_id)->toBe($moved['new_customer_id'])->not->toBe($survivor)
+        ->and(slotOf($s['chat']))->toBe($s['ticket']->identifier());
+
+    moveTo($s['ticket'], TicketStatus::Open, TicketStatus::Resolved);
+    expect(slotOf($s['chat']))->toBeNull();
+    theCustomerWritesIn($s['chat']);
+    expect($s['ticket']->refresh()->status())->toBe(TicketStatus::Open)
+        ->and(slotOf($s['chat']))->toBe($s['ticket']->identifier());
 });
 
 it('FR-21: a split takes no slot and gives none back, also when it ends and when the customer writes', function (): void {
