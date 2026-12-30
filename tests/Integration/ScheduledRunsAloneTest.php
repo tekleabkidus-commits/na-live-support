@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Automation\Rules\RuleWriter;
 use App\Domain\Inbox\Status\AgentStatus;
 use App\Domain\Org\Seeding\OrganizationSeeder;
+use App\Domain\Routing\Reopen\CourtesyHold;
 use App\Domain\Routing\Rescue\HeartbeatRescue;
 use App\Domain\Routing\Rescue\RescueTimers;
 use App\Domain\Sla\Instances\StageLifecycle;
@@ -77,6 +78,12 @@ function twoAtOnce(string $command, string $query, ?Closure $then = null, ?Closu
     [$exit, $output] = asPlatformWorker(static fn (): array => [Artisan::call($command), Artisan::output()]);
     expect($exit)->toBe(0, $output)
         ->and($second)->not->toBeNull('the first run was never stopped in the middle');
+}
+
+/** The database session of the first run is replaced, and its lock went with it: the second run works beside it. */
+function loseTheLock(): void
+{
+    DB::connection('pgsql')->disconnect();
 }
 
 function outboxCount(string $tenantId, string $name): int
@@ -170,7 +177,7 @@ it('an SMS ends once', function (string $command, string $timer, string $state, 
     'never sent' => ['sms:sweep-queued-ttl', 'sms_queued_ttl', 'queued', 'sms.failed'],
 ]);
 
-it('a ticket that went back to the queue is not taken from its new agent', function (): void {
+it('a ticket that went back to the queue is not taken from its new agent', function (string $timer, string $query, string $told, bool $lockLost): void {
     $tenant = activateTenant(createTenant())->identifier();
     app(OrganizationSeeder::class)->seed();
     app(SettingsRepository::class)->set('routing.rescue.auto', true);
@@ -183,38 +190,45 @@ it('a ticket that went back to the queue is not taken from its new agent', funct
     $ticket = app(CreateTicket::class)->create(new NewTicket($conversation, TicketSource::Agent, departmentId: $department));
     app(AssignTicket::class)->assign($ticket->fresh(), $lost, $admin);
     app(AgentStatus::class)->set($lost, 'away');
-    app(RescueTimers::class)->arm($tenant, HeartbeatRescue::KIND, $lost->identifier(), 1);
+    $due = $timer === CourtesyHold::KIND ? app(CourtesyHold::class)->onReopened($ticket->fresh()) : $lost->identifier();
+    app(RescueTimers::class)->arm($tenant, $timer, (string) $due, 1);
 
     try {
-        twoAtOnce('routing:rescue-sweep', '/^select \* from "tickets" where "assignee_id"/', function () use ($ticket, $new, $admin): void {
+        twoAtOnce('routing:rescue-sweep', $query, function () use ($ticket, $new, $admin): void {
             $now = Ticket::query()->findOrFail($ticket->identifier());
             if ($now->assignee_id === null) { // the second run gave it back: somebody else gets it
                 app(AssignTicket::class)->assign($now, $new, $admin);
             }
-        });
+        }, $lockLost ? loseTheLock(...) : null);
 
         $platform = DB::connection('pgsql_platform');
         $given = $platform->table('outbox')->where('tenant_id', $tenant)->where('name', 'ticket.assigned')
             ->whereRaw("payload->>'new_assignee_id' = ?", [$new->identifier()])->exists();
         expect($platform->table('tickets')->where('id', $ticket->identifier())->value('assignee_id'))->toBe($given ? $new->identifier() : null)
-            ->and(outboxCount($tenant, 'rescue.auto_returned'))->toBe(1);
+            ->and($platform->table('audit_log')->where('tenant_id', $tenant)->where('action_key', 'ticket.assigned')->whereRaw("payload->>'reason' = ?", [$told])->count())->toBe(1)
+            ->and($platform->table('rescue_flags')->where('tenant_id', $tenant)->whereNull('cleared_at')->count())->toBe(0)
+            ->and(outboxCount($tenant, 'rescue.flagged'))->toBe($timer === HeartbeatRescue::KIND ? 1 : 0)
+            ->and(outboxCount($tenant, 'rescue.auto_returned'))->toBe($timer === HeartbeatRescue::KIND ? 1 : 0);
     } finally {
         cleanupTenants([$tenant]);
     }
-});
+})->with([
+    'a lost agent' => [HeartbeatRescue::KIND, '/^select \* from "tickets" where "assignee_id"/', 'rescue:heartbeat_lost'],
+    'a hold that ended' => [CourtesyHold::KIND, '/^select \* from "tickets" where "tickets"."id"/', 'reopen:hold_expired'],
+])->with(['the lock holds' => [false], 'the lock was lost' => [true]]);
 
-it('a rule of the clock fires once', function (): void {
+it('a rule of the clock fires once', function (bool $armed, bool $lockLost): void {
     $tenant = activateTenant(createTenant())->identifier();
     $author = grantAllPermissions(ticketActor([]));
     $writer = app(RuleWriter::class);
     $made = $writer->create(['name' => 'Nightly', 'trigger' => 'schedule', 'schedule_cron' => '0 2 * * *', 'conditions' => ['all' => []], 'actions' => [['type' => 'add_note', 'body' => 'tick']], 'cooldown_seconds' => 0], $author);
     $writer->activate($made['rule_id'], $made['revision_id'], $author);
-    DB::table('automation_rules')->where('id', $made['rule_id'])->update(['schedule_next_run_at' => DB::raw("clock_timestamp() - interval '1 minute'")]);
+    DB::table('automation_rules')->where('id', $made['rule_id'])->update(['schedule_next_run_at' => $armed ? DB::raw("clock_timestamp() - interval '1 minute'") : null]);
 
     try {
-        twoAtOnce('automation:schedule-sweep', '/FROM automation_rules\s+WHERE trigger = \'schedule\' AND active/');
+        twoAtOnce('automation:schedule-sweep', '/FROM automation_rules\s+WHERE trigger = \'schedule\' AND active/', before: $lockLost ? loseTheLock(...) : null);
 
-        expect(DB::connection('pgsql_platform')->table('automation_rule_executions')->where('rule_id', $made['rule_id'])->count())->toBe(1);
+        expect(DB::connection('pgsql_platform')->table('automation_rule_executions')->where('rule_id', $made['rule_id'])->count())->toBe($armed ? 1 : 0);
     } finally {
         $platform = DB::connection('pgsql_platform');
         $platform->table('automation_rules')->where('tenant_id', $tenant)->update(['active_revision_id' => null]);
@@ -223,7 +237,8 @@ it('a rule of the clock fires once', function (): void {
         }
         cleanupTenants([$tenant]);
     }
-});
+})->with(['due' => [true], 'not armed yet: it does not fire' => [false]])
+    ->with(['the lock holds' => [false], 'the lock was lost' => [true]]);
 
 it('a clock that ran out is told once', function (): void {
     [$tenant, $ticket, $instance] = timerScene(60);

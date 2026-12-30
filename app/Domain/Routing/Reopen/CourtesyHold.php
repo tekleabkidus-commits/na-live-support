@@ -94,9 +94,18 @@ final class CourtesyHold
 
             return 'released';   // they came back: the ticket stays theirs
         }
-        $this->return->returnToQueue($ticket, 'reopen:hold_expired', $decisionId);   // the hold's own record is the linkage
+        // The row again, held until the return is written: another sweep, or a supervisor, may have been there since.
+        $returned = DB::transaction(function () use ($ticket, $holdFor, $decisionId): bool {
+            $held = Ticket::query()->whereKey($ticket->identifier())->where('assignee_id', $holdFor)->lockForUpdate()->first();
+            if (! $held instanceof Ticket) {
+                return false;
+            }
+            $this->return->returnToQueue($held, 'reopen:hold_expired', $decisionId);   // the hold's own record is the linkage
+
+            return true;
+        });
         $this->timers->disarm($this->context->tenantId(), self::KIND, $decisionId);
 
-        return 'returned';
+        return $returned ? 'returned' : 'released';
     }
 }

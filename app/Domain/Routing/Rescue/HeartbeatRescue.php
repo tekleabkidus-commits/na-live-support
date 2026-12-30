@@ -8,6 +8,8 @@ use App\Domain\Inbox\Status\AgentStatus;
 use App\Models\Ticket;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -86,28 +88,53 @@ final class HeartbeatRescue
         }
         $flagged = 0;
         $returned = 0;
-        foreach ($tickets as $ticket) {
-            if ($this->flags->live($ticket->identifier()) === null) {
-                $this->flags->flag($ticket->identifier(), 'heartbeat_lost');
-                $flagged++;
-            }
+        foreach ($tickets as $listed) {
+            $this->whileStillHeld($listed, $userId, function (Ticket $ticket) use (&$flagged): void {
+                if ($this->flags->live($ticket->identifier()) === null) {
+                    $this->flags->flag($ticket->identifier(), 'heartbeat_lost');
+                    $flagged++;
+                }
+            });
             if (! $this->autoReturn()) {
                 continue;
             }
-            $this->return->returnToQueue($ticket, 'rescue:heartbeat_lost');
-            $this->flags->clear($ticket->identifier(), autoReturned: true);
-            $returned++;
+            $this->whileStillHeld($listed, $userId, function (Ticket $ticket) use (&$returned): void {
+                $this->return->returnToQueue($ticket, 'rescue:heartbeat_lost');
+                $this->flags->clear($ticket->identifier(), autoReturned: true);
+                $returned++;
+            });
         }
         $this->timers->disarm($this->context->tenantId(), self::KIND, $userId);   // flagged (and returned when auto): the timer's job is done
 
         return ['flagged' => $flagged, 'returned' => $returned, 'outcome' => $returned > 0 ? 'returned' : 'flagged'];
     }
 
+    /**
+     * The list may be old: another sweep, or a supervisor, was there since. So each step asks for the row
+     * again, holds it until the step is written, and leaves a ticket alone that this agent holds no more.
+     *
+     * @param  Closure(Ticket): void  $step
+     */
+    private function whileStillHeld(Ticket $listed, string $userId, Closure $step): void
+    {
+        DB::transaction(function () use ($listed, $userId, $step): void {
+            $ticket = $this->heldBy($userId)->whereKey($listed->identifier())->lockForUpdate()->first();
+            if ($ticket instanceof Ticket) {
+                $step($ticket);
+            }
+        });
+    }
+
     /** @return list<Ticket> */
     private function openTickets(string $userId): array
     {
-        return array_values(Ticket::query()->where('assignee_id', $userId)
-            ->whereIn('status', ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'])
-            ->orderBy('id')->get()->all());
+        return array_values($this->heldBy($userId)->orderBy('id')->get()->all());
+    }
+
+    /** @return Builder<Ticket> */
+    private function heldBy(string $userId): Builder
+    {
+        return Ticket::query()->where('assignee_id', $userId)
+            ->whereIn('status', ['new', 'open', 'pending_customer', 'pending_internal', 'escalated']);
     }
 }
