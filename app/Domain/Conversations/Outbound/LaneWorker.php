@@ -17,6 +17,7 @@ use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
 use Carbon\CarbonImmutable;
+use Closure;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 
@@ -65,12 +66,18 @@ final class LaneWorker
         private readonly CustomerSendGuard $customerGuard,
     ) {}
 
-    /** One round-robin cycle over every active lane. Returns attempted sends. */
-    public function processOnce(CarbonImmutable $now): int
+    /**
+     * One round-robin cycle over every active lane. Returns attempted sends.
+     *
+     * @param  (Closure(): void)|null  $beforeEachLane  `lanes:work` looks here whether it still is the
+     *                                                  only worker of its tenant; it throws when not
+     */
+    public function processOnce(CarbonImmutable $now, ?Closure $beforeEachLane = null): int
     {
         $attempts = 0;
 
         foreach ($this->lanes->activeLanes() as $conversationId) {
+            $beforeEachLane?->__invoke();
             $attempts += $this->processLane($conversationId, $now) ? 1 : 0;
         }
 

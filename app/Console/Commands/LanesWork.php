@@ -8,9 +8,11 @@ use App\Console\Concerns\ResolvesTenantOption;
 use App\Domain\Conversations\Outbound\LaneRepair;
 use App\Domain\Conversations\Outbound\LaneWorker;
 use App\Domain\Conversations\Outbound\SendingReconciler;
+use App\Support\Operations\LockLost;
+use App\Support\Operations\SessionLock;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * FR-15/T-02's lane worker process (ADR 0008's infra note: a worker-container
@@ -28,7 +30,9 @@ use Illuminate\Support\Facades\DB;
  * both read the same lane head and both send it — the customer gets the message
  * twice. So a worker holds a Postgres session lock for its tenant and a second one
  * refuses to start. The lock dies with the connection, so a killed worker never
- * leaves it behind.
+ * leaves it behind. A worker whose connection was lost and replaced has lost it too: it
+ * asks for it again before the next lane, and when another worker has it by then, it ends
+ * (exit code 1; `lanes:supervise` starts a new one).
  *
  * STOPPING FINISHES THE CYCLE. SIGTERM (a deploy, a paused tenant) lands between
  * sends, never inside one: a worker killed mid-send leaves its row in `sending`,
@@ -72,17 +76,28 @@ final class LanesWork extends Command
 
         $tenantId = (string) $this->option('tenant');
 
-        if (! $this->acquire($tenantId)) {
+        $lock = new SessionLock(self::LOCK_NAMESPACE, $tenantId);
+
+        if (! $lock->take()) {
             $this->error(sprintf('lanes:work: another worker already serves tenant %s — refusing to send twice.', $tenantId));
 
             return self::FAILURE;
         }
 
+        $stillAlone = static function () use ($lock): void {
+            if (! $lock->keep()) {
+                throw new LockLost;
+            }
+        };
         $reconcileAt = 0;
         $repairAt = 0;
 
         try {
             do {
+                if (hrtime(true) >= min($reconcileAt, $repairAt)) {
+                    $stillAlone();
+                }
+
                 if (hrtime(true) >= $reconcileAt) {
                     $reconciler->reconcile(CarbonImmutable::now('UTC'));
                     $reconcileAt = hrtime(true) + self::RECONCILE_EVERY_SECONDS * 1_000_000_000;
@@ -95,31 +110,25 @@ final class LanesWork extends Command
                     $repairAt = hrtime(true) + self::REPAIR_EVERY_SECONDS * 1_000_000_000;
                 }
 
-                $attempts = $worker->processOnce(CarbonImmutable::now('UTC'));
+                $attempts = $worker->processOnce(CarbonImmutable::now('UTC'), $stillAlone);
 
                 if (! $this->option('once') && $attempts === 0) {
                     usleep(self::CYCLE_SLEEP_MICROSECONDS);
                 }
             } while (! $this->option('once') && ! $this->stopping);
+        } catch (LockLost) {
+            Log::warning('lanes:work: ended, the database session was replaced and another worker has the lock now', ['tenant_id' => $tenantId, 'metric' => 'messaging.lanes.lock_lost']);
+            $this->error(sprintf('lanes:work: the database session was replaced and the lock is held by another worker now — tenant %s, this worker ends.', $tenantId));
+
+            return self::FAILURE;
         } finally {
-            $this->release($tenantId);
+            if ($lock->taken()) {
+                $lock->release();
+            }
         }
 
         $this->info(sprintf('lanes:work: cycle complete (%d send attempt(s)).', $attempts));
 
         return self::SUCCESS;
-    }
-
-    private function acquire(string $tenantId): bool
-    {
-        /** @var object{locked: bool} $row */
-        $row = DB::selectOne('SELECT pg_try_advisory_lock(?, hashtext(?)) AS locked', [self::LOCK_NAMESPACE, $tenantId]);
-
-        return $row->locked;
-    }
-
-    private function release(string $tenantId): void
-    {
-        DB::selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [self::LOCK_NAMESPACE, $tenantId]);
     }
 }
