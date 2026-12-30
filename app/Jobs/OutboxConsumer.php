@@ -28,15 +28,6 @@ abstract class OutboxConsumer implements ShouldQueue
     /** The FS-05 posture messaging established: three attempts, then dead-letter. */
     public int $tries = 3;
 
-    /**
-     * Seconds to wait before the second and the third try. At once for an accident of the moment (a deadlock); then
-     * after a short outage of the database, which lasts longer than three tries in a row. Not longer for all: later
-     * events of the same ticket run meanwhile, and some consumers carry out what their event says.
-     *
-     * @var list<int>
-     */
-    public array $backoff = [0, 30];
-
     final public function __construct(public readonly string $eventId)
     {
         $this->captureTenant();

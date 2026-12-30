@@ -7,17 +7,26 @@ use App\Domain\Ai\Pipeline\TicketlessSweep;
 use App\Domain\Ai\Providers\FakeDriver;
 use App\Domain\Ai\Providers\ProviderRegistry;
 use App\Domain\Ai\Providers\ProviderResponse;
+use App\Domain\Org\Seeding\OrganizationSeeder;
+use App\Domain\Tickets\Merge\MergeTickets;
+use App\Domain\Tickets\Resolution\ResolveTicket;
+use App\Domain\Tickets\Spam\SpamTicket;
+use App\Domain\Tickets\Transfer\TransferTicket;
 use App\Jobs\Ai\ClassifyInboundMessage;
 use App\Jobs\Ai\ResumeHandoff;
 use App\Jobs\OutboxConsumer;
 use App\Jobs\Routing\TicketCreatedRouter;
+use App\Jobs\Routing\TicketTransferredRouter;
 use App\Jobs\Tickets\TicketReopenConsumer;
 use App\Models\Conversation;
+use App\Models\Ticket;
 use App\Support\Events\ConsumerRegistry;
 use App\Support\Events\EventCatalog;
+use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
@@ -39,7 +48,7 @@ function returning(string $tenantId, string $past, int $secondsAgo = 300, string
     DB::table('customers')->insert(['id' => $customer, 'tenant_id' => $tenantId, 'created_source' => 'telegram', 'language' => 'en']);
     $chat = anotherConversation($tenantId, 'returning', $customer);
     [$status, $days] = match ($past) {
-        'nothing' => [null, 0], 'resolved' => ['resolved', 1], 'closed' => ['closed', 1], 'closed long ago' => ['closed', 40],
+        'nothing' => [null, 0], 'open' => ['open', 0], 'resolved' => ['resolved', 1], 'closed' => ['closed', 1], 'closed long ago' => ['closed', 40],
         'spam' => ['spam', 2], 'spam for good' => ['spam', 8], 'linked work only', 'merged away only' => ['closed', 1],
     };
     $survivor = $past === 'merged away only' ? inboxTicketRow($tenantId, anotherConversation($tenantId, 'survivor', $customer), 'open')[0]->identifier() : null;
@@ -50,7 +59,7 @@ function returning(string $tenantId, string $past, int $secondsAgo = 300, string
 
     $platform = DB::connection('pgsql_platform');
     if ($ticket !== null) {
-        $platform->update('UPDATE tickets SET merged_into = ?, resolved_at = CASE WHEN status <> \'spam\' THEN now() - make_interval(days => ?) END,
+        $platform->update('UPDATE tickets SET merged_into = ?, resolved_at = CASE WHEN status IN (\'resolved\', \'closed\') THEN now() - make_interval(days => ?) END,
                 closed_at = CASE WHEN status = \'closed\' THEN now() - make_interval(days => ?) END,
                 spam_marked_at = CASE WHEN status = \'spam\' THEN now() - make_interval(days => ?) END,
                 last_status_changed_at = now() - make_interval(days => ?) WHERE id = ?', [$survivor, $days + 1, $days, $days, $days, $ticket]);
@@ -132,12 +141,73 @@ function returningJobs(string $eventId): void
 function returningTries(OutboxConsumer $job): array
 {
     $tries = [(int) $job->delay];
-    $waits = method_exists($job, 'backoff') ? $job->backoff() : $job->backoff;
+    $waits = $job->backoff ?? [0];
     for ($i = 1; $i < $job->tries; $i++) {
-        $tries[] = $tries[$i - 1] + ($waits[$i - 1] ?? $waits[count($waits) - 1] ?? 0);
+        $tries[] = $tries[$i - 1] + ($waits[$i - 1] ?? $waits[count($waits) - 1]);
     }
 
     return $tries;
+}
+
+/**
+ * Plays these jobs second by second with a real worker: its tries and its waits count. For the first $away seconds the
+ * database is away and every try fails. The looks of the two workers are the ones measured with real ones: a worker that
+ * lost the database starts anew and looks after 1 second (the hand-over after 4), one that finds nothing looks after 3.
+ * In second 12 a person does something. $sweep: the sweep runs once a minute.
+ *
+ * @param  list<OutboxConsumer>  $jobs
+ */
+function returningOutage(string $tenantId, array $jobs, int $away, ?Closure $person = null, bool $sweep = false): void
+{
+    $second = 0;
+    Event::listen(JobProcessing::class, static function () use (&$second, $away): void {
+        if ($second < $away) {
+            throw new RuntimeException('the database is away');
+        }
+    });
+    config(['queue.default' => 'database']);
+    DB::table('jobs')->delete();
+    array_map(dispatch(...), $jobs);
+    expect(DB::table('jobs')->whereIn('queue', ['automation', 'ai'])->count())->toBe(count($jobs), 'nothing was queued: the test would prove nothing');
+    $start = now()->toImmutable();
+    $look = ['automation' => 0, 'ai' => 3];
+
+    for (; $second <= 185; $second++) {
+        Carbon\Carbon::setTestNow($start->addSeconds($second));
+        if ($second === 12 && $person !== null) {
+            $person();
+        }
+        if ($sweep && $second >= $away && $second % 60 === 0 && $second > 0) {
+            asPlatformWorker(static fn (): int => Artisan::call('conversations:ticketless-sweep'));
+        }
+        foreach (['automation' => 1, 'ai' => 4] as $queue => $restart) {
+            if ($second < $look[$queue]) {
+                continue;
+            }
+            $due = DB::table('jobs')->where('queue', $queue)->where('available_at', '<=', now()->getTimestamp())->exists();
+            $look[$queue] = $second < $away ? $second + ($due ? $restart : 3) : $second;
+            if ($due) {
+                Artisan::call('queue:work', ['connection' => 'database', '--queue' => $queue, '--max-jobs' => $second < $away ? 1 : 0, '--stop-when-empty' => true, '--sleep' => 0, '--memory' => 1024]);
+            }
+        }
+        bindTenant($tenantId);
+    }
+    Carbon\Carbon::setTestNow();
+    config(['queue.default' => 'sync']);
+    expect(DB::table('jobs')->whereIn('queue', ['automation', 'ai'])->count())->toBe(0);
+    DB::table('jobs')->delete();
+}
+
+/** A person of the company works on the ticket. */
+function returningPerson(string $did, string $ticketId, Conversation $chat): void
+{
+    $person = ticketActor(['tickets.view', 'tickets.status.change', 'tickets.merge', 'tickets.spam.mark', 'tickets.close', 'tickets.resolve'], 'Fixture Returning Staff');
+    $ticket = Ticket::query()->findOrFail($ticketId);
+    match ($did) {
+        'resolved' => app(ResolveTicket::class)->resolve($ticket, $person, 'answered in the chat'),
+        'spam' => app(SpamTicket::class)->mark($ticket, $person, 'Fixture reason, long enough'),
+        'merged' => app(MergeTickets::class)->merge([$ticket], inboxTicketRow((string) $ticket->getAttribute('tenant_id'), anotherConversation((string) $ticket->getAttribute('tenant_id'), 'survivor', (string) $chat->customer_id))[0], $person),
+    };
 }
 
 dataset('pasts', [
@@ -445,20 +515,89 @@ it('FR-21: an open ticket for linked work is not the ticket of the message: the 
     }
 });
 
-it('a consumer of an event tries again at once and then after 30 seconds: a short outage of the database does not use its tries up', function (): void {
+it('a consumer of an event has three tries and no wait between them; only the reopen job has its own', function (): void {
     foreach (Illuminate\Support\Arr::flatten(array_map(ConsumerRegistry::consumersFor(...), EventCatalog::names())) as $class) {
-        $tries = returningTries(new $class('00000000-0000-7000-8000-000000000001'));
-        expect($tries[1])->toBe($tries[0], $class)
-            ->and($tries[count($tries) - 1] - $tries[0])->toBeGreaterThanOrEqual(30, $class);
+        if ($class !== TicketReopenConsumer::class) {
+            $tries = returningTries(new $class('00000000-0000-7000-8000-000000000001'));
+            expect(array_unique($tries))->toHaveCount(1, $class)->and($tries)->toHaveCount(3, $class);
+        }
     }
 });
 
-it('BR-05: the reopen job has a try planned in the 3 seconds before every try of the hand-over: else a new ticket stands beside the one that should reopen', function (): void {
+it('BR-05: the reopen job has a try planned in the 2 seconds before every try of the hand-over: else a new ticket stands beside the one that should reopen', function (): void {
     $event = '00000000-0000-7000-8000-000000000001';
     [$reopen, $handOver] = [returningTries(new TicketReopenConsumer($event)), returningTries(new ClassifyInboundMessage($event))];
 
-    expect($reopen[1])->toBe(0, 'one failed try is repeated at once');
-    foreach ($handOver as $at) {
-        expect(array_filter($reopen, static fn (int $try): bool => $try < $at && $try >= $at - 3))->not->toBe([], "the hand-over at {$at} s");
+    expect($reopen[1])->toBe(0, 'one failed try is repeated at once')
+        ->and($handOver)->toBe([3, 3, 3], 'the hand-over job tries again as soon as its worker looks');
+    foreach ([3, 6, 9] as $at) {
+        expect(array_filter($reopen, static fn (int $try): bool => $try < $at && $try >= $at - 2))->not->toBe([], "the hand-over at {$at} s");
+    }
+});
+
+it('the database was away for some seconds and a person ended the ticket meanwhile: it stays ended, there is no second ticket and no text to the customer', function (string $did, int $away): void {
+    $tenantId = returningCompany();
+    try {
+        $lost = returning($tenantId, 'open', 61);
+        returningOutage($tenantId, [new TicketReopenConsumer($lost['event']), new ClassifyInboundMessage($lost['event'])], $away, static fn () => returningPerson($did, (string) $lost['ticket'], $lost['conversation']), sweep: true);
+
+        expect(returningTickets($lost['conversation']))->toBe([['resolved' => 'resolved/agent', 'spam' => 'spam/agent', 'merged' => 'closed/agent'][$did]])
+            ->and(DB::table('messages')->where('conversation_id', $lost['conversation']->identifier())->where('direction', 'out')->count())->toBe(0);
+    } finally {
+        returningDone($tenantId);
+    }
+})->with(['resolved', 'spam', 'merged'])->with([8, 11]);
+
+it('from its second try on the reopen job asks whether the ticket ended after the message; an answer alone does not stop it, and the first try is as it was', function (): void {
+    $tenantId = returningCompany();
+    try {
+        $answered = returning($tenantId, 'resolved', 61);
+        DB::table('messages')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $answered['conversation']->identifier(),
+            'direction' => 'out', 'delivery_state' => 'sent', 'author_type' => 'agent', 'kind' => 'text', 'body' => '[FIXTURE] we look at it']);
+        returningOutage($tenantId, [new TicketReopenConsumer($answered['event'])], 4);
+        expect(returningTickets($answered['conversation']))->toBe(['open/agent']);
+
+        $first = returning($tenantId, 'open', 61);
+        returningPerson('resolved', (string) $first['ticket'], $first['conversation']);
+        returningOutage($tenantId, [new TicketReopenConsumer($first['event'])], 0);
+        expect(returningTickets($first['conversation']))->toBe(['open/agent'], 'the first try');
+    } finally {
+        returningDone($tenantId);
+    }
+});
+
+it('the customer who comes back is found after an outage of the database, with one open ticket', function (string $past, array $tickets, int $away): void {
+    $tenantId = returningCompany();
+    try {
+        $lost = returning($tenantId, $past, 61);
+        returningOutage($tenantId, [new TicketReopenConsumer($lost['event']), new ClassifyInboundMessage($lost['event'])], $away, sweep: true);
+
+        expect(returningTickets($lost['conversation']))->toBe($tickets);
+    } finally {
+        returningDone($tenantId);
+    }
+})->with('pasts')->with([5, 20, 90]);
+
+it('a transfer that a person corrected stays where the person put the ticket, also when the first one could not be routed at once', function (): void {
+    $tenantId = returningCompany();
+    try {
+        app(OrganizationSeeder::class)->seed();
+        [$first, $second] = DB::table('departments')->whereIn('slug', ['payments', 'general'])->orderByDesc('slug')->pluck('id')->map(static fn (mixed $id): string => (string) $id)->all();
+        $chat = returning($tenantId, 'open', 61);
+        $person = ticketActor(['tickets.view', 'tickets.department.change'], 'Fixture Returning Mover');
+        $move = static function (string $to) use ($tenantId, $chat, $person): TicketTransferredRouter {
+            app(TransferTicket::class)->transfer(Ticket::query()->findOrFail($chat['ticket']), $to, $person);
+
+            return new TicketTransferredRouter(inboxSeedEvent('ticket.transferred', ['tenant_id' => $tenantId, 'ticket_id' => $chat['ticket'], 'new_department_id' => $to]));
+        };
+        returningOutage($tenantId, [$move($first)], 4, static function () use ($move, $second): void {
+            dispatch($move($second));
+        });
+
+        $ticket = DB::table('tickets')->where('id', $chat['ticket'])->first(['department_id', 'queue_id']);
+        expect($ticket?->department_id)->toBe($second)
+            ->and(DB::table('queues')->where('id', $ticket?->queue_id)->value('department_id'))->toBe($second, 'the queue');
+    } finally {
+        returningDone($tenantId);
     }
 });

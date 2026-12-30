@@ -319,6 +319,12 @@ final class TicketlessSweep
         return DB::select(sprintf(self::STILL_WAITS, $answered, $ticketForIt), ['message' => $messageId, 'rg' => $responsibleGambling ? 'true' : 'false']) !== [];
     }
 
+    /** TICKET_FOR_IT for one message, an open ticket not counted: did a ticket of the chat end after the message? */
+    public static function ticketEndedAfter(string $messageId): bool
+    {
+        return DB::select('SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ? AND '.sprintf(self::TICKET_FOR_IT, "'-infinity'"), [$messageId]) !== [];
+    }
+
     /**
      * C-07: tenant-prefixed, with a TTL, never the truth. Invalidation: none needed — the
      * entries only space out repeats: 10 minutes after the first send, then 20, 40, … and

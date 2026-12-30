@@ -46,7 +46,7 @@ function selfStartedAiJob(string $job): object
     )];
 }
 
-/** Queue it, and let a real worker try it until the line is empty. The wait before the last try is skipped. */
+/** Queue it, and let a real worker try it until the line is empty. */
 function workUntilDone(string $job, string $eventId): void
 {
     config(['queue.default' => 'database']);
@@ -55,10 +55,7 @@ function workUntilDone(string $job, string $eventId): void
     expect(DB::table('jobs')->count())->toBe(1, 'nothing was queued — the test would prove nothing');
     // --memory: the worker runs inside the test process. A full run is over the default 128 MB, and
     // the worker would then stop after the first attempt.
-    $work = static fn (): int => Artisan::call('queue:work', ['connection' => 'database', '--queue' => 'ai,ai-background', '--stop-when-empty' => true, '--sleep' => 0, '--memory' => 1024]);
-    $work();
-    DB::table('jobs')->update(['available_at' => 0]);
-    $work();
+    Artisan::call('queue:work', ['connection' => 'database', '--queue' => 'ai,ai-background', '--stop-when-empty' => true, '--sleep' => 0, '--memory' => 1024]);
     expect(DB::table('jobs')->count())->toBe(0);
     bindTenant($tenantId);
 }

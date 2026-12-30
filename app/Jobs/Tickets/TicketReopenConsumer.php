@@ -54,14 +54,15 @@ use Illuminate\Support\Facades\DB;
 final class TicketReopenConsumer extends OutboxConsumer
 {
     /**
-     * Tries planned at 0, 0, 2, 5, 10, 20, 30 and 55 seconds (a worker adds the time until it looks again). Reopen beats duplicate (BR-05), and ClassifyInboundMessage makes a
-     * new ticket when no other is open. So after an outage this job has to be tried first: it has a try in the 3 seconds
-     * before each of that job's tries, also before those it is about to get (3, 13 and 58 seconds).
+     * Reopen beats duplicate (BR-05), and ClassifyInboundMessage makes a new ticket when no other is open. So after a short
+     * outage of the database this job has to be tried first. Tries planned at 0, 0, 1, 4, 5, 6, 7 and 8 seconds. A worker
+     * that lost the database starts anew: measured with real workers, a wait of 1 second takes 1, a longer one about 4, and
+     * the tries of ClassifyInboundMessage are about 5, 9 and 13 seconds after the message. One of these stands before each.
      */
     public int $tries = 8;
 
     /** @var list<int> */
-    public array $backoff = [0, 2, 3, 5, 10, 10, 25];
+    public array $backoff = [0, 1, 3, 1, 1, 1, 1];
 
     /**
      * Set by TicketlessSweep only: this copy stands in for a lost one. It looks again before it acts, so a ticket that
@@ -95,6 +96,11 @@ final class TicketReopenConsumer extends OutboxConsumer
         }
 
         if ($this->onlyIfStillWaiting && ! TicketlessSweep::stillWaits($payload['message_id'], aiAnswerStops: false)) {
+            return;
+        }
+
+        // A later try comes seconds after the message. When its ticket ended since then, a person had the message.
+        if ($this->attempts() > 1 && TicketlessSweep::ticketEndedAfter($payload['message_id'])) {
             return;
         }
 
