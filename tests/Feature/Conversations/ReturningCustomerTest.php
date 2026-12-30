@@ -153,11 +153,11 @@ function returningTries(OutboxConsumer $job): array
  * Plays these jobs second by second with a real worker: its tries and its waits count. For the first $away seconds the
  * database is away and every try fails. The looks of the two workers are the ones measured with real ones: a worker that
  * lost the database starts anew and looks after 1 second (the hand-over after 4), one that finds nothing looks after 3.
- * In second 12 a person does something. $sweep: the sweep runs once a minute.
+ * In second $personAt a person does something. $sweep: the sweep runs once a minute.
  *
  * @param  list<OutboxConsumer>  $jobs
  */
-function returningOutage(string $tenantId, array $jobs, int $away, ?Closure $person = null, bool $sweep = false): void
+function returningOutage(string $tenantId, array $jobs, int $away, ?Closure $person = null, bool $sweep = false, int $personAt = 12): void
 {
     $second = 0;
     Event::listen(JobProcessing::class, static function () use (&$second, $away): void {
@@ -174,7 +174,7 @@ function returningOutage(string $tenantId, array $jobs, int $away, ?Closure $per
 
     for (; $second <= 185; $second++) {
         Carbon\Carbon::setTestNow($start->addSeconds($second));
-        if ($second === 12 && $person !== null) {
+        if ($second === $personAt && $person !== null) {
             $person();
         }
         if ($sweep && $second >= $away && $second % 60 === 0 && $second > 0) {
@@ -556,6 +556,10 @@ it('from its second try on the reopen job asks whether the ticket ended after th
             'direction' => 'out', 'delivery_state' => 'sent', 'author_type' => 'agent', 'kind' => 'text', 'body' => '[FIXTURE] we look at it']);
         returningOutage($tenantId, [new TicketReopenConsumer($answered['event'])], 4);
         expect(returningTickets($answered['conversation']))->toBe(['open/agent']);
+
+        $ended = returning($tenantId, 'open', 61);
+        returningOutage($tenantId, [new TicketReopenConsumer($ended['event'])], 2, static fn () => returningPerson('resolved', (string) $ended['ticket'], $ended['conversation']), personAt: 2);
+        expect(returningTickets($ended['conversation']))->toBe(['resolved/agent'], 'a later try');
 
         $first = returning($tenantId, 'open', 61);
         returningPerson('resolved', (string) $first['ticket'], $first['conversation']);
