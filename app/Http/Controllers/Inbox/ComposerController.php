@@ -12,6 +12,7 @@ use App\Domain\Conversations\Outbound\DeliveryState;
 use App\Domain\Conversations\Outbound\MessageNotFailed;
 use App\Domain\Conversations\Outbound\RetryOutbound;
 use App\Domain\Conversations\Storage\MessageRepository;
+use App\Domain\Conversations\Storage\OpenTicketExists;
 use App\Domain\Inbox\ReadModels\ListProjector;
 use App\Domain\Inbox\ReadModels\ListReadModel;
 use App\Domain\Tickets\Transitions\TicketStatus;
@@ -126,16 +127,15 @@ final class ComposerController extends Controller
             return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $about, $supersedes, $input['stale_draft'] ?? null);
         }
 
-        $ticket = $this->openOrLatestTicket($conversationId);
-        if ($then !== null && $ticket?->getAttribute('status') === 'resolved') {
-            // ADR 0045: the reopen and the status that follows it are about ONE ticket.
-            $named = $this->ticketFor($user, $conversationId, $about);
-            $ticket = $named?->getAttribute('status') === 'resolved' ? $named : $ticket;
-        }
+        // ADR 0045: the ticket on the page, else the newest live one — inside the person's scope. A
+        // ticket outside it is not claimed, not opened again and not named (C-10).
+        $ticket = $this->ticketFor($user, $conversationId, $about);
 
         // Doc 06 EC-08: a reply on a RESOLVED ticket prompts; confirmed →
         // the resolved→open door (the sole writer) BEFORE the send.
-        if ($ticket !== null && $ticket->getAttribute('status') === 'resolved') {
+        // Only when no ticket of the chat is live: another one holds the chat's one place
+        // (Doc 06 FR-10), and the reply is sent without a question.
+        if ($ticket !== null && $ticket->getAttribute('status') === 'resolved' && ! $this->hasLiveTicket($conversationId)) {
             // The first attempt of THIS send may have landed, and resolved the
             // ticket, between the lookup above and the ticket read: look once more
             // before asking a question about (or reopening for) the agent's own reply.
@@ -148,6 +148,8 @@ final class ComposerController extends Controller
             }
             try {
                 $this->transitions->transition($ticket, TicketStatus::Open, TransitionContext::staff($user, 'reply on resolved (Doc 06 EC-08)'));
+            } catch (OpenTicketExists) {
+                // Another ticket of the chat came alive in this moment: as above, the reply is sent as it is.
             } catch (\App\Domain\Tickets\Transitions\TransitionNotPermitted|\App\Domain\Tickets\Transitions\IllegalTransition|DomainException|\LogicException $e) {
                 return ProblemDetails::response(ErrorCode::TransitionRejected, 422, $e->getMessage());
             }
@@ -682,9 +684,11 @@ final class ComposerController extends Controller
         return $this->liveFirst($ticketId === null ? $inScope : $inScope->whereKey($ticketId), $conversationId);
     }
 
-    private function openOrLatestTicket(string $conversationId): ?Ticket
+    /** Asked of ALL tickets of the chat; the answer never leaves this door. */
+    private function hasLiveTicket(string $conversationId): bool
     {
-        return $this->liveFirst(Ticket::query(), $conversationId);
+        return Ticket::query()->where('conversation_id', $conversationId)
+            ->whereIn('status', ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'])->exists();
     }
 
     /** @param \Illuminate\Database\Eloquent\Builder<Ticket> $tickets */

@@ -726,8 +726,11 @@ A chat holds two live tickets after a split.
 - A reply that waits for the connection keeps the ticket its "and resolve" is about; so do the retry button and "Reopen
   and send". Two refused status changes for two tickets are two lines.
 - "Open #" on a merged ticket opens the ticket it names, also in the same chat.
+- A plain reply names the ticket on the page too. The claim that comes with it and the question about a resolved ticket
+  are about that ticket, else the newest live one inside the scope. The question is asked only when no ticket of the chat
+  is live. When another ticket comes alive while the agent answers it, the reply is sent.
 
-**Proven by** `tests/Browser/inbox-two-live-tickets.spec.ts` (10) and six tests in `tests/Feature/Inbox/ComposerEndpointTest.php`:
+**Proven by** `tests/Browser/inbox-two-live-tickets.spec.ts` (11) and twelve tests in `tests/Feature/Inbox/ComposerEndpointTest.php`:
 red on the code before, green now.
 
 ## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)

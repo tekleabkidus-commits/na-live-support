@@ -38,7 +38,7 @@ export type QueuedSend = {
     mode: 'reply' | 'note';
     body: string;
     then: string | null; // FR-21 split-button intent (reply only)
-    ticketId?: string | null; // the ticket `then` is about (ADR 0045); not there in older rows
+    ticketId?: string | null; // the ticket the page showed (ADR 0045); not there in older rows
     confirmReopen: boolean; // the agent answered "reopen and send" (reply only)
     // The keys of the texts this one replaced and that were never clearly answered
     // (the newest last) — the server says whether one of them arrived.
