@@ -35,6 +35,8 @@ could show B, and "resolve" could close B.
    a resolved ticket (Doc 06 EC-08) are about the ticket on the page, else the newest live one, inside the person's scope.
    The question is asked only when no ticket of the chat is live; otherwise the reply is sent, and nothing is said about
    a ticket the person cannot see (C-10).
+   So with a resolved or closed ticket on the page, a plain reply claims nothing, also when another live ticket of the
+   chat has no owner.
 
 ## Consequences
 
