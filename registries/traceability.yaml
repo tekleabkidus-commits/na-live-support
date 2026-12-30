@@ -2194,6 +2194,9 @@ entries:
     owner: platform-engineering
     status: partial
     justification: >-
+      The override in full: tests/Feature/Ai/RgOverrideAlwaysLandsTest.php (flag, excerpt, template and
+      events land first and on their own, the ticket is a second step, each once: retry, sweep, real
+      deadlock, five processes at the same moment). Before that:
       FLIPPED AT S09 STEP 7, same commit as the suite: the override through
       the REAL pipeline — flag via Doc 08's door (source=ai, NULL actor by
       CHECK, mandatory excerpt — the [D09] FR-14 close), template BYTE-

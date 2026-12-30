@@ -716,7 +716,7 @@ it('"is this message still waiting?" — the question both jobs ask — says no 
     expect($waits($plain))->toBeTrue()
         ->and($waits($noted))->toBeTrue('an internal note is not an answer to the customer')
         ->and($waits($ticketed))->toBeFalse('the chat has a ticket')
-        ->and($waits($ticketed, true))->toBeFalse('the chat has a ticket (RG)')
+        ->and($waits($ticketed, true))->toBeTrue('FR-13 holds regardless of a ticket: RgOverride itself asks what is missing (RG)')
         ->and($waits($byPhone))->toBeFalse('the account owner answered from the phone')
         ->and($waits($byAgent))->toBeFalse('an agent answered')
         ->and($waits($byPhone, true))->toBeTrue('N-11: an answer does not stop a decided RG handoff')
