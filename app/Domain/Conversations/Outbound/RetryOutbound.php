@@ -56,7 +56,7 @@ final class RetryOutbound
             $reason = $message->delivery_error['reason'] ?? null;
 
             try {
-                // An empty error: the retry gets FR-13's full five attempts, not the last one.
+                // An empty error: a manual retry gets all the sends of FR-13 again, not the last one.
                 $this->machine->transition($message, DeliveryState::Queued, []);
             } catch (IllegalDeliveryTransition) {
                 throw new MessageNotFailed; // two people pressed retry; the other one won

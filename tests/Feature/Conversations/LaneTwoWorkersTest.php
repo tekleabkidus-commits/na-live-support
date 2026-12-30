@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 use App\Domain\Conversations\Adapters\AdapterRegistry;
 use App\Domain\Conversations\Adapters\Capabilities;
+use App\Domain\Conversations\Adapters\DeliveryFailureReason;
 use App\Domain\Conversations\Adapters\OutboundMessage;
 use App\Domain\Conversations\Adapters\ReplyWindow;
 use App\Domain\Conversations\Adapters\SendResult;
+use App\Domain\Conversations\Outbound\ChannelHealthTracker;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
 use App\Domain\Conversations\Outbound\IllegalDeliveryTransition;
 use App\Domain\Conversations\Outbound\LaneWorker;
@@ -16,6 +18,7 @@ use App\Domain\Conversations\Storage\MessageRepository;
 use App\Models\Conversation;
 use App\Models\Customer;
 use App\Models\Message;
+use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Support\Facades\DB;
@@ -159,7 +162,8 @@ test('FR-15: two workers that skip the same stuck reply move that one to the tai
     $two->run('B', null, $now);
 
     expect(app(OutboundLanes::class)->entries($conversation->identifier()))
-        ->toBe([$second->identifier(), $third->identifier(), $stuck->identifier()]);
+        ->toBe([$second->identifier(), $third->identifier(), $stuck->identifier()])
+        ->and(DB::table('outbox')->where('name', 'conversation.lane_skipped')->count())->toBe(1);
 
     app(LaneWorker::class)->processOnce($now);
     app(LaneWorker::class)->processOnce($now);
@@ -213,4 +217,41 @@ test('FR-15: a later part in front of its stuck earlier part goes to the tail, n
 
     app(LaneWorker::class)->processOnce($now);
     expect($two->arrived)->toBe(['m3']);
+});
+
+test('FS-01, FR-15: a skipped reply that goes out when the channel is back is taken out by its id, by the one who sent it', function () {
+    [$two, $conversation, [$stuck, $second, $third]] = twoLaneWorkersScene(3);
+    $now = CarbonImmutable::now('UTC');
+    $lanes = app(OutboundLanes::class);
+    $health = app(ChannelHealthTracker::class);
+    app(MessageRepository::class)->updateDeliveryState($stuck, 'failed_retryable', [
+        'reason' => 'network_error', 'attempts' => 5, 'channel_recoveries' => 0,
+        'first_failed_at' => $now->subMinutes(11)->toIso8601String(),
+        'next_attempt_at' => $now->addMinutes(5)->toIso8601String(),
+    ]);
+    foreach (range(1, 3) as $ignored) {
+        $health->observeFailure('fakechan', 'bot-1', DeliveryFailureReason::NetworkError);
+    }
+
+    // B has read the stuck reply and is slow. A skips it, sends the next one, and that brings the channel back.
+    $two->run('B', static fn (string $point): bool => $point === 'read m1 failed_retryable', $now);
+    $two->run('A', static fn (string $point): bool => $point === 'sending m1', $now, cycles: 4);
+    expect($two->arrived)->toBe(['m2', 'm3'])
+        ->and($lanes->entries($conversation->identifier()))->toBe([$stuck->identifier()]);
+
+    $tenantId = app(TenantContext::class)->tenantId();
+
+    // While A sends it, a newer reply arrives and B goes on with what it read: B may not send it again.
+    $newer = app(ComposeOutbound::class)->compose($conversation, 'agent', null, 'text', 'm4');
+    bindTenant($tenantId);
+    expect(fn () => $two->run('B', null, $now))->toThrow(IllegalDeliveryTransition::class);
+    bindTenant($tenantId);
+    $two->run('A', null, $now);
+
+    expect($two->arrived)->toBe(['m2', 'm3', 'm1'])
+        ->and($lanes->entries($conversation->identifier()))->toBe([$newer->identifier()]);
+    app(LaneWorker::class)->processOnce($now);
+    expect($two->arrived)->toBe(['m2', 'm3', 'm1', 'm4'])
+        ->and($lanes->entries($conversation->identifier()))->toBe([])
+        ->and(DB::table('outbox')->where('name', 'conversation.lane_skipped')->count())->toBe(1);
 });

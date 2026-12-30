@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import {
     type BrowserContext,
     expect,
@@ -142,6 +144,7 @@ test.beforeEach(() => {
 // of the test's own answer-makers at that moment (page.route) is let go: what it would throw
 // while the browser closes is not a result of the test.
 test.afterEach(async ({ page }) => {
+    if (page.isClosed()) return; // the test closed its tab itself, and let them go
     await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
@@ -2839,8 +2842,9 @@ for (const how of ['the agent leaves and comes back', 'in the same box'] as cons
                 await route.continue();
                 return;
             }
-            // The server gets the first send and does its work; only the answer is lost.
-            await route.fetch();
+            // Never answered. 'in the same box': the server has it. The other way: it never arrived
+            // (the text of a reply that did arrive is no draft and does not come back, FR-20).
+            if (how === 'in the same box') await route.fetch();
             await route.abort('failed');
         });
         const input = page.getByTestId('composer-input');
@@ -3195,7 +3199,7 @@ test('Doc 04 T-03 (third review, S1): a reply whose saved draft comes BACK BY IT
             await route.continue();
             return;
         }
-        await route.fetch(); // stored by the server; only the answer is lost
+        // It never arrived: only then is its text a draft that can come back (FR-20).
         await route.abort('failed');
     });
     const input = page.getByTestId('composer-input');
@@ -3491,7 +3495,7 @@ test('Doc 04 T-03 (third review, S1): a reply that comes back from the OTHER TAB
             await route.continue();
             return;
         }
-        await route.fetch(); // stored by the server; only the answer is lost
+        // It never arrived: only then is its text a draft that can come back (FR-20).
         await route.abort('failed');
     });
     const input = page.getByTestId('composer-input');
@@ -3695,6 +3699,294 @@ test('Doc 04 FR-20 (third review, S4): a reply that DID arrive is not brought ba
     expect(await savedDraft(page, conversation)).toBeNull();
     await openRow(page, THREAD);
     await expect(input).toHaveValue('');
+});
+
+/** Every draft save of this page that was answered: its text and the reply key it named. */
+function draftSaves(page: Page): { body: string | null; unless_sent?: string }[] {
+    const saves: { body: string | null; unless_sent?: string }[] = [];
+    page.on('response', (response) => {
+        const request = response.request();
+        if (request.method() === 'PATCH' && request.url().endsWith('/draft')) {
+            saves.push(request.postDataJSON() as { body: string | null; unless_sent?: string });
+        }
+    });
+    return saves;
+}
+const ANSWER_LOST =
+    'No answer from the server. Your reply may have been sent: look in the conversation.';
+
+/** The agent closes this tab and opens the conversation in a new one. */
+async function inANewTab(page: Page): Promise<Page> {
+    const context = page.context();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.close();
+    return secondTab(context, THREAD);
+}
+
+test('Doc 04 FR-20: a reply that arrived while its ANSWER was lost is not a draft again - the tab is closed, a new one has an empty box', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const reply = `arrived, only the answer was lost ${RUN}`;
+    const lost = await firstAnswerLost(page, REPLY_DOOR, 'server saved it');
+    const saves = draftSaves(page);
+
+    await page.getByTestId('composer-input').fill(reply);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(reply); // typed for a second
+    const before = saves.length;
+    await page.getByTestId('composer-send').click();
+    await noticedTheLoss(page, lost, 1);
+    // The line is true both ways, and the reply is there to be seen.
+    await expect.soft(page.getByTestId('send-failed-line')).toHaveText(ANSWER_LOST);
+    await expect(page.locator('[data-message]', { hasText: reply })).toHaveCount(1, RETURNS);
+    await expect.poll(() => saves.length).toBeGreaterThan(before);
+
+    const tab = await inANewTab(page);
+    await expect(tab.getByTestId('composer-input')).toHaveValue('');
+    expect(await savedDraft(tab, conversation)).toBeNull();
+    await expect(tab.locator('[data-message]', { hasText: reply })).toHaveCount(1);
+});
+
+test('Doc 04 FR-20 / Doc 07 FR-29: the network was cut during the answer - the save after the reconnect does not bring the sent reply back either', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const reply = `arrived, then the network was gone ${RUN}`;
+    const lost = await firstAnswerLost(page, REPLY_DOOR, 'server saved it');
+    await page.getByTestId('composer-input').fill(reply);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(reply);
+    // From the send on, no draft save gets through.
+    await page.route('**/inbox/thread/*/draft', async (route) => {
+        if (route.request().method() === 'PATCH') await route.abort('failed');
+        else await route.continue();
+    });
+    await page.getByTestId('composer-send').click();
+    await noticedTheLoss(page, lost, 1);
+    const back = await away(page);
+    await expect.poll(() => savedDraft(page, conversation)).toBeNull(); // the reply cleared it
+
+    await page.unroute('**/inbox/thread/*/draft');
+    const saves = draftSaves(page);
+    await back();
+    await expect.poll(async () => (await machine(page)).state, RETURNS).toBe('online');
+    await expect.poll(() => saves.length).toBeGreaterThan(0);
+
+    const tab = await inANewTab(page);
+    await expect(tab.getByTestId('composer-input')).toHaveValue('');
+    expect(await savedDraft(tab, conversation)).toBeNull();
+    await expect(tab.locator('[data-message]', { hasText: reply })).toHaveCount(1);
+});
+
+test('Doc 04 FR-20 / Doc 07 BR-01: a reply that did NOT arrive is still a draft - it comes back in a new tab, after a lost answer and after a reconnect', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const reply = `never arrived, must not be lost ${RUN}`;
+    await page.route(REPLY_DOOR, (route) => route.abort('failed'));
+    const saves = draftSaves(page);
+
+    await page.getByTestId('composer-input').fill(reply); // and sent at once: nothing saved yet
+    await page.getByTestId('composer-send').click();
+    await expect.soft(page.getByTestId('send-failed-line')).toHaveText(ANSWER_LOST);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(reply);
+
+    const back = await away(page);
+    const before = saves.length;
+    await back();
+    await expect.poll(async () => (await machine(page)).state, RETURNS).toBe('online');
+    await expect.poll(() => saves.length).toBeGreaterThan(before);
+
+    const tab = await inANewTab(page);
+    await expect(tab.getByTestId('composer-input')).toHaveValue(reply);
+    await expect(tab.locator('[data-message]', { hasText: reply })).toHaveCount(0);
+    await tab.getByTestId('composer-input').fill('');
+    await noDraftLeft(tab, conversation);
+});
+
+// The reload while the answer is still on its way. The browser ends the send FIRST and the page
+// after it, so the page's own save runs in between. That order exists only for a request that is
+// really under way: the send waits at a server of the test that never answers (therefore no CSP).
+test.describe('a reload before the answer', () => {
+    test.use({ bypassCSP: true });
+    const silent = createServer(() => undefined);
+    test.beforeAll(async () => {
+        await new Promise<void>((ready) => silent.listen(0, '127.0.0.1', () => ready()));
+    });
+    test.afterAll(() => {
+        silent.closeAllConnections();
+        silent.close();
+    });
+
+    for (const [arrives, after] of [
+        [true, 300],
+        [true, 1_300],
+        [false, 300],
+        [false, 1_300],
+    ] as const) {
+        test(`Doc 04 FR-20: the page is reloaded ${after} ms after Send - a reply that ${arrives ? 'ARRIVED is not in the box again' : 'did NOT arrive is not lost, also when it was sent at once'}`, async ({
+            page,
+        }) => {
+            const conversation = await openThread(page, THREAD);
+            const reply = `reloaded after ${after} ms, ${arrives ? 'arrived' : 'not arrived'} ${RUN}`;
+            const input = page.getByTestId('composer-input');
+            await page.evaluate(
+                ([stores, port]) => {
+                    const real = window.fetch.bind(window);
+                    window.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+                        if (String(url).endsWith('/draft') && stores) {
+                            // Whether a page's last save still gets out is a matter of
+                            // milliseconds. Here it always does: that is the harmful case.
+                            return real(url, { ...init, keepalive: true });
+                        }
+                        if (!String(url).endsWith('/reply')) return real(url, init);
+                        if (stores) await real(url, init);
+                        sessionStorage.setItem('test-under-way', 'yes');
+                        return real(`http://127.0.0.1:${port}/`, { signal: init?.signal ?? null });
+                    }) as typeof window.fetch;
+                },
+                [arrives, (silent.address() as AddressInfo).port] as const,
+            );
+            await input.fill(reply);
+            if (arrives) await expect.poll(() => savedDraft(page, conversation)).toBe(reply);
+            await page.getByTestId('composer-send').click();
+            await expect
+                .poll(() => page.evaluate(() => sessionStorage.getItem('test-under-way')))
+                .toBe('yes');
+            await page.waitForTimeout(after);
+            await reload(page);
+            await page.waitForTimeout(1_000); // a late save of the page before has landed
+            await openRow(page, THREAD);
+
+            await expect(page.locator('[data-message]', { hasText: reply })).toHaveCount(
+                arrives ? 1 : 0,
+            );
+            expect(await savedDraft(page, conversation)).toBe(arrives ? null : reply);
+            await expect(input).toHaveValue(arrives ? '' : reply);
+            // The same in a new tab, which has no key of the reply.
+            const tab = await inANewTab(page);
+            await expect(tab.getByTestId('composer-input')).toHaveValue(arrives ? '' : reply);
+            await tab.getByTestId('composer-input').fill('');
+            await noDraftLeft(tab, conversation);
+        });
+    }
+});
+
+test('Doc 04 EC-06 / FR-20: another tab on the same conversation is not given the text of a reply that arrived', async ({
+    page,
+    context,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const other = await secondTab(context, THREAD);
+    const reply = `arrived, and a second tab is open ${RUN}`;
+    const lost = await firstAnswerLost(page, REPLY_DOOR, 'server saved it');
+
+    await page.getByTestId('composer-input').fill(reply);
+    await expect(other.getByTestId('composer-input')).toHaveValue(reply); // the shared draft
+    await page.getByTestId('composer-send').click();
+    await noticedTheLoss(page, lost, 1);
+    await expect(other.getByTestId('composer-input')).toHaveValue('');
+    expect(await savedDraft(page, conversation)).toBeNull();
+
+    // A letter typed behind it, saved, and taken back: no half of it stays as a draft.
+    const input = page.getByTestId('composer-input');
+    await input.fill(`${reply}!`);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(`${reply}!`);
+    await input.fill(reply);
+    await expect.poll(() => savedDraft(page, conversation)).toBeNull();
+    await expect(other.getByTestId('composer-input')).toHaveValue(`${reply}!`); // not the sent text
+    await expect(other.locator('[data-message]', { hasText: reply })).toHaveCount(1);
+    await other.close();
+
+    // The agent leaves the conversation and comes back in the same tab: nothing to send twice.
+    await leaveTo(page, OTHER_THREAD);
+    await openRow(page, THREAD);
+    await expect(page.getByTestId('composer-input')).toHaveValue('');
+});
+
+test('Doc 07 BR-01: "Not sent" is said only when it is true - refused by our own server; a gateway\'s 502, 503, 504, 429 and a broken answer say the reply may have been sent; a note has words of its own', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const line = page.getByTestId('send-failed-line');
+    const input = page.getByTestId('composer-input');
+    let status = 0;
+    let ours = true; // our own server's problem answer, or a gateway's page in between
+    const answer = (route: Route): Promise<void> =>
+        ours
+            ? problem(route, status, status === 403 ? 'forbidden' : 'server_error')
+            : route.fulfill({ status, contentType: 'text/html', body: '<p>fixture</p>' });
+    await page.route(REPLY_DOOR, answer);
+    await page.route(NOTE_DOOR, answer);
+    // Every answer has a reply of its own: what is said about it must be true by itself.
+    let count = 0;
+    const says = async (from: 'ours' | 'gateway', code: number, words: string): Promise<void> => {
+        status = code;
+        ours = from === 'ours';
+        await input.fill('');
+        await input.fill(`which words ${RUN} ${++count}`);
+        await page.getByTestId('composer-send').click();
+        await expect(line, `${from} ${code}`).toHaveText(words);
+        await expect(page.getByTestId('composer-send')).toBeEnabled();
+    };
+    const NOT_SENT = 'Not sent — the server did not answer. Please try again.';
+
+    for (const [from, code, words] of [
+        ['ours', 503, NOT_SENT],
+        ['gateway', 503, ANSWER_LOST],
+        ['ours', 403, `Not sent: ${SAID.forbidden}.`],
+        ['gateway', 502, ANSWER_LOST],
+        ['ours', 429, NOT_SENT],
+        ['gateway', 429, ANSWER_LOST],
+        ['gateway', 419, NOT_SENT], // signed out: the page is too old, no reply was taken
+        ['ours', 500, ANSWER_LOST],
+        ['ours', 403, `Not sent: ${SAID.forbidden}.`],
+        ['gateway', 504, ANSWER_LOST],
+        ['ours', 503, NOT_SENT],
+        ['gateway', 200, ANSWER_LOST],
+    ] as const) {
+        await says(from, code, words);
+    }
+    // The SAME reply once more, and now a clear "later": it may still have arrived before.
+    status = 503;
+    ours = true;
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+    await expect(line).toHaveText(ANSWER_LOST);
+    await input.fill('');
+    await noDraftLeft(page, conversation);
+
+    await page.getByTestId('mode-note').click();
+    await input.fill(`which words for a note ${RUN}`);
+    await says(
+        'gateway',
+        504,
+        'No answer from the server. Your note may have been saved: look in the conversation.',
+    );
+});
+
+test('Doc 07 BR-01: a reply sent after the session has ended was not taken - the page does not say that it may have been sent', async ({
+    page,
+}) => {
+    // The page asks "what did I miss" once when it opens. Were that question still open when the
+    // cookies go, its answer would be the login page, and the inbox would leave as it should.
+    const synced = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/inbox/sync',
+    );
+    await openThread(page, THREAD);
+    await synced;
+    await page.getByTestId('composer-input').fill(`the session is over ${RUN}`);
+    const cookies = await page.context().cookies();
+    for (const gone of ['all cookies', 'the session only'] as const) {
+        await page.context().clearCookies();
+        if (gone === 'the session only') {
+            await page.context().addCookies(cookies.filter((one) => one.name === 'XSRF-TOKEN'));
+        }
+        await page.getByTestId('composer-send').click();
+        await expect(page.getByTestId('send-failed-line'), gone).toHaveText(
+            'Not sent — the server did not answer. Please try again.',
+        );
+        await expect(page.getByTestId('composer-send')).toBeEnabled();
+    }
 });
 
 // ── Guards of this pull request that had no test of their own ───────────────────────────────

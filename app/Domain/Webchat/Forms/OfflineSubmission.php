@@ -91,7 +91,7 @@ final class OfflineSubmission
             $this->submissions->record($ticket->identifier(), $versionId, $answers, WebchatAdapter::CHANNEL);
 
             return $this->receipt($ticket, $phone, $conversation);
-        });
+        }, 3); // a deadlock is tried again: everything above is rows of this transaction, so nothing is doubled
     }
 
     /** @return array{ticket_number: int, phone_masked: ?string, conversation_id: string} */

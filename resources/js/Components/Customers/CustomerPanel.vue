@@ -83,9 +83,10 @@ const props = defineProps<{
     t: Record<string, string>;
     /** The inbox only: which person belongs to the open chat is still being asked, or the question failed. */
     lookup?: 'loading' | 'failed' | null;
+    /** The inbox only: a saved change, told by customer. A function, not an event: a save can end after this panel is gone. */
+    saved?: (customerId: string, change: Partial<Header>) => void;
 }>();
 const emit = defineEmits<{
-    (e: 'renamed', name: string): void;
     (e: 'look-up-again'): void;
 }>();
 
@@ -98,7 +99,8 @@ const rollupsStale = ref<{ stale_seconds: number | null; pending: boolean; stale
 const header = ref<Header | null>(null);
 const identities = ref<Identity[]>([]);
 const can = ref<Can>({});
-const tab = ref<'profile' | 'notes' | 'files'>('profile');
+// The inbox keeps the choice for the next customer; elsewhere it lives here.
+const tab = defineModel<'profile' | 'notes' | 'files'>('tab', { default: 'profile' });
 
 // Per-section state (T-07: independent fetch, independent failure — A15).
 const sections = ref<
@@ -160,6 +162,13 @@ function cancelEdit(name: string): void {
         fill(props.t.announce_cancelled, { label: fieldLabel(name), value: fieldValue(name) }),
     );
 }
+/** What was saved for this customer, here or in a panel that is gone; an answer still on its way may be older. */
+let savedMeanwhile: Partial<Header> = {};
+function take(change: Partial<Header>): void {
+    if (loading.value) savedMeanwhile = { ...savedMeanwhile, ...change };
+    if (header.value) Object.assign(header.value, change);
+}
+defineExpose({ take });
 async function saveEdit(name: string): Promise<void> {
     // Nothing typed is nothing to save: the shown name stays (FR-01).
     if (name === 'display_name' && editValue.value.trim() === '') return cancelEdit(name);
@@ -185,15 +194,14 @@ async function saveEdit(name: string): Promise<void> {
             old: Record<string, string | null>;
             updated_at?: string;
         };
-        if (header.value) {
-            header.value[name] = editValue.value;
-            if (result.updated_at) header.value.updated_at = result.updated_at;
-            if (name === 'language') header.value.language_source = 'staff';
-            if (name === 'country') header.value.country_source = 'staff';
-        }
+        const change: Partial<Header> = { [name]: editValue.value };
+        if (result.updated_at) change.updated_at = result.updated_at;
+        if (name === 'language') change.language_source = 'staff';
+        if (name === 'country') change.country_source = 'staff';
+        take(change);
+        if (props.customerId !== null) props.saved?.(props.customerId, change);
         editing.value = null;
         savedField.value = name;
-        if (name === 'display_name') emit('renamed', editValue.value.trim());
         // A16: the write LANDED (last wins) — the loser is told, by name.
         if (result.conflict) {
             conflict.value = {
@@ -292,6 +300,7 @@ async function load(): Promise<void> {
     }
     loading.value = true;
     failed.value = false;
+    savedMeanwhile = {};
     try {
         const panel = await fetch(`/api/staff/customers/${props.customerId}/panel`, {
             headers: { Accept: 'application/json' },
@@ -303,7 +312,7 @@ async function load(): Promise<void> {
             can: Can;
             rollups_stale?: { stale_seconds: number | null; pending: boolean; stale: boolean };
         };
-        header.value = data.header;
+        header.value = { ...data.header, ...savedMeanwhile };
         identities.value = data.identities;
         can.value = data.can ?? {};
         rollupsStale.value = data.rollups_stale ?? null;

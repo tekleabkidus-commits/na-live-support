@@ -1,7 +1,7 @@
 {
   "doc": "Doc09",
   "spec": "R-14 native-review queue — Doc 09's machine-authored Amharic (S09 step 13 join). Destructive tier: kill-switch confirm, guardrail deletion (remove), RG template edit, config rollback — reviewed first and unsoftened. SESSION-F1 [B8] appended the fidelity screens' keys (Persona / Thresholds / Guardrails / Kill switches / Providers / Decisions / Supervisor + Copilot / composer) - machine-authored, flagged.",
-  "count": 621,
+  "count": 622,
   "destructive_count": 26,
   "entries": [
     {
@@ -55,8 +55,8 @@
     },
     {
       "key": "ai.backoffice.anomaly_intent_body",
-      "am": "በዚህ መስኮት :current ውይይቶች ከ:baseline መነሻ ጋር (ተመሳሳይ የሳምንት ቀን፣ የ4-ሳምንት አማካይ)።",
-      "en": ":current conversations this window vs a baseline of :baseline (same weekday, 4-week average).",
+      "am": "በዚህ መስኮት :current ውይይቶች ከ:baseline መነሻ ጋር (ባለፉት 7 ቀናት በተመሳሳይ ሰዓት የነበረው አማካይ)።",
+      "en": ":current conversations this window vs a baseline of :baseline (average of the same hour over the last 7 days).",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
     },
@@ -69,8 +69,8 @@
     },
     {
       "key": "ai.backoffice.anomaly_sentiment_body",
-      "am": "ስሜት አሁን :current ከ:baseline መነሻ ጋር።",
-      "en": "Sentiment now :current vs a baseline of :baseline.",
+      "am": "ስሜት አሁን :current ከ:baseline መነሻ ጋር (ያለፉት 7 ቀናት አማካይ)።",
+      "en": "Sentiment now :current vs a baseline of :baseline (average of the last 7 days).",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
     },
@@ -83,8 +83,8 @@
     },
     {
       "key": "ai.backoffice.anomaly_volume_body",
-      "am": "በዚህ መስኮት :current ውይይቶች ከ:baseline መነሻ ጋር (ተመሳሳይ የሳምንት ቀን፣ የ4-ሳምንት አማካይ)።",
-      "en": ":current conversations this window vs a baseline of :baseline (same weekday, 4-week average).",
+      "am": "በዚህ መስኮት :current ውይይቶች ከ:baseline መነሻ ጋር (ባለፉት 7 ቀናት በተመሳሳይ ሰዓት የነበረው አማካይ)።",
+      "en": ":current conversations this window vs a baseline of :baseline (average of the same hour over the last 7 days).",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
     },
@@ -839,10 +839,17 @@
     },
     {
       "key": "ai.backoffice.digest_note",
-      "am": "ስድስት ነጥቦች፣ በአስተዳዳሪ ወሰን — እዚህና በኢሜይል ይደርሳል፣ በተቀባይ ቋንቋ።",
-      "en": "Six bullets, per manager scope — delivered here and by email, localized per recipient.",
+      "am": "ስድስት ነጥቦች፣ በአስተዳዳሪ ወሰን — እዚህ ይደርሳል፣ በተቀባይ ቋንቋ።",
+      "en": "Six bullets, per manager scope — delivered here, localized per recipient.",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
+    },
+    {
+      "key": "ai.backoffice.digest_left_out",
+      "am": "ተቆጣጣሪው የጠፋባቸው ቻናሎች ወይም ቦቶች ውይይቶችና ቲኬቶች እዚህ አልተቆጠሩም።",
+      "en": "Conversations and tickets of a channel or bot where the Supervisor was switched off are not counted here.",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
     },
     {
       "key": "ai.backoffice.digest_template",
@@ -1686,8 +1693,8 @@
     },
     {
       "key": "ai.backoffice.off_consequence_supervisor",
-      "am": "የጀርባ ተግባራት ቆመዋል — ተሰልፈዋል፣ አልጠፉም።",
-      "en": "Background tasks are paused — queued, not lost.",
+      "am": "የጀርባ ተግባራት ቆመዋል። አሁን የተዘለለው በኋላ አይሠራም።",
+      "en": "Background tasks are paused. What is skipped now is not done later.",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
     },
@@ -1826,8 +1833,8 @@
     },
     {
       "key": "ai.backoffice.paused_body",
-      "am": "ምክንያት፦ :reason። የልዩነት ቅኝቶች፣ የQA ቅድመ-ውጤቶች እና ማጠቃለያዎች ተሰልፈዋል፣ አልጠፉም፤ ሲያገግም በራስ-ሰር ይፈሳሉ።",
-      "en": "Reason: :reason. Anomaly scans, QA pre-scores and digests are queued, not lost; they drain automatically on recovery.",
+      "am": "ምክንያት፦ :reason። ይህ ዙር አልተጠናቀቀም፤ በኋላም አይሠራም። ተቆጣጣሪው ሲመለስ ቀጣዩ ዙር በራሱ ይጀምራል።",
+      "en": "Reason: :reason. This run was not finished and is not done later. The next run starts by itself when the Supervisor is back.",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
     },

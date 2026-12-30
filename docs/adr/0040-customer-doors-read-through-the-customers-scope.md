@@ -45,8 +45,9 @@ definition, and a new door must not be able to forget it.
 
 10. **One place for the rows of the AI decision log.** `App\Domain\Ai\DecisionLog\DecisionLogScope` holds both rules: the
     tickets scope of the viewer (a row about a conversation or a ticket) and the responsible-gaming rule (Doc 08 BR-03):
-    without the key the whole case is absent, from the message that caused it to the end of its ticket. A sentiment
-    alert names the message that caused it, so it follows the same rule.
+    without the key the whole case is absent, from the message that caused it to the end of its ticket. When that ticket
+    is merged, the case goes on in the ticket it was merged into (Doc 06 FR-20, EC-03). A sentiment alert names the
+    message that caused it, so it follows the same rule.
     The list, its number, the simulation's list of changed outcomes and the supervisor alerts use it in their own query,
     before any limit. The quality tabs and the article drafts use the second rule only: they are company-wide.
 11. **The search copy follows an unmerge.** `ticket.unmerged` writes a holder back, so the customer search indexer hears it.

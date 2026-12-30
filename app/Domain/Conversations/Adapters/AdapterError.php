@@ -8,9 +8,9 @@ namespace App\Domain\Conversations\Adapters;
  * SendResult's error half (Doc 04 FR-08: error{code, retryable, retry_after?}).
  *
  * `retryable` is derived from the reason — {@see DeliveryFailureReason::retryable()} —
- * so the pair can never disagree. `retryAfterSeconds` is advisory (e.g. a channel's
- * rate-limit hint); the core's backoff schedule (FR-13) still governs, taking the
- * LONGER of the two.
+ * so the pair can never disagree. `retryAfterSeconds` is the waiting time
+ * the channel asked for; the next try waits at least that long (Doc 05 FR-18). Zero means
+ * that our own pacing refused and the channel was not asked: no attempt was used (FR-16).
  */
 final class AdapterError
 {
