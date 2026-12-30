@@ -115,6 +115,14 @@ it('N-01: a session that did name a company is never taken for one that names no
     });
 })->with(['taken-back', 'nested-and-taken-back', 'emptied-and-taken-back', 'job-after-the-answer', 'taken-back-and-fails']);
 
+it('T-05: a transaction that a request left open ends with it: the next one works, and nothing of the old one is done late', function (string $company): void {
+    onARealWebWorker(function (Closure $ask, string $a, string $b) use ($company): void {
+        $ask('left-open', ['a' => $company === '' ? '' : $a]);
+
+        expect($ask('commits', ['a' => $b]))->toMatchArray(['rows' => [$b], 'error' => null, 'late' => 0]);
+    });
+})->with(['nobody named' => [''], 'a company named' => ['a']]);
+
 it('T-05: the clean-up at the start of a request opens no connection of its own', function (): void {
     $connection = DB::connection('pgsql');
     $session = $connection->getRawPdo();

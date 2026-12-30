@@ -108,16 +108,17 @@ final class RlsSession
      * May this session name a company? Every write of the variable goes through this class
      * (tests/Isolation/OctaneWorkerTenantTest), so a session it wrote no company into, or emptied again
      * outside a transaction, names none: nobody has to ask the database, which can be away and silent.
-     * In doubt the answer is yes.
+     * In doubt the answer is yes, and a transaction that is still open is a doubt.
      */
     public function mayName(Connection $connection): bool
     {
-        return isset($this->mayName[$connection]);
+        return isset($this->mayName[$connection]) || $connection->transactionLevel() > 0;
     }
 
     /**
      * Give the session up, without a word to the database. A session that is gone names nobody, and the
-     * next query makes a new one. Also what the last request left open in it (a transaction) ends there.
+     * next query makes a new one. A transaction that was left open in it ends there, and the
+     * framework forgets what was to be done after its commit.
      */
     public function giveUp(Connection $connection): void
     {

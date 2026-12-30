@@ -131,6 +131,26 @@ $scenes = [
             throw new RuntimeException('fixture: the stream fails');
         });
     },
+    // A transaction that nobody closes, with something to do after its commit, and broken by an error.
+    'left-open' => static function (string $a) use ($bind): array {
+        $connection = DB::connection('pgsql');
+        if ($a !== '') {
+            $bind($a);
+        }
+        $connection->beginTransaction();
+        $GLOBALS['late'] = 0;
+        DB::afterCommit(static function (): void {
+            $GLOBALS['late']++;
+        });
+        rescue(static fn () => $connection->select('SELECT no_such_column'), report: false);
+
+        return [];
+    },
+    'commits' => static function (string $a) use ($bind, $read): array {
+        $bind($a);
+
+        return DB::connection('pgsql')->transaction(static fn (): array => $read()) + ['late' => $GLOBALS['late']];
+    },
     'reads' => static function (string $a) use ($bind, $read): array {
         $bind($a);
 
