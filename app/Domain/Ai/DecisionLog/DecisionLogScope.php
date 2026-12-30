@@ -112,10 +112,18 @@ final class DecisionLogScope
     public function rgAbsent(string $as, bool $page = false): string
     {
         $perRow = $page ? 'OFFSET 0' : '';
+        $named = "ai_decisions named WHERE named.tenant_id = near.tenant_id AND named.conversation_id = near.conversation_id AND named.message_id = near.message_id
+                   AND named.ticket_id IS NOT NULL AND ({$this->tells('named')})";
+        $own = "(SELECT min(t.created_at) FROM tickets t WHERE t.tenant_id = near.tenant_id AND t.id IN (SELECT named.ticket_id FROM {$named}))";
+        $done = "coalesce(its.resolved_at, CASE WHEN its.status IN ('closed', 'spam') THEN its.last_status_changed_at ELSE 'infinity' END)";
 
         // IS NOT TRUE: a row with empty fields tells nothing. A closed ticket keeps closed_at when it is opened again, so
         // the end is asked of the status. When the chat had an open ticket already, no row names it: then "its"
         // finds it from the row of the override.
+        // A row that names only the ticket of a case (a review) belongs to it too, also when no row names that ticket. A
+        // ticket that was already resolved at the message is not one of them. When the first ticket is done, the case may
+        // get one of its own; the first one stays a ticket of the case. A reopening clears resolved_at: then it stays too,
+        // unless closed_at, which a reopening keeps, is before the message.
         return "(({$this->tells($as)}) IS NOT TRUE
             AND NOT EXISTS (
                 SELECT 1 FROM ai_decisions near
@@ -137,6 +145,14 @@ final class DecisionLogScope
                 SELECT 1 FROM ai_decisions near
                  WHERE near.tenant_id = {$as}.tenant_id AND near.ticket_id = {$as}.ticket_id
                    AND ({$this->tells('near')}) AND {$as}.created_at >= {$this->since('near')}
+                 {$perRow})
+            AND NOT EXISTS (
+                SELECT 1 FROM ai_decisions near JOIN tickets its ON its.tenant_id = near.tenant_id AND its.conversation_id = near.conversation_id
+                 WHERE its.tenant_id = {$as}.tenant_id AND its.id = {$as}.ticket_id AND near.action = 'rg_override'
+                   AND {$as}.created_at >= {$this->since('near')} AND its.created_at <= near.created_at AND {$this->since('near')} <= {$this->end('its')}
+                   AND {$done} >= {$this->since('near')}
+                   AND (NOT EXISTS (SELECT 1 FROM {$named}) OR {$done} <= {$own}
+                        OR (its.reopened_count > 0 AND (its.closed_at < {$this->since('near')}) IS NOT TRUE))
                  {$perRow}))";
     }
 
@@ -154,19 +170,19 @@ final class DecisionLogScope
 
     /**
      * A merge closes the source, but the work goes on in the ticket it was merged into (Doc 06 FR-20, EC-03): the end is
-     * that of the last ticket of the chain. 32 is the limit of MergeChain; a chain without an end counts as not ended.
+     * that of the last ticket of the chain, and never before the merge itself. 32 is the limit of MergeChain; a chain without an end counts as not ended.
      *
      * @param  literal-string  $as
      * @return literal-string
      */
     private function end(string $as): string
     {
-        return "(CASE WHEN {$as}.merged_into IS NOT NULL THEN coalesce((
+        return "(CASE WHEN {$as}.merged_into IS NOT NULL THEN greatest({$as}.last_status_changed_at, coalesce((
                 WITH RECURSIVE chain AS (
                     SELECT t.status, t.last_status_changed_at, t.merged_into, 1 AS hop FROM tickets t WHERE t.tenant_id = {$as}.tenant_id AND t.id = {$as}.merged_into
                     UNION ALL
                     SELECT t.status, t.last_status_changed_at, t.merged_into, chain.hop + 1 FROM chain JOIN tickets t ON t.tenant_id = {$as}.tenant_id AND t.id = chain.merged_into WHERE chain.hop < 32)
-                SELECT CASE WHEN chain.status IN ('closed', 'spam') THEN chain.last_status_changed_at END FROM chain WHERE chain.merged_into IS NULL), 'infinity')
+                SELECT CASE WHEN chain.status IN ('closed', 'spam') THEN chain.last_status_changed_at END FROM chain WHERE chain.merged_into IS NULL), 'infinity'))
             WHEN {$as}.status IN ('closed', 'spam') THEN {$as}.last_status_changed_at ELSE 'infinity' END)";
     }
 

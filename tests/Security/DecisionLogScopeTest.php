@@ -687,10 +687,160 @@ it('the text for a list that follows the scope exists in English and Amharic', f
         ->and(__('ai.backoffice.decisions_scoped', [], 'am'))->toBeString()->not->toBe('ai.backoffice.decisions_scoped')->not->toBe('Only decisions in your scope are listed here.');
 });
 
+it('a review of a ticket that names no chat follows the case too, also when the ticket was open before it', function () {
+    $s = decisionLogScene();
+    registerFakeChannel();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$ticket] = inboxTicketRow($s['id'], $chat, 'open');
+    [$other] = inboxTicketRow($s['id'], decisionLogChat($s['id']), 'open');
+    // What ResponseIngest writes for a low rating (Doc 11 FR-25): it names the ticket and not the chat.
+    $review = static fn (string $ticketId): string => app(SupervisorLog::class)->write('qa_prescore', 'review_item', ['kind' => 'low_csat_review', 'score' => 1], ticketId: $ticketId);
+    $before = $review($ticket->identifier());
+
+    $cause = reopenCustomerMessage($s['id'], $id);
+    app(App\Domain\Ai\Rg\RgOverride::class)->execute(decisionLogTurn($s['id'], $id, 'rg_override', $cause), $id, $cause, 'en', ['rg_risk' => 0.95]);
+    expect(DB::table('ai_decisions')->whereNotNull('ticket_id')->pluck('id')->all())->toBe([$before]);   // no row of the case names the ticket
+    decisionLogMove($ticket->identifier(), 'resolved', 'closed');
+    $hidden = $review($ticket->identifier());
+    $elsewhere = $review($other->identifier());
+
+    [$without, $with] = [decisionLogViewer('All'), decisionLogViewer('All', rg: true)];
+    expect(decisionLogIds($s['tenant'], $without))->toBe([$elsewhere, $before])
+        ->and(decisionLogPage($s['tenant'], $without)['counts']['today'])->toBe(2)
+        ->and(decisionLogIds($s['tenant'], $with))->toContain($hidden);
+});
+
+/** What a low rating writes: it names the ticket and not the chat. */
 function decisionLogReview(string $ticketId): string
 {
     return decisionLogRow(['surface' => 'supervisor', 'task' => 'qa_prescore', 'action' => 'review_item', 'ticketId' => $ticketId]);
 }
+
+it('the review of the ticket that was open at the message stays absent when the case gets a ticket of its own later', function (bool $closed) {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$open] = inboxTicketRow($s['id'], $chat, 'open');
+    $cause = reopenCustomerMessage($s['id'], $id);
+    decisionLogTurn($s['id'], $id, 'rg_override', $cause);
+    decisionLogMove($open->identifier(), ...($closed ? ['resolved', 'closed'] : ['resolved']));
+    decisionLogReview($open->identifier());
+
+    [$own] = inboxTicketRow($s['id'], $chat, 'open');   // the chat has no open ticket any more, so the override gets one
+    decisionLogHandover($id, $cause, $own->identifier());
+    decisionLogReview($open->identifier());
+    decisionLogTurn($s['id'], $id);
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([]);
+
+    decisionLogMove($own->identifier(), 'resolved', 'closed');   // the case ends with its own ticket, also when the first one is only resolved
+    $after = decisionLogTurn($s['id'], $id);
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$after]);
+
+    decisionLogMove($open->identifier(), 'reopened');   // that clears the time of its first end; it was a ticket of the case all the same
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$after]);
+    decisionLogMove($open->identifier(), 'resolved');
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$after]);
+})->with(['closed' => [true], 'only resolved' => [false]]);
+
+it('the review of a ticket that was already resolved at the message is an ordinary row', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    [$done] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogMove($done->identifier(), 'resolved');
+    [$open] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogTurn($s['id'], $chat->identifier(), 'rg_override');
+    $rows = [decisionLogReview($done->identifier())];
+    decisionLogReview($open->identifier());
+    decisionLogMove($done->identifier(), 'closed');
+    $rows[] = decisionLogReview($done->identifier());
+
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe(array_reverse($rows));
+});
+
+it('a ticket that ended before the message is not the ticket of the case, whatever happens to it later', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$first] = inboxTicketRow($s['id'], $chat, 'open');
+    $old = reopenCustomerMessage($s['id'], $id);
+    decisionLogMove($first->identifier(), 'resolved', 'closed');
+    $cause = reopenCustomerMessage($s['id'], $id);
+    decisionLogTurn($s['id'], $id, 'rg_override', $cause);
+    $viewer = decisionLogViewer('All');
+    $late = decisionLogTurn($s['id'], $id, 'copilot_context', $old);   // about a message from before; no ticket of the case yet
+    expect(decisionLogIds($s['tenant'], $viewer))->toBe([$late]);
+
+    [$own] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogHandover($id, $cause, $own->identifier());
+    decisionLogMove($own->identifier(), 'resolved', 'closed');
+    decisionLogMove($first->identifier(), 'reopened');
+    $review = decisionLogReview($first->identifier());
+
+    expect(decisionLogIds($s['tenant'], $viewer))->toBe([$review]);
+});
+
+it('a ticket that is merged into one that ended earlier ends with the merge, not before it', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$earlier] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogMove($earlier->identifier(), 'resolved', 'closed');
+    [$ticket] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogTurn($s['id'], $id, 'rg_override');
+    decisionLogTurn($s['id'], $id);
+    app(App\Domain\Tickets\Merge\MergeTickets::class)->merge([$ticket->refresh()], $earlier->refresh(), grantAllPermissions(User::factory()->create()));
+    decisionLogReview($ticket->identifier());
+    $after = decisionLogTurn($s['id'], $id);
+
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$after]);
+});
+
+it('a chat with two cases: each has its own ticket, its own beginning and its own end', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    $viewer = decisionLogViewer('All');
+    $cause = reopenCustomerMessage($s['id'], $id);
+    decisionLogTurn($s['id'], $id, 'rg_override', $cause);
+    [$first] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogHandover($id, $cause, $first->identifier());
+    decisionLogMove($first->identifier(), 'resolved', 'closed');
+    [$second] = inboxTicketRow($s['id'], $chat, 'open');
+    $between = decisionLogTurn($s['id'], $id);
+
+    decisionLogTurn($s['id'], $id, 'rg_override');   // the chat has an open ticket, so no row names it
+    decisionLogTurn($s['id'], $id);
+    decisionLogReview($second->identifier());
+    decisionLogTurn($s['id'], $id, 'rg_override');   // once more in the same case: it began with the one before
+    decisionLogTurn($s['id'], $id);
+    expect(decisionLogIds($s['tenant'], $viewer))->toBe([$between]);
+
+    decisionLogMove($second->identifier(), 'resolved', 'closed');
+    $after = decisionLogTurn($s['id'], $id);
+    expect(decisionLogIds($s['tenant'], $viewer))->toBe([$after, $between]);
+});
+
+it('rows without a message or without a chat keep to the rule: two empty messages are not the same message', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$old] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogMove($old->identifier(), 'resolved', 'closed');
+    [$open] = inboxTicketRow($s['id'], $chat, 'open');
+    [$other] = inboxTicketRow($s['id'], decisionLogChat($s['id']), 'open');
+    $named = static fn (string $ticket, array $with = []): string => decisionLogRow(['surface' => 'supervisor', 'task' => 'qa_prescore', 'action' => 'qa_prescore', 'ticketId' => $ticket] + $with);
+
+    decisionLogRow(['conversationId' => $id, 'messageId' => null, 'action' => 'rg_override', 'rgRisk' => 0.95]);
+    $named($old->identifier(), ['conversationId' => $id, 'messageId' => null, 'intent' => 'rg_risk']);
+    $named($open->identifier());   // the case of the first row has the open ticket, although the second row names one
+
+    $before = $named($other->identifier());
+    $named($other->identifier(), ['intent' => 'rg_risk']);   // tells, and names only the ticket
+    $named($other->identifier());
+
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$before]);
+});
 
 /**
  * The questions about the decision log that one request asks, with the state of PostgreSQL's compiler (JIT) at that moment.
@@ -736,3 +886,58 @@ it('every reader of the rule keeps the compiler of PostgreSQL out: it would take
 
     expect(array_column($asked, 'jit'))->toBe(array_fill(0, $questions, 'off'));
 })->with([['the list', 1], ['the page', 3], ['the changed conversations', 1], ['the draft button of the knowledge base', 1], ['the supervisor page', 1]]);
+
+it('a page that shows only the review of the ticket that was open at the message knows the case too', function () {
+    $s = decisionLogScene();
+    $viewer = decisionLogViewer('All');
+    $chat = decisionLogChat($s['id']);
+    [$ticket] = inboxTicketRow($s['id'], $chat, 'open');
+    $before = decisionLogReview($ticket->identifier());
+    decisionLogTurn($s['id'], $chat->identifier(), 'rg_override');
+    decisionLogReview($ticket->identifier());
+
+    expect(decisionLogIds($s['tenant'], $viewer, '&surface=supervisor'))->toBe([$before]);
+});
+
+it('a case with two messages about responsible gaming begins with the first one', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$ticket] = inboxTicketRow($s['id'], $chat, 'open');
+    $before = decisionLogTurn($s['id'], $id);
+    decisionLogHandover($id, reopenCustomerMessage($s['id'], $id), $ticket->identifier());
+    decisionLogTurn($s['id'], $id);
+    decisionLogReview($ticket->identifier());
+    decisionLogHandover($id, reopenCustomerMessage($s['id'], $id), $ticket->identifier());
+
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$before]);
+});
+
+it('a ticket that goes on beside the ticket of the case is an ordinary one', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    [$beside] = inboxTicketRow($s['id'], $chat, 'open');
+    [$own] = inboxTicketRow($s['id'], $chat, 'resolved', ['linked_work' => true]);
+    $cause = reopenCustomerMessage($s['id'], $chat->identifier());
+    decisionLogTurn($s['id'], $chat->identifier(), 'rg_override', $cause);
+    decisionLogHandover($chat->identifier(), $cause, $own->identifier());
+    $review = decisionLogReview($beside->identifier());
+    decisionLogReview($own->identifier());
+
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$review]);
+});
+
+it('a row about a message from before the end of the named ticket stays absent when that ticket ended before the message of the case', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$ticket] = inboxTicketRow($s['id'], $chat, 'open');
+    $old = reopenCustomerMessage($s['id'], $id);
+    decisionLogMove($ticket->identifier(), 'resolved', 'closed');
+    $between = decisionLogTurn($s['id'], $id);
+    decisionLogHandover($id, reopenCustomerMessage($s['id'], $id), $ticket->identifier());
+    decisionLogTurn($s['id'], $id, 'copilot_context', $old);
+    $after = decisionLogTurn($s['id'], $id);
+
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$after, $between]);
+});
