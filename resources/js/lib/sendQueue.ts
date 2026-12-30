@@ -38,6 +38,7 @@ export type QueuedSend = {
     mode: 'reply' | 'note';
     body: string;
     then: string | null; // FR-21 split-button intent (reply only)
+    ticketId?: string | null; // the ticket `then` is about (ADR 0045); not there in older rows
     confirmReopen: boolean; // the agent answered "reopen and send" (reply only)
     // The keys of the texts this one replaced and that were never clearly answered
     // (the newest last) — the server says whether one of them arrived.
@@ -93,6 +94,7 @@ function isQueuedSend(row: unknown): row is QueuedSend {
         (r.mode === 'reply' || r.mode === 'note') &&
         typeof r.body === 'string' &&
         (r.then === null || typeof r.then === 'string') &&
+        (r.ticketId === undefined || r.ticketId === null || typeof r.ticketId === 'string') &&
         typeof r.confirmReopen === 'boolean' &&
         Array.isArray(r.previousKeys) &&
         r.previousKeys.every((key) => typeof key === 'string') &&

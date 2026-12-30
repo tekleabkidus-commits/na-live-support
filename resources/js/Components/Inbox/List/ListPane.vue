@@ -407,6 +407,7 @@ async function onSheetPick(action: 'resolve' | 'pending' | 'priority_urgent'): P
                   headers: doorHeaders(),
                   body: JSON.stringify({
                       to: action === 'resolve' ? 'resolve' : 'pending_customer',
+                      ticket_id: row.ticket_id,
                   }),
               });
     if (!response.ok) {
