@@ -26,6 +26,14 @@ export const saveNumber = (): { writer: string; writer_seq: number } => ({
     writer_seq: ++saves,
 });
 
+const answered = new Map<string, number>();
+/** The answers may come in another order too: only the newest one counts, whichever box asked. */
+export function isNewest(conversationId: string, number: number): boolean {
+    if (number < (answered.get(conversationId) ?? 0)) return false;
+    answered.set(conversationId, number);
+    return true;
+}
+
 // The page's own, not the box's: a save or a send is often answered after its box has gone.
 let channel: BroadcastChannel | null = null;
 export function tellOtherTabs(conversationId: string, news: { body: string; sent?: string }): void {
@@ -65,17 +73,20 @@ export function without(value: string, text: string): string | null {
         : null;
 }
 
+/** What this tab keeps for the reply box, without the reply it was typed on from. */
+export function keptWithout(conversationId: string, text: string): void {
+    const left = leftReply(conversationId);
+    const rest = left === null ? null : without(left.text, text);
+    if (left === null || rest === null) return;
+    if (rest === '') return forgetReply(conversationId);
+    left.text = rest;
+    left.known.push(rest);
+}
 /**
- * A reply is out of the box: the other tabs hear it, and it leaves what this tab keeps for the
- * box. (`its`: what is kept there was typed on from it - a text begun anew is another one.)
+ * A reply is out of the box: it leaves what this tab keeps for it, and the other tabs hear it.
+ * (`its`: what is kept there was typed on from it - a text begun anew is another one.)
  */
 export function replyIsOut(conversationId: string, text: string, its: boolean): void {
-    const left = leftReply(conversationId);
-    const rest = left === null || !its ? null : without(left.text, text);
-    if (left !== null && rest === '') forgetReply(conversationId);
-    else if (left !== null && rest !== null) {
-        left.text = rest;
-        left.known.push(rest);
-    }
+    if (its) keptWithout(conversationId, text);
     tellOtherTabs(conversationId, { body: '', sent: text });
 }

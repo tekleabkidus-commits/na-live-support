@@ -266,8 +266,9 @@ final class ComposerController extends Controller
         // page may have saved the text again when that answer was lost). A newer text
         // the agent is writing is another text and keeps its draft.
         $this->drafts->clearSent($user, $conversation, $body, $staleDraft);
-        if (is_string($known->getAttribute('idempotency_key'))) {
-            $this->drafts->cutSent($user, $conversation, $body, $known->getAttribute('idempotency_key'));
+        $key = $known->getAttribute('client_idempotency_key');
+        if (is_string($key)) {
+            $this->drafts->cutSent($user, $conversation, $body, $key);
         }
 
         return new JsonResponse([
@@ -617,9 +618,11 @@ final class ComposerController extends Controller
             $sent = $this->messages->findByIdempotencyKey($conversation, $replyKey);
             $sentText = $input['sent_text'] ?? null;
             if ($sent !== null && $sent->author_id === $user->identifier()) {
-                $below = $sentText === null ? null : DraftStore::below((string) $input['body'], $sentText);
-                if ($below !== null) {
-                    return $this->drafts->save($user, $conversation, $below, $expected, $writer, $seq);
+                if ($sentText !== null && $sentText !== $input['body']) {
+                    // The next text, below that reply. (Not on a new line: it is all the next text.)
+                    $next = DraftStore::below((string) $input['body'], $sentText) ?? $input['body'];
+
+                    return $this->drafts->save($user, $conversation, $next, $expected, $writer, $seq);
                 }
                 // What the row still holds of it goes too; another text stays (another tab's).
                 $this->drafts->clearSent($user, $conversation, (string) $input['body'], $input['stale_draft'] ?? null);

@@ -1230,8 +1230,9 @@ it('Doc 04 FR-20/T-03: what was written below a reply on its way stays a draft w
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
     $door = 'https://localhost/inbox/thread/'.$conversation->identifier().'/draft';
     [$reply, $next] = ['Your code is on its way.', "Thank you.\nGoodbye."];
+    $blanks = $order === 'saved after it' ? "\u{00A0}\n" : " \n\n"; // (the ends of the reply are trimmed)
     $send = fn () => composerDoorPost($this, $actor, $conversation, 'reply', ['body' => $reply, 'idempotency_key' => 'fixture-key-below', 'stale_draft' => null])->assertStatus(201);
-    $save = fn () => $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $reply." \n\n".$next, 'unless_sent' => 'fixture-key-below', 'sent_text' => $reply])->assertOk();
+    $save = fn () => $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $reply.$blanks.$next, 'unless_sent' => 'fixture-key-below', 'sent_text' => $reply])->assertOk();
 
     if ($order === 'saved first') {
         $save();
@@ -1243,8 +1244,8 @@ it('Doc 04 FR-20/T-03: what was written below a reply on its way stays a draft w
     } else {
         $send();
         $this->actingAs($actor, 'staff')->patchJson($door, ['body' => null])->assertOk();
-        DB::connection('pgsql_platform')->table('message_drafts')->where('conversation_id', $conversation->identifier())
-            ->update(['body' => $reply."\n".$next, 'cleared_at' => null, 'reply_key' => 'fixture-key-below']);
+        asTenant($tenant, fn () => DB::table('message_drafts')->where('conversation_id', $conversation->identifier())
+            ->update(['body' => $reply."\n".$next, 'cleared_at' => null, 'reply_key' => 'fixture-key-below']));
         $send()->assertJsonPath('replayed', true);
     }
     expect(composerDraft($this, $actor, $conversation))->toBe($next);
@@ -1259,6 +1260,11 @@ it('Doc 07 BR-01: a new text that begins with the words of a sent reply is not c
     composerSaveDraft($this, $actor, $conversation, "Hello.\nThis is a new reply.");
     composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Hello.', 'idempotency_key' => 'fixture-key-hello', 'stale_draft' => null])->assertStatus(201);
     expect(composerDraft($this, $actor, $conversation))->toBe("Hello.\nThis is a new reply.");
+
+    // Below a sent reply, but not on a new line: all of it is the next text.
+    $this->actingAs($actor, 'staff')->patchJson($door, ['body' => 'Hello. And more.', 'unless_sent' => 'fixture-key-hello', 'sent_text' => 'Hello.'])
+        ->assertOk()->assertJsonMissingPath('sent');
+    expect(composerDraft($this, $actor, $conversation))->toBe('Hello. And more.');
 
     // It goes on in the same line: not the next text below the reply.
     $this->actingAs($actor, 'staff')->patchJson($door, ['body' => 'Good morning, sir.', 'unless_sent' => 'fixture-key-morning', 'sent_text' => 'Good morning'])->assertOk();

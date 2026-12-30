@@ -49,6 +49,8 @@ import {
 } from '../../../lib/leftTexts';
 import {
     onDraftNews,
+    isNewest,
+    keptWithout,
     replyIsOut,
     saveNumber,
     tellOtherTabs,
@@ -249,6 +251,7 @@ type Flight = {
     key?: string;
     intact: boolean;
     reply: boolean;
+    below?: string; // left behind without it when the chat was left
 };
 let inFlight: Flight | null = null;
 // It is sent, and a letter is being composed: its text leaves the box a moment later.
@@ -388,7 +391,8 @@ function noteGoesOn(before: string, value: string): void {
         const newer = pendingNewer;
         const early = unseen();
         dropPendingSave();
-        if (early) keepEarly(waiting, newer);
+        // (A kept reply that is not in the box yet is not written over either.)
+        if (early || leftReply(props.conversationId) !== null) keepEarly(waiting, newer);
         else saveBehind(waiting, newer);
     }
     if (value === '' || !continues(before, value)) mine.clear();
@@ -401,6 +405,12 @@ function saveBehind(text: string, newer: boolean): void {
         maySent: maySent(text),
     });
     void saveDraft(text, newer);
+}
+/** It is only looked at in Note, and not saved: a note that is typed over it, or the next chat, saves it. */
+function stillToSave(text: string): void {
+    if (pendingDraft !== null || text === '') return;
+    pendingDraft = text;
+    pendingNewer = replyKeyEnded(props.conversationId);
 }
 function dropPendingSave(): void {
     if (draftTimer) clearTimeout(draftTimer);
@@ -437,7 +447,9 @@ watch(body, (value, before) => {
         return;
     }
     emptied = value === '';
-    saveSoon(value);
+    // Typed on below a note that is on its way: that note is no part of a reply draft (N-04).
+    const note = inFlight?.kind === 'note' && inFlight.intact ? inFlight.text : null;
+    saveSoon(note === null ? value : without(value, note) || value);
 });
 // The agent switches between Reply and Note, and the box keeps its text: from now on it is
 // a text of the other kind.
@@ -455,7 +467,12 @@ watch([mode, body], ([now, text], [was, before]) => {
         // A reply that was deleted is deleted now: what comes into the box next is a note's.
         if (pendingDraft === '' && !unseen()) {
             dropPendingSave();
-            saveBehind('', pendingNewer);
+            if (leftReply(props.conversationId) === null) saveBehind('', pendingNewer);
+        }
+        // A reply whose save has failed is only in the box: it stays to be saved.
+        if (bySend || text === flying) return;
+        if (writtenAs === 'reply' && serverForm(text) !== serverForm(draftStored ?? '')) {
+            stillToSave(text);
         }
         if (text === '') void bringNoteBack();
         return;
@@ -517,26 +534,50 @@ onBeforeUnmount(() => {
     // late save would bring the sent text back into the box.
     settleSent();
     // The end of a send that is on its way is the send's business: what stays here is the rest.
-    const rest = (value: string): string => {
-        if (inFlight === null) return value;
-        const ofReply = mode.value === 'reply' ? turned === null : writtenAs === 'reply';
-        const there = ofReply ? inFlight.reply : mode.value === 'note' && inFlight.intact;
-        if (!there || (inFlight.kind === 'reply') !== ofReply) return value;
-        return without(value, inFlight.text) || value;
-    };
-    const pending = pendingDraft === null ? null : rest(pendingDraft);
+    const sent = inFlight;
+    const itsText = sent === null || turned !== null ? null : sent.text;
+    const here = sent?.kind === 'reply' && mode.value === 'reply' ? sent.reply : sent?.intact;
+    const below = itsText !== null && here === true ? without(body.value, itsText) || null : null;
+    const due =
+        itsText !== null && sent?.kind === 'reply' && sent.reply && pendingDraft !== null
+            ? without(pendingDraft, itsText) || null
+            : null;
+    // The same words again, or their beginning: alone the server would take them for the sent ones.
+    // They are saved below the reply, and the server cuts that one out when it lands.
+    const again =
+        below !== null &&
+        sent?.kind === 'reply' &&
+        mode.value === 'reply' &&
+        !unseen() &&
+        serverForm(sent.text).startsWith(serverForm(below));
+    const pending = again ? null : (due ?? pendingDraft);
     const newer = pendingNewer;
     dropPendingSave();
-    const text = rest(body.value);
+    if (again) void saveDraft(body.value, newer);
+    const text = below ?? body.value;
+    const onItsWay = below === null ? flying : null;
+    if (sent !== null && sent.kind === 'reply' && sent.reply) {
+        keptWithout(props.conversationId, sent.text);
+    }
+    if (sent !== null && (below !== null || due !== null)) {
+        sent.below = below ?? undefined;
+        sent.intact = false; // its words are out: what begins like it now is the next text
+        sent.reply = false;
+    }
     const waiting = leftReply(props.conversationId);
     const note = mode.value === 'note' || (turned !== null && turned.sent !== true);
     // Over a saved reply that was not shown nothing is saved: the two are joined below.
     const early = unseen();
-    if (!early && pending !== null && pending !== flying) void saveDraft(pending, newer);
+    if (!early && pending !== null && (due !== null || pending !== flying))
+        void saveDraft(pending, newer);
     if (note) {
         // The documents know no draft of a note, and the server gets none (N-04): this tab
         // keeps it. A note that is on its way is the send's own business.
-        if (serverForm(text) !== '' && text !== flying && inFlight?.text !== text) {
+        if (
+            serverForm(text) !== '' &&
+            text !== onItsWay &&
+            (below !== null || inFlight?.text !== text)
+        ) {
             // (The box may not have got the kept note yet: then both stay.)
             leaveNote(props.conversationId, joined(leftNote(props.conversationId), text));
         }
@@ -545,7 +586,7 @@ onBeforeUnmount(() => {
     } else if (waiting !== null) {
         // The box did not get the kept reply yet (the conversation was still loading): it
         // stays, with what was typed meanwhile.
-        const both = text === flying ? waiting.text : joined(waiting.text, text);
+        const both = text === onItsWay ? waiting.text : joined(waiting.text, text);
         leaveReply(props.conversationId, {
             text: both,
             known: [...waiting.known, ...mine],
@@ -553,16 +594,16 @@ onBeforeUnmount(() => {
             early: waiting.early === true || (early && text !== ''),
         });
     } else if (early) {
-        if (text !== flying) keepEarly(text, newer);
+        if (text !== onItsWay) keepEarly(text, newer);
     } else if (
-        text !== flying &&
+        text !== onItsWay &&
         serverForm(text) !== serverForm(draftStored ?? '') &&
         (text !== '' || emptied)
     ) {
         // The box shows something else than the server has confirmed. Also when the save has
         // failed before, or is still without its answer: this tab keeps the text until then.
         leaveReply(props.conversationId, { text, known: [...mine, draftStored, draftOnServer] });
-        if (pending === null && draftOnServer !== (text === '' ? null : text)) void saveDraft(text);
+        if (!again && pending === null && draftOnServer !== (text || null)) void saveDraft(text);
     }
     if (leftReply(props.conversationId)?.early === true) void saveEarly();
     // When the next box gets back this text alone, it does not let go of it for the reply sent before.
@@ -598,7 +639,6 @@ async function saveDraft(
 /** The saves of this box that have no answer yet, and how many. */
 let saving: Promise<unknown> = Promise.resolve();
 let openSaves = 0;
-let lastAnswered = 0;
 function store(text: string, newer: boolean): Promise<void> {
     openSaves += 1;
     const save = putOnServer(text, newer).finally(() => (openSaves -= 1));
@@ -645,7 +685,10 @@ async function putOnServer(text: string, newer: boolean): Promise<void> {
     // Typed on below a reply that is on its way: the save says which one, and when that reply
     // lands the server takes its words out of the draft.
     const above =
-        inFlight?.kind === 'reply' && inFlight.reply && without(text, inFlight.text)
+        inFlight?.kind === 'reply' &&
+        inFlight.reply &&
+        without(text, inFlight.text) &&
+        /^\s*\n/.test(serverForm(text).slice(serverForm(inFlight.text).length)) // (the server's rule)
             ? inFlight
             : null;
     try {
@@ -674,8 +717,8 @@ async function putOnServer(text: string, newer: boolean): Promise<void> {
             late?: boolean;
         } | null;
         // A later save of this page has its answer already, or was there first: that one counts.
-        if (saved?.late === true || (response.ok && number.writer_seq < lastAnswered)) return;
-        if (response.ok) lastAnswered = number.writer_seq;
+        if (saved?.late === true) return;
+        if (response.ok && !isNewest(props.conversationId, number.writer_seq)) return;
         if (saved?.sent === true) {
             // That reply has arrived, only its answer is missing: there is no draft of it, and
             // the other tab lets go of the text too.
@@ -690,7 +733,7 @@ async function putOnServer(text: string, newer: boolean): Promise<void> {
         }
         if (response.ok) {
             // (That reply has landed meanwhile, and its words have left the draft.)
-            const gone = above !== null && inFlight !== above && above.reply;
+            const gone = above !== null && out.includes(above);
             draftStored = gone ? without(text, above.text) || asked : asked;
             lastOwn = draftStored;
             forgetReply(props.conversationId, text);
@@ -739,8 +782,14 @@ function heard(data: DraftNews): void {
         const rest = without(body.value, data.sent);
         if (rest === '') otherTabWrote(null);
         else if (rest !== null) {
-            cut = true;
-            body.value = rest;
+            // The server cuts the saved draft itself: nothing of it is saved from here, or an
+            // older state would go out while the agent types on in the other tab.
+            const due = pendingDraft === null ? null : without(pendingDraft, data.sent);
+            if (due === '') dropPendingSave();
+            else if (due !== null) pendingDraft = due;
+            applyingSync = true;
+            putBack(rest);
+            setTimeout(() => (applyingSync = false), 0);
         }
         return;
     }
@@ -1012,7 +1061,10 @@ function putReply(text: string): void {
     const rebuilt =
         restored !== null &&
         body.value === restored &&
-        (serverForm(text).startsWith(serverForm(restored)) || text.endsWith(`\n\n${restored}`));
+        (serverForm(text).startsWith(serverForm(restored)) ||
+            text.endsWith(`\n\n${restored}`) ||
+            // (the reply above it was on its way: that one is the send's business)
+            serverForm(restored).endsWith(`\n${serverForm(text)}`));
     if (rebuilt) {
         dropPendingSave(); // of the text it had
         applyingSync = true;
@@ -1083,11 +1135,6 @@ function serverLetGo(text: string, stale: string | null, below = true): void {
 function letGo(sent: Flight): void {
     if (!alive) return;
     const isReply = sent.kind === 'reply';
-    if (isReply && sent.reply) {
-        const due = pendingDraft === null ? null : without(pendingDraft, sent.text);
-        if (due === '') dropPendingSave();
-        else if (due !== null) pendingDraft = due;
-    }
     const rest = without(body.value, sent.text);
     const held = isReply && mode.value === 'reply' ? sent.reply : sent.intact;
     if (rest !== null && (rest === '' || held)) {
@@ -1097,6 +1144,11 @@ function letGo(sent: Flight): void {
 }
 /** Not in the middle of a composed word: the box would put its own text back (Amharic keyboards). */
 function sentIsOut(sent: Flight): void {
+    if (alive && sent.kind === 'reply' && sent.reply && pendingDraft !== null) {
+        const due = without(pendingDraft, sent.text);
+        if (due === '') dropPendingSave();
+        else if (due !== null) pendingDraft = due;
+    }
     if (!alive || !composing.value) return letGo(sent);
     leaving = sent;
     void boxFree().then(settleSent);
@@ -1141,7 +1193,9 @@ watch(
         if (!sent || !ready) return;
         delete connection.sentAway[props.conversationId];
         const before = body.value;
-        if (mode.value !== sent.mode) {
+        // (A reply that is only looked at in Note is a reply.)
+        const looked = mode.value === 'note' && writtenAs === 'reply' && before !== '';
+        if ((looked ? 'reply' : mode.value) !== sent.mode) {
             // Text of the OTHER kind is never let go. A note went out and the reply box
             // holds the same words: they are the agent's reply, and its draft is saved
             // again (the note door cleared a draft that was the note's own text).
@@ -1160,6 +1214,10 @@ watch(
         } else {
             const intact = sent.intact ?? true;
             sentIsOut({ text: sent.text, kind: sent.mode, intact, reply: intact });
+            // Or it shows the half of it that was saved before the whole was typed.
+            if (sent.stale !== undefined && serverForm(body.value) === serverForm(sent.stale)) {
+                body.value = '';
+            }
         }
         begunAfter = null;
         // It is sent: "Not sent" from another try of it is no longer true. (A box that still
@@ -1170,6 +1228,10 @@ watch(
             // a moment ago, and the page's own slower save is held back then.
             dropPendingSave();
             void saveDraft(body.value);
+        } else if (looked && body.value !== before) {
+            cut = true;
+            dropPendingSave();
+            saveBehind(body.value, false);
         }
     },
     { immediate: true },
@@ -1290,28 +1352,38 @@ async function send(
         const open = connection.openBox[props.conversationId];
         if (
             open !== undefined &&
-            open.mode === sendMode &&
+            // (Also a reply that is looked at in Note.)
+            (open.mode === sendMode || sendMode === 'reply') &&
             serverForm(open.text).startsWith(serverForm(text))
         ) {
             connection.failedAway[props.conversationId] = { ...failed, text, then, ticketId };
             return;
         }
-        if ((await queueSend(waiting)) === null) {
-            // Nowhere to keep it: this tab does, above what was written below it.
+        const kept = await queueSend(waiting).catch(() => null);
+        if (kept === null) {
+            // Nowhere to keep it: this tab does, with what was written below it.
+            const whole = flight.below === undefined ? text : `${text}\n${flight.below}`;
             if (sendMode === 'note') {
-                leaveNote(props.conversationId, joined(text, leftNote(props.conversationId) ?? ''));
+                const left = leftNote(props.conversationId);
+                leaveNote(
+                    props.conversationId,
+                    left === flight.below ? whole : joined(text, left ?? ''),
+                );
                 return;
             }
             const left = leftReply(props.conversationId);
+            const its = left === null || left.text === flight.below;
             leaveReply(props.conversationId, {
-                text: joined(text, left?.text ?? ''),
+                text: its ? whole : joined(text, left.text),
                 known: [...(left?.known ?? []), ...mine],
                 early: left?.early === true,
-                maySent: left === null && failed.unanswered !== undefined,
+                maySent: whole === text && its && failed.unanswered !== undefined,
             });
             return;
         }
-        if (sendMode === 'reply') tellOtherTabs(props.conversationId, { body: '', sent: text });
+        if (sendMode === 'reply') {
+            replyIsOut(props.conversationId, text, flight.reply);
+        }
         // The list has the text and its key now. The box's own memory of that key goes —
         // unless a newer box of this conversation has begun another text meanwhile: the
         // same words typed again later are a new message.
@@ -1322,6 +1394,7 @@ async function send(
     const toTheList = async (): Promise<boolean> => {
         if ((await queueSend(waiting)) === null) return false;
         if (sendMode === 'reply') {
+            out.push(flight);
             serverLetGo(text, null, flight.reply);
             replyIsOut(props.conversationId, text, flight.reply);
         }
@@ -1441,6 +1514,8 @@ async function send(
                     mode: sendMode,
                     text,
                     intact: sendMode === 'reply' ? flight.reply : flight.intact,
+                    ...(staleDraft !== null ? { stale: staleDraft } : {}),
+                    ...(flight.below !== undefined ? { next: flight.below } : {}),
                 };
                 if (refusedEdge) connection.refuseTransition(props.conversationId, refusedEdge);
                 return;
@@ -1524,6 +1599,11 @@ async function send(
         flying = null;
         flyingKey = null;
         inFlight = null;
+        // Not sent, and only looked at in Note: a note that is typed over it now saves it.
+        const lookedAt = alive && sendMode === 'reply' && mode.value === 'note';
+        if (lookedAt && writtenAs === 'reply' && sendFailure.value !== null) {
+            stillToSave(body.value);
+        }
         // A REPLY that is still in the reply box may have no saved draft: this send's
         // start held the save back. Nothing else is saved here — never a note (N-04),
         // also when the agent has switched to Reply while the note was on its way.

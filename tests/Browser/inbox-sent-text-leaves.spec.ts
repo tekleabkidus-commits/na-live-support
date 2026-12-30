@@ -759,3 +759,230 @@ for (const what of ['a deleted reply', 'a reply behind a note'] as const) {
         await clean(page, conversation);
     });
 }
+
+// ── (i) the same, with the box that was left and the one that came after it ───
+
+/** A send is on its way: nothing of it has reached the server until `answer` is called. */
+async function onItsWay(
+    page: Page,
+    door: 'reply' | 'note',
+): Promise<{ bodies: string[]; answer: (how?: 'fails') => void }> {
+    const bodies: string[] = [];
+    let go: (how?: 'fails') => void = () => undefined;
+    const held = new Promise<'fails' | undefined>((resolve) => (go = resolve));
+    await page.route(`**/inbox/thread/*/${door}`, async (route) => {
+        bodies.push((route.request().postDataJSON() as { body: string }).body);
+        if (bodies.length === 1 && (await held) === 'fails') {
+            return problem(route, 503, 'server_error');
+        }
+        await route.fallback();
+    });
+    return { bodies, answer: (how) => go(how) };
+}
+/** Opened again; what the box shows is up to the test. */
+async function secondPage(page: Page): Promise<Page> {
+    const other = await page.context().newPage();
+    await other.setViewportSize({ width: 1440, height: 900 });
+    await other.goto('/inbox');
+    await openRow(other, THREAD);
+    return other;
+}
+
+for (const way of ['the whole reply', 'its saved half'] as const) {
+    test(`Doc 04 T-03: left and opened again before the answer, the box shows ${way} - it leaves with the answer`, async ({
+        page,
+    }) => {
+        await openInbox(page);
+        const conversation = await openRow(page, THREAD);
+        const reply = `Your order ${way} ${RUN} is ready`;
+        const saved = way === 'the whole reply' ? reply : `Your order ${way}`;
+        const { bodies, answer } = await onItsWay(page, 'reply');
+        await input(page).fill(saved);
+        await expect.poll(() => savedDraft(page, conversation)).toBe(saved);
+        await input(page).fill(reply);
+        await page.getByTestId('composer-send').click();
+        await expect.poll(() => bodies.length).toBe(1);
+        await openRow(page, OTHER_THREAD);
+        await openRow(page, THREAD);
+        await expect(input(page)).toHaveValue(saved);
+        if (way === 'the whole reply') await mode(page, 'note'); // only a look
+        answer();
+        await expect(input(page)).toHaveValue('');
+        await mode(page, 'reply');
+        await page.waitForTimeout(1_200);
+        await expect(input(page)).toHaveValue('');
+        expect(await savedDraft(page, conversation)).toBeNull();
+        await clean(page, conversation);
+    });
+}
+
+test('N-04: what is typed in Reply below a note that is on its way is saved without that note', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const conversation = await openRow(page, THREAD);
+    const drafts = draftsAsked(page);
+    const [note, reply] = [`INTERNAL on its way ${RUN}`, `for the customer ${RUN}`];
+    const { bodies, answer } = await onItsWay(page, 'note');
+    await mode(page, 'note');
+    await input(page).fill(note);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => bodies.length).toBe(1);
+    await mode(page, 'reply');
+    await input(page).fill(`${note}\n${reply}`);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(reply);
+    await openRow(page, OTHER_THREAD);
+    answer();
+    await page.waitForTimeout(1_000);
+    await openRow(page, THREAD);
+    await expect(input(page)).toHaveValue(reply);
+    expect(drafts.filter((one) => one?.includes('INTERNAL'))).toEqual([]);
+    await clean(page, conversation);
+});
+
+test('N-04: what is typed in Note below a reply that is on its way stays a note without that reply', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const conversation = await openRow(page, THREAD);
+    const [reply, note] = [`goes to the customer ${RUN}`, `INTERNAL below it ${RUN}`];
+    const { bodies, answer } = await onItsWay(page, 'reply');
+    await input(page).fill(reply);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => bodies.length).toBe(1);
+    await mode(page, 'note');
+    await input(page).fill(`${reply}\n${note}`);
+    await openRow(page, OTHER_THREAD);
+    answer();
+    await page.waitForTimeout(1_000);
+    await openRow(page, THREAD);
+    await inNoteMode(page);
+    await expect(input(page)).toHaveValue(note);
+    await input(page).fill('');
+    await clean(page, conversation);
+});
+
+test('Doc 04 FR-20: the same words again below a reply on its way are not lost when the chat is left', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const conversation = await openRow(page, THREAD);
+    for (const below of [`ok ${RUN}`, `ok ${RUN}\nthanks`]) {
+        let answer = (): void => undefined;
+        const held = new Promise<void>((resolve) => (answer = resolve));
+        let sends = 0;
+        const slow = async (route: Route): Promise<void> => {
+            sends += 1;
+            await held;
+            await route.fallback();
+        };
+        await page.route(REPLY_DOOR, slow);
+        await input(page).fill(`ok ${RUN}`);
+        await page.getByTestId('composer-send').click();
+        await expect.poll(() => sends).toBe(1);
+        await input(page).fill(`ok ${RUN}\n${below}`);
+        await openRow(page, OTHER_THREAD);
+        answer();
+        await page.waitForTimeout(1_000);
+        await openRow(page, THREAD);
+        await expect(input(page)).toHaveValue(below);
+        await page.unroute(REPLY_DOOR, slow);
+        await clean(page, conversation);
+    }
+});
+
+for (const late of [false, true]) {
+    test(`Doc 07 FR-22: a reply that could not be ${late ? 'sent' : 'saved'} is kept when a note is typed over it`, async ({
+        page,
+    }) => {
+        await openInbox(page);
+        const conversation = await openRow(page, THREAD);
+        const reply = `only in the box ${late} ${RUN}`;
+        const cut = (route: Route): Promise<void> =>
+            route.request().method() === 'PATCH' ? route.abort() : route.fallback();
+        const { bodies, answer } = await onItsWay(page, 'reply');
+        if (late) {
+            await input(page).fill(reply);
+            await page.getByTestId('composer-send').click();
+            await expect.poll(() => bodies.length).toBe(1);
+            await mode(page, 'note');
+            answer('fails');
+            await expect(page.getByTestId('send-failed-line')).toBeVisible();
+        } else {
+            await page.route('**/inbox/thread/*/draft', cut);
+            const failed = page.waitForEvent('requestfailed', (one) =>
+                DRAFT.test(new URL(one.url()).pathname),
+            );
+            await input(page).fill(reply);
+            await failed;
+            await page.unroute('**/inbox/thread/*/draft', cut);
+            await mode(page, 'note');
+        }
+        await input(page).fill(`INTERNAL over it ${RUN}`);
+        await input(page).fill('');
+        await mode(page, 'reply');
+        await expect(input(page)).toHaveValue(reply);
+        await expect.poll(() => savedDraft(page, conversation)).toBe(reply);
+        await clean(page, conversation);
+    });
+}
+
+test('Doc 07 EC-03: the other tab does not write into the line the agent types on after a sent reply', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const conversation = await openRow(page, THREAD);
+    const other = await secondPage(page);
+    const saves = draftsAsked(other);
+    const [reply, next] = [`first line ${RUN}`, `next line ${RUN}`];
+    await input(page).fill(reply);
+    await expect(input(other)).toHaveValue(reply);
+    const { bodies, answer } = await onItsWay(page, 'reply');
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => bodies.length).toBe(1);
+    await input(page).fill(`${reply}\n${next}`);
+    await expect(input(other)).toHaveValue(`${reply}\n${next}`);
+    answer();
+    await expect(input(page)).toHaveValue(next);
+    await input(page).focus();
+    await input(page).press('End');
+    await page.keyboard.type(' and more and more and more and more', { delay: 60 });
+    const whole = `${next} and more and more and more and more`;
+    await expect(input(page)).toHaveValue(whole);
+    await expect(input(other)).toHaveValue(whole);
+    expect(saves).toEqual([]);
+    expect(await savedDraft(page, conversation)).toBe(whole);
+    await other.close();
+    await clean(page, conversation);
+});
+
+test('Doc 07 EC-03: the send fails while the save of what stands below it is open - nothing is lost in the other tab', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const conversation = await openRow(page, THREAD);
+    const other = await secondPage(page);
+    const [reply, next] = [`not sent yet ${RUN}`, `below it ${RUN}`];
+    await input(page).fill(reply);
+    await expect(input(other)).toHaveValue(reply);
+    const { bodies, answer } = await onItsWay(page, 'reply');
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => bodies.length).toBe(1);
+    let store = (): void => undefined;
+    const stored = new Promise<void>((resolve) => (store = resolve));
+    let held = 0;
+    await page.route('**/inbox/thread/*/draft', async (route) => {
+        if (route.request().method() === 'PATCH' && ++held === 1) await stored;
+        await route.fallback();
+    });
+    await input(page).fill(`${reply}\n${next}`);
+    await expect.poll(() => held).toBe(1);
+    answer('fails');
+    await expect(page.getByTestId('send-failed-line')).toBeVisible();
+    store();
+    await expect(input(other)).toHaveValue(`${reply}\n${next}`);
+    await expect(input(page)).toHaveValue(`${reply}\n${next}`);
+    expect(await savedDraft(page, conversation)).toBe(`${reply}\n${next}`);
+    await other.close();
+    await clean(page, conversation);
+});

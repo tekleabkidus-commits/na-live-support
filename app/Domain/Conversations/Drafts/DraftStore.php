@@ -47,15 +47,15 @@ final class DraftStore
                 ->first();
 
             if (! $existing instanceof MessageDraft) {
-                $draft = MessageDraft::query()->create([
-                    'id' => (string) Str::uuid7(),
+                $draft = MessageDraft::query()->createOrFirst([
                     'user_id' => $user->identifier(),
                     'conversation_id' => $conversation->identifier(),
-                    'body' => $body,
-                    ...$about,
-                ]);
-
-                return ['draft' => $draft, 'conflict' => false];
+                ], ['id' => (string) Str::uuid7(), 'body' => $body, ...$about]);
+                if ($draft->wasRecentlyCreated) {
+                    return ['draft' => $draft, 'conflict' => false];
+                }
+                // Another first save came in between: now there is a row to look at.
+                $existing = MessageDraft::query()->lockForUpdate()->findOrFail($draft->identifier());
             }
 
             if ($writer !== null && $seq !== null && $existing->writer === $writer && $existing->writer_seq > $seq) {
@@ -152,6 +152,9 @@ final class DraftStore
         }
         $rest = substr($body, strlen($sent));
 
-        return preg_match('/^[ \t\r]*\n/', $rest) === 1 && trim($rest) !== '' ? ltrim($rest) : null;
+        // (Blanks as the middleware takes them off the ends of a text: also the no-break space.)
+        $next = (string) preg_replace('/^[\s\p{Cf}]+/u', '', $rest);
+
+        return preg_match('/^[\s\p{Cf}]*?\n/u', $rest) === 1 && $next !== '' ? $next : null;
     }
 }
