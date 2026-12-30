@@ -452,13 +452,20 @@ it('C-10: a plain reply touches and names no ticket outside the scope, whatever 
     [$tenant, $conversation, , $other, $actor] = chatWithATicketOutsideTheScope($own, 'open');
     $before = ticketTraces($tenant, $other);
 
+    $lines = 0;
+    Log::listen(function (Illuminate\Log\Events\MessageLogged $line) use (&$lines): void {
+        $lines += ($line->context['metric'] ?? null) === 'security.cross_tenant_probe' ? 1 : 0;
+    });
     foreach ([[], ['ticket_id' => $other->identifier()]] as $named) {
         $answer = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'A plain reply.', ...$named])
             ->assertStatus(201)->assertJsonPath('implicit_claim', false)->assertJsonPath('transition', null);
         expect((string) $answer->getContent())->not->toContain($other->identifier())->not->toContain((string) $other->number);
         activateTenant($tenant);
     }
-    expect(ticketTraces($tenant, $other))->toBe($before);
+    Event::forget(Illuminate\Log\Events\MessageLogged::class);
+    // A ticket that is named and cannot be found is counted, as in the other doors.
+    expect($lines)->toBe(1)
+        ->and(ticketTraces($tenant, $other))->toBe($before);
 })->with(['open', 'resolved', 'closed']);
 
 it('Doc 06 EC-08: when no ticket of the chat is live, the question and the reopening are about the ticket inside the scope', function (): void {

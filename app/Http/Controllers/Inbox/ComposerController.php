@@ -130,6 +130,9 @@ final class ComposerController extends Controller
         // ADR 0045: the ticket on the page, else the newest live one — inside the person's scope. A
         // ticket outside it is not claimed, not opened again and not named (C-10).
         $ticket = $this->ticketFor($user, $conversationId, $about);
+        if ($ticket === null && $about !== null && $then === null) {
+            $this->countNotFound(); // with `then`, ticketNotFound() below counts it
+        }
 
         // Doc 06 EC-08: a reply on a RESOLVED ticket prompts; confirmed →
         // the resolved→open door (the sole writer) BEFORE the send.
