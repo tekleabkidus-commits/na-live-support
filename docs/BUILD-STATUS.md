@@ -697,6 +697,47 @@ were red on the old code, and each part of the check that is taken out turns its
 
 **For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.
 
+## LAUNCH PREP — THE INBOX ACTS ON THE OPEN CHAT (2026-12-29; Doc 07 US-01, FR-23, FR-31; Doc 08 FR-21; Doc 09 FR-14)
+
+- Every way of opening a chat (a row, J/K with O, the bell, a search hit, the banner of a merged ticket) goes through
+  one function in `Workspace.vue`. The keys I, P, T, S and E work on the chat that is open. A row lit by J/K and not
+  opened stays their target (US-01; the ruling of 2026-08-13 is unchanged).
+- The window of P, T, A and S keeps the ticket it was opened for until the choice is made. Ctrl+K names the ticket of
+  the open chat, and offers no "Resolve" while that chat is loading.
+- The ticket panel starts new for every ticket and the Copilot tab for every chat; an answer that comes late for the
+  chat before is not used.
+- The Customer tab keeps the chosen inner tab (Notes, Files) from customer to customer, and a name whose save ends
+  after a switch is shown wherever that customer is open.
+
+**Proven** — `inbox-acts-on-open-chat.spec.ts` (12; 11 red on the page before, the twelfth holds US-01) and four more
+in `inbox-customer-switch.spec.ts` (3 red on the page before, the fourth holds "another customer's chat is untouched").
+In these tests the action doors and the Copilot doors answer from the test; the server was not changed.
+
+## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)
+
+The reply arrives, only the server's answer is lost. The agent closes the tab and opens the chat in a new one.
+
+- Every draft save of a text that was tried as a reply without a clear answer now names that reply's key (after the
+  failure, after a reconnect, after a letter typed and taken back). The draft door already refuses the text of a reply
+  it has. A reply that did NOT arrive is still saved and comes back.
+- That save outlives the page. On a reload the browser ends the send first and the page after it; a reply that was sent
+  at once and did not arrive was lost there.
+- When the server says "that reply is here", it also clears what was saved of it before (a letter typed behind it and
+  taken back), and the other open tab lets go of that text — never of a newer one.
+- "Not sent" is said when our own server says so: its refusal code (a refusal, 429, 503) or its login page. When nobody knows (no
+  answer, time limit, a gateway's page, 408, 500, 502, 504, an answer that cannot be read): "No answer from the server. Your reply may have been sent: look in the
+  conversation." A note has words of its own. Both in English and Amharic.
+
+**Proven by** ten tests in `tests/Browser/inbox-waiting-sends.spec.ts` ("ANSWER was lost", "network was cut", "did NOT
+arrive", four times "the page is reloaded … after Send", "another tab on the same conversation", "said only when it is
+true", "after the session has ended") and one in `ComposerEndpointTest`: red on the code before, green now. In three older tests of that file (a reply that ends in a blank; a draft that
+comes back by itself; the same from the other tab) the first send now never arrives: the text of a reply that arrived
+does not come back any more. What they check is unchanged.
+
+**Still true, not repaired here:** a text that is already in the box of a SECOND tab, or was opened there before the
+server had taken the first send, is sent from there as a new message. The same for a reply that was changed, tried
+again and changed back. That is why the line does not promise "pressing Send again does not send it twice".
+
 ## LAUNCH PREP — THE REBUILD OF THE ROUTING STATE NAMES ITS COMPANY (2026-12-30; Doc 11 FS-01, Doc 01 T-05; not a document close-out)
 
 - `routing:rebuild --tenant=<uuid>` rebuilds the waiting lists, counters and timers of one company from the database, as Doc 11 FS-01
@@ -705,6 +746,16 @@ were red on the old code, and each part of the check that is taken out turns its
 - `RebuildDrillTest` runs the command in a process of its own, as on a server: the named company is rebuilt, another one is not touched.
   All three tests of the file are red on the code before. Two other tests that call the command now name the company.
 - Not part of it: nobody runs the command by itself after a loss of Redis, and the alert of FS-01 belongs to Doc 18.
+
+## LAUNCH PREP — A PAGE IS NEVER EMPTY BECAUSE ONE OF ITS FILES DID NOT ARRIVE (2026-12-30; Doc 07 BR-01; not a document close-out)
+
+- A page is made of several files. When the connection broke while a STYLESHEET was loading, the whole page stayed white. Now the page
+  comes up without it and asks for that stylesheet once more, in place. The page is never loaded again by itself, so a text that somebody
+  is writing stays, and there is no circle.
+- When a SCRIPT does not load, the page cannot start. It says so with the sentence the sign-in page has for this (English and Amharic).
+- Proven by `tests/Browser/page-parts.spec.ts` (3, all red on the page before).
+- Not covered: the first script itself (named in the page's HTML), and a click inside the application that leads to a page whose script
+  does not load: that click still does nothing.
 
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
@@ -1059,6 +1110,23 @@ fixed word "dev"; it now expects the id of the built files. Run once by hand: a 
   after an outage, the banner is already gone, because the worker has just been at work. (3) A page that
   is opened during an outage shows the banner at its first question, after up to 30 seconds.
 
+## LAUNCH PREP — ONE WORKER AT A TIME WRITES A TICKET INTO THE LISTS (2026-12-30; Doc 07 T-01, Doc 05 EC-04, Doc 06 FR-18; not a document close-out)
+
+- **Of two workers that read a ticket at different moments, the later one also writes later.** The ticket's row
+  and all its lists are written under one lock per ticket (`ListLock`, a database session lock like the ones for
+  merges and lanes). A page is still told after the row is visible.
+- **The marks of a customer's group** ("two chats", "older chat") have one lock per customer, always taken after a
+  ticket's. Nobody holds two ticket locks, so no order of tickets can block two workers.
+- **Somebody who stops following a ticket** leaves the list under the same lock.
+- After 2 seconds without the lock the work goes on and the log warns
+  (`inbox: the list lock was not free in time`); the hourly check compares.
+- A bulk change of tags and the building of a whole list do not take this lock.
+- Tests: `tests/Feature/Inbox/OneLockPerTicketTest.php`, with a second program and its own database connection.
+  Cost of 1,000 events, one worker: 8.3 s before and 8.3 s after.
+- Run on main `a17e2cd0` joined: whole suite 3,406 listed, 3,394 passed, 12 skipped; `make gates` 17 of 17.
+  Then on main `f0e00f2c` joined: the tests of inbox, tickets, SLA, realtime, integration and isolation 868 passed,
+  4 skipped; gates 17 of 17.
+
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
 Owner ruling: go live with a Telegram-only MVP. Docs 15–17 are paused; the full browser battery and the load
@@ -1365,6 +1433,11 @@ Four rows are looked at again after open work is merged: Doc 07 AC-04 and AC-09,
 - A running ticket keeps the policy it started with (BR-03), so a hook that was switched on before works for it too.
 
 Proven: `tests/Feature/Sla/BreachEscalationTest.php` (10 tests, 5 red before). Evidence: `docs/evidence/sla-breach-escalation/`.
+
+**The sweep, one timer at a time (FR-10, 2026-12-30).** A timer that cannot be handled is written to the log (`sla.timer_failed`) and
+stays due; the other timers of that minute go on, and the command ends with exit code 1. The warning is told by the run that wrote it,
+in one transaction, as the breach already was; two runs that meet tell it once. Two tests in the same file, one with two real processes,
+red before. Known limit: a pass takes the 200 timers that are due longest, and timers that keep failing count among them.
 
 ## FIRST LIVE DAY — THE REPLY CLOCKS STOP WHEN AN AGENT ANSWERS (2026-12-28; Doc 12 FR-09, Doc 06 FR-24, Doc 07 FR-21; not a document close-out)
 
