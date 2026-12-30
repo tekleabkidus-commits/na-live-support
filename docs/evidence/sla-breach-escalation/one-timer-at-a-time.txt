@@ -1,0 +1,8 @@
+The sweep, one timer at a time. Each line: one part of the code changed on purpose, then the 12 tests of BreachEscalationTest run.
+On the code of main before this change: 2 failed, 10 passed.
+RED   the failure is not caught | Tests:    1 failed, 11 passed (69 assertions)
+RED   the failure is not in the log | Tests:    1 failed, 11 passed (74 assertions)
+RED   the command says nothing | Tests:    1 failed, 11 passed (70 assertions)
+RED   a failed timer is dropped | Tests:    1 failed, 11 passed (73 assertions)
+RED   the warning does not ask who was first | Tests:    1 failed, 11 passed (71 assertions)
+RED   the breach does not ask who was first | Tests:    2 failed, 10 passed (72 assertions)

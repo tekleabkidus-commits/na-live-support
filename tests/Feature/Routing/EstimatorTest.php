@@ -122,7 +122,7 @@ it('FS-03: a corrupted counter bucket → depth-only heuristic with degraded=tru
     app(BandMapper::class)->forget($general);
     expect(app(Estimator::class)->forQueue($general, $noon))->toBe(['band' => 'medium', 'degraded' => true]);   // depth-only: 1 × 10 min
 
-    Illuminate\Support\Facades\Artisan::call('routing:rebuild');
+    Illuminate\Support\Facades\Artisan::call('routing:rebuild', ['--tenant' => app(App\Support\Tenancy\TenantContext::class)->tenantId()]);
     expect(Illuminate\Support\Facades\Artisan::output())->toContain('FS-03 heal');
     app(BandMapper::class)->forget($general);
     expect($counters->throughput30($general, $epoch))->toBe(0)

@@ -1,0 +1,21 @@
+  ✓ it works again by itself after the server was away, in the same pro… 2.22s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.44s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.48s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.28s  
+  ✓ it works again by itself after the server was away, in the same pro… 0.73s  
+  ✓ it NEVER sends a failed call a second time: the server carried it o… 0.48s  
+  ✓ it NEVER sends a failed call a second time: the server carried it o… 0.47s  
+  ✓ it every Redis connection of the application is of the renewing kin… 0.04s  
+  ✓ it does not mark a row relayed when the queue refused its consumer,… 0.21s  
+  ✓ it queues ALL consumers again when only a later one was refused — a… 0.15s  
+  ✓ it holds the later events of the SAME company behind a refused row,… 0.18s  
+  ✓ it finishes the row it is on when told to stop, and leaves the rest… 0.16s  
+  ✓ it outbox:relay stops clean on SIGTERM instead of being killed in t… 0.35s  
+  ✓ it outbox:relay stays alive when the database ends its connection (… 3.38s  
+  ✓ it keeps working when a row was refused more often than its counter… 0.16s  
+  ✓ it lets a refused company rest longer each time, and queues ALL con… 0.18s  
+  ✓ it does nothing while another relay is at work — two relays never q… 0.15s  
+  ✓ it says for how long another session has held the relay lock, so a…  0.05s  
+  ✓ it outbox:relay gives no sign of life and warns while another sessi… 0.03s  
+  ✓ it outbox:relay recovers BY ITSELF after the queue cache was away:…  3.23s  
+  Tests:    20 passed (123 assertions)

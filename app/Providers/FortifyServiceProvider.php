@@ -100,7 +100,8 @@ final class FortifyServiceProvider extends ServiceProvider
             );
         });
 
-        $this->app->singleton(SessionRevoker::class, function (Application $app): SessionRevoker {
+        // scoped: its AuditLogger holds the TenantContext, which is made new for each request and job.
+        $this->app->scoped(SessionRevoker::class, function (Application $app): SessionRevoker {
             $connection = config('session.connection');
 
             return new SessionRevoker(

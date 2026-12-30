@@ -1,0 +1,126 @@
+=== REMOVED ALONE: watch noted in end()
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Integration\RedisClientRenewsTest
+  ✓ it after a QUIET period the first call works although the connectio… 3.20s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.11s  
+  ✓ it over TLS a cache that is slow for seven seconds costs time, not…  7.31s  
+  ✓ it over TLS a cache that is slow for seven seconds costs time, not…  7.31s  
+  ✓ it over TLS a cache that is slow for seven seconds costs time, not…  7.25s  
+  ✓ it over TLS a cache that is slow for seven seconds costs time, not…  7.17s  
+  ✓ it a client that is gone is not opened once more only to close it    2.08s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.69s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.47s  
+  ⨯ it WATCH: the same when the server is there and a new client was ma… 1.48s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it WATCH: the same when…   
+  Exception "RedisException" not thrown.
+
+  at tests/Integration/RedisClientRenewsTest.php:1044
+    1040▕             $connection->transaction(static function ($redis) use ($key, &$ran): void {
+    1041▕                 $ran = true;
+    1042▕                 $redis->incr($key);
+    1043▕             });
+  ➜ 1044▕         })->toThrow(RedisException::class, App\Support\Redis\RenewingPhpRedisConnection::WATCH_LOST);
+    1045▕         expect($ran)->toBeFalse()->and((int) $connection->get($key))->toBe(1, 'the transaction ran without its guard');
+    1046▕ 
+    1047▕         // The refusal ends it: watch, look and write again works.
+    1048▕         $connection->watch($key);
+
+  1   tests/Integration/RedisClientRenewsTest.php:1044
+  2   tests/Integration/RedisClientRenewsTest.php:791
+
+
+  Tests:    1 failed, 11 passed (52 assertions)
+  Duration: 42.08s
+
+=== REMOVED ALONE: watch noted where a new client is built
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   PASS  Tests\Integration\RedisClientRenewsTest
+  ✓ it after a QUIET period the first call works although the connectio… 3.38s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.48s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.10s  
+  ✓ it over TLS a cache that is slow for seven seconds costs time, not…  7.29s  
+  ✓ it over TLS a cache that is slow for seven seconds costs time, not…  7.38s  
+  ✓ it over TLS a cache that is slow for seven seconds costs time, not…  7.30s  
+  ✓ it over TLS a cache that is slow for seven seconds costs time, not…  7.15s  
+  ✓ it a client that is gone is not opened once more only to close it    2.06s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.68s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.48s  
+  ✓ it WATCH: the same when the server is there and a new client was ma… 1.47s  
+
+  Tests:    12 passed (56 assertions)
+  Duration: 42.33s
+
+=== REMOVED ALONE: close only a connected client
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Integration\RedisClientRenewsTest
+  ✓ it after a QUIET period the first call works although the connectio… 3.43s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.11s  
+  ✓ it over TLS a cache that is slow for seven seconds costs time, not…  7.22s  
+  ✓ it over TLS a cache that is slow for seven seconds costs time, not…  7.23s  
+  ✓ it over TLS a cache that is slow for seven seconds costs time, not…  7.20s  
+  ✓ it over TLS a cache that is slow for seven seconds costs time, not…  7.22s  
+  ⨯ it a client that is gone is not opened once more only to close it    2.08s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.69s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.48s  
+  ✓ it WATCH: the same when the server is there and a new client was ma… 1.48s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it a client that is gon…   
+  Failed asserting that 3 is identical to 2.
+
+  at tests/Integration/RedisClientRenewsTest.php:658
+    654▕         touch($switch.'.deaf');
+    655▕         usleep(400_000);
+    656▕         unlink($switch.'.deaf');
+    657▕         $now(110.0);
+  ➜ 658▕         expect($connection->get($key))->toBe('x')->and($made())->toBe(2);
+    659▕ 
+    660▕         $connection->del($key);
+    661▕     });
+    662▕ });
+
+  1   tests/Integration/RedisClientRenewsTest.php:658
+  2   tests/Integration/RedisClientRenewsTest.php:791
+
+
+  Tests:    1 failed, 11 passed (56 assertions)
+  Duration: 42.18s
+
+== removed alone: watch noted where a new client is built
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Integration\RedisClientRenewsTest
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 2.14s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.47s  
+  ✓ it WATCH: the same when the server is there and a new client was ma… 1.48s  
+  ⨯ it WATCH: the same when other code closed the client                 0.09s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it WATCH: the same when…   
+  Exception "RedisException" not thrown.
+
+  at tests/Integration/RedisClientRenewsTest.php:1065
+    1061▕         $connection->watch($key);
+    1062▕         $connection->disconnect();
+    1063▕ 
+    1064▕         expect(fn () => $connection->transaction(static fn ($redis) => $redis->incr($key)))
+  ➜ 1065▕             ->toThrow(RedisException::class, App\Support\Redis\RenewingPhpRedisConnection::WATCH_LOST);
+    1066▕         expect((int) $connection->get($key))->toBe(1);
+    1067▕         $connection->del($key);
+    1068▕     });
+    1069▕ });
+
+  1   tests/Integration/RedisClientRenewsTest.php:1065
+  2   tests/Integration/RedisClientRenewsTest.php:791
+
+
+  Tests:    1 failed, 3 passed (18 assertions)
+  Duration: 4.29s
+

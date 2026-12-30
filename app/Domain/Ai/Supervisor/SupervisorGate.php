@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Ai\Supervisor;
 
 use App\Domain\Ai\KillSwitch\KillSwitches;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Providers\ProviderHealth;
 
@@ -28,7 +29,7 @@ final class SupervisorGate
     /** @return 'killswitch'|'provider_down'|null */
     public function paused(string $tier = 'fast'): ?string
     {
-        if ($this->switches->isOff('supervisor', null, null)) {
+        if ($this->switches->stops(SwitchScope::wholeCompany('supervisor'))) {
             return 'killswitch';
         }
 

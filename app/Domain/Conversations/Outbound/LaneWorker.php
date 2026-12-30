@@ -86,20 +86,23 @@ final class LaneWorker
      *
      * @param  (Closure(): void)|null  $beforeEachLane  `lanes:work` looks here whether it still is the
      *                                                  only worker of its tenant; it throws when not
+     * @param  (Closure(): CarbonImmutable)|null  $clock  the time of an answer: a round can take long, and a wait
+     *                                                    counts from the answer. Without it `$now` is that time.
      */
-    public function processOnce(CarbonImmutable $now, ?Closure $beforeEachLane = null): int
+    public function processOnce(CarbonImmutable $now, ?Closure $beforeEachLane = null, ?Closure $clock = null): int
     {
         $attempts = 0;
 
         foreach ($this->lanes->activeLanes() as $conversationId) {
             $beforeEachLane?->__invoke();
-            $attempts += $this->processLane($conversationId, $now) ? 1 : 0;
+            $attempts += $this->processLane($conversationId, $now, $clock ?? static fn (): CarbonImmutable => $now) ? 1 : 0;
         }
 
         return $attempts;
     }
 
-    private function processLane(string $conversationId, CarbonImmutable $now): bool
+    /** @param Closure(): CarbonImmutable $clock */
+    private function processLane(string $conversationId, CarbonImmutable $now, Closure $clock): bool
     {
         $before = null; // the time of the next try, when it is tried before that
         $headId = $this->lanes->peekHead($conversationId);
@@ -200,7 +203,7 @@ final class LaneWorker
             return false;
         }
 
-        $this->attemptSend($conversation, $message, $now, $isHead, $before);
+        $this->attemptSend($conversation, $message, $now, $isHead, $before, $clock);
 
         return true;
     }
@@ -222,7 +225,8 @@ final class LaneWorker
         return is_int($seen) && ! isset($error[self::WOKEN_AT]) && $this->health->recoveries($conversation->channel, $conversation->channel_ref_id) > $seen;
     }
 
-    private function attemptSend(Conversation $conversation, Message $message, CarbonImmutable $now, bool $isHead, ?CarbonImmutable $before): void
+    /** @param Closure(): CarbonImmutable $clock */
+    private function attemptSend(Conversation $conversation, Message $message, CarbonImmutable $now, bool $isHead, ?CarbonImmutable $before, Closure $clock): void
     {
         $priorError = $message->delivery_error ?? [];
 
@@ -238,6 +242,8 @@ final class LaneWorker
             channelMeta: ChannelContext::for($conversation, $now),
             idempotencyKey: $message->client_idempotency_key,
         ));
+
+        $answeredAt = $clock();
 
         if ($result->state === SendState::Sent) {
             if (is_string($result->externalMessageId)) {
@@ -279,13 +285,13 @@ final class LaneWorker
             return;
         }
 
-        // Doc 05 FR-18: the channel's own waiting time takes the place of the step.
-        $asked = $error->retryAfterSeconds;
-        $nextAttemptAt = $now->addSeconds($asked !== null ? max(1, $asked) : DeliveryStateMachine::BACKOFF_SECONDS[$attempts - 1]);
-
-        if ($before !== null && ($asked === null || $paced)) {
-            $nextAttemptAt = $before; // it keeps its own time, unless the channel asked for another one
-        }
+        // The longer of FR-13's step and the time that the channel asks for (Doc 05 FR-18): a channel
+        // that says "one second" again and again must not use up the retries within seconds.
+        $asked = $error->retryAfterSeconds ?? 0;
+        $nextAttemptAt = $before === null
+            ? $answeredAt->addSeconds($paced ? 1 : max(DeliveryStateMachine::BACKOFF_SECONDS[$attempts - 1], $asked))
+            // Tried before its time: it keeps that time, unless the channel asks for a longer wait.
+            : $before->max($answeredAt->addSeconds($asked));
 
         $this->machine->transition($message, DeliveryState::FailedRetryable, [
             'reason' => $reason,

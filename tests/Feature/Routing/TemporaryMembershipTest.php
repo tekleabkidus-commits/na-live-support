@@ -329,7 +329,7 @@ it('order-independence with Doc 03\'s tidy (rbac:expire-overrides ends the rows 
 
             // FS-01: the member for the still-live pull-in is restored from the tables (tenant-bound, like the command's other halves).
             expect(app(ExpiryZset::class)->has($tenantId, $liveOverride))->toBeFalse('precondition');
-            Illuminate\Support\Facades\Artisan::call('routing:rebuild');
+            Illuminate\Support\Facades\Artisan::call('routing:rebuild', ['--tenant' => app(TenantContext::class)->tenantId()]);
             expect(app(ExpiryZset::class)->has($tenantId, $liveOverride))->toBeTrue('routing:rebuild did not restore the expiry member')
                 ->and(app(ExpiryZset::class)->has($tenantId, $expired))->toBeFalse('an ended pull-in was resurrected into the timer set');
         });

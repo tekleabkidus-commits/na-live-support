@@ -1,0 +1,137 @@
+=== REMOVED ALONE: close() of the ended client
+  ✓ it after a QUIET period the first call works although the connectio… 3.26s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.09s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it an answer that arrives for a question nobody waits for any more…  0.37s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.06s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.08s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.67s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.47s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.07s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.06s  
+  Tests:    15 passed (61 assertions)
+=== REMOVED ALONE: an open WATCH counts as lost when the client ends
+  ✓ it after a QUIET period the first call works although the connectio… 3.20s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.48s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.09s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.49s  
+  ✓ it an answer that arrives for a question nobody waits for any more…  0.47s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.07s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.09s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.68s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.48s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.08s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.07s  
+  Tests:    15 passed (61 assertions)
+=== REMOVED ALONE: no PING inside a running callback
+  ✓ it after a QUIET period the first call works although the connectio… 3.30s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.48s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.10s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it an answer that arrives for a question nobody waits for any more…  0.37s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.07s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.07s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.67s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.49s  
+  ⨯ it no PING goes out inside a running pipeline or transaction, howev… 0.08s  
+  ⨯ it no PING goes out inside a running pipeline or transaction, howev… 0.08s  
+  Tests:    2 failed, 13 passed (61 assertions)
+=== REMOVED ALONE: a PING is good only when the answer is PONG
+  ✓ it after a QUIET period the first call works although the connectio… 3.74s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.48s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.49s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.10s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ⨯ it an answer that arrives for a question nobody waits for any more…  0.39s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.09s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.10s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.69s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.47s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.07s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.07s  
+  Tests:    1 failed, 14 passed (60 assertions)
+=== REMOVED ALONE: a throwing call ends its client
+  ✓ it after a QUIET period the first call works although the connectio… 3.45s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.48s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.09s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it an answer that arrives for a question nobody waits for any more…  0.47s  
+  ⨯ it when the caller's own code breaks off in the middle of a pipelin… 0.07s  
+  ⨯ it when the caller's own code breaks off in the middle of a pipelin… 0.07s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.67s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.47s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.08s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.07s  
+=== REMOVED ALONE (second try, after the test and the class were made sharper): close() of the ended client
+  ✓ it after a QUIET period the first call works although the connectio… 3.22s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.46s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.48s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.10s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it an answer that arrives for a question nobody waits for any more…  0.37s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.08s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.07s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.67s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.48s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.08s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.06s  
+  Tests:    15 passed (62 assertions)
+=== REMOVED ALONE (second try, after the test and the class were made sharper): the new client does not hold the watch
+  ✓ it after a QUIET period the first call works although the connectio… 3.34s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.47s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.48s  
+  ⨯ it WATCH: a transaction is NOT run on a new client that does not ho… 0.09s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it an answer that arrives for a question nobody waits for any more…  0.36s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.07s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.08s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.68s  
+  ⨯ it WATCH: after a command FAILED while a watch was open, the transa… 0.46s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.06s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.07s  
+  Tests:    2 failed, 13 passed (55 assertions)
+=== REMOVED ALONE (third try: the check now sits in the scene where the socket really stays open): close() of the ended client
+  ✓ it after a QUIET period the first call works although the connectio… 3.48s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.48s  
+  ✓ it after a QUIET period the first call works although the connectio… 1.46s  
+  ✓ it WATCH: a transaction is NOT run on a new client that does not ho… 0.10s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.48s  
+  ✓ it after a call gave up waiting and no new client could be built, e… 1.47s  
+  ⨯ it an answer that arrives for a question nobody waits for any more…  0.78s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.06s  
+  ✓ it when the caller's own code breaks off in the middle of a pipelin… 0.08s  
+  ✓ it a client that did not answer the PING is closed, also when no ne… 2.67s  
+  ✓ it WATCH: after a command FAILED while a watch was open, the transa… 0.48s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.06s  
+  ✓ it no PING goes out inside a running pipeline or transaction, howev… 0.07s  
+  the client that gave a wrong answer to the PING is still open
+  ➜ 706▕         expect($stillHeld->isConnected())->toBeFalse('the client that gave a wrong answer to the PING is st
+  Tests:    1 failed, 14 passed (62 assertions)

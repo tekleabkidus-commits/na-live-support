@@ -339,6 +339,9 @@ return [
         'held_decide' => 'Decide now',
         'notice_close' => 'Close',
         'send_not_sent' => 'Not sent — the server did not answer. Please try again.',
+        // Nobody knows whether it arrived (Doc 07 BR-01): the words are true both ways.
+        'send_unanswered' => 'No answer from the server. Your reply may have been sent: look in the conversation.',
+        'send_unanswered_note' => 'No answer from the server. Your note may have been saved: look in the conversation.',
         'send_refused' => 'Not sent: :reason.',
         // EC-03 (step 13): the other-device draft toast (Doc 04 EC-06).
         'draft_synced' => 'Draft updated on another device',

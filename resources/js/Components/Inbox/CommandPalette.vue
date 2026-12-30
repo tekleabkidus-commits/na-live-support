@@ -30,7 +30,7 @@ const props = defineProps<{
 const emit = defineEmits<{
     (e: 'close'): void;
     (e: 'select-view', key: string): void;
-    (e: 'open-thread', conversationId: string): void;
+    (e: 'open-thread', conversationId: string, ticketId: string): void;
     (e: 'open-message', payload: { conversationId: string; messageId: string }): void;
     (e: 'action', id: string): void;
     (e: 'remember-search', query: string): void;
@@ -149,7 +149,7 @@ async function runSearch(value: string): Promise<void> {
 type PaletteRow =
     | { kind: 'action'; id: string }
     | { kind: 'view'; id: string; saved: boolean }
-    | { kind: 'ticket'; conversationId: string }
+    | { kind: 'ticket'; id: string; conversationId: string }
     | { kind: 'message'; conversationId: string; messageId: string };
 
 const flatRows = computed<PaletteRow[]>(() => {
@@ -159,7 +159,11 @@ const flatRows = computed<PaletteRow[]>(() => {
         rows.push({ kind: 'view', id: view.id, saved: view.kind === 'saved' });
     if (searchResult.value && !searchResult.value.unavailable) {
         for (const ticket of searchResult.value.tickets)
-            rows.push({ kind: 'ticket', conversationId: ticket.conversation_id });
+            rows.push({
+                kind: 'ticket',
+                id: ticket.id,
+                conversationId: ticket.conversation_id,
+            });
         for (const message of searchResult.value.messages)
             rows.push({
                 kind: 'message',
@@ -179,7 +183,7 @@ function openRow(row: PaletteRow): void {
             emit('select-view', row.id);
             break;
         case 'ticket':
-            emit('open-thread', row.conversationId);
+            emit('open-thread', row.conversationId, row.id);
             break;
         case 'message':
             emit('open-message', { conversationId: row.conversationId, messageId: row.messageId });
@@ -372,7 +376,7 @@ function highlight(body: string): { pre: string; match: string; post: string } {
                                             ? 'var(--ds-panel-soft)'
                                             : 'transparent',
                                 }"
-                                @click="emit('open-thread', ticket.conversation_id)"
+                                @click="emit('open-thread', ticket.conversation_id, ticket.id)"
                             >
                                 #{{ ticket.number }}
                                 <span :style="{ color: 'var(--ds-text-muted)' }">{{
