@@ -41,7 +41,8 @@ use Illuminate\Support\Facades\DB;
  *  - a part of a split text never overtakes an earlier part (Doc 05 EC-09): while one
  *    before it is unsent, THAT part is this lane's business — see earlierUnsentPart();
  *  - otherwise: queued/failed_retryable → sending → adapter.send → sent, or
- *    failed_retryable with the FR-13 backoff schedule stamped, or failed_final
+ *    failed_retryable with the FR-13 backoff schedule stamped (the channel's own waiting
+ *    time first, Doc 05 FR-18), or failed_final
  *    (non-retryable class, or all five retries used).
  *
  * `$now` is always a parameter (§8 no-clock rule) — the lanes:work loop passes
@@ -207,7 +208,7 @@ final class LaneWorker
         $result = $adapter->send(new OutboundMessage(
             externalChatId: $conversation->external_chat_id,
             payload: DeliverablePayload::text((string) $message->body),
-            channelMeta: ChannelContext::for($conversation),
+            channelMeta: ChannelContext::for($conversation, $now),
             idempotencyKey: $message->client_idempotency_key,
         ));
 
@@ -232,7 +233,10 @@ final class LaneWorker
         $this->health->observeFailure($conversation->channel, $conversation->channel_ref_id, $error?->reason);
         $reason = $error?->reason->value ?? 'unknown';
         $priorAttempts = $priorError['attempts'] ?? 0;
-        $attempts = (is_int($priorAttempts) ? $priorAttempts : 0) + 1;
+        // Zero seconds: our own pacing refused and the channel was never asked. That is FR-16's
+        // waiting, so it uses no attempt.
+        $asked = $error?->retryAfterSeconds !== 0;
+        $attempts = (is_int($priorAttempts) ? $priorAttempts : 0) + ($asked ? 1 : 0);
         $skipped = array_intersect_key($priorError, [self::SKIPPED_AT => true]);
 
         // FR-14: non-retryable classes go final IMMEDIATELY with their reason code.
@@ -247,7 +251,10 @@ final class LaneWorker
             return;
         }
 
-        $backoff = DeliveryStateMachine::BACKOFF_SECONDS[$attempts - 1];
+        // Doc 05 FR-18: the channel's own waiting time takes the place of the step.
+        $backoff = $error->retryAfterSeconds !== null
+            ? max(1, $error->retryAfterSeconds)
+            : DeliveryStateMachine::BACKOFF_SECONDS[$attempts - 1];
 
         $this->machine->transition($message, DeliveryState::FailedRetryable, [
             'reason' => $reason,

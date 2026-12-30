@@ -266,3 +266,56 @@ it('FR-13: a reply that alone gets "channel unavailable" is woken by the others 
     expect($tries)->toBe(['0 one', '1 one', '6 one', '11 one', '131 one'])
         ->and($states)->toBe(['one' => 'failed_retryable']);
 });
+
+/** A channel that answers "too many requests" the first few times. */
+function busyChannel(OutageChannel $channel, int $times, int $seconds): void
+{
+    for ($i = 0; $i < $times; $i++) {
+        $channel->scriptResult(SendResult::failed(new AdapterError(DeliveryFailureReason::RateLimited, $seconds)));
+    }
+}
+
+it('Doc 05 FR-18: the waiting time of the channel takes the place of the step, longer or shorter', function (int $seconds, array $tried) {
+    [$channel, $states] = playOutage(0, 130, ['one'], each: function (int $second, OutageChannel $channel) use ($seconds): void {
+        if ($second === 0) {
+            busyChannel($channel, 3, $seconds);
+        }
+    });
+
+    expect($channel->tried)->toBe($tried)->and($states)->toBe(['one' => 'sent']);
+})->with([
+    'longer' => [40, ['0 one', '40 one', '80 one', '120 one']],
+    'shorter' => [2, ['0 one', '2 one', '4 one', '6 one']],
+]);
+
+it('FR-16: our own pacing uses no attempt, however often it refuses', function () {
+    [$channel, $states] = playOutage(0, 30, ['one'], each: function (int $second, OutageChannel $channel): void {
+        if ($second === 0) {
+            busyChannel($channel, 12, 0);
+        }
+    });
+
+    expect($channel->tried)->toHaveCount(13)->and($states)->toBe(['one' => 'sent']);
+});
+
+it('FR-13: "too many requests" from the channel itself uses an attempt each time', function () {
+    [$channel, $states] = playOutage(0, 60, ['one'], each: function (int $second, OutageChannel $channel): void {
+        if ($second === 0) {
+            busyChannel($channel, 12, 3);
+        }
+    });
+
+    expect($channel->tried)->toHaveCount(6)->and($states)->toBe(['one' => 'failed_final']);
+});
+
+it('Doc 05 EC-08: a send says how long the reply window stays open, and nothing when there is no window', function (?string $closesAt, ?int $left) {
+    [$channel] = playOutage(0, 0, ['one'], each: function (int $second, OutageChannel $channel, Conversation $conversation) use ($closesAt): void {
+        DB::table('conversations')->where('id', $conversation->identifier())->update(['reply_window_expires_at' => $closesAt]);
+    });
+
+    expect($channel->sent[0]->channelMeta['window_seconds_left'])->toBe($left);
+})->with([
+    'twenty minutes' => ['2026-12-01T08:20:00Z', 1200],
+    'closed a minute ago' => ['2026-12-01T07:59:00Z', -60],
+    'no window' => [null, null],
+]);
