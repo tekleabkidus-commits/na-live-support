@@ -587,25 +587,32 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
 - **`automation:schedule-sweep`:** the write that sets the next run asks whether the rule is still due and active. One sweep gets the row, and it fires.
 - **`routing:rescue-sweep`:** before a ticket is flagged or returned, its row is read again and held until that step is written; a ticket the
   agent holds no more is left alone. The same for a courtesy hold that ended. The lock of the two commands stays the first line.
+  The row is held so that a row which only names the ticket can still be written beside it. An agent who comes back during
+  the sweep keeps the tickets that are left, and their rescue flags go.
 - **`lanes:supervise` and `outbox:relay` wait for a database that cuts them off several times in a row.** Both ask one
   place whether the database is away (`App\Support\Database\DatabaseAway`); every other error still ends them, and
   `outbox:relay --once` still ends on every error. `lanes:work` has no such list: it ends and the supervisor starts it again.
 - **A web request waits 14 seconds at most for one answer of the cache** (ADR 0043; workers keep 60).
 - **A web request cleans up the database session at its start too,** not only at its end, and opens no connection for it.
+  A session that names no company is not asked anything, so `/up` does not wait for a database that says nothing; one that may
+  still name a company, or has a transaction open, is given up at the start of the next request.
 - **Moving a rule to the place where it stands** answers normally, with no event and no audit entry.
 - **The rule editor checks the fields of all fifteen actions** (five had the check). A field that the card does not have, or no value in the one
   it needs, is refused with 422 and the field's name; the editor shows it at the card, in English and Amharic. A stored rule still opens,
-  activates and switches off; only saving it again asks. A company without a Withdrawals department does not get that seeded example rule.
+  activates and switches off; only saving it again asks. What a rule names and does not exist is shown at its card too.
+  The save bar stays where it is until the click is finished; a refusal stays with its own card. A company without a Withdrawals department does not get that seeded example rule.
 
-**Proven.** `DatabaseIsCutTwiceTest` (9): the real programs, cut four times by the real database.
-`ScheduledRunsAloneTest` (6 more): two real processes, with the lock and with the lock lost. `OctaneWorkerTenantTest` (4 more).
-`ActionCardFieldsTest` (57), `ScreensTest` (3 more), `FormPublishTest` (1 more), `f1-b12.spec.ts` (1 more). Full suite on the joined state with
-main `775f6b82` (GitHub Stage 3's command, every folder, run alone): 3568 run against 3568 listed; 3556 passed, 12 skipped,
-0 failed. `make gates` (alone): 17 of 17. The browser file: 36 passed, 2 failed; the same two (business hours, macro preview)
+**Proven.** `DatabaseIsCutTwiceTest` (12): the real programs, cut four times by the real database.
+`ScheduledRunsAloneTest` (33 now): two real processes, with the lock and with the lock lost. `OctaneWorkerTenantTest` (19 now): a real
+FrankenPHP worker; `/up` with three workers and a database that says nothing: twelve times, each below 2 seconds.
+`ActionCardFieldsTest` (57), `ScreensTest` (3 more), `FormPublishTest` (1 more), `f1-b12.spec.ts` (5 more; a real mouse at three window sizes). Full suite on the joined state with
+main `731733b3` (GitHub Stage 3's command, every folder, run alone): 3702 run against 3702 listed; 3690 passed, 12 skipped,
+0 failed. `make gates` (alone): 17 of 17. The browser file: 40 passed, 2 failed; the same two (business hours, macro preview)
 fail on main without this change when the file runs alone on a fresh database.
 
 **Known limits**
-- The check asks for the fields, not for what they name: a queue, macro or status that does not exist still fails when the rule runs, and its log says so.
+- A status, priority, tag or custom field that does not exist still fails when the rule runs, and its log says so.
+- `automation:schedule-sweep` writes the next run first and starts the rule then: a process that dies between the two leaves that one run out.
 - The machine Amharic of the new sentences waits for a native reader.
 
 ## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
@@ -1154,7 +1161,7 @@ macros, fields, forms, departments, queues, teams) is looked up before the rest 
 404 in the one form of C-04, whatever the body says. A personal macro of a colleague is unknown too.
 
 The same holds for the department of an escalation and for each row that an action of a rule names: queue, person, department, role,
-destination and macro. The rule is asked when it is saved. An action may still be saved without a target. A target that was deleted since
+destination and macro. The rule is asked when it is saved. Whether an action has a target at all is asked by the check of its fields. A target that was deleted since
 does not stop an edit of the rule that already names it; a new rule cannot name it. Not part of it: a rule that escalates to nobody.
 
 `tests/Isolation/BodyIdDoorsTest.php` asks each door, the ticket doors with the scopes All, Team, Dept and Own, and compares

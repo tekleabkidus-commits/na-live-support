@@ -513,6 +513,10 @@ test.describe('B9-S06 — the rule editor', () => {
             };
             return route.continue({ postData: JSON.stringify(body) });
         });
+        await cards
+            .nth(count - 2)
+            .locator('input')
+            .fill('[F1] changed'); // a refused card waits for a change
         await save.click();
         await expect(cards.nth(count - 2)).toContainText('does not exist any more');
     });
