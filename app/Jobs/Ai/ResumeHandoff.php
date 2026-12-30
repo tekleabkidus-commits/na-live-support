@@ -11,6 +11,8 @@ use App\Support\Tenancy\TenantAware;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Carries out a handoff that was DECIDED and never happened (Doc 09 FR-07/FR-12/FR-13).
@@ -18,7 +20,7 @@ use Illuminate\Support\Facades\DB;
  * The classify decision row is written first and the route runs after it. When the route
  * crashed there (or its worker died), the job's retry found "already decided" and stopped:
  * the decision says "hand off", and the conversation has no ticket. TicketlessSweep finds
- * that pair and queues this job.
+ * that pair and queues this job. For an unfinished rg_override the retry queues it itself.
  *
  * NOTHING IS DECIDED AGAIN. The stored decision — its route, its language, its
  * classification — goes to the SAME RouteExecutor the first attempt used:
@@ -30,9 +32,10 @@ use Illuminate\Support\Facades\DB;
  *                                            routing reasons — N-11. No model is asked.)
  *
  * SAFE TO RUN TWICE (C-09): it runs under the message's turn lock, and inside the lock it
- * looks again — a conversation that has a ticket by now, or an answer, is left alone. Each route writes
+ * looks again — a conversation that has a ticket by now, or an answer, is left alone. A handoff writes
  * its ticket, its message to the customer and its rows in ONE transaction under the keys
- * above, so a second crash leaves nothing behind and a third run starts clean.
+ * above, so a second crash leaves nothing behind and a third run starts clean. RgOverride has
+ * two such steps and does only the one that is missing; a ticket or an answer does not stop it.
  */
 final class ResumeHandoff implements ShouldQueue
 {
@@ -87,5 +90,17 @@ final class ResumeHandoff implements ShouldQueue
         if (! $ran && $this->job !== null) {
             $this->release(10);
         }
+    }
+
+    /**
+     * After the last try. The queue calls this with no company bound, so the line names it (C-14).
+     * Of the error only its class: its message can hold what the customer wrote.
+     */
+    public function failed(?Throwable $e): void
+    {
+        Log::error('ai.handoff.not_carried_out', [
+            'tenant_id' => $this->tenantId, 'correlation_id' => $this->correlationId,
+            'decision_id' => $this->decisionId, 'cause' => $e === null ? 'unknown' : $e::class,
+        ]);
     }
 }

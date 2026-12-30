@@ -192,4 +192,8 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request) => $request->is('api/*'),
         );
         $exceptions->render(App\Support\Problem\NotFoundAnswer::for(...));
+        // Doc 09 FR-18: a door that starts or hands out AI work under an OFF switch says so, whichever door it is.
+        $exceptions->render(static fn (App\Domain\Ai\KillSwitch\SurfaceSwitchedOff $e) => App\Support\Problem\ProblemDetails::response(
+            App\Support\Problem\ErrorCode::OperationRefused, 409, (string) __('ai.ui.ai_off_line'),
+        ));
     })->create();

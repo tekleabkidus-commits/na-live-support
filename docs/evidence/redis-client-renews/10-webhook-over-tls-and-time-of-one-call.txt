@@ -1,0 +1,17 @@
+One-off runs, not tests of the suite. Real Octane server, real webhook, TLS in front of the cache, cache paused for 7 seconds.
+
+connect limit 10 s:
+WEBHOOK over TLS, cache paused 7 s, quiet connection: 202 after 7.1 s, jobs added 1
+WEBHOOK over TLS, cache paused 7 s, busy connection: 202 after 7.0 s, jobs added 1
+connect limit 2 s:
+WEBHOOK over TLS, cache paused 7 s, quiet connection: 500 after 5.0 s, jobs added 0
+WEBHOOK over TLS, cache paused 7 s, busy connection: 202 after 7.0 s, jobs added 1
+
+How long one call takes when new connections are never accepted (old connection visibly closed).
+connect limit 10 s (quiet = no good answer for 2 s, busy = less):
+quiet call 1: 40.2 s Connection timed out
+quiet call 2: 10.0 s Connection timed out
+busy call 1: 40.6 s Connection timed out
+busy call 2: 10.0 s Connection timed out
+no connect limit, Laravel's own connection class:
+call 1: 240.5 s Connection timed out

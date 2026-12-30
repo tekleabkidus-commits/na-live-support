@@ -235,6 +235,10 @@ it('messages without a ticket: ', function (string $expected, bool $ai, Closure 
         $s->customerWrites($chat, 60);
         $s->customerWrites($chat, 1);
     }],
+    'the fixed help text went out, its ticket did not come' => ['PROBLEM', true, function (PlatformScene $s, string $chat): void {
+        $s->customerWrites($chat, 60);
+        $s->reply($chat, 59, 'sent', ['author_type' => 'ai', 'client_idempotency_key' => 'rg-override:018f6b2e-0000-7000-8000-0000000000aa']);
+    }],
     'an open ticket' => ['OK', false, function (PlatformScene $s, string $chat): void {
         $s->customerWrites($chat, 60);
         $s->ticket($chat, 'pending_customer');

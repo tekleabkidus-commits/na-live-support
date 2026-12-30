@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Ai\Supervisor;
 
+use App\Domain\Ai\KillSwitch\KillSwitches;
 use App\Support\Settings\SettingsRepository;
 use Illuminate\Support\Facades\DB;
 
@@ -32,8 +33,10 @@ final class SentimentWatch
         $raw = $this->settings->get('ai.supervisor.very_negative_sentiment');
         $threshold = is_int($raw) ? $raw : (is_numeric($raw) ? (int) $raw : -2);
 
+        $seen = KillSwitches::notStopped('supervisor', 'l.conversation_id'); // FR-18
+
         /** @var list<object{conversation_id: string, sentiment: string|int, intent: ?string}> $rows */
-        $rows = DB::select(<<<'SQL'
+        $rows = DB::select(<<<SQL
             WITH latest AS (
                 SELECT DISTINCT ON (conversation_id) conversation_id, intent,
                        (response_payload->'classification'->>'sentiment')::int AS sentiment
@@ -45,7 +48,7 @@ final class SentimentWatch
             )
             SELECT l.conversation_id, l.sentiment, l.intent
               FROM latest l
-             WHERE l.sentiment <= ? AND coalesce(l.intent, '') <> 'spam'
+             WHERE l.sentiment <= ? AND coalesce(l.intent, '') <> 'spam' AND {$seen}
                AND NOT EXISTS (
                    SELECT 1 FROM ai_decisions w
                     WHERE w.surface = 'supervisor' AND w.action = 'sentiment_watch'
