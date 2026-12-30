@@ -290,3 +290,36 @@ it('follow-up door (C9 lapsed — ruling 2026-08-13, the DOCUMENT wins): FR-08\'
     $second->assertStatus(422);
     expect((string) $second->json('detail'))->toContain('open_ticket_exists');
 });
+
+it('"Not spam", reopen and unmerge while the chat has a NEW open ticket: a clear sentence, no server error, and nothing changes', function (string $door): void {
+    [$tenant, $conversation, $ticket, $actor] = operationScene('open', ['tickets.spam.mark', 'tickets.reopen', 'tickets.merge']);
+    $before = asTenant($tenant, function () use ($tenant, $conversation, $ticket, $actor, $door): string {
+        $model = Ticket::query()->findOrFail($ticket->identifier());
+        if ($door === 'unspam') {
+            app(App\Domain\Tickets\Spam\SpamTicket::class)->mark($model, $actor, 'link farm blast, not a customer');
+        } elseif ($door === 'unmerge') {
+            [$other] = inboxTicketRow($tenant->identifier(), anotherConversation($tenant->identifier(), 'new-open-', $conversation->customer_id), 'open');
+            app(MergeTickets::class)->merge([$model], Ticket::query()->findOrFail($other->identifier()), $actor);
+        } else {
+            foreach ([App\Domain\Tickets\Transitions\TicketStatus::Resolved, App\Domain\Tickets\Transitions\TicketStatus::Closed] as $status) {
+                app(App\Domain\Tickets\Transitions\TicketTransitionService::class)->transition($model->refresh(), $status, App\Domain\Tickets\Transitions\TransitionContext::system('fixture_walk'));
+            }
+        }
+        inboxTicketRow($tenant->identifier(), $conversation->refresh(), 'open');
+        app(ListProjector::class)->recomputeTicket($ticket->identifier());
+
+        return (string) DB::table('tickets')->where('id', $ticket->identifier())->value('status');
+    });
+
+    foreach (['en', 'am'] as $language) {
+        asTenant($tenant, fn () => $actor->forceFill(['locale' => $language])->save());
+        $answer = $this->actingAs($actor, 'staff')->withHeader('Accept-Language', $language)
+            ->postJson('https://localhost/inbox/t/'.$ticket->identifier().'/'.$door, ['reason' => 'real customer, mis-flagged by me'])
+            ->assertStatus(422)->assertJsonPath('refusal_code', 'open_ticket_exists');
+        expect($answer->json('detail'))->toBe(trans('tickets.fail.open_ticket_exists', [], $language))
+            ->and($answer->json('detail'))->not->toContain('tickets.fail');
+    }
+    asTenant($tenant, function () use ($ticket, $before): void {
+        expect(DB::table('tickets')->where('id', $ticket->identifier())->value('status'))->toBe($before);
+    });
+})->with(['unspam', 'reopen', 'unmerge']);
