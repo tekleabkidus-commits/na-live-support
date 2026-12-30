@@ -70,10 +70,10 @@ final class BreachEscalation
         $language = $this->settings->get('tenant.default_language');
         $label = __('workflow.ui.sla.'.$stage, [], is_string($language) ? $language : 'en');
         try {
-            // A step of its own inside the breach: when it is refused, the breach stays.
-            DB::transaction(fn (): Ticket => $this->escalate->escalateBySystem(
+            // The door is a transaction of its own: when it refuses, the breach stays.
+            $this->escalate->escalateBySystem(
                 $ticket, EscalationPath::supervisorReview(), strtr($reason, ['{stage}' => is_string($label) ? $label : $stage]), 'sla:'.$instanceId,
-            ));
+            );
         } catch (IllegalTransition) {
             $this->notEscalated($ticket, $stage, IllegalTransition::CODE);
         } catch (TransitionRefused $e) {

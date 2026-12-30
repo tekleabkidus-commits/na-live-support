@@ -3,13 +3,13 @@
 declare(strict_types=1);
 
 use App\Domain\Org\Seeding\OrganizationSeeder;
-use App\Domain\Routing\Placement\PlaceInQueue;
 use App\Domain\Sla\Instances\InstanceArmer;
 use App\Domain\Sla\Instances\StageLifecycle;
 use App\Domain\Sla\Policies\PolicyWriter;
 use App\Domain\Sla\Timers\SlaTimers;
 use App\Domain\Sla\Timers\SlaTimerSweep;
 use App\Domain\Tickets\Guards\Move;
+use App\Domain\Tickets\Placement\PlaceInQueue;
 use App\Domain\Tickets\Transitions\TicketStatus;
 use App\Domain\Tickets\Transitions\TicketTransitionService;
 use App\Domain\Tickets\Transitions\TransitionContext;
@@ -171,6 +171,7 @@ it('N-11: a ticket in the responsible-gambling queue is escalated where it sits'
 
 it('a policy saves one of the two paths and a reason of ten characters, and nothing else', function (): void {
     [$tenant] = ticketFixture();
+    activateTenant($tenant);
     $actor = grantAllPermissions(ticketActor([]));
     $save = function (string $address, mixed $hook) use ($tenant, $actor) {
         $answer = $this->actingAs($actor, 'staff')->postJson('https://localhost/admin/workflow/sla/policies'.$address, ['name' => 'Fixture', 'clock_mode' => 'calendar', 'targets' => ['urgent' => ['first_response_s' => 600]], 'breach_escalation' => $hook]);

@@ -955,6 +955,21 @@ Laravel Cloud were not practised. The worker's memory was measured idle only (1.
 
 Four rows are looked at again after open work is merged: Doc 07 AC-04 and AC-09, Doc 11 AC-01, and a row for CLAUDE.md N-11.
 
+## LAUNCH PREP — A MISSED TARGET ESCALATES THE TICKET WHEN THE POLICY SAYS SO (2026-12-30; Doc 12 FR-08, Doc 06 FR-04/FR-23; not a document close-out)
+
+- "On breach, escalate automatically" in an SLA policy now escalates the ticket: through the one system door of Doc 06 FR-23,
+  to supervisor review, with the reason of the policy, an event and an audit entry. Once per breach.
+- **Which tickets:** Doc 12 FR-08 names no status; Doc 06 FR-04 allows "escalated" from "open" only. It is built within FR-04:
+  a ticket with another status stays as it is, also when it is opened later, the breach counts, and the log says why
+  (`sla.breach_not_escalated`). The page says this in both languages.
+- **Which path:** FR-08 names none. The page asks for no target, and two of FR-23's three paths need one, so it is supervisor
+  review. Policies saved earlier with the path `ticket.escalate` mean the same.
+- The status changes and nothing else: queue, department and holder stay (N-11 has its own test).
+- A policy is saved with a path and a reason of at least 10 characters (FR-23), or without the hook.
+- A running ticket keeps the policy it started with (BR-03), so a hook that was switched on before works for it too.
+
+Proven: `tests/Feature/Sla/BreachEscalationTest.php` (10 tests, 5 red before). Evidence: `docs/evidence/sla-breach-escalation/`.
+
 ## FIRST LIVE DAY — THE REPLY CLOCKS STOP WHEN AN AGENT ANSWERS (2026-12-28; Doc 12 FR-09, Doc 06 FR-24, Doc 07 FR-21; not a document close-out)
 
 **The bug.** `SlaLifecycleConsumer` looked for the author `staff`. `messages.author_type` can only hold `customer`, `agent`,
