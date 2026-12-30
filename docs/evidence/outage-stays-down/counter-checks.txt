@@ -1,5 +1,5 @@
 HealthRollupTest, 13 tests, joined with main 3b0ec25d: 13 passed (67 assertions).
-On the code of main before this change: 3 failed, 10 passed (47 assertions).
+On the code of main before this change: 3 failed, 10 passed (47 assertions). Of the four new cases, "3 % failed" is green there.
 
 Each line: one place of the code changed on purpose, then the same 13 tests.
 RED   the streak is ignored | Tests:    2 failed, 11 passed (59 assertions)

@@ -1228,8 +1228,8 @@ last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 sk
   over if nobody sends.
 - When Telegram does not answer the health question, the bot is "degraded" at least, and a "down" stays. So an outage in which nobody sends
   is not called over before Telegram answers.
-- `HealthRollupTest` plays it with the real command and the window sweep: four new cases, three red on the code before, the fourth (the
-  customer wrote again) guards the other way. Evidence: `docs/evidence/outage-stays-down/`.
+- `HealthRollupTest` plays it with the real command and the window sweep: four new cases, three red on the code before. The fourth,
+  3 % of the last hour failed, was right before too and stays as a guard. Evidence: `docs/evidence/outage-stays-down/`.
 
 **Known limits.** In an outage of more than an hour without a new failed reply, a window that ended looks open until somebody sends; that
 send ends as "window expired". One health question without an answer shows "degraded" for up to five minutes; no mail depends on it.
