@@ -686,3 +686,423 @@ it('the text for a list that follows the scope exists in English and Amharic', f
     expect(__('ai.backoffice.decisions_scoped', [], 'en'))->toBe('Only decisions in your scope are listed here.')
         ->and(__('ai.backoffice.decisions_scoped', [], 'am'))->toBeString()->not->toBe('ai.backoffice.decisions_scoped')->not->toBe('Only decisions in your scope are listed here.');
 });
+
+it('a review of a ticket that names no chat follows the case too, also when the ticket was open before it', function () {
+    $s = decisionLogScene();
+    registerFakeChannel();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$ticket] = inboxTicketRow($s['id'], $chat, 'open');
+    [$other] = inboxTicketRow($s['id'], decisionLogChat($s['id']), 'open');
+    // What ResponseIngest writes for a low rating (Doc 11 FR-25): it names the ticket and not the chat.
+    $review = static fn (string $ticketId): string => app(SupervisorLog::class)->write('qa_prescore', 'review_item', ['kind' => 'low_csat_review', 'score' => 1], ticketId: $ticketId);
+    $before = $review($ticket->identifier());
+
+    $cause = reopenCustomerMessage($s['id'], $id);
+    app(App\Domain\Ai\Rg\RgOverride::class)->execute(decisionLogTurn($s['id'], $id, 'rg_override', $cause), $id, $cause, 'en', ['rg_risk' => 0.95]);
+    expect(DB::table('ai_decisions')->whereNotNull('ticket_id')->pluck('id')->all())->toBe([$before]);   // no row of the case names the ticket
+    decisionLogMove($ticket->identifier(), 'resolved', 'closed');
+    $hidden = $review($ticket->identifier());
+    $elsewhere = $review($other->identifier());
+
+    [$without, $with] = [decisionLogViewer('All'), decisionLogViewer('All', rg: true)];
+    expect(decisionLogIds($s['tenant'], $without))->toBe([$elsewhere, $before])
+        ->and(decisionLogPage($s['tenant'], $without)['counts']['today'])->toBe(2)
+        ->and(decisionLogIds($s['tenant'], $with))->toContain($hidden);
+});
+
+/** What a low rating writes: it names the ticket and not the chat. */
+function decisionLogReview(string $ticketId): string
+{
+    return decisionLogRow(['surface' => 'supervisor', 'task' => 'qa_prescore', 'action' => 'review_item', 'ticketId' => $ticketId]);
+}
+
+it('the review of the ticket that was open at the message stays absent when the case gets a ticket of its own later', function (bool $closed) {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$open] = inboxTicketRow($s['id'], $chat, 'open');
+    $cause = reopenCustomerMessage($s['id'], $id);
+    decisionLogTurn($s['id'], $id, 'rg_override', $cause);
+    decisionLogMove($open->identifier(), ...($closed ? ['resolved', 'closed'] : ['resolved']));
+    decisionLogReview($open->identifier());
+
+    [$own] = inboxTicketRow($s['id'], $chat, 'open');   // the chat has no open ticket any more, so the override gets one
+    decisionLogHandover($id, $cause, $own->identifier());
+    decisionLogReview($open->identifier());
+    decisionLogTurn($s['id'], $id);
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([]);
+
+    decisionLogMove($own->identifier(), 'resolved', 'closed');   // the case ends with its own ticket, also when the first one is only resolved
+    $after = decisionLogTurn($s['id'], $id);
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$after]);
+
+    decisionLogMove($open->identifier(), 'reopened');   // that clears the time of its first end; it was a ticket of the case all the same
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$after]);
+    decisionLogMove($open->identifier(), 'resolved');
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$after]);
+})->with(['closed' => [true], 'only resolved' => [false]]);
+
+it('the review of a ticket that was already resolved at the message is an ordinary row', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    [$done] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogMove($done->identifier(), 'resolved');
+    [$open] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogTurn($s['id'], $chat->identifier(), 'rg_override');
+    $rows = [decisionLogReview($done->identifier())];
+    decisionLogReview($open->identifier());
+    decisionLogMove($done->identifier(), 'closed');
+    $rows[] = decisionLogReview($done->identifier());
+
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe(array_reverse($rows));
+});
+
+it('a ticket that ended before the message is not the ticket of the case, whatever happens to it later', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$first] = inboxTicketRow($s['id'], $chat, 'open');
+    $old = reopenCustomerMessage($s['id'], $id);
+    decisionLogMove($first->identifier(), 'resolved', 'closed');
+    $cause = reopenCustomerMessage($s['id'], $id);
+    decisionLogTurn($s['id'], $id, 'rg_override', $cause);
+    $viewer = decisionLogViewer('All');
+    $late = decisionLogTurn($s['id'], $id, 'copilot_context', $old);   // about a message from before; no ticket of the case yet
+    expect(decisionLogIds($s['tenant'], $viewer))->toBe([$late]);
+
+    [$own] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogHandover($id, $cause, $own->identifier());
+    decisionLogMove($own->identifier(), 'resolved', 'closed');
+    decisionLogMove($first->identifier(), 'reopened');
+    $review = decisionLogReview($first->identifier());
+
+    expect(decisionLogIds($s['tenant'], $viewer))->toBe([$review]);
+});
+
+it('a ticket that is merged into one that ended earlier ends with the merge, not before it', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$earlier] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogMove($earlier->identifier(), 'resolved', 'closed');
+    [$ticket] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogTurn($s['id'], $id, 'rg_override');
+    decisionLogTurn($s['id'], $id);
+    app(App\Domain\Tickets\Merge\MergeTickets::class)->merge([$ticket->refresh()], $earlier->refresh(), grantAllPermissions(User::factory()->create()));
+    decisionLogReview($ticket->identifier());
+    $after = decisionLogTurn($s['id'], $id);
+
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$after]);
+});
+
+it('a chat with two cases: each has its own ticket, its own beginning and its own end', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    $viewer = decisionLogViewer('All');
+    $cause = reopenCustomerMessage($s['id'], $id);
+    decisionLogTurn($s['id'], $id, 'rg_override', $cause);
+    [$first] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogHandover($id, $cause, $first->identifier());
+    decisionLogMove($first->identifier(), 'resolved', 'closed');
+    [$second] = inboxTicketRow($s['id'], $chat, 'open');
+    $between = decisionLogTurn($s['id'], $id);
+
+    decisionLogTurn($s['id'], $id, 'rg_override');   // the chat has an open ticket, so no row names it
+    decisionLogTurn($s['id'], $id);
+    decisionLogReview($second->identifier());
+    decisionLogTurn($s['id'], $id, 'rg_override');   // once more in the same case: it began with the one before
+    decisionLogTurn($s['id'], $id);
+    expect(decisionLogIds($s['tenant'], $viewer))->toBe([$between]);
+
+    decisionLogMove($second->identifier(), 'resolved', 'closed');
+    $after = decisionLogTurn($s['id'], $id);
+    expect(decisionLogIds($s['tenant'], $viewer))->toBe([$after, $between]);
+});
+
+it('rows without a message or without a chat keep to the rule: two empty messages are not the same message', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$old] = inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogMove($old->identifier(), 'resolved', 'closed');
+    [$open] = inboxTicketRow($s['id'], $chat, 'open');
+    [$other] = inboxTicketRow($s['id'], decisionLogChat($s['id']), 'open');
+    $named = static fn (string $ticket, array $with = []): string => decisionLogRow(['surface' => 'supervisor', 'task' => 'qa_prescore', 'action' => 'qa_prescore', 'ticketId' => $ticket] + $with);
+
+    decisionLogRow(['conversationId' => $id, 'messageId' => null, 'action' => 'rg_override', 'rgRisk' => 0.95]);
+    $named($old->identifier(), ['conversationId' => $id, 'messageId' => null, 'intent' => 'rg_risk']);
+    $named($open->identifier());   // the case of the first row has the open ticket, although the second row names one
+
+    $before = $named($other->identifier());
+    $named($other->identifier(), ['intent' => 'rg_risk']);   // tells, and names only the ticket
+    $named($other->identifier());
+
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$before]);
+});
+
+/**
+ * The questions about the decision log that one request asks, with the state of PostgreSQL's compiler (JIT) at that moment.
+ *
+ * @return list<array{jit: string, sql: string, bindings: list<mixed>}>
+ */
+function decisionLogQuestions(Closure $request): array
+{
+    DB::statement('SET jit = on');   // as a new server has it
+    $asked = [];
+    $watch = true;
+    DB::listen(static function (Illuminate\Database\Events\QueryExecuted $q) use (&$asked, &$watch): void {
+        if ($watch && str_contains($q->sql, 'ai_decisions near')) {
+            $watch = false;
+            $asked[] = ['jit' => (string) DB::selectOne('SHOW jit')->jit, 'sql' => $q->sql, 'bindings' => array_values($q->bindings)];
+            DB::statement('SET jit = on');   // the test holds one transaction, so without this the first reader would do it for the next one
+            $watch = true;
+        }
+    });
+    $request();
+    $watch = false;
+
+    return $asked;
+}
+
+it('every reader of the rule keeps the compiler of PostgreSQL out: it would take seconds for an answer of milliseconds', function (string $door, int $questions) {
+    $s = decisionLogScene();
+    decisionLogTurn($s['id'], decisionLogChat($s['id'])->identifier());
+    decisionLogReview(inboxTicketRow($s['id'], decisionLogChat($s['id']), 'open')[0]->identifier());
+    $viewer = decisionLogViewer('All', keys: ['ai.decisions.view', 'ai.thresholds.edit', 'tickets.view']);
+    $asked = decisionLogQuestions(match ($door) {
+        'the list' => fn () => decisionLogIds($s['tenant'], $viewer),
+        'the page' => fn () => decisionLogPage($s['tenant'], $viewer),
+        'the changed conversations' => fn () => decisionLogFlips($s['tenant'], $viewer, []),
+        'the draft button of the knowledge base' => function () use ($viewer) {
+            try {
+                app(App\Domain\Kb\Authoring\AuthoringTools::class)->draftFromConversations('fixture_nonsense', (string) Str::uuid7(), 'public', 'en', $viewer->identifier(), seesRg: false);
+            } catch (InvalidArgumentException) {   // nobody asked about it this week
+            }
+        },
+        default => fn () => test()->actingAs($viewer, 'staff')->get('https://localhost/admin/ai/supervisor')->assertOk(),
+    });
+
+    expect(array_column($asked, 'jit'))->toBe(array_fill(0, $questions, 'off'));
+})->with([['the list', 1], ['the page', 3], ['the changed conversations', 1], ['the draft button of the knowledge base', 1], ['the supervisor page', 1]]);
+
+/**
+ * How many rows PostgreSQL takes into its hands to answer this question, those it lays aside included. A count, not a time.
+ *
+ * @param  list<mixed>  $bindings
+ */
+function decisionLogWork(string $sql, array $bindings): float
+{
+    $count = static function (array $node) use (&$count): float {
+        $rows = 1.0 + $node['Actual Rows'];
+        foreach (['Rows Removed by Filter', 'Rows Removed by Join Filter', 'Rows Removed by Index Recheck'] as $aside) {
+            $rows += $node[$aside] ?? 0;
+        }
+
+        return $rows * $node['Actual Loops'] + array_sum(array_map($count, $node['Plans'] ?? []));
+    };
+    $plan = DB::selectOne('EXPLAIN (ANALYZE, FORMAT JSON) '.$sql, $bindings);
+
+    return $count(json_decode((string) $plan->{'QUERY PLAN'}, true)[0]['Plan']);
+}
+
+/**
+ * The tests before this one took their rows back, and PostgreSQL may have counted the table just then: it would believe
+ * that it is empty, and take any index. So the tables are tidied first, and nobody counts them while this test measures.
+ */
+function decisionLogCounted(Closure $test): void
+{
+    $owner = DB::connection('pgsql_migrator');
+    $tables = 'ai_decisions, messages, tickets, conversations';
+    $owner->statement("VACUUM (FULL, ANALYZE) {$tables}");
+    $owner->beginTransaction();
+    try {
+        $owner->statement("LOCK TABLE {$tables} IN SHARE UPDATE EXCLUSIVE MODE");
+        $test();
+    } finally {
+        $owner->rollBack();
+    }
+}
+
+it('the work grows evenly with a long chat, with many chats and with many tickets, not with the square of them', fn (string $shape) => decisionLogCounted(function () use ($shape) {
+    $s = decisionLogScene();
+    $viewer = decisionLogViewer('All');
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    $insert = 'INSERT INTO ai_decisions (id, tenant_id, surface, task, provider, model, layer_hashes, conversation_id, message_id, ticket_id, action, intent, confidence, rg_risk, response_payload)';
+    $more = static function (int $rows) use ($s, $id, $shape, $insert): void {
+        if (in_array($shape, ['one row tells', 'every second row tells', 'the answers are emptied'], true)) {
+            DB::insert("INSERT INTO messages (id, tenant_id, conversation_id, direction, author_type, kind) SELECT gen_random_uuid(), ?, ?, 'in', 'customer', 'text' FROM generate_series(1, {$rows})", [$s['id'], $id]);
+            DB::insert("{$insert} SELECT gen_random_uuid(), tenant_id, 'chatbot', 'classify_message', 'fake', 'fake', '{}', conversation_id, id, NULL, CASE WHEN ? AND row_number() OVER () % 2 = 0 THEN 'rg_override' ELSE 'copilot_context' END, 'complaint', 0.9, 0.0, CASE WHEN ? THEN '{\"policy\": \"eligible\"}'::jsonb END
+                FROM messages m WHERE NOT EXISTS (SELECT 1 FROM ai_decisions d WHERE d.message_id = m.id)", [$shape === 'every second row tells', $shape !== 'the answers are emptied']);
+        } else {
+            // Each chat, or each ticket of the one chat, has its own case, and rows that name no message (a translation).
+            for ($n = 0; $n < $rows / 8; $n++) {
+                $one = $shape === 'many chats' ? decisionLogChat($s['id'])->identifier() : $id;
+                $ticket = $shape === 'many chats' ? null : (string) Str::uuid7();
+                if ($ticket !== null) {
+                    DB::insert("INSERT INTO tickets (id, tenant_id, conversation_id, customer_id, number, status, priority, source) SELECT ?, tenant_id, id, customer_id, (SELECT coalesce(max(number), 0) + 1 FROM tickets), 'closed', 'normal', 'agent' FROM conversations WHERE id = ?", [$ticket, $id]);
+                }
+                DB::insert("{$insert} SELECT gen_random_uuid(), ?, 'chatbot', CASE WHEN g = 1 THEN 'classify_message' ELSE 'translate' END, 'fake', 'fake', '{}', ?, CASE WHEN g = 1 THEN gen_random_uuid() END, CASE WHEN g = 1 THEN ?::uuid END, CASE WHEN g = 1 THEN 'handoff' ELSE 'artifact' END, CASE WHEN g = 1 THEN 'rg_risk' END, 0.9, 0.0, '{}'
+                    FROM generate_series(1, 8) g", [$s['id'], $one, $ticket]);
+            }
+        }
+    };
+    inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogTurn($s['id'], $id, 'rg_override');
+    $more(800);
+    // The page of the decisions reads more than one time window; the list, a page of newest rows, is asked for itself.
+    $asked = decisionLogQuestions(fn () => decisionLogPage($s['tenant'], $viewer));
+    expect($asked)->toHaveCount(3);
+    $work = static fn (): array => array_map(static fn (array $q): float => decisionLogWork($q['sql'], $q['bindings']), $asked);
+    $small = $work();
+    $more(2400);
+    $large = $work();
+
+    foreach ($small as $i => $rows) {
+        // Four times the rows; the square would be sixteen times the work. Below five looks per row the plan may still change.
+        // For the many tickets it is a fixed number: a test has no statistics, so PostgreSQL finds a ticket through its tenant.
+        $most = $shape === 'many tickets' ? 3200 * 400 : max($rows, 800 * 5) * 6;
+        expect($large[$i])->toBeLessThan($most, "question {$i}: {$rows} for 800 rows, {$large[$i]} for 3,200");
+    }
+}))->with(['one row tells', 'every second row tells', 'the answers are emptied', 'many chats', 'many tickets']);
+
+it('a page of newest rows holds each row once and no more than it was asked for, also when it looks a second time', function () {
+    $s = decisionLogScene();
+    $ordinary = [];
+    foreach (range(1, 4) as $n) {
+        $ordinary[] = decisionLogTurn($s['id'], decisionLogChat($s['id'])->identifier());
+    }
+    $chat = decisionLogChat($s['id']);
+    inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogTurn($s['id'], $chat->identifier(), 'rg_override');
+    DB::insert("INSERT INTO ai_decisions (id, tenant_id, surface, task, provider, model, layer_hashes, conversation_id, message_id, action, confidence, rg_risk)
+        SELECT gen_random_uuid(), ?, 'chatbot', 'classify_message', 'fake', 'fake', '{}', ?, gen_random_uuid(), 'chatbot_turn', 0.9, 0.0 FROM generate_series(1, 58)", [$s['id'], $chat->identifier()]);
+
+    // The first look is 60 rows: 59 absent ones and, as the last of them, the newest ordinary one.
+    $page = app(App\Domain\Ai\DecisionLog\DecisionLogScope::class)->newest(DB::table('ai_decisions')->select('id'), decisionLogViewer('All'), 2);
+    expect($page->pluck('id')->all())->toBe([$ordinary[3], $ordinary[2]]);
+});
+
+it('a page that shows only the review of the ticket that was open at the message knows the case too', function () {
+    $s = decisionLogScene();
+    $viewer = decisionLogViewer('All');
+    $chat = decisionLogChat($s['id']);
+    [$ticket] = inboxTicketRow($s['id'], $chat, 'open');
+    $before = decisionLogReview($ticket->identifier());
+    decisionLogTurn($s['id'], $chat->identifier(), 'rg_override');
+    decisionLogReview($ticket->identifier());
+
+    expect(decisionLogIds($s['tenant'], $viewer, '&surface=supervisor'))->toBe([$before]);
+});
+
+it('a case with two messages about responsible gaming begins with the first one', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$ticket] = inboxTicketRow($s['id'], $chat, 'open');
+    $before = decisionLogTurn($s['id'], $id);
+    decisionLogHandover($id, reopenCustomerMessage($s['id'], $id), $ticket->identifier());
+    decisionLogTurn($s['id'], $id);
+    decisionLogReview($ticket->identifier());
+    decisionLogHandover($id, reopenCustomerMessage($s['id'], $id), $ticket->identifier());
+
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$before]);
+});
+
+it('a ticket that goes on beside the ticket of the case is an ordinary one', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    [$beside] = inboxTicketRow($s['id'], $chat, 'open');
+    [$own] = inboxTicketRow($s['id'], $chat, 'resolved', ['linked_work' => true]);
+    $cause = reopenCustomerMessage($s['id'], $chat->identifier());
+    decisionLogTurn($s['id'], $chat->identifier(), 'rg_override', $cause);
+    decisionLogHandover($chat->identifier(), $cause, $own->identifier());
+    $review = decisionLogReview($beside->identifier());
+    decisionLogReview($own->identifier());
+
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$review]);
+});
+
+it('a row about a message from before the end of the named ticket stays absent when that ticket ended before the message of the case', function () {
+    $s = decisionLogScene();
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    [$ticket] = inboxTicketRow($s['id'], $chat, 'open');
+    $old = reopenCustomerMessage($s['id'], $id);
+    decisionLogMove($ticket->identifier(), 'resolved', 'closed');
+    $between = decisionLogTurn($s['id'], $id);
+    decisionLogHandover($id, reopenCustomerMessage($s['id'], $id), $ticket->identifier());
+    decisionLogTurn($s['id'], $id, 'copilot_context', $old);
+    $after = decisionLogTurn($s['id'], $id);
+
+    expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$after, $between]);
+});
+
+it('a sum asks the rule about a wider time than its own, so a row that passes the edge while the query runs is not counted', function () {
+    $s = decisionLogScene();
+    decisionLogTurn($s['id'], decisionLogChat($s['id'])->identifier());
+    $viewer = decisionLogViewer('All');
+    $asked = implode("\n", array_column(decisionLogQuestions(fn () => decisionLogPage($s['tenant'], $viewer)), 'sql'));
+
+    preg_match_all("/ai_decisions seen WHERE \(seen\.created_at >= \(SELECT clock_timestamp\(\) - interval '(\d+) days'\)\)/", $asked, $wide);
+    expect(array_values(array_unique($wide[1])))->toBe(['2', '8', '31'])
+        ->and($asked)->toContain("date_trunc('day', clock_timestamp())")->toContain("interval '7 days'")->toContain("interval '30 days'");
+});
+
+it('a page of the list costs the same after years: only the chats of its newest rows are looked at', fn () => decisionLogCounted(function () {
+    $s = decisionLogScene();
+    $viewer = decisionLogViewer('All');
+    $old = static function (int $chats) use ($s): void {
+        for ($n = 0; $n < $chats; $n++) {
+            DB::insert("INSERT INTO ai_decisions (id, tenant_id, surface, task, provider, model, layer_hashes, conversation_id, message_id, action, confidence, rg_risk)
+                SELECT gen_random_uuid(), ?, 'chatbot', 'classify_message', 'fake', 'fake', '{}', ?, gen_random_uuid(), CASE WHEN g = 1 THEN 'rg_override' ELSE 'chatbot_turn' END, 0.9, 0.0 FROM generate_series(1, 20) g", [$s['id'], decisionLogChat($s['id'])->identifier()]);
+        }
+    };
+    $new = static fn () => DB::insert("INSERT INTO ai_decisions (id, tenant_id, surface, task, provider, model, layer_hashes, conversation_id, message_id, action, confidence, rg_risk)
+        SELECT gen_random_uuid(), ?, 'chatbot', 'classify_message', 'fake', 'fake', '{}', ?, gen_random_uuid(), 'chatbot_turn', 0.9, 0.0 FROM generate_series(1, 500)", [$s['id'], decisionLogChat($s['id'])->identifier()]);
+    $old(10);
+    $new();
+    $work = static function () use ($s, $viewer): float {
+        $asked = decisionLogQuestions(function () use ($s, $viewer) {
+            expect(decisionLogIds($s['tenant'], $viewer))->toHaveCount(100);
+        });
+        expect($asked)->toHaveCount(1);
+
+        return decisionLogWork($asked[0]['sql'], $asked[0]['bindings']);
+    };
+    $before = $work();
+    $old(40);
+    $new();
+
+    expect($work())->toBeLessThan($before * 1.5);
+}));
+
+it('a page of the list is full even when the newest rows are absent: it looks further back', function () {
+    $s = decisionLogScene();
+    $viewer = decisionLogViewer('All');
+    $ordinary = [];
+    for ($n = 0; $n < 3; $n++) {
+        $ordinary[] = decisionLogTurn($s['id'], decisionLogChat($s['id'])->identifier());
+    }
+    $chat = decisionLogChat($s['id']);
+    inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogTurn($s['id'], $chat->identifier(), 'rg_override');
+    DB::insert("INSERT INTO ai_decisions (id, tenant_id, surface, task, provider, model, layer_hashes, conversation_id, message_id, action, confidence, rg_risk)
+        SELECT gen_random_uuid(), ?, 'chatbot', 'classify_message', 'fake', 'fake', '{}', ?, gen_random_uuid(), 'chatbot_turn', 0.9, 0.0 FROM generate_series(1, 450)", [$s['id'], $chat->identifier()]);
+
+    expect(decisionLogIds($s['tenant'], $viewer))->toBe(array_reverse($ordinary));
+});
+
+it('the rows that tell are found by their own index: the text of the rule and of the index are the same', function () {
+    $s = decisionLogScene();
+    decisionLogTurn($s['id'], decisionLogChat($s['id'])->identifier(), 'rg_override');
+    DB::statement('SET LOCAL enable_seqscan = off');
+    $plan = implode("\n", array_column(DB::select('EXPLAIN SELECT id FROM ai_decisions d WHERE '.app(App\Domain\Ai\DecisionLog\DecisionLogScope::class)->rgAbsent('d', static fn (string $row): string => 'true')), 'QUERY PLAN'));
+
+    // Each partition gives the index the name PostgreSQL makes for it: ai_decisions_2026_12_tenant_id_conversation_id_ticket_id_idx.
+    expect($plan)->toMatch('/ai_decisions_\d{4}_\d{2}_tenant_id_conversation_id_ticket_id_idx/')
+        ->and(DB::selectOne("SELECT count(*) AS n FROM pg_inherits WHERE inhparent = 'ai_decisions'::regclass")->n)
+        ->toBe(DB::selectOne("SELECT count(*) AS n FROM pg_inherits WHERE inhparent = 'ai_decisions_tells_rg_index'::regclass")->n);
+});

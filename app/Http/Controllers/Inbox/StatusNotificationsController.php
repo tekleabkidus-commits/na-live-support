@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Inbox;
 
+use App\Domain\Ai\DecisionLog\DecisionLogScope;
 use App\Domain\Inbox\ReadModels\ProjectorStatus;
 use App\Domain\Inbox\Status\AgentStatus;
 use App\Domain\Telegram\Connections\ConnectionAlerts;
@@ -31,6 +32,7 @@ final class StatusNotificationsController extends Controller
     public function __construct(
         private readonly AgentStatus $status,
         private readonly AuditLogger $audit,
+        private readonly DecisionLogScope $decisions,
     ) {}
 
     public function notifications(Request $request): JsonResponse
@@ -42,11 +44,10 @@ final class StatusNotificationsController extends Controller
         // identifiers only — Q7): the ticket number from the canonical list
         // row, the mention's actor name from the minting event's author.
         /** @var list<object> $rows */
-        $rows = DB::table('inbox_notifications as n')
+        $rows = $this->decisions->bell($user)
             ->leftJoin('ticket_list_items as t', 't.ticket_id', '=', 'n.ticket_id')
             ->leftJoin('events as e', DB::raw("(n.payload->>'event_id')::uuid"), '=', 'e.id')
             ->leftJoin('users as a', DB::raw("(e.payload->>'author_id')::uuid"), '=', 'a.id')
-            ->where('n.user_id', $user->identifier())
             ->orderByDesc('n.created_at')
             ->limit(50)
             ->get([
@@ -66,7 +67,7 @@ final class StatusNotificationsController extends Controller
 
                 return $data;
             }, $rows),
-            'unread' => DB::table('inbox_notifications')->where('user_id', $user->identifier())->whereNull('read_at')->count(),
+            'unread' => $this->decisions->bell($user)->whereNull('n.read_at')->count(),
         ]);
     }
 

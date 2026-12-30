@@ -803,10 +803,10 @@ final class EventCatalog
             // FR-21 AMENDMENT 7->9 (countersigned at the S09 step-11 stop): one
             // event per anomaly alert; the numbers live on the supervisor
             // decision row (decision_id) — identifiers + categories only.
-            'payload' => ['tenant_id', 'decision_id', 'kind', 'intent'],
+            'payload' => ['tenant_id', 'decision_id', 'kind', 'intent', 'readers'],
             'producers' => ['Doc09/AnomalyScan'],
             'consumers' => ['Doc07/Inbox', 'Doc15/Reporting', 'Doc17/Audit'],
-            'description' => 'FR-17/FR-21: the hourly anomaly scan raised an alert (kind volume|intent|sentiment; intent when kind=intent, else "all"). Doc 07 mints the notify.ai.anomaly bell rows for reports.supervisor.live holders; Doc 15 renders the feed.',
+            'description' => 'FR-17/FR-21: the hourly anomaly scan raised an alert (kind volume|intent|sentiment; intent when kind=intent, else "all"). readers is all, with_rg_key or without_rg_key (Doc 08 BR-03). Doc 07 mints the notify.ai.anomaly bell rows for the reports.supervisor.live holders among them; Doc 15 renders the feed.',
         ],
         'ai.digest.ready' => [
             'schema_version' => 1,

@@ -39,11 +39,7 @@ final class AiDecisionsController extends Controller
 
         $query = DB::table('ai_decisions')
             // Doc 08 SEC-01: the score is not sent to a person without the RG key, on no row.
-            ->select(array_values(array_diff(self::COLUMNS, $scope->seesRg($viewer) ? [] : ['rg_risk'])))
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->limit($limit + 1);
-        $scope->constrain($query, $viewer, page: true);
+            ->select(array_values(array_diff(self::COLUMNS, $scope->seesRg($viewer) ? [] : ['rg_risk'])));
 
         // S09 step 11: the SUPERVISOR FEED is this same door filtered by
         // surface (FR-17's outputs are decision rows) — a curated filter,
@@ -60,7 +56,7 @@ final class AiDecisionsController extends Controller
             }
         }
 
-        $rows = $query->get();
+        $rows = $scope->newest($query, $viewer, $limit + 1);
         $nextCursor = null;
 
         if ($rows->count() > $limit) {

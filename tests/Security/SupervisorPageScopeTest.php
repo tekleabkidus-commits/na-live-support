@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Ai\DecisionLog\WeeklyOutputs;
 use App\Domain\Ai\Rg\RgCalibration;
+use App\Domain\Ai\Supervisor\AnomalyScan;
 use App\Domain\Ai\Supervisor\SupervisorLog;
 use App\Domain\Customers\Merge\CustomerMerge;
 use App\Domain\Org\Seeding\OrganizationSeeder;
@@ -379,3 +380,29 @@ it('a listed customer keeps the row, but the link to a conversation outside the 
         ->and(array_column(supervisorPage($s, $viewer)['rg']['items'], 'conversation_id'))->toBe([null, $inside])
         ->and(array_column(supervisorPage($s, supervisorPageViewer('All'))['rg']['items'], 'conversation_id'))->toBe([$outside->identifier(), $inside]);
 })->with(['Own', 'Team', 'Dept']);
+
+it('the page shows each viewer the own list of a scan, and an old digest that tells of it only with the key', function (): void {
+    $s = supervisorPageScene();
+    $log = app(SupervisorLog::class);
+    $alert = static fn (string $intent): array => ['kind' => 'intent', 'intent' => $intent, 'current' => 9, 'baseline' => 0.0, 'delta_pct' => null, 'since' => '10:00'];
+    $log->write('anomaly_scan', 'anomaly_scan', ['alerts' => [$alert('rg_risk'), $alert('deposits')], AnomalyScan::WITHOUT_RG => [$alert('withdrawals')]]);
+    // A scan from before the second list: only its alerts about one ordinary topic are shown without the key.
+    $log->write('anomaly_scan', 'anomaly_scan', ['alerts' => [$alert('rg_risk'), $alert('bonuses'), ['kind' => 'volume', 'intent' => null] + $alert('x')]]);
+    [$with, $without] = [supervisorPageViewer('All'), supervisorPageViewer('All', ['customers.rg_flag.view'])];
+    foreach ([$with, $without] as $viewer) {
+        $log->write('daily_digest', 'daily_digest', ['recipient_id' => $viewer->identifier(), 'bullets' => ['- 3 flags'], 'source' => 'template', 'facts' => ['rg_fires' => 3]], language: 'en');
+    }
+
+    $shown = json_encode(supervisorPage($s, $with)['feed']);
+    expect($shown)->toContain('rg_risk')->toContain('deposits')->toContain('bonuses')->not->toContain('withdrawals');
+    $page = supervisorPage($s, $without);
+    expect(json_encode($page['feed']))->toContain('withdrawals')->toContain('bonuses')->not->toContain('rg_risk')->not->toContain('deposits')
+        ->and($page['feed'])->toHaveCount(2)
+        ->and($page['digest'])->toBeNull()
+        ->and($page['t']['digest_empty'])->toBe('There is no digest to show now. The next one comes in the morning.')
+        ->and(supervisorPage($s, $with)['t']['digest_empty'])->not->toBe(__('ai.backoffice.digest_next'))
+        ->and(supervisorPage($s, $with)['digest']['bullets'])->toBe(['- 3 flags']);
+
+    $log->write('daily_digest', 'daily_digest', ['recipient_id' => $without->identifier(), 'bullets' => ['- 5 tickets'], 'source' => 'template', 'facts' => ['tickets_created' => 5]], language: 'en');
+    expect(supervisorPage($s, $without)['digest']['bullets'])->toBe(['- 5 tickets']);
+});

@@ -10,6 +10,7 @@ use App\Domain\Ai\Honesty\Disclosure;
 use App\Domain\Ai\KillSwitch\KillSwitches;
 use App\Domain\Ai\Simulation\SimulationEngine;
 use App\Domain\Ai\Simulation\ThresholdPublisher;
+use App\Domain\Ai\Supervisor\AnomalyScan;
 use App\Http\Controllers\Controller;
 use App\Jobs\Ai\PersonaPreviewJob;
 use App\Models\User;
@@ -491,11 +492,9 @@ final class AiBackofficeController extends Controller
             $categories[] = ['id' => $cat->id, 'name' => is_array($name) ? self::s($name['en'] ?? reset($name)) : (string) $cat->name];
         }
 
-        [$today, $unanswerable, $calibration] = $scope->numbers(static fn (): array => [
-            $scope->constrain(DB::table('ai_decisions'), $viewer)->whereRaw("created_at >= (SELECT date_trunc('day', clock_timestamp()))")->count(),
-            $weekly->topUnanswerable(withRg: $seesRg),
-            $weekly->calibrationCurve(withRg: $seesRg),
-        ]);
+        $today = $scope->numbers(static fn (): int => $scope->constrain(DB::table('ai_decisions'), $viewer, static fn (string $row): string => "{$row}.created_at >= (SELECT clock_timestamp() - interval '2 days')")->whereRaw("created_at >= (SELECT date_trunc('day', clock_timestamp()))")->count());
+        $unanswerable = $weekly->topUnanswerable(withRg: $seesRg);
+        $calibration = $weekly->calibrationCurve(withRg: $seesRg);
 
         return Inertia::render('Admin/Ai/Decisions', [
             't' => __('ai.backoffice'),
@@ -532,17 +531,16 @@ final class AiBackofficeController extends Controller
             return $out;
         };
 
+        $seesRgSums = $scope->seesRgSums($user);
         $feed = [];
         $digest = null;
         $qa = [];
         /** @var list<object{id: string, task: string, action: string, response_payload: ?string, conversation_id: ?string, ticket_id: ?string, language: ?string, created_at: string}> $rows */
-        $rows = DB::table('ai_decisions')->where('surface', 'supervisor')
-            // Doc 08 BR-03: without the RG key an alert that a responsible-gaming message caused is absent.
-            ->unless($scope->seesRg($user), static fn (\Illuminate\Database\Query\Builder $q) => $scope->withoutRg($q, page: true))
+        // Doc 08 BR-03: without the RG key an alert that a responsible-gaming message caused is absent.
+        $rows = $scope->newest(DB::table('ai_decisions')->where('surface', 'supervisor')
             // Doc 03 FR-03: a pre-score is about one ticket, so it follows the tickets scope — before the cut.
             ->where(static fn (\Illuminate\Database\Query\Builder $q) => $q->where('action', '!=', 'qa_prescore')->orWhereIn('ticket_id', app(\App\Domain\Tickets\Storage\TicketScope::class)->query($user)->select('id')))
-            ->orderByDesc('created_at')->limit(60)
-            ->get(['id', 'task', 'action', 'response_payload', 'conversation_id', 'ticket_id', 'language', DB::raw('created_at::text AS created_at')])->all();
+            ->select(['id', 'task', 'action', 'response_payload', 'conversation_id', 'ticket_id', 'language', DB::raw('created_at::text AS created_at')]), $user, 60, scoped: false)->all();
         $watched = array_values(array_unique(array_filter(array_map(static fn (object $r): ?string => $r->action === 'sentiment_watch' ? $r->conversation_id : null, $rows))));
         $details = $watched === [] ? [] : app(\App\Domain\Ai\Supervisor\SentimentDetails::class)->for($user, $watched);
         foreach ($rows as $row) {
@@ -551,10 +549,8 @@ final class AiBackofficeController extends Controller
             if ($row->action === 'paused') {
                 $feed[] = ['kind' => 'paused', 'at' => $row->created_at, 'title' => $tr('paused_title', []), 'body' => $tr('paused_body', ['reason' => self::s($payload['reason'] ?? '—')]), 'conversation_id' => null, 'holder' => null];
             } elseif ($row->action === 'anomaly_scan') {
-                foreach (is_array($payload['alerts'] ?? null) ? $payload['alerts'] : [] as $alert) {
-                    if (! is_array($alert)) {
-                        continue;
-                    }
+                // Doc 08 BR-03: the scan keeps a second list for a reader without the RG key.
+                foreach (AnomalyScan::alertsFor($payload, $seesRgSums) as $alert) {
                     $kind = self::s($alert['kind'] ?? 'volume');
                     $vars = ['intent' => self::s($alert['intent'] ?? ''), 'pct' => self::s($alert['delta_pct'] ?? ''), 'since' => $this->hourOfScan(self::s($payload['since'] ?? '00:00'), $row->created_at), 'current' => self::s($alert['current'] ?? ''), 'baseline' => self::s($alert['baseline'] ?? ''), 'drop' => self::s(data_get($alert, 'i18n.params.drop'))];
                     // A topic that is new has nothing to compare with, so no percent.
@@ -594,7 +590,12 @@ final class AiBackofficeController extends Controller
         if ($own !== null) {
             $payload = (array) json_decode($own->response_payload ?? '', true);
             $bullets = is_array($payload['bullets'] ?? null) ? array_values(array_filter($payload['bullets'], 'is_string')) : [];
-            $digest = ['at' => $own->created_at, 'bullets' => $bullets, 'language' => $own->language ?? 'en', 'source' => self::s($payload['source'] ?? 'template'), 'left_out' => ($payload['left_out'] ?? false) === true];
+            // A digest that was written while this person had the RG key is not shown after the key was taken away.
+            $tellsRg = is_array($payload['facts'] ?? null) && array_key_exists('rg_fires', $payload['facts']);
+            if ($tellsRg && ! $seesRgSums) {
+                $t['digest_empty'] = __('ai.backoffice.digest_next');
+            }
+            $digest = $tellsRg && ! $seesRgSums ? null : ['at' => $own->created_at, 'bullets' => $bullets, 'language' => $own->language ?? 'en', 'source' => self::s($payload['source'] ?? 'template'), 'left_out' => ($payload['left_out'] ?? false) === true];
         }
 
         $rg = null;
