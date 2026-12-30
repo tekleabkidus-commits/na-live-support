@@ -7,6 +7,7 @@ namespace App\Domain\Tickets\Bulk;
 use App\Domain\Tickets\Storage\TicketScope;
 use App\Jobs\Tickets\TicketBulkJob;
 use App\Models\User;
+use App\Support\Database\OwnRow;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -37,6 +38,23 @@ final class BulkOperation
     public function __construct(private readonly TicketScope $scope) {}
 
     /**
+     * The destination of a group transfer is looked up before any job is written (C-10). A transfer that names none
+     * is answered on each ticket, as before.
+     *
+     * @param  array<string, mixed>  $params
+     */
+    public function assertParams(string $action, array $params): void
+    {
+        $departmentId = $params['department_id'] ?? '';
+        if ($action !== 'transfer' || (is_string($departmentId) && trim($departmentId) === '')) {
+            return;
+        }
+        if (! OwnRow::exists('departments', $departmentId)) {
+            throw new BulkParamsRefused('unknown department');
+        }
+    }
+
+    /**
      * @param  list<string>  $ticketIds
      * @param  array<string, mixed>  $params
      * @return string the bulk job id — the progress drawer's subscription key
@@ -46,6 +64,8 @@ final class BulkOperation
         if (! in_array($action, self::ACTIONS, true)) {
             throw new DomainException(sprintf('unknown bulk action "%s" — FR-25 fixes seven.', $action));
         }
+
+        $this->assertParams($action, $params);
 
         $ids = array_values(array_unique($ticketIds));
 

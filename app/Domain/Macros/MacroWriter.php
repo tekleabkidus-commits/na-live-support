@@ -6,6 +6,7 @@ namespace App\Domain\Macros;
 
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
+use App\Support\Database\OwnRow;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
@@ -40,6 +41,7 @@ final class MacroWriter
                 throw new InvalidArgumentException('bundled actions are set_status/set_priority/add_tags only (FR-14)');
             }
         }
+        $this->assertTeam($definition);
         // The declared variable set derives from the body — one truth.
         preg_match_all('/\{\{\s*([a-z_.]+[a-z0-9_.]*)\s*\}\}/i', $definition['body'], $matches);
         $macroId = (string) Str::uuid7();
@@ -61,6 +63,7 @@ final class MacroWriter
     /** @param array<string, mixed> $changes */
     public function update(string $macroId, array $changes, string $actorId): void
     {
+        $this->assertTeam($changes);
         $update = array_intersect_key($changes, array_flip(['name', 'scope', 'kind', 'owner_id', 'team_id', 'active']));
         if (isset($changes['body']) && is_string($changes['body'])) {
             preg_match_all('/\{\{\s*([a-z_.]+[a-z0-9_.]*)\s*\}\}/i', $changes['body'], $matches);
@@ -86,5 +89,13 @@ final class MacroWriter
     {
         $this->events->publish('macro.changed', ['tenant_id' => $this->context->tenantId(), 'macro_id' => $macroId, 'kind' => $kind]);
         $this->audit->record('macro.changed', 'macro', $macroId, AuditActor::Staff, ['macro_id' => $macroId, 'kind' => $kind], actorId: $actorId);
+    }
+
+    /** @param  array<string, mixed>  $values */
+    private function assertTeam(array $values): void
+    {
+        if (isset($values['team_id']) && ! OwnRow::exists('teams', $values['team_id'])) {
+            throw new InvalidArgumentException('unknown team');
+        }
     }
 }

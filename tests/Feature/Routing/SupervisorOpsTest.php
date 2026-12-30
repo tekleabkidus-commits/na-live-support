@@ -143,9 +143,11 @@ it('SEC-06 / BR-02\'s one exception: a ticket in the RG queue is reassigned by R
     $target = supActor(['tickets.view'], 'All', 'S7 RG Target');
 
     $refused = $this->actingAs($plain, 'staff')->postJson('https://localhost/inbox/t/'.$ticket->identifier().'/reassign', ['assignee_id' => $target->identifier()]);
-    $refused->assertStatus(422);
+    // The refusal names no reason (Doc 08 BR-03): one calm answer, the stable code operation_refused.
+    $refused->assertStatus(409);
     supRebind($tenant);
-    expect($refused->json('refusal_code'))->toBe('rg_staff_required')->and($refused->json('code'))->toBe('routing_refused');
+    expect($refused->json('code'))->toBe('operation_refused')->and($refused->json('refusal_code'))->toBeNull()->and(json_encode($refused->json()))->not->toContain('rg_staff_required');
+    expect(DB::table('tickets')->where('id', $ticket->identifier())->value('assignee_id'))->toBeNull();
 
     $ok = $this->actingAs($rgStaff, 'staff')->postJson('https://localhost/inbox/t/'.$ticket->identifier().'/reassign', ['assignee_id' => $target->identifier()]);
     $ok->assertStatus(200);

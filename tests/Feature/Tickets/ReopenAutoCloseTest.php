@@ -166,18 +166,24 @@ test('FR-10: a customer message on a resolved ticket reopens it unconditionally,
     $member = $tenant->identifier().'|'.$ticket->identifier();
     expect(ticketTimerScore($member))->not->toBeNull('fixture failed: the resolve did not arm a candidate');
 
-    $messageId = reopenCustomerMessage($tenant->identifier(), $conversation->identifier());
-    runReopenConsumer(reopenSeedEvent($conversation, $messageId));
+    commitFixtures();   // the candidate leaves the list once the reopen is COMMITTED, as on a real server
 
-    $ticket->refresh();
-    expect($ticket->status())->toBe(TicketStatus::Open)
-        ->and($ticket->reopened_count)->toBe(1)
-        ->and($ticket->auto_close_at)->toBeNull('reopening must cancel the armed auto-close')
-        ->and($ticket->resolved_at)->toBeNull('FR-24: reopen clears resolved_at until re-resolved')
-        ->and(ticketTimerScore($member))->toBeNull();
+    try {
+        $messageId = reopenCustomerMessage($tenant->identifier(), $conversation->identifier());
+        runReopenConsumer(reopenSeedEvent($conversation, $messageId));
 
-    // FR-10's other clause: reopened, not duplicated.
-    expect(Ticket::query()->where('conversation_id', $conversation->identifier())->count())->toBe(1);
+        $ticket->refresh();
+        expect($ticket->status())->toBe(TicketStatus::Open)
+            ->and($ticket->reopened_count)->toBe(1)
+            ->and($ticket->auto_close_at)->toBeNull('reopening must cancel the armed auto-close')
+            ->and($ticket->resolved_at)->toBeNull('FR-24: reopen clears resolved_at until re-resolved')
+            ->and(ticketTimerScore($member))->toBeNull();
+
+        // FR-10's other clause: reopened, not duplicated.
+        expect(Ticket::query()->where('conversation_id', $conversation->identifier())->count())->toBe(1);
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
 });
 
 // ── EC-02: the reopen boundary, pinned to the second on both sides ───────────

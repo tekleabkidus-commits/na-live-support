@@ -1,0 +1,27 @@
+  Tests:    14 skipped, 3007 passed (63086 assertions)
+  Duration: 975.41s
+(pest --exclude-group=soak; pest --list-tests counts 3021)
+
+Running 17 gates (registries/gates.yaml order):
+-----------------------------------------------------------------
+  registry-check            PASS
+  string-lint               PASS
+  no-channel-conditionals   PASS
+  migration-safety          PASS
+  permission-mapping        PASS
+  audit-coverage            PASS
+  traceability              PASS
+  isolation-suite           PASS
+         WARN  Tests\Isolation\OctaneConnectionLifecycleTest
+         WARN  Tests\Isolation\OutboxChaosTest
+  log-scrubber              PASS
+  event-catalog             PASS
+  gate-skip-guard           PASS
+  adapter-conformance       PASS
+  ticket-status-writer      PASS
+  bundle-budget             PASS
+  widget-bundle-budget      PASS
+  widget-vocabulary         PASS
+  sms-no-free-text          PASS
+-----------------------------------------------------------------
+Gate summary: 17 passed, 0 failed, 0 skipped.

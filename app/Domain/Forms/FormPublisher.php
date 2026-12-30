@@ -51,7 +51,9 @@ final class FormPublisher
         return DB::transaction(function () use ($formId, $schema, $actorId): array {
             // Serialize concurrent publishes on the form row (Postgres refuses
             // FOR UPDATE on aggregates); form_versions_sequence stays the arbiter.
-            DB::table('forms')->where('id', $formId)->lockForUpdate()->value('id');
+            if (DB::table('forms')->where('id', $formId)->lockForUpdate()->value('id') === null) {
+                throw new InvalidArgumentException('unknown form');
+            }
             $max = DB::table('form_versions')->where('form_id', $formId)->max('version');
             $version = (is_numeric($max) ? (int) $max : 0) + 1;
             $versionId = (string) Str::uuid7();

@@ -27,6 +27,9 @@ final class OpenProblems
 
     private const HOUR = 3600;
 
+    /** A test alert that no scheduled run has taken by then is gone. */
+    public const TEST_SECONDS = 600;
+
     /** A little more than the hour of the emails, so that both do not end in the wrong order. */
     private const TOLD_SECONDS = self::HOUR + 120;
 
@@ -70,6 +73,11 @@ final class OpenProblems
         });
         if ($this->away !== []) {
             return;
+        }
+        if (count(array_unique($stale)) === 1) { // its note for a test alert is old news, too
+            foreach (['test', 'test:last'] as $key) {
+                $this->command($stale[0], 'del', [$key]);
+            }
         }
         foreach ($has as $key => $stores) {
             $true = [];
@@ -216,6 +224,54 @@ final class OpenProblems
         $names = array_filter(array_diff_key($names, array_flip($stale)), static fn (mixed $name): bool => is_string($name) && $name !== '');
 
         return array_values($names)[0] ?? null;
+    }
+
+    /**
+     * Leaves a note for the next scheduled run: send one test email. Not when one waits already.
+     *
+     * @return string|null "waiting"; or how the last one of this day ended: "asked" (no run took it),
+     *                     "taken" (not confirmed by the mail server), "sent"; null when there was none
+     */
+    public function askForTest(): ?string
+    {
+        $says = $stale = [];
+        $this->inEachStore(function (string $store) use (&$says, &$stale): void {
+            $says[$store] = $this->command($store, 'get', ['test']) === '1' ? 'waiting' : $this->command($store, 'get', ['test:last']);
+            $stale = [...$stale, ...$this->staleSays($store)];
+        });
+        $says = array_filter(array_diff_key($says, array_flip($stale)), is_string(...));
+        if (in_array('waiting', $says, true)) {
+            return 'waiting';
+        }
+        $this->inEachStore(fn (string $store): mixed => $this->command($store, 'setex', ['test', self::TEST_SECONDS, '1']));
+        $this->testIs('asked');
+
+        return array_values($says)[0] ?? null;
+    }
+
+    /** Is a test email wanted? Asking takes the note away: one note, one try. */
+    public function takeTest(): bool
+    {
+        $wanted = false;
+        $this->inEachStore(function (string $store) use (&$wanted): void {
+            // A store that cannot forget it is not believed, or a test would come every minute.
+            $wanted = $this->command($store, 'del', ['test']) === 1 || $wanted;
+        });
+        if ($wanted) {
+            $this->testIs('taken');
+        }
+
+        return $wanted;
+    }
+
+    public function testSent(): void
+    {
+        $this->testIs('sent');
+    }
+
+    private function testIs(string $state): void
+    {
+        $this->inEachStore(fn (string $store): mixed => $this->command($store, 'setex', ['test:last', 86400, $state]));
     }
 
     /** @param list<string> $names */

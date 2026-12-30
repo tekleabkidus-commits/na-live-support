@@ -1,0 +1,17 @@
+Each line: one part of the code changed on purpose, then the 20 tests of BodyIdDoorsTest run. The code was put back after each.
+
+before: no door looks the row up first                     18 failed, 2 passed
+ticket transfer does not look                              4 failed, 16 passed
+ticket transfer does not look at the queue                 1 failed, 19 passed
+rule transfer does not look                                1 failed, 19 passed
+rule transfer does not look at the queue                   1 failed, 19 passed
+ticket split does not look                                 4 failed, 16 passed
+the group request does not look                            4 failed, 16 passed
+the selection is used up by a refused request              1 failed, 19 passed
+a new macro does not look                                  1 failed, 19 passed
+new business hours do not look                             1 failed, 19 passed
+a new SLA policy does not look                             1 failed, 19 passed
+a changed SLA policy does not look                         1 failed, 19 passed
+publishing a form does not look                            1 failed, 19 passed
+a deleted department counts as there                       1 failed, 19 passed
+unchanged                                                  20 passed
