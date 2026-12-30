@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Domain\Inbox\ReadModels\ListProjector;
+use App\Domain\Tickets\Escalation\EscalateTicket;
+use App\Domain\Tickets\Escalation\EscalationPath;
 use App\Domain\Tickets\Transfer\TransferTicket;
 use App\Domain\Tickets\Transitions\TransitionRefused;
 use App\Jobs\Tickets\TicketBulkJob;
@@ -98,6 +100,7 @@ function bodyIdFoundIn(string $tenantId, string $id): array
 function bodyIdRequest(string $door, array $own, string $id): array
 {
     $rule = 'admin/workflow/';
+    $with = static fn (array $action): array => ['name' => 'Fixture', 'trigger' => 'ticket.created', 'actions' => [$action]];
     $week = ['1' => [['open' => '08:00', 'close' => '17:00']]];
 
     return match ($door) {
@@ -108,14 +111,25 @@ function bodyIdRequest(string $door, array $own, string $id): array
         'business hours' => ['POST', $rule.'hours/calendars', ['name' => 'Fixture', 'timezone' => 'Africa/Addis_Ababa', 'weekdays' => $week, 'department_id' => $id], 'department', 'unknown department'],
         'new SLA policy' => ['POST', $rule.'sla/policies', ['name' => 'Fixture', 'targets' => ['urgent' => ['first_response_s' => 600]], 'clock_mode' => 'business_hours', 'calendar_id' => $id], 'calendar', 'unknown calendar'],
         'SLA policy' => ['POST', $rule.'sla/policies/'.$own['policy'], ['clock_mode' => 'business_hours', 'calendar_id' => $id], 'calendar', 'unknown calendar'],
+        'escalation to a department' => ['POST', 'inbox/t/'.$own['ticket'].'/escalate', ['path' => 'department', 'target_id' => $id, 'reason' => 'Fixture reason, long enough'], 'department', 'department_not_found: unknown department'],
+        'rule: assign to a queue' => ['POST', $rule.'rules', $with(['type' => 'assign', 'queue_id' => $id]), 'queue', 'unknown queue'],
+        'rule: assign to a person' => ['POST', $rule.'rules', $with(['type' => 'assign', 'queue_id' => '', 'assignee_id' => $id]), 'person', 'unknown person'],
+        'rule: transfer to a department' => ['POST', $rule.'rules', $with(['type' => 'transfer_department', 'department_id' => $id]), 'department', 'unknown department'],
+        'rule: transfer to a queue' => ['POST', $rule.'rules', $with(['type' => 'transfer_department', 'department_id' => $own['department'], 'queue_id' => $id]), 'queue', 'unknown queue'],
+        'rule: escalate to a person' => ['POST', $rule.'rules', $with(['type' => 'escalate', 'target_id' => $id, 'reason' => 'Fixture reason']), 'person', 'unknown person'],
+        'rule: notify a person' => ['POST', $rule.'rules', $with(['type' => 'notify', 'user_ids' => [$own['person'], $id], 'role_ids' => []]), 'second person', 'unknown person'],
+        'rule: notify a role' => ['POST', $rule.'rules', $with(['type' => 'notify', 'user_ids' => [], 'role_ids' => [$id]]), 'role', 'unknown role'],
+        'rule: call a destination' => ['POST', $rule.'rules', $with(['type' => 'webhook_out', 'destination_id' => $id]), 'destination', 'unknown destination'],
+        'rule: send a macro' => ['POST', $rule.'rules', $with(['type' => 'send_macro_reply', 'macro_id' => $id]), 'macro', 'unknown macro'],
+        'changed rule' => ['POST', $rule.'rules/'.$own['rule'], $with(['type' => 'assign', 'queue_id' => $id]), 'queue', 'unknown queue'],
         'publish a form' => ['POST', $rule.'forms/'.$id.'/publish', ['schema' => minimalFormSchema()], 'form', 'not found'],
     };
 }
 
 it('refuses an id that the company does not have in one way and writes nothing', function (string $door, string $scope): void {
     config(['app.debug' => false]);
-    $other = bodyIdCompany();
-    $own = bodyIdCompany();
+    $other = addressIdCompany();
+    $own = addressIdCompany();
     $actor = bodyIdActor($own, $scope);
     $otherBefore = bodyIdContent($other['tenant']);
     $ownBefore = bodyIdContent($own['tenant']);
@@ -160,6 +174,20 @@ it('refuses an id that the company does not have in one way and writes nothing',
     'business hours' => ['business hours', 'All'],
     'new SLA policy' => ['new SLA policy', 'All'],
     'SLA policy' => ['SLA policy', 'All'],
+    'escalation to a department, All' => ['escalation to a department', 'All'],
+    'escalation to a department, Team' => ['escalation to a department', 'Team'],
+    'escalation to a department, Dept' => ['escalation to a department', 'Dept'],
+    'escalation to a department, Own' => ['escalation to a department', 'Own'],
+    'rule: assign to a queue' => ['rule: assign to a queue', 'All'],
+    'rule: assign to a person' => ['rule: assign to a person', 'All'],
+    'rule: transfer to a department' => ['rule: transfer to a department', 'All'],
+    'rule: transfer to a queue' => ['rule: transfer to a queue', 'All'],
+    'rule: escalate to a person' => ['rule: escalate to a person', 'All'],
+    'rule: notify a person' => ['rule: notify a person', 'All'],
+    'rule: notify a role' => ['rule: notify a role', 'All'],
+    'rule: call a destination' => ['rule: call a destination', 'All'],
+    'rule: send a macro' => ['rule: send a macro', 'All'],
+    'changed rule' => ['changed rule', 'All'],
     'publish a form' => ['publish a form', 'All'],
 ]);
 
@@ -253,6 +281,9 @@ function addressIdCompany(): array
     $add('destination', 'automation_webhook_destinations', ['name' => 'Fixture Destination', 'url' => 'https://fixture.example/hook', 'host' => 'fixture.example', 'created_by' => User::factory()->create()->identifier()]);
     $add('holiday', 'business_calendar_holidays', ['calendar_id' => $rows['calendar'], 'date' => '2026-01-07', 'name' => 'Fixture Holiday']);
     $add('macro', 'macros', ['name' => 'Fixture Macro', 'scope' => 'tenant', 'kind' => 'macro', 'body' => 'Fixture']);
+    $rows['person'] = User::factory()->create()->identifier();
+    $rows['second person'] = User::factory()->create()->identifier();
+    $rows['role'] = (string) Role::query()->create(['name' => 'Fixture Role', 'color' => 'role-agent', 'permissions' => ['tickets.view'], 'scopes' => ['tickets' => 'All']])->getKey();
     $add('field', 'field_definitions', ['entity' => 'ticket', 'key' => 'fixture_field', 'label' => '{"en":"Fixture"}', 'type' => 'text', 'position' => 900]);
 
     return $rows;
@@ -330,4 +361,39 @@ it('a personal macro of a colleague is not there for another person', function (
         bindTenant($own['tenant']);
     }
     expect(DB::table('macros')->where('id', $own['macro'])->value('name'))->toBe('Fixture Macro');
+});
+
+it('a rule can be saved without a target, and edited when its target was deleted since', function (): void {
+    $own = addressIdCompany();
+    $actor = bodyIdActor($own, 'All');
+    $save = function (string $address, array $action, string $name = 'Fixture') use ($own, $actor) {
+        $answer = $this->actingAs($actor, 'staff')->postJson('https://localhost/admin/workflow/rules'.$address, ['name' => $name, 'trigger' => 'ticket.created', 'actions' => [$action]]);
+        bindTenant($own['tenant']);
+
+        return $answer;
+    };
+
+    // The editor adds an action with an empty target; it is chosen afterwards.
+    $save('', ['type' => 'transfer_department', 'department_id' => ''])->assertOk();
+    $rule = (string) $save('', ['type' => 'assign', 'queue_id' => $own['queue']])->assertOk()->json('rule_id');
+    DB::table('queues')->where('id', $own['queue'])->update(['deleted_at' => DB::raw('clock_timestamp()')]);
+
+    $save('/'.$rule, ['type' => 'assign', 'queue_id' => $own['queue']], 'Another name')->assertOk();
+    expect(DB::table('automation_rules')->where('id', $rule)->value('name'))->toBe('Another name');
+    // A new rule cannot name it any more.
+    $save('', ['type' => 'assign', 'queue_id' => $own['queue']])->assertStatus(422);
+});
+
+it('a rule that escalates by itself refuses an unknown department, and the ticket keeps its status', function (): void {
+    $other = bodyIdCompany();
+    $own = bodyIdCompany();
+
+    foreach ([(string) Str::uuid7(), $other['department']] as $id) {
+        $ticket = Ticket::query()->findOrFail($own['ticket']);
+        expect(fn () => app(EscalateTicket::class)->escalateBySystem($ticket, EscalationPath::department($id), 'Fixture reason, long enough', 'rule:fixture'))
+            ->toThrow(TransitionRefused::class, 'unknown department');
+        expect(DB::table('tickets')->where('id', $own['ticket'])->first(['status', 'escalation']))->toEqual((object) ['status' => 'open', 'escalation' => null]);
+    }
+    app(EscalateTicket::class)->escalateBySystem(Ticket::query()->findOrFail($own['ticket']), EscalationPath::department($own['department']), 'Fixture reason, long enough', 'rule:fixture');
+    expect(DB::table('tickets')->where('id', $own['ticket'])->value('status'))->toBe('escalated');
 });

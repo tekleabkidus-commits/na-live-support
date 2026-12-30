@@ -133,7 +133,7 @@ final class DailyDigest
 
         $decisionId = $this->log->write(
             'daily_digest', 'daily_digest',
-            ['recipient_id' => $user->identifier(), 'bullets' => $bullets, 'facts' => $facts, 'source' => $source],
+            ['recipient_id' => $user->identifier(), 'bullets' => $bullets, 'facts' => $facts, 'source' => $source, 'left_out' => $off !== []],
             null, null, $language, null, $provider, $model, $assembled['layer_hashes'], $tokens[0], $tokens[1],
             (int) round((microtime(true) - $started) * 1000),
             ['messages' => $assembled['messages'], 'masking_map' => $assembled['masking_map']],

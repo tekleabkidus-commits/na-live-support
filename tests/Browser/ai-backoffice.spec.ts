@@ -123,6 +123,42 @@ test('FR-18: the grid shows what is true — under the all-channels OFF the Tele
     await expect(page.getByTestId('wider-chatbot')).toHaveCount(0);
 });
 
+test('FR-17/FR-18: under a digest that left a channel or bot out the page says so, and under a full one it does not', async ({
+    page,
+}) => {
+    await login(page);
+    // The digest is written at night; its content on the server is proven in SwitchesObeyedTest.
+    let leftOut = true;
+    await page.route('**/admin/ai/supervisor', async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(
+            /(<script data-page="app" type="application\/json">)(.*?)(<\/script>)/s,
+            (_, before: string, json: string, after: string) => {
+                const data = JSON.parse(json);
+                data.props.digest = {
+                    at: '2026-01-01 04:10:00+00',
+                    bullets: ['- 1', '- 2', '- 3', '- 4', '- 5', '- 6'],
+                    language: 'en',
+                    source: 'template',
+                    left_out: leftOut,
+                };
+
+                return before + JSON.stringify(data).replace(/</g, '\\u003c') + after;
+            },
+        );
+        await route.fulfill({ response, body });
+    });
+    const open = async (): Promise<void> => {
+        await page.goto('/admin/ai/supervisor');
+        await expect(page.getByTestId('sv-digest-bullets').locator('li')).toHaveCount(6);
+    };
+    await open();
+    await expect(page.getByTestId('sv-digest-left-out')).toHaveText(/are not counted here/);
+    leftOut = false;
+    await open();
+    await expect(page.getByTestId('sv-digest-left-out')).toHaveCount(0);
+});
+
 test('FR-11/BR-07 UI: publish stays disabled until a simulation of these exact values ran; the simulation renders as a text table with deltas', async ({
     page,
 }) => {
