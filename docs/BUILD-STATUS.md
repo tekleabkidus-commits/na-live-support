@@ -554,6 +554,7 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
 - **`lanes:supervise` and `outbox:relay` wait for a database that cuts them off several times in a row.** Both ask one
   place whether the database is away (`App\Support\Database\DatabaseAway`); every other error still ends them, and
   `outbox:relay --once` still ends on every error. `lanes:work` has no such list: it ends and the supervisor starts it again.
+- **A web request waits 14 seconds at most for one answer of the cache** (ADR 0043; workers keep 60).
 - **A web request cleans up the database session at its start too,** not only at its end, and opens no connection for it.
 - **Moving a rule to the place where it stands** answers normally, with no event and no audit entry.
 - **The rule editor checks the fields of all fifteen actions** (five had the check). A field that the card does not have, or no value in the one
@@ -561,8 +562,11 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
   activates and switches off; only saving it again asks. A company without a Withdrawals department does not get that seeded example rule.
 
 **Proven.** `DatabaseIsCutTwiceTest` (9): the real programs, cut four times by the real database.
-`ScheduledRunsAloneTest` (6 more): two real processes, with the lock and with the lock lost. `OctaneWorkerTenantTest` (2 more).
-`ActionCardFieldsTest` (57), `ScreensTest` (3 more), `FormPublishTest` (1 more), `f1-b12.spec.ts` (1 more). NUMBERS
+`ScheduledRunsAloneTest` (6 more): two real processes, with the lock and with the lock lost. `OctaneWorkerTenantTest` (4 more).
+`ActionCardFieldsTest` (57), `ScreensTest` (3 more), `FormPublishTest` (1 more), `f1-b12.spec.ts` (1 more). Full suite on the joined state with
+main `775f6b82` (GitHub Stage 3's command, every folder, run alone): 3568 run against 3568 listed; 3556 passed, 12 skipped,
+0 failed. `make gates` (alone): 17 of 17. The browser file: 36 passed, 2 failed; the same two (business hours, macro preview)
+fail on main without this change when the file runs alone on a fresh database.
 
 **Known limits**
 - The check asks for the fields, not for what they name: a queue, macro or status that does not exist still fails when the rule runs, and its log says so.
@@ -1573,6 +1577,7 @@ PHP 8.4.29, phpredis 6.4.0): full suite again (same command, alone): 2961 run ag
 - A connection that broke without a word within 2 seconds of its last good answer makes one call wait and fail:
   up to 14 seconds in a web request, up to 60 in a worker (as before this change). When the whole cache is silent, the
   new connection waits as well: 28 seconds measured in a web request (one call). More such calls in one request add up.
+  Before this limit a web request had no answer within 45 seconds in the same two cases (`OctaneWorkerTenantTest`).
 - Redis Cluster connections are not changed (none is configured). Reverb's own Redis client is not changed; it exists
   only with `REVERB_SCALING_ENABLED`, which is off.
 - `pipeline()` and `transaction()` without a callback, `subscribe()` and `psubscribe()` hand out or use the raw
