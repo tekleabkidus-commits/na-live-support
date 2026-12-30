@@ -35,6 +35,7 @@ use Illuminate\Support\Facades\DB;
  *    demotes to the tail, `conversation.lane_skipped` fires (A-4's name) with
  *    its audit entry, once per reply, and the lane drains past it. The last wait of
  *    FR-13 (10 min) ends after the cap, so the skipped reply still has one retry left;
+ *  - FS-01: when the channel comes back, that waiting ends and the lane goes on in order;
  *  - FR-16: the rate gate refusing means the head WAITS in queued — not an
  *    error, not a drop, just "not this cycle";
  *  - a part of a split text never overtakes an earlier part (Doc 05 EC-09): while one
@@ -56,6 +57,9 @@ final class LaneWorker
 
     /** In delivery_error: this reply held its lane for the whole cap once, and that was announced. */
     private const SKIPPED_AT = 'lane_skipped_at';
+
+    /** In delivery_error, only when the channel was away: how often it had come back by then. */
+    private const RECOVERIES_SEEN = 'channel_recoveries';
 
     public function __construct(
         private readonly OutboundLanes $lanes,
@@ -160,7 +164,7 @@ final class LaneWorker
             $nextAttemptAt = is_string($nextRaw) ? CarbonImmutable::parse($nextRaw) : $now;
             $firstFailedAt = is_string($firstRaw) ? CarbonImmutable::parse($firstRaw) : $now;
 
-            if ($now->lessThan($nextAttemptAt)) {
+            if ($now->lessThan($nextAttemptAt) && ! $this->channelCameBack($conversation, $error)) {
                 if ($now->diffInSeconds($firstFailedAt, true) > self::HEAD_BLOCK_CAP_SECONDS) {
                     $this->laneSkip($conversation, $message, $now);
                 }
@@ -177,6 +181,19 @@ final class LaneWorker
         $this->attemptSend($conversation, $message, $now, $isHead);
 
         return true;
+    }
+
+    /**
+     * FS-01, "automatic drain on recovery": this reply failed because the channel was away, and
+     * the channel has come back since. It uses its next attempt now; the rate limits still pace it.
+     *
+     * @param  array<string, mixed>  $error
+     */
+    private function channelCameBack(Conversation $conversation, array $error): bool
+    {
+        $seen = $error[self::RECOVERIES_SEEN] ?? null;
+
+        return is_int($seen) && $this->health->recoveries($conversation->channel, $conversation->channel_ref_id) > $seen;
     }
 
     private function attemptSend(Conversation $conversation, Message $message, CarbonImmutable $now, bool $isHead): void
@@ -239,7 +256,9 @@ final class LaneWorker
                 ? $priorError['first_failed_at']
                 : $now->toIso8601String(),
             'next_attempt_at' => $now->addSeconds($backoff)->toIso8601String(),
-        ] + $skipped);
+        ] + $skipped + (ChannelHealthTracker::saysTheChannelIsAway($error->reason)
+            ? [self::RECOVERIES_SEEN => $this->health->recoveries($conversation->channel, $conversation->channel_ref_id)]
+            : []));
         // The head stays: that IS the lane block.
     }
 
