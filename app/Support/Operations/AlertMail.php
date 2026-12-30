@@ -38,16 +38,20 @@ final class AlertMail
     /**
      * @param  array<string, string>  $problems  name of the check => what it says
      * @param  bool  $isLast  from now on changes are held back until the hour is over (Alerts)
+     * @return int to how many addresses it went
      */
-    public function started(string $address, array $problems, bool $isLast = false): void
+    public function started(string $address, array $problems, bool $isLast = false): int
     {
-        $this->send($address, 'started', [$this->say('started_intro'), self::list($problems), ...($isLast ? [$this->say('last_of_hour')] : [])]);
+        return $this->send($address, 'started', [$this->say('started_intro'), self::list($problems), ...($isLast ? [$this->say('last_of_hour')] : [])]);
     }
 
-    /** @param  array<string, string>  $problems  name of the check => what it says now */
-    public function solved(string $address, array $problems, bool $isLast = false): void
+    /**
+     * @param  array<string, string>  $problems  name of the check => what it says now
+     * @return int to how many addresses it went
+     */
+    public function solved(string $address, array $problems, bool $isLast = false): int
     {
-        $this->send($address, 'solved', [$this->say('solved_intro'), self::list($problems), ...($isLast ? [$this->say('last_of_hour')] : [])]);
+        return $this->send($address, 'solved', [$this->say('solved_intro'), self::list($problems), ...($isLast ? [$this->say('last_of_hour')] : [])]);
     }
 
     /**
@@ -55,10 +59,11 @@ final class AlertMail
      *
      * @param  array<string, string>  $broken
      * @param  array<string, string>  $over
+     * @return int to how many addresses it went
      */
-    public function summary(string $address, array $broken, array $over): void
+    public function summary(string $address, array $broken, array $over): int
     {
-        $this->send($address, 'summary', [
+        return $this->send($address, 'summary', [
             $this->say('summary_intro'),
             ...($broken === [] ? [] : [$this->say('summary_broken')."\n".self::list($broken)]),
             ...($over === [] ? [] : [$this->say('summary_over')."\n".self::list($over)]),
@@ -79,16 +84,18 @@ final class AlertMail
     }
 
     /** @param list<string> $parts */
-    private function send(string $address, string $kind, array $parts): void
+    private function send(string $address, string $kind, array $parts): int
     {
         if (! $this->canLeave()) {
             throw new RuntimeException('MAIL_MAILER is "log", so no email leaves'); // and nobody was told
         }
 
-        Mail::raw(
+        $sent = Mail::raw(
             implode("\n\n", [...$parts, $this->say('see_all')])."\n",
             fn (Message $mail) => $mail->to($address)->subject(str_replace("\n", ' / ', $this->say("{$kind}_subject"))),
         );
+
+        return $sent === null ? 0 : count($sent->getEnvelope()->getRecipients());
     }
 
     private function say(string $key): string

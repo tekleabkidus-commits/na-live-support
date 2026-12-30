@@ -16,6 +16,20 @@ export type FlushFailure = {
     reason: string; // stable C-04 code where the server gave one
 };
 
+/** FR-21: a reply went out, the status change it carried did not. */
+export type RefusedTransition = { to: string; detail: string; ticketId: string | null };
+
+/** One for each ticket: a later refusal of the same ticket takes the place of the earlier one. */
+export function withRefusal(
+    known: RefusedTransition[],
+    ...more: RefusedTransition[]
+): RefusedTransition[] {
+    return [
+        ...known.filter((one) => !more.some((other) => other.ticketId === one.ticketId)),
+        ...more,
+    ];
+}
+
 export const useInboxConnection = defineStore('inbox-connection', {
     state: () => ({
         state: 'online' as ConnectionState,
@@ -57,6 +71,7 @@ export const useInboxConnection = defineStore('inbox-connection', {
                 unanswered?: 'reply' | 'note';
                 text: string;
                 then: string | null;
+                ticketId: string | null;
             }
         >,
         // A notice asked for a kept text to be put back into its conversation's box.
@@ -72,8 +87,8 @@ export const useInboxConnection = defineStore('inbox-connection', {
         flushing: false,
         flushedCount: 0,
         // FR-21: a queued reply went out, the status change it carried did not — kept per
-        // conversation until its composer shows it.
-        refusedTransitions: {} as Record<string, { to: string; detail: string }>,
+        // conversation until its composer shows it: one for each ticket (ADR 0045).
+        refusedTransitions: {} as Record<string, RefusedTransition[]>,
         // FR-30: build skew detected on a sync or status answer → passive toast only.
         skewDetected: false,
         // FS-05: the session store was reset and rebuilt — tell the agent.
@@ -164,6 +179,14 @@ export const useInboxConnection = defineStore('inbox-connection', {
                         .map((send) => send.conversationId),
                 ),
             ];
+        },
+    },
+    actions: {
+        refuseTransition(conversationId: string, refused: RefusedTransition): void {
+            this.refusedTransitions[conversationId] = withRefusal(
+                this.refusedTransitions[conversationId] ?? [],
+                refused,
+            );
         },
     },
 });

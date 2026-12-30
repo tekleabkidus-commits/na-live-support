@@ -26,6 +26,35 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## LAUNCH PREP — OPS:DOCTOR ALSO WATCHES THE GAMBLING-HELP DECISIONS; TWO CLEARER LOG LINES (2026-12-30; Doc 18 FR-18 / NFR-03, Doc 09 FR-13, Doc 08 BR-03, C-08, C-13)
+
+```
+BUILT:        app/Support/Operations/MessageChecks.php — two lines: decisions that were not carried out, per company, and
+              active companies in which nobody may see the marks. Companies and numbers only, never a customer.
+              The line "messages without a ticket" no longer counts open linked work as the ticket of the message
+              (unless it holds the ticket slot of the chat, or the chat's own ticket was merged into it).
+              app/Support/Operations/Alerts.php, AlertMail.php — one log line for each alert email that was sent: which
+              lines started, which ended, to how many addresses. Never the address.
+              app/Support/I18n/TelemetricTranslator.php — the log names the text without a translation in the field
+              "translation". The log cleaner is unchanged.
+              app/Domain/Ai/Pipeline/TicketlessSweep.php — the query finds a decision by its chat and looks for the event
+              only where it is needed.
+              docs/DEPLOY-LARAVEL-CLOUD.md — the two lines, and the log line of the emails.
+              No new dependency, setting, permission key, audit action, event or migration.
+PROVEN:       tests/Feature/Foundation/OpsDoctorGamblingHelpTest.php (new), OpsDoctorMessageLinesTest, OpsAlertsTest,
+              LogScrubberTest, TicketlessSweepTest (additions); red first: 4, then 4 more after an independent review.
+              Full suite, the command of GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
+              3b0ec25d: 3,806 passed, 12 skipped, 0 failed = 3,818 run, the same number as listed.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates on the
+              host after a build). No gate file changed. 14 deliberate breaks of the code each turned a test red.
+              The query, on five companies with 2,000 chats and 6,000 messages in one day each: 0.9 seconds for all
+              five instead of 110, with the same answer. Not run here: the browser files and the 3 soak tests.
+              One existing test changed: I18nFallbackTest asks for the new name of the log field.
+NOT DONE:     nothing of this step.
+BLOCKERS:     none.
+RISKS:        "Marked now or earlier, but without a ticket" is only a warning: the chat may have another open ticket.
+```
+
 ## REPAIR — A CUSTOMER WHO COMES BACK IS FOUND AGAIN WHEN THE BACKGROUND JOBS WERE LOST (2026-12-30; Doc 06 FR-08 / FR-10 / BR-05 / EC-09, Doc 09 FR-07 / FR-13, C-09; not a document close-out)
 
 ```
@@ -563,6 +592,19 @@ Red then green for this round (local; outputs in `last-round-server.txt`, `last-
 - Local browser runs, not from this change: `inbox-thread.spec.ts:211` (download from the media host) fails on this machine; on GitHub it passed on the earlier head. The test that was `inbox-realtime.spec.ts:575` (now `:534`) was repaired on main and passes here since the merge.
 - Local wide server run after the merge: 1008 passed, 3 failed — all three are this machine's (the lane worker that runs here for the browser tests; a helper file outside the selection); run again in the right setting: 9 passed (`after-merge-of-main.txt`).
 
+## REPAIR — EVERY NEW TRY OF A CLOSE KEEPS ITS REASON (2026-12-30; Doc 02 FR-10/FR-12, Doc 07 SEC-01, ADR 0033; not a document close-out)
+
+**Now.** When one session of a person ends, their open pages are asked "are you still signed in?". When the WebSocket server refuses to
+close the connection, the close is tried again after 1, 5, 20 and 60 seconds, and each try now asks the same question. Before, it said
+"your rights changed", and every healthy page of that person was cut each time. A change of rights is as before: every try forgets the
+cached rights and says so. The closing itself, its number of tries and its record of a failure are not changed. A job that the version before put in
+the queue still runs.
+
+**Proven.** `LiveConnectionsTest` (3 more; the one for the ended session was red before). `inbox-realtime.spec.ts`: with a forced repeat of the
+SEC-01 test the FR-10 test was red twice in a row before and passes now; the whole file three times without a repeat: 12 passed each time.
+
+**Known limits.** On a page whose rights changed, a refused close still cuts the connection once with each new try. That is meant: the page asks for every channel again.
+
 ## REPAIR — THE AGENT CAN SEE (2026-12-29; Doc 07 FR-14/FR-28/FS-02/NFR-07, Doc 04 T-04/SEC-04, C-07, C-10; not a document close-out)
 
 Three faults that stopped an agent from seeing the work. Each was confirmed in the code, given a
@@ -808,6 +850,23 @@ were red on the old code, and each part of the check that is taken out turns its
 **Proven** — `inbox-acts-on-open-chat.spec.ts` (12; 11 red on the page before, the twelfth holds US-01) and four more
 in `inbox-customer-switch.spec.ts` (3 red on the page before, the fourth holds "another customer's chat is untouched").
 In these tests the action doors and the Copilot doors answer from the test; the server was not changed.
+
+## LAUNCH PREP — TWO LIVE TICKETS IN ONE CHAT: THE PANEL BELONGS TO THE CLICKED ONE (2026-12-30; Doc 06 FR-21, Doc 07 FR-15, FR-21, FR-23, FR-31; ADR 0045)
+
+A chat holds two live tickets after a split.
+
+- The ticket panel, its buttons, the keys, the ⌘K text and "Send and resolve" belong to the ticket that was clicked. The
+  panel shows its number.
+- When that ticket is closed, by this agent or by a colleague, the panel stays on it. Only a ticket that begins after
+  that takes its place.
+- The status door takes an optional `ticket_id`. A ticket of another chat, of another company, outside the scope or that
+  never was: one and the same 404, one log line (C-10). Not named: the newest live ticket inside the scope.
+- A reply that waits for the connection keeps the ticket its "and resolve" is about; so do the retry button and "Reopen
+  and send". Two refused status changes for two tickets are two lines.
+- "Open #" on a merged ticket opens the ticket it names, also in the same chat.
+
+**Proven by** `tests/Browser/inbox-two-live-tickets.spec.ts` (10) and six tests in `tests/Feature/Inbox/ComposerEndpointTest.php`:
+red on the code before, green now.
 
 ## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)
 

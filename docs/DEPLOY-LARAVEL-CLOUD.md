@@ -382,6 +382,8 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
   Set it **before** a deployment, or deploy again after it: the platform reads its settings only then.
   A message, a chat or a disconnected phone that nobody repairs within 24 hours becomes a `WARNING`, without a second email. When the
   same parts go on and off all the time, you get four emails and then one an hour about all of it.
+  Each of these emails leaves one line in **Logs**: `ops:doctor handed an alert email to the mail server`, with the names of
+  the lines that started or ended and the number of addresses, never the address.
 - **Ask from outside too.** When the scheduler or the fast cache stops, no email can come. So give this address to an
   outside uptime checker (every minute, alarm on any answer that is not 200):
   `https://support.yourcompany.com/health/platform`. It answers only `ok`, or `bad` with code 503, when the workers, the
@@ -411,6 +413,8 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
 | Photos stay "scanning" | `ops:doctor`, line `virus scanner`. Usual cause: the monthly number of scans is used up. Such a photo is never let through; after 15 minutes staff see a mark, and the customer must send it again. |
 | A customer cannot send a file | Files over 10 MB are refused, because the scanner cannot take them. The customer is told. |
 | Replies do not leave | `ops:doctor`, lines `message lanes` and `waiting replies` |
+| `ops:doctor`, line `gambling-help decisions` | AI decided that a customer needs gambling help, and the customer was not marked. The line names companies and numbers, never the customer. The repair of section 6, "Switch on the repair for messages without a ticket", does the rest for the last 24 hours in an active company. For older ones, for a paused company, and when the customer or the chat is blocked, ask the developer. "Marked now or earlier, but without a ticket" is only a `WARNING`: the chat may have another open ticket. |
+| `ops:doctor`, line `people for gambling help` | In these companies no active person has the permission `customers.rg_flag.view`, so the marks and alerts of these customers are on nobody's page. Give it to one person whose role reaches the customers. |
 | Nothing changes on the screen by itself | line `live updates` |
 | Page says 426 | The site was opened without https |
 

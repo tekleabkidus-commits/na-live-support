@@ -105,7 +105,7 @@ final class TelemetricTranslator extends Translator
         $this->reportedMisses[$dedupe] = true;
 
         Log::warning('missing translation', [
-            'key' => $key,
+            'translation' => $key, // not "key": ScrubSecrets removes what stands under that name
             'locale' => $locale,
             'metric' => 'i18n.missing_translation',
         ]);
