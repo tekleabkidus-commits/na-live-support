@@ -706,18 +706,22 @@ it('a real deadlock with another session: the step runs again by itself and land
     $tries = 0;
 
     try {
-        // The other session holds the chat and then waits for the row that the override holds. PostgreSQL looks
-        // for a deadlock ONCE per wait, after deadlock_timeout. The override asks for the chat only when the
+        // The flag: the other session holds the chat and then waits for the profile, which the override holds.
+        // The ticket: it holds the number and then waits for the chat, which the override holds. PostgreSQL looks
+        // for a deadlock ONCE per wait, after deadlock_timeout. The override asks for its second row only when the
         // other session has had its look, so the override is the one that finds the circle and is ended,
         // however slow the machine is.
         rgLandsProcesses($s['tenant'], [static function (string $dir) use ($s, $step): void {
             DB::connection('pgsql')->transaction(static function () use ($s, $step, $dir): void {
-                DB::select('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [$s['conversation']->identifier()]);
+                $chat = static fn (): array => DB::select('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [$s['conversation']->identifier()]);
+                $step === 'the flag'
+                    ? $chat()
+                    : DB::select("SELECT 1 FROM tenant_sequences WHERE tenant_id = ? AND name = 'ticket_number' FOR UPDATE", [$s['tenant']]);
                 touch("{$dir}/holds");
                 rgLandsUntil(static fn (): bool => file_exists("{$dir}/your-turn"), 'the override to hold its row');
                 $step === 'the flag'
                     ? DB::select('SELECT id FROM customers WHERE id = ? FOR UPDATE', [$s['customer']])
-                    : DB::select("SELECT 1 FROM tenant_sequences WHERE tenant_id = ? AND name = 'ticket_number' FOR UPDATE", [$s['tenant']]);
+                    : $chat();
             });
         }], static function (string $dir) use ($s, $decision, $message, $step, &$tries): void {
             rgLandsUntil(static fn (): bool => file_exists("{$dir}/holds"), 'the other session');
@@ -729,7 +733,7 @@ it('a real deadlock with another session: the step runs again by itself and land
                     rgLandsUntil(static fn (): bool => DB::selectOne("SELECT 1 AS w FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid))
                         AND l.waitstart < clock_timestamp() - 2 * current_setting('deadlock_timeout')::interval LIMIT 1") !== null, 'the other session to have had its look');
                 }
-                if (preg_match($step === 'the flag' ? '/^\s*INSERT INTO rg_flag_history/i' : '/^\s*UPDATE tenant_sequences/i', $query) === 1) {
+                if (preg_match($step === 'the flag' ? '/^\s*INSERT INTO rg_flag_history/i' : '/^\s*update "conversations" set "open_ticket_id"/i', $query) === 1) {
                     $tries++;
                     $holds = true;   // from the next query on
                 }
@@ -825,7 +829,7 @@ it('the chat goes to another profile at the moment of the flag or of the ticket:
         }], static function (string $dir) use ($s, $decision, $message, $moment, $step): void {
             if ($moment === 'saved after the override has looked') {
                 // This query comes after the first look at the chat.
-                $next = $step === 'the flag' ? 'from "customers"' : 'UPDATE tenant_sequences';
+                $next = $step === 'the flag' ? 'from "customers"' : 'update "conversations" set "open_ticket_id"';
                 $looked = false;
                 DB::connection('pgsql')->beforeExecuting(static function (string $query) use ($dir, $next, &$looked): void {
                     if (! $looked && str_contains($query, $next)) {

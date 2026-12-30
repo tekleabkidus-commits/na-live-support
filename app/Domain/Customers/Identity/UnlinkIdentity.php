@@ -6,6 +6,7 @@ namespace App\Domain\Customers\Identity;
 
 use App\Domain\Customers\Merge\MergeLock;
 use App\Domain\Customers\Merge\MergeRunning;
+use App\Domain\Customers\Merge\ProfileTransaction;
 use App\Domain\Customers\Rg\RgFlagService;
 use App\Domain\Customers\Rollups\CustomerRollups;
 use App\Models\Customer;
@@ -42,89 +43,95 @@ final class UnlinkIdentity
         private readonly AuditLogger $audit,
         private readonly RgFlagService $rg,
         private readonly MergeLock $lock,
+        private readonly ProfileTransaction $transaction,
     ) {}
 
     /**
+     * One transaction, like the merge (ADR 0044): what moves is read under its locks.
+     *
+     * @param  string|null  $from  the profile the page showed; a second click finds the identity gone from there
      * @return array{new_customer_id: string, moved_conversations: int, moved_tickets: int}
      */
-    public function unlink(string $identityId, string $reason, string $actorId): array
+    public function unlink(string $identityId, string $reason, string $actorId, ?string $from = null): array
     {
         if (trim($reason) === '') {
             throw new InvalidArgumentException('an unlink requires a reason (FR-10/SEC-02)');
         }
 
-        $customerId = ($this->moveSet->for($identityId) ?? throw new RuntimeException('identity not found'))['identity']->customer_id;
+        $customerId = $from ?? ($this->moveSet->for($identityId) ?? throw new RuntimeException('identity not found'))['identity']->customer_id;
 
-        return $this->lock->hold([$customerId], fn (): array => $this->unlinkLocked($identityId, $customerId, $reason, $actorId));
+        return $this->lock->hold([$customerId], fn (): array => $this->transaction->run(
+            [$customerId],
+            $customerId,
+            fn (): array => $this->move($identityId, $customerId, $reason, $actorId),
+            static fn (array $moved): bool => Customer::query()->whereKey($moved['new_customer_id'])->exists(),
+        ));
     }
 
     /**
      * @return array{new_customer_id: string, moved_conversations: int, moved_tickets: int}
      */
-    private function unlinkLocked(string $identityId, string $customerId, string $reason, string $actorId): array
+    private function move(string $identityId, string $customerId, string $reason, string $actorId): array
     {
-        // Again, under the lock: a merge that ended just before may have moved the identity.
+        // Under the locks: a merge or another unlink that ended just before may have moved the identity.
         $set = $this->moveSet->for($identityId) ?? throw new RuntimeException('identity not found');
         if ($set['identity']->customer_id !== $customerId) {
             throw new MergeRunning;
         }
+        $identity = $set['identity'];
 
-        return DB::transaction(function () use ($set, $reason, $actorId): array {
-            $identity = $set['identity'];
+        // The fresh shell: created by this staff action (FR-01's enum).
+        $shell = Customer::query()->create([
+            'is_shell' => true,
+            'created_source' => 'staff',
+        ]);
+        $shellId = $shell->identifier();
 
-            // The fresh shell: created by this staff action (FR-01's enum).
-            $shell = Customer::query()->create([
-                'is_shell' => true,
-                'created_source' => 'staff',
-            ]);
-            $shellId = $shell->identifier();
+        DB::table('customer_identities')->where('id', $identity->id)->update(['customer_id' => $shellId]);
 
-            DB::table('customer_identities')->where('id', $identity->id)->update(['customer_id' => $shellId]);
+        if ($set['conversation_ids'] !== []) {
+            DB::table('conversations')->whereIn('id', $set['conversation_ids'])->update(['customer_id' => $shellId]);
+            DB::table('tickets')->whereIn('conversation_id', $set['conversation_ids'])->update(['customer_id' => $shellId]);
+        }
 
-            if ($set['conversation_ids'] !== []) {
-                DB::table('conversations')->whereIn('id', $set['conversation_ids'])->update(['customer_id' => $shellId]);
-                DB::table('tickets')->whereIn('conversation_id', $set['conversation_ids'])->update(['customer_id' => $shellId]);
-            }
+        // Both sides' rollups recompute in the SAME transaction — the
+        // re-point changed truth for the old profile and the shell alike.
+        $this->rollups->recompute($identity->customer_id);
+        $this->rollups->recompute($shellId);
 
-            // Both sides' rollups recompute in the SAME transaction — the
-            // re-point changed truth for the old profile and the shell alike.
-            $this->rollups->recompute($identity->customer_id);
-            $this->rollups->recompute($shellId);
+        $this->events->publish('customer.created', [
+            'tenant_id' => $this->context->tenantId(),
+            'customer_id' => $shellId,
+            'created_source' => 'staff',
+        ]);
+        $this->rg->carry($identity->customer_id, $shellId, $actorId, 'unlink');
+        $this->events->publish('customer.identity.unlinked', [
+            'tenant_id' => $this->context->tenantId(),
+            'customer_id' => $identity->customer_id,
+            'identity_id' => $identity->id,
+            'type' => $identity->type,
+            'new_customer_id' => $shellId,
+        ]);
 
-            $this->events->publish('customer.created', [
-                'tenant_id' => $this->context->tenantId(),
-                'customer_id' => $shellId,
-                'created_source' => 'staff',
-            ]);
-            $this->rg->carry($identity->customer_id, $shellId, $actorId, 'unlink');
-            $this->events->publish('customer.identity.unlinked', [
-                'tenant_id' => $this->context->tenantId(),
-                'customer_id' => $identity->customer_id,
-                'identity_id' => $identity->id,
+        $this->audit->record(
+            'customer.identity.unlinked',
+            'customer',
+            $identity->customer_id,
+            AuditActor::Staff,
+            [
+                'reason' => $reason,
                 'type' => $identity->type,
-                'new_customer_id' => $shellId,
-            ]);
-
-            $this->audit->record(
-                'customer.identity.unlinked',
-                'customer',
-                $identity->customer_id,
-                AuditActor::Staff,
-                [
-                    'reason' => $reason,
-                    'type' => $identity->type,
-                    'new_customer_id' => $shellId,
-                    'moved_conversations' => count($set['conversation_ids']),
-                    'moved_tickets' => count($set['ticket_ids']),
-                ],
-                actorId: $actorId,
-            );
-
-            return [
                 'new_customer_id' => $shellId,
                 'moved_conversations' => count($set['conversation_ids']),
                 'moved_tickets' => count($set['ticket_ids']),
-            ];
-        });
+            ],
+            actorId: $actorId,
+        );
+
+        return [
+            'new_customer_id' => $shellId,
+            'moved_conversations' => count($set['conversation_ids']),
+            'moved_tickets' => count($set['ticket_ids']),
+        ];
     }
 }

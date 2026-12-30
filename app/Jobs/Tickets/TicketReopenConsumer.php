@@ -13,6 +13,7 @@ use App\Domain\Tickets\Reopen\ReopenTicket;
 use App\Jobs\OutboxConsumer;
 use App\Models\Conversation;
 use App\Models\Ticket;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -165,7 +166,7 @@ final class TicketReopenConsumer extends OutboxConsumer
             "SELECT id FROM tickets
               WHERE conversation_id = ?
                 AND status = 'spam'
-                AND linked_work = FALSE
+                AND NOT (linked_work AND origin_ticket_id IS NOT NULL)
                 AND merged_into IS NULL
                 AND spam_marked_at IS NOT NULL
                 AND clock_timestamp() > spam_marked_at + make_interval(days => 7)
@@ -186,9 +187,9 @@ final class TicketReopenConsumer extends OutboxConsumer
     }
 
     /**
-     * The reopen candidate: the most recent NON-LINKED, NON-MERGED ticket in the given
+     * The reopen candidate: the most recent NON-SPLIT, NON-MERGED ticket in the given
      * state, by its own transition stamp (DB time, C-11; id as the same-microsecond
-     * tiebreak — the R-23 family principle). linked_work rows are FR-21's parallel
+     * tiebreak — the R-23 family principle). Split targets are FR-21's parallel
      * track and never the conversation's primary thread; merged-away rows are frozen
      * behind their permanent banner (A-14) — a reply lands as a message and the
      * surviving ticket is where the follow-up belongs.
@@ -199,7 +200,7 @@ final class TicketReopenConsumer extends OutboxConsumer
         $ticket = Ticket::query()
             ->where('conversation_id', $conversation->identifier())
             ->where('status', $status)
-            ->where('linked_work', false)
+            ->whereNot(static fn (Builder $split) => $split->where('linked_work', true)->whereNotNull('origin_ticket_id'))
             ->whereNull('merged_into')
             ->orderByDesc($stampColumn)
             ->orderByDesc('id')
