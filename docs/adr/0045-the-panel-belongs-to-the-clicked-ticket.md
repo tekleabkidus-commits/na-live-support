@@ -30,9 +30,13 @@ could show B, and "resolve" could close B.
 4. **A waiting reply keeps its ticket.** The ticket is stored with the send on the device; the retry button of a refused
    status change asks for the same ticket, also when the panel has moved on. Two refused changes for two tickets are
    two lines, and a line about a ticket that is not in the panel carries its number.
-5. **What belongs to the chat stays with the chat**: the reply itself, the question about a resolved ticket (Doc 06
-   EC-08), the claim that comes with a reply, the banner above the reply box. One exception: with "send and set status"
-   on a resolved ticket, the ticket that is opened again is the one whose status is set.
+5. **What belongs to the chat stays with the chat**: the reply itself and the banner above the reply box.
+6. **A plain reply follows the same rule** (2026-12-30): the claim that comes with it (Doc 06 FR-05) and the question about
+   a resolved ticket (Doc 06 EC-08) are about the ticket on the page, else the newest live one, inside the person's scope.
+   The question is asked only when no ticket of the chat is live; otherwise the reply is sent, and nothing is said about
+   a ticket the person cannot see (C-10).
+   Only a live ticket is claimed. So with a resolved or closed ticket on the page and another live one in the chat, a
+   plain reply claims neither. A resolved ticket that the agent opens again with the reply is live, and is claimed.
 
 ## Consequences
 

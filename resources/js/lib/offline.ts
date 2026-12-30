@@ -671,9 +671,8 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
                 // Doc 04 FR-20: the server clears this draft or the sent text's, no other.
                 stale_draft: send.staleDraft ?? null,
                 ...supersedesField(send.previousKeys),
-                ...(send.mode === 'reply' && send.then
-                    ? { then: send.then, ticket_id: send.ticketId ?? null }
-                    : {}),
+                ...(send.mode === 'reply' && send.then ? { then: send.then } : {}),
+                ...(send.mode === 'reply' && send.ticketId ? { ticket_id: send.ticketId } : {}),
                 ...(send.mode === 'reply' && send.confirmReopen ? { confirm_reopen: true } : {}),
             }),
             signal: controller.signal,
