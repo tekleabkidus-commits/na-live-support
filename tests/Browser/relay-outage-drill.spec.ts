@@ -36,9 +36,54 @@ function artisan(...args: string[]): string {
     return compose('exec', '-T', 'app', 'php', 'artisan', ...args);
 }
 
+/*
+ * THE DRILL'S OWN TICKET, #4890. Other specs send replies in the shared chats, and a reply
+ * that fails says so minutes later: an event that makes the list read its ticket again, in
+ * the middle of this drill. Nobody else touches this ticket. It is open and in My Open only
+ * while the drill runs ('open'), and closed again after it ('closed').
+ */
+const DRILL_PLAYER = 'Fixture Relay Drill Player';
+
+function drillTicket(status: 'open' | 'closed'): void {
+    const out = artisan(
+        'tinker',
+        '--execute',
+        `
+        $db = \\Illuminate\\Support\\Facades\\DB::class;
+        $tenant = $db::connection('pgsql_platform')->table('tenants')->where('name', 'Fixture Operator A')->value('id');
+        app(\\App\\Support\\Tenancy\\TenantContext::class)->bind($tenant, \\App\\Support\\Tenancy\\ResolutionSource::Console);
+        app(\\App\\Support\\Tenancy\\RlsSession::class)->set($tenant);
+        $agent = $db::table('users')->where('email', '${AGENT_EMAIL}')->value('id');
+        $id = $db::table('tickets')->where('number', 4890)->value('id');
+        if ($id === null) {
+            [$customer, $chat, $id] = [(string) Str::uuid7(), (string) Str::uuid7(), (string) Str::uuid7()];
+            $db::table('customers')->insert(['id' => $customer, 'tenant_id' => $tenant, 'display_name' => '${DRILL_PLAYER}', 'username' => '@fixture_relay_drill', 'is_shell' => true, 'created_source' => 'staff']);
+            $db::table('conversations')->insert(['id' => $chat, 'tenant_id' => $tenant, 'customer_id' => $customer, 'channel' => 'telegram', 'channel_ref_id' => 'fixture_brand_bot', 'external_chat_id' => 'fixture-relay-drill', 'state' => 'active']);
+            $db::table('tickets')->insert(['id' => $id, 'tenant_id' => $tenant, 'conversation_id' => $chat, 'customer_id' => $customer, 'number' => 4890, 'status' => 'open', 'priority' => 'normal', 'source' => 'agent', 'subject' => 'Relay drill']);
+        }
+        $db::table('tickets')->where('id', $id)->update(['status' => '${status}', 'assignee_id' => $agent]);
+        app(\\App\\Domain\\Inbox\\ReadModels\\ListProjector::class)->recomputeTicket($id);
+        echo 'drill ticket ${status}';
+        `,
+    );
+    expect(out).toContain(`drill ticket ${status}`);
+}
+
+/** What is still on its way to the lists: rows the relay holds, jobs of the list worker (ready, running), rows again. */
+function onItsWay(): string {
+    return artisan(
+        'tinker',
+        '--execute',
+        '$db = DB::connection("pgsql_platform"); $tenant = $db->table("tenants")->where("name", "Fixture Operator A")->value("id"); ' +
+            '$held = fn () => $db->table("outbox")->where("tenant_id", $tenant)->whereNull("relayed_at")->count(); $queue = Queue::connection("redis"); ' +
+            'echo $held(), "/", $queue->pendingSize("automation") + $queue->reservedSize("automation"), "/", $held();',
+    );
+}
+
 test.beforeAll(() => {
     artisan('db:seed', '--class=Database\\Seeders\\BrowserFixtureSeeder', '--force');
     artisan('db:seed', '--class=Database\\Seeders\\InboxBrowserSeeder', '--force');
+    drillTicket('open');
 });
 
 test.beforeEach(() => {
@@ -49,6 +94,7 @@ test.afterAll(() => {
     // Whatever happened above, the relay must be running for later specs
     // and the scene heals on the next seed.
     compose('start', 'relay');
+    drillTicket('closed');
     artisan('db:seed', '--class=Database\\Seeders\\InboxBrowserSeeder', '--force');
 });
 
@@ -85,21 +131,24 @@ test('FS-01 v REAL RELAY: kill the service → truth moves, the list freezes cor
     await page.getByTestId('panel-status-open').click(); // back to canon
     await expect(page.getByTestId('panel-pending-reason')).toHaveCount(0);
 
+    // Every change so far has ARRIVED in the lists: what happens after the stop is the drill's.
+    await expect.poll(onItsWay, { timeout: 60_000 }).toBe('0/0/0');
+
     // ── THE OUTAGE ────────────────────────────────────────────────────────
     compose('stop', 'relay');
 
-    // Truth changes BEHIND the dead relay: #4820 resolves directly (the
+    // Truth changes BEHIND the dead relay: #4890 resolves directly (the
     // resilience test's idiom — no inline recompute, the event queued).
     artisan(
         'tinker',
         '--execute',
-        'DB::connection("pgsql_platform")->table("tickets")->where("number", 4820)->update(["status" => "resolved"]); ' +
-            '$t = DB::connection("pgsql_platform")->table("tickets")->where("number", 4820)->first(["id","tenant_id","conversation_id"]); ' +
+        'DB::connection("pgsql_platform")->table("tickets")->where("number", 4890)->update(["status" => "resolved"]); ' +
+            '$t = DB::connection("pgsql_platform")->table("tickets")->where("number", 4890)->first(["id","tenant_id","conversation_id"]); ' +
             'DB::connection("pgsql_platform")->table("outbox")->insert(["id" => (string) Str::uuid7(), "tenant_id" => $t->tenant_id, "event_id" => (string) Str::uuid7(), "name" => "ticket.status_changed", "schema_version" => 1, "payload" => json_encode(["tenant_id" => $t->tenant_id, "ticket_id" => $t->id, "conversation_id" => $t->conversation_id, "old_status" => "open", "new_status" => "resolved", "actor_type" => "system", "actor_id" => null]), "correlation_id" => (string) Str::uuid7(), "occurred_at" => DB::raw("clock_timestamp()")]); ' +
             'echo "truth moved";',
     );
 
-    // THE FREEZE: the Yonas row stays in My Open — a full refetch (view
+    // THE FREEZE: the drill ticket's row stays in My Open — a full refetch (view
     // switch there and back) still serves the FROZEN projection, because
     // the projector never saw the event. Correct-as-of, not fabricated.
     //
@@ -118,10 +167,10 @@ test('FS-01 v REAL RELAY: kill the service → truth moves, the list freezes cor
     await expect
         .poll(async () => await page.evaluate(() => window.__inboxList.state().viewKey))
         .toBe('my_open');
-    const yonasRow = page.locator('[data-ticket]', { hasText: 'Yonas Tesfaye' });
-    await expect(yonasRow).toBeVisible();
+    const drillRow = page.locator('[data-ticket]', { hasText: DRILL_PLAYER });
+    await expect(drillRow).toBeVisible();
     await page.waitForTimeout(8_000); // the world keeps not-changing
-    await expect(yonasRow).toBeVisible();
+    await expect(drillRow).toBeVisible();
 
     // THE BANNER: staleness crosses 30 s with pending work; the next
     // heartbeat (30 s cadence) carries it up. Budget: threshold + cadence.
@@ -139,7 +188,7 @@ test('FS-01 v REAL RELAY: kill the service → truth moves, the list freezes cor
                 await page.keyboard.press('u');
                 await page.keyboard.press('g');
                 await page.keyboard.press('m');
-                return await yonasRow.count();
+                return await drillRow.count();
             },
             { timeout: 30_000, intervals: [2_000] },
         )
