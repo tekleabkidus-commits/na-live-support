@@ -1294,14 +1294,17 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
 **Now**
 - `RlsSession` never starts a write of the tenant inside a running one on the same connection. When the framework
   makes a lost connection again in the middle of that write, it repeats the same statement on the new connection.
-- **When the tenant cannot be written, the session keeps no other company.** A lost connection (the framework's own
+- **When the tenant cannot be written (outside a transaction), the session keeps no other company.** A lost connection (the framework's own
   question decides) is dropped, and the next query makes a new one through `ConnectionEstablished`, where the tenant of the
   running work is put back. A connection that lives is kept, with its advisory locks, and is emptied: row level security
   refuses each read (22P02) until the next good write. If it cannot be emptied, it is dropped too.
-- **After a transaction** (commit, rollback, or a savepoint) the company that was wanted last is written once more before
+- **After a transaction** (commit, rollback, or a savepoint) the company that is bound then is written once more before
   the next question. This costs one statement, only after a transaction in which the tenant was written.
+- **The doors into another company** (`RunsWithinTenant`, the job middleware, provisioning) put the context and the session back
+  however they end, also when they could not be entered (2026-12-30).
 - **Web workers:** the connection listener and the clean-up at the end of a request ask the application that serves the
-  request (Octane's clone), and one `RlsSession` serves the whole process.
+  request (Octane's clone), and one `RlsSession` serves the whole process. The clean-up also runs when Octane reports a worker
+  error instead of the end of the request (2026-12-30).
 - While the database is away, the caller gets one `QueryException` with the connection error inside. It is the error of
   the attempt to connect again, not the first "connection lost" error (the framework has let go of that one).
 
@@ -1314,10 +1317,13 @@ six conditions in the fix, removed alone, turns a test red. Output: `docs/eviden
   its own company, inside a transaction too; on one worker no request hands its company to the next.
 - `tests/Integration/TenantWriteFailsUnderALockTest.php` (22): a write that fails on a living or a lost connection, scheduled
   sweeps and a customer merge that keep their lock, the end of a transaction in all its ways, the number of statements.
-- `tests/Isolation/TenantDoorsAgreeTest.php` (9): inside and after each door the context and the session name the same company.
+- `tests/Isolation/TenantDoorsAgreeTest.php` (9): for the doors and cases it runs, the context and the session name the same company.
 - 18 of these 37 tests are red on the code before; the other 19 hold what was right already. Rules removed alone turned a
   test red, except the clean-up line that asks the serving application: no test needs it.
 - By reading, not by a test of its own: the scheduler.
+- Added 2026-12-30, 19 tests: `TenantDoorsAgreeTest` (16 more: each door and `runFor()`, with a transaction that is broken before or by the
+  work), `OctaneWorkerTenantTest` (2 more, the worker error) and `TenantWriteFailsUnderALockTest` (1 more: the error of the write after a
+  transaction reaches the caller). 13 of them are red on the code before.
 
 **Numbers** (joined with main `8c593088`): full suite (GitHub Stage 3's command, every folder, run alone): 3044 run against
 3044 listed; 3031 passed, 13 skipped, 0 failed. `make gates` (alone): 17 of 17. PHPStan: no errors. Pint: pass. Then joined with
@@ -1326,8 +1332,33 @@ main `66ffa99f`: isolation and integration 283 passed, 4 skipped; routing, org, 
 
 **KNOWN LIMITS**
 - A query made while the database is away fails; it is not repeated.
-- Session-level advisory locks are gone when a connection is lost, as with every PostgreSQL client.
+- Session-level advisory locks are gone when a connection is lost, as with every PostgreSQL client. Four long runs ask for theirs again:
+  see "A LONG RUN KEEPS ITS LOCK".
 - A tenant written past `RlsSession`, or a query sent straight to PDO, is not covered. `app/` does neither for company data.
+
+## A LONG RUN KEEPS ITS LOCK, OR IT ENDS (2026-12-30; Doc 04 FR-15/T-02, CLAUDE.md C-09; ADR 0024; not a document close-out)
+
+**Now**
+- **A database lock of a run ends with its database session.** `App\Support\Operations\SessionLock` remembers the session that has the lock.
+  When the framework made a new session, the lock is asked for again. The run has it again: it goes on. Another run has it: this run ends with
+  a warning in the log (`scheduler.lock_lost`, `messaging.lanes.lock_lost`) and exit code 1.
+- **Four runs do this:** `telegram:window-sweep`, `telegram:health-poll` and `sms:circuit-probe` before each company; `lanes:work` before each
+  lane, and at least every ten seconds when there is nothing to send. `lanes:supervise` starts a new worker for one that ended.
+- **A worker takes out of a lane the reply it decided on, by its id** (`OutboundLanes::remove`, `moveToTail`), in one step, and never whatever
+  is in front. So the order of FR-15 does not rest on the lock alone. That a reply is sent once rests on the step to `sending`, as before.
+
+- **A request to stop is not missed.** PHP before 8.4.27 forgets a signal that arrives while a call is failing, for example while the
+  database is away. `lanes:supervise`, `lanes:work` and `outbox:relay` now collect the signal themselves between two steps
+  (`App\Console\Concerns\StopsWhenAsked`), so a deployment does not have to end them the hard way.
+
+**Proven.** `LaneTwoWorkersTest` (5), `LaneLockAskedAgainTest` (3, real processes and the real supervisor), `LockAskedAgainTest` (9).
+Of these 17, 13 are red on the code from before. `StopIsNeverLostTest` (4, the real programs and a database that hangs up): 3 are red on the
+code from before with the signal extension of PHP 8.4.26, all green now, with that one and with 8.4.29. Twelve rules were broken on purpose, one at a time; each time a test turned red.
+The whole server suite (`pest --exclude-group=soak`), joined with main `91d04936`: 3340 listed, 3340 run, 3328 passed, 12 skipped by their own rules, 0 failed. `make gates`: 17 of 17. PHPStan: no errors. Pint: pass.
+
+**Known limits**
+- The lock is looked at before a company or a lane, not before every query. A session that is replaced in the middle of one is noticed at the next.
+- Horizon and `queue:work` are programs of the framework and collect their signals in its way. For them the repair is PHP 8.4.27 or newer.
 
 ## FIRST LIVE DAY — A PARTITION HOLDS NO WRITE RIGHT THAT ITS PARENT LACKS (2026-12-29; CLAUDE.md N-01, Doc 01 C-12; not a document close-out)
 
@@ -1746,7 +1777,8 @@ error is kept, except for errors about a value (SQLSTATE class 22), where it is 
 - **Nine commands run alone** (`App\Support\Operations\RunsAlone`): `automation:schedule-sweep`, `routing:rescue-sweep`, `sla:timers-sweep`,
   `sms:circuit-probe`, `sms:release-held`, `sms:sweep-expired`, `sms:sweep-queued-ttl`, `telegram:health-poll`, `telegram:window-sweep`. They
   take a database lock that ends with their process, as `lanes:work` does, on the same connection (`pgsql`), with keys of their own. A second
-  run ends at once, without an error, with one line in the log (`scheduler.already_running`). This also counts for a run by hand. Only
+  run ends at once, without an error, with one line in the log (`scheduler.already_running`). What happens when the database session is
+  replaced during a run is in "A LONG RUN KEEPS ITS LOCK". This also counts for a run by hand. Only
   `sla:timers-sweep --rebuild`, the repair by hand, is never skipped.
 - For the other commands `routes/console.php` says in one line each why two runs at once do no harm.
 

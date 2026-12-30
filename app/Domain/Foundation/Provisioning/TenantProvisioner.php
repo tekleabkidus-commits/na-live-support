@@ -407,10 +407,11 @@ final class TenantProvisioner
         $previous = $this->context->tenantIdOrNull();
 
         $this->context->clear();
-        $this->context->bind($tenantId, ResolutionSource::QueuedJob);
-        $this->rls->set($tenantId);
 
         try {
+            $this->context->bind($tenantId, ResolutionSource::QueuedJob);
+            $this->rls->set($tenantId);
+
             return $callback();
         } finally {
             $this->context->clear();
