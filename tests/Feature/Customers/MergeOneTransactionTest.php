@@ -6,6 +6,7 @@ use App\Domain\Conversations\Adapters\InboundSender;
 use App\Domain\Conversations\Adapters\NormalizedInbound;
 use App\Domain\Conversations\Inbound\InboundPersister;
 use App\Domain\Conversations\Messages\MessageKind;
+use App\Domain\Customers\Identity\UnlinkIdentity;
 use App\Domain\Customers\Merge\CustomerMerge;
 use App\Domain\Customers\Merge\MergeNotDone;
 use App\Domain\Customers\Merge\UnmergeCustomer;
@@ -770,4 +771,206 @@ it('a deadlock while a message is stored: it is tried again, and there is one me
     } finally {
         endScene($s);
     }
+});
+
+/**
+ * ADR 0044 — what holds for the merge holds for its undo and for an unlink.
+ *
+ * @return array{0: Closure(): mixed, 1: Closure(): bool} the act, and whether somebody else sees it done
+ */
+function separation(object $s, string $act): array
+{
+    $look = DB::connection('pgsql_platform');
+    if ($act === 'undo') {
+        $snapshot = oneMerge($s);
+
+        return [fn () => app(UnmergeCustomer::class)->undo($snapshot, 'fixture: two people', $s->actor),
+            fn (): bool => $look->table('customer_merge_snapshots')->where('id', $snapshot)->value('undone_at') !== null];
+    }
+    $identity = (string) $look->table('customer_identities')->where('tenant_id', $s->tenant)->value('id');
+
+    return [fn () => app(UnlinkIdentity::class)->unlink($identity, 'fixture: a shared account', $s->actor),
+        fn (): bool => $look->table('customer_identities')->where('id', $identity)->value('customer_id') !== $s->b];
+}
+
+/** End our own session at the first COMMIT; with $saved the database has saved it before, and nobody tells us. */
+function loseTheCommit(bool $saved, bool &$lost): void
+{
+    Event::listen(TransactionCommitting::class, function (TransactionCommitting $event) use ($saved, &$lost): void {
+        if (! $lost && $event->connection->getName() === 'pgsql') {
+            $lost = true;
+            $pdo = DB::connection()->getPdo();
+            $session = $pdo->query('SELECT pg_backend_pid()')->fetchColumn();
+            if ($saved) {
+                $pdo->commit();
+            }
+            DB::connection('pgsql_second')->select('SELECT pg_terminate_backend(?, 5000)', [$session]);
+        }
+    });
+}
+
+it('when the answer to the COMMIT of an undo or an unlink is lost, what is saved is reported as done, also after a deadlock at the look', function (string $act, int $deadlocks): void {
+    $s = oneMergeScene();
+    try {
+        [$run, $done] = separation($s, $act);
+        $lost = false;
+        loseTheCommit(true, $lost);
+        DB::connection()->beforeExecuting(function (string $sql) use (&$lost, &$deadlocks): void {
+            if ($lost && $deadlocks > 0 && preg_match('/for share/i', $sql) === 1) {
+                $deadlocks--;
+                DB::unprepared("DO $$ BEGIN RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01'; END $$");
+            }
+        });
+
+        $answer = $run();
+
+        expect($lost)->toBeTrue()->and($deadlocks)->toBe(0)->and($done())->toBeTrue();
+        if ($act === 'unlink') {
+            expect($answer)->toMatchArray(['moved_conversations' => 1, 'moved_tickets' => 1])
+                ->and(seenFromOutside($s)['chats'][$s->chat])->toBe($answer['new_customer_id']);
+        }
+    } finally {
+        endScene($s);
+    }
+})->with(['undo', 'unlink'])->with([0, 2]);
+
+it('when the connection ends just before the COMMIT of an undo or an unlink, nothing is saved and it says so', function (string $act): void {
+    $s = oneMergeScene();
+    try {
+        [$run, $done] = separation($s, $act);
+        $before = seenFromOutside($s);
+        $lost = false;
+        loseTheCommit(false, $lost);
+
+        expect($run)->toThrow(MergeNotDone::class);
+        expect($lost)->toBeTrue()->and($done())->toBeFalse()->and(seenFromOutside($s))->toBe($before);
+    } finally {
+        endScene($s);
+    }
+})->with(['undo', 'unlink']);
+
+it('an undo and an unlink have the time limits of a merge, and the connection has its former ones afterwards', function (string $act): void {
+    $s = oneMergeScene();
+    try {
+        [$run, $done] = separation($s, $act);
+        $before = sessionLimits();
+        $during = null;
+        $looking = false;
+        DB::connection()->beforeExecuting(function (string $sql) use (&$during, &$looking): void {
+            if ($during === null && ! $looking && str_contains($sql, 'insert into "audit_log"')) {
+                $looking = true;
+                $during = sessionLimits();
+            }
+        });
+
+        $run();
+
+        expect($during)->toBe(['lock_timeout' => '500ms', 'statement_timeout' => '5s', 'transaction_timeout' => '5s'])
+            ->and(sessionLimits())->toBe($before)->and($done())->toBeTrue();
+    } finally {
+        endScene($s);
+    }
+})->with(['undo', 'unlink']);
+
+it('a chat that somebody holds for too long: the undo and the unlink give up, and nothing has changed', function (string $act): void {
+    $s = oneMergeScene();
+    try {
+        [$run] = separation($s, $act);
+        $before = seenFromOutside($s);
+        config(['database.connections.pgsql_holder' => config('database.connections.pgsql_platform')]);
+        DB::connection('pgsql_holder')->beginTransaction();
+        DB::connection('pgsql_holder')->select('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [$s->chat]);
+        DB::statement("SET statement_timeout = '8s'"); // so that a wait without a limit ends the test and not the suite
+
+        expect($run)->toThrow(MergeNotDone::class);
+
+        DB::connection('pgsql_holder')->rollBack();
+        expect(seenFromOutside($s))->toBe($before);
+    } finally {
+        DB::statement('RESET statement_timeout');
+        DB::purge('pgsql_holder');
+        endScene($s);
+    }
+})->with(['undo', 'unlink']);
+
+it('somebody has the profile and then wants its chat: the undo and the unlink wait for them, no deadlock', function (string $act): void {
+    $s = oneMergeScene();
+    try {
+        [$run, $done] = separation($s, $act);
+        $holder = seenFromOutside($s)['chats'][$s->chat];
+        $other = inAnotherProcess($s, 'profile then chat', ['customer' => $holder, 'chat' => $s->chat, 'stand_after_sql' => 'update "customers"', 'until' => 'somebody waits']);
+        $other->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'standing'));
+        $taken = 0;
+        Event::listen(TransactionRolledBack::class, function (TransactionRolledBack $event) use (&$taken): void {
+            $taken += (int) ($event->connection->getName() === 'pgsql');
+        });
+
+        $run();
+
+        expect(itsAnswer($other))->toBe(['id' => '1', 'waited' => true])
+            ->and($taken)->toBe(0, 'the database had to end this one first')->and($done())->toBeTrue();
+    } finally {
+        endScene($s);
+    }
+})->with(['undo', 'unlink']);
+
+it('Doc 08 AC-04: a ticket that is made while the chat moves goes to the new profile, and the answer counts what was moved', function (): void {
+    $s = oneMergeScene();
+    try {
+        [$run] = separation($s, 'unlink');
+        $ticket = null;
+        $savedBefore = false;
+        DB::connection()->beforeExecuting(function (string $sql) use ($s, &$ticket, &$savedBefore): void {
+            if ($ticket === null && str_contains($sql, 'insert into "customers"')) {
+                $ticket = inAnotherProcess($s, 'ticket', ['chat' => $s->chat]);
+                while ($ticket->isRunning() && ! somebodyWaits()) {
+                    // until it is saved, or waits for us
+                }
+                $savedBefore = ! $ticket->isRunning();
+            }
+        });
+
+        $moved = $run();
+
+        $made = itsAnswer($ticket);
+        $new = $moved['new_customer_id'];
+        $tickets = seenFromOutside($s)['tickets'];
+        expect($made)->toHaveKey('id')
+            ->and($tickets)->toHaveCount(2)
+            ->and(array_values(array_unique($tickets)))->toBe([$new])
+            ->and($moved['moved_tickets'])->toBe($savedBefore ? 2 : 1);
+    } finally {
+        endScene($s);
+    }
+});
+
+it('a second click on unlink, while the first one is being saved, makes no further profile', function (): void {
+    legacyIdentityShapeEnforce();
+    $tenant = createTenant();
+    activateTenant($tenant);
+    $a = enforcedCustomer($tenant->identifier(), '2026-05-01 10:00:00+00');
+    $actor = ticketActor(['customers.identity.unlink']);
+    DB::table('customer_identities')->insert([
+        'id' => $identity = (string) new UuidV7, 'tenant_id' => $tenant->identifier(), 'customer_id' => $a, 'channel' => 'telegram', 'external_user_id' => 'user-a',
+        'type' => 'telegram', 'value' => 'user-a', 'source' => 'channel_auto', 'metadata' => '{}', 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    $first = null;
+    $looks = 0;
+    DB::connection()->beforeExecuting(function (string $sql) use ($identity, $actor, &$first, &$looks): void {
+        // The door has looked once and found it here; before anything looks again, the first click is saved.
+        $looks += (int) str_contains($sql, 'from "customer_identities" where "id"');
+        if ($first === null && $looks > 0 && ($looks === 2 || str_contains($sql, 'pg_try_advisory_lock'))) {
+            $first = [];
+            $first = app(UnlinkIdentity::class)->unlink($identity, 'fixture: the first click', $actor->identifier());
+        }
+    });
+
+    $this->actingAs($actor, 'staff')
+        ->postJson("https://localhost/api/staff/customers/{$a}/identities/{$identity}/unlink", ['reason' => 'fixture: the second click', 'confirm' => 'UNLINK'])
+        ->assertStatus(422)->assertJsonPath('detail', __('customers.merge.running'));
+
+    bindTenant($tenant);
+    expect($first)->toHaveKey('new_customer_id')
+        ->and(DB::table('customers')->count())->toBe(2)
+        ->and(DB::table('customer_identities')->where('id', $identity)->value('customer_id'))->toBe($first['new_customer_id']);
 });

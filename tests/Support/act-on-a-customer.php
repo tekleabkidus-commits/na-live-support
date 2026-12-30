@@ -16,6 +16,7 @@ use App\Domain\Conversations\Adapters\NormalizedInbound;
 use App\Domain\Conversations\Inbound\InboundPersister;
 use App\Domain\Conversations\Messages\MessageKind;
 use App\Domain\Customers\Identity\IdentityResolution;
+use App\Domain\Customers\Identity\UnlinkIdentity;
 use App\Domain\Customers\Merge\CustomerMerge;
 use App\Domain\Customers\Rg\RgFlagService;
 use App\Domain\Routing\Pipeline\RoutingPipeline;
@@ -85,9 +86,15 @@ try {
 
             return ['id' => (string) DB::table('conversations')->where('id', $in['chat'])->update(['updated_at' => now()])];
         }),
+        'profile then chat' => DB::transaction(static function () use ($in): array {
+            DB::table('customers')->where('id', $in['customer'])->update(['updated_at' => now()]);
+
+            return ['id' => (string) DB::table('conversations')->where('id', $in['chat'])->update(['updated_at' => now()])];
+        }),
         'flag' => ['id' => app(RgFlagService::class)->set($in['customer'], 'fixture: asked for a limit', 'staff', $in['actor'])],
         'merge' => ['id' => app(CustomerMerge::class)->execute($in['survivor'], $in['merged'], [], 'fixture: second process', $in['actor'],
             static fn (string $chunk) => $chunk === ($in['stand_at'] ?? '') ? $stand() : null)],
+        'unlink' => ['id' => app(UnlinkIdentity::class)->unlink($in['identity'], 'fixture: second process', $in['actor'])['new_customer_id']],
         'message' => (static function () use ($in): array {
             $sender = new InboundSender(externalUserId: $in['user'], display: $in['name'] ?? 'Fixture', username: null);
             $inbound = new NormalizedInbound($in['user'], 'ext-'.uniqid(), $sender, MessageKind::Text, 'fixture', [], null, [], CarbonImmutable::now('UTC'), uniqid());

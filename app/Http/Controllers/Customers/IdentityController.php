@@ -109,7 +109,7 @@ final class IdentityController
         /** @var User $actor */
         $actor = $request->user();
 
-        $moved = $unlinker->unlink($identityId, $input['reason'], $actor->identifier());
+        $moved = $unlinker->unlink($identityId, $input['reason'], $actor->identifier(), $customerId);
 
         return new JsonResponse(['ok' => true] + $moved);
     }
