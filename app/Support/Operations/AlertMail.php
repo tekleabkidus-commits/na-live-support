@@ -66,10 +66,22 @@ final class AlertMail
         ]);
     }
 
+    /** Somebody wants to see that an alert arrives (`ops:doctor --test-alert`). */
+    public function test(string $address): void
+    {
+        $this->send($address, 'test', [$this->say('test_intro')]);
+    }
+
+    /** False when emails are only written into the log. */
+    public function canLeave(): bool
+    {
+        return config('mail.default') !== 'log';
+    }
+
     /** @param list<string> $parts */
     private function send(string $address, string $kind, array $parts): void
     {
-        if (config('mail.default') === 'log') {
+        if (! $this->canLeave()) {
             throw new RuntimeException('MAIL_MAILER is "log", so no email leaves'); // and nobody was told
         }
 

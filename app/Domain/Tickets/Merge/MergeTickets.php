@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Domain\Tickets\Merge;
 
 use App\Domain\Tickets\Followers\TicketFollowers;
+use App\Domain\Tickets\Guards\Move;
+use App\Domain\Tickets\Guards\MoveGuard;
 use App\Domain\Tickets\Storage\TicketScope;
 use App\Domain\Tickets\Tags\TicketTags;
 use App\Domain\Tickets\Transitions\TicketStatus;
@@ -68,6 +70,7 @@ final class MergeTickets
         private readonly CapabilityMapProvider $verdicts,
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
+        private readonly MoveGuard $guard,
     ) {}
 
     /**
@@ -170,6 +173,11 @@ final class MergeTickets
                 'the tickets belong to different customers; merge the customers first (Doc 08), then the tickets (SEC-06).',
             );
         }
+
+        // N-11 / Doc 11 BR-02: a merge closes the SOURCE into the target — the one guard decides whether
+        // this source may leave where it sits (TicketNotActionable: one neutral answer, no reason).
+        $targetQueue = $target->getAttribute('queue_id');
+        $this->guard->permit($source, Move::Merge, null, is_string($targetQueue) ? $targetQueue : null);
 
         if (in_array($source->identifier(), $targetChain, true)) {
             throw new TransitionRefused('merge_cycle', 'this merge would make the merged_into chain circular — EC-03\'s transitive resolution requires it stays a chain (A-13).');

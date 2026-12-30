@@ -132,6 +132,50 @@ person" mark on the list row.
 **Limits:** after a short fault up to 3 tickets per run stay parked until a person or a ticket event moves them; they
 are visible in their queue and in Unassigned. The accepted limits of the pass-over design are in ADR 0036.
 
+## LAUNCH PREP — ONE GUARD BEHIND EVERY DOOR THAT MOVES A TICKET (2026-12-29; CLAUDE.md N-11, Doc 11 BR-02/FR-08 step 2/SEC-06/FR-18, Doc 06 FR-15/FR-16/FR-20/FR-22/FR-25, Doc 12 FR-03, Doc 08 BR-03; ADR 0038; not a document close-out)
+
+**What it does.** Doc 11 BR-02: responsible-gambling (RG) routing is final; the one exception is an individual manual
+reassign by RG-permitted staff, audited. A ticket's queue, department and holder are written by several operations.
+Now each of them names its act (`Move`) and asks ONE guard (`MoveGuard`, bound to `RgGuard`) before it writes; the one
+queue writer (`PlaceInQueue`) asks too.
+
+- Doors that ask: transfer (staff and rule), assign to another person, supervisor reassign, group assign / transfer /
+  resolve / close, merge, spam (single and group), claim and "a reply is a claim", the two delete wizards and their
+  chunked mover, the routing run and the engine-error park.
+- A refusal names no reason (Doc 08 BR-03): `409 operation_refused` with one sentence (en + am) at the HTTP doors, the
+  same body for every case; `operation_refused` per item in a group action; `failed` for a rule action. A ticket
+  outside the person's scope stays a 404.
+- A group action names its own moves, so the single reassign's exception does not reach it.
+- A refused claim never loses the reply it came with.
+- Delete wizards: every ticket lying in a deleted RG queue goes to the replacement RG queue and nowhere else,
+  whatever department it carries; a ticket of a deleted department that lies in an RG queue which is not deleted
+  keeps its queue and gets only the new department (if it loses its holder it waits again in that RG queue, at the
+  place its own waiting time gives it); the wizard always ends for the person (a stopped state and one
+  general sentence, en + am).
+- The guard answers last: a door's own refusals (permission, status) read the same for every ticket.
+- A rule action that sets the status to spam asks the guard, as the staff door does.
+- An auto-close timer (Doc 06 FR-07) leaves the candidate list only after the commit, and only if it is still the same
+  timer; an act that is undone keeps it.
+- An RG intake that meets no active `is_rg` queue is written down: record step, audit row `routing.rg_queue_missing`,
+  one error log line with a fixed code.
+- `tests/Security/MoveGuardSweepTest.php` reads the source: every writer of a ticket's holder, department or merge
+  target is on a short list, and every guarded door contains the guard call.
+- Three rulings are **interim** (merge, spam, group resolve/close): each is one condition in `RgGuard`.
+  Further cases are decided separately (owner questions 24 to 26, 28).
+
+**Proven (run in this session, on the state joined with main 8297ee17).** Each guard test was seen red first, with the
+guard switched to "permits everything" (55 failed, 77 passed) or against the code before the repair (the list is in the
+pull request text). Every test that GitHub's Stage 3 command runs (`pest --exclude-group=soak`): **3,128 passed, 14
+skipped, 0 failed** = 3,142 run, 3,142 listed; `pest --list-tests` shows 3,145 with the 3 soak tests. To save time the
+run was split into four parts at the same time, each with its own Postgres and Redis, and the timing tests alone after
+them; the parts were checked against the full list, each test exactly once. PHPStan (max): no errors. Pint: clean.
+Gates: **17 of 17** (15 in the container; the two bundle gates on the host after a build). No gate file changed.
+
+**Browser:** `restructure-wizard.spec.ts` was run here against the local stack: 5 passed.
+**Not run here:** the rest of the browser battery and the 3 soak tests.
+
+**Not built here:** a database-level check (ADR 0039 reserved, its own later change).
+
 ## TELEGRAM-ONLY MVP LAUNCH — THE FIVE LAUNCH FIXES (2026-12-27)
 
 **Owner ruling:** go live with Telegram only. Docs 15–17 are paused. The full browser battery and
@@ -629,6 +673,27 @@ on a server that starts fresh for every request and could not see it. The link i
 (`ShareTelegramNav`), a server test repeats what Octane does, and `telegram-screens` + `structure-admin` pass 36/36
 against a real Octane worker.
 
+## LAUNCH PREP — ONE ANSWER FOR "NOT FOUND" (2026-12-29; Doc 01 SEC-06, T-07; CLAUDE.md C-04, C-10; not a document close-out)
+
+Unknown ids answer in one form and are counted.
+
+- **One form:** when something is not found, a caller that reads JSON gets the C-04 form with the code `resource_not_found`
+  and the fixed text "not found" (`app/Support/Problem/NotFoundAnswer.php`). A person who opens a page keeps the normal
+  "not found" page.
+- **Counted once:** a 404 on an address with an id writes one log line with the metric `security.cross_tenant_probe`, the
+  company, the trace id of the answer and the name of the route, never the id (`NotFoundCounter.php`, called by
+  `ResolveTenant`, so no route can forget it). It looks nothing up. When the line cannot be written, the answer stays the same.
+- **Every address is asked:** `tests/Isolation/NotFoundDoorsTest.php` walks over all routes with a value in the address, also
+  those of the website chat. A new route that answers something else has to be named there with its reason.
+
+**Not done, by name.** The 11 inbox, routing and copilot controllers still write their line by hand and are skipped by the
+counter; moving them over is a later step. 18 workflow and organization addresses say "unknown" with 422 for every id they
+do not find, and 16 answer with an empty list, a zero or "unknown"; they keep their answer and are not counted. The addresses
+that check the body first are asked without a body in the walk. Response times are not measured in a test: such a test fails by
+chance. The number of database queries is compared instead.
+
+Evidence: `docs/evidence/not-found-answers/`.
+
 ## LAUNCH PREP — "A NEW VERSION IS HERE" FOLLOWS THE BUILT PAGE FILES (2026-12-29; Doc 07 FR-30)
 
 The build id is `APP_BUILD_ID` when that is set, else a hash of the built page files, else "dev" (`App\Support\BuildId`, read at every
@@ -890,6 +955,22 @@ Laravel Cloud were not practised. The worker's memory was measured idle only (1.
 - CLAUDE.md §3 says PostgreSQL 17 since the owner's ruling. It still says "all egress goes through the proxy" (ADR 0030).
 - A file held for good (scanner down for more than 15 minutes) is never scanned again; the customer sends it again.
 - With AI off, the first automatic answer still introduces itself as an AI (N-08), then hands over.
+
+## LAUNCH PREP — THE TEST REGISTER SAYS WHAT EACH TEST PROVES (2026-12-29; register and documents only; Doc 19 FR-02, CLAUDE.md §2)
+
+`registries/traceability.yaml` was read again against the tests, row by row. No test and no product code changed.
+
+- **18 rows** go from `covered` to `partial`. Each now says what is covered, and what is recorded as not yet covered.
+- **2 new rows:** Doc 01 SEC-06 (an id of another company answers like an id that does not exist) and Doc 06 BR-01 (tickets
+  are never deleted), both `partial`.
+- **Four rows stay `covered`** with a note (Doc 01 AC-02 and T-05, Doc 02 SEC-08, Doc 14 AC-05). Doc 01 AC-01 names four more tests.
+- **Doc 14 AC-07** no longer names a measured difference. The drill measures first-try timing; the reserve is proven in
+  `TokenBucketTest`; the broadcast load of the drill is recorded as not yet representative.
+- **Doc 17 has no row yet.** Its first row would ask for all ten of its criteria, and the document is not started. What exists
+  today: the application cannot change or delete an audit entry (`tests/Isolation/GrantPhysicsTest.php`). The hash chain of
+  AC-03 is not built.
+
+Four rows are looked at again after open work is merged: Doc 07 AC-04 and AC-09, Doc 11 AC-01, and a row for CLAUDE.md N-11.
 
 ## FIRST LIVE DAY — THE REPLY CLOCKS STOP WHEN AN AGENT ANSWERS (2026-12-28; Doc 12 FR-09, Doc 06 FR-24, Doc 07 FR-21; not a document close-out)
 
@@ -1283,6 +1364,23 @@ the end. The whole server suite after the last change (`pest --exclude-group=soa
 - One line speaks for all companies: while it is open, a second company with the same fault gives no second email (a newer parked message does, and so do many more lost replies or chats without a ticket).
 - **The details in the emails are in English only,** and the Amharic part says so. Only the sentences about Telegram errors are in both.
 - The Amharic text of the email needs a check by a native speaker.
+
+## A TEST ALERT THAT STOPS NOTHING (2026-12-29; Doc 18 NFR-03, ADR 0026; not a document close-out)
+
+**Now.** `php artisan ops:doctor --test-alert` asks the next scheduled run for one test email. It sends nothing itself: only a run of the scheduler shows that
+the alerts of the scheduler arrive. That run sends it last, by the same path and to the same address (`OPS_ALERT_EMAIL`) as a real alert.
+- The note for it holds no company data and is gone after 10 minutes. While one waits, a second one is refused. The next time somebody asks, the command says
+  how the last one of that day ended: no run took it, the mail server has not confirmed it, or it was handed over.
+- Nothing is remembered as told, and it is not one of the emails of the hour. With a real problem open, the real alert goes first.
+- No address, a wrong address or `MAIL_MAILER=log`: the command says so and leaves no note.
+
+**Proven.** 13 tests in `OpsAlertsTest`. The option is new, so there was no old behaviour to be red against; the tests for three faults that a review found were red first.
+Fourteen rules were broken on purpose, one at a time; each time a test turned red. On the local stack, with the real scheduler and a local mailbox: the email came
+53 seconds after it was asked for, and without a scheduler the command said so after 10 minutes. The whole server suite (`pest --exclude-group=soak`): 3,007 passed,
+14 skipped by their own rules, 0 failed; `pest --list-tests` counts 3,021. `make gates` 17/17. Output: `docs/evidence/test-alert/`.
+
+**Known limits.** One note, one try: a test email that the mail server refuses is not sent again. While a slow mail server takes the test, the next run waits, so
+a new problem can be told a minute later. Tried on the local stack only.
 
 ## FIRST LIVE DAY — THE LOG CLEANER KEEPS THE TRACE NUMBER (2026-12-29; CLAUDE.md C-14, Doc 02 SEC-08; not a document close-out)
 
@@ -3895,7 +3993,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | FR-18 | DONE | BlockingCascadeTest AC-06 (cascade + guard both; A-39 unblock) |
 | FR-19 | DONE | FilesGalleryTest (signedUrl serve half = closing row 4a; infected refused) |
 | FR-20 | DONE | DirectoryTest + customers-directory.spec (step 12: table door + search + G01–G09) |
-| FR-21 | DONE | PanelEndpointTest + customers-panel.spec AC-08 (slot fill, 12-frame pass) |
+| FR-21 | DONE | PanelEndpointTest + customers-panel.spec AC-08 (slot fill, 12-frame pass); inbox-customer-switch.spec: the Customer tab and its dot follow the chat that is open now (on a switch the tab empties at once, a late answer is ignored, a failed look-up shows an error with Retry) |
 | FR-22 | DONE | CustomerEventConsumerContractsTest + event-catalog gate (+12 closed payloads; extant-path note: the plan named "CustomerEventsTest" — the proofs live in the contracts suite + catalog gate) |
 | NFR-01 | **PARTIAL [D19]** | dev figure printed (p99 1.108 ms vs 5) — L2 formal profile bucketed |
 | NFR-02 | **PARTIAL [D19]** | saga + progress + notification built (MergeSagaTest); 40.6 ms dev round; formal 10k/500 scale bucketed |

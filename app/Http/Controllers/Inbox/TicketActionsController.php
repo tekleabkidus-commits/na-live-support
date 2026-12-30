@@ -283,6 +283,8 @@ final class TicketActionsController extends Controller
             $ticket = $this->assignment->claim($ticket, $user);
         } catch (AlreadyClaimed $race) {
             return ProblemDetails::response(ErrorCode::AlreadyClaimed, 409, $race->getMessage(), extra: ['by' => $race->by]);
+        } catch (\App\Domain\Tickets\Guards\TicketNotActionable) {
+            return ProblemDetails::response(ErrorCode::OperationRefused, 409, (string) __(ErrorCode::OperationRefused->titleI18nKey()));
         }
         $this->projector->recomputeTicket($ticket->identifier());
 
@@ -334,6 +336,9 @@ final class TicketActionsController extends Controller
             $ticket = $this->assignment->assign($ticket, $assignee, $user);
         } catch (AssigneeOutOfScope $out) {
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $out->getMessage(), errors: ['assignee_id' => ['out of scope']]);
+        } catch (\App\Domain\Tickets\Guards\TicketNotActionable) {
+            // The guard's ONE answer: calm, with no reason in it (Doc 08 BR-03). The ticket is in scope, so it is not "not found".
+            return ProblemDetails::response(ErrorCode::OperationRefused, 409, (string) __(ErrorCode::OperationRefused->titleI18nKey()));
         }
         $this->projector->recomputeTicket($ticket->identifier());
 

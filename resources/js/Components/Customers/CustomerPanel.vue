@@ -81,8 +81,13 @@ type FileItem = {
 const props = defineProps<{
     customerId: string | null;
     t: Record<string, string>;
+    /** The inbox only: which person belongs to the open chat is still being asked, or the question failed. */
+    lookup?: 'loading' | 'failed' | null;
 }>();
-const emit = defineEmits<{ (e: 'renamed', name: string): void }>();
+const emit = defineEmits<{
+    (e: 'renamed', name: string): void;
+    (e: 'look-up-again'): void;
+}>();
 
 const loading = ref(false);
 const failed = ref(false);
@@ -369,27 +374,39 @@ const filesData = computed(
             {{ announcement }}
         </div>
 
-        <p v-if="customerId === null" class="text-sm" :style="{ color: 'var(--ds-text-muted)' }">
-            {{ t.empty }}
-        </p>
         <!-- A12: static placeholders, no shimmer (§9 reduced-motion law). -->
-        <div v-else-if="loading" data-testid="panel-loading" class="space-y-2" aria-hidden="true">
+        <div
+            v-if="loading || lookup === 'loading'"
+            data-testid="panel-loading"
+            class="space-y-2"
+            aria-hidden="true"
+        >
             <div class="h-4 w-2/3 rounded" :style="{ background: 'var(--ds-border)' }"></div>
             <div class="h-3 w-1/2 rounded" :style="{ background: 'var(--ds-border)' }"></div>
             <div class="h-16 rounded" :style="{ background: 'var(--ds-border)' }"></div>
         </div>
-        <div v-else-if="failed" class="text-sm" :style="{ color: 'var(--ds-text-muted)' }">
+        <div
+            v-else-if="failed || lookup === 'failed'"
+            class="text-sm"
+            :style="{ color: 'var(--ds-text-muted)' }"
+        >
             {{ t.error }}
             <button
                 type="button"
                 class="ms-1 underline"
                 :style="{ color: 'var(--ds-accent)' }"
-                @click="load"
+                @click="lookup === 'failed' ? emit('look-up-again') : load()"
             >
                 {{ t.retry }}
             </button>
         </div>
-
+        <p
+            v-else-if="customerId === null"
+            class="text-sm"
+            :style="{ color: 'var(--ds-text-muted)' }"
+        >
+            {{ t.empty }}
+        </p>
         <div v-else-if="header" class="space-y-3 text-start">
             <!-- ── Header (A01/A13) ─────────────────────────────────── -->
             <section :aria-label="t.identities">

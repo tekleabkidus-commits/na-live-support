@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Support\Problem\NotFoundCounter;
 use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
@@ -87,7 +88,10 @@ final class ResolveTenant
         $this->rls->set($resolved->tenantId);
 
         try {
-            return $next($request);
+            $response = $next($request);
+            NotFoundCounter::count($request, $response); // C-10, while the company is still bound
+
+            return $response;
         } finally {
             // R-01/EC-01. Under Octane this connection outlives the request, so the
             // clear is not tidiness — it is the control that stops the next request
