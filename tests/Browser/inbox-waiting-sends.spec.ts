@@ -4288,6 +4288,64 @@ test('Doc 04 T-03: after a reply went out through the waiting list while the age
     await expect(page.getByTestId('previous-sent-notice')).toHaveCount(0);
 });
 
+// W-50b
+for (const how of ['by the waiting list', 'by its own late answer'] as const) {
+    test(`Doc 07 BR-01: the same words begun again after the reply went out ${how} stay in the box, also when the page learns late what the server holds`, async ({
+        page,
+        context,
+    }) => {
+        const sent = sendsOf(context);
+        const conversation = await openThread(page, THREAD);
+        await noRetryTimerFor(page);
+        const reply = `ok, once more ${how} ${RUN}`;
+        const flying: Route[] = [];
+        let hold = true;
+        await page.route(REPLY_DOOR, async (route) => {
+            if (hold) flying.push(route);
+            else await created(route);
+        });
+        const input = page.getByTestId('composer-input');
+        await input.fill(reply);
+        await page.getByTestId('composer-send').click();
+        await expect.poll(() => flying.length).toBe(1);
+        await leaveTo(page, OTHER_THREAD);
+        hold = false;
+        const before = how === 'by the waiting list' ? 2 : 1;
+        if (before === 2) await problem(flying[0] as Route, 503, 'server_error');
+        else await created(flying[0] as Route);
+        await expect.poll(() => of(sent, reply).length).toBe(before);
+        await expect.poll(() => stored(page)).toEqual([]);
+
+        // Back in the chat; the question "which draft is saved?" is answered late.
+        const asked: Route[] = [];
+        await page.route(`**/inbox/thread/${conversation}/draft`, (route) => {
+            if (route.request().method() === 'GET') asked.push(route);
+            else void route.continue();
+        });
+        await page
+            .locator('[data-ticket]', { hasText: THREAD })
+            .locator('[data-role="row-open"]')
+            .click();
+        await expect.poll(() => asked.length).toBe(1);
+        await input.fill(reply);
+        const answered = page.waitForResponse(
+            (response) =>
+                response.request().method() === 'GET' && response.url().endsWith('/draft'),
+        );
+        await (asked[0] as Route).continue();
+        await (await answered).finished();
+        await page.waitForTimeout(300);
+        await expect(input).toHaveValue(reply);
+
+        await page.getByTestId('composer-send').click();
+        await expect.poll(() => of(sent, reply).length).toBe(before + 1);
+        expect(of(sent, reply)[before]?.key).not.toBe(of(sent, reply)[0]?.key);
+        await expect(input).toHaveValue('');
+        await page.unroute(`**/inbox/thread/${conversation}/draft`);
+        await noDraftLeft(page, conversation);
+    });
+}
+
 // W-51
 test('Doc 07 BR-01: a new reply written in a box the agent had emptied is not cut either when the agent leaves before the first send is answered', async ({
     page,
