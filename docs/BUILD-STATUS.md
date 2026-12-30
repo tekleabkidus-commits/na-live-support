@@ -26,6 +26,36 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — THE CUSTOMER SEARCH AND THE SUPERVISOR PAGE FOLLOW THE VIEWER'S SCOPE (2026-12-30; Doc 03 FR-03, Doc 08 SEC-02 / AC-07 / BR-03 / BR-05, Doc 09 FR-17 / FR-20, Doc 15 SEC-05; ADR 0040 points 8 and 9; not a document close-out)
+
+```
+BUILT:        app/Domain/Customers/Search/CustomerSearch.php — every hit of the search engine is confirmed with one query
+              on the ticket rows of now; the filter for the engine stays; a merged profile is not a hit; no total.
+              app/Domain/Customers/Access/ScopedCustomer.php — condition(): the rule of the customer doors as one SQL
+              condition for lists. Doors and lists share one SQL text; the doors answer as before.
+              /admin/ai/supervisor — the RG review list and its numbers: the viewer's customers scope, from the same
+              rows, before the limit. Scope All: every flagged customer, also one with no ticket. A smaller scope: one
+              line says so, and an empty list says that it does not speak for the whole company. Alerts, QA rows and
+              the link to a conversation: the viewer's tickets scope (app/Domain/Ai/Supervisor/SentimentDetails.php).
+              Daily digest: the viewer's own. The weekly output stays company-wide.
+              Six new texts (en + am; the Amharic waits for a native review). Rulings: docs/ANSWERS-FROM-DOC-AUTHOR.md.
+              No new dependency, setting, permission key, audit action or migration.
+PROVEN:       tests/Security/CustomerSearchFollowsTicketTest.php, SupervisorPageScopeTest.php,
+              CustomerSurvivorChainTest.php: red first, then green. The survivor tests also pass on the rule before it.
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts at the same
+              time), on main dfd5f5be: 3,241 passed, 13 skipped, 0 failed = 3,254 run, the same as listed. After it
+              only one registry row and this text changed. Browser, the supervisor page only: 6 passed.
+              PHPStan (max): no errors. Pint, ESLint: clean. Gates: 17 of 17 (15 in the container; the two bundle
+              gates on the host after a build). No gate file changed.
+              Not run here: the other browser files and the 3 soak tests.
+              No existing test was changed.
+NOT DONE:     further points are decided separately.
+BLOCKERS:     none.
+RISKS:        At least one person who reviews RG flags needs the customers scope All, or a flagged customer with no
+              ticket is on nobody's list. The numbers of the list come from the newest 100 rows, as before.
+NEXT SESSION: decided by the lead session.
+```
+
 ## REPAIR — EVERY CUSTOMER DOOR READS ITS CUSTOMER THROUGH THE CUSTOMERS SCOPE (2026-12-29; Doc 03 FR-03 / T-03, C-10, Doc 08 SEC-05 / BR-05 / SEC-04 / BR-03; ADR 0040; not a document close-out)
 
 ```
