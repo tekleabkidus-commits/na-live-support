@@ -35,28 +35,34 @@ BUILT:        app/Domain/Ai/Pipeline/TicketlessSweep.php — the repair for mess
               looks at the message (also for gambling harm, beside an open ticket too) and hands over when no ticket is open.
               A ticket that ended after the message means that a person had it. Open linked work (FR-21) does not count
               as the ticket of the message.
-              app/Jobs/OutboxConsumer.php — a consumer of an event tries again at once, and then after 30 seconds.
-              app/Jobs/Tickets/TicketReopenConsumer.php — 8 tries in 55 seconds, one shortly before every try of
-              the hand-over, so that a ticket is reopened and not doubled (BR-05).
+              app/Jobs/Tickets/TicketReopenConsumer.php — 8 tries in about 10 seconds. The waits follow what real workers
+              do after they lost the database: one try stands shortly before every try of the hand-over, so that a ticket
+              is reopened and not doubled (BR-05). From its second try on the job does nothing when a ticket of the chat
+              ended after the message: a person had it. Every other consumer of an event keeps its three tries.
               No new dependency, setting, permission key, audit action, event or migration.
-PROVEN:       tests/Feature/Conversations/ReturningCustomerTest.php (44 tests), red first: 19 of 25, then 7 of 39, then 1 of 43.
-              Eight kinds of chat, each once without a loss and once through the repair, and the repair twice more.
-              31 deliberate breaks of the code each turned a test red. One more stays green: the older line that names
-              the company on a job that is sent again (the job takes the company from the context as well).
-              Real queue workers, AI off, all eight kinds: database away for 10 seconds: a person has the message after
-              11 to 38 seconds; both jobs lost: 63 to 64 seconds. One open ticket each.
-              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with
-              main 731733b3: 3,637 passed, 12 skipped, 0 failed = 3,649 run, the same number as listed.
-              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates on the
-              host after a build). No gate file changed. Not run here: the browser files and the 3 soak tests.
-              Two existing tests changed, no assertion: TicketlessSweepTest "leaves alone: …" (its ended tickets now have
-              an end time, after the message; one more title and comment follow the code), and the helper of
-              AiSwitchedOffTest (it skips the new wait before the last try).
+PROVEN:       tests/Feature/Conversations/ReturningCustomerTest.php (76 tests), red first: 19 of 25, 7 of 39, 1 of 43, then
+              9 of 76 for the tries of the jobs. Eight kinds of chat, each once without a loss, once through the repair and
+              twice more; each also after an outage of 5, 20 and 90 seconds; a person who ends the ticket or corrects a
+              transfer after an outage.
+              Real Horizon workers, the database really cut, a person at work 1 to 8 seconds after it (cuts of 3.5,
+              11 and 25 seconds, 54 chats): what the person did stays, no second ticket. Outage of 5, 20 and 90 seconds, repair on: a person
+              has the message of a customer who came back after 6, 21 and 93 to 96 seconds, one open ticket each.
+              Full suite, the command of GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
+              3b0ec25d: 3,755 passed, 12 skipped, 0 failed = 3,767 run, the same number as listed. After it, one assertion
+              was added to ReturningCustomerTest; that file and its neighbours ran again: green.
+              Deliberate breaks of the code: 31 of the repair and 7 of the reopen job's tries each turned a test red. One
+              more stays green: the older line that names the company on a job that is sent again.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two
+              bundle gates on the host after a build). No gate file changed.
+              Not run here: the browser files and the 3 soak tests.
+              One existing test file changed: TicketlessSweepTest "leaves alone: …" (its ended tickets now have
+              an end time, after the message; one more title and comment follow the code).
 NOT DONE:     nothing of this repair.
 BLOCKERS:     none.
-RISKS:        With the scheduled repair OFF, an outage longer than about 30 seconds still loses these messages.
-              When the database comes back in the seconds just before a try of the hand-over, a new ticket can stand
-              beside the ended one. A person has the message then too.
+RISKS:        With the scheduled repair OFF, an outage longer than about 10 seconds can still lose these messages.
+              A new ticket can stand beside the ended one, never two open ones, and a person has the message then too:
+              when the database comes back in the second just before a try of the hand-over, and when a try has
+              failed and a person ends the ticket in the few seconds before the next try of the hand-over.
               A message's time is the start of its transaction: a ticket resolved in the moment in which the message
               was being stored counts as "ended after it".
 ```
