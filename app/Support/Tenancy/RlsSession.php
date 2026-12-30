@@ -4,8 +4,14 @@ declare(strict_types=1);
 
 namespace App\Support\Tenancy;
 
+use Illuminate\Database\Connection;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\DetectsLostConnections;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use PDO;
+use Throwable;
+use WeakMap;
 
 /**
  * Sets and clears `app.tenant_id` on the database session (Doc 01 T-01 layer 2,
@@ -43,15 +49,42 @@ use Illuminate\Support\Facades\DB;
  * EC-01's test asserts a fresh connection sees this empty. Never "optimise" the
  * clear away because the next request will set it anyway: the window between
  * teardown and the next resolution is precisely where a leak lives.
+ *
+ * WHAT THE SESSION HOLDS WHEN A WRITE GOES WRONG (N-01; tests/Integration/TenantWriteFailsUnderALockTest):
+ *   - the connection was lost, or cannot be emptied: it is given up, and the next query puts the
+ *     company of the running work into a new session;
+ *   - the connection lives: it is kept, with its locks, and names no company until the next good write;
+ *   - inside a transaction: the company wanted last is written again when the transaction has ended,
+ *     before anything else is asked. No session goes on with the company from before.
  */
 final class RlsSession
 {
+    use DetectsLostConnections;
+
     /**
      * The RLS session variable. Named in one place because the policies in
      * database/migrations/*_enable_row_level_security.php spell the same string,
      * and tests/Isolation/RlsCoverageTest.php asserts the two agree.
      */
     public const VARIABLE = 'app.tenant_id';
+
+    /** PostgreSQL: "current transaction is aborted" */
+    private const BROKEN_TRANSACTION = '25P02';
+
+    /** @var array<int, true> connections (by object id) on which a set or clear is running */
+    private array $applying = [];
+
+    /** @var WeakMap<Connection, array{level: int, value: string}> the last write made inside a transaction */
+    private WeakMap $writtenInTransaction;
+
+    /** @var WeakMap<Connection, true> connections that ask putBackAfterTransaction() before each query */
+    private WeakMap $watched;
+
+    public function __construct()
+    {
+        $this->writtenInTransaction = new WeakMap;
+        $this->watched = new WeakMap;
+    }
 
     public function set(string $tenantId, ?ConnectionInterface $connection = null): void
     {
@@ -84,13 +117,131 @@ final class RlsSession
         return $rows[0]->value ?? null;
     }
 
+    /**
+     * Writes the value, and never starts a write inside a running one.
+     *
+     * The framework makes a lost connection again in the middle of a statement and
+     * announces the new one (ConnectionEstablished); the listener that puts the tenant
+     * back calls set() from there. When the interrupted statement IS this write, the
+     * framework runs that same statement once more on the new connection: the value
+     * lands there, and a second write from inside the first must not be started.
+     */
     private function apply(string $value, ?ConnectionInterface $connection): void
     {
         $connection ??= DB::connection();
+        $key = spl_object_id($connection);
 
-        // Bound as a parameter, never interpolated: this value arrives from
-        // resolution and interpolating it would be an injection point into the
-        // one statement that decides what every other statement can see.
-        $connection->statement(sprintf("SELECT set_config('%s', ?, false)", self::VARIABLE), [$value]);
+        // A write is running on this connection; it will be repeated on the new one.
+        if (isset($this->applying[$key])) {
+            return;
+        }
+
+        $this->applying[$key] = true;
+        if ($connection instanceof Connection) {
+            $this->remember($connection, $value);
+        }
+
+        try {
+            // Bound as a parameter, never interpolated: this value arrives from
+            // resolution and interpolating it would be an injection point into the
+            // one statement that decides what every other statement can see.
+            $connection->statement(sprintf("SELECT set_config('%s', ?, false)", self::VARIABLE), [$value]);
+        } catch (Throwable $e) {
+            // The value could not be written, and the session must not go on with the company
+            // it had before (N-01). Inside a transaction no statement works any more; there the
+            // write is made again when the transaction has ended (putBackAfterTransaction).
+            if ($connection instanceof Connection && $connection->transactionLevel() === 0 && ! $this->leavesNoOldTenant($connection, $value, $e)) {
+                $connection->disconnect();
+            }
+
+            throw $e;
+        } finally {
+            unset($this->applying[$key]);
+        }
+    }
+
+    /**
+     * PostgreSQL takes a write back when the transaction (or the savepoint) it was made in is
+     * rolled back: the session then carries the company from BEFORE. So a write inside a
+     * transaction is remembered with its level, and the connection asks before each query and
+     * before each new transaction whether that level has ended.
+     */
+    private function remember(Connection $connection, string $value): void
+    {
+        if ($connection->transactionLevel() === 0) {
+            unset($this->writtenInTransaction[$connection]);
+
+            return;
+        }
+
+        $this->writtenInTransaction[$connection] = ['level' => $connection->transactionLevel(), 'value' => $value];
+
+        if (! isset($this->watched[$connection])) {
+            $this->watched[$connection] = true;
+            $connection->beforeExecuting(function (string $query, array $bindings, Connection $connection): void {
+                $this->putBackAfterTransaction($connection);
+            });
+            $connection->beforeStartingTransaction(function (Connection $connection): void {
+                $this->putBackAfterTransaction($connection);
+            });
+        }
+    }
+
+    /**
+     * The level of the last write has ended, in whatever way (rollback, savepoint, a commit that
+     * failed): the company that was wanted last is written again, before anything else is asked.
+     */
+    private function putBackAfterTransaction(Connection $connection): void
+    {
+        $written = $this->writtenInTransaction[$connection] ?? null;
+
+        if ($written === null || $connection->transactionLevel() >= $written['level'] || isset($this->applying[spl_object_id($connection)])) {
+            return;
+        }
+
+        try {
+            $this->apply($written['value'], $connection);
+        } catch (QueryException $e) {
+            // The transaction around it is broken already, so what the caller asks now fails as well:
+            // that error is the one to show. The write is remembered for the end of that transaction.
+            if ($connection->transactionLevel() === 0 || (string) $e->getCode() !== self::BROKEN_TRANSACTION) {
+                throw $e;
+            }
+        }
+    }
+
+    /**
+     * After a failed write: is this session free of an old company?
+     *
+     * A session that lives is kept, because its locks live with it, and is emptied: row level
+     * security then refuses every read until the next good write. It is asked on the raw
+     * connection, so that the framework does not make a new one in between.
+     *
+     * False = the session is gone, was never opened, or cannot be emptied. It is then dropped;
+     * the next query makes a new one through ConnectionEstablished, where the tenant of the
+     * running work is put back. Isolation goes before the lock.
+     */
+    private function leavesNoOldTenant(Connection $connection, string $wanted, Throwable $error): bool
+    {
+        $session = $connection->getRawPdo();
+
+        // The framework's own question. A lost connection is dropped also when the framework has a
+        // new session already: that one names no company, and the next query must put it there.
+        if ($this->causedByLostConnection($error) || ! $session instanceof PDO) {
+            return false;
+        }
+
+        try {
+            $current = $session->query(sprintf("SELECT current_setting('%s', true)", self::VARIABLE));
+
+            // It carries the wanted company already: this is no old one.
+            if ($current !== false && $current->fetchColumn() === $wanted) {
+                return true;
+            }
+
+            return $session->query(sprintf("SELECT set_config('%s', '', false)", self::VARIABLE)) !== false;
+        } catch (Throwable) {
+            return false; // the error of the write itself is the one the caller gets
+        }
     }
 }
