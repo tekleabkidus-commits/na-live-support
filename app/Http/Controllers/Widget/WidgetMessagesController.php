@@ -140,7 +140,7 @@ final class WidgetMessagesController
             ->where('is_internal', false)
             ->where('quarantined', false)
             ->whereNull('deleted_at')
-            ->whereRaw("delivery_state IS DISTINCT FROM 'canceled'") // never sent; the visitor's own rows have no state
+            ->whereRaw(VisitorConversation::NOT_STOPPED)
             ->select(['id', 'created_at', 'direction', 'author_type', 'author_id', 'kind', 'body', 'media', 'delivery_state', 'edited_at', 'external_message_id', 'reply_to_message_id', 'channel_occurred_at', 'channel_meta'])
             ->orderByDesc('created_at')->orderByDesc('id')
             ->limit($pagination->limit + 1);

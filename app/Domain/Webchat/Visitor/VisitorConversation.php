@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Webchat\Visitor;
 
+use App\Domain\Ai\KillSwitch\WaitingAnswers;
 use App\Domain\Auth\Widget\WidgetVisitor;
 use App\Domain\Routing\Estimator\Estimator;
 use App\Domain\Webchat\WebchatAdapter;
@@ -24,6 +25,12 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 final class VisitorConversation
 {
+    /**
+     * Replies the visitor must not find: canceled ones were never sent, and an answer that Chatbot OFF
+     * stopped after a try (Doc 09 AC-08) did not arrive. Every other state is shown. The visitor's own rows have no state.
+     */
+    public const NOT_STOPPED = "delivery_state IS DISTINCT FROM 'canceled' AND delivery_error->>'reason' IS DISTINCT FROM '".WaitingAnswers::STOPPED."'";
+
     public const STAFF_TYPING_TTL = 6;
 
     public function __construct(
