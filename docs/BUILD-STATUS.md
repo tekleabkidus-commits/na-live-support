@@ -1044,6 +1044,23 @@ fixed word "dev"; it now expects the id of the built files. Run once by hand: a 
   after an outage, the banner is already gone, because the worker has just been at work. (3) A page that
   is opened during an outage shows the banner at its first question, after up to 30 seconds.
 
+## LAUNCH PREP — ONE WORKER AT A TIME WRITES A TICKET INTO THE LISTS (2026-12-30; Doc 07 T-01, Doc 05 EC-04, Doc 06 FR-18; not a document close-out)
+
+- **Of two workers that read a ticket at different moments, the later one also writes later.** The ticket's row
+  and all its lists are written under one lock per ticket (`ListLock`, a database session lock like the ones for
+  merges and lanes). A page is still told after the row is visible.
+- **The marks of a customer's group** ("two chats", "older chat") have one lock per customer, always taken after a
+  ticket's. Nobody holds two ticket locks, so no order of tickets can block two workers.
+- **Somebody who stops following a ticket** leaves the list under the same lock.
+- After 2 seconds without the lock the work goes on and the log warns
+  (`inbox: the list lock was not free in time`); the hourly check compares.
+- A bulk change of tags and the building of a whole list do not take this lock.
+- Tests: `tests/Feature/Inbox/OneLockPerTicketTest.php`, with a second program and its own database connection.
+  Cost of 1,000 events, one worker: 8.3 s before and 8.3 s after.
+- Run on main `a17e2cd0` joined: whole suite 3,406 listed, 3,394 passed, 12 skipped; `make gates` 17 of 17.
+  Then on main `f0e00f2c` joined: the tests of inbox, tickets, SLA, realtime, integration and isolation 868 passed,
+  4 skipped; gates 17 of 17.
+
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
 Owner ruling: go live with a Telegram-only MVP. Docs 15–17 are paused; the full browser battery and the load
