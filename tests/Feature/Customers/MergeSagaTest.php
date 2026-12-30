@@ -8,9 +8,9 @@ use Symfony\Component\Uid\UuidV7;
 
 /*
 |--------------------------------------------------------------------------
-| Doc 08 T-03/T-08/FS-02 — the chaos proof: kill between chunks →
-| compensation restores EVERYTHING; the pair is NEVER left half-merged.
-| SABOTAGE #5 disables compensation and this file goes red.
+| Doc 08 T-03/T-08/FS-02 — the chaos proof: kill between chunks → the
+| database takes EVERYTHING back; the pair is NEVER left half-merged (ADR 0044:
+| the merge is one transaction, so a failed one leaves no trace at all).
 |--------------------------------------------------------------------------
 */
 
@@ -59,10 +59,12 @@ function assertPreMergeState(string $survivor, string $merged, array $pointers):
     expect(DB::table('customers')->where('id', $merged)->value('merged_into_id'))->toBeNull()
         ->and((string) DB::table('customers')->where('id', $survivor)->value('tags'))->toBe('{vip}')
         ->and((string) DB::table('customers')->where('id', $merged)->value('tags'))->toBe('{new-account}')
-        ->and(DB::table('outbox')->where('name', 'customer.merged')->count())->toBe(0);
+        ->and(DB::table('outbox')->where('name', 'customer.merged')->count())->toBe(0)
+        ->and(DB::table('customer_merge_snapshots')->count())->toBe(0)
+        ->and(DB::table('audit_log')->where('action_key', 'like', 'customer.merge%')->count())->toBe(0);
 }
 
-it('FS-02: a crash AFTER the tickets chunk compensates back to the pre-merge state — nothing half-merged, the snapshot latched reversed, the system act audited', function (): void {
+it('FS-02: a crash AFTER the tickets chunk leaves the pre-merge state — nothing half-merged, no snapshot, no event, no audit entry', function (): void {
     [, $survivor, $merged, $pointers] = chaosScene();
     $actor = App\Models\User::factory()->create();
 
@@ -79,11 +81,9 @@ it('FS-02: a crash AFTER the tickets chunk compensates back to the pre-merge sta
     }
 
     assertPreMergeState($survivor, $merged, $pointers);
-    expect(DB::table('customer_merge_snapshots')->whereNotNull('undone_at')->count())->toBe(1)
-        ->and(DB::table('audit_log')->where('action_key', 'customer.merge_compensated')->count())->toBe(1);
 });
 
-it('FS-02: a crash after the FIRST chunk compensates identically — the restoration is idempotent over the lists', function (): void {
+it('FS-02: a crash after the FIRST chunk leaves the same state, and the merge can be done afterwards', function (): void {
     [, $survivor, $merged, $pointers] = chaosScene();
     $actor = App\Models\User::factory()->create();
 
@@ -100,7 +100,7 @@ it('FS-02: a crash after the FIRST chunk compensates identically — the restora
 
     assertPreMergeState($survivor, $merged, $pointers);
 
-    // And a RETRY (a fresh merge) succeeds cleanly after the compensation.
+    // And a RETRY (a fresh merge) succeeds cleanly.
     app(CustomerMerge::class)->execute($survivor, $merged, [], 'fixture: retry after chaos', $actor->identifier());
     expect(DB::table('customers')->where('id', $merged)->value('merged_into_id'))->toBe($survivor);
 });

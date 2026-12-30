@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\Tenancy\RlsSession;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Symfony\Component\Process\Process;
 
 require_once __DIR__.'/../Feature/Sms/PipelineSupport.php';
@@ -182,7 +183,7 @@ it('sms:release-held: a sweep that does not go on ends with the error; nothing i
     }
 });
 
-it('a merge whose tenant write fails between two chunks is undone, and a second merge beside the undo does not mix with it', function (): void {
+it('a merge whose tenant write fails between two steps leaves nothing, a second merge beside it is told the truth, and the next one works', function (): void {
     legacyIdentityShapeEnforce();
     $tenantId = createTenant()->identifier();
     [$survivor, $merged] = [enforcedCustomer($tenantId, '2026-05-01 10:00:00+00'), enforcedCustomer($tenantId, '2026-06-01 10:00:00+00')];
@@ -190,37 +191,65 @@ it('a merge whose tenant write fails between two chunks is undone, and a second 
     $conversation = anchoredConversation($tenantId, $merged, 'chat-slow');
     $ticket = rollupTicket($tenantId, $conversation, $merged, 'open');
     commitFixtures();
-    $second = null;
-    $failed = false;
+    $db = DB::connection('pgsql');
+    $look = DB::connection('pgsql_platform');
+    $another = static function () use ($tenantId, $survivor, $merged, $actor): string {
+        $run = new Process([PHP_BINARY, 'tests/Support/merge-now.php', $tenantId, $survivor, $merged, $actor], base_path(), timeout: 60);
+        $run->run();
+
+        return $run->getOutput().$run->getErrorOutput();
+    };
+    // What everybody else sees: whose the chat and its ticket are, whether the profile is merged, and the records of a merge.
+    $seen = static fn (): array => [
+        $look->table('conversations')->where('id', $conversation)->value('customer_id'),
+        $look->table('tickets')->where('id', $ticket)->value('customer_id'),
+        $look->table('customers')->where('id', $merged)->value('merged_into_id'),
+        $look->table('customer_merge_snapshots')->where('merged_id', $merged)->whereNull('undone_at')->count(),
+    ];
+    $nothing = [$merged, $merged, null, 0];
+    /** @var array<string, array{told: string, open: int, seen: array<mixed>}> $second what the merges beside it were told, and what was true then */
+    $second = [];
+    $beside = static function (string $when) use (&$second, $another, $db, $seen): void {
+        $second[$when] = ['told' => $another(), 'open' => $db->transactionLevel(), 'seen' => $seen()];
+    };
+    // The first merge has given everything back, and still holds the two profiles.
+    Event::listen(static function (Illuminate\Database\Events\TransactionRolledBack $event) use (&$second, $beside): void {
+        if ($event->connectionName === 'pgsql' && isset($second['inside']) && ! isset($second['given back'])) {
+            $beside('given back');
+        }
+    });
     try {
-        DB::listen(static function ($event) use (&$second, &$failed, $tenantId, $survivor, $merged, $actor): void {
-            if ($failed && $second === null && str_contains($event->sql, 'customer_merge_snapshots')) {
-                $second = '';
-                $run = new Process([PHP_BINARY, 'tests/Support/merge-now.php', $tenantId, $survivor, $merged, $actor], base_path(), timeout: 60);
-                $run->run();
-                $second = $run->getOutput().$run->getErrorOutput();
-            }
-        });
         $error = null;
         try {
-            app(CustomerMerge::class)->execute($survivor, $merged, [], 'fixture: same player', $actor, static function (string $chunk) use ($tenantId, &$failed): void {
+            app(CustomerMerge::class)->execute($survivor, $merged, [], 'fixture: same player', $actor, static function (string $chunk) use ($tenantId, $beside): void {
                 if ($chunk === 'conversations') {
+                    $beside('inside'); // the chat is moved, the ticket is not
                     slowTenantWriteFor($tenantId);
-                    $failed = true;
                     app(RlsSession::class)->set($tenantId);
                 }
             });
         } catch (Throwable $e) {
             $error = $e;
         }
-        $look = DB::connection('pgsql_platform');
-        $where = ['conversation' => $look->table('conversations')->where('id', $conversation)->value('customer_id') === $merged ? 'merged' : 'survivor', 'ticket' => $look->table('tickets')->where('id', $ticket)->value('customer_id') === $merged ? 'merged' : 'survivor'];
-        $told = $second === 'merged'; // what the second one was told
-        expect($error?->getMessage())->toContain('57014')
-            ->and($where)->toBe(['conversation' => 'merged', 'ticket' => 'merged'], 'the two profiles are half merged')
-            ->and($look->table('customer_merge_snapshots')->where('merged_id', $merged)->whereNull('undone_at')->count())->toBe($told ? 1 : 0)
-            ->and($told)->toBe($look->table('customers')->where('id', $merged)->value('merged_into_id') !== null, 'told merged, but not merged')
-            ->and($second)->toContain('MergeRunning');
+        dropSlowTenantWrite();
+
+        // The write failed in the middle, and nothing of the merge is there.
+        expect($error)->toBeInstanceOf(App\Domain\Customers\Merge\MergeNotDone::class)
+            ->and($error?->getPrevious()?->getMessage())->toContain('57014')->toContain('set_config')
+            ->and($seen())->toBe($nothing, 'the two profiles are half merged');
+
+        // Both others really ran at their moment, beside a merge that was not over. "Merged" would have been a lie.
+        expect(array_keys($second))->toBe(['inside', 'given back']);
+        foreach ($second as $when => $one) {
+            expect($one['told'])->toContain('MergeRunning')->not->toStartWith('merged')
+                ->and($one['seen'])->toBe($nothing, $when);
+        }
+        expect($second['inside']['open'])->toBe(1, 'the first merge was not inside its transaction')
+            ->and($second['given back']['open'])->toBe(0);
+
+        // Nothing is left that stops the next one: it says "merged", and it is.
+        expect($another())->toBe('merged')
+            ->and($seen())->toBe([$survivor, $survivor, $survivor, 1]);
     } finally {
         dropSlowTenantWrite();
         cleanupTenants([$tenantId]);
