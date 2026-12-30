@@ -1023,8 +1023,28 @@ main `66ffa99f`: isolation and integration 283 passed, 4 skipped; routing, org, 
 
 **KNOWN LIMITS**
 - A query made while the database is away fails; it is not repeated.
-- Session-level advisory locks are gone when a connection is lost, as with every PostgreSQL client.
+- Session-level advisory locks are gone when a connection is lost, as with every PostgreSQL client. Four long runs ask for theirs again:
+  see "A LONG RUN KEEPS ITS LOCK".
 - A tenant written past `RlsSession`, or a query sent straight to PDO, is not covered. `app/` does neither for company data.
+
+## A LONG RUN KEEPS ITS LOCK, OR IT ENDS (2026-12-30; Doc 04 FR-15/T-02, CLAUDE.md C-09; ADR 0024; not a document close-out)
+
+**Now**
+- **A database lock of a run ends with its database session.** `App\Support\Operations\SessionLock` remembers the session that has the lock.
+  When the framework made a new session, the lock is asked for again. The run has it again: it goes on. Another run has it: this run ends with
+  a warning in the log (`scheduler.lock_lost`, `messaging.lanes.lock_lost`) and exit code 1.
+- **Four runs do this:** `telegram:window-sweep`, `telegram:health-poll` and `sms:circuit-probe` before each company; `lanes:work` before each
+  lane, and at least every ten seconds when there is nothing to send. `lanes:supervise` starts a new worker for one that ended.
+- **A worker takes out of a lane the reply it decided on, by its id** (`OutboundLanes::remove`, `moveToTail`), in one step, and never whatever
+  is in front. So the order of FR-15 does not rest on the lock alone. That a reply is sent once rests on the step to `sending`, as before.
+
+**Proven.** `LaneTwoWorkersTest` (5), `LaneLockAskedAgainTest` (3, real processes and the real supervisor), `LockAskedAgainTest` (9).
+Of these 17, 13 are red on the code from before. Twelve rules were broken on purpose, one at a time; each time a test turned red.
+The whole server suite (`pest --exclude-group=soak`), joined with main `79020b28`: 3240 listed, 3240 run, 3228 passed, 12 skipped by their own
+rules, 0 failed. `make gates`: 17 of 17. PHPStan: no errors. Pint: pass.
+
+**Known limits**
+- The lock is looked at before a company or a lane, not before every query. A session that is replaced in the middle of one is noticed at the next.
 
 ## FIRST LIVE DAY — A PARTITION HOLDS NO WRITE RIGHT THAT ITS PARENT LACKS (2026-12-29; CLAUDE.md N-01, Doc 01 C-12; not a document close-out)
 
@@ -1443,7 +1463,8 @@ error is kept, except for errors about a value (SQLSTATE class 22), where it is 
 - **Nine commands run alone** (`App\Support\Operations\RunsAlone`): `automation:schedule-sweep`, `routing:rescue-sweep`, `sla:timers-sweep`,
   `sms:circuit-probe`, `sms:release-held`, `sms:sweep-expired`, `sms:sweep-queued-ttl`, `telegram:health-poll`, `telegram:window-sweep`. They
   take a database lock that ends with their process, as `lanes:work` does, on the same connection (`pgsql`), with keys of their own. A second
-  run ends at once, without an error, with one line in the log (`scheduler.already_running`). This also counts for a run by hand. Only
+  run ends at once, without an error, with one line in the log (`scheduler.already_running`). What happens when the database session is
+  replaced during a run is in "A LONG RUN KEEPS ITS LOCK". This also counts for a run by hand. Only
   `sla:timers-sweep --rebuild`, the repair by hand, is never skipped.
 - For the other commands `routes/console.php` says in one line each why two runs at once do no harm.
 
