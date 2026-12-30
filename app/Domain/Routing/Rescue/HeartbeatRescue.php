@@ -23,8 +23,8 @@ use Illuminate\Support\Facades\DB;
  * under DB time: the agent still away/heartbeat_lost (AgentStatus::current materializes
  * a dead heartbeat) and each ticket still assigned to them and open-family — then FLAGS
  * (`RescueFlags`, one live flag per ticket) and, with `routing.rescue.auto`, RETURNS through
- * the `SystemReturn` port (P-C6, landed 9b: Doc 06's unassignBySystem behind SystemReturnViaDoc06). A supervisor's manual return (Reassign)
- * clears the flag through the projector's `ticket.assigned` recompute.
+ * the `SystemReturn` port (P-C6, landed 9b: Doc 06's unassignBySystem behind SystemReturnViaDoc06).
+ * The flag ends when the agent is back (here), or when a supervisor acts (RescueFlags::settle, asked by the list projector).
  */
 final class HeartbeatRescue
 {
