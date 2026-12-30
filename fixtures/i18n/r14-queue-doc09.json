@@ -1,7 +1,7 @@
 {
   "doc": "Doc09",
   "spec": "R-14 native-review queue — Doc 09's machine-authored Amharic (S09 step 13 join). Destructive tier: kill-switch confirm, guardrail deletion (remove), RG template edit, config rollback — reviewed first and unsoftened. SESSION-F1 [B8] appended the fidelity screens' keys (Persona / Thresholds / Guardrails / Kill switches / Providers / Decisions / Supervisor + Copilot / composer) - machine-authored, flagged.",
-  "count": 622,
+  "count": 623,
   "destructive_count": 26,
   "entries": [
     {
@@ -668,6 +668,13 @@
       "en": "Decisions",
       "tier": "standard",
       "status": "machine-authored (SESSION-F1 [B8]), awaiting native review"
+    },
+    {
+      "key": "ai.backoffice.decisions_scoped",
+      "am": "እዚህ የተዘረዘሩት በእርስዎ ወሰን ውስጥ ያሉ ውሳኔዎች ብቻ ናቸው።",
+      "en": "Only decisions in your scope are listed here.",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
     },
     {
       "key": "ai.backoffice.decisions_title",

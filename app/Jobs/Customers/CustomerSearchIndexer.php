@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
  * the customers_index is fed from FR-22 events — the seven the catalog names
  * Doc08/SearchIndexer on — plus the ticket-family events that change a
  * customer's SCOPE arrays (created/assigned/assignee_deactivated/
- * transferred), because a reassigned-away agent keeping a customer in their
+ * transferred/unmerged), because a reassigned-away agent keeping a customer in their
  * search results would be a scope leak (AC-07's whole subject). The
  * RollupConsumer precedent: a Doc 08 consumer on ticket events resolves the
  * customer from the TICKET ROW (truth), never the payload.
@@ -62,13 +62,13 @@ final class CustomerSearchIndexer extends OutboxConsumer
         // The ticket family: the id names the ticket; the CUSTOMER comes from
         // the ticket row (truth), never from the payload.
         if (str_starts_with($name, 'ticket.')) {
-            $ticketId = $payload['ticket_id'] ?? null;
-            if (! is_string($ticketId)) {
-                return [];
-            }
-            $customerId = DB::table('tickets')->where('id', $ticketId)->value('customer_id');
+            $ticketIds = $name === 'ticket.unmerged'
+                ? [$payload['source_ticket_id'] ?? null, $payload['target_ticket_id'] ?? null]
+                : [$payload['ticket_id'] ?? null];
 
-            return is_string($customerId) ? [$customerId] : [];
+            /** @var list<string> */
+            return DB::table('tickets')->whereIn('id', array_filter($ticketIds, is_string(...)))
+                ->whereNotNull('customer_id')->distinct()->pluck('customer_id')->all();
         }
 
         $ids = match ($name) {

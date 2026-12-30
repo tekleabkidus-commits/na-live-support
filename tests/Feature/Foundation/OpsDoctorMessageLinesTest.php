@@ -262,16 +262,24 @@ it('messages without a ticket: ', function (string $expected, bool $ai, Closure 
     }],
     'only open linked work, which is not about the message' => ['PROBLEM', false, function (PlatformScene $s, string $chat): void {
         $s->customerWrites($chat, 60);
-        $s->ticket($chat, 'open', ['linked_work' => true]);
+        $s->ticket($chat, 'open', ['linked_work' => true, 'origin_ticket_id' => $s->ticket($s->chat())]);
+    }],
+    'a ticket that a merge of two customers marked as linked work (Doc 08 FR-12), resolved after the message' => ['OK', false, function (PlatformScene $s, string $chat): void {
+        $s->customerWrites($chat, 60);
+        $s->ticket($chat, 'resolved', ['linked_work' => true, 'resolved_at' => PlatformScene::ago(30)]);
+    }],
+    'such a ticket, resolved before the message, and not opened again' => ['PROBLEM', false, function (PlatformScene $s, string $chat): void {
+        $s->customerWrites($chat, 60);
+        $s->ticket($chat, 'resolved', ['linked_work' => true, 'resolved_at' => PlatformScene::ago(90)]);
     }],
     'linked work into which the ticket of the chat was merged' => ['OK', false, function (PlatformScene $s, string $chat): void {
-        $linked = $s->ticket($chat, 'open', ['linked_work' => true]);
+        $linked = $s->ticket($chat, 'open', ['linked_work' => true, 'origin_ticket_id' => $s->ticket($s->chat())]);
         $s->ticket($chat, 'closed', ['closed_at' => PlatformScene::ago(90), 'merged_into' => $linked]);
         $s->customerWrites($chat, 60);
     }],
     'linked work that is the open ticket of the chat' => ['OK', false, function (PlatformScene $s, string $chat): void {
         $s->customerWrites($chat, 60);
-        $ticket = $s->ticket($chat, 'open', ['linked_work' => true]);
+        $ticket = $s->ticket($chat, 'open', ['linked_work' => true, 'origin_ticket_id' => $s->ticket($s->chat())]);
         DB::connection('pgsql_platform')->update('UPDATE conversations SET open_ticket_id = ? WHERE id = ?', [$ticket, $chat]);
     }],
     'the ticket of another chat does not count' => ['PROBLEM', false, function (PlatformScene $s, string $chat): void {
