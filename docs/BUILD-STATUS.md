@@ -26,6 +26,38 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — A DECIDED RESPONSIBLE-GAMING OVERRIDE ALWAYS LANDS ITS FLAG AND ITS HELP TEXT (2026-12-30; Doc 09 FR-13 / BR-01 / AC-04, N-10, C-06, C-09, C-14; not a document close-out)
+
+```
+BUILT:        app/Domain/Ai/Rg/RgOverride.php — two steps, each in a transaction of its own. Step 1: the flag with its
+              excerpt, the fixed text, the event ai.rg.flagged. Step 2: the ticket for the RG team, the decision row,
+              the event ai.handoff.created. Whatever happens in step 2, step 1 stays.
+              app/Domain/Ai/Rg/RgLanding.php — one question for everybody: what of this decision has landed? Read
+              from the rows, under a database lock, so each part happens once (C-09).
+              The retry of the classify job and conversations:ticketless-sweep finish an override that stopped.
+              A flag a person cleared is not set again by the same decision; a new message may set it.
+              An operator text with an open placeholder falls back to the platform's approved text. The packet for the
+              specialist says whether the text was sent. ops:doctor does not count the fixed text as an answer.
+              When the ticket cannot be made: one error line with the ids of the company and the decision, no
+              customer text, and it is tried again.
+              No new dependency, setting, permission key, audit action or migration.
+PROVEN:       tests/Feature/Ai/RgOverrideAlwaysLandsTest.php (38 tests), among them five real processes at the same
+              moment and a real deadlock. The final tests on the old code: 35 failed, 100 passed
+              (7 of the 35 ask the new RgLanding directly, so they had to fail). On the new code: green.
+              21 guards were broken one at a time; each time a test turned red.
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts at the same
+              time), on main 91d04936: 3,327 passed, 12 skipped, 0 failed = 3,339 run, the same number as listed.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates on the host after a build). No gate file changed.
+              Not run here: the browser files and the 3 soak tests.
+              One existing assertion changed: TicketlessSweepTest "is this message still waiting?" — a decided
+              override still waits when the chat has a ticket (FR-13: "regardless of all other state").
+NOT DONE:     The chat's open ticket stays where it is: waits for a decision of the owner.
+BLOCKERS:     none.
+RISKS:        The every-minute sweep is OFF after a deploy (docs/DEPLOY-LARAVEL-CLOUD.md, step 6). It looks at messages
+              of the last 24 hours, of active companies, in chats and of customers that are not blocked.
+              Two RG messages of one customer are two decisions: each sends the fixed text once.
+```
+
 ## REPAIR — EVERY CUSTOMER DOOR READS ITS CUSTOMER THROUGH THE CUSTOMERS SCOPE (2026-12-29; Doc 03 FR-03 / T-03, C-10, Doc 08 SEC-05 / BR-05 / SEC-04 / BR-03; ADR 0040; not a document close-out)
 
 ```
@@ -1305,13 +1337,14 @@ older than 60 seconds and younger than 24 hours, in an active chat with NO ticke
 door again. "Answer" means the AI, an agent in the inbox, or the account owner on the phone. If the first decision already
 said "hand over" and the ticket is missing, `ResumeHandoff` runs that same decision again with its own key. Both jobs look
 again under a database lock right before they act. A decided responsible-gambling hand-over is carried out also after an
-answer, with the fixed template and no generated text (N-10, N-11). A message rests after each try (10 minutes, then
+answer, with the fixed template and no generated text (N-10, N-11); since 2026-12-30 it is asked about its own flag and
+ticket, not about "any ticket" (see that repair). A message rests after each try (10 minutes, then
 double) and is tried at most 6 times a day; one warning line says how many were sent.
 **The every-minute run is OFF after a deploy** (`TICKETLESS_SWEEP_SCHEDULED`, config `ai.ticketless_sweep.scheduled`; a
 config switch and not a tenant setting, because it switches a platform process for all companies). First run
 `conversations:ticketless-sweep --dry-run` by hand, look at the number, then switch it on: `docs/DEPLOY-LARAVEL-CLOUD.md`,
 step 6. `--limit` (default 50) is per company per run, oldest first. A run with nothing to do costs one read for the list
-of companies and one read per company with a recent customer message.
+of companies and two reads per company with a recent customer message (one until 2026-12-30).
 
 **3. A reply stayed "Queued" for ever.** **Now** `lanes:work` runs `LaneRepair` at start and every 60 seconds: a reply
 that is `queued`, or `failed_retryable` with its waiting time over and attempts left, older than 2 minutes and not in its
@@ -3599,7 +3632,7 @@ The command names files later steps create (the record-note precedent): figures 
 | FR-10 | DONE ([D10] CLOSED at S10 step 6) | RetrievalTest + AC-02 over fixture-seeded chunks (published-only, AI-usable, language chain, internal = Copilot-only); LIVE Doc 10 articles feed retrieval through the publish-event consumer — PublishPipelineTest (publish → chunks → swap → the chatbot serves the new version with its version pin; unpublish retires) |
 | FR-11 | DONE | SimulationParityTest (AC-03) + ThresholdPublisher (BR-07) + the Backoffice sliders/simulation (BackofficeConfigTest, ai-backoffice.spec) |
 | FR-12 | DONE — **[D11] FLIPPED at S11 step 8 (P-C4 countersigned):** the handoff template interpolates Doc 11's live band phrase (`QueueWaitVariable`, bands only — SEC-05; ONE line in `HandoffDecision`, the six ChatbotTurnTest pins moved with the interpolation named) | every trigger (ChatbotTurnTest) + the FR-11 packet via createFromHandoff + FR-28 template + decision_id |
-| FR-13 | DONE — **[D11] FLIPPED at the S11 close: live RG-queue delivery is REAL since S11 step 5 (988f628 — RgIntake from `customer.rg_flag.set`/`ai.handoff.created`, BR-02 finality, `routing.rg_routed` audited; RgFinalityTest + sabotage #3 red)** | RgOverrideTest + RgDistressAuditTest (template byte-verified, flag source=ai, suppression via the event path); delivery: tests/Feature/Routing/RgFinalityTest.php |
+| FR-13 | DONE — **[D11] FLIPPED at the S11 close: live RG-queue delivery is REAL since S11 step 5 (988f628 — RgIntake from `customer.rg_flag.set`/`ai.handoff.created`, BR-02 finality, `routing.rg_routed` audited; RgFinalityTest + sabotage #3 red)** | RgOverrideAlwaysLandsTest + RgOverrideTest + RgDistressAuditTest (template byte-verified, flag source=ai, suppression via the event path); delivery: tests/Feature/Routing/RgFinalityTest.php |
 | FR-14 | DONE (pixel) / PARTIAL (streaming seam) | CopilotPanelTest + CopilotTab.vue + ai-copilot.spec (chips, debounced summary, card, KB top-3, similar tickets scope-checked, notices, low-confidence banner); pixel fidelity at the Batch 8 freeze; client token-streaming waits on Doc 07's Reverb client seam (server streaming proven, StreamingTest) — **FLIPPED at SESSION-F1 (was: PARTIAL **[B8]**):** pixel fidelity of the copilot panel landed at SESSION-F1 [B8] (0dfda21; register rows for B8-S03/S04); the client token-streaming half still waits on Doc 07's Reverb client seam — that half is the remaining PARTIAL, named |
 | FR-15 | DONE | ComposerActionsTest + TranslateTest + TranslateSendTest (original in message metadata through the countersigned 10b packet) + the composer actions UI (ai-copilot.spec) |
 | FR-16 | DONE | ArtifactOutcomeTest (all three outcomes, diff_ref identifiers + numeric metrics) |
