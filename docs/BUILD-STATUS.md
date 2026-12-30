@@ -954,6 +954,8 @@ fixed word "dev"; it now expects the id of the built files. Run once by hand: a 
 - Tests: `tests/Feature/Inbox/OneLockPerTicketTest.php`, with a second program and its own database connection.
   Cost of 1,000 events, one worker: 8.3 s before and 8.3 s after.
 - Run on main `a17e2cd0` joined: whole suite 3,406 listed, 3,394 passed, 12 skipped; `make gates` 17 of 17.
+  Then on main `f0e00f2c` joined: the tests of inbox, tickets, SLA, realtime, integration and isolation 868 passed,
+  4 skipped; gates 17 of 17.
 
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
