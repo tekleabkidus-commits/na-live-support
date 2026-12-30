@@ -12,6 +12,7 @@ import { dismissCoachMarks } from './support/coach';
 
 const PASSWORD = 'browser-fixture-password';
 const AGENT_EMAIL = 'agent@fixture.example';
+const READ_ONLY_EMAIL = 'readonly-fixture@fixture.example';
 const V1440 = { width: 1440, height: 900 };
 
 function artisan(...args: string[]): string {
@@ -50,9 +51,9 @@ test.beforeEach(() => {
     artisan('auth:session-inspect', 'clear-throttle');
 });
 
-async function openInbox(page: Page): Promise<void> {
+async function openInbox(page: Page, email = AGENT_EMAIL): Promise<void> {
     await page.goto('/login');
-    await page.locator('#login-email').fill(AGENT_EMAIL);
+    await page.locator('#login-email').fill(email);
     await page.locator('#login-password').fill(PASSWORD);
     await page.getByTestId('login-submit').click();
     await page.waitForURL((url) => !url.pathname.startsWith('/login'));
@@ -354,4 +355,55 @@ test('review E: a heartbeat answer that was asked BEFORE the agent chose Away do
     await page.unroute('**/inbox/status/heartbeat');
     await expect(page.getByTestId('agent-status')).toContainText('Away');
     await expect(page.getByTestId('status-dropped-notice')).toHaveCount(0);
+});
+
+/** The server's own answer to an Away or read-only person, with a list that is a minute old. */
+async function listIsOld(page: Page, old: () => boolean): Promise<string[]> {
+    const beats: string[] = [];
+    page.on('request', (r) => {
+        if (r.url().endsWith('/inbox/status/heartbeat')) beats.push(r.method());
+    });
+    await page.route('**/inbox/status', async (route) => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const response = await route.fetch();
+        const body = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({
+            response,
+            json: { ...body, projector_stale_seconds: old() ? 60 : 2, projector_pending: old() },
+        });
+    });
+    return beats;
+}
+
+test('FS-01/BR-01: an agent who is AWAY is told too that the list is old — stays Away, sends no heartbeat, and the banner goes when the updates are back', async ({
+    page,
+}) => {
+    await openInbox(page);
+    await page.getByTestId('agent-status').click();
+    await page.locator('[data-status-option="away"]').click();
+    await expect(page.getByTestId('agent-status')).toContainText('Away');
+    let old = true;
+    const beats = await listIsOld(page, () => old);
+    await expect(page.getByTestId('projector-stale-banner')).toHaveCount(0);
+
+    await page.evaluate(async () => window.__inboxStatus.beat());
+    await expect(page.getByTestId('projector-stale-banner')).toBeVisible();
+    await expect(page.getByTestId('projector-stale-banner')).toContainText('Live updates delayed');
+    await expect(page.getByTestId('agent-status')).toContainText('Away');
+
+    old = false;
+    await page.evaluate(async () => window.__inboxStatus.beat());
+    await expect(page.getByTestId('projector-stale-banner')).toHaveCount(0);
+    expect(beats, 'only looking at the list sent a sign of presence').toEqual([]);
+});
+
+test('FS-01/BR-01: a person who may only READ is told too that the list is old', async ({
+    page,
+}) => {
+    await openInbox(page, READ_ONLY_EMAIL);
+    const beats = await listIsOld(page, () => true);
+
+    await page.evaluate(async () => window.__inboxStatus.beat());
+    await expect(page.getByTestId('projector-stale-banner')).toBeVisible();
+    expect(beats).toEqual([]);
 });

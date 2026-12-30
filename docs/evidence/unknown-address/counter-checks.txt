@@ -1,0 +1,31 @@
+Each line: the lookup of one door taken out on purpose, then the two address tests of BodyIdDoorsTest run. The code was put back after each.
+
+deactivateQueue        without its lookup   1 failed, 1 passed
+updateDepartment       without its lookup   1 failed, 1 passed
+reorderDepartment      without its lookup   1 failed, 1 passed
+updateQueue            without its lookup   1 failed, 1 passed
+queueMemberAdd         without its lookup   1 failed, 1 passed
+queueMemberRemove      without its lookup   1 failed, 1 passed
+teamMemberAdd          without its lookup   1 failed, 1 passed
+teamMemberRemove       without its lookup   1 failed, 1 passed
+giveAccess             without its lookup   1 failed, 1 passed
+updateRule             without its lookup   1 failed, 1 passed
+activateRule           without its lookup   1 failed, 1 passed
+deactivateRule         without its lookup   1 failed, 1 passed
+reorderRule            without its lookup   1 failed, 1 passed
+updateKeywordSet       without its lookup   1 failed, 1 passed
+updateDestination      without its lookup   1 failed, 1 passed
+updatePolicy           without its lookup   1 failed, 1 passed
+updateCalendar         without its lookup   1 failed, 1 passed
+addHoliday             without its lookup   1 failed, 1 passed
+removeHoliday          without its lookup   1 failed, 1 passed
+updateMacro            without its lookup   2 failed
+previewMacro           without its lookup   2 failed
+updateField            without its lookup   1 failed, 1 passed
+deactivateField        without its lookup   1 failed, 1 passed
+reactivateField        without its lookup   1 failed, 1 passed
+updateForm             without its lookup   1 failed, 1 passed
+publishForm            without its lookup   1 failed, 1 passed
+26 of 26 red
+
+The same 26 doors, on the state with #60 and #61: one line of the C-10 metric for each refused request, and 404 also when the log cannot be written.

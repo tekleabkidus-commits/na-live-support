@@ -306,7 +306,7 @@ function setBreach(on: boolean): void {
         ...editing.value,
         breach_escalation: on
             ? {
-                  path: 'ticket.escalate',
+                  path: 'supervisor_review',
                   reason: editing.value.breach_escalation?.reason ?? c.sla.breach_reason_default,
               }
             : null,

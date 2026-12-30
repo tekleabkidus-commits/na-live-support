@@ -34,7 +34,7 @@ let choices = 0;
 
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
-// FS-01 (step 14): the heartbeat's answer carries the projector staleness
+// FS-01 (step 14): the answer (heartbeat or status) carries the projector staleness
 // signal up to the workspace — the banner's live feed, on the cadence the
 // control already owns.
 const emit = defineEmits<{
@@ -152,6 +152,14 @@ function takeTruth(body: StatusAnswer, askedAtChoice: number): void {
         wasOnline && (body.reason === 'heartbeat_lost' || (body.set_by_name ?? null) !== null);
 }
 
+// FS-01/BR-01: the list can be old for everybody who looks at it, Online or not.
+function tellStaleness(body: StatusAnswer): void {
+    emit('staleness', {
+        stale: body.projector_stale_seconds ?? null,
+        pending: body.projector_pending ?? false,
+    });
+}
+
 // Every 30 s, and the moment the tab is seen again.
 //  - Believing Online: one heartbeat; its answer confirms or corrects.
 //  - Believing anything else: NO heartbeat (it must not hold a status the
@@ -167,6 +175,7 @@ async function beat(): Promise<void> {
         const body = (await response.json().catch(() => null)) as StatusAnswer | null;
         if (body !== null) {
             takeTruth(body, asked);
+            tellStaleness(body);
             emit('connection-alerts', body.connection_alerts ?? []);
             noticeBuild(body.build_id);
         }
@@ -177,10 +186,7 @@ async function beat(): Promise<void> {
     const body = (await response.json().catch(() => null)) as StatusAnswer | null;
     if (body !== null) {
         takeTruth(body, asked);
-        emit('staleness', {
-            stale: body.projector_stale_seconds ?? null,
-            pending: body.projector_pending ?? false,
-        });
+        tellStaleness(body);
         emit('connection-alerts', body.connection_alerts ?? []);
         noticeBuild(body.build_id);
     }

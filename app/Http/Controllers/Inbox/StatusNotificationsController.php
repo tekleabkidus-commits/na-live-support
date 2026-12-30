@@ -90,7 +90,7 @@ final class StatusNotificationsController extends Controller
         $user = $request->user();
 
         // Doc 05 FR-09: people who are away, or may only read, send no heartbeat; they ask here.
-        return new JsonResponse($this->withAttributionName($this->status->current($user->identifier()))
+        return new JsonResponse($this->withAttributionName($this->status->current($user->identifier())) + $this->listAge()
             + ['connection_alerts' => app(ConnectionAlerts::class)->forBanner(), 'build_id' => app(BuildId::class)->current()]);
     }
 
@@ -133,26 +133,6 @@ final class StatusNotificationsController extends Controller
         $user = $request->user();
         $this->status->heartbeat($user);
 
-        // FS-01 (step 14): the staleness pill's live feed rides the 30 s
-        // heartbeat the workspace already sends — no new request. Beat-age
-        // ALONE lies on a quiet stack (no events ≠ a dead projector), so the
-        // door also answers WHETHER THERE IS ANYTHING TO MISS: an unrelayed
-        // outbox row older than the threshold, or an event newer than the
-        // last applied beat. The pill shows only for staleness WITH pending
-        // work — "projector down", never "nothing happened".
-        $projector = app(ProjectorStatus::class);
-        $stale = $projector->staleSeconds();
-        $pending = false;
-        if ($stale !== null && $stale > ProjectorStatus::STALE_AFTER_SECONDS) {
-            $pending = DB::table('outbox')
-                ->whereNull('relayed_at')
-                ->whereRaw('occurred_at < clock_timestamp() - make_interval(secs => ?)', [ProjectorStatus::STALE_AFTER_SECONDS])
-                ->exists()
-                || DB::table('events')
-                    ->whereRaw('occurred_at > clock_timestamp() - make_interval(secs => ?)', [max(1, $stale)])
-                    ->exists();
-        }
-
         // The REAL status rides the answer (repair, FR-28): a page that slept
         // past the 90 s window was set Away server-side and gets no more
         // tickets — the dot must say so. Read AFTER the beat: a row nobody
@@ -161,13 +141,24 @@ final class StatusNotificationsController extends Controller
         // the page offers "Go online").
         return new JsonResponse([
             'ok' => true,
-            'projector_stale_seconds' => $stale,
-            'projector_pending' => $pending,
             // Doc 05 FR-09/SEC-04: an inbox left open all day must still turn red.
             'connection_alerts' => app(ConnectionAlerts::class)->forBanner(),
             // FR-30: with a living socket this is the only question an open inbox still asks.
             'build_id' => app(BuildId::class)->current(),
-        ] + $this->withAttributionName($this->status->current($user->identifier())));
+        ] + $this->listAge() + $this->withAttributionName($this->status->current($user->identifier())));
+    }
+
+    /**
+     * FS-01/BR-01: the "Live updates delayed" banner's live feed rides the question the page
+     * already asks every 30 s — Online or not — so there is no new request.
+     *
+     * @return array{projector_stale_seconds: int|null, projector_pending: bool}
+     */
+    private function listAge(): array
+    {
+        $answer = app(ProjectorStatus::class)->answer();
+
+        return ['projector_stale_seconds' => $answer['stale_seconds'], 'projector_pending' => $answer['pending']];
     }
 
     /** Doc 03 supervision.agent_status.force — audited, attributed. */
