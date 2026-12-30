@@ -13,6 +13,7 @@ use App\Domain\Telegram\Api\TelegramApiError;
 use App\Domain\Telegram\Outbound\MessageSplitter;
 use App\Domain\Telegram\Outbound\TelegramRateLimiter;
 use App\Domain\Telegram\TelegramAdapter;
+use Illuminate\Support\Str;
 use Tests\Support\Adapters\ScriptedTelegramApi;
 
 /*
@@ -157,3 +158,22 @@ it('FR-20: when our own pacing refuses, Telegram is not asked and the answer say
         ->and($refused?->retryAfterSeconds)->toBe(0)
         ->and($api->calls)->toHaveCount($i - 1);
 });
+
+it('R-05 through the adapter: "too many requests" from Telegram slows this bot down, another error does not', function (int $status, bool $slower): void {
+    bindTenant(createTenant());
+    $api = new ScriptedTelegramApi;
+    $api->script(TelegramApiError::fromResponse('sendMessage', $status, ['ok' => false, 'error_code' => $status, 'description' => 'Fixture']));
+    $limiter = app(TelegramRateLimiter::class);
+    $bot = 'bot-'.Str::uuid7();
+    $adapter = new TelegramAdapter(
+        api: $api,
+        capabilities: outboundAdapter($api)->capabilities(),
+        botKey: 'out-bot',
+        tokenResolver: static fn (array $channelMeta): string => '8144038606:FAKECREDkkkkkkkkkkkkkkkkkkkkkkkkkk',
+        rateLimiterResolver: static fn (): TelegramRateLimiter => $limiter,
+    );
+
+    $adapter->send(new OutboundMessage(externalChatId: 'chat-1', payload: DeliverablePayload::text('hello'), channelMeta: ['bot_id' => $bot]));
+
+    expect($limiter->isPenalized($bot))->toBe($slower);
+})->with(['429' => [429, true], '502' => [502, false]]);

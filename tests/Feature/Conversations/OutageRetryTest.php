@@ -11,11 +11,15 @@ use App\Domain\Conversations\Adapters\ReplyWindow;
 use App\Domain\Conversations\Adapters\SendResult;
 use App\Domain\Conversations\Outbound\ChannelHealthTracker;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
+use App\Domain\Conversations\Outbound\DeliveryState;
+use App\Domain\Conversations\Outbound\DeliveryStateMachine;
 use App\Domain\Conversations\Outbound\LaneWorker;
 use App\Domain\Conversations\Outbound\OutboundLanes;
+use App\Domain\Conversations\Outbound\SendingReconciler;
 use App\Domain\Conversations\Storage\ConversationRepository;
 use App\Models\Conversation;
 use App\Models\Customer;
+use App\Models\Message;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\Adapters\FakeChannelAdapter;
@@ -46,6 +50,9 @@ final class OutageChannel extends FakeChannelAdapter
     /** "Too many requests", with this many seconds to wait. */
     public ?int $asksToWait = null;
 
+    /** Runs while a send is on its way. */
+    public ?Closure $during = null;
+
     public function __construct(private readonly int $back)
     {
         parent::__construct(new Capabilities(
@@ -57,6 +64,9 @@ final class OutageChannel extends FakeChannelAdapter
     public function send(OutboundMessage $message): SendResult
     {
         $this->tried[] = $this->second.' '.$message->payload->body;
+        if ($this->during !== null) {
+            ($this->during)($this->second);
+        }
 
         if ($this->second < $this->back) {
             return SendResult::failed(new AdapterError(DeliveryFailureReason::NetworkError));
@@ -418,4 +428,111 @@ it('Doc 05 FR-18: the channel asks for a longer wait in the try that the signal 
 
     expect(array_slice($channel->tried, 5))->toBe(['200 one', '1100 one'])
         ->and($states)->toBe(['one' => 'sent']);
+});
+
+it('Doc 05 FR-18: the channel asks for two seconds in the try that the signal brought: it is asked again after two seconds', function () {
+    [$channel, $states] = playOutage(180, 800, ['one'], each: function (int $second, OutageChannel $channel): void {
+        $channel->asksToWait = $second < 201 ? 2 : null;
+        if ($second === 200) {
+            app(ChannelHealthTracker::class)->observeAnswer('fakechan', 'bot-1');
+        }
+    });
+
+    // Not at 756 s, the reply's own next time.
+    expect(array_slice($channel->tried, 5))->toBe(['200 one', '202 one'])
+        ->and($states)->toBe(['one' => 'sent']);
+});
+
+it('FS-01, FR-16: a woken reply that our own pacing held back keeps its own next try when the channel is away again', function () {
+    [$channel, $states] = playOutage(180, 760, ['one'], each: function (int $second, OutageChannel $channel): void {
+        $channel->paced = in_array($second, [200, 201], true) ? ['one'] : [];
+        $channel->ownFault = $second >= 202 ? ['one' => DeliveryFailureReason::NetworkError] : [];
+        if ($second === 200) {
+            app(ChannelHealthTracker::class)->observeAnswer('fakechan', 'bot-1');
+        }
+    });
+
+    // 202 s is the free try of the signal; the sixth and last counted one is at 756 s.
+    expect(array_slice($channel->tried, 5))->toBe(['200 one', '201 one', '202 one', '756 one'])
+        ->and($states)->toBe(['one' => 'failed_final']);
+});
+
+it('FS-01: the channel comes back while a send is failing: that reply is tried again too', function () {
+    [$channel, $states] = playOutage(157, 800, ['one'], each: function (int $second, OutageChannel $channel): void {
+        $channel->during = static function (int $second): void {
+            if ($second === 156) {
+                app(ChannelHealthTracker::class)->observeAnswer('fakechan', 'bot-1');
+            }
+        };
+    });
+
+    expect(array_slice($channel->tried, 4))->toBe(['156 one', '157 one'])
+        ->and($states)->toBe(['one' => 'sent']);
+});
+
+it('FS-01: the second outage is over with an answer too, not only the first', function () {
+    [$channel, $states] = playOutage(0, 1500, ['one'], each: function (int $second, OutageChannel $channel): void {
+        $away = $second < 150 || ($second >= 400 && $second < 600);
+        $channel->during = static fn () => null;
+        $channel->ownFault = $away ? ['one' => DeliveryFailureReason::NetworkError, 'two' => DeliveryFailureReason::NetworkError] : [];
+        if ($second === 150 || $second === 610) {
+            app(ChannelHealthTracker::class)->observeAnswer('fakechan', 'bot-1');
+        }
+        if ($second === 400) {
+            secondChat('two');
+        }
+    });
+
+    // "two" fails at 400, 401, 406, 436 and 556; its own next time would be 1156.
+    expect($channel->tried)->toContain('150 one', '556 two', '610 two')
+        ->and($channel->arrived)->toBe(['one', 'two'])
+        ->and($states)->toBe(['one' => 'sent']);
+});
+
+it('Doc 05 FR-18: the wait that the channel asks for is never cut short, also between two full seconds', function () {
+    playOutage(0, 0, []);
+    $channel = app(AdapterRegistry::class)->adapter('fakechan');
+    assert($channel instanceof OutageChannel);
+    busyChannel($channel, 1, 2);
+    secondChat('one');
+    $start = CarbonImmutable::parse('2026-12-01T08:00:00.900Z');
+
+    foreach ([0, 1100, 1900, 2000] as $milliseconds) {
+        $channel->second = $milliseconds;
+        app(LaneWorker::class)->processOnce($start->addMilliseconds($milliseconds));
+    }
+
+    expect($channel->tried)->toBe(['0 one', '2000 one']);
+});
+
+it('SS-04, FR-15: a worker that dies in a later try does not hold the chat again, and the skip is told once', function () {
+    [, $states, $left] = playOutage(back: 5000, until: 700, replies: ['part 1', 'part 2'], parts: 2);
+    expect($states['part 1'])->toBe('failed_retryable')->and($left)->toHaveCount(2)->and(laneSkipsTold())->toBe([1, 1]);
+    $first = Message::query()->where('body', 'part 1')->sole();
+    app(DeliveryStateMachine::class)->transition($first, DeliveryState::Sending, $first->delivery_error);
+    Message::query()->whereKey($first->identifier())->update(['updated_at' => '2026-12-01T08:12:00Z']);
+
+    $now = CarbonImmutable::parse('2026-12-01T08:14:00Z');
+    app(SendingReconciler::class)->reconcile($now);
+    app(LaneWorker::class)->processOnce($now->addSecond()); // one entry per round
+    app(LaneWorker::class)->processOnce($now->addSeconds(2));
+
+    expect($first->refresh()->delivery_state)->toBe('failed_final')
+        ->and($first->delivery_error['reason'])->toBe('delivery_unknown')
+        ->and(app(OutboundLanes::class)->entries($first->conversation_id))->toBe([])
+        ->and(laneSkipsTold())->toBe([1, 1]);
+});
+
+it('SS-04: a try that is repeated under the same key keeps what the reply remembers of the outage', function () {
+    playOutage(0, 0, []);
+    $conversation = app(ConversationRepository::class)->findOrCreateForInbound('fakechan', 'bot-1', 'chat-keyed', Customer::query()->firstOrFail()->identifier());
+    $reply = app(ComposeOutbound::class)->compose($conversation, 'agent', null, 'text', 'one', 'fixture-key');
+    $memory = ['lane_skipped_at' => '2026-12-01T08:10:01+00:00', 'woken_at' => '2026-12-01T08:03:20+00:00', 'channel_recoveries' => 1];
+    app(DeliveryStateMachine::class)->transition($reply, DeliveryState::Sending, ['attempts' => 5, 'first_failed_at' => '2026-12-01T08:00:00+00:00'] + $memory);
+    Message::query()->whereKey($reply->identifier())->update(['updated_at' => '2026-12-01T08:12:00Z']);
+
+    app(SendingReconciler::class)->reconcile(CarbonImmutable::parse('2026-12-01T08:14:00Z'));
+
+    expect($reply->refresh()->delivery_state)->toBe('failed_retryable')
+        ->and($reply->delivery_error)->toMatchArray(['attempts' => 5, 'first_failed_at' => '2026-12-01T08:00:00+00:00'] + $memory);
 });

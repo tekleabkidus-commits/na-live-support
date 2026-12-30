@@ -66,6 +66,9 @@ final class LaneWorker
     /** In delivery_error: this reply was tried once because the channel came back. */
     private const WOKEN_AT = 'woken_at';
 
+    /** What a reply remembers of the outage, from one try to the next. */
+    public const MEMORY = [self::SKIPPED_AT => true, self::WOKEN_AT => true, self::RECOVERIES_SEEN => true];
+
     public function __construct(
         private readonly OutboundLanes $lanes,
         private readonly MessageRepository $messages,
@@ -130,6 +133,15 @@ final class LaneWorker
             throw new DomainException('lane head references a conversation this tenant cannot see — investigate RLS context.');
         }
 
+        if ($state === 'sending') {
+            // A head stuck in `sending` is a worker that died mid-send. Re-sending
+            // blind risks a double delivery; SendingReconciler, which `lanes:work` runs,
+            // decides (SS-04, ADR 0025). Until then the lane holds — out-of-order
+            // prevention outranks throughput (FR-15). Also for a customer who is blocked
+            // since: the reply may have arrived, and its failure must say so.
+            return false;
+        }
+
         // EC-04/BR-02: blocked between compose and send. A pristine queued row
         // cancels (FR-13: canceled is pre-send only); a mid-retry row has already
         // been send-attempted, so its legal exit is failed_final — same reason.
@@ -162,11 +174,7 @@ final class LaneWorker
         $isHead = $message->identifier() === $headId;
 
         if ($state === 'sending') {
-            // A head stuck in `sending` is a worker that died mid-send. Re-sending
-            // blind risks a double delivery; SendingReconciler, which `lanes:work` runs,
-            // decides (SS-04, ADR 0025). Until then the lane holds — out-of-order
-            // prevention outranks throughput (FR-15).
-            return false;
+            return false; // the earlier part: the same as for the head above
         }
 
         if ($state === 'failed_retryable') {
@@ -221,6 +229,8 @@ final class LaneWorker
         $this->machine->transition($message, DeliveryState::Sending, $priorError === [] ? null : $priorError);
 
         $adapter = $this->registry->adapter($conversation->channel);
+        // Read before the send: when the channel comes back while this one is failing, that is news.
+        $recoveries = $this->health->recoveries($conversation->channel, $conversation->channel_ref_id);
 
         $result = $adapter->send(new OutboundMessage(
             externalChatId: $conversation->external_chat_id,
@@ -273,9 +283,8 @@ final class LaneWorker
         $asked = $error->retryAfterSeconds;
         $nextAttemptAt = $now->addSeconds($asked !== null ? max(1, $asked) : DeliveryStateMachine::BACKOFF_SECONDS[$attempts - 1]);
 
-        if ($before !== null) {
-            // It keeps its own time, unless the channel asks for a longer wait.
-            $nextAttemptAt = $asked !== null ? $nextAttemptAt->max($before) : $before;
+        if ($before !== null && ($asked === null || $paced)) {
+            $nextAttemptAt = $before; // it keeps its own time, unless the channel asked for another one
         }
 
         $this->machine->transition($message, DeliveryState::FailedRetryable, [
@@ -284,9 +293,10 @@ final class LaneWorker
             'first_failed_at' => is_string($priorError['first_failed_at'] ?? null)
                 ? $priorError['first_failed_at']
                 : $now->toIso8601String(),
-            'next_attempt_at' => $nextAttemptAt->toIso8601String(),
+            // With the fraction of the second: without it the wait would be up to a second too short.
+            'next_attempt_at' => $nextAttemptAt->format('Y-m-d\TH:i:s.uP'),
         ] + $kept + (ChannelHealthTracker::saysTheChannelIsAway($error->reason)
-            ? [self::RECOVERIES_SEEN => $this->health->recoveries($conversation->channel, $conversation->channel_ref_id)]
+            ? [self::RECOVERIES_SEEN => $recoveries]
             : []));
         // The head stays: that IS the lane block.
     }

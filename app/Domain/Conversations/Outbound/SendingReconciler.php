@@ -70,13 +70,14 @@ final class SendingReconciler
 
             $priorError = $message->delivery_error ?? [];
             $priorAttempts = $priorError['attempts'] ?? 0;
+            $memory = array_intersect_key($priorError, LaneWorker::MEMORY);
 
             if (! $this->channelDedupes($message)) {
                 $this->machine->transition($message, DeliveryState::FailedFinal, [
                     'reason' => DeliveryFailureReason::DeliveryUnknown->value,
                     'attempts' => (is_int($priorAttempts) ? $priorAttempts : 0) + 1,
                     'failed_at' => $now->toIso8601String(),
-                ], DeliveryFailureReason::DeliveryUnknown->value);
+                ] + $memory, DeliveryFailureReason::DeliveryUnknown->value);
                 $unknown++;
 
                 continue;
@@ -89,7 +90,7 @@ final class SendingReconciler
                     ? $priorError['first_failed_at']
                     : $now->toIso8601String(),
                 'next_attempt_at' => $now->toIso8601String(),
-            ]);
+            ] + $memory);
             $requeued++;
         }
 
