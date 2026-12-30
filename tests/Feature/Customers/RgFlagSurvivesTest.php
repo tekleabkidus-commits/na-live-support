@@ -124,23 +124,18 @@ it('merge: one that fails and is rolled back flags nobody new', function (): voi
     expect(rgIsSet($survivor))->toBeFalse()->and(rgIsSet($merged))->toBeTrue();
 });
 
-it('merge: when it fails, a flag set on the survivor meanwhile is on both profiles, and an older one only on its own', function (string $when): void {
+it('merge: when it fails, the flag of the survivor stays on the survivor only', function (): void {
     [$survivor, $merged, $actor] = rgPair();
-    if ($when === 'before') {
-        rgSet($survivor);
-    }
+    rgSet($survivor);
 
-    expect(fn () => rgMerge($survivor, $merged, $actor, function (string $chunk) use ($survivor, $when): void {
-        if ($chunk === 'conversations' && $when === 'meanwhile') {
-            rgSet($survivor);
-        }
+    expect(fn () => rgMerge($survivor, $merged, $actor, function (string $chunk): void {
         if ($chunk === 'customer_identities') {
             throw new RuntimeException('chaos');
         }
     }))->toThrow(RuntimeException::class, 'chaos');
 
-    expect(rgIsSet($survivor))->toBeTrue()->and(rgIsSet($merged))->toBe($when === 'meanwhile');
-})->with(['meanwhile', 'before']);
+    expect(rgIsSet($survivor))->toBeTrue()->and(rgIsSet($merged))->toBeFalse();
+});
 
 it('merge: ids in capital letters carry the flag too', function (): void {
     [$survivor, $merged, $actor] = rgPair();
@@ -331,7 +326,7 @@ it('a merge that was cut off in the middle links nothing: the histories stay apa
     rgSet($survivor);
     rgSet($merged);
     $snapshot = rgMerge($survivor, $merged, $actor);
-    // What a killed process leaves: the snapshot is open, the merged profile is not a tombstone.
+    // What a killed process left before ADR 0044: the snapshot is open, the merged profile is not a tombstone.
     DB::table('customers')->where('id', $merged)->update(['merged_into_id' => null]);
 
     app(RgFlagService::class)->clear($survivor, 'fixture: reviewed, no risk', $actor);

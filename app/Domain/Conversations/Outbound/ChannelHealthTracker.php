@@ -33,6 +33,12 @@ use Illuminate\Support\Facades\DB;
  * transition). Events go through the outbox in their own transaction, the
  * LaneWorker's laneSkip precedent. Doc 05/13 own the surfaces that render
  * these events (FS-01's own words); Doc 18 owns alert routing.
+ *
+ * FS-01's "automatic drain on recovery": the hash also counts how often the channel came
+ * BACK. A failed reply remembers the number it saw; when the number has changed, LaneWorker
+ * tries that reply at once instead of waiting out its retry time. A number and no time,
+ * because the clocks of two servers may differ (C-11). It counts after a streak as well as
+ * after `down`: Doc 05's rollup writes the same status from its own thresholds.
  */
 final class ChannelHealthTracker
 {
@@ -42,6 +48,12 @@ final class ChannelHealthTracker
     private const TTL_SECONDS = 86_400;
 
     private const CONNECTION = 'volatile';
+
+    /** How often this channel came back. */
+    private const RECOVERIES = 'recoveries';
+
+    /** 1 = the channel answered a question since the last send that worked. */
+    private const ANSWERED = 'answered';
 
     public function __construct(
         private readonly RedisFactory $redis,
@@ -57,7 +69,11 @@ final class ChannelHealthTracker
 
         $state = $connection->command('hget', [$key, 'status']);
 
-        $connection->command('hset', [$key, 'status', 'up', 'streak', 0]);
+        if ($this->wasAway($key)) {
+            $connection->command('hincrby', [$key, self::RECOVERIES, 1]);
+        }
+
+        $connection->command('hset', [$key, 'status', 'up', 'streak', 0, self::ANSWERED, 0]);
         $connection->command('expire', [$key, self::TTL_SECONDS]);
 
         if ($state === 'down') {
@@ -67,7 +83,7 @@ final class ChannelHealthTracker
 
     public function observeFailure(string $channel, string $channelRefId, ?DeliveryFailureReason $reason): void
     {
-        if (! in_array($reason, [DeliveryFailureReason::NetworkError, DeliveryFailureReason::ChannelUnavailable, DeliveryFailureReason::DeliveryUnknown], true)) {
+        if (! self::saysTheChannelIsAway($reason)) {
             return;
         }
 
@@ -84,6 +100,43 @@ final class ChannelHealthTracker
             $connection->command('hset', [$key, 'status', 'down']);
             $this->announce($channel, $channelRefId, 'down');
         }
+    }
+
+    /**
+     * The channel answered a question that is not a send (Doc 05 FR-29's poll). With one chat
+     * open nothing else would notice that it is back. The waiting replies are tried; the channel
+     * is called healthy only when one of them arrives. Once per outage: if the channel answers
+     * questions but takes no messages, the replies keep their remaining retries.
+     */
+    public function observeAnswer(string $channel, string $channelRefId): void
+    {
+        $connection = $this->redis->connection(self::CONNECTION);
+        $key = $this->key($channel, $channelRefId);
+
+        if (! $this->wasAway($key) || $connection->command('hget', [$key, self::ANSWERED]) === '1') {
+            return;
+        }
+
+        $connection->command('hincrby', [$key, self::RECOVERIES, 1]);
+        $connection->command('hset', [$key, self::ANSWERED, 1]);
+        $connection->command('expire', [$key, self::TTL_SECONDS]);
+    }
+
+    /** 0 also when the number was evicted: then a waiting reply keeps its retry time. */
+    public function recoveries(string $channel, string $channelRefId): int
+    {
+        $count = $this->redis->connection(self::CONNECTION)->command('hget', [$this->key($channel, $channelRefId), self::RECOVERIES]);
+
+        return is_numeric($count) ? (int) $count : 0;
+    }
+
+    private function wasAway(string $key): bool
+    {
+        $connection = $this->redis->connection(self::CONNECTION);
+        $streak = $connection->command('hget', [$key, 'streak']);
+
+        return $connection->command('hget', [$key, 'status']) === 'down'
+            || (is_numeric($streak) && (int) $streak >= self::DOWN_AFTER_FAILURES);
     }
 
     private function announce(string $channel, string $channelRefId, string $status): void
@@ -108,6 +161,11 @@ final class ChannelHealthTracker
                 ],
             );
         });
+    }
+
+    public static function saysTheChannelIsAway(?DeliveryFailureReason $reason): bool
+    {
+        return in_array($reason, [DeliveryFailureReason::NetworkError, DeliveryFailureReason::ChannelUnavailable, DeliveryFailureReason::DeliveryUnknown], true);
     }
 
     private function key(string $channel, string $channelRefId): string
