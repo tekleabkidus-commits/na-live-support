@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Kb\Translation;
 
+use App\Domain\Ai\KillSwitch\KillSwitches;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Kb\Articles\ArticleWriter;
 use App\Jobs\Kb\KbTranslateVariantJob;
 use App\Support\Audit\AuditActor;
@@ -27,6 +29,7 @@ final class TranslateAll
     public function __construct(
         private readonly ArticleWriter $articles,
         private readonly AuditLogger $audit,
+        private readonly KillSwitches $switches,
     ) {}
 
     /** @return array{source_variant_id: string, queued: list<array{variant_id: string, language: string}>} */
@@ -42,6 +45,8 @@ final class TranslateAll
         if ($source === null || $source->working_copy === null || KbTranslateVariantJob::textBlocks(json_decode($source->working_copy, true)) === []) {
             throw new SourceHasNoContent('the source-language variant has no content to translate');
         }
+
+        $this->switches->demand(SwitchScope::wholeCompany('copilot')); // before an empty draft exists
 
         /** @var list<string> $existing */
         $existing = DB::table('kb_article_variants')->where('article_id', $articleId)->pluck('language')->all();

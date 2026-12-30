@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Automation\Rules;
 
 use App\Domain\Automation\Actions\ActionRegistry;
+use App\Domain\Automation\Actions\ActionTargets;
 use App\Domain\Automation\Engine\RuleCompiler;
 use App\Domain\Automation\Engine\TriggerMap;
 use App\Models\User;
@@ -49,6 +50,7 @@ final class RuleWriter
     public function create(array $definition, User $author): array
     {
         $this->assertDefinition($definition);
+        ActionTargets::assertKnown($definition['actions'] ?? []);
         $tenantId = $this->context->tenantId();
         $ruleId = (string) Str::uuid7();
         $max = DB::table('automation_rules')->max('position');
@@ -83,6 +85,7 @@ final class RuleWriter
         $current = $this->currentDefinition($ruleId);
         $definition = array_merge($current, $changes);
         $this->assertDefinition($definition);
+        ActionTargets::assertKnown((array) ($definition['actions'] ?? []), (array) ($current['actions'] ?? []));
 
         return DB::transaction(function () use ($ruleId, $rule, $definition, $changes, $author): string {
             $head = array_intersect_key($changes, array_flip(['name', 'description', 'trigger', 'schedule_cron', 'cooldown_seconds']));

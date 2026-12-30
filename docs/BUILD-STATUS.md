@@ -697,6 +697,15 @@ were red on the old code, and each part of the check that is taken out turns its
 
 **For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.
 
+## LAUNCH PREP — THE REBUILD OF THE ROUTING STATE NAMES ITS COMPANY (2026-12-30; Doc 11 FS-01, Doc 01 T-05; not a document close-out)
+
+- `routing:rebuild --tenant=<uuid>` rebuilds the waiting lists, counters and timers of one company from the database, as Doc 11 FS-01
+  asks after a loss of Redis. It binds the company itself now, like the other commands for one company; it is run once per company.
+- Without `--tenant` it stops and says what is missing. T-05 allows no "all companies" mode for such commands, and FS-01 names none.
+- `RebuildDrillTest` runs the command in a process of its own, as on a server: the named company is rebuilt, another one is not touched.
+  All three tests of the file are red on the code before. Two other tests that call the command now name the company.
+- Not part of it: nobody runs the command by itself after a loss of Redis, and the alert of FS-01 belongs to Doc 18.
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
@@ -1112,6 +1121,10 @@ where it is.
 An id in the **address** of a workflow or organization door (26 doors: rules, keyword sets, destinations, SLA policies, hours,
 macros, fields, forms, departments, queues, teams) is looked up before the rest of the request is read. An unknown one answers
 404 in the one form of C-04, whatever the body says. A personal macro of a colleague is unknown too.
+
+The same holds for the department of an escalation and for each row that an action of a rule names: queue, person, department, role,
+destination and macro. The rule is asked when it is saved. An action may still be saved without a target. A target that was deleted since
+does not stop an edit of the rule that already names it; a new rule cannot name it. Not part of it: a rule that escalates to nobody.
 
 `tests/Isolation/BodyIdDoorsTest.php` asks each door, the ticket doors with the scopes All, Team, Dept and Own, and compares
 the whole content of the company before and after.
@@ -1692,6 +1705,69 @@ Output: `docs/evidence/telegram-inbound/`.
   "Remove" button on the Connections page).
 - The banner of a disconnected account stays until the account is connected again or its bot is archived.
 - An open inbox learns a change within half a minute, on the page's own 30-second question about the agent's status.
+
+## THE AI SWITCHES ARE ASKED BY THE SERVER FOR EVERY SURFACE (2026-12-30; Doc 09 FR-18, AC-08; not a document close-out)
+
+**One question, one place.** Every call of a model says whose work it is: the surface, and the channel and bot of
+the conversation (`SwitchScope`). `AiOrchestrator` asks `KillSwitches` before the call, and again when the call has
+ended, with an answer or with an error. Work that is under an OFF ends quietly (`SurfaceSwitchedOff`): nothing is
+stored, sent or shown, and no job is marked as failed. The rule "all channels, this channel, this bot" is written once.
+
+| Surface | What asks | Under an OFF |
+|---|---|---|
+| Chatbot | the turn, for its conversation | the customer goes to a human, as before; an answer still being written is not sent |
+| Copilot | draft, improve, translate, summary, panel, insert, ticket subject, the notes a rule asks for — for their conversation | the card "AI unavailable" that existed already; "insert" is refused |
+| Copilot | the writing tools of the knowledge base — an article has no channel | only the all-channels switch stops them; the door refuses before a draft is made |
+| Supervisor | sentiment, QA pre-score, ticket summaries — for their conversation | not looked at while off |
+| Supervisor | hourly scan and daily digest — the whole company | the data of a switched-off channel or bot is left out, also from the comparison; with all channels off they do not run |
+
+**The first facts stay.** A second OFF for a switch that is already off changes nothing: "since, by, reason" are
+those of the first one, and there is no second audit entry or event.
+
+**The page.** A cell under a wider OFF is shown as off and names the switch that does it (one new text, English and
+Amharic). "Recent switch activity" comes with the answer of a flip. The verbs in the composer and the Copilot tab ask
+for their own conversation.
+
+**Not under a switch, on purpose** (a test holds the list): reading a customer's message and the detection of a
+gambling-help sentence (FR-13), the summary in the handover packet, voice and receipts as text, the persona preview,
+the search index. A test switches everything off and shows that a gambling-help sentence is still handed over.
+
+**Proof.** `SwitchesObeyedTest` (24): the table of AC-08 — nine switches and none, against the real tasks of the three
+surfaces, on two bots and the web chat — and a flip in the middle of the work. Each protection taken out turns a test
+red (20 tried). Browser: `ai-backoffice`, `ai-copilot`; `f1-b8` is unchanged, and its switch test passes alone on an
+empty database.
+
+**Run.** On main `91d04936`: whole suite 3,324 listed, 3,312 passed, 12 skipped; `make gates` 17 of 17; browser 61 passed
+(`f1-b8`, `f1-b9`, `ai-backoffice`, `ai-copilot`, `kb-manager`, `kb-a11y`). After joining main `a17e2cd0`: the AI, automation
+and knowledge base tests 306 passed, isolation 266, gates 17 of 17, browser 37 (with `supervisor-scope`).
+
+**Known limits.**
+- The digest counts the "alerts" of yesterday's finished scans as they were; that one number cannot be split by channel.
+- An answer that is overtaken by a switch is counted in the daily token quota, but has no row in the decision log.
+- A message that is already in the sending line when the switch goes OFF is still sent.
+- A page that is already open learns of a flip at its next action or when another conversation is opened.
+- The switches know no scope for the web chat alone (D09-N2, below): only the all-channels switch reaches it.
+- The rule editor shows its "AI is unavailable" note for any switch that is off, also one that does not reach the rule.
+
+## THE SUPERVISOR PAGE SAYS WHAT THE CODE DOES (2026-12-30; Doc 09 FR-17, FR-18, FS-01, CLAUDE.md C-03; not a document close-out)
+
+- **A skipped run is called skipped.** The hourly scan looks at the last hour, the pre-score and the digest at
+  yesterday. A run that did not take place under an OFF, or without a provider, is not made up later. Two sentences
+  said "queued, not lost"; now they say this.
+- **A digest that left a channel or bot out says so** under its six bullets.
+- **The anomaly notes** name the comparison the scan makes (the same hour of the last 7 days; for the mood all of the
+  last 7 days), show the hour on the clock of the company, the drop in points, and "appeared (no baseline)" for a new
+  topic. One test lets a real scan write and reads the page, in English and Amharic. The bell entry holds only
+  identifiers and shows none of these values.
+- The digest's note names the one place where it arrives: this page, with a bell entry.
+- Tests: the events-sink test of `SecretsNeverSerializeTest` takes away everything it queued, not only its mails.
+- Run: whole suite 3,516 listed, 3,504 passed, 12 skipped (main `775f6b82` joined, before the commit about the hour,
+  the drop and the new topic). With all commits and main `8692c6c0` joined: AI, automation, knowledge base, isolation
+  and security 1,003 passed, 8 skipped; three more need helpers of other test files and pass only in the whole suite.
+  Browser 34 passed (`ai-backoffice`, `supervisor-scope`, `f1-b8`), on an empty database. `make gates` 17 of 17.
+- **NOT DONE — drawn in B8-S10, not in the code, and asked for by no document:** the comparison with the same weekday
+  over 4 weeks; the email form of the digest; "Mute this scan 2 h"; "View the conversations" of an anomaly; the
+  recurring phrases in an anomaly note.
 
 ## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
 

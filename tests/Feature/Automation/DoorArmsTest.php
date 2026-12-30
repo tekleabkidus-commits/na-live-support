@@ -87,7 +87,10 @@ it('clause 4: escalate lands through the ONE system door (actor system, rule-aut
         ['type' => 'escalate', 'target_id' => (string) Illuminate\Support\Str::uuid7(), 'reason' => 'bogus target, long enough reason'],
         ['type' => 'escalate', 'reason' => 'rule-authored escalation reason (FR-23)'],
     ];
-    $executionId = automationActionScene($tenant, $ticket, $actions);
+    // Saved with a person who exists; gone when the rule runs.
+    $saved = $actions;
+    $saved[0]['target_id'] = ticketActor([])->identifier();
+    $executionId = automationActionScene($tenant, $ticket, $saved);
 
     $outcomes = runChain($executionId, $actions);
 

@@ -6,6 +6,8 @@ namespace App\Http\Controllers\Ai;
 
 use App\Domain\Ai\Copilot\CopilotArtifacts;
 use App\Domain\Ai\Copilot\CopilotPanel;
+use App\Domain\Ai\KillSwitch\KillSwitches;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Inbox\ReadModels\ListReadModel;
 use App\Http\Controllers\Controller;
 use App\Jobs\Ai\CopilotTaskJob;
@@ -45,7 +47,18 @@ final class CopilotController extends Controller
         private readonly CopilotPanel $panel,
         private readonly CopilotArtifacts $artifacts,
         private readonly \App\Support\Cache\TenantCache $cache,
+        private readonly KillSwitches $switches,
     ) {}
+
+    /** FR-18: is the Copilot switched off for THIS conversation? (The composer hides its verbs then.) */
+    public function switch(Request $request, string $conversationId): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $conversation = $this->resolveScoped($user, $conversationId);
+
+        return $conversation === null ? $this->notFound() : new JsonResponse(['off' => $this->switches->stops(SwitchScope::conversation('copilot', $conversation))]);
+    }
 
     /** FR-14: the panel aggregate (chips live; the rest cached, refreshed by job). */
     public function panel(Request $request, string $conversationId): JsonResponse
@@ -98,19 +111,21 @@ final class CopilotController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        if ($this->resolveScoped($user, $conversationId) === null || preg_match('/^[0-9a-f-]{36}$/', $requestId) !== 1) {
+        $conversation = $this->resolveScoped($user, $conversationId);
+        if ($conversation === null || preg_match('/^[0-9a-f-]{36}$/', $requestId) !== 1) {
             return $this->notFound();
         }
         $card = $this->cache->get(CopilotTaskJob::cacheKey($requestId));
+        $off = $this->switches->stops(SwitchScope::conversation('copilot', $conversation));
         if (! is_array($card)) {
-            return new JsonResponse(['request_id' => $requestId, 'state' => 'pending']);
+            return new JsonResponse(['request_id' => $requestId] + ($off ? CopilotTaskJob::SWITCHED_OFF_CARD : ['state' => 'pending']));
         }
         if (($card['requester_id'] ?? $user->identifier()) !== $user->identifier()) {
             return $this->notFound();
         }
         unset($card['requester_id']);
 
-        return new JsonResponse(['request_id' => $requestId] + $card);
+        return new JsonResponse(['request_id' => $requestId] + ($off ? CopilotTaskJob::SWITCHED_OFF_CARD : $card));
     }
 
     /** FR-16: insertion = use (inserted_unedited until sent() says otherwise). Gated ai.copilot.insert_draft. */
@@ -119,9 +134,11 @@ final class CopilotController extends Controller
         /** @var User $user */
         $user = $request->user();
         $artifact = $this->artifacts->find($artifactId, $user->identifier());
-        if ($artifact === null || $this->resolveScoped($user, $artifact['conversation_id']) === null) {
+        $conversation = $artifact === null ? null : $this->resolveScoped($user, $artifact['conversation_id']);
+        if ($artifact === null || $conversation === null) {
             return $this->notFound();
         }
+        $this->switches->demand(SwitchScope::conversation('copilot', $conversation)); // a draft from before the switch
 
         $this->artifacts->inserted($artifactId, $user->identifier());
 

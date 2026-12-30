@@ -16,6 +16,7 @@ use App\Models\Ticket;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
+use App\Support\Database\OwnRow;
 use App\Support\Events\EventPublisher;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -50,8 +51,8 @@ use Illuminate\Support\Facades\DB;
  *
  * A NAMED TARGET IS VALIDATED AT ESCALATE TIME: a disabled user, or one who could not
  * see the ticket, is refused escalation_target_invalid — escalating into a void
- * would be EC-05's fallback by another name, minus the honesty. Department targets
- * are opaque ids until Doc 11's structures exist (the department_id precedent).
+ * would be EC-05's fallback by another name, minus the honesty. A department is
+ * looked up in the same way (C-10).
  */
 final class EscalateTicket
 {
@@ -76,6 +77,7 @@ final class EscalateTicket
                 );
             }
         }
+        $this->assertDepartment($path);
 
         return DB::transaction(function () use ($ticket, $actor, $path, $reason): Ticket {
             // The payload FIRST, in the same transaction as the transition: an
@@ -161,6 +163,7 @@ final class EscalateTicket
                 );
             }
         }
+        $this->assertDepartment($path);
 
         return DB::transaction(function () use ($ticket, $path, $reason, $ruleRef): Ticket {
             DB::update(
@@ -345,5 +348,12 @@ final class EscalateTicket
 
             return $ids;
         });
+    }
+
+    private function assertDepartment(EscalationPath $path): void
+    {
+        if ($path->kind === EscalationPath::DEPARTMENT && ! OwnRow::exists('departments', $path->targetId)) {
+            throw new TransitionRefused('department_not_found', 'unknown department');
+        }
     }
 }

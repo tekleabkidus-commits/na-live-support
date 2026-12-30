@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Ai\Supervisor;
 
 use App\Domain\Ai\Copilot\DigitValidator;
+use App\Domain\Ai\KillSwitch\KillSwitches;
+use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Prompt\LayeredAssembly;
 use App\Domain\Ai\Providers\AllProvidersExhausted;
@@ -53,6 +56,7 @@ final class DailyDigest
         private readonly ScopeSets $scopes,
         private readonly EventPublisher $events,
         private readonly TenantContext $context,
+        private readonly KillSwitches $switches,
     ) {}
 
     /** @return array{paused: ?string, digests: list<array{user_id: string, language: string, decision_id: string, source: string}>} */
@@ -69,7 +73,13 @@ final class DailyDigest
             if (! $this->verdicts->verdictFor($user, 'reports.supervisor.live')->allowed) {
                 continue;
             }
-            $digests[] = $this->forRecipient($user);
+            try {
+                $digests[] = $this->forRecipient($user);
+            } catch (SurfaceSwitchedOff) { // while this one was being written: it is not stored
+                $this->log->write('daily_digest', 'paused', ['reason' => 'killswitch']);
+
+                return ['paused' => 'killswitch', 'digests' => $digests];
+            }
         }
 
         return ['paused' => null, 'digests' => $digests];
@@ -80,6 +90,7 @@ final class DailyDigest
     {
         $locale = $user->getAttribute('locale');
         $language = in_array($locale, ['en', 'am'], true) ? $locale : 'en';
+        $off = $this->switches->offRows('supervisor');
         $facts = $this->facts($user);
 
         $factLines = ["digest_language: {$language}"];
@@ -96,8 +107,9 @@ final class DailyDigest
         $model = 'none';
         $tokens = [0, 0];
         $source = 'template';
+        $scope = SwitchScope::wholeCompany('supervisor');
         try {
-            $result = $this->orchestrator->execute('daily_digest', $assembled['messages']);
+            $result = $this->orchestrator->execute('daily_digest', $assembled['messages'], $scope);
             $provider = $result['provider'];
             $model = $result['model'];
             $tokens = [$result['response']->tokensIn, $result['response']->tokensOut];
@@ -105,7 +117,7 @@ final class DailyDigest
             if ($bullets === null) {
                 $repair = $assembled['messages'];
                 $repair[] = ['role' => 'system', 'content' => 'Your previous output was not exactly six "- " lines using only the FACTS numbers. Return ONLY the six lines.'];
-                $result = $this->orchestrator->execute('daily_digest', $repair);
+                $result = $this->orchestrator->execute('daily_digest', $repair, $scope);
                 $tokens = [$tokens[0] + $result['response']->tokensIn, $tokens[1] + $result['response']->tokensOut];
                 $bullets = $this->validBullets((string) $result['response']->content, $factsText);
             }
@@ -115,10 +127,13 @@ final class DailyDigest
         }
 
         $bullets ??= $this->templateBullets($facts, $language);
+        if ($this->switches->offRows('supervisor') !== $off) {
+            return $this->forRecipient($user); // a channel or bot was switched while this was written: count again
+        }
 
         $decisionId = $this->log->write(
             'daily_digest', 'daily_digest',
-            ['recipient_id' => $user->identifier(), 'bullets' => $bullets, 'facts' => $facts, 'source' => $source],
+            ['recipient_id' => $user->identifier(), 'bullets' => $bullets, 'facts' => $facts, 'source' => $source, 'left_out' => $off !== []],
             null, null, $language, null, $provider, $model, $assembled['layer_hashes'], $tokens[0], $tokens[1],
             (int) round((microtime(true) - $started) * 1000),
             ['messages' => $assembled['messages'], 'masking_map' => $assembled['masking_map']],
@@ -197,10 +212,14 @@ final class DailyDigest
         $visibleIds = $visible->pluck('ticket_id')->filter(static fn ($id): bool => is_string($id))->values()->all();
         $scopeAll = ($user->role?->scopes['tickets'] ?? null) === 'All';
 
-        $ticketsCreated = (int) DB::table('tickets')->whereIn('id', $visibleIds)->whereRaw($day)->count();
-        $ticketsResolved = (int) DB::table('tickets')->whereIn('id', $visibleIds)->whereRaw($resolvedDay)->count();
+        // FR-18: the conversations of a switched-off channel or bot are left out of every count here but
+        // `anomalies` — that one counts yesterday's finished scans, and each scan had left them out itself.
+        $ticketSeen = KillSwitches::notStopped('supervisor', 'tickets.conversation_id');
 
-        $ai = DB::table('ai_decisions')->whereRaw($day);
+        $ticketsCreated = (int) DB::table('tickets')->whereIn('id', $visibleIds)->whereRaw($ticketSeen)->whereRaw($day)->count();
+        $ticketsResolved = (int) DB::table('tickets')->whereIn('id', $visibleIds)->whereRaw($ticketSeen)->whereRaw($resolvedDay)->count();
+
+        $ai = DB::table('ai_decisions')->whereRaw(KillSwitches::notStopped('supervisor', 'ai_decisions.conversation_id'))->whereRaw($day);
         if (! $scopeAll) {
             $conversationIds = DB::table('tickets')->whereIn('id', $visibleIds)->pluck('conversation_id')->filter(static fn ($id): bool => is_string($id))->values()->all();
             $ai->whereIn('conversation_id', $conversationIds);
