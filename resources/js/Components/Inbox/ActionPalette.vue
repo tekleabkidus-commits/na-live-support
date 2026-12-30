@@ -10,7 +10,7 @@
 // directory. P lists Doc 06's four fixed levels. S offers the one
 // pending-customer snooze the transition door owns.
 import { nextTick, ref, watch } from 'vue';
-import { returnFocus } from '../../lib/returnFocus';
+import { type Opener, rememberOpener, returnFocus } from '../../lib/returnFocus';
 
 export type PaletteItem = { id: string; label: string; hint?: string };
 
@@ -37,13 +37,13 @@ const query = ref('');
 const active = ref(0);
 const input = ref<HTMLInputElement | null>(null);
 const dialog = ref<HTMLElement | null>(null);
-let opener: HTMLElement | null = null;
+let opener: Opener | null = null;
 
 watch(
     () => props.open,
     (open) => {
         if (open) {
-            opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            opener = rememberOpener();
             query.value = '';
             active.value = 0;
             // §13: the palette OWNS focus while open — a non-searchable

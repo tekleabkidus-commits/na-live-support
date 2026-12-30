@@ -918,6 +918,20 @@ red on the code before, green now.
 search (Ctrl+K) still opens behind some windows (merge, split, confirm). After a reload a half-written note is gone (the
 browser asks first).
 
+## LAUNCH PREP — A LETTER IS A SHORTCUT ONLY WHEN NO WINDOW IS OPEN (2026-12-30; Doc 07 FR-23, FR-31, §13; not a document close-out)
+
+**Built**
+- **While a window is open, no letter acts on the list or the ticket behind it**, and Ctrl+Enter sends no reply behind it.
+- **A window that closes gives the keyboard back to where it was**, now also the search (Ctrl+K). Escape closes the search only.
+- A light that was put out stays out when a window closes or when a live change moves the row that has the keyboard.
+- In the search Enter runs the line that has the keyboard; two tickets of one chat are two lines.
+
+**Proven** — eight tests in `inbox-acts-on-open-chat.spec.ts`. In `inbox-bulk.spec.ts` the test of a mark made behind the confirm
+box says now that X does nothing there, and makes the mark in another way.
+
+**Open** — most dialogs (merge, split, confirm) take and give back no keyboard of their own. The bell's list and the question
+"delete the kept text?" are no windows in this sense: letters still act.
+
 ## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)
 
 The reply arrives, only the server's answer is lost. The agent closes the tab and opens the chat in a new one.

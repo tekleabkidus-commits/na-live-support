@@ -10,7 +10,7 @@
 // TEST HOOK: window.__inboxList drives SCRIPTED DELTA STREAMS (AC-03's
 // wording) and the EC-09 removal — the same store methods the realtime
 // consumer calls; the harness scripts what Reverb will feed.
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch } from 'vue';
 import { runCommand } from '../../../lib/commands';
 import { customerLabel } from '../../../lib/customerLabel';
 import { useInboxConnection } from '../../../stores/inbox/connection';
@@ -507,6 +507,21 @@ watch(
     },
     { flush: 'sync' },
 );
+// A live change that moves a row takes the keyboard out of it: the row gets it back.
+let keyboardAt: HTMLElement | null = null;
+onBeforeUpdate(() => {
+    const at = document.activeElement;
+    keyboardAt = at instanceof HTMLElement && scroller.value?.contains(at) ? at : null;
+});
+onUpdated(() => {
+    if (keyboardAt?.isConnected === true && document.activeElement === document.body) {
+        // A row that gets the keyboard lights itself: the light stays where it was, and leads the keyboard.
+        const lit = list.activeId;
+        keyboardAt.focus({ preventScroll: true });
+        list.activeId = lit;
+    }
+    keyboardAt = null;
+});
 // The global J/K path — scroll keeps the active row seen.
 watch(
     () => list.activeId,

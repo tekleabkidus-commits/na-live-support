@@ -11,7 +11,8 @@
 //
 // Dispatch rules (AC-08's no-conflict clause is designed here, then proven):
 //  - Plain letters and chords NEVER fire while typing (input/textarea/
-//    contenteditable) — only bindings marked inInputs (⌘Enter, Esc) do.
+//    contenteditable) — only bindings marked inInputs (⌘Enter, Esc) do —
+//    and never behind an open window.
 //  - Modifier combos avoid every browser default on the support matrix:
 //    the only modified bindings are ⌘K, ⌘Enter, Shift+X, Shift+E, ? —
 //    none of which the browser claims (⌘L/⌘T/⌘W etc. stay untouched).
@@ -87,6 +88,11 @@ function isTypingTarget(target: EventTarget | null): boolean {
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 }
 
+/** The open window, if any: every window of the inbox says that it is one (§13). */
+export function openWindow(): Element | null {
+    return document.querySelector('[aria-modal="true"]');
+}
+
 /**
  * Attach the dispatcher. Returns a detach function. The G-chord state lives
  * inside the closure; a pending G expires after 1.5 s or on any non-chord key.
@@ -106,7 +112,8 @@ export function attachShortcuts(actions: ShortcutActions): () => void {
         }
         if (meta && event.key === 'Enter') {
             event.preventDefault();
-            actions.send();
+            // Behind a window no reply goes out unseen; the questions of the reply box are its own.
+            if (openWindow()?.closest('[data-testid="composer"]') !== null) actions.send();
             return;
         }
         if (event.key === 'Escape') {
@@ -115,6 +122,10 @@ export function attachShortcuts(actions: ShortcutActions): () => void {
         }
         if (typing || meta || event.altKey) {
             return; // plain-letter bindings never fire while typing
+        }
+        if (openWindow() !== null) {
+            pendingG = 0;
+            return; // nor behind an open window
         }
 
         // The G chord.

@@ -514,7 +514,7 @@ test.describe('FR-13: the target of a group action is fixed when the action begi
         expect(ticketColumn(headRow(1).id, 'priority')).toBe(before);
     });
 
-    test('the confirm box: a ticket that is marked with the keyboard while it is open is not in the run', async ({
+    test('the confirm box: a ticket that is marked while it is open is not in the run', async ({
         page,
     }) => {
         await openUnassigned(page);
@@ -529,8 +529,15 @@ test.describe('FR-13: the target of a group action is fixed when the action begi
         await expect(page.getByTestId('bulk-confirm-dialog')).toHaveCount(0);
         await expect(marked(page)).toHaveText('1 selected');
 
+        // FR-31: behind an open window X is no key. A mark that comes in another way is not in the run.
         await page.getByTestId('bulk-close').click();
+        await expect(page.getByTestId('bulk-confirm-dialog')).toBeVisible();
         await page.keyboard.press('x');
+        await page.waitForTimeout(200);
+        await expect(marked(page)).toHaveText('1 selected');
+        await page
+            .locator(`[data-ticket="${lit}"] [data-role="row-select"]`)
+            .dispatchEvent('click');
         await expect(marked(page)).toHaveText('2 selected');
         expect(await page.evaluate(() => window.__inboxList.state().selected)).toContain(lit);
         await page.getByTestId('bulk-confirm-go').click();

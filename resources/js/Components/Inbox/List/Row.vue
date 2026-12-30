@@ -16,6 +16,7 @@
 import { computed, ref } from 'vue';
 import WindowChip from '../../Telegram/WindowChip.vue';
 import { customerLabel } from '../../../lib/customerLabel';
+import { openWindow } from '../../../lib/shortcuts';
 import type { ListRow } from '../../../stores/inbox/liveList';
 
 const props = defineProps<{
@@ -119,6 +120,7 @@ function cancelSwipe(): void {
 // keyboard-reachable) is unchanged; the inner checkbox/button stay out of
 // the tab order (tabindex -1), reached as X and Enter/O on the row.
 function onOptionKeydown(event: KeyboardEvent): void {
+    if (openWindow() !== null) return; // no key acts behind an open window
     // The key acts on the lit row: a row that has the keyboard only is lit first.
     if (['Enter', 'o', 'O', 'x', 'X'].includes(event.key) && !props.active) {
         emit('activate', props.row.ticket_id);

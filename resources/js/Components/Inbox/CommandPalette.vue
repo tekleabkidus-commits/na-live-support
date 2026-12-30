@@ -17,6 +17,7 @@
 // FR-25: a MESSAGE hit opens its thread anchored at that message with the
 // match highlighted (the Doc 04 EC-08 anchor window underneath).
 import { computed, nextTick, ref, watch } from 'vue';
+import { type Opener, rememberOpener, returnFocus } from '../../lib/returnFocus';
 
 const props = defineProps<{
     open: boolean;
@@ -212,39 +213,49 @@ function rowIndex(kind: PaletteRow['kind'], key: string): number {
     return flatRows.value.findIndex(
         (row) =>
             row.kind === kind &&
-            (('id' in row && row.id === key) ||
-                ('messageId' in row && row.messageId === key) ||
-                (row.kind === 'ticket' && row.conversationId === key)),
+            (('id' in row && row.id === key) || ('messageId' in row && row.messageId === key)),
     );
 }
 
 function onKeydown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
+        event.stopPropagation(); // it closes this window and nothing else
         emit('close');
     } else if (event.key === 'ArrowDown') {
         event.preventDefault();
         selected.value = Math.min(selected.value + 1, flatRows.value.length - 1);
+        input.value?.focus();
     } else if (event.key === 'ArrowUp') {
         event.preventDefault();
         selected.value = Math.max(selected.value - 1, 0);
+        input.value?.focus();
     } else if (event.key === 'Enter') {
+        // A line reached with Tab has the keyboard itself: Enter presses that one.
+        if (event.target instanceof HTMLButtonElement) return;
         event.preventDefault();
         const row = flatRows.value[selected.value];
         if (row) openRow(row);
     }
 }
 
+let opener: Opener | null = null;
 watch(
     () => props.open,
     async (isOpen) => {
-        if (isOpen) {
-            query.value = '';
-            searchResult.value = null;
-            selected.value = 0;
-            linesFor = '';
-            await nextTick();
-            input.value?.focus();
+        if (!isOpen) {
+            // §13: the keyboard goes back to where it came from.
+            returnFocus(opener);
+            opener = null;
+            return;
         }
+        query.value = '';
+        searchResult.value = null;
+        selected.value = 0;
+        linesFor = '';
+        await nextTick();
+        // (A window that this one took the place of has given the keyboard back by now.)
+        opener = rememberOpener();
+        input.value?.focus();
     },
 );
 
@@ -315,6 +326,7 @@ function highlight(body: string): { pre: string; match: string; post: string } {
                         :key="action.id"
                         type="button"
                         :data-action="action.id"
+                        :data-chosen="rowIndex('action', action.id) === selected || undefined"
                         class="block w-full px-4 py-2 text-start text-sm"
                         :style="{
                             color: 'var(--ds-text-primary)',
@@ -323,6 +335,7 @@ function highlight(body: string): { pre: string; match: string; post: string } {
                                     ? 'var(--ds-panel-soft)'
                                     : 'transparent',
                         }"
+                        @focus="selected = rowIndex('action', action.id)"
                         @click="emit('action', action.id)"
                     >
                         {{ action.label }}
@@ -342,6 +355,7 @@ function highlight(body: string): { pre: string; match: string; post: string } {
                         :key="view.kind + view.id"
                         type="button"
                         :data-palette-view="view.id"
+                        :data-chosen="rowIndex('view', view.id) === selected || undefined"
                         class="block w-full px-4 py-2 text-start text-sm"
                         :style="{
                             color: 'var(--ds-text-primary)',
@@ -350,6 +364,7 @@ function highlight(body: string): { pre: string; match: string; post: string } {
                                     ? 'var(--ds-panel-soft)'
                                     : 'transparent',
                         }"
+                        @focus="selected = rowIndex('view', view.id)"
                         @click="emit('select-view', view.id)"
                     >
                         {{ view.name }}
@@ -386,14 +401,18 @@ function highlight(body: string): { pre: string; match: string; post: string } {
                                 :key="ticket.id"
                                 type="button"
                                 data-role="search-ticket"
+                                :data-chosen="
+                                    rowIndex('ticket', ticket.id) === selected || undefined
+                                "
                                 class="block w-full px-4 py-2 text-start text-sm"
                                 :style="{
                                     color: 'var(--ds-text-primary)',
                                     background:
-                                        rowIndex('ticket', ticket.conversation_id) === selected
+                                        rowIndex('ticket', ticket.id) === selected
                                             ? 'var(--ds-panel-soft)'
                                             : 'transparent',
                                 }"
+                                @focus="selected = rowIndex('ticket', ticket.id)"
                                 @click="emit('open-thread', ticket.conversation_id, ticket.id)"
                             >
                                 #{{ ticket.number }}
@@ -439,6 +458,9 @@ function highlight(body: string): { pre: string; match: string; post: string } {
                                 :key="message.id"
                                 type="button"
                                 data-role="search-message"
+                                :data-chosen="
+                                    rowIndex('message', message.id) === selected || undefined
+                                "
                                 class="block w-full px-4 py-2 text-start text-[12.5px] leading-relaxed"
                                 :style="{
                                     color: 'var(--ds-text-primary)',
@@ -448,6 +470,7 @@ function highlight(body: string): { pre: string; match: string; post: string } {
                                             ? 'var(--ds-panel-soft)'
                                             : 'transparent',
                                 }"
+                                @focus="selected = rowIndex('message', message.id)"
                                 @click="
                                     emit('open-message', {
                                         conversationId: message.conversation_id,
@@ -506,7 +529,10 @@ function highlight(body: string): { pre: string; match: string; post: string } {
                         type="button"
                         data-role="recent-search"
                         class="ms-1 underline decoration-dotted"
-                        @click="query = recent"
+                        @click="
+                            query = recent;
+                            input?.focus();
+                        "
                     >
                         “{{ recent }}”
                     </button>

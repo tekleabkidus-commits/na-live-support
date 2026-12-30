@@ -535,3 +535,207 @@ test('the Copilot tab: an insert for the chat before that comes late does not go
     await doors.letGo('insert', /\/insert$/);
     await expect(page.getByTestId('composer-input')).toHaveValue('');
 });
+
+// ── A letter is a shortcut only when no window is open and the keyboard stands in no field ──
+
+const lit = (page: Page): Promise<string | null> =>
+    page.evaluate(() => window.__inboxList.state().activeId);
+
+test('FR-31/§13: ⌘K opened from the reply box and closed with Escape gives the keyboard back - the next words are text, not keys', async ({
+    page,
+}) => {
+    await byMouse(page, B); // a chat with a reply box
+    const box = page.getByTestId('composer-input');
+    await box.fill('Dear customer,');
+    await box.press('ControlOrMeta+k');
+    await expect(page.getByTestId('palette-input')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('command-palette')).toHaveCount(0);
+    await expect(box).toBeFocused();
+    await page.keyboard.type(' we');
+    await expect(box).toHaveValue('Dear customer, we');
+    expect(asked).toEqual([]);
+    await box.fill('');
+});
+
+test('FR-31/§13: Escape in ⌘K closes only that window - the light and the marks stay, and the row has the keyboard again', async ({
+    page,
+}) => {
+    await lightByKeys(page, A);
+    await page.keyboard.press('x');
+    await rowOf(page, A).focus();
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(page.getByTestId('palette-input')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(rowOf(page, A)).toBeFocused();
+    expect(await lit(page)).toBe(scene(A).ticket);
+    expect(await page.evaluate(() => window.__inboxList.state().selected)).toEqual([
+        scene(A).ticket,
+    ]);
+});
+
+test('FR-31: no letter acts behind an open window', async ({ page }) => {
+    await byMouse(page, B);
+    const letters = async (): Promise<void> => {
+        for (const key of ['e', 'i', 'j', 'x', 'r', 'g', 'u']) await page.keyboard.press(key);
+        await page.waitForTimeout(200);
+        expect(asked).toEqual([]);
+        expect(await lit(page)).toBe(scene(B).ticket);
+        expect(await page.evaluate(() => window.__inboxList.state().selected)).toEqual([]);
+    };
+
+    await rowOf(page, B).focus();
+    await page.keyboard.press('p');
+    await expect(page.getByTestId('action-palette')).toBeVisible();
+    await letters();
+    await expect(page.getByTestId('action-palette')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.keyboard.press('?');
+    await expect(page.getByTestId('shortcut-overlay')).toBeVisible();
+    await letters();
+    await expect(page.getByTestId('shortcut-overlay')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('shortcut-overlay')).toHaveCount(0);
+
+    // A window that takes no keyboard of its own.
+    await page.evaluate(() => {
+        const other = document.createElement('div');
+        other.id = 'fixture-window';
+        other.setAttribute('role', 'dialog');
+        other.setAttribute('aria-modal', 'true');
+        document.body.append(other);
+    });
+    await letters();
+    await page.evaluate(() => document.getElementById('fixture-window')?.remove());
+    await page.keyboard.press('e'); // and with no window it is a key again
+    await expect.poll(() => asked).toHaveLength(1);
+});
+
+test('FR-23: Tab and Enter in ⌘K run the line that has the keyboard', async ({ page }) => {
+    await byMouse(page, B);
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(page.locator('[data-action="resolve-active"]')).toBeVisible();
+    const view = page.locator('[data-palette-view="mentions"]');
+    await view.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('command-palette')).toHaveCount(0);
+    expect(asked).toEqual([]);
+    await expect
+        .poll(() => page.evaluate(() => window.__inboxList.state().viewKey))
+        .toBe('mentions');
+});
+
+test('FR-23: two tickets of one chat in ⌘K - one line is chosen at a time, and Enter opens that ticket', async ({
+    page,
+}) => {
+    await page.route('**/inbox/search?*', (route) =>
+        route.fulfill({
+            json: {
+                unavailable: false,
+                tickets: [
+                    { id: scene(A).ticket, number: A, conversation_id: scene(B).conversation },
+                    { id: scene(B).ticket, number: B, conversation_id: scene(B).conversation },
+                ],
+                messages: [],
+                customers: [],
+            },
+        }),
+    );
+    await search(page, 'zzzz two');
+    const lines = page.locator('[data-role="search-ticket"]');
+    await expect(lines).toHaveCount(2);
+    const chosen = () =>
+        lines.evaluateAll((all) => all.map((one) => one.getAttribute('data-chosen') !== null));
+    expect(await chosen()).toEqual([true, false]);
+    await page.keyboard.press('ArrowDown');
+    expect(await chosen()).toEqual([false, true]);
+    await page.keyboard.press('Enter');
+    await expect(panelNumber(page)).toHaveText(`#${B}`);
+});
+
+test('§13: the clicked row keeps the keyboard when a live change moves it up', async ({ page }) => {
+    await byMouse(page, A);
+    const button = rowOf(page, A).locator('[data-role="row-open"]');
+    await expect(button).toBeFocused();
+    const at = () =>
+        page.evaluate((id) => window.__inboxList.state().order.indexOf(id), scene(A).ticket);
+    for (const toTop of [false, true]) {
+        // To the end of the list, and to its top.
+        await page.evaluate(
+            ([id, top]) => {
+                const key = top ? Date.now() * 1000 : 1;
+                window.__inboxList.applyDelta({ op: 'patch', id, sort_key: key, patch: {} });
+                window.__inboxList.flush();
+            },
+            [scene(A).ticket, toTop] as const,
+        );
+        await expect
+            .poll(at)
+            .toBe(
+                toTop ? 0 : await page.evaluate(() => window.__inboxList.state().order.length - 1),
+            );
+        await expect(button).toBeFocused();
+    }
+});
+
+test('§13: the light that Escape has put out stays out when a window closes or a live change moves the row - the keys act on the open chat', async ({
+    page,
+}) => {
+    /** Chat B is open; the row of A has the keyboard, and no row is lit. */
+    const lightOut = async (): Promise<void> => {
+        await openRow(page, B);
+        await expect(panelNumber(page)).toHaveText(`#${B}`);
+        await rowOf(page, A).focus();
+        await page.keyboard.press('Escape');
+        await expect.poll(() => lit(page)).toBeNull();
+    };
+    const theKeyActsOn = async (number: number): Promise<void> => {
+        expect(await lit(page)).toBeNull();
+        asked = [];
+        await page.keyboard.press('i');
+        await expect.poll(() => asked).toEqual([`/inbox/t/${scene(number).ticket}/claim`]);
+    };
+
+    for (const [key, name] of [
+        ['ControlOrMeta+k', 'command-palette'],
+        ['p', 'action-palette'],
+        ['?', 'shortcut-overlay'],
+    ] as const) {
+        await lightOut();
+        await page.keyboard.press(key);
+        await expect(page.getByTestId(name)).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByTestId(name)).toHaveCount(0);
+        await expect(rowOf(page, A)).toBeFocused();
+        await theKeyActsOn(B);
+    }
+
+    await lightOut();
+    await page.evaluate((id) => {
+        window.__inboxList.applyDelta({ op: 'patch', id, sort_key: 1, patch: {} });
+        window.__inboxList.flush();
+    }, scene(A).ticket);
+    await expect(rowOf(page, A)).toBeFocused();
+    await theKeyActsOn(B);
+
+    // A message of the search is in a chat that has no light in the list.
+    await lightOut();
+    await search(page, 'receipt');
+    await page.locator('[data-role="search-message"]').first().click();
+    await expect(panelNumber(page)).toHaveText(`#${A}`);
+    await theKeyActsOn(A);
+});
+
+test('FR-23: after a click on a recent search Enter opens the chosen line', async ({ page }) => {
+    await search(page, String(B));
+    await page.locator('[data-role="search-ticket"]', { hasText: `#${B}` }).click();
+    await expect(panelNumber(page)).toHaveText(`#${B}`);
+    await byMouse(page, C);
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.locator('[data-role="recent-search"]', { hasText: String(B) }).click();
+    await expect(page.locator('[data-role="search-ticket"]', { hasText: `#${B}` })).toBeVisible();
+    await expect(page.locator('[data-chosen]')).toHaveAttribute('data-role', 'search-ticket');
+    await page.keyboard.press('Enter');
+    await expect(panelNumber(page)).toHaveText(`#${B}`);
+});

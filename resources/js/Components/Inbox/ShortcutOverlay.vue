@@ -7,7 +7,7 @@
 // §14: labels are localized; the physical keycaps stay layout-aware only to
 // v1's documented US-QWERTY extent (§19 owns remapping).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { returnFocus } from '../../lib/returnFocus';
+import { type Opener, rememberOpener, returnFocus } from '../../lib/returnFocus';
 import { BINDINGS, type Binding } from '../../lib/shortcuts';
 
 const props = defineProps<{
@@ -42,12 +42,12 @@ const sections = computed(() => [
 ]);
 
 // §13: the overlay traps focus while open and returns it on close.
-let opener: HTMLElement | null = null;
+let opener: Opener | null = null;
 watch(
     () => props.open,
     (open) => {
         if (open) {
-            opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            opener = rememberOpener();
             requestAnimationFrame(() => card.value?.focus());
         } else {
             returnFocus(opener);
