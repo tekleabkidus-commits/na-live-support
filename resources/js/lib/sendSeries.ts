@@ -177,6 +177,21 @@ export function markAttempted(owner: string, conversationId: string, mode: 'repl
     }
 }
 
+/**
+ * The key this reply text was tried under without a clear answer, if it still is that send:
+ * the reply may have arrived. A draft save names it, and the server stores no draft of a
+ * reply it has (Doc 04 FR-20).
+ */
+export function unansweredReplyKey(conversationId: string, text: string): string | null {
+    const known = useInboxConnection().sendSeries[slot(conversationId, 'reply')];
+    return known !== undefined &&
+        known.attempted &&
+        known.ended !== true &&
+        known.mark === textMark(text)
+        ? known.key
+        : null;
+}
+
 /** A kept text came back into the reply box: it brings its key, or names it as replaced. */
 export function adoptSeries(owner: string, conversationId: string, series: SendSeries): void {
     useInboxConnection().sendSeries[slot(conversationId, series.mode)] = series;

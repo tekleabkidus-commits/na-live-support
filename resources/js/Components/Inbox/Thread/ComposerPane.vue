@@ -51,6 +51,7 @@ import {
     serverForm,
     settleEnded,
     textMark,
+    unansweredReplyKey,
 } from '../../../lib/sendSeries';
 import { useInboxConnection } from '../../../stores/inbox/connection';
 
@@ -96,7 +97,14 @@ const pendingThen = ref<string | null>(null);
 const transitionFailure = ref<{ to: string; detail: string } | null>(null);
 // BR-01: a direct send that was not answered "sent" says so. 'temporary' = no clear answer
 // (server error, too many requests, no connection); 'refused' = the server said no, and why.
-const sendFailure = ref<{ kind: 'temporary' | 'refused'; reason: string } | null>(null);
+// `unanswered` = nobody knows: the server may have it. Then the page does not say "not sent".
+type SendFailure = {
+    kind: 'temporary' | 'refused';
+    reason: string;
+    unanswered?: 'reply' | 'note';
+};
+const sendFailure = ref<SendFailure | null>(null);
+let unansweredKey: string | null = null; // the send nobody has answered yet
 const typingBy = ref<string | null>(null); // FR-16 collision strip
 // P-EXPIRED-CARD (Doc 14 FR-02 / US-02 / EC-10, countersigned): the drawn
 // "Send SMS re-engagement" button fires Doc 14's door — an EVENT + ids, never
@@ -293,6 +301,10 @@ async function saveDraft(
     // Known from the moment the save STARTS: a send that follows before the answer names
     // this state too. (A save that never arrives only makes the later clear find nothing.)
     const asked = text === '' ? null : text;
+    // Whichever moment saves it (after the failure, after a reconnect, a letter typed and
+    // taken back): the text of a reply without a clear answer names that reply.
+    const replyKey = unansweredReplyKey(props.conversationId, text);
+    const earlier = draftOnServer !== asked ? draftOnServer : draftStored;
     draftOnServer = asked;
     // The save did not happen: what the server holds is what it last answered for.
     const notStored = (): void => {
@@ -301,13 +313,31 @@ async function saveDraft(
     try {
         const response = await fetch(`/inbox/thread/${props.conversationId}/draft`, {
             method: 'PATCH',
+            // On a reload the browser ends the send first, and only then the page: the save
+            // that follows the ended send must outlive the page, or the text is lost.
+            // (A browser takes 64 KB of such requests in all; a letter has three bytes at most.)
+            keepalive: replyKey !== null && text.length <= 10_000,
             headers: {
                 'Content-Type': 'application/json',
                 Accept: 'application/json',
                 'X-XSRF-TOKEN': xsrf(),
             },
-            body: JSON.stringify({ body: text || null }),
+            body: JSON.stringify({
+                body: text || null,
+                ...(replyKey !== null ? { unless_sent: replyKey, stale_draft: earlier } : {}),
+            }),
         });
+        const saved = (await response.json().catch(() => null)) as { sent?: boolean } | null;
+        if (saved?.sent === true) {
+            // That reply has arrived, only its answer is missing: there is no draft of it, and
+            // the other tab lets go of the text too.
+            if (draftOnServer === asked) {
+                draftOnServer = null;
+                draftStored = null;
+            }
+            draftSync?.postMessage({ conversationId: props.conversationId, body: '', sent: text });
+            return;
+        }
         if (response.ok) draftStored = asked;
         else notStored();
         // EC-03: the OTHER TAB hears about the write (last-writer wins —
@@ -329,8 +359,12 @@ onMounted(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     draftSync = new BroadcastChannel('inbox-draft-sync');
     draftSync.onmessage = (event: MessageEvent) => {
-        const data = event.data as { conversationId: string; body: string };
+        const data = event.data as { conversationId: string; body: string; sent?: string };
         if (data.conversationId !== props.conversationId || data.body === body.value) {
+            return;
+        }
+        // "This reply is sent": only its own text leaves the box, not a newer one.
+        if (data.sent !== undefined && serverForm(data.sent) !== serverForm(body.value)) {
             return;
         }
         // A reply draft goes into a reply box only: a note that is being written here
@@ -588,7 +622,7 @@ watch(
         sendFailure.value =
             failed.kind === 'refused'
                 ? { kind: 'refused', reason: failed.reason }
-                : { kind: 'temporary', reason: '' };
+                : { kind: 'temporary', reason: '', unanswered: failed.unanswered };
     },
     { immediate: true },
 );
@@ -651,6 +685,7 @@ async function send(
     const handOver = async (failed: {
         kind: 'temporary' | 'refused' | 'reopen';
         reason: string;
+        unanswered?: 'reply' | 'note';
     }): Promise<void> => {
         // The agent is back in this conversation and its box shows this text (as it was
         // — as the server stores it — or typed on): it is there to be sent again, under its key. A second copy
@@ -782,13 +817,28 @@ async function send(
             response.status !== 408 &&
             response.status !== 429 &&
             typeof payload?.code === 'string';
-        const failure: { kind: 'temporary' | 'refused'; reason: string } = refused
+        // "Not sent" needs our own server's word for it: its refusal code, for a "later" (429,
+        // 503) the same, or its login page (signed out: no reply was taken). Anything else may
+        // have come after the reply was stored: a gateway's 503, an error of ours after the
+        // send, an answer that cannot be read — or this same reply went unanswered before.
+        const signedOut =
+            [401, 419].includes(response.status) ||
+            (response.redirected && new URL(response.url).pathname === '/login');
+        const unclear =
+            unansweredKey === series.key ||
+            (!signedOut &&
+                (typeof payload?.code !== 'string' ||
+                    response.status < 400 ||
+                    response.status === 408 ||
+                    (response.status >= 500 && response.status !== 503)));
+        if (unclear) unansweredKey = series.key;
+        const failure: SendFailure = refused
             ? {
                   kind: 'refused',
                   reason:
                       typeof payload?.title === 'string' ? payload.title : String(payload?.code),
               }
-            : { kind: 'temporary', reason: '' };
+            : { kind: 'temporary', reason: '', ...(unclear ? { unanswered: sendMode } : {}) };
         if (!alive) {
             await handOver(
                 response.status === 409 && sendMode === 'reply'
@@ -822,9 +872,12 @@ async function send(
         // direct or through the waiting list — is the same send, and the server answers
         // it only once.
         if (!alive) {
-            await handOver({ kind: 'temporary', reason: '' }).catch(() => undefined);
+            await handOver({ kind: 'temporary', reason: '', unanswered: sendMode }).catch(
+                () => undefined,
+            );
         } else {
-            sendFailure.value = { kind: 'temporary', reason: '' };
+            unansweredKey = series.key;
+            sendFailure.value = { kind: 'temporary', reason: '', unanswered: sendMode };
         }
     } finally {
         clearTimeout(limitTimer);
@@ -1096,7 +1149,11 @@ onMounted(() => {
             {{
                 sendFailure.kind === 'refused'
                     ? label('send_refused', { reason: sendFailure.reason })
-                    : t.send_not_sent
+                    : sendFailure.unanswered === 'reply'
+                      ? t.send_unanswered
+                      : sendFailure.unanswered === 'note'
+                        ? t.send_unanswered_note
+                        : t.send_not_sent
             }}
         </p>
 

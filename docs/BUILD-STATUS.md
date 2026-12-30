@@ -629,6 +629,31 @@ were red on the old code, and each part of the check that is taken out turns its
 in `inbox-customer-switch.spec.ts` (3 red on the page before, the fourth holds "another customer's chat is untouched").
 In these tests the action doors and the Copilot doors answer from the test; the server was not changed.
 
+## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)
+
+The reply arrives, only the server's answer is lost. The agent closes the tab and opens the chat in a new one.
+
+- Every draft save of a text that was tried as a reply without a clear answer now names that reply's key (after the
+  failure, after a reconnect, after a letter typed and taken back). The draft door already refuses the text of a reply
+  it has. A reply that did NOT arrive is still saved and comes back.
+- That save outlives the page. On a reload the browser ends the send first and the page after it; a reply that was sent
+  at once and did not arrive was lost there.
+- When the server says "that reply is here", it also clears what was saved of it before (a letter typed behind it and
+  taken back), and the other open tab lets go of that text — never of a newer one.
+- "Not sent" is said when our own server says so: its refusal code (a refusal, 429, 503) or its login page. When nobody knows (no
+  answer, time limit, a gateway's page, 408, 500, 502, 504, an answer that cannot be read): "No answer from the server. Your reply may have been sent: look in the
+  conversation." A note has words of its own. Both in English and Amharic.
+
+**Proven by** ten tests in `tests/Browser/inbox-waiting-sends.spec.ts` ("ANSWER was lost", "network was cut", "did NOT
+arrive", four times "the page is reloaded … after Send", "another tab on the same conversation", "said only when it is
+true", "after the session has ended") and one in `ComposerEndpointTest`: red on the code before, green now. In three older tests of that file (a reply that ends in a blank; a draft that
+comes back by itself; the same from the other tab) the first send now never arrives: the text of a reply that arrived
+does not come back any more. What they check is unchanged.
+
+**Still true, not repaired here:** a text that is already in the box of a SECOND tab, or was opened there before the
+server had taken the first send, is sent from there as a new message. The same for a reply that was changed, tried
+again and changed back. That is why the line does not promise "pressing Send again does not send it twice".
+
 ## LAUNCH PREP — A TICKET'S ROUTING IS SAVED TOGETHER WITH ITS EVENT (2026-12-28; Doc 01 T-03, Doc 11 FR-12/FR-17/NFR-06/FS-04; not a document close-out)
 
 **The bug.** On a real queue worker no database transaction is open. Routing saved its decision row, then announced
