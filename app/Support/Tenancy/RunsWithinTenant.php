@@ -63,19 +63,21 @@ trait RunsWithinTenant
         }
 
         $context->clear();
-        $context->bind($tenantId, ResolutionSource::StaffSession);
-        $rls->set($tenantId);
 
         try {
+            $context->bind($tenantId, ResolutionSource::StaffSession);
+            // Inside the try: a door that could not be entered puts everything back as well.
+            $rls->set($tenantId);
+
             return $work();
         } finally {
+            // The context first: it cannot fail. In a broken transaction the write of the session
+            // does, and RlsSession makes it again, for the company bound then, when that has ended.
             $context->clear();
-            $rls->clear();
-
             if ($previous !== null) {
                 $context->bind($previous, ResolutionSource::StaffSession);
-                $rls->set($previous);
             }
+            $previous !== null ? $rls->set($previous) : $rls->clear();
         }
     }
 }
