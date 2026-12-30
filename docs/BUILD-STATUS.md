@@ -981,6 +981,9 @@ No product code changed.
 - `CrossTenantDoorsTest`: a staff member of company A sends an id of company B to seven doors and to the bulk door. The answer is the
   same as for an id that does not exist, and company B never changes. A bulk request leaves such an id out, counts it as skipped and
   does the rest; with no other id it is refused and nothing changes. The inbox doors count the attempt (C-10).
+  Added 2026-12-30: eleven doors that work only on a row in a certain state (reopen, not spam, merge, draft, second-step reset,
+  role, delete a category, ask for changes, the two AI text doors, the window tool). Each is also asked with a row of company A
+  that is in that state, and there it succeeds.
 - `GrantPhysicsTest`: changing or deleting a row of `audit_log` is refused by the database, tried on the company's own row.
 - `ForgedTenantIdFuzzTest`: all 500 forged requests reach the application, 167 in the body, 167 in the query, 166 in a header.
   **Corrected:** before, the 167 body requests were refused earlier and skipped, so 333 were checked, not 500.
