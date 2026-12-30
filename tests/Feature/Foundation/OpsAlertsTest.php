@@ -175,6 +175,49 @@ it('sends one email when a problem starts and one when it ends, not one each run
     expect(alertMails())->toBe(['started', 'solved', 'started']);
 });
 
+/** @return Closure(): list<array<string, mixed>> what was logged about sent alert emails since this call */
+function alertLog(): Closure
+{
+    $logged = new ArrayObject;
+    Log::listen(static function ($line) use ($logged): void {
+        expect($line->message.json_encode($line->context))->not->toContain(ALERT_FIXTURE_ADDRESS);
+        if (($line->context['metric'] ?? '') === 'ops.alert_sent') {
+            $logged[] = [$line->level, ...array_diff_key($line->context, ['metric' => 1])];
+        }
+    });
+
+    return static fn (): array => $logged->getArrayCopy();
+}
+
+it('writes one line into the log for each alert email: which checks, started or solved, to how many addresses', function (): void {
+    alertRun(); // what is always wrong on a development stack
+    $log = alertLog();
+    alertFlap(1);
+    alertRun();
+    expect($log())->toBe([
+        ['info', 'started' => ['visitor addresses'], 'solved' => [], 'addresses' => 1],
+        ['info', 'started' => [], 'solved' => ['visitor addresses'], 'addresses' => 1],
+    ]);
+
+    // The hour is full: a held change writes nothing, the summary one line.
+    config(['operations.emails_per_hour' => 0]);
+    alertBreak();
+    alertRun();
+    expect($log())->toHaveCount(2);
+    config(['operations.emails_per_hour' => 100]);
+    alertRun();
+    expect($log())->toHaveCount(3)->and($log()[2])->toBe(['info', 'started' => ['visitor addresses'], 'solved' => [], 'addresses' => 1]);
+});
+
+it('writes no such line when the email could not be sent', function (): void {
+    alertRun();
+    $log = alertLog();
+    config(['mail.default' => 'log']);
+    alertBreak();
+    alertRun();
+    expect($log())->toBe([]);
+});
+
 it('writes in English and Amharic, with the sentence of the check', function (): void {
     alertBreak();
     alertRun();

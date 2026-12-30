@@ -382,6 +382,8 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
   Set it **before** a deployment, or deploy again after it: the platform reads its settings only then.
   A message, a chat or a disconnected phone that nobody repairs within 24 hours becomes a `WARNING`, without a second email. When the
   same parts go on and off all the time, you get four emails and then one an hour about all of it.
+  Each of these emails leaves one line in **Logs**: `ops:doctor handed an alert email to the mail server`, with the names of
+  the lines that started or ended and the number of addresses, never the address.
 - **Ask from outside too.** When the scheduler or the fast cache stops, no email can come. So give this address to an
   outside uptime checker (every minute, alarm on any answer that is not 200):
   `https://support.yourcompany.com/health/platform`. It answers only `ok`, or `bad` with code 503, when the workers, the

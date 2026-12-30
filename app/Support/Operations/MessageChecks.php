@@ -84,7 +84,8 @@ final class MessageChecks
      * off that is always so. While AI is on, a chat that was answered needs no ticket, and one
      * that was stopped as spam gets none on purpose. A blocked customer never gets one.
      * A closed ticket counts until it was RESOLVED: the automatic close comes days later and
-     * would hide a message whose ticket was not opened again. What the AI finished before it was
+     * would hide a message whose ticket was not opened again. Linked work (Doc 06 FR-21) is not the
+     * chat's own ticket, unless it holds the chat's ticket slot. What the AI finished before it was
      * switched off stays finished.
      */
     private const NO_TICKET = <<<'SQL'
@@ -101,6 +102,7 @@ final class MessageChecks
                AND NOT EXISTS (
                     SELECT 1 FROM tickets k
                      WHERE k.tenant_id = m.tenant_id AND k.conversation_id = m.conversation_id
+                       AND (NOT k.linked_work OR k.id = c.open_ticket_id)
                        AND CASE k.status WHEN 'spam' THEN k.spam_marked_at
                                          WHEN 'resolved' THEN k.resolved_at
                                          WHEN 'closed' THEN coalesce(k.resolved_at, k.closed_at)

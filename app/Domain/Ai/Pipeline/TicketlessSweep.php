@@ -107,7 +107,8 @@ final class TicketlessSweep
           LEFT JOIN LATERAL (
                 SELECT x.id
                   FROM events x
-                 WHERE d.id IS NULL AND x.name = 'message.received'
+                 WHERE (d.id IS NULL OR d.action IN ('handoff_path', 'bypass_handoff') AND EXISTS (SELECT 1 FROM tickets k WHERE k.conversation_id = c.id))
+                   AND x.name = 'message.received'
                    AND x.occurred_at > m.created_at - interval '5 minutes' AND x.occurred_at < m.created_at + interval '1 hour'
                    AND x.payload->>'message_id' = m.id::text
                  LIMIT 1) e ON true

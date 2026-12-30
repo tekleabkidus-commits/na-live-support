@@ -84,12 +84,14 @@ final class Alerts
         }
 
         $this->tell($started, $limit, function (array $lines, bool $isLast) use ($address, $marks): void {
-            $this->mail->started($address, $lines, $isLast);
+            $addresses = $this->mail->started($address, $lines, $isLast);
             $this->known->open(self::marksOf($lines, $marks));
+            self::log($lines, [], $addresses);
         });
         $this->tell($solved, $limit, function (array $lines, bool $isLast) use ($address): void {
-            $this->mail->solved($address, $lines, $isLast);
+            $addresses = $this->mail->solved($address, $lines, $isLast);
             $this->known->close(array_keys($lines));
+            self::log([], $lines, $addresses);
         });
     }
 
@@ -168,12 +170,13 @@ final class Alerts
         $names = [...array_keys($broken), ...array_keys($over)];
 
         $this->attempt(function () use ($address, $held, $names, $broken, $over, $marks, $limit): void {
-            $this->mail->summary($address, $broken, $over);
+            $addresses = $this->mail->summary($address, $broken, $over);
             $this->known->open(self::marksOf($broken, $marks));
             $this->known->close(array_keys($over));
             $this->known->emailSent($names);
             $this->known->startQuietHour($limit);
             $this->known->release($held);
+            self::log($broken, $over, $addresses);
         }, function () use ($names, $limit): void {
             $this->known->emailSent($names);
             $this->known->startQuietHour($limit);
@@ -189,6 +192,19 @@ final class Alerts
     private static function marksOf(array $lines, array $marks): array
     {
         return array_intersect_key($marks, $lines) + array_fill_keys(array_keys($lines), 0);
+    }
+
+    /**
+     * So that the log can answer "was somebody told?". Never the address (C-13), only how many.
+     *
+     * @param  array<string, string>  $started
+     * @param  array<string, string>  $solved
+     */
+    private static function log(array $started, array $solved, int $addresses): void
+    {
+        Log::info('ops:doctor handed an alert email to the mail server', [
+            'metric' => 'ops.alert_sent', 'started' => array_keys($started), 'solved' => array_keys($solved), 'addresses' => $addresses,
+        ]);
     }
 
     /**
