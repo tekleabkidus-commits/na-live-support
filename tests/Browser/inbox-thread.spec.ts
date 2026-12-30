@@ -99,6 +99,8 @@ test('Doc 04 FR-13: a reply that is still being retried says "Retrying…" and h
     page,
 }) => {
     // A stored row in this state would be sent by the lanes, so the server's own answer is changed instead.
+    // Replies of other tests in this chat may really be set aside by now: they have the note too.
+    let aside = 0;
     await page.route(/\/inbox\/thread\/[0-9a-f-]{36}(\?.*)?$/, async (route) => {
         const response = await route.fetch();
         const body = (await response.json()) as {
@@ -110,6 +112,7 @@ test('Doc 04 FR-13: a reply that is still being retried says "Retrying…" and h
                 message.set_aside = true; // Doc 04 FR-15: newer replies may pass it
             }
         }
+        aside = body.messages.filter((message) => message.set_aside).length;
         await route.fulfill({ response, json: body });
     });
     await openThreadFixture(page);
@@ -130,7 +133,10 @@ test('Doc 04 FR-13: a reply that is still being retried says "Retrying…" and h
 
     await expect(failed.getByRole('img', { name: 'Failed', exact: true })).toHaveText('⚠ Failed');
     await expect(failed.locator('[data-role="retry"]')).toHaveText('Send again');
-    await expect(page.locator('[data-role="set-aside"]')).toHaveCount(1);
+    await expect(failed.locator('[data-role="set-aside"]')).toHaveCount(0);
+    await expect
+        .poll(async () => (await page.locator('[data-role="set-aside"]').count()) - aside)
+        .toBe(0);
 });
 
 test('FR-14: ticket boundary ("#4800 closed · #4801 opened"), the AC-08 handoff card (collapsible, AI-accented, "customer already saw"), bulk-collapsed system events, the note bubble, axe-clean', async ({

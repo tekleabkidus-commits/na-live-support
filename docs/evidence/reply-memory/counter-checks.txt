@@ -16,3 +16,7 @@ RED   the worker begins the send of the next chat (old code) | LaneSupervisorTes
 
 Before the change (tests first): 8 failed, 60 passed in the four lane files; 2 failed, 54 passed in the two inbox files.
 The try that is held back by our own pacing had no test for its own next time; one was added.
+
+inbox-thread.spec.ts, the note of FR-15, with a reply of another test in the same chat that is really set aside (it failed for ten minutes):
+RED   the test counts exactly one note on the page | Received: 2
+GREEN the test counts the notes that the server's answer names, and the failed reply has none | 1 passed
