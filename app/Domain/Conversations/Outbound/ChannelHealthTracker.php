@@ -69,7 +69,7 @@ final class ChannelHealthTracker
 
         $state = $connection->command('hget', [$key, 'status']);
 
-        if ($this->wasAway($key)) {
+        if ($this->wasAway($channel, $channelRefId)) {
             $connection->command('hincrby', [$key, self::RECOVERIES, 1]);
         }
 
@@ -113,7 +113,7 @@ final class ChannelHealthTracker
         $connection = $this->redis->connection(self::CONNECTION);
         $key = $this->key($channel, $channelRefId);
 
-        if (! $this->wasAway($key) || $connection->command('hget', [$key, self::ANSWERED]) === '1') {
+        if (! $this->wasAway($channel, $channelRefId) || $connection->command('hget', [$key, self::ANSWERED]) === '1') {
             return;
         }
 
@@ -130,13 +130,18 @@ final class ChannelHealthTracker
         return is_numeric($count) ? (int) $count : 0;
     }
 
-    private function wasAway(string $key): bool
+    /** The last sends failed because the channel was away, and none has arrived since. */
+    public function sendsFail(string $channel, string $channelRefId): bool
     {
-        $connection = $this->redis->connection(self::CONNECTION);
-        $streak = $connection->command('hget', [$key, 'streak']);
+        $streak = $this->redis->connection(self::CONNECTION)->command('hget', [$this->key($channel, $channelRefId), 'streak']);
 
-        return $connection->command('hget', [$key, 'status']) === 'down'
-            || (is_numeric($streak) && (int) $streak >= self::DOWN_AFTER_FAILURES);
+        return is_numeric($streak) && (int) $streak >= self::DOWN_AFTER_FAILURES;
+    }
+
+    private function wasAway(string $channel, string $channelRefId): bool
+    {
+        return $this->redis->connection(self::CONNECTION)->command('hget', [$this->key($channel, $channelRefId), 'status']) === 'down'
+            || $this->sendsFail($channel, $channelRefId);
     }
 
     private function announce(string $channel, string $channelRefId, string $status): void

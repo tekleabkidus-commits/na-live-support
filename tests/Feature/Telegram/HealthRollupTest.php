@@ -7,6 +7,8 @@ use App\Domain\Conversations\Outbound\ChannelHealthTracker;
 use App\Domain\Telegram\Api\TelegramTransportError;
 use App\Domain\Telegram\Health\HealthRollup;
 use App\Domain\Telegram\Health\SilentWebhookVerdict;
+use App\Domain\Telegram\Window\WindowSweep;
+use App\Domain\Telegram\Window\WindowTracker;
 use App\Models\TelegramBot;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -186,6 +188,85 @@ it('FS-01 through the POLL: an answer of Telegram after an outage lets the waiti
     }
 })->with(['Telegram answers' => [true], 'Telegram does not answer' => [false]]);
 
+/** One poll of the commit, as the scheduler starts it, and one pass of the window sweep after it. */
+function pollAndSweep(string $tenant): array
+{
+    $api = new ScriptedTelegramApi;
+    $api->script(['pending_update_count' => 0]);
+    app()->instance(App\Domain\Telegram\Api\TelegramApi::class, $api);
+    expect(runScheduledCommand('telegram:health-poll'))->toBe(0);
+    bindTenant($tenant);
+    $swept = app(WindowSweep::class)->run((int) DB::scalar('SELECT (extract(epoch from clock_timestamp()) * 1000000)::bigint'));
+
+    return [
+        'banner' => json_decode((string) DB::table('outbox')->where('name', 'channel.health.changed')->orderByDesc('id')->value('payload'), true)['status'] ?? null,
+        'windows' => DB::table('conversations')->orderBy('external_chat_id')->pluck('reply_window_state', 'external_chat_id')->all(),
+        'paused' => $swept['paused'],
+    ];
+}
+
+/** A conversation of this bot whose reply window ended a minute ago, still shown as open. */
+function endedWindow(array $f, string $chat): string
+{
+    $of = (string) DB::table('conversations')->where('channel_ref_id', $f['bot']->id)->value('customer_id');
+    $id = (string) Str::uuid7();
+    DB::table('conversations')->insert([
+        'id' => $id, 'tenant_id' => $f['tenant'], 'channel' => 'telegram', 'channel_ref_id' => $f['bot']->id, 'external_chat_id' => $chat,
+        'customer_id' => $of, 'state' => 'active', 'reply_window_state' => 'open', 'reply_window_expires_at' => DB::raw("clock_timestamp() - interval '1 minute'"),
+    ]);
+    app(WindowTracker::class)->index($id, (string) DB::table('conversations')->where('id', $id)->value('reply_window_expires_at'));
+
+    return $id;
+}
+
+it('FS-01: an outage in which a low share of the last hour failed stays "down" until a send arrives; no window expires in it', function (int $of): void {
+    $f = healthBot();
+    healthMessages($f['tenant'], $f['bot']->id, $of, 3);
+    DB::table('conversations')->where('external_chat_id', 'chat-h')->update(['reply_window_state' => 'open', 'reply_window_expires_at' => DB::raw("clock_timestamp() + interval '20 hours'")]);
+    endedWindow($f, 'chat-quiet');
+    $wrote = endedWindow($f, 'chat-wrote');
+    $sends = app(ChannelHealthTracker::class);
+    for ($i = 0; $i < ChannelHealthTracker::DOWN_AFTER_FAILURES; $i++) {
+        $sends->observeFailure('telegram', $f['bot']->id, DeliveryFailureReason::NetworkError);
+    }
+
+    try {
+        // Telegram answers the health question all the time; the replies do not arrive.
+        foreach (range(1, 2) as $ignored) {
+            expect(pollAndSweep($f['tenant']))->toBe(['banner' => 'down', 'windows' => ['chat-h' => 'open', 'chat-quiet' => 'open', 'chat-wrote' => 'open'], 'paused' => 2]);
+        }
+
+        // One customer writes, then a send arrives: each window is worked out again.
+        $inbound = (string) Str::uuid7();
+        DB::table('messages')->insert(['id' => $inbound, 'tenant_id' => $f['tenant'], 'conversation_id' => $wrote, 'direction' => 'in', 'author_type' => 'customer', 'kind' => 'text', 'body' => 'fixture in']);
+        app(WindowTracker::class)->openFromInbound($wrote, $inbound);
+        $sends->observeSuccess('telegram', $f['bot']->id);
+        $after = pollAndSweep($f['tenant']);
+        expect($after['windows'])->toBe(['chat-h' => 'open', 'chat-quiet' => 'expired', 'chat-wrote' => 'open'])
+            ->and($after['banner'])->toBe($of === 10 ? 'degraded' : 'healthy');
+    } finally {
+        cleanupTenants([$f['tenant']]);
+    }
+})->with(['30 % failed' => [10], '3 % failed' => [100]]);
+
+it('FS-01: when nobody has sent anything for an hour, an old outage does not stay for ever', function (): void {
+    $f = healthBot();
+    healthMessages($f['tenant'], $f['bot']->id, 10, 3);
+    endedWindow($f, 'chat-quiet');
+    for ($i = 0; $i < ChannelHealthTracker::DOWN_AFTER_FAILURES; $i++) {
+        app(ChannelHealthTracker::class)->observeFailure('telegram', $f['bot']->id, DeliveryFailureReason::NetworkError);
+    }
+
+    try {
+        expect(pollAndSweep($f['tenant'])['banner'])->toBe('down');
+        DB::connection('pgsql_platform')->table('messages')->where('tenant_id', $f['tenant'])->update(['created_at' => DB::raw("created_at - interval '61 minutes'")]);
+        $quiet = pollAndSweep($f['tenant']);
+        expect($quiet['banner'])->toBe('healthy')->and($quiet['windows']['chat-quiet'])->toBe('expired');
+    } finally {
+        cleanupTenants([$f['tenant']]);
+    }
+});
+
 it('NFR (FR-29 rollup ≤1 s): evaluate + panel metrics + apply complete inside the budget (dev-hardware-indicative)', function (): void {
     $f = healthBot();
     healthMessages($f['tenant'], $f['bot']->id, 50, 5);
@@ -218,7 +299,7 @@ it('FR-22 wiring: the telegram:window-sweep command sweeps a due window across t
     ]);
     DB::statement("UPDATE conversations SET reply_window_expires_at = clock_timestamp() - interval '1 minute', reply_window_state = 'open' WHERE id = ?", [$conversationId]);
     $expiry = DB::table('conversations')->where('id', $conversationId)->value('reply_window_expires_at');
-    app(App\Domain\Telegram\Window\WindowTracker::class)->index($conversationId, (string) $expiry);
+    app(WindowTracker::class)->index($conversationId, (string) $expiry);
 
     try {
         expect(runScheduledCommand('telegram:window-sweep'))->toBe(0);

@@ -1055,6 +1055,16 @@ once, taken out by its id); `LaneSupervisorTest` stops a real worker in the midd
 Evidence: `docs/evidence/reply-retry/`. Whole server suite without soak, joined with "A LONG RUN KEEPS ITS LOCK": 3474 listed and run,
 3458 passed, 12 skipped by their own rules, 4 failed because the machine has no PHP `zip`.
 
+## LAUNCH PREP — AN OUTAGE IS OVER WHEN A SEND ARRIVES (2026-12-30; Doc 05 FS-01, FR-29; not a document close-out)
+
+- The health check of every five minutes says "down" while the last sends failed because Telegram was away, also when only a small share
+  of the last hour failed. So the banner stays "down", and no reply window is called expired in the outage (FS-01). The check can still
+  say "down" for its other reasons, as before.
+- When a send arrives, the next pass works each window out again: one that ended in the outage is expired, one whose customer wrote is open.
+- When no reply of the last hour has failed, the check decides by its own numbers again, as before. FS-01 does not say when an outage is
+  over if nobody sends.
+- `HealthRollupTest` plays it with the real command and the window sweep; its two new tests are red on the code before.
+
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 
 In the conversation, a reply the system is still trying to send says "Retrying…" and has no button. A reply that failed for good says

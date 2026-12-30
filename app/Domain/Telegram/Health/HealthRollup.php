@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Telegram\Health;
 
+use App\Domain\Conversations\Outbound\ChannelHealthTracker;
 use App\Models\TelegramBot;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -32,7 +33,9 @@ use Illuminate\Support\Facades\DB;
  *
  * Rollup rules (thresholds are the registered telegram.health.* settings,
  * shown on B6-S06 F04 as "the values currently deciding the badge"):
- * - DOWN:     failure rate ≥ down_failure_pct, or FS-02 says silent-broken.
+ * - DOWN:     failure rate ≥ down_failure_pct, or FS-02 says silent-broken, or
+ *             the sends of the last hour ended in a streak of failures (FS-01:
+ *             an outage is over when a send arrives, not when the rate is low).
  * - DEGRADED: failure rate ≥ degraded_failure_pct, or pending updates grew
  *             across polls while inbound continued.
  * - HEALTHY:  otherwise.
@@ -45,6 +48,7 @@ final class HealthRollup
         private readonly AuditLogger $audit,
         private readonly TenantContext $context,
         private readonly RedisFactory $redis,
+        private readonly ChannelHealthTracker $sends,
     ) {}
 
     /**
@@ -57,8 +61,10 @@ final class HealthRollup
         $downPct = $this->intSetting('telegram.health.down_failure_pct', 50);
 
         $rate = $this->failureRatePct($bot->id);
+        // Without a failed reply in the last hour nobody asks any more, and nothing could end the streak.
+        $away = $rate > 0 && $this->sends->sendsFail('telegram', $bot->id);
 
-        if ($silence?->broken === true || $rate >= $downPct) {
+        if ($silence?->broken === true || $rate >= $downPct || $away) {
             return 'down';
         }
         if ($rate >= $degradedPct || $silence?->suspicious === true) {
