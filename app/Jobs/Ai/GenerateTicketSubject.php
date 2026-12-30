@@ -6,6 +6,8 @@ namespace App\Jobs\Ai;
 
 use App\Domain\Ai\DecisionLog\DecisionRecord;
 use App\Domain\Ai\DecisionLog\DecisionWriter;
+use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Prompt\LayeredAssembly;
 use App\Domain\Ai\Providers\AllProvidersExhausted;
@@ -77,7 +79,9 @@ final class GenerateTicketSubject extends OutboxConsumer
         $assembled = $assembly->assemble('generate_subject', self::TEMPLATE, ['language' => $language, 'prior_topics' => [], 'acquisition' => null, 'window' => $window]);
         $started = microtime(true);
         try {
-            $result = $orchestrator->execute('generate_subject', $assembled['messages']);
+            $result = $orchestrator->execute('generate_subject', $assembled['messages'], SwitchScope::conversationId('copilot', $ticket->conversation_id));
+        } catch (SurfaceSwitchedOff) {
+            return; // FR-18: the ticket keeps no AI subject (EC-11), and nothing failed
         } catch (AllProvidersExhausted $outage) {
             if ($outage->switchedOff) {
                 return; // ADR 0026: no AI on this platform — the ticket keeps no AI subject (EC-11)

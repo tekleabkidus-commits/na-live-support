@@ -554,6 +554,8 @@ Route::middleware([
     // the decision log's own column — the audit-exempt reasons name it.
     Route::get('ai/copilot/{conversationId}/panel', [App\Http\Controllers\Ai\CopilotController::class, 'panel'])
         ->middleware('permission:ai.copilot.use')->name('inbox.ai.copilot.panel');
+    Route::get('ai/copilot/{conversationId}/switch', [App\Http\Controllers\Ai\CopilotController::class, 'switch'])
+        ->middleware('permission:ai.copilot.use')->name('inbox.ai.copilot.switch');
     Route::post('ai/copilot/{conversationId}/draft', [App\Http\Controllers\Ai\CopilotController::class, 'draft'])
         ->middleware('permission:ai.copilot.use')->name('inbox.ai.copilot.draft');
     Route::post('ai/copilot/{conversationId}/actions/{action}', [App\Http\Controllers\Ai\CopilotController::class, 'action'])

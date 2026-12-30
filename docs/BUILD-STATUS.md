@@ -1639,6 +1639,50 @@ Output: `docs/evidence/telegram-inbound/`.
 - The banner of a disconnected account stays until the account is connected again or its bot is archived.
 - An open inbox learns a change within half a minute, on the page's own 30-second question about the agent's status.
 
+## THE AI SWITCHES ARE ASKED BY THE SERVER FOR EVERY SURFACE (2026-12-30; Doc 09 FR-18, AC-08; not a document close-out)
+
+**One question, one place.** Every call of a model says whose work it is: the surface, and the channel and bot of
+the conversation (`SwitchScope`). `AiOrchestrator` asks `KillSwitches` before the call, and again when the call has
+ended, with an answer or with an error. Work that is under an OFF ends quietly (`SurfaceSwitchedOff`): nothing is
+stored, sent or shown, and no job is marked as failed. The rule "all channels, this channel, this bot" is written once.
+
+| Surface | What asks | Under an OFF |
+|---|---|---|
+| Chatbot | the turn, for its conversation | the customer goes to a human, as before; an answer still being written is not sent |
+| Copilot | draft, improve, translate, summary, panel, insert, ticket subject, the notes a rule asks for — for their conversation | the card "AI unavailable" that existed already; "insert" is refused |
+| Copilot | the writing tools of the knowledge base — an article has no channel | only the all-channels switch stops them; the door refuses before a draft is made |
+| Supervisor | sentiment, QA pre-score, ticket summaries — for their conversation | not looked at while off |
+| Supervisor | hourly scan and daily digest — the whole company | the data of a switched-off channel or bot is left out, also from the comparison; with all channels off they do not run |
+
+**The first facts stay.** A second OFF for a switch that is already off changes nothing: "since, by, reason" are
+those of the first one, and there is no second audit entry or event.
+
+**The page.** A cell under a wider OFF is shown as off and names the switch that does it (one new text, English and
+Amharic). "Recent switch activity" comes with the answer of a flip. The verbs in the composer and the Copilot tab ask
+for their own conversation.
+
+**Not under a switch, on purpose** (a test holds the list): reading a customer's message and the detection of a
+gambling-help sentence (FR-13), the summary in the handover packet, voice and receipts as text, the persona preview,
+the search index. A test switches everything off and shows that a gambling-help sentence is still handed over.
+
+**Proof.** `SwitchesObeyedTest` (24): the table of AC-08 — nine switches and none, against the real tasks of the three
+surfaces, on two bots and the web chat — and a flip in the middle of the work. Each protection taken out turns a test
+red (20 tried). Browser: `ai-backoffice`, `ai-copilot`; `f1-b8` is unchanged, and its switch test passes alone on an
+empty database.
+
+**Run.** On main `91d04936`: whole suite 3,324 listed, 3,312 passed, 12 skipped; `make gates` 17 of 17; browser 61 passed
+(`f1-b8`, `f1-b9`, `ai-backoffice`, `ai-copilot`, `kb-manager`, `kb-a11y`). After joining main `a17e2cd0`: the AI, automation
+and knowledge base tests 306 passed, isolation 266, gates 17 of 17, browser 37 (with `supervisor-scope`).
+
+**Known limits.**
+- The digest counts the "alerts" of yesterday's finished scans as they were; that one number cannot be split by channel.
+- A digest that left a channel out does not say so in its text.
+- An answer that is overtaken by a switch is counted in the daily token quota, but has no row in the decision log.
+- A message that is already in the sending line when the switch goes OFF is still sent.
+- A page that is already open learns of a flip at its next action or when another conversation is opened.
+- The switches know no scope for the web chat alone (D09-N2, below): only the all-channels switch reaches it.
+- The rule editor shows its "AI is unavailable" note for any switch that is off, also one that does not reach the rule.
+
 ## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
 
 `ClassifyPipelineTest` failed in one GitHub run on 1b7c781 and passed in the other. One message has two records in

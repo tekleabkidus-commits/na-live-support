@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Ai\Supervisor;
 
+use App\Domain\Ai\KillSwitch\KillSwitches;
 use App\Support\Events\EventPublisher;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
@@ -46,8 +47,11 @@ final class AnomalyScan
         $minVolume = $this->int('ai.supervisor.anomaly_min_volume', 5);
         $deltaPct = $this->int('ai.supervisor.anomaly_delta_pct', 200);
 
+        // FR-18: the conversations of a switched-off channel or bot are left out — now and in the comparison.
+        $seen = KillSwitches::notStopped('supervisor', 'ai_decisions.conversation_id');
+
         /** @var list<object{intent: string, current: int|string, baseline: string|float|null}> $rows */
-        $rows = DB::select(<<<'SQL'
+        $rows = DB::select(<<<SQL
             WITH win AS (
                 SELECT date_trunc('hour', clock_timestamp()) - interval '1 hour' AS start_at,
                        date_trunc('hour', clock_timestamp()) AS end_at
@@ -55,14 +59,14 @@ final class AnomalyScan
             cur AS (
                 SELECT intent, count(*) AS n
                   FROM ai_decisions, win
-                 WHERE task = 'classify_message' AND intent IS NOT NULL AND intent <> 'spam'
+                 WHERE task = 'classify_message' AND intent IS NOT NULL AND intent <> 'spam' AND {$seen}
                    AND created_at >= win.start_at AND created_at < win.end_at
                  GROUP BY intent
             ),
             base AS (
                 SELECT intent, count(*) / 7.0 AS n
                   FROM ai_decisions, win
-                 WHERE task = 'classify_message' AND intent IS NOT NULL AND intent <> 'spam'
+                 WHERE task = 'classify_message' AND intent IS NOT NULL AND intent <> 'spam' AND {$seen}
                    AND created_at >= win.start_at - interval '7 days' AND created_at < win.start_at
                    AND extract(hour from created_at) = extract(hour from win.start_at)
                  GROUP BY intent
@@ -71,7 +75,7 @@ final class AnomalyScan
               FROM cur FULL OUTER JOIN base ON base.intent = cur.intent
         SQL);
 
-        $sentiment = DB::selectOne(<<<'SQL'
+        $sentiment = DB::selectOne(<<<SQL
             WITH win AS (
                 SELECT date_trunc('hour', clock_timestamp()) - interval '1 hour' AS start_at,
                        date_trunc('hour', clock_timestamp()) AS end_at
@@ -80,7 +84,7 @@ final class AnomalyScan
                    avg((response_payload->'classification'->>'sentiment')::numeric) FILTER (WHERE created_at >= win.start_at - interval '7 days' AND created_at < win.start_at) AS baseline,
                    to_char(win.start_at AT TIME ZONE 'UTC', 'HH24:MI') AS since
               FROM ai_decisions, win
-             WHERE task = 'classify_message' AND intent <> 'spam' AND jsonb_exists(response_payload, 'classification')
+             WHERE task = 'classify_message' AND intent <> 'spam' AND {$seen} AND jsonb_exists(response_payload, 'classification')
              GROUP BY win.start_at
         SQL);
 
