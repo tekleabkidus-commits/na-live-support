@@ -792,7 +792,7 @@ function onSlowRedis(float $readTimeout, Closure $body): void
             $second = $now;
         });
     } finally {
-        foreach (['', '.deaf', '.hold', '.refuse', '.stray', '.open', '.accepted'] as $suffix) {
+        foreach (['', '.deaf', '.hold', '.refuse', '.stray', '.open', '.accepted', '.pings'] as $suffix) {
             @unlink($switch.$suffix);
         }
         $forwarder->stop(0);
@@ -1071,11 +1071,8 @@ it('WATCH: the same when other code closed the client', function (): void {
 it('no PING goes out inside a running pipeline or transaction, however long the caller\'s own code takes', function (string $how): void {
     onSlowRedis(3.0, function ($connection, string $switch, Closure $now) use ($how): void {
         $key = 'renew-probe:'.bin2hex(random_bytes(6));
-        $pings = static function () use ($connection): int {
-            $stats = $connection->client()->info('commandstats');
-
-            return (int) (is_array($stats) && isset($stats['cmdstat_ping']) && preg_match('/calls=(\d+)/', (string) $stats['cmdstat_ping'], $m) === 1 ? $m[1] : 0);
-        };
+        // Counted by the forwarder: the server's own count holds everybody's, also the container's health check.
+        $pings = static fn (): int => is_file($switch.'.pings') ? (int) file_get_contents($switch.'.pings') : 0;
         $before = $pings();
 
         $answers = $connection->{$how}(static function ($redis) use ($connection, $key, $now): void {
@@ -1089,7 +1086,10 @@ it('no PING goes out inside a running pipeline or transaction, however long the 
         expect($pings())->toBe($before, 'a PING was sent into the running '.$how)
             ->and(is_array($answers) ? end($answers) : null)->toBe('inside');
 
+        // The count does see a PING of this connection: outside, after a quiet time, there is one.
+        $now(220.0);
         $connection->del($key);
+        expect($pings())->toBe($before + 1);
     });
 })->with(['pipeline', 'transaction']);
 

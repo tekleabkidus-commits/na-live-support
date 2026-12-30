@@ -439,6 +439,28 @@ function looseDecision(array $loose, string $action = 'handoff_path'): string
     return $decisionId;
 }
 
+it('the decision about a message is not taken for the decision about the next one', function (): void {
+    $tenantId = looseCompany()['tenant'];
+    switchAiOff();
+    $first = looseMessage($tenantId);
+    $decision = looseDecision($first, 'chatbot_turn'); // decided: nothing to hand over
+    $next = (string) Str::uuid7();
+    DB::table('messages')->insert(['id' => $next, 'tenant_id' => $tenantId, 'conversation_id' => $first['conversation']->identifier(), 'direction' => 'in', 'author_type' => 'customer',
+        'author_id' => $first['customer'], 'kind' => 'text', 'body' => '[FIXTURE] and one more thing', 'language' => 'en', 'quarantined' => false]);
+    DB::table('events')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'name' => 'message.received', 'payload' => json_encode([
+        'tenant_id' => $tenantId, 'message_id' => $next, 'conversation_id' => $first['conversation']->identifier(), 'customer_id' => $first['customer'], 'kind' => 'text'])]);
+    looseCommit([$first['message'] => 200, $next => 100]);
+
+    try {
+        DB::connection('pgsql_platform')->update("UPDATE ai_decisions SET created_at = created_at - interval '195 seconds' WHERE id = ?", [$decision]);
+        bindTenant($tenantId);
+        expect(runTicketlessSweep($tenantId))->toContain(': 1 message(s) sent')
+            ->and(looseTickets($first['conversation']))->toHaveCount(1);
+    } finally {
+        looseDone($tenantId);
+    }
+});
+
 it('leaves a message alone that the account owner answered from the phone, or an agent from the inbox — no ticket, no robot message', function (): void {
     $company = looseCompany();
     $tenantId = $company['tenant'];

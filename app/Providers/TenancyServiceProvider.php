@@ -7,13 +7,16 @@ namespace App\Providers;
 use App\Support\Database\GuardedPostgresConnector;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
+use Closure;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Octane\Events\RequestReceived;
 use Laravel\Octane\Events\RequestTerminated;
 use Laravel\Octane\Events\TaskTerminated;
 use Laravel\Octane\Events\TickTerminated;
-use Laravel\Octane\Events\WorkerErrorOccurred;
+use PDO;
 
 /**
  * Wires tenancy into the framework lifecycle (Doc 01 T-05, R-01, EC-01).
@@ -29,7 +32,7 @@ use Laravel\Octane\Events\WorkerErrorOccurred;
  *      request boundary. Even if everything below were deleted, a stale tenant id
  *      could not survive in the container.
  *   2. The RLS session variable is cleared on every terminate event — request,
- *      task and tick. The container reset in (1) does NOT clear it, because it
+ *      task and tick — when the session may name a company (RlsSession::mayName). The container reset in (1) does NOT clear it, because it
  *      lives in PostgreSQL on a connection Octane keeps open. This is R-01, the
  *      highest-rated risk in Doc 01, and it needs its own broom.
  *   3. On ConnectionEstablished the variable is re-applied if a tenant is
@@ -62,7 +65,7 @@ final class TenancyServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->reapplyOnReconnect();
-        $this->clearOnOctaneTermination();
+        $this->clearAtOctaneBoundaries();
     }
 
     /**
@@ -124,22 +127,29 @@ final class TenancyServiceProvider extends ServiceProvider
     /**
      * Mechanism (2): scrub the database session at every Octane boundary.
      */
-    private function clearOnOctaneTermination(): void
+    private function clearAtOctaneBoundaries(): void
     {
         if (! class_exists(RequestTerminated::class)) {
             return;
         }
 
-        // WorkerErrorOccurred comes INSTEAD of the others when something fails after the application
-        // has answered: while the answer is written out, or in the work after it.
-        foreach ([RequestTerminated::class, TaskTerminated::class, TickTerminated::class, WorkerErrorOccurred::class] as $event) {
+        // The end of a request, and the START of the next one: a request that fails once its answer is
+        // on the way has no end event, and after its first piece Octane reports no error either
+        // (tests/Isolation/OctaneWorkerTenantTest). What it left is gone before anything reads it.
+        // At the start a session that may still name a company is given up, not emptied: that asks the
+        // database nothing, and a request must not wait for a database that it does not use (/up).
+        Event::listen(RequestReceived::class, function (): void {
+            $this->scrub(static fn (Connection $connection) => app(RlsSession::class)->giveUp($connection));
+        });
+        foreach ([RequestTerminated::class, TaskTerminated::class, TickTerminated::class] as $event) {
             Event::listen($event, function (): void {
-                $this->scrub();
+                $this->scrub(static fn (Connection $connection) => app(RlsSession::class)->clear($connection));
             });
         }
     }
 
-    private function scrub(): void
+    /** @param  Closure(Connection): void  $clean */
+    private function scrub(Closure $clean): void
     {
         // The clone that served the request, as above: its context is the one that is bound.
         $context = app(TenantContext::class);
@@ -153,12 +163,14 @@ final class TenancyServiceProvider extends ServiceProvider
         // Only touch connections that already exist. Resolving one here just to
         // clear it would open a connection on every idle tick.
         foreach (app('db')->getConnections() as $name => $connection) {
-            if ($name !== 'pgsql') {
+            // No open session, or one that names nobody: nothing to clear. A request that asks no question
+            // of the database must not wait for one either (the liveness page while the database is away).
+            if ($name !== 'pgsql' || ! $connection->getRawPdo() instanceof PDO || ! app(RlsSession::class)->mayName($connection)) {
                 continue;
             }
 
             try {
-                app(RlsSession::class)->clear($connection);
+                $clean($connection);
             } catch (\Throwable) {
                 // A connection that is already gone needs no clearing, and a
                 // failure to scrub must not become the response the user sees.

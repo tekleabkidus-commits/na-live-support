@@ -95,7 +95,7 @@ it('records telemetry per key and locale when a hop misses, then serves the fall
     Log::shouldHaveReceived('warning')
         ->once()
         ->withArgs(fn (string $message, array $context = []): bool => $message === 'missing translation'
-            && ($context['key'] ?? null) === 'fixture.only_english'
+            && ($context['translation'] ?? null) === 'fixture.only_english'
             && ($context['locale'] ?? null) === 'am'
             && ($context['metric'] ?? null) === 'i18n.missing_translation');
 });
