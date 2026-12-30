@@ -31,8 +31,8 @@ when the process dies or the connection is lost. There is no compensation any mo
    For a ticket the merge waits half a second only. Some acts change a ticket first and then its chat, the other way
    round than the merge. PostgreSQL looks for a deadlock after one second and ends one of the two; the merge gives way
    before that, so the other person's act goes on and the merge can be started again.
-3. **A deadlock is tried again**, three times in all. The same holds for the undo, for an RG flag and its clear, for an
-   incoming message and for the offline form of the widget, each when it is a transaction of its own.
+3. **A deadlock is tried again**, three times in all. The same holds for an RG flag and its clear, for an incoming
+   message and for the offline form of the widget, each when it is a transaction of its own.
 4. **A lost answer.** A connection can break after the database has saved the merge and before it could say so. The
    program then connects again, waits for the profiles and looks for the merge's own record. It is there: the merge
    is done. It is not there: nothing is saved. It cannot look: the first error goes on as it is, and nobody claims
@@ -42,6 +42,12 @@ when the process dies or the connection is lost. There is no compensation any mo
    answered with "try again"; it stays an error, and nothing is saved either.
 6. **After the merge is saved, nothing turns it into an error.** The counters of the surviving profile are computed then
    (the consumer of `customer.merged` computes them again), and the progress messages are sent then.
+
+7. **The undo of a merge and an unlink are done in the same way** (2026-12-30): the same class (`ProfileTransaction`) takes
+   the profiles, the chats and the tickets in the order of point 1, sets the limits of point 2, tries again after a
+   deadlock, looks after a lost answer (the undo: the mark on the merge's record; the unlink: the new profile) and gives
+   the sentence of point 5. What they check and what they move is read under these locks. An unlink belongs to the
+   profile that the page showed: a second click finds the identity gone from there and is refused.
 
 ## What it costs
 

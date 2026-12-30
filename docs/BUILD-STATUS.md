@@ -790,7 +790,7 @@ the middle of a merge.
   it the audit key `customer.merge_compensated`.
 - **It has limits of its own** (2 s for a lock, half a second for a ticket, 5 s for the whole). It gives way to other work
   on the same tickets. A merge that got no lock, no time or no connection says one sentence:
-  "The merge could not be done right now. Nothing was changed. Please try again." When only the answer of the database got
+  "This could not be done right now. Nothing was changed. Please try again." When only the answer of the database got
   lost, the program looks whether the merge is saved.
 - **A new chat opens on the profile that is live at that moment.** The door of an incoming message waits for a merge or an
   undo of this profile and follows it. A chat that exists already is stored with the same statements as before.
@@ -806,6 +806,30 @@ each in `DeadLetterTest.php` and `WidgetOfflineFormTest.php`. This replaces the 
 show nothing. The time of NFR-02 at the formal size stays with Doc 19.
 
 **Open** — the new Amharic sentence (`merge.not_done` in `lang/am/customers.php`) needs a native reader.
+
+## LAUNCH PREP — AFTER A MERGE: UNDO, UNLINK AND THE ONE OPEN TICKET OF A CHAT (2026-12-30; Doc 08 FR-10/FR-12/FR-13/FS-02/AC-03/AC-04, Doc 06 FR-08/FR-10/EC-04/FS-03; ADR 0044; not a document close-out)
+
+**Built**
+- **The undo of a merge and an unlink are done like the merge**: the same locks in the same order, the same time limits,
+  three tries after a deadlock, and a look at what is saved when only the answer of the database got lost. Before, they had
+  tries (the undo only) and no limits.
+- **An unlink belongs to the profile the page showed.** A second click makes no further profile; it is refused with the
+  sentence "is being merged or separated right now". The answer counts what was really moved.
+- **A pinned note does not stop an undo.** The note that was pinned before the merge is the pinned one again; another pin on
+  the same profile is taken off, and the note itself stays.
+- **A new ticket takes the chat first and then its number**, like a split. Before, the two could wait for each other.
+- **The ticket that a merge marked as linked work keeps the slot of its chat** ("one open ticket", Doc 06 FR-10), gives it
+  back when it ends, and is reopened by a new message like any other ticket. Only the child of a split has no slot.
+- **`tickets:free-ended-slots`** frees the slot of chats whose slot names a ticket that has ended. `--dry-run` only counts.
+  Nothing starts it by itself. Each freed slot has its audit entry (`conversation.slot_freed`).
+
+**Proven** — in `tests/Feature/Customers`: `MergeOneTransactionTest` (both orders of a new ticket and a split; the undo and the
+unlink with a lost COMMIT, a lost connection, the limits, a chat held by somebody else, a second session that wants the same
+rows; a ticket made while the chat moves; the second click), `DeadlockIsTriedAgainTest` (the unlink), `MergeUndoTest` (the
+pins), `SlotAfterMergeTest`. In `RgOverrideAlwaysLandsTest` two tests now stop at the claim of the chat instead of at the
+number, because that is the first lock now; what they check is unchanged.
+
+**Open** — the changed Amharic sentence `merge.not_done` needs a native reader.
 
 ## LAUNCH PREP — THE CUSTOMER'S NAME IN THE INBOX (2026-12-27; Doc 08 FR-01, Doc 07 FR-09; not a document close-out)
 
