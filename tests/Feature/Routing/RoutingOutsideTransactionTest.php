@@ -299,7 +299,7 @@ it('EC-08 courtesy hold: the reopened consumer writes the hold, its event AND ar
     $ticket = workerRoutingTicket($s['payments']);
     app(AssignTicket::class)->assign($ticket, $s['agent'], $s['admin']);
     app(AgentStatus::class)->set($s['agent'], 'away');
-    $eventId = inboxSeedEvent('ticket.reopened', ['tenant_id' => $s['tenant'], 'ticket_id' => $ticket->identifier()]);
+    $eventId = inboxSeedEvent('ticket.reopened', ['tenant_id' => $s['tenant'], 'ticket_id' => $ticket->identifier(), 'assignee_id' => $s['agent']->identifier()]);
 
     onRealWorker($s['tenant'], function () use ($s, $ticket, $eventId): void {
         RescueConsumer::dispatchSync($eventId);

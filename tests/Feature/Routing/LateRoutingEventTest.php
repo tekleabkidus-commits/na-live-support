@@ -2,20 +2,29 @@
 
 declare(strict_types=1);
 
+use App\Domain\Inbox\Status\AgentStatus;
 use App\Domain\Org\Seeding\OrganizationSeeder;
 use App\Domain\Org\Structure\QueueWriter;
 use App\Domain\Routing\Pipeline\RoutingPipeline;
+use App\Domain\Routing\Rescue\HeartbeatRescue;
+use App\Domain\Routing\Rescue\RescueTimers;
+use App\Domain\Tickets\Assignment\AssignTicket;
 use App\Domain\Tickets\Creation\CreateTicket;
 use App\Domain\Tickets\Creation\NewTicket;
 use App\Domain\Tickets\Creation\TicketSource;
 use App\Domain\Tickets\Guards\Move;
 use App\Domain\Tickets\Placement\PlaceInQueue;
 use App\Domain\Tickets\Transfer\TransferTicket;
+use App\Domain\Tickets\Transitions\TicketStatus;
+use App\Domain\Tickets\Transitions\TicketTransitionService;
+use App\Domain\Tickets\Transitions\TransitionContext;
+use App\Jobs\Routing\RescueConsumer;
 use App\Jobs\Routing\TicketTransferredRouter;
 use App\Models\Ticket;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Redis;
 
 /*
 |--------------------------------------------------------------------------
@@ -175,4 +184,136 @@ it('two transfer events of one ticket are carried out one after the other, never
     expect($free)->not->toBe([])->and($free)->not->toContain(true)
         ->and((bool) DB::connection('pgsql_migrator')->selectOne('SELECT pg_try_advisory_lock(?, hashtext(?)) AS free', [TicketTransferredRouter::ONE_AT_A_TIME, $scene['ticket']->identifier()])->free)->toBeTrue('the lock is not given back');
     DB::connection('pgsql_migrator')->select('SELECT pg_advisory_unlock_all()');
+});
+
+/** An agent who holds one open ticket. @return array{tenantId: string, admin: User, agent: User, ticket: Ticket} */
+function lateRescueScene(): array
+{
+    $scene = lateRoutingScene();
+    $agent = ticketActor(['tickets.view', 'tickets.assign_self', 'tickets.status.change', 'tickets.reopen'], 'Fixture Late Agent');
+    app(AssignTicket::class)->assign($scene['ticket'], $agent, $scene['admin']);
+
+    return ['tenantId' => $scene['tenantId'], 'admin' => $scene['admin'], 'agent' => $agent, 'ticket' => $scene['ticket']];
+}
+
+function lateStatus(array $scene, string $status): RescueConsumer
+{
+    app(AgentStatus::class)->set($scene['agent'], $status);
+
+    return new RescueConsumer(relayOutboxRow('agent.status_changed'));
+}
+
+function lateConnectionLost(array $scene): RescueConsumer
+{
+    Redis::connection('volatile')->del(sprintf('t:%s:agent_heartbeat:%s', $scene['tenantId'], $scene['agent']->identifier()));
+    expect(app(AgentStatus::class)->current($scene['agent']->identifier())['reason'])->toBe('heartbeat_lost');
+
+    return new RescueConsumer(relayOutboxRow('agent.status_changed'));
+}
+
+function lateRescueTimer(array $scene): ?int
+{
+    return app(RescueTimers::class)->score($scene['tenantId'], HeartbeatRescue::KIND, $scene['agent']->identifier());
+}
+
+it('"online" carried out after the connection was lost keeps the rescue timer', function (): void {
+    $scene = lateRescueScene();
+    $online = lateStatus($scene, 'online');
+    firstTryFails($online);
+    secondTryRuns(lateConnectionLost($scene));
+    $deadline = lateRescueTimer($scene);
+    expect($deadline)->not->toBeNull();
+
+    Log::spy();
+    secondTryRuns($online);
+    expect(lateRescueTimer($scene))->toBe($deadline, 'the agent is gone and nobody will be told about the tickets they hold');
+    Log::shouldHaveReceived('info')->once()->withArgs(fn (string $line, array $context = []): bool => $line === 'outbox.event_overtaken'
+        && $context === ['event_id' => $online->eventId, 'event' => 'agent.status_changed', 'consumer' => 'RescueConsumer', 'user_id' => $scene['agent']->identifier()]);
+});
+
+it('"connection lost" carried out after the agent is back starts no rescue timer', function (): void {
+    $scene = lateRescueScene();
+    secondTryRuns(lateStatus($scene, 'online'));
+    $lost = lateConnectionLost($scene);
+    firstTryFails($lost);
+    secondTryRuns(lateStatus($scene, 'online'));
+    secondTryRuns($lost);
+
+    expect(lateRescueTimer($scene))->toBeNull();
+});
+
+it('"connection lost" then set away by a supervisor: the loss still counts, also when it is carried out late; an own "away" after "online" ends the old loss', function (): void {
+    $scene = lateRescueScene();
+    secondTryRuns(lateStatus($scene, 'online'));
+    $lost = lateConnectionLost($scene);
+    firstTryFails($lost);
+    app(AgentStatus::class)->force($scene['agent'], $scene['agent']->identifier(), 'away');
+    secondTryRuns(new RescueConsumer(relayOutboxRow('agent.status_changed')));
+    app(AgentStatus::class)->set($scene['admin'], 'online');   // another person's return changes nothing here
+    secondTryRuns($lost);
+    expect(lateRescueTimer($scene))->not->toBeNull('the tickets of a lost agent would never be shown for rescue');
+
+    $online = lateStatus($scene, 'online');
+    firstTryFails($online);
+    secondTryRuns(lateStatus($scene, 'away'));
+    secondTryRuns($online);
+    expect(lateRescueTimer($scene))->toBeNull('an agent who is away on purpose is reported as lost');
+});
+
+it('"connection lost" carried out after the agent came back and left on purpose starts no rescue timer', function (): void {
+    $scene = lateRescueScene();
+    secondTryRuns(lateStatus($scene, 'online'));
+    $lost = lateConnectionLost($scene);
+    firstTryFails($lost);
+    secondTryRuns(lateStatus($scene, 'online'));
+    secondTryRuns(lateStatus($scene, 'away'));
+    secondTryRuns($lost);
+
+    expect(lateRescueTimer($scene))->toBeNull('an agent who is away on purpose is reported as lost');
+});
+
+it('lost, back, then set away by a supervisor, all carried out late and in order: the return ended the loss', function (): void {
+    $scene = lateRescueScene();
+    secondTryRuns(lateStatus($scene, 'online'));
+    $events = [lateConnectionLost($scene), lateStatus($scene, 'online')];
+    app(AgentStatus::class)->force($scene['agent'], $scene['agent']->identifier(), 'away');
+    $events[] = new RescueConsumer(relayOutboxRow('agent.status_changed'));
+    foreach ($events as $event) {
+        secondTryRuns($event);
+    }
+
+    expect(lateRescueTimer($scene))->toBeNull('the tickets of a connected agent are shown for rescue');
+});
+
+it('a reopen carried out after the ticket was given to somebody else writes no courtesy hold for them', function (): void {
+    $scene = lateRescueScene();
+    $move = function (TicketStatus $to) use ($scene): void {
+        app(TicketTransitionService::class)->transition(Ticket::query()->findOrFail($scene['ticket']->identifier()), $to, TransitionContext::system('fixture_late_event'));
+    };
+    $move(TicketStatus::Resolved);
+    $move(TicketStatus::Open);
+    $reopened = new RescueConsumer(relayOutboxRow('ticket.reopened'));
+    firstTryFails($reopened);
+    $other = ticketActor(['tickets.view', 'tickets.assign_self'], 'Fixture Other Agent');
+    app(AssignTicket::class)->assign(Ticket::query()->findOrFail($scene['ticket']->identifier()), $other, $scene['admin']);
+    expect(app(AgentStatus::class)->current($other->identifier())['status'])->not->toBe('online');
+    secondTryRuns($reopened);
+
+    expect(DB::table('routing_decisions')->where('ticket_id', $scene['ticket']->identifier())->where('trigger', 'reopened')->count())->toBe(0, 'the new assignment would be undone when the hold ends');
+});
+
+it('a reopen carried out after the ticket was resolved again writes no courtesy hold', function (): void {
+    $scene = lateRescueScene();
+    secondTryRuns(lateStatus($scene, 'away'));
+    $move = function (TicketStatus $to) use ($scene): void {
+        app(TicketTransitionService::class)->transition(Ticket::query()->findOrFail($scene['ticket']->identifier()), $to, TransitionContext::system('fixture_late_event'));
+    };
+    $move(TicketStatus::Resolved);
+    $move(TicketStatus::Open);
+    $reopened = new RescueConsumer(relayOutboxRow('ticket.reopened'));
+    firstTryFails($reopened);
+    $move(TicketStatus::Resolved);
+    secondTryRuns($reopened);
+
+    expect(DB::table('routing_decisions')->where('ticket_id', $scene['ticket']->identifier())->where('trigger', 'reopened')->count())->toBe(0);
 });

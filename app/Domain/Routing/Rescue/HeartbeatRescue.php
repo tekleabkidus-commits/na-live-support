@@ -8,6 +8,7 @@ use App\Domain\Inbox\Status\AgentStatus;
 use App\Models\Ticket;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -48,21 +49,37 @@ final class HeartbeatRescue
         return (bool) $this->settings->get('routing.rescue.auto');
     }
 
-    /** agent.status_changed: arm on heartbeat loss (only when they hold open tickets), disarm on return. */
-    public function onStatusChanged(string $userId, string $status, ?string $reason): void
+    /**
+     * agent.status_changed: arm on heartbeat loss (only when they hold open tickets), disarm on return.
+     *
+     * The event can be old. The newest loss or return of the agent decides, asked while their row is
+     * held, so that no newer one can come in between. (The row itself cannot tell: a lost agent
+     * and one who came back and left on purpose can look the same.)
+     *
+     * @return bool false: a newer loss or return decides, nothing was done
+     */
+    public function onStatusChanged(string $eventId, string $userId, string $status, ?string $reason): bool
     {
-        if ($status === 'online') {
-            $this->timers->disarm($this->context->tenantId(), self::KIND, $userId);
+        if ($status !== 'online' && $reason !== 'heartbeat_lost') {
+            return true;   // neither a loss nor a return
+        }
 
-            return;
-        }
-        if ($reason !== 'heartbeat_lost') {
-            return;
-        }
-        if ($this->openTickets($userId) === []) {
-            return;
-        }
-        $this->timers->arm($this->context->tenantId(), self::KIND, $userId, $this->timers->now() + $this->minutes() * 60);
+        return DB::transaction(function () use ($eventId, $userId, $status): bool {
+            DB::table('agent_statuses')->where('user_id', $userId)->lockForUpdate()->first(['user_id']);
+            $newer = DB::table('outbox')->where('id', '>', static fn (Builder $own): Builder => $own->from('outbox')->where('event_id', $eventId)->select('id'))
+                ->where('name', 'agent.status_changed')->whereRaw("payload->>'user_id' = ?", [$userId])
+                ->whereRaw("(payload->>'status' = 'online' OR payload->>'reason' = 'heartbeat_lost')");
+            if ($newer->exists()) {
+                return false;
+            }
+            if ($status === 'online') {
+                $this->timers->disarm($this->context->tenantId(), self::KIND, $userId);
+            } elseif ($this->openTickets($userId) !== []) {
+                $this->timers->arm($this->context->tenantId(), self::KIND, $userId, $this->timers->now() + $this->minutes() * 60);
+            }
+
+            return true;
+        });
     }
 
     /**
