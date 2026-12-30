@@ -26,6 +26,36 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — THE CUSTOMER SEARCH AND THE SUPERVISOR PAGE FOLLOW THE VIEWER'S SCOPE (2026-12-30; Doc 03 FR-03, Doc 08 SEC-02 / AC-07 / BR-03 / BR-05, Doc 09 FR-17 / FR-20, Doc 15 SEC-05; ADR 0040 points 8 and 9; not a document close-out)
+
+```
+BUILT:        app/Domain/Customers/Search/CustomerSearch.php — every hit of the search engine is confirmed with one query
+              on the ticket rows of now; the filter for the engine stays; a merged profile is not a hit; no total.
+              app/Domain/Customers/Access/ScopedCustomer.php — condition(): the rule of the customer doors as one SQL
+              condition for lists. Doors and lists share one SQL text; the doors answer as before.
+              /admin/ai/supervisor — the RG review list and its numbers: the viewer's customers scope, from the same
+              rows, before the limit. Scope All: every flagged customer, also one with no ticket. A smaller scope: one
+              line says so, and an empty list says that it does not speak for the whole company. Alerts, QA rows and
+              the link to a conversation: the viewer's tickets scope (app/Domain/Ai/Supervisor/SentimentDetails.php).
+              Daily digest: the viewer's own. The weekly output stays company-wide.
+              Six new texts (en + am; the Amharic waits for a native review). Rulings: docs/ANSWERS-FROM-DOC-AUTHOR.md.
+              No new dependency, setting, permission key, audit action or migration.
+PROVEN:       tests/Security/CustomerSearchFollowsTicketTest.php, SupervisorPageScopeTest.php,
+              CustomerSurvivorChainTest.php: red first, then green. The survivor tests also pass on the rule before it.
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts at the same
+              time), on main dfd5f5be: 3,241 passed, 13 skipped, 0 failed = 3,254 run, the same as listed. After it
+              only one registry row and this text changed. Browser, the supervisor page only: 6 passed.
+              PHPStan (max): no errors. Pint, ESLint: clean. Gates: 17 of 17 (15 in the container; the two bundle
+              gates on the host after a build). No gate file changed.
+              Not run here: the other browser files and the 3 soak tests.
+              No existing test was changed.
+NOT DONE:     further points are decided separately.
+BLOCKERS:     none.
+RISKS:        At least one person who reviews RG flags needs the customers scope All, or a flagged customer with no
+              ticket is on nobody's list. The numbers of the list come from the newest 100 rows, as before.
+NEXT SESSION: decided by the lead session.
+```
+
 ## REPAIR — EVERY CUSTOMER DOOR READS ITS CUSTOMER THROUGH THE CUSTOMERS SCOPE (2026-12-29; Doc 03 FR-03 / T-03, C-10, Doc 08 SEC-05 / BR-05 / SEC-04 / BR-03; ADR 0040; not a document close-out)
 
 ```
@@ -892,8 +922,8 @@ Unknown ids answer in one form and are counted.
   those of the website chat. A new route that answers something else has to be named there with its reason.
 
 **Not done, by name.** The 11 inbox, routing and copilot controllers still write their line by hand and are skipped by the
-counter; moving them over is a later step. 18 workflow and organization addresses say "unknown" with 422 for every id they
-do not find, and 16 answer with an empty list, a zero or "unknown"; they keep their answer and are not counted. The addresses
+counter; moving them over is a later step. 15 addresses
+answer with an empty list, a zero or "unknown"; they keep their answer and are not counted. The addresses
 that check the body first are asked without a body in the walk. Response times are not measured in a test: such a test fails by
 chance. The number of database queries is compared instead.
 
@@ -908,6 +938,25 @@ before: passive, no forced reload, typed text stays.
 **Proven:** `BuildIdTest` and two tests in `inbox-offline.spec.ts` (Online and Away), red on the old code. `SyncGoldenTest` expected the
 fixed word "dev"; it now expects the id of the built files. Run once by hand: a changed manifest on the server, the banner after 18 s.
 **Not proven:** a real release on the live system. Output: `docs/evidence/build-id/`.
+
+## LAUNCH PREP — "LIVE UPDATES DELAYED" SAYS THE TRUTH IN MORE CASES (2026-12-30; Doc 07 FS-01, BR-01; not a document close-out)
+
+- **The banner also comes when the time of the last update is not known** (a new company, or a fast
+  cache that lost it). Then the database is asked whether a change has waited longer than 30 seconds;
+  the banner shows the time of the oldest one. No new text, no new table, no new setting.
+- **Everybody who looks at a list is told**, also a person who is Away or may only read. Their question
+  is no sign of presence and changes no status.
+- **It comes less often without a reason:** only kinds of events that the list worker really gets count
+  (`ConsumerRegistry` is the one list), and an event counts as late only after 30 seconds, also after a
+  quiet time.
+- **The browser drill of the relay** has a ticket of its own and waits until every earlier change has
+  arrived before it stops the relay. Its checks are the same as before.
+- Tests: `tests/Feature/Inbox/UpdatesWaitingTest.php`, `tests/Browser/inbox-status.spec.ts`,
+  `tests/Browser/relay-outage-drill.spec.ts`. Cost: 1 to 3 ms for one question, with 200,000 events.
+- **Known limits.** (1) If the time is not known AND the relay works AND only the list worker stands
+  still, the banner sees waiting ticket events, but not waiting messages. (2) While a worker catches up
+  after an outage, the banner is already gone, because the worker has just been at work. (3) A page that
+  is opened during an outage shows the banner at its first question, after up to 30 seconds.
 
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
@@ -950,6 +999,9 @@ No product code changed.
 - `CrossTenantDoorsTest`: a staff member of company A sends an id of company B to seven doors and to the bulk door. The answer is the
   same as for an id that does not exist, and company B never changes. A bulk request leaves such an id out, counts it as skipped and
   does the rest; with no other id it is refused and nothing changes. The inbox doors count the attempt (C-10).
+  Added 2026-12-30: eleven doors that work only on a row in a certain state (reopen, not spam, merge, draft, second-step reset,
+  role, delete a category, ask for changes, the two AI text doors, the window tool). Each is also asked with a row of company A
+  that is in that state, and there it succeeds.
 - `GrantPhysicsTest`: changing or deleting a row of `audit_log` is refused by the database, tried on the company's own row.
 - `ForgedTenantIdFuzzTest`: all 500 forged requests reach the application, 167 in the body, 167 in the query, 166 in a header.
   **Corrected:** before, the 167 body requests were refused earlier and skipped, so 333 were checked, not 500.
@@ -963,16 +1015,18 @@ Output, also of each test failing when its protection is taken away: `docs/evide
 
 An id that comes with a request is looked up in the company before it is saved (`app/Support/Database/OwnRow.php`). An
 unknown one is refused with 422, always in the same words, and nothing is written: the department of a ticket transfer, of a
-ticket split, of a group transfer and of business hours, the team of a macro, the calendar of an SLA policy, and the form that
-is published. A department or team that was deleted is unknown too. A group transfer is refused before a job is made, and a
+ticket split, of a group transfer and of business hours, the team of a macro and the calendar of an SLA policy. A department or team that was deleted is unknown too. A group transfer is refused before a job is made, and a
 refused selection can be used again. A group job or a rule that already names an unknown department or queue leaves the ticket
 where it is.
+
+An id in the **address** of a workflow or organization door (26 doors: rules, keyword sets, destinations, SLA policies, hours,
+macros, fields, forms, departments, queues, teams) is looked up before the rest of the request is read. An unknown one answers
+404 in the one form of C-04, whatever the body says. A personal macro of a colleague is unknown too.
 
 `tests/Isolation/BodyIdDoorsTest.php` asks each door, the ticket doors with the scopes All, Team, Dept and Own, and compares
 the whole content of the company before and after.
 
-**Not part of this.** The ids inside rule actions, list filters, form bindings, an escalation and a shared list.
-Evidence: `docs/evidence/look-up-first/`.
+Evidence: `docs/evidence/look-up-first/`, `docs/evidence/unknown-address/`.
 
 ## LAUNCH PREP — PASSWORD AND INVITATION MAILS WAIT ENCRYPTED (2026-12-29; CLAUDE.md C-13, Doc 02 SEC-02/FR-17; advisor ruling)
 
@@ -1191,6 +1245,21 @@ Laravel Cloud were not practised. The worker's memory was measured idle only (1.
   AC-03 is not built.
 
 Four rows are looked at again after open work is merged: Doc 07 AC-04 and AC-09, Doc 11 AC-01, and a row for CLAUDE.md N-11.
+
+## LAUNCH PREP — A MISSED TARGET ESCALATES THE TICKET WHEN THE POLICY SAYS SO (2026-12-30; Doc 12 FR-08, Doc 06 FR-04/FR-23; not a document close-out)
+
+- "On breach, escalate automatically" in an SLA policy now escalates the ticket: through the one system door of Doc 06 FR-23,
+  to supervisor review, with the reason of the policy, an event and an audit entry. Once per breach.
+- **Which tickets:** Doc 12 FR-08 names no status; Doc 06 FR-04 allows "escalated" from "open" only. It is built within FR-04:
+  a ticket with another status stays as it is, also when it is opened later, the breach counts, and the log says why
+  (`sla.breach_not_escalated`). The page says this in both languages.
+- **Which path:** FR-08 names none. The page asks for no target, and two of FR-23's three paths need one, so it is supervisor
+  review. Policies saved earlier with the path `ticket.escalate` mean the same.
+- The status changes and nothing else: queue, department and holder stay (N-11 has its own test).
+- A policy is saved with a path and a reason of at least 10 characters (FR-23), or without the hook.
+- A running ticket keeps the policy it started with (BR-03), so a hook that was switched on before works for it too.
+
+Proven: `tests/Feature/Sla/BreachEscalationTest.php` (10 tests, 5 red before). Evidence: `docs/evidence/sla-breach-escalation/`.
 
 ## FIRST LIVE DAY — THE REPLY CLOCKS STOP WHEN AN AGENT ANSWERS (2026-12-28; Doc 12 FR-09, Doc 06 FR-24, Doc 07 FR-21; not a document close-out)
 

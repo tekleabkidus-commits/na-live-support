@@ -458,6 +458,7 @@ test.describe('B9-S07 — SLA policies', () => {
         await expect(page.getByTestId('wf-sla-breach')).toBeVisible();
         await page.getByTestId('wf-sla-breach').check();
         await expect(page.getByTestId('wf-sla-breach-reason')).toBeVisible();
+        await expect(ed).toContainText('A ticket with any other status stays as it is, also when it is opened later');
         await expect(ed).toContainText('high-visibility audit events (SEC-06)');
         await axeClean(page, 'sla (light)');
         await shot(page, 'B9-S07-sla-build-1440-light');

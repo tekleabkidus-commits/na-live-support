@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Sla\Timers;
 
 use App\Domain\Sla\Clock\IntervalSet;
+use App\Domain\Sla\Instances\BreachEscalation;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\PlatformActor;
 use App\Support\Tenancy\PlatformConnection;
@@ -12,7 +13,6 @@ use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Doc 12 FR-10 / NFR-02 / FS-02 — the 1-minute sweep over due SLA candidates.
@@ -22,8 +22,8 @@ use Illuminate\Support\Facades\Log;
  * (a stale member drops harmlessly). Warn fires flip `warned` (the trigger
  * stamps the detection instant); the EVENT carries the COMPUTED due_at (RIDER
  * 1's honest-backdating reading) + late_fired. Breach likewise; the FR-08
- * breach-escalation hook LOGS its intent until P-DOORS clause 4 lands a
- * lawful system escalation door (unbuilt, stated — never a bypass).
+ * breach-escalation hook goes through the one system escalation door
+ * (BreachEscalation), in the transaction of the breach itself.
  */
 final class SlaTimerSweep
 {
@@ -31,6 +31,7 @@ final class SlaTimerSweep
         private readonly SlaTimers $timers,
         private readonly TenantContext $context,
         private readonly EventPublisher $events,
+        private readonly BreachEscalation $escalation,
     ) {}
 
     /** @return array{warned: int, breached: int, dropped: int} */
@@ -128,21 +129,19 @@ final class SlaTimerSweep
         /** @var object{id: string, instance_id: string, stage: string, clock_start_at: string, pauses: string, retargeted: ?string, target_us: int|string, warned: bool, breached: bool, cleared_at: ?string, late_fired: bool}|null $stage */
         $stage = DB::table('sla_instance_stages')->where('id', $stageId)->first();
         if ($stage !== null && ! (bool) $stage->breached && $math['breach_at_us'] !== null && $math['breach_at_us'] <= $nowUs) {
-            DB::table('sla_instance_stages')->where('id', $stageId)->update([
-                'breached' => true,
-                'late_fired' => (bool) $stage->late_fired || $this->timers->isLate($nowUs, $math['breach_at_us']),
-                'updated_at' => DB::raw('clock_timestamp()'),
-            ]);
-            $this->publishFire('sla.breached', $stage, $math['breach_at_us'], $nowUs);
-            $escalation = $snapshot['breach_escalation'] ?? null;
-            if (is_array($escalation)) {
-                // FR-08's hook: a LAWFUL system escalation door does not exist until
-                // P-DOORS clause 4 lands — the intent is logged, never bypassed.
-                Log::warning('sla breach-escalation hook pending P-DOORS (unbuilt door — logged, not bypassed)', [
-                    'stage_id' => $stageId, 'path' => $escalation['path'],
-                ]);
-            }
-            $fired['breached'] = 1;
+            $lateFired = (bool) $stage->late_fired || $this->timers->isLate($nowUs, $math['breach_at_us']);
+            // One transaction, and the row says who was first: a breach fires and escalates once, also when two sweeps meet.
+            $fired['breached'] = DB::transaction(function () use ($stage, $snapshot, $math, $nowUs, $lateFired): int {
+                $first = DB::table('sla_instance_stages')->where('id', $stage->id)->where('breached', false)->whereNull('cleared_at')
+                    ->update(['breached' => true, 'late_fired' => $lateFired, 'updated_at' => DB::raw('clock_timestamp()')]);
+                if ($first === 0) {
+                    return 0;
+                }
+                $this->publishFire('sla.breached', $stage, (int) $math['breach_at_us'], $nowUs);
+                $this->escalation->onBreach($stage->instance_id, $stage->stage, $snapshot['breach_escalation'] ?? null);
+
+                return 1;
+            });
         }
         /** @var object{id: string, instance_id: string, stage: string, clock_start_at: string, pauses: string, retargeted: ?string, target_us: int|string, warned: bool, breached: bool, cleared_at: ?string, late_fired: bool}|null $stage */
         $stage = DB::table('sla_instance_stages')->where('id', $stageId)->first();
