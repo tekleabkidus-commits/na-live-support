@@ -54,7 +54,8 @@ final class DecisionWriter
      * customer-turn posture, NFR-05) the row could arrive AFTER the card and
      * Insert answered the 404 pattern (seen in the browser run). Agent-facing
      * artifacts therefore persist INLINE, in this transaction; the customer
-     * turn keeps the async batch.
+     * turn keeps the async batch. One exception: a customer turn's rg_override is
+     * stored inline too, because a retry and the sweep finish it from this row (FR-13).
      */
     public function flushSync(): void
     {

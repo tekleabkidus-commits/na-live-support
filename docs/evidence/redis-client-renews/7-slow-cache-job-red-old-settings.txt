@@ -1,0 +1,31 @@
+
+SLOW-CACHE WORKER NOTES
+warm
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Integration\RedisClientRenewsTest
+  ⨯ it a job that may be tried ONCE still runs when the queue cache is… 45.53s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it a job that may be tr…   
+  the job was taken while the cache was slow, and never ran. The worker's notes:
+warm
+
+Failed asserting that false is true.
+
+  at tests/Integration/RedisClientRenewsTest.php:995
+    991▕         // Long enough for a job that nobody finished to come back and be tried again.
+    992▕         $ran = $waitFor(static fn (): bool => str_contains($lines(), 'once'), 30);
+    993▕         sleep(3);
+    994▕ 
+  ➜ 995▕         expect($ran)->toBeTrue("the job was taken while the cache was slow, and never ran. The worker's notes:\n".$lines())
+    996▕             ->and(substr_count($lines(), 'once'))->toBe(1);
+    997▕     } finally {
+    998▕         fwrite(STDERR, "\nSLOW-CACHE WORKER NOTES\n".$lines());
+    999▕         $worker->stop(5);
+
+  1   tests/Integration/RedisClientRenewsTest.php:995
+
+
+  Tests:    1 failed (3 assertions)
+  Duration: 45.62s
+

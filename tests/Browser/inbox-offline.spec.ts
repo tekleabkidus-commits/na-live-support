@@ -169,6 +169,19 @@ test('AC-07 THE OFFLINE GOLDEN: a network cut during composition — banner ≤2
     await expect(page.getByTestId('composer-input')).toHaveValue(
         'draft that must survive the flush',
     );
+
+    // Nothing is left behind for the tests after this one: the box is emptied and the saved
+    // draft is cleared on the server. (A draft that stays is loaded into the reply box of the
+    // next test a moment after the conversation opens — while that test is typing.)
+    const cleared = page.waitForResponse(
+        (response) =>
+            response.request().method() === 'PATCH' &&
+            new URL(response.url()).pathname.endsWith('/draft') &&
+            (response.request().postDataJSON() as { body: string | null }).body === null &&
+            response.ok(),
+    );
+    await page.getByTestId('composer-input').fill('');
+    await cleared;
 });
 
 test('FR-29: a SOCKET drop with live network shows the amber reconnecting pill within 2 s and recovers by itself through the sync path', async ({

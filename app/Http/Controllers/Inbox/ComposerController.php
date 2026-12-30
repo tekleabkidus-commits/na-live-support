@@ -6,7 +6,9 @@ namespace App\Http\Controllers\Inbox;
 
 use App\Domain\Conversations\Drafts\DraftStore;
 use App\Domain\Conversations\Notes\NotesWriter;
+use App\Domain\Conversations\Outbound\BodyTooLong;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
+use App\Domain\Conversations\Outbound\DeliveryState;
 use App\Domain\Conversations\Outbound\MessageNotFailed;
 use App\Domain\Conversations\Outbound\RetryOutbound;
 use App\Domain\Conversations\Storage\MessageRepository;
@@ -26,6 +28,8 @@ use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The composer's doors (S07 step 11).
@@ -47,6 +51,16 @@ use Illuminate\Http\Request;
  * requires confirm_reopen — without it the door answers 409
  * reopen_confirmation_required (the dialog's shape); with it the ticket
  * reopens through the SOLE writer FIRST, then the reply sends.
+ *
+ * A REPEATED SEND (Doc 07 FR-29, Doc 04 T-03; owner rulings 2026-12-29). The page
+ * sends again under the SAME key when it never got the answer. The message did
+ * arrive, so the repeat is answered with it — 201, `replayed: true` — and NOTHING
+ * else happens: no reopen question, no reopen, no second status change, no claim.
+ * Only the draft of this very text is cleared, as the first answer would have (a
+ * newer text keeps its draft). `transition` then tells the truth about the ticket NOW; when it
+ * is not in the status the first attempt asked for, the page shows its strip with
+ * the retry button and the agent decides. A key belongs to ONE exact text by ONE
+ * author: any other use is refused (422 idempotency_key_reused), nothing sent.
  */
 final class ComposerController extends Controller
 {
@@ -67,15 +81,28 @@ final class ComposerController extends Controller
 
     public function reply(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string, idempotency_key?: string, then?: string, confirm_reopen?: bool, ai_artifact_id?: string} $input */
-        $input = $request->validate([
+        /** @var array{body: string, idempotency_key?: string, queued_by?: string, stale_draft?: string|null, supersedes?: string|list<string>, then?: string, confirm_reopen?: bool, ai_artifact_id?: string}|JsonResponse $input */
+        $input = $this->validInput($request, [
             'body' => ['required', 'string', 'max:16384'],
             'idempotency_key' => ['sometimes', 'string', 'max:64'],
+            // Who put this send into the browser's waiting list — a user id, only ever
+            // COMPARED with the signed-in person, by RefuseForeignQueuedSend in front of
+            // this door (routes/web.php). Never a tenant (N-02).
+            'queued_by' => ['sometimes', 'string', 'max:64'],
+            // The draft this page had saved when it was an EARLIER state of this text (null:
+            // none). With it the door clears only that draft or the sent text itself.
+            'stale_draft' => ['sometimes', 'nullable', 'string', 'max:16384'],
+            // The keys of the texts this one replaces, when the page never learned
+            // whether they arrived (answered in `superseded`). One key, or a short list.
+            ...self::supersedesRules(),
             'then' => ['sometimes', 'string', 'in:resolve,pending_customer'],
             'confirm_reopen' => ['sometimes', 'boolean'],
             // Doc 09 FR-15/FR-16 (countersigned packet): the Copilot artifact this body came from.
             'ai_artifact_id' => ['sometimes', 'uuid'],
         ]);
+        if ($input instanceof JsonResponse) {
+            return $input;
+        }
 
         /** @var User $user */
         $user = $request->user();
@@ -84,11 +111,29 @@ final class ComposerController extends Controller
             return $this->notFound();
         }
 
+        $key = $input['idempotency_key'] ?? null;
+        $then = $input['then'] ?? null;
+        $supersedes = self::keys($input['supersedes'] ?? null);
+
+        // FR-29: a key the server already knows is answered BEFORE anything can
+        // refuse or change — the message is in the thread whatever happened since.
+        $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
+        if ($known !== null) {
+            return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $supersedes, $input['stale_draft'] ?? null);
+        }
+
         $ticket = $this->openOrLatestTicket($conversationId);
 
         // Doc 06 EC-08: a reply on a RESOLVED ticket prompts; confirmed →
         // the resolved→open door (the sole writer) BEFORE the send.
         if ($ticket !== null && $ticket->getAttribute('status') === 'resolved') {
+            // The first attempt of THIS send may have landed, and resolved the
+            // ticket, between the lookup above and the ticket read: look once more
+            // before asking a question about (or reopening for) the agent's own reply.
+            $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
+            if ($known !== null) {
+                return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $supersedes, $input['stale_draft'] ?? null);
+            }
             if (($input['confirm_reopen'] ?? false) !== true) {
                 return ProblemDetails::response(ErrorCode::ReopenConfirmationRequired, 409, 'the ticket is resolved — confirm to reopen and send');
             }
@@ -111,13 +156,28 @@ final class ComposerController extends Controller
             : [];
 
         try {
-            $message = $this->compose->compose($conversation, 'agent', $user->identifier(), 'text', $input['body'], $input['idempotency_key'] ?? null, $channelMeta);
+            $composed = $this->compose->composeOnce($conversation, 'agent', $user->identifier(), 'text', $input['body'], $key, $channelMeta);
+        } catch (BodyTooLong) {
+            return $this->tooLong();
         } catch (DomainException $e) {
             return ProblemDetails::response(ErrorCode::ConversationBlocked, 422, $e->getMessage());
         }
+        $message = $composed->message;
 
-        // FR-22: a successful send clears the sender's draft (tombstone).
-        $this->drafts->clearOnSend($user, $conversation);
+        // Two requests with one key at the same moment: this one waited for the
+        // other and found its row. It is a repeat like any other.
+        if (! $composed->created) {
+            return $this->replayedReply($conversation, $user, $message, $input['body'], $then, $supersedes, $input['stale_draft'] ?? null);
+        }
+
+        // FR-22: a successful send clears the sender's draft (tombstone). A page that
+        // says what its draft was (`stale_draft`, null for "the sent text itself") keeps
+        // a draft the agent wrote AFTER pressing send.
+        if (array_key_exists('stale_draft', $input)) {
+            $this->drafts->clearSent($user, $conversation, $input['body'], $input['stale_draft']);
+        } else {
+            $this->drafts->clearOnSend($user, $conversation);
+        }
 
         // Doc 09 FR-16 (countersigned packet): the verdict against the message
         // that actually went out — after the row exists, never before.
@@ -159,7 +219,194 @@ final class ComposerController extends Controller
             'transition' => $transition,
             // BR-01: the claim that rode this reply is visible, not implied.
             'implicit_claim' => $implicitClaim,
+            'replayed' => false,
+            'superseded' => $this->superseded($conversation, $user, $supersedes, false),
         ], 201);
+    }
+
+    /**
+     * The answer to a send whose key the server already knows (FR-29): the stored
+     * message. No message, event or status change is written; only the draft of this
+     * very text is cleared. Refused when the key was used by another author or for
+     * another text — "sent" would be a lie about the text the page holds.
+     */
+    /** @param  list<string>  $supersedes */
+    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, ?string $then, array $supersedes, ?string $staleDraft = null): JsonResponse
+    {
+        if ($known->getAttribute('author_id') !== $user->identifier() || ! $this->compose->carriesText($conversation, $known, $body)) {
+            return ProblemDetails::response(ErrorCode::IdempotencyKeyReused, 422, (string) __(ErrorCode::IdempotencyKeyReused->titleI18nKey()));
+        }
+        // "Sent" must be true: if the first attempt wrote the row but never reached the
+        // lane (the answer then was a server error), the row goes onto its lane now.
+        $this->compose->pushAgain($conversation, $known);
+        // And the draft of THIS text goes, as the first answer would have cleared it (the
+        // page may have saved the text again when that answer was lost). A newer text
+        // the agent is writing is another text and keeps its draft.
+        $this->drafts->clearSent($user, $conversation, $body, $staleDraft);
+
+        return new JsonResponse([
+            'message_id' => $known->identifier(),
+            'delivery_state' => $known->getAttribute('delivery_state'),
+            'transition' => $this->transitionTruth($conversation->identifier(), $then),
+            'implicit_claim' => false,
+            'replayed' => true,
+            'superseded' => $this->superseded($conversation, $user, $supersedes, false),
+        ], 201);
+    }
+
+    /**
+     * The two send doors answer invalid input as a problem the page can READ (C-04,
+     * 422 validation_failed). Laravel's own answer outside `api/*` is a redirect; a
+     * waiting send would take that for "no clear answer" and try again for ten minutes.
+     *
+     * @param  array<string, list<mixed>>  $rules
+     * @return array<string, mixed>|JsonResponse
+     */
+    private function validInput(Request $request, array $rules): array|JsonResponse
+    {
+        try {
+            /** @var array<string, mixed> $input */
+            $input = $request->validate($rules);
+
+            return $input;
+        } catch (ValidationException $e) {
+            /** @var array<string, list<string>> $errors */
+            $errors = $e->errors();
+
+            return ProblemDetails::response(
+                ErrorCode::ValidationFailed,
+                422,
+                (string) __(ErrorCode::ValidationFailed->titleI18nKey()),
+                errors: $errors,
+            );
+        }
+    }
+
+    /**
+     * Did the EARLIER text arrive? The page asks when the agent changed a text whose
+     * first send was never answered: the changed text is a new message, and the agent
+     * must be told when the customer (or the note list) now holds both. Only a message
+     * of the same door, in this conversation, by the signed-in person counts.
+     *
+     * The page names every key it never got a clear answer for (the newest last);
+     * the answer is the newest one that arrived, or "none arrived".
+     *
+     * @param  list<string>  $keys
+     * @return array{key: string, arrived: bool, waiting: bool, message_id: string|null}|null
+     */
+    private function superseded(Conversation $conversation, User $user, array $keys, bool $note): ?array
+    {
+        if ($keys === []) {
+            return null;
+        }
+
+        $waiting = null;
+        foreach (array_reverse($keys) as $key) {
+            $earlier = $note
+                ? $this->messages->findNoteByIdempotencyKey($conversation, $key)
+                : $this->messages->findByIdempotencyKey($conversation, $key);
+            if ($earlier === null || $earlier->getAttribute('author_id') !== $user->identifier()) {
+                continue;
+            }
+            // A note is saved, and that is all there is to it. A reply "arrived" only
+            // once it has left for the customer.
+            $raw = $earlier->getAttribute('delivery_state');
+            $state = $note ? DeliveryState::Sent : (is_string($raw) ? DeliveryState::tryFrom($raw) : null);
+            if ($state === DeliveryState::Sent || $state === DeliveryState::Delivered) {
+                return ['key' => $key, 'arrived' => true, 'waiting' => false, 'message_id' => $earlier->identifier()];
+            }
+            if ($waiting === null && in_array($state, [DeliveryState::Queued, DeliveryState::Sending, DeliveryState::FailedRetryable], true)) {
+                $waiting = ['key' => $key, 'message' => $earlier];
+            }
+            // Failed for good, or cancelled: the customer does not get it. Nothing to say.
+        }
+
+        if ($waiting !== null) {
+            // Still on its way — and if its lane push was lost, it goes onto its lane again.
+            $this->compose->pushAgain($conversation, $waiting['message']);
+
+            return ['key' => $waiting['key'], 'arrived' => false, 'waiting' => true, 'message_id' => $waiting['message']->identifier()];
+        }
+
+        return ['key' => $keys[count($keys) - 1], 'arrived' => false, 'waiting' => false, 'message_id' => null];
+    }
+
+    /**
+     * `supersedes`: one key, or a short list of keys (the newest last).
+     *
+     * @return array<string, list<mixed>>
+     */
+    private static function supersedesRules(): array
+    {
+        return [
+            'supersedes' => ['sometimes', static function (string $attribute, mixed $value, \Closure $fail): void {
+                $fits = is_string($value)
+                    ? strlen($value) <= 64
+                    : is_array($value) && array_is_list($value) && count($value) <= 8;
+                if (! $fits) {
+                    $fail((string) __('validation.max.array', ['attribute' => $attribute, 'max' => 8]));
+                }
+            }],
+            'supersedes.*' => ['string', 'max:64'],
+        ];
+    }
+
+    /**
+     * `supersedes` as the page sends it — one key or a short list — as a list.
+     *
+     * @return list<string>
+     */
+    private static function keys(mixed $supersedes): array
+    {
+        return array_values(array_filter(
+            is_array($supersedes) ? $supersedes : [$supersedes],
+            static fn (mixed $key): bool => is_string($key) && $key !== '',
+        ));
+    }
+
+    /** The text, or one part of it, is longer than one message may be (bytes): C-04, 422. */
+    private function tooLong(): JsonResponse
+    {
+        return ProblemDetails::response(
+            ErrorCode::ValidationFailed,
+            422,
+            (string) __(ErrorCode::ValidationFailed->titleI18nKey()),
+            errors: ['body' => [(string) __('validation.max.string', ['attribute' => 'body', 'max' => MessageRepository::MAX_BODY_BYTES])]],
+        );
+    }
+
+    /**
+     * What a repeated send reports about its status half: the truth about the
+     * ticket NOW. Nothing is run — the first attempt ran it, or a colleague or the
+     * customer has moved the ticket since, and overriding that is the agent's call
+     * (the strip's retry button), never the server's.
+     *
+     * @return array{ok: bool, to: string, code?: string, detail?: string, current?: string}|null
+     */
+    private function transitionTruth(string $conversationId, ?string $then): ?array
+    {
+        $ticket = $then === null ? null : $this->openOrLatestTicket($conversationId);
+        if ($then === null || $ticket === null) {
+            return null;
+        }
+
+        $to = $then === 'resolve' ? TicketStatus::Resolved : TicketStatus::PendingCustomer;
+        $current = $ticket->status()->value;
+        $reached = $then === 'resolve'
+            ? in_array($current, [TicketStatus::Resolved->value, TicketStatus::Closed->value], true)
+            : $current === TicketStatus::PendingCustomer->value;
+
+        if ($reached) {
+            return ['ok' => true, 'to' => $to->value];
+        }
+
+        return [
+            'ok' => false,
+            'to' => $to->value,
+            'code' => ErrorCode::TransitionNotApplied->value,
+            'detail' => (string) __('inbox.composer.transition_not_applied', ['state' => (string) __('tickets.status.'.$current)]),
+            'current' => $current,
+        ];
     }
 
     /**
@@ -187,11 +434,28 @@ final class ComposerController extends Controller
         return new JsonResponse(['message_id' => $message->identifier(), 'delivery_state' => $message->delivery_state], 202);
     }
 
-    /** The NOTE door — no adapter path exists beyond it (N-04, structural). */
+    /**
+     * The NOTE door — no adapter path exists beyond it (N-04, structural).
+     *
+     * A note is a send too (Doc 07 FR-29, owner ruling 2026-12-29): with a key, a
+     * repeated note is answered with the first one and writes nothing — the declared
+     * audit action has nothing to record, which is the documented no-op (A-37).
+     */
     public function note(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string} $input */
-        $input = $request->validate(['body' => ['required', 'string', 'max:16384']]);
+        /** @var array{body: string, idempotency_key?: string, queued_by?: string, stale_draft?: string|null, supersedes?: string|list<string>}|JsonResponse $input */
+        $input = $this->validInput($request, [
+            'body' => ['required', 'string', 'max:16384'],
+            'idempotency_key' => ['sometimes', 'string', 'max:64'],
+            'queued_by' => ['sometimes', 'string', 'max:64'],
+            // The draft this page had saved when it was an EARLIER state of this text (null:
+            // none). With it the door clears only that draft or the sent text itself.
+            'stale_draft' => ['sometimes', 'nullable', 'string', 'max:16384'],
+            ...self::supersedesRules(),
+        ]);
+        if ($input instanceof JsonResponse) {
+            return $input;
+        }
 
         /** @var User $user */
         $user = $request->user();
@@ -200,9 +464,41 @@ final class ComposerController extends Controller
             return $this->notFound();
         }
 
-        $note = $this->notes->addNote($conversation, $user, $input['body']);
+        if (strlen($input['body']) > MessageRepository::MAX_BODY_BYTES) {
+            return $this->tooLong(); // a note is one row: its bytes are the table's limit
+        }
 
-        return new JsonResponse(['message_id' => $note->identifier()], 201);
+        $key = $input['idempotency_key'] ?? null;
+        $superseded = fn (): ?array => $this->superseded($conversation, $user, self::keys($input['supersedes'] ?? null), true);
+
+        if ($key === null) {
+            $note = $this->notes->addNote($conversation, $user, $input['body']);
+            $this->drafts->clearSent($user, $conversation, $input['body']);
+
+            return new JsonResponse(['message_id' => $note->identifier(), 'replayed' => false, 'superseded' => $superseded()], 201);
+        }
+
+        $result = $this->notes->addNoteOnce($conversation, $user, $input['body'], $key);
+        if ($result->created) {
+            // N-04/BR-02: the same text, or the beginning of it, does not stay behind as a
+            // customer-reply draft. Nothing else is cleared here, whatever the page names
+            // (`stale_draft` is still accepted from older pages and waiting rows, and ignored):
+            // a reply the agent had begun keeps its draft when a note is added.
+            $this->drafts->clearSent($user, $conversation, $input['body']);
+
+            return new JsonResponse(['message_id' => $result->note->identifier(), 'replayed' => false, 'superseded' => $superseded()], 201);
+        }
+
+        // The key is known. It answers only its own author and its own text.
+        $known = $result->note;
+        $sameText = $known->getAttribute('edited_at') !== null || $known->getAttribute('deleted_at') !== null || $known->body === $input['body'];
+        if ($known->getAttribute('author_id') !== $user->identifier() || ! $sameText) {
+            return ProblemDetails::response(ErrorCode::IdempotencyKeyReused, 422, (string) __(ErrorCode::IdempotencyKeyReused->titleI18nKey()));
+        }
+
+        $request->attributes->set('audit.noop', true); // A-37: nothing written, nothing to audit
+
+        return new JsonResponse(['message_id' => $known->identifier(), 'replayed' => true, 'superseded' => $superseded()], 201);
     }
 
     /**
@@ -234,10 +530,12 @@ final class ComposerController extends Controller
     /** FR-22 drafts: LWW with the Doc 04 EC-06 conflict signal. */
     public function draft(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string|null, expected_updated_at?: string|null} $input */
+        /** @var array{body: string|null, expected_updated_at?: string|null, unless_sent?: string} $input */
         $input = $request->validate([
             'body' => ['present', 'nullable', 'string', 'max:16384'],
             'expected_updated_at' => ['sometimes', 'nullable', 'string', 'max:64'],
+            // The key of the reply this text is on its way as (a page that closes mid-send).
+            'unless_sent' => ['sometimes', 'string', 'max:64'],
         ]);
 
         /** @var User $user */
@@ -250,7 +548,23 @@ final class ComposerController extends Controller
         $expectedRaw = $input['expected_updated_at'] ?? null;
         $expected = is_string($expectedRaw) ? CarbonImmutable::parse($expectedRaw) : null;
 
-        return new JsonResponse($this->drafts->save($user, $conversation, $input['body'], $expected));
+        $replyKey = $input['unless_sent'] ?? null;
+        if ($replyKey === null) {
+            return new JsonResponse($this->drafts->save($user, $conversation, $input['body'], $expected));
+        }
+
+        // FR-20: the text of a reply that HAS been sent is not a draft. One at a time with
+        // that reply (Doc 04 T-03's lock): a draft stored just before the reply lands is
+        // cleared by the reply itself; one that comes after it is not stored.
+        return new JsonResponse(DB::transaction(function () use ($user, $conversation, $input, $expected, $replyKey): array {
+            $this->messages->lockIdempotencyKey($conversation, $replyKey);
+            $sent = $this->messages->findByIdempotencyKey($conversation, $replyKey);
+            if ($sent !== null && $sent->author_id === $user->identifier()) {
+                return ['draft' => $this->drafts->for($user, $conversation), 'conflict' => false, 'sent' => true];
+            }
+
+            return $this->drafts->save($user, $conversation, $input['body'], $expected);
+        }));
     }
 
     /**

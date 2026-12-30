@@ -29,7 +29,7 @@ use Illuminate\Support\Facades\Log;
  *    marked failed, and a person who can look at the chat decides on the retry.
  *
  * No branch touches the lane: the row is still at its lane head (the worker died
- * before popHead), and the next LaneWorker cycle pops a terminal head or retries
+ * before it took the row out), and the next LaneWorker cycle pops a terminal head or retries
  * a `failed_retryable` one in order.
  *
  * WHO RUNS IT: `lanes:work`, at start and on a timer, while it holds the tenant's

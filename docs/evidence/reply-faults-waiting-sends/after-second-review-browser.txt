@@ -1,0 +1,51 @@
+AFTER AN INDEPENDENT REVIEW OF THE REVIEW REPAIRS (2026-12-29) - BROWSER TESTS (tests/Browser/inbox-waiting-sends.spec.ts, chromium, retries 0)
+
+1) Six new tests (W-47 to W-52) and the extended W-45, on the page before these repairs: RED (7 failed)
+
+  ✘  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2406:1 › Doc 07 BR-01: a refused waiting send says whose conversation it was, whether it was a reply or a note, and why in words - and "Delete this text" asks bef
+  ✘  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2504:1 › Doc 04 FR-20: a reply that is sent while the save of its half-written draft is still unanswered leaves no draft of it behind (4.6s)
+  ✘  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2542:1 › N-04: a text begun as a reply and then added as an internal note leaves no customer-reply draft behind (4.1s)
+  ✘  4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2571:1 › Doc 04 T-03: the half-written draft of a reply that waits to be sent does not come back into the reply box (10.5s)
+  ✘  5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2613:1 › Doc 04 T-03: after a reply went out through the waiting list while the agent was elsewhere, the same words sent again are a NEW message (3.5s)
+  ✘  6 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2653:1 › Doc 07 BR-01: a new reply written in a box the agent had emptied is not cut either when the agent leaves before the first send is answered (9.7s)
+  ✘  7 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2681:1 › Doc 07 FR-31: while the question about a kept reply has the keyboard, a key runs no inbox shortcut - and the reply box gets the keyboard back afterwards 
+  7 failed
+exit=1
+
+  1) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2406:1 › Doc 07 BR-01: a refused waiting send says whose conversation it was, whether it was a reply or a note, and why in words - and "Delete this text" asks before 
+    Error: expect(locator).toContainText(expected) failed
+    Expected substring: "Big $& Win $1"
+    Received string:    "Your reply to Big :customer Win $1 was not sent. You do not have permission to do this."
+  2) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2504:1 › Doc 04 FR-20: a reply that is sent while the save of its half-written draft is still unanswered leaves no draft of it behind 
+    Error: expect(received).toBeNull()
+    Received: "Your withdrawal my8trncz"
+  3) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2542:1 › N-04: a text begun as a reply and then added as an internal note leaves no customer-reply draft behind 
+    Error: expect(received).toBeNull()
+    Received: "Player was rude my8tru86"
+  4) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2571:1 › Doc 04 T-03: the half-written draft of a reply that waits to be sent does not come back into the reply box 
+    Error: expect(locator).toHaveValue(expected) failed
+    Expected: ""
+    Received: "Hello, your my8ts0v8"
+  5) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2613:1 › Doc 04 T-03: after a reply went out through the waiting list while the agent was elsewhere, the same words sent again are a NEW message 
+    Error: expect(received).not.toBe(expected) // Object.is equality
+    Expected: not "79a098d5-1a73-4975-885c-fdc5a1beb8c3"
+  6) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2653:1 › Doc 07 BR-01: a new reply written in a box the agent had emptied is not cut either when the agent leaves before the first send is answered 
+    Error: expect(locator).toHaveValue(expected) failed
+    - Expected  - 1
+    + Received  + 0
+  7) [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2681:1 › Doc 07 FR-31: while the question about a kept reply has the keyboard, a key runs no inbox shortcut - and the reply box gets the keyboard back afterwards 
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+
+2) The same seven after the repair: GREEN
+
+  ✓  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2406:1 › Doc 07 BR-01: a refused waiting send says whose conversation it was, whether it was a reply or a note, and why in words - and "Delete this text" asks bef
+  ✓  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2504:1 › Doc 04 FR-20: a reply that is sent while the save of its half-written draft is still unanswered leaves no draft of it behind (4.9s)
+  ✓  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2542:1 › N-04: a text begun as a reply and then added as an internal note leaves no customer-reply draft behind (4.8s)
+  ✓  4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2571:1 › Doc 04 T-03: the half-written draft of a reply that waits to be sent does not come back into the reply box (6.2s)
+  ✓  5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2613:1 › Doc 04 T-03: after a reply went out through the waiting list while the agent was elsewhere, the same words sent again are a NEW message (3.2s)
+  ✓  6 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2653:1 › Doc 07 BR-01: a new reply written in a box the agent had emptied is not cut either when the agent leaves before the first send is answered (5.9s)
+  ✓  7 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2681:1 › Doc 07 FR-31: while the question about a kept reply has the keyboard, a key runs no inbox shortcut - and the reply box gets the keyboard back afterwards 
+  7 passed (57.3s)
+exit=0

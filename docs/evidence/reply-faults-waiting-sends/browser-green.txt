@@ -1,0 +1,48 @@
+===== tests/Browser/inbox-waiting-sends.spec.ts (34 tests) =====
+  ✓   1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:443:1 › Doc 07 FR-29 (notes): a NOTE carries an idempotency key, and the same note sent again carries the SAME key (2.9s)
+  ✓   2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:473:1 › Doc 04 T-03: a reply whose answer was lost and that is then queued offline keeps its key (3.3s)
+  ✓   3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:504:1 › Doc 04 T-03: the key belongs to the exact text - a changed text goes out under a NEW key and names the first one (3.3s)
+  ✓   4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:546:1 › Doc 04 T-03: pressing send twice while offline queues ONE send (reply and note) (3.6s)
+  ✓   5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:587:1 › Doc 07 FR-29: a new reply joins the queue behind an older waiting send of the same conversation (3.5s)
+  ✓   6 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:629:1 › Doc 07 FR-29: a 503 on a waiting send keeps it, stops the queue and retries after 2, 4, 8, 16 then 30 seconds (3.2s)
+  ✓   7 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:691:1 › Doc 07 FR-29: Retry-After on a waiting send is honoured (429) (3.1s)
+  ✓   8 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:732:1 › Doc 07 FR-29: after ten minutes without an answer the send is set aside WITH its text, and the sends behind it go on (4.2s)
+  ✓   9 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:799:1 › Doc 06 EC-08: a waiting reply whose ticket was resolved meanwhile is neither sent nor deleted - the agent is asked (4.0s)
+  ✓  10 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:851:1 › Doc 06 EC-08: from another conversation a notice points to the held reply (3.3s)
+  ✓  11 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:886:1 › Doc 07 BR-01: a refused waiting send can be put back into the reply box without overwriting, and the notice survives a reload until used or clo
+  ✓  12 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:929:1 › Doc 07 BR-01 (a11y): a flush in which one send was refused never announces that all were sent (4.8s)
+  ✓  13 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:987:1 › Doc 07 FR-29: two tabs of one person - only one of them sends a waiting reply (4.5s)
+  ✓  14 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1034:1 › Doc 07 FS-05: rows stored before this repair are never sent - counted, deleted, reported (3.3s)
+  ✓  15 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1098:1 › Doc 07 SEC-03: clearOfflineStore deletes every kept text of the person and the warning states the count (3.1s)
+  ✓  16 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1131:1 › Doc 07 FR-29: after a temporary server error the waiting send goes out by itself — nobody has to press anything (2.9s)
+  ✓  17 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1168:1 › Doc 07 FR-29: the wait after a temporary error is kept by a second tab and by a reload (4.2s)
+  ✓  18 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1227:1 › Doc 07 SEC-03: kept texts in every state are counted by the sign-out warning and deleted by clearOfflineStore (3.2s)
+  ✓  19 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1302:1 › Doc 07 FR-29: an answer that is not a clear 'sent' (200 without a message id) keeps the waiting send (2.8s)
+  ✓  20 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1343:1 › Doc 07 BR-02 / N-04: a kept NOTE is never put into a customer reply, and a kept reply never into a note — an empty box takes the text in its
+  ✓  21 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1402:1 › Doc 07 FR-29: a request that never ends is given up after the time limit — the send is kept, and the next try can go out (3.1s)
+  ✓  22 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1435:1 › Doc 07 FR-29 ruling D through the waiting list: a changed text that waited names the first one, and the agent is told only when that one had a
+  ✓  23 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1485:1 › Doc 07 FR-29: a reply that waits in one tab is sent by another tab of the same person that is online — "will send by itself" is true in ever
+  ✓  24 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1513:1 › Doc 07 BR-01: "put the text back" for a conversation that can no longer be opened loses nothing — the text stays kept and is shown (2.9s)
+  ✓  25 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1547:1 › Doc 07 SEC-03: a text deleted at sign-out stays deleted — an answer that arrives late does not bring it back (2.4s)
+  ✓  26 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1576:1 › Doc 07 FR-29 ruling D: after TWO changes the third text names both earlier keys (2.2s)
+  ✓  27 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1616:1 › Doc 06 EC-08: "reopen and send" sends the ONE reply the agent was shown — a second held reply is its own question (2.9s)
+  ✓  28 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1654:1 › Doc 07 FR-29 (notes) end to end: a note whose answer was lost and that is sent again is ONE note (3.2s)
+  ✓  29 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1679:1 › Doc 04 T-03 end to end: a reply whose answer was lost is ONE message, online and through the queue (3.7s)
+  ✓  30 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1864:1 › Doc 07 FR-21: a lost answer on "Send & Resolve" - sending again changes nothing by itself and asks nothing (6.9s)
+  ✓  31 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1896:1 › Doc 07 FR-21: a replay whose ticket is no longer in the asked status shows "Reply sent - the status change was refused" with the one-tap retry
+  ✓  32 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1937:1 › Doc 07 SEC-03: another person who signs in on the same browser never sees and never sends the first person's waiting reply (8.7s)
+  ✓  33 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1975:1 › Doc 07 SEC-03: the first person signs in again - the old waiting reply is not sent by itself; they are asked and decide (12.8s)
+  ✓  34 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2033:1 › Doc 07 SEC-03: a stale tab of the first person cannot send under the second person - the server refuses and nothing is written (13.4s)
+  34 passed (2.9m)
+exit=0
+
+===== existing specs, unchanged: inbox-offline, inbox-composer, inbox-store-recovery, inbox-shortcuts, ai-copilot, inbox-keyboard-shift, inbox-state-banners =====
+  39 passed (5.1m)
+exit=0
+
+===== existing specs, unchanged: inbox-realtime, inbox-thread, inbox-live-list, inbox-mobile, inbox-mobile-interactions, inbox-palette =====
+  ✘  31 [chromium] › tests/Browser/inbox-realtime.spec.ts:575:1 › FR-10 / FR-29: another session of this person ends — a page that is still signed in goes on without a break; the page of the ended session stops (
+  1 failed
+  41 passed (6.3m)
+exit=1
+The one failure (inbox-realtime.spec.ts:575) fails the same way on this machine with the server AND the page of main (69235fe): it is not from this change.
