@@ -874,8 +874,8 @@ Unknown ids answer in one form and are counted.
   those of the website chat. A new route that answers something else has to be named there with its reason.
 
 **Not done, by name.** The 11 inbox, routing and copilot controllers still write their line by hand and are skipped by the
-counter; moving them over is a later step. 18 workflow and organization addresses say "unknown" with 422 for every id they
-do not find, and 16 answer with an empty list, a zero or "unknown"; they keep their answer and are not counted. The addresses
+counter; moving them over is a later step. 15 addresses
+answer with an empty list, a zero or "unknown"; they keep their answer and are not counted. The addresses
 that check the body first are asked without a body in the walk. Response times are not measured in a test: such a test fails by
 chance. The number of database queries is compared instead.
 
@@ -964,16 +964,18 @@ Output, also of each test failing when its protection is taken away: `docs/evide
 
 An id that comes with a request is looked up in the company before it is saved (`app/Support/Database/OwnRow.php`). An
 unknown one is refused with 422, always in the same words, and nothing is written: the department of a ticket transfer, of a
-ticket split, of a group transfer and of business hours, the team of a macro, the calendar of an SLA policy, and the form that
-is published. A department or team that was deleted is unknown too. A group transfer is refused before a job is made, and a
+ticket split, of a group transfer and of business hours, the team of a macro and the calendar of an SLA policy. A department or team that was deleted is unknown too. A group transfer is refused before a job is made, and a
 refused selection can be used again. A group job or a rule that already names an unknown department or queue leaves the ticket
 where it is.
+
+An id in the **address** of a workflow or organization door (26 doors: rules, keyword sets, destinations, SLA policies, hours,
+macros, fields, forms, departments, queues, teams) is looked up before the rest of the request is read. An unknown one answers
+404 in the one form of C-04, whatever the body says. A personal macro of a colleague is unknown too.
 
 `tests/Isolation/BodyIdDoorsTest.php` asks each door, the ticket doors with the scopes All, Team, Dept and Own, and compares
 the whole content of the company before and after.
 
-**Not part of this.** The ids inside rule actions, list filters, form bindings, an escalation and a shared list.
-Evidence: `docs/evidence/look-up-first/`.
+Evidence: `docs/evidence/look-up-first/`, `docs/evidence/unknown-address/`.
 
 ## LAUNCH PREP — PASSWORD AND INVITATION MAILS WAIT ENCRYPTED (2026-12-29; CLAUDE.md C-13, Doc 02 SEC-02/FR-17; advisor ruling)
 
