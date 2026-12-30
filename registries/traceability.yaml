@@ -39,7 +39,7 @@ entries:
       another tenant refused by WITH CHECK. For the other tables the read loop shows
       only that nothing came back; their protection is shown by structure in
       TenantTableProtectionTest. "Via every public endpoint touching that table" is not
-      proven: CrossTenantDoorsTest covers seven doors and the bulk door.
+      proven: CrossTenantDoorsTest covers eighteen doors and the bulk door.
 
   - ac_ref: "Doc01 AC-01"
     suite_path: tests/Isolation/TenantTableProtectionTest.php
