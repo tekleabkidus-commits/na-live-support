@@ -154,15 +154,15 @@ final class TicketlessSweep
      * author `agent`). Notes are not answers. The notice "this kind of message is not
      * supported" is not an answer either.
      *
-     * Wants the aliases `c` (conversation: id) and `m` (message: created_at).
+     * Wants the aliases `c` (conversation: id) and `m` (message: created_at). %s: whose messages sent out count.
      */
     private const ANSWERED = <<<'SQL'
         EXISTS (
             SELECT 1 FROM messages a
              WHERE a.conversation_id = c.id AND a.created_at > m.created_at
                AND a.kind <> 'note' AND NOT a.is_internal AND a.deleted_at IS NULL
-               AND ((a.direction = 'out' AND a.author_type IN ('ai', 'agent')
-                     AND coalesce(a.client_idempotency_key, '') NOT LIKE 'unsupported:%')
+               AND ((a.direction = 'out' AND a.author_type IN (%s)
+                     AND coalesce(a.client_idempotency_key, '') NOT LIKE 'unsupported:%%')
                  OR (a.direction = 'in' AND a.author_type = 'agent')))
         SQL;
 
@@ -183,7 +183,7 @@ final class TicketlessSweep
                                           ELSE %s END, 'infinity') >= m.created_at)
         SQL;
 
-    /** The same question for ONE message, asked by the jobs under the message's lock. */
+    /** The same question for ONE message, asked by the jobs right before they act (stillWaits). */
     private const STILL_WAITS = <<<'SQL'
         SELECT 1
           FROM messages m
@@ -220,7 +220,7 @@ final class TicketlessSweep
         $sent = 0;
         foreach ([
             sprintf(self::UNFINISHED_RG, RgLanding::FLAG_LANDED, RgLanding::TICKET_SETTLED),
-            sprintf(self::CANDIDATES, self::ANSWERED, sprintf(self::TICKET_FOR_IT, "'infinity'")),
+            sprintf(self::CANDIDATES, sprintf(self::ANSWERED, "'ai', 'agent'"), sprintf(self::TICKET_FOR_IT, "'infinity'")),
         ] as $question) {
             /** @var list<object{message_id: string, decision_id: ?string, event_id: ?string, came_back: bool}> $rows */
             $rows = DB::select($question, $window);
@@ -307,12 +307,16 @@ final class TicketlessSweep
      * $openTicketStops: for ResumeHandoff, which makes a ticket. NOT for ClassifyInboundMessage: a message is looked at for
      * gambling harm beside an open ticket too (FR-13), and the ticket can be the one that TicketReopenConsumer opened
      * 3 seconds before. Without that risk the door answers nothing and makes no second ticket there (TurnDecision).
+     *
+     * $aiAnswerStops: not for TicketReopenConsumer. When it comes after the door, the AI can have answered already; the
+     * old ticket is opened again all the same, as it is without a loss (Doc 06 FR-08).
      */
-    public static function stillWaits(string $messageId, bool $responsibleGambling = false, bool $openTicketStops = false): bool
+    public static function stillWaits(string $messageId, bool $responsibleGambling = false, bool $openTicketStops = false, bool $aiAnswerStops = true): bool
     {
+        $answered = sprintf(self::ANSWERED, $aiAnswerStops ? "'ai', 'agent'" : "'agent'");
         $ticketForIt = sprintf(self::TICKET_FOR_IT, $openTicketStops ? "'infinity'" : "'-infinity'");
 
-        return DB::select(sprintf(self::STILL_WAITS, self::ANSWERED, $ticketForIt), ['message' => $messageId, 'rg' => $responsibleGambling ? 'true' : 'false']) !== [];
+        return DB::select(sprintf(self::STILL_WAITS, $answered, $ticketForIt), ['message' => $messageId, 'rg' => $responsibleGambling ? 'true' : 'false']) !== [];
     }
 
     /**

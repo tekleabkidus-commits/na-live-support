@@ -54,7 +54,7 @@ use Illuminate\Support\Facades\DB;
 final class TicketReopenConsumer extends OutboxConsumer
 {
     /**
-     * Tries at 0, 0, 2, 5, 10, 20, 30 and 55 seconds. Reopen beats duplicate (BR-05), and ClassifyInboundMessage makes a
+     * Tries planned at 0, 0, 2, 5, 10, 20, 30 and 55 seconds (a worker adds the time until it looks again). Reopen beats duplicate (BR-05), and ClassifyInboundMessage makes a
      * new ticket when no other is open. So after an outage this job has to be tried first: it has a try in the 3 seconds
      * before each of that job's tries, also before those it is about to get (3, 13 and 58 seconds).
      */
@@ -94,7 +94,7 @@ final class TicketReopenConsumer extends OutboxConsumer
             return;
         }
 
-        if ($this->onlyIfStillWaiting && ! TicketlessSweep::stillWaits($payload['message_id'])) {
+        if ($this->onlyIfStillWaiting && ! TicketlessSweep::stillWaits($payload['message_id'], aiAnswerStops: false)) {
             return;
         }
 

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Ai\Guards\FixturesOnlyEgress;
+use App\Domain\Ai\Pipeline\TicketlessSweep;
 use App\Domain\Ai\Providers\FakeDriver;
 use App\Domain\Ai\Providers\ProviderRegistry;
 use App\Domain\Ai\Providers\ProviderResponse;
@@ -124,11 +125,11 @@ function returningJobs(string $eventId): void
 }
 
 /**
- * The seconds after the event at which a job is tried.
+ * The planned seconds of a job's tries after the event. A worker adds the time until it looks again.
  *
- * @return list<int> all of them, or only the first and the last
+ * @return list<int>
  */
-function returningTries(OutboxConsumer $job, bool $all = false): array
+function returningTries(OutboxConsumer $job): array
 {
     $tries = [(int) $job->delay];
     $waits = method_exists($job, 'backoff') ? $job->backoff() : $job->backoff;
@@ -136,7 +137,7 @@ function returningTries(OutboxConsumer $job, bool $all = false): array
         $tries[] = $tries[$i - 1] + ($waits[$i - 1] ?? $waits[count($waits) - 1] ?? 0);
     }
 
-    return $all ? $tries : [$tries[0], $tries[count($tries) - 1]];
+    return $tries;
 }
 
 dataset('pasts', [
@@ -265,6 +266,26 @@ it('a decided hand-over beside an old ticket goes 3 seconds after the reopen job
     }
 });
 
+it('an answer of the AI stops the sweep and the hand-over; the notice "this kind of message is not supported" is no answer', function (): void {
+    $tenantId = returningCompany();
+    try {
+        $out = static fn (array $chat, ?string $key): bool => DB::table('messages')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $chat['conversation']->identifier(), 'direction' => 'out', 'author_type' => 'ai',
+            'kind' => 'text', 'body' => '[FIXTURE] sent', 'delivery_state' => 'sent', 'is_internal' => false, 'client_idempotency_key' => $key]);
+        $answered = returning($tenantId, 'resolved');
+        $out($answered, null);
+        expect(returningSweep($tenantId))->toContain('0 message(s) not handed over')
+            ->and(TicketlessSweep::stillWaits($answered['message']))->toBeFalse();
+
+        $noticed = returning($tenantId, 'resolved');
+        $out($noticed, 'unsupported:'.$noticed['message']);
+        expect(TicketlessSweep::stillWaits($noticed['message']))->toBeTrue()
+            ->and(returningSweep($tenantId))->toContain(': 1 message(s) sent')
+            ->and(returningTickets($noticed['conversation']))->toBe(['open/agent']);
+    } finally {
+        returningDone($tenantId);
+    }
+});
+
 it('the two jobs go apart, as the relay sends them: when the first one is lost or fails for good, the second one still hands over', function (): void {
     $tenantId = returningCompany();
     try {
@@ -301,6 +322,21 @@ it('the copy of the sweep looks again: a ticket or an answer that came in betwee
         $copy->onlyIfStillWaiting = true;
         app()->call([$copy, 'handle']);
         expect(returningTickets($answered['conversation']))->toBe(['resolved/agent'], 'answered');
+    } finally {
+        returningDone($tenantId);
+    }
+});
+
+it('AI on: an answer of the AI does not stop the reopen job, whichever of the two jobs is first', function (): void {
+    $tenantId = returningCompany();
+    try {
+        $lost = returning($tenantId, 'resolved');
+        DB::table('messages')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $lost['conversation']->identifier(), 'direction' => 'out', 'author_type' => 'ai', 'kind' => 'text',
+            'body' => '[FIXTURE] the answer', 'delivery_state' => 'sent', 'is_internal' => false]);
+        $copy = new TicketReopenConsumer($lost['event']);
+        $copy->onlyIfStillWaiting = true;
+        app()->call([$copy, 'handle']);
+        expect(returningTickets($lost['conversation']))->toBe(['open/agent']);
     } finally {
         returningDone($tenantId);
     }
@@ -411,14 +447,15 @@ it('FR-21: an open ticket for linked work is not the ticket of the message: the 
 
 it('a consumer of an event tries again at once and then after 30 seconds: a short outage of the database does not use its tries up', function (): void {
     foreach (Illuminate\Support\Arr::flatten(array_map(ConsumerRegistry::consumersFor(...), EventCatalog::names())) as $class) {
-        [$first, $last] = returningTries(new $class('00000000-0000-7000-8000-000000000001'));
-        expect($last - $first)->toBeGreaterThanOrEqual(30, $class);
+        $tries = returningTries(new $class('00000000-0000-7000-8000-000000000001'));
+        expect($tries[1])->toBe($tries[0], $class)
+            ->and($tries[count($tries) - 1] - $tries[0])->toBeGreaterThanOrEqual(30, $class);
     }
 });
 
-it('BR-05: the reopen job has a try in the 3 seconds before every try of the hand-over: else a new ticket stands beside the one that should reopen', function (): void {
+it('BR-05: the reopen job has a try planned in the 3 seconds before every try of the hand-over: else a new ticket stands beside the one that should reopen', function (): void {
     $event = '00000000-0000-7000-8000-000000000001';
-    [$reopen, $handOver] = [returningTries(new TicketReopenConsumer($event), all: true), returningTries(new ClassifyInboundMessage($event), all: true)];
+    [$reopen, $handOver] = [returningTries(new TicketReopenConsumer($event)), returningTries(new ClassifyInboundMessage($event))];
 
     expect($reopen[1])->toBe(0, 'one failed try is repeated at once');
     foreach ($handOver as $at) {

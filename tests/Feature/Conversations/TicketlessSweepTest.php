@@ -492,7 +492,7 @@ it('N-11: a decided RESPONSIBLE-GAMBLING handoff still gets its RG ticket after 
     }
 });
 
-it('both jobs look again under the lock: an answer or a ticket that came between the sweep and the job stops them', function (): void {
+it('both jobs look again under the lock: an answer that came between the sweep and the job stops them, a ticket stops the hand-over', function (): void {
     $company = looseCompany();
     $tenantId = $company['tenant'];
     switchAiOff();
@@ -518,7 +518,7 @@ it('both jobs look again under the lock: an answer or a ticket that came between
 
     expect(looseTickets($decided['conversation']))->toBe([]);
 
-    // A ticket came in between (any ticket): the job makes no second one.
+    // A ticket came in between: ResumeHandoff makes no second one.
     $ticketed = looseMessage($tenantId);
     $ticketedDecision = looseDecision($ticketed);
     bindTenant($tenantId);
