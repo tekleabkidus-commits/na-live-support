@@ -45,7 +45,9 @@ function onARealWebWorker(Closure $scenes, array $env = [], int $patience = 20, 
             usleep(250_000);
             $first = rescue(fn () => $ask('nobody'), null, false);
         }
-        expect($first)->not->toBeNull('the web worker did not answer: '.mb_substr($server->getErrorOutput(), -1500));
+        if ($first === null) {
+            throw new RuntimeException('the web worker did not answer: '.$server->getErrorOutput()); // whole: an expectation cuts its text
+        }
         $scenes($ask, $a, $b, $port);
         expect($workers > 1 || $ask('nobody')['process'] === $first['process'])->toBeTrue('another process answered: the tests need one worker');
     } finally {
@@ -53,6 +55,33 @@ function onARealWebWorker(Closure $scenes, array $env = [], int $patience = 20, 
         cleanupTenants([$a, $b]);
     }
 }
+
+/**
+ * Its port lies below the range from which Linux takes ports for outgoing connections (32768 and up), and a forwarder
+ * that does not listen is a red test at once: the worker would wait for whoever has the port.
+ *
+ * @param  array<string, mixed>  $server  the settings of the real server behind it
+ * @return array{0: Process, 1: int, 2: string} the forwarder, its port, its cut file
+ */
+function aForwarderFor(array $server, ?int $port = null): array
+{
+    $port ??= random_int(12000, 19999);
+    $cutFile = sys_get_temp_dir().'/web-forwarder-'.$port;
+    $forwarder = new Process([PHP_BINARY, base_path('tests/Support/Network/tcp-relay.php'), (string) $port, (string) $server['host'], (string) $server['port'], $cutFile]);
+    $forwarder->setTimeout(120)->start();
+    if (! $forwarder->waitUntil(static fn (string $type, string $said): bool => str_contains($said, 'listening'))) {
+        throw new RuntimeException("the forwarder on port {$port} did not start: ".$forwarder->getErrorOutput());
+    }
+
+    return [$forwarder, $port, $cutFile];
+}
+
+it('a forwarder whose port is taken is told at once', function (): void {
+    $taken = stream_socket_server('tcp://127.0.0.1:0');
+    $port = (int) substr((string) strrchr((string) stream_socket_get_name($taken, false), ':'), 1);
+
+    expect(static fn () => aForwarderFor(config('database.connections.pgsql'), $port))->toThrow(RuntimeException::class, 'Address already in use');
+});
 
 it('T-05: a web request whose database connection is cut goes on with its own company', function (): void {
     onARealWebWorker(function (Closure $ask, string $a, string $b): void {
@@ -143,12 +172,7 @@ it('T-05: the clean-up at the start of a request opens no connection of its own'
 });
 
 it('ADR 0043: a web request does not wait longer than its own time for a cache that says nothing; a queue worker keeps the full minute', function (string $newOnesAnswer, float $atMost): void {
-    $port = random_int(32001, 34000);
-    $cutFile = sys_get_temp_dir().'/web-cache-'.$port;
-    $cache = config('database.redis.volatile');
-    $forwarder = new Process([PHP_BINARY, base_path('tests/Support/Network/tcp-relay.php'), (string) $port, (string) $cache['host'], (string) $cache['port'], $cutFile]);
-    $forwarder->setTimeout(120)->start();
-    $forwarder->waitUntil(static fn (string $type, string $said): bool => str_contains($said, 'listening'));
+    [$forwarder, $port, $cutFile] = aForwarderFor(config('database.redis.volatile'));
 
     try {
         onARealWebWorker(function (Closure $ask) use ($cutFile, $atMost): void {
@@ -177,12 +201,7 @@ it('ADR 0043: a web request does not wait longer than its own time for a cache t
 ]);
 
 it('T-05: the page that says "the web server answers" does not wait for a database that says nothing, on any worker', function (string $lastScene): void {
-    $port = random_int(34001, 36000);
-    $cutFile = sys_get_temp_dir().'/web-database-'.$port;
-    $db = config('database.connections.pgsql');
-    $forwarder = new Process([PHP_BINARY, base_path('tests/Support/Network/tcp-relay.php'), (string) $port, (string) $db['host'], (string) $db['port'], $cutFile]);
-    $forwarder->setTimeout(120)->start();
-    $forwarder->waitUntil(static fn (string $type, string $said): bool => str_contains($said, 'listening'));
+    [$forwarder, $port, $cutFile] = aForwarderFor(config('database.connections.pgsql'));
 
     try {
         onARealWebWorker(function (Closure $ask, string $a, string $b, int $web) use ($cutFile, $lastScene): void {
@@ -219,12 +238,7 @@ it('T-05: the page that says "the web server answers" does not wait for a databa
 })->with(['a good end' => ['commit-and-end'], 'no end: it failed after its first piece' => ['fails-after-the-first-piece']]);
 
 it('T-05, the limit of it: with a transaction left open, the next request waits for as long as the database says nothing, once', function (): void {
-    $port = random_int(34001, 36000);
-    $cutFile = sys_get_temp_dir().'/web-database-'.$port;
-    $db = config('database.connections.pgsql');
-    $forwarder = new Process([PHP_BINARY, base_path('tests/Support/Network/tcp-relay.php'), (string) $port, (string) $db['host'], (string) $db['port'], $cutFile]);
-    $forwarder->setTimeout(120)->start();
-    $forwarder->waitUntil(static fn (string $type, string $said): bool => str_contains($said, 'listening'));
+    [$forwarder, $port, $cutFile] = aForwarderFor(config('database.connections.pgsql'));
 
     try {
         onARealWebWorker(function (Closure $ask, string $a, string $b, int $web) use ($cutFile): void {
