@@ -135,16 +135,25 @@ it('SEC-02: the HTTP door accepts a QUERY STRING and nothing else — a client-s
             ->update(['subject' => 'okapi-bonus-claim']);
         indexTicketFor($ticket->identifier());
     });
+    // The control: a ticket of their own with the same word, so an empty answer cannot pass.
+    $mine = asTenant($tenant, function () use ($tenantId, $own): string {
+        [$ticket] = inboxTicketRow($tenantId, anotherConversation($tenantId, 'mine'), 'open', ['assignee_id' => $own->identifier(), 'subject' => 'okapi of my own']);
+        app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($ticket->identifier());
+        indexTicketFor($ticket->identifier());
+
+        return $ticket->identifier();
+    });
 
     try {
         // The unassigned ticket is outside Own scope. The attacker-shaped
         // request smuggles every plausible scope-widening parameter — and
-        // gets the same empty answer, because the proxy reads NONE of them.
+        // gets only their own ticket, because the proxy reads NONE of them.
         $response = $this->actingAs($own, 'staff')->getJson(
             'https://localhost/inbox/search?q=okapi&filter=assignee_id%20IS%20NULL&scope=all&index=t_other&department_id=*'
         );
         $response->assertOk();
-        expect($response->json('tickets'))->toBe([], 'a client-sent parameter widened search scope — SEC-02\'s one-path contract is broken');
+        expect($response->json('unavailable'))->toBeFalse();
+        expect(array_column($response->json('tickets'), 'id'))->toBe([$mine], 'a client-sent parameter widened search scope — SEC-02\'s one-path contract is broken');
     } finally {
         asTenant($tenant, fn () => dropTenantIndexes());
     }

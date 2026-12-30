@@ -24,7 +24,8 @@ use Meilisearch\Exceptions\ApiException;
  *
  * Filterable attributes (T-04's own list): department_id, assignee_id
  * (+ team ids when Doc 11 supplies membership — the signature grammar
- * already carries them).
+ * already carries them). The message index also has ticket_id, so that the
+ * indexer can ask for the messages of one ticket.
  */
 final class SearchIndex
 {
@@ -55,12 +56,19 @@ final class SearchIndex
         return $this->ensure(
             $this->ticketsIndexName(),
             ['number', 'subject', 'tags', 'customer_display_name', 'customer_username', 'customer_phone'],
+            ['assignee_id', 'department_id'],
         );
+    }
+
+    /** The message index as it is. Writing to it needs no settings; asking it with a filter does: ensureMessages(). */
+    public function messages(): Indexes
+    {
+        return $this->client()->index($this->messagesIndexName());
     }
 
     public function ensureMessages(): Indexes
     {
-        return $this->ensure($this->messagesIndexName(), ['body']);
+        return $this->ensure($this->messagesIndexName(), ['body'], ['assignee_id', 'department_id', 'ticket_id']);
     }
 
     /**
@@ -69,12 +77,12 @@ final class SearchIndex
      * comes through here for every ticket event, one after another (ADR 0034).
      *
      * @param  list<string>  $searchable
+     * @param  list<string>  $filterable  in alphabetical order, as the server answers them
      */
-    private function ensure(string $name, array $searchable): Indexes
+    private function ensure(string $name, array $searchable, array $filterable): Indexes
     {
         $client = $this->client();
         $index = $client->index($name);
-        $filterable = ['assignee_id', 'department_id']; // the server answers in this order
 
         try {
             if ($index->getFilterableAttributes() === $filterable && $index->getSearchableAttributes() === $searchable) {
@@ -88,7 +96,7 @@ final class SearchIndex
         }
 
         $settings = $index->updateSettings(['filterableAttributes' => $filterable, 'searchableAttributes' => $searchable]);
-        $client->waitForTask($settings['taskUid']);
+        $client->waitForTask($settings['taskUid'], 30_000); // a large index is read again in full
 
         return $index;
     }

@@ -27,7 +27,7 @@ final class TabBadgeController
 
         return new JsonResponse([
             'customer' => $badge->for($input['conversation_id'], $viewer),
-            'customer_id' => $badge->customerFor($input['conversation_id']),
+            'customer_id' => $badge->customerFor($input['conversation_id'], $viewer),
         ]);
     }
 }
