@@ -209,6 +209,23 @@ it('writes one line into the log for each alert email: which checks, started or 
     expect($log())->toHaveCount(3)->and($log()[2])->toBe(['info', 'started' => ['visitor addresses'], 'solved' => [], 'addresses' => 1]);
 });
 
+it('counts an email that was sent also when the log cannot be written', function (): void {
+    alertRun();
+    foreach (['durable', 'volatile'] as $store) {
+        Redis::connection($store)->command('del', ['platform:alerts:emails']);
+    }
+    config(['operations.emails_per_hour' => 1]);
+    Log::listen(static fn ($line) => ($line->context['metric'] ?? '') === 'ops.alert_sent' ? throw new RuntimeException('fixture: the log is away') : null);
+    $errors = 0;
+    Log::listen(static function ($line) use (&$errors): void {
+        $errors += str_contains($line->message, 'could not send its email') ? 1 : 0;
+    });
+
+    alertFlap(1);
+    expect(alertMails())->toBe(['started'], 'the hour is full after one email, so "solved" waits for the summary')
+        ->and($errors)->toBe(0);
+});
+
 it('writes no such line when the email could not be sent', function (): void {
     alertRun();
     $log = alertLog();

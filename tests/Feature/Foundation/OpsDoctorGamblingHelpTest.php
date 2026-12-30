@@ -160,13 +160,25 @@ it('names companies and numbers, each age apart, and never the customer or the c
             ->and($said->getMessage())->toContain("{$scene->company} (2)")->toContain("{$paused->company}, paused (1)")
             ->toContain("Older ones of the last 7 days: {$scene->company} (1).")
             ->toContain("Even older: {$scene->company} (2).")
-            ->toContain("Marked, but without a ticket for the gambling-help team: {$scene->company} (1).")
+            ->toContain("Marked now or earlier, but without a ticket for the gambling-help team: {$scene->company} (1).")
             ->toContain('Switch on the repair for messages without a ticket')->not->toContain('/admin/ai/decisions')
             ->not->toContain('Private Name');
         foreach ($ids as $id) {
             $row = PlatformScene::db()->table('ai_decisions')->where('id', $id)->first(['conversation_id', 'message_id']);
             expect($said->getMessage())->not->toContain($id)->not->toContain((string) $row->conversation_id)->not->toContain((string) $row->message_id);
         }
+    });
+});
+
+it('says what is true and what helps: a mark that was taken away, and a customer or chat the repair leaves alone', function (): void {
+    PlatformScene::play(function (PlatformScene $scene): void {
+        $decision = decidedOverride($scene, 60);
+        flagLanded($scene, $decision, 40, byAi: false);
+        flagLanded($scene, $decision, 30, 'cleared', byAi: false);
+        expect(gamblingHelp('gambling-help decisions')->getMessage())->toStartWith('Every such customer is marked, or was marked and a person took the mark away.');
+
+        decidedOverride($scene, 60, chat: $scene->chat(['blocked' => true]));
+        expect(gamblingHelp('gambling-help decisions')->getMessage())->toContain('when the customer or the chat is blocked, ask the developer');
     });
 });
 

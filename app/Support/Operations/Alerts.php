@@ -202,9 +202,13 @@ final class Alerts
      */
     private static function log(array $started, array $solved, int $addresses): void
     {
-        Log::info('ops:doctor handed an alert email to the mail server', [
-            'metric' => 'ops.alert_sent', 'started' => array_keys($started), 'solved' => array_keys($solved), 'addresses' => $addresses,
-        ]);
+        try {
+            Log::info('ops:doctor handed an alert email to the mail server', [
+                'metric' => 'ops.alert_sent', 'started' => array_keys($started), 'solved' => array_keys($solved), 'addresses' => $addresses,
+            ]);
+        } catch (Throwable) {
+            // The email is sent. A log that is away must not make it look unsent, or stop the run.
+        }
     }
 
     /**

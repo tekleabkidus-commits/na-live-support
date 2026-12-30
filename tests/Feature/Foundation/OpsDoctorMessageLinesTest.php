@@ -258,6 +258,11 @@ it('messages without a ticket: ', function (string $expected, bool $ai, Closure 
         $s->customerWrites($chat, 60);
         $s->ticket($chat, 'open', ['linked_work' => true]);
     }],
+    'linked work into which the ticket of the chat was merged' => ['OK', false, function (PlatformScene $s, string $chat): void {
+        $linked = $s->ticket($chat, 'open', ['linked_work' => true]);
+        $s->ticket($chat, 'closed', ['closed_at' => PlatformScene::ago(90), 'merged_into' => $linked]);
+        $s->customerWrites($chat, 60);
+    }],
     'linked work that is the open ticket of the chat' => ['OK', false, function (PlatformScene $s, string $chat): void {
         $s->customerWrites($chat, 60);
         $ticket = $s->ticket($chat, 'open', ['linked_work' => true]);
