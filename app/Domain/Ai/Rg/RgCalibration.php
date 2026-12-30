@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Ai\Rg;
 
+use App\Domain\Customers\Access\ScopedCustomer;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -15,14 +17,40 @@ use Illuminate\Support\Facades\DB;
  */
 final class RgCalibration
 {
+    public function __construct(private readonly ScopedCustomer $customers) {}
+
     /**
+     * The whole company: FR-20's weekly output.
+     *
      * @return list<array{customer_id: string, fired_at: string, ai_score: ?float, cleared_at: ?string, clear_reason: ?string, decision_id: ?string}>
      */
     public function reviewQueue(int $limit = 100): array
     {
+        return $this->rows($limit, 'TRUE', []);
+    }
+
+    /**
+     * The same rows for one viewer (Doc 03 FR-03): only customers in the viewer's customers scope, and the scope works
+     * BEFORE the limit. Scope All gets exactly reviewQueue(), with the customers who have no ticket.
+     *
+     * @return list<array{customer_id: string, fired_at: string, ai_score: ?float, cleared_at: ?string, clear_reason: ?string, decision_id: ?string}>
+     */
+    public function reviewQueueFor(User $viewer, int $limit = 100): array
+    {
+        $scope = $this->customers->condition($viewer, 'fire.customer_id');
+
+        return $this->rows($limit, $scope['sql'], $scope['bindings']);
+    }
+
+    /**
+     * @param  list<mixed>  $bindings
+     * @return list<array{customer_id: string, fired_at: string, ai_score: ?float, cleared_at: ?string, clear_reason: ?string, decision_id: ?string}>
+     */
+    private function rows(int $limit, string $scope, array $bindings): array
+    {
         /** @var list<object{customer_id: string, fired_at: string, decision_id: ?string, ai_score: ?string, cleared_at: ?string, clear_reason: ?string}> $rows */
         $rows = DB::select(
-            <<<'SQL'
+            <<<SQL
             SELECT fire.customer_id,
             fire.created_at::text            AS fired_at,
             fire.excerpt_ref->>'decision_id' AS decision_id,
@@ -41,12 +69,12 @@ final class RgCalibration
             ) clr ON true
             LEFT JOIN ai_decisions d
             ON d.id::text = fire.excerpt_ref->>'decision_id'
-            WHERE fire.action = 'set' AND fire.source = 'ai'
+            WHERE fire.action = 'set' AND fire.source = 'ai' AND {$scope}
             ORDER BY fire.created_at DESC
             LIMIT ?
 
             SQL,
-            [$limit],
+            [...$bindings, $limit],
         );
 
         $queue = [];

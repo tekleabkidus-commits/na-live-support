@@ -3647,3 +3647,21 @@ Further cases are decided separately (owner questions 24 to 26, 28).
 
 **Architecture test now, database check later.** The source sweep (`tests/Security/MoveGuardSweepTest.php`) ships with
 the guard. A database-level check is its own later change with its own ADR (0039 reserved).
+
+## RULINGS THROUGH THE ADVISOR — the supervisor page follows the viewer's scope (2026-12-30; Doc 03 FR-03, Doc 08 BR-03, Doc 09 FR-17 / FR-20, Doc 15 FR-15 / SEC-05; ADR 0040)
+
+These answers came from the advisor session, which the owner gave the power to answer for him.
+
+**The question.** Doc 09 FR-20 describes the RG review queue as "all fires + all clears". Doc 03 says "Scope applies to
+reads". No document says that a person with the RG key sees every flagged customer of the company.
+
+| Part of `/admin/ai/supervisor` | Ruling |
+|---|---|
+| RG review list and its numbers | The customers in the viewer's customers scope, list and numbers from one source. Scope All: everything, also a flagged customer with no ticket. A smaller scope: one line says so, and an empty list does not read as "none in the company". |
+| Weekly output (Doc 09 FR-20) | Unchanged, company-wide. |
+| Sentiment alerts (Doc 15 SEC-05) | The alert stays. Outside the tickets scope the holder, the details and the link are not shown. |
+| QA pre-score rows | Read from the general rule of Doc 03: a row of a ticket outside the tickets scope is absent. |
+| Daily digest (Doc 09 FR-17, "per manager scope") | The viewer's own digest. |
+
+**For the company that uses the platform:** at least one person who reviews RG flags needs the customers scope All, or a
+flagged customer with no ticket is on nobody's list.
