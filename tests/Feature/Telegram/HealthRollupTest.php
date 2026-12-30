@@ -189,10 +189,10 @@ it('FS-01 through the POLL: an answer of Telegram after an outage lets the waiti
 })->with(['Telegram answers' => [true], 'Telegram does not answer' => [false]]);
 
 /** One poll of the commit, as the scheduler starts it, and one pass of the window sweep after it. */
-function pollAndSweep(string $tenant): array
+function pollAndSweep(string $tenant, bool $answers = true): array
 {
     $api = new ScriptedTelegramApi;
-    $api->script(['pending_update_count' => 0]);
+    $api->script($answers ? ['pending_update_count' => 0] : TelegramTransportError::forMethod('getWebhookInfo', 'ConnectException', 'connection refused'));
     app()->instance(App\Domain\Telegram\Api\TelegramApi::class, $api);
     expect(runScheduledCommand('telegram:health-poll'))->toBe(0);
     bindTenant($tenant);
@@ -262,6 +262,28 @@ it('FS-01: when nobody has sent anything for an hour, an old outage does not sta
         DB::connection('pgsql_platform')->table('messages')->where('tenant_id', $f['tenant'])->update(['created_at' => DB::raw("created_at - interval '61 minutes'")]);
         $quiet = pollAndSweep($f['tenant']);
         expect($quiet['banner'])->toBe('healthy')->and($quiet['windows']['chat-quiet'])->toBe('expired');
+    } finally {
+        cleanupTenants([$f['tenant']]);
+    }
+});
+
+it('FR-29: a health question that is not answered never counts as healthy, and never ends an outage', function (): void {
+    $f = healthBot();
+    healthMessages($f['tenant'], $f['bot']->id, 10, 0);
+
+    try {
+        expect(pollAndSweep($f['tenant'], answers: false)['banner'])->toBe('degraded')
+            ->and(pollAndSweep($f['tenant'], answers: false)['banner'])->toBe('degraded')
+            ->and(DB::table('outbox')->where('name', 'channel.health.changed')->count())->toBe(1)
+            ->and(pollAndSweep($f['tenant'])['banner'])->toBe('healthy');
+
+        // An outage after which nobody sends for an hour: Telegram has to answer before it can be over.
+        app(HealthRollup::class)->apply($f['bot'], 'down');
+        endedWindow($f, 'chat-quiet');
+        $away = pollAndSweep($f['tenant'], answers: false);
+        expect($away['banner'])->toBe('down')->and($away['windows']['chat-quiet'])->toBe('open')->and($away['paused'])->toBe(1);
+        $back = pollAndSweep($f['tenant']);
+        expect($back['banner'])->toBe('healthy')->and($back['windows']['chat-quiet'])->toBe('expired');
     } finally {
         cleanupTenants([$f['tenant']]);
     }

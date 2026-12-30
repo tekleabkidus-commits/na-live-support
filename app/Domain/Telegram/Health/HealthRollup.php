@@ -37,7 +37,7 @@ use Illuminate\Support\Facades\DB;
  *             the sends of the last hour ended in a streak of failures (FS-01:
  *             an outage is over when a send arrives, not when the rate is low).
  * - DEGRADED: failure rate ≥ degraded_failure_pct, or pending updates grew
- *             across polls while inbound continued.
+ *             across polls while inbound continued, or the poll was not answered.
  * - HEALTHY:  otherwise.
  */
 final class HealthRollup
@@ -54,8 +54,11 @@ final class HealthRollup
     /**
      * Evaluate a bot's rollup from its current row + panel metrics.
      * Pure decision — no writes.
+     *
+     * @param  bool  $answered  false when Telegram did not answer this poll: nothing is known to be well, so the
+     *                          bot is degraded at least, and an outage is not over
      */
-    public function evaluate(TelegramBot $bot, ?SilentWebhookVerdict $silence = null): string
+    public function evaluate(TelegramBot $bot, ?SilentWebhookVerdict $silence = null, bool $answered = true): string
     {
         $degradedPct = $this->intSetting('telegram.health.degraded_failure_pct', 10);
         $downPct = $this->intSetting('telegram.health.down_failure_pct', 50);
@@ -67,7 +70,10 @@ final class HealthRollup
         if ($silence?->broken === true || $rate >= $downPct || $away) {
             return 'down';
         }
-        if ($rate >= $degradedPct || $silence?->suspicious === true) {
+        if (! $answered && $this->currentStatus($bot->id) === 'down') {
+            return 'down';
+        }
+        if ($rate >= $degradedPct || $silence?->suspicious === true || ! $answered) {
             return 'degraded';
         }
 

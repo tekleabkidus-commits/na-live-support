@@ -1063,7 +1063,9 @@ Evidence: `docs/evidence/reply-retry/`. Whole server suite without soak, joined 
 - When a send arrives, the next pass works each window out again: one that ended in the outage is expired, one whose customer wrote is open.
 - When no reply of the last hour has failed, the check decides by its own numbers again, as before. FS-01 does not say when an outage is
   over if nobody sends.
-- `HealthRollupTest` plays it with the real command and the window sweep; its two new tests are red on the code before.
+- When Telegram does not answer the health question, the bot is "degraded" at least, and a "down" stays. So an outage in which nobody sends
+  is not called over before Telegram answers.
+- `HealthRollupTest` plays it with the real command and the window sweep; its three new tests are red on the code before.
 
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 
