@@ -370,6 +370,7 @@ it('FR-26 fanout: ticket.assigned mints the NEW assignee\'s bell row — never a
     [$tenant, $conversation, $ticket] = ticketFixture('open');
     $assignee = User::factory()->create();
     $assigner = User::factory()->create();
+    DB::table('tickets')->where('id', $ticket->identifier())->update(['assignee_id' => $assignee->identifier()]);   // as the assignment does
 
     $eventId = inboxSeedEvent('ticket.assigned', [
         'tenant_id' => $tenant->identifier(), 'ticket_id' => $ticket->identifier(),
@@ -385,6 +386,7 @@ it('FR-26 fanout: ticket.assigned mints the NEW assignee\'s bell row — never a
         ->and($rows[0]->user_id)->toBe($assignee->identifier())
         ->and($rows[0]->ticket_id)->toBe($ticket->identifier());
 
+    DB::table('tickets')->where('id', $ticket->identifier())->update(['assignee_id' => $assigner->identifier()]);
     // Self-assign mints nothing; unassign (null new) mints nothing.
     runListProjector(inboxSeedEvent('ticket.assigned', [
         'tenant_id' => $tenant->identifier(), 'ticket_id' => $ticket->identifier(),
