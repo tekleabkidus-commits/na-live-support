@@ -5,8 +5,10 @@ declare(strict_types=1);
 use App\Domain\Inbox\ReadModels\ListProjector;
 use App\Domain\Inbox\ReadModels\ProjectorStatus;
 use App\Domain\Inbox\Status\AgentStatus;
+use App\Jobs\Inbox\ListProjectorConsumer;
 use App\Models\Ticket;
 use App\Models\User;
+use App\Support\Events\ConsumerRegistry;
 use App\Support\Events\EventCatalog;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
@@ -158,6 +160,22 @@ it('FS-01: a known time and a quiet system — no banner; a known time and an up
     $late = askUpdates($actor, $door);
     expect(bannerShows($late))->toBeTrue()->and($late->json('projector_stale_seconds'))->toBeGreaterThanOrEqual(300);
 })->with('questions');
+
+it('FS-01: with a known time, only what the list worker GETS can be missing from a list — every other kind of event raises no banner', function (): void {
+    [$tenantId] = updatesWaitingScene();
+    beatAged($tenantId, 300);
+    $wrong = [];
+    foreach (ConsumerRegistry::map() + ['ticket.routed' => []] as $kind => $consumers) {
+        DB::beginTransaction(); // one kind at a time
+        inboxSeedEvent($kind, ['tenant_id' => $tenantId]);
+        if (app(ProjectorStatus::class)->answer()['pending'] !== in_array(ListProjectorConsumer::class, $consumers, true)) {
+            $wrong[] = $kind;
+        }
+        DB::rollBack();
+    }
+
+    expect($wrong)->toBe([], 'the banner and the registry do not agree about these kinds');
+});
 
 it('FS-01 "projector down": the relay works, the list worker stands still and no time is known — a ticket event newer than the ticket\'s list row still counts as waiting', function (string $door): void {
     committedUpdates(function (string $tenantId, User $actor, Ticket $ticket) use ($door): void {

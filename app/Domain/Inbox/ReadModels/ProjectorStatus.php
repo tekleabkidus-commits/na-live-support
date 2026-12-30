@@ -74,7 +74,9 @@ final class ProjectorStatus
     /**
      * What the banner needs, for everybody who looks at a list (BR-01), Online or not: how old
      * the lists are, and whether they miss anything. Beat-age ALONE lies on a quiet stack (no
-     * events ≠ a dead projector), so the banner shows only for staleness WITH pending work.
+     * events ≠ a dead projector), so the banner shows only for staleness WITH pending work:
+     * a change the relay still holds (whatever its kind: a stopped relay delays everything), or
+     * one the projector gets and has not applied. Kinds it never gets cannot make a list old.
      *
      * WITHOUT A BEAT (a new company, or a fast cache that lost it) the age is that of the
      * oldest change still waiting, by the database's clock (C-11); nothing waits = no age.
@@ -92,6 +94,7 @@ final class ProjectorStatus
 
         return ['stale_seconds' => $stale, 'pending' => $stale > self::STALE_AFTER_SECONDS && ($this->oldestUnrelayed() > 0
             || DB::table('events')
+                ->whereIn('name', self::projectedEvents())
                 ->whereRaw('occurred_at > clock_timestamp() - make_interval(secs => ?)', [max(1, $stale)])
                 ->exists())];
     }
@@ -100,12 +103,15 @@ final class ProjectorStatus
     private function oldestUnrelayed(): int
     {
         // Oldest first by id (UUIDv7, C-11): the partial index of unrelayed rows, one row read.
-        return (int) DB::table('outbox')
+        /** @var int|null $age */
+        $age = DB::table('outbox')
             ->where('tenant_id', $this->context->tenantId())
             ->whereNull('relayed_at')
             ->whereRaw('occurred_at < clock_timestamp() - make_interval(secs => ?)', [self::STALE_AFTER_SECONDS])
             ->orderBy('id')->limit(1)
             ->selectRaw('ceil(extract(epoch FROM clock_timestamp() - occurred_at))::int AS age')->value('age');
+
+        return $age ?? 0;
     }
 
     /**
@@ -123,11 +129,14 @@ final class ProjectorStatus
             ->orderByDesc('occurred_at')->limit(100)
             ->selectRaw("occurred_at, (payload->>'ticket_id')::uuid AS ticket_id");
 
-        return (int) DB::query()->fromSub($recent, 'e')
+        /** @var int|null $age */
+        $age = DB::query()->fromSub($recent, 'e')
             ->join('tickets as t', 't.id', '=', 'e.ticket_id')
             ->leftJoin('ticket_list_items as li', 'li.ticket_id', '=', 'e.ticket_id')
             ->whereRaw('(li.ticket_id IS NULL OR li.updated_at < e.occurred_at)')
             ->selectRaw('ceil(extract(epoch FROM clock_timestamp() - min(e.occurred_at)))::int AS age')->value('age');
+
+        return $age ?? 0;
     }
 
     /** @return list<string> the kinds the projector gets (ConsumerRegistry, the one list) */
