@@ -49,6 +49,7 @@ final class TelegramHealthPoll extends Command
             function () use ($api, &$polled): void {
                 $polled += $this->pollTenant($api);
             },
+            beforeEach: $this->stillAlone(...),
         );
 
         $this->info(sprintf('polled %d bot(s)', $polled));

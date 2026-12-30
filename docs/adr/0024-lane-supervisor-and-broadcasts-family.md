@@ -24,6 +24,9 @@ Only the browser-test overlay ran stand-ins for both, for one fixture tenant.
    Two workers would read the same lane head and send it twice. The lock ends with the
    connection. It is a session lock, as `app.tenant_id` is a session setting, so any
    PgBouncer in front of these processes must pool by session.
+   *Added 2026-12-30:* a worker whose connection was lost and replaced asks for the lock again
+   before the next lane. When another worker has it by then, it ends with exit code 1, and the
+   supervisor starts a new one, which waits its turn in the same way.
 3. **`lanes:work` finishes its cycle on SIGTERM.** A worker killed inside a send leaves the
    row in `sending`, which holds that conversation's lane.
 4. **A `broadcasts` queue family with its own supervisor**, one process in every

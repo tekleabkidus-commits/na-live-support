@@ -17,6 +17,7 @@ use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
 use Carbon\CarbonImmutable;
+use Closure;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 
@@ -77,12 +78,18 @@ final class LaneWorker
         private readonly CustomerSendGuard $customerGuard,
     ) {}
 
-    /** One round-robin cycle over every active lane. Returns attempted sends. */
-    public function processOnce(CarbonImmutable $now): int
+    /**
+     * One round-robin cycle over every active lane. Returns attempted sends.
+     *
+     * @param  (Closure(): void)|null  $beforeEachLane  `lanes:work` looks here whether it still is the
+     *                                                  only worker of its tenant; it throws when not
+     */
+    public function processOnce(CarbonImmutable $now, ?Closure $beforeEachLane = null): int
     {
         $attempts = 0;
 
         foreach ($this->lanes->activeLanes() as $conversationId) {
+            $beforeEachLane?->__invoke();
             $attempts += $this->processLane($conversationId, $now) ? 1 : 0;
         }
 
@@ -104,7 +111,7 @@ final class LaneWorker
             // A lane entry with no row: the compose transaction rolled back after
             // the push raced in — impossible via ComposeOutbound (afterCommit),
             // but the lane never trusts itself over Postgres.
-            $this->lanes->popHead($conversationId);
+            $this->lanes->remove($conversationId, $headId);
 
             return false;
         }
@@ -112,7 +119,7 @@ final class LaneWorker
         $state = (string) $message->delivery_state;
 
         if (in_array($state, ['sent', 'delivered', 'failed_final', 'canceled'], true)) {
-            $this->lanes->popHead($conversationId);
+            $this->lanes->remove($conversationId, $headId);
 
             return false;
         }
@@ -134,7 +141,7 @@ final class LaneWorker
                 $state === 'queued' ? DeliveryState::Canceled : DeliveryState::FailedFinal,
                 reason: 'conversation_blocked',
             );
-            $this->lanes->popHead($conversationId);
+            $this->lanes->remove($conversationId, $headId);
 
             return false;
         }
@@ -173,7 +180,7 @@ final class LaneWorker
 
             if ($before !== null && ! $this->channelCameBack($conversation, $error)) {
                 if ($now->diffInSeconds($firstFailedAt, true) > self::HEAD_BLOCK_CAP_SECONDS) {
-                    $this->laneSkip($conversation, $message, $now);
+                    $this->laneSkip($conversation, $message, $headId, $now);
                 }
 
                 return false; // the head blocks the lane (out-of-order prevention)
@@ -228,7 +235,7 @@ final class LaneWorker
             }
 
             $this->machine->transition($message, DeliveryState::Sent);
-            $this->popIf($isHead, $conversation->identifier());
+            $this->takeOutIf($isHead, $conversation->identifier(), $message);
 
             // FS-01: first success after a down transition announces recovery.
             $this->health->observeSuccess($conversation->channel, $conversation->channel_ref_id);
@@ -257,7 +264,7 @@ final class LaneWorker
                 'attempts' => $attempts,
                 'failed_at' => $now->toIso8601String(),
             ] + $kept, $reason);
-            $this->popIf($isHead, $conversation->identifier());
+            $this->takeOutIf($isHead, $conversation->identifier(), $message);
 
             return;
         }
@@ -320,7 +327,7 @@ final class LaneWorker
                 $head->delivery_state === DeliveryState::Queued->value ? DeliveryState::Canceled : DeliveryState::FailedFinal,
                 reason: 'earlier_part_canceled',
             );
-            $this->lanes->popHead($conversationId);
+            $this->lanes->remove($conversationId, $head->identifier());
 
             return false;
         }
@@ -335,25 +342,26 @@ final class LaneWorker
         if (! $heldBefore && ($head->splitPosition()['index'] ?? 0) === ($earlier->splitPosition()['index'] ?? 0) + 1) {
             $this->announceLaneSkip($conversationId, $earlier);
         }
-        $this->lanes->popHead($conversationId);
+        $this->lanes->remove($conversationId, $head->identifier());
 
         return false;
     }
 
     /** The lane entry goes only when it is the row that was just decided. */
-    private function popIf(bool $isHead, string $conversationId): void
+    private function takeOutIf(bool $isHead, string $conversationId, Message $message): void
     {
         if ($isHead) {
-            $this->lanes->popHead($conversationId);
+            $this->lanes->remove($conversationId, $message->identifier());
         }
     }
 
     /**
-     * FR-15's cap: warn once, demote the stuck head, drain the lane past it. The reply waits
+     * FR-15's cap: warn once, move the entry in front to the tail, drain the lane past it. That
+     * entry is the stuck reply itself, or a later part of its split text. The reply waits
      * on for its last retry, so this is asked again every cycle: a newer reply must still get
      * past it, but the warning is given one time.
      */
-    private function laneSkip(Conversation $conversation, Message $message, CarbonImmutable $now): void
+    private function laneSkip(Conversation $conversation, Message $message, string $headId, CarbonImmutable $now): void
     {
         $conversationId = $conversation->identifier();
         $error = $message->delivery_error ?? [];
@@ -371,7 +379,7 @@ final class LaneWorker
         }
 
         if (count($this->lanes->entries($conversationId)) > 1) {
-            $this->lanes->demoteHead($conversationId);
+            $this->lanes->moveToTail($conversationId, $headId);
         }
     }
 
