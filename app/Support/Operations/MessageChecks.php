@@ -85,7 +85,7 @@ final class MessageChecks
      * off that is always so. While AI is on, a chat that was answered needs no ticket, and one
      * that was stopped as spam gets none on purpose. A blocked customer never gets one.
      * A closed ticket counts until it was RESOLVED: the automatic close comes days later and
-     * would hide a message whose ticket was not opened again. Linked work (Doc 06 FR-21) is not the
+     * would hide a message whose ticket was not opened again. A split (Doc 06 FR-21, Ticket::isSplit) is not the
      * chat's own ticket, unless it holds the chat's ticket slot or a ticket of the chat was merged into it. What the AI finished before it was
      * switched off stays finished.
      */
@@ -103,7 +103,7 @@ final class MessageChecks
                AND NOT EXISTS (
                     SELECT 1 FROM tickets k
                      WHERE k.tenant_id = m.tenant_id AND k.conversation_id = m.conversation_id
-                       AND (NOT k.linked_work OR k.id = c.open_ticket_id
+                       AND (NOT (k.linked_work AND k.origin_ticket_id IS NOT NULL) OR k.id = c.open_ticket_id
                             OR EXISTS (SELECT 1 FROM tickets s WHERE s.tenant_id = k.tenant_id AND s.conversation_id = k.conversation_id AND s.merged_into = k.id))
                        AND CASE k.status WHEN 'spam' THEN k.spam_marked_at
                                          WHEN 'resolved' THEN k.resolved_at
