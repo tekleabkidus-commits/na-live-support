@@ -133,6 +133,15 @@ final class Ticket extends Model implements TenantScoped
     }
 
     /**
+     * Doc 06 FR-21: only a split is a second ticket in its chat and takes no slot (FR-10). A merge of two customers
+     * marks a ticket linked_work too (Doc 08 FR-12), but that one is still the ticket of its own chat.
+     */
+    public function isSplit(): bool
+    {
+        return $this->linked_work && $this->origin_ticket_id !== null;
+    }
+
+    /**
      * READS THE RAW ATTRIBUTE, NEVER getAttribute() — and the difference is not
      * stylistic, it is the difference between an exception and a hang.
      *
