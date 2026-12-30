@@ -521,6 +521,8 @@ final class AiBackofficeController extends Controller
         /** @var list<object{id: string, task: string, action: string, response_payload: ?string, conversation_id: ?string, ticket_id: ?string, language: ?string, created_at: string}> $rows */
         $rows = DB::table('ai_decisions')->where('surface', 'supervisor')->orderByDesc('created_at')->limit(60)
             ->get(['id', 'task', 'action', 'response_payload', 'conversation_id', 'ticket_id', 'language', DB::raw('created_at::text AS created_at')])->all();
+        $watched = array_values(array_unique(array_filter(array_map(static fn (object $r): ?string => $r->action === 'sentiment_watch' ? $r->conversation_id : null, $rows))));
+        $details = $watched === [] ? [] : app(\App\Domain\Ai\Supervisor\SentimentDetails::class)->for($user, $watched);
         foreach ($rows as $row) {
             $payload = json_decode(is_string($row->response_payload) ? $row->response_payload : '', true);
             $payload = is_array($payload) ? $payload : [];
@@ -536,10 +538,16 @@ final class AiBackofficeController extends Controller
                     $feed[] = ['kind' => 'anomaly', 'at' => $row->created_at, 'title' => $tr('anomaly_'.$kind.'_title', $vars), 'body' => $tr('anomaly_'.$kind.'_body', $vars), 'conversation_id' => null, 'holder' => null];
                 }
             } elseif ($row->action === 'sentiment_watch') {
-                $holder = null;
-                if (is_string($row->conversation_id)) {
-                    $holder = DB::table('tickets as tk')->leftJoin('users as u', 'u.id', '=', 'tk.assignee_id')->where('tk.conversation_id', $row->conversation_id)->orderByDesc('tk.created_at')->value('u.name');
+                $detail = $details[$row->conversation_id ?? ''] ?? ['visible' => false, 'holder' => null, 'department' => null];
+                if (! $detail['visible']) {
+                    // Doc 15 SEC-05: the alert stays, the details of what is outside the scope do not.
+                    $feed[] = ['kind' => 'sentiment', 'at' => $row->created_at, 'title' => $tr('sentiment_title', []),
+                        'body' => $detail['department'] === null ? $tr('sentiment_hidden_plain', []) : $tr('sentiment_hidden', ['department' => $detail['department']]),
+                        'conversation_id' => null, 'holder' => null];
+
+                    continue;
                 }
+                $holder = $detail['holder'];
                 $feed[] = ['kind' => 'sentiment', 'at' => $row->created_at, 'title' => $tr('sentiment_title', []),
                     'body' => $tr('sentiment_body', ['sentiment' => self::s($payload['sentiment'] ?? ''), 'intent' => self::s($payload['intent'] ?? '—'), 'holder' => is_string($holder) ? $tr('holder_named', ['name' => $holder]) : $tr('holder_none', [])]),
                     'conversation_id' => $row->conversation_id, 'holder' => is_string($holder) ? $holder : null];
@@ -556,7 +564,7 @@ final class AiBackofficeController extends Controller
 
         $rg = null;
         if ($capabilities->allows('customers.rg_flag.view')) {
-            $queue = app(\App\Domain\Ai\Rg\RgCalibration::class)->reviewQueue(100);
+            $queue = app(\App\Domain\Ai\Rg\RgCalibration::class)->reviewQueueFor($user, 100);
             $month = array_filter($queue, static fn (array $q): bool => strtotime($q['fired_at']) >= strtotime('-30 days'));
             $cleared = count(array_filter($month, static fn (array $q): bool => $q['cleared_at'] !== null));
             $fires = count($month);
@@ -565,7 +573,8 @@ final class AiBackofficeController extends Controller
                 $conversation = is_string($q['decision_id']) ? DB::table('ai_decisions')->where('id', $q['decision_id'])->value('conversation_id') : null;
                 $items[] = $q + ['conversation_id' => is_string($conversation) ? $conversation : null, 'customer_url' => '/customers/'.$q['customer_id']];
             }
-            $rg = ['fires' => $fires, 'cleared' => $cleared, 'kept' => $fires - $cleared, 'precision' => $fires > 0 ? round(($fires - $cleared) / $fires, 2) : null, 'items' => $items];
+            $scoped = ! app(\App\Domain\Customers\Access\ScopedCustomer::class)->seesAll($user);
+            $rg = ['scoped' => $scoped, 'fires' => $fires, 'cleared' => $cleared, 'kept' => $fires - $cleared, 'precision' => $fires > 0 ? round(($fires - $cleared) / $fires, 2) : null, 'items' => $items];
         }
 
         return Inertia::render('Admin/Ai/Supervisor', ['t' => $t, 'feed' => $feed, 'digest' => $digest, 'qa' => $qa, 'rg' => $rg, 'setup' => $this->setupState()]);

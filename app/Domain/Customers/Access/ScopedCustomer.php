@@ -8,6 +8,7 @@ use App\Domain\Customers\Search\CustomerScope;
 use App\Models\Customer;
 use App\Models\User;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
@@ -62,6 +63,30 @@ final class ScopedCustomer
         return $customer instanceof Customer && $this->inScope($viewer, $customer);
     }
 
+    /** Does this viewer see every customer of the company, with or without a ticket? */
+    public function seesAll(User $viewer): bool
+    {
+        return $this->scope->signature($viewer) === 'all';
+    }
+
+    /**
+     * For a LIST that names customers: the same rule as the doors, as one SQL condition on the list's own query, so it
+     * works before any LIMIT. Scope All has no condition at all: it also keeps a customer with no ticket.
+     *
+     * @param  literal-string  $column  the column of the list that holds the customer id
+     * @return array{sql: string, bindings: list<mixed>}
+     */
+    public function condition(User $viewer, string $column): array
+    {
+        $signature = $this->scope->signature($viewer);
+        if ($signature === 'all') {
+            return ['sql' => 'TRUE', 'bindings' => []];
+        }
+        $query = $this->survivorInScope($signature, $column);
+
+        return ['sql' => 'EXISTS ('.$query->toSql().')', 'bindings' => $query->getBindings()];
+    }
+
     /** @return ModelNotFoundException<Customer> the same exception findOrFail() throws for an unknown id */
     public function miss(string $customerId): ModelNotFoundException
     {
@@ -77,14 +102,31 @@ final class ScopedCustomer
         if ($signature === 'all') {
             return true;
         }
-        // BR-05: a tombstone answers for its survivor.
-        $anchor = $customer->identifier();
-        $next = $customer->getAttribute('merged_into_id');
-        for ($hop = 0; is_string($next) && $hop < self::TOMBSTONE_HOPS; $hop++) {
-            $anchor = $next;
-            $next = DB::table('customers')->where('customers.id', $anchor)->value('merged_into_id');
-        }
 
-        return $this->scope->constrainQuery(DB::table('customers')->where('customers.id', $anchor), $signature)->exists();
+        return $this->survivorInScope($signature, '?::uuid', [$customer->identifier()])->exists();
+    }
+
+    /**
+     * BR-05: a tombstone answers for its survivor.
+     *
+     * @param  literal-string  $customer  an SQL expression for the customer id
+     * @param  list<string>  $bindings
+     */
+    private function survivorInScope(string $signature, string $customer, array $bindings = []): Builder
+    {
+        $survivor = <<<'SQL'
+            (WITH RECURSIVE chain (id, next, hop) AS (
+                SELECT c.id, c.merged_into_id, 0 FROM customers c WHERE c.id =
+            SQL.' '.$customer.<<<'SQL'
+
+                UNION ALL
+                SELECT c.id, c.merged_into_id, chain.hop + 1 FROM chain JOIN customers c ON c.id = chain.next WHERE chain.hop < ?
+            ) SELECT chain.id FROM chain ORDER BY chain.hop DESC LIMIT 1)
+            SQL;
+
+        return $this->scope->constrainQuery(
+            DB::table('customers')->whereRaw('customers.id = '.$survivor, [...$bindings, self::TOMBSTONE_HOPS]),
+            $signature,
+        );
     }
 }

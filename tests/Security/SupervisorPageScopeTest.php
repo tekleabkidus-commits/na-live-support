@@ -1,0 +1,229 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Domain\Ai\Rg\RgCalibration;
+use App\Domain\Ai\Supervisor\SupervisorLog;
+use App\Domain\Customers\Merge\CustomerMerge;
+use App\Domain\Org\Seeding\OrganizationSeeder;
+use App\Models\Role;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Support\Rbac\Scopes\MembershipSource;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/*
+|--------------------------------------------------------------------------
+| Doc 03 FR-03 (customers and tickets scope), Doc 15 SEC-05, Doc 09 FR-17/FR-20 — /admin/ai/supervisor
+|--------------------------------------------------------------------------
+| The review list and its numbers follow the viewer's customers scope, from one source. A sentiment
+| alert about a conversation outside the tickets scope stays, without its details. Scope All sees
+| everything, as before.
+*/
+
+/** @param list<string> $drop permission keys this viewer does NOT hold */
+function supervisorPageViewer(string $level, array $drop = []): User
+{
+    $keys = array_values(array_diff(['ai.decisions.view', 'customers.view', 'customers.rg_flag.view', 'tickets.view'], $drop));
+    $role = Role::query()->firstOrCreate(['name' => 'Supervisor '.$level.' '.count($keys)], [
+        'color' => 'role-agent', 'permissions' => $keys, 'scopes' => $level === 'none' ? [] : ['customers' => $level, 'tickets' => $level],
+    ]);
+    $viewer = User::factory()->create();
+    $viewer->forceFill(['role_id' => $role->getKey()])->save();
+    app(App\Support\Rbac\CapabilityCacheInvalidator::class)->forgetUser($viewer);
+
+    return $viewer;
+}
+
+/** @return array{tenant: Tenant, id: string, mine: string, other: string} "mine" is the department every viewer of this test reaches */
+function supervisorPageScene(): array
+{
+    $tenant = createTenant();
+    app(OrganizationSeeder::class)->seed();
+    activateTenant($tenant);
+    $mine = (string) DB::table('departments')->where('slug', 'payments')->value('id');
+    app()->instance(MembershipSource::class, new class($mine) implements MembershipSource
+    {
+        public function __construct(private readonly string $department) {}
+
+        public function teamIdsFor(User $user): array
+        {
+            return [];
+        }
+
+        public function departmentIdsFor(User $user): array
+        {
+            return [$this->department];
+        }
+
+        public function teamReachDepartmentIdsFor(User $user): array
+        {
+            return [$this->department];
+        }
+    });
+
+    return ['tenant' => $tenant, 'id' => $tenant->identifier(), 'mine' => $mine, 'other' => (string) DB::table('departments')->where('slug', 'deposits')->value('id')];
+}
+
+/** @param array<string, mixed>|null $ticket null = a customer with no ticket */
+function supervisorPageCustomer(string $tenantId, ?array $ticket): string
+{
+    $id = enforcedCustomer($tenantId, '2026-06-01 10:00:00+00');
+    if ($ticket !== null) {
+        inboxTicketRow($tenantId, anotherConversation($tenantId, 'sup-'.Str::random(8), $id), 'open', $ticket);
+    }
+
+    return $id;
+}
+
+/** The database gives the time (the app may not write it), so the fires are as old as their order here: first = oldest. */
+function supervisorPageFire(string $tenantId, string $customerId, bool $cleared = false): void
+{
+    $row = static fn (string $action, string $source, ?string $actor): array => [
+        'id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'customer_id' => $customerId, 'action' => $action, 'source' => $source, 'actor_id' => $actor, 'reason' => '[FIXTURE] reason',
+    ];
+    DB::table('rg_flag_history')->insert($row('set', 'ai', null));
+    if ($cleared) {
+        DB::table('rg_flag_history')->insert($row('cleared', 'staff', User::factory()->create()->identifier()));
+    }
+}
+
+/** @param array{tenant: Tenant} $s @return array<string, mixed> the props of the page */
+function supervisorPage(array $s, User $viewer): array
+{
+    $props = [];
+    test()->actingAs($viewer, 'staff')->get('https://localhost/admin/ai/supervisor')->assertOk()
+        ->assertInertia(function ($page) use (&$props) {
+            $props = $page->toArray()['props'];
+
+            return $page;
+        });
+    bindTenant($s['tenant']);
+
+    return $props;
+}
+
+it('a viewer below scope All gets the customers of the own scope: the list and the numbers come from the same rows', function (string $level) {
+    $s = supervisorPageScene();
+    $viewer = supervisorPageViewer($level);
+    $in = supervisorPageCustomer($s['id'], ['assignee_id' => $viewer->identifier(), 'department_id' => $s['mine']]);
+    $out = supervisorPageCustomer($s['id'], ['department_id' => $s['other']]);
+    $lonely = supervisorPageCustomer($s['id'], null);
+    supervisorPageFire($s['id'], $in, cleared: true);
+    supervisorPageFire($s['id'], $in, cleared: true);
+    supervisorPageFire($s['id'], $out);
+    supervisorPageFire($s['id'], $lonely);
+
+    $props = supervisorPage($s, $viewer);
+
+    expect(array_column($props['rg']['items'], 'customer_id'))->toBe([$in, $in])
+        ->and($props['rg']['fires'])->toBe(2)->and($props['rg']['cleared'])->toBe(2)->and($props['rg']['kept'])->toBe(0)
+        ->and((float) $props['rg']['precision'])->toBe(0.0)
+        ->and($props['rg']['scoped'])->toBeTrue()
+        ->and(json_encode($props['rg']))->not->toContain($out)->not->toContain($lonely);
+})->with(['Own', 'Team', 'Dept']);
+
+it('SAFETY: scope All keeps every flagged customer, also one with NO ticket, in the same order and with the same numbers as the company-wide source', function () {
+    $s = supervisorPageScene();
+    $viewer = supervisorPageViewer('All');
+    $held = supervisorPageCustomer($s['id'], ['department_id' => $s['mine']]);
+    $lonely = supervisorPageCustomer($s['id'], null);
+    supervisorPageFire($s['id'], $held, cleared: true);
+    supervisorPageFire($s['id'], $lonely);
+
+    $rg = supervisorPage($s, $viewer)['rg'];
+
+    expect(array_column($rg['items'], 'customer_id'))->toBe([$lonely, $held])
+        ->and(array_column($rg['items'], 'customer_id'))->toBe(array_column(app(RgCalibration::class)->reviewQueue(), 'customer_id'))
+        ->and([$rg['fires'], $rg['cleared'], $rg['kept'], $rg['precision'], $rg['scoped']])->toBe([2, 1, 1, 0.5, false]);
+});
+
+it('the scope is applied BEFORE the cut: newer fires outside the scope do not push the viewer\'s own customers off the list', function () {
+    $s = supervisorPageScene();
+    $viewer = supervisorPageViewer('Own');
+    $in = supervisorPageCustomer($s['id'], ['assignee_id' => $viewer->identifier()]);
+    supervisorPageFire($s['id'], $in);
+    $out = supervisorPageCustomer($s['id'], ['department_id' => $s['other']]);
+    for ($i = 0; $i < 101; $i++) {   // newer, and more than the 100 rows the source reads
+        supervisorPageFire($s['id'], $out);
+    }
+
+    $rg = supervisorPage($s, $viewer)['rg'];
+
+    expect(array_column($rg['items'], 'customer_id'))->toBe([$in])->and($rg['fires'])->toBe(1);
+});
+
+it('a merged customer is listed for a viewer who may see the survivor, as at the customer doors', function () {
+    $s = supervisorPageScene();
+    $viewer = supervisorPageViewer('Own');
+    $survivor = supervisorPageCustomer($s['id'], ['assignee_id' => $viewer->identifier()]);
+    $middle = supervisorPageCustomer($s['id'], null);
+    $first = supervisorPageCustomer($s['id'], null);
+    supervisorPageFire($s['id'], $first);
+    expect(supervisorPage($s, $viewer)['rg']['items'])->toBe([]);
+
+    $admin = grantAllPermissions(User::factory()->create());
+    app(CustomerMerge::class)->execute($middle, $first, [], 'fixture merge one', $admin->identifier());
+    app(CustomerMerge::class)->execute($survivor, $middle, [], 'fixture merge two', $admin->identifier());
+
+    expect(supervisorPage($s, $viewer)['rg']['items'])->toHaveCount(1);
+});
+
+it('a role with no customers scope gets an empty list that says it is the scope; a person without the key gets no list at all', function () {
+    $s = supervisorPageScene();
+    supervisorPageFire($s['id'], supervisorPageCustomer($s['id'], null));
+
+    $rg = supervisorPage($s, supervisorPageViewer('none'))['rg'];
+    expect($rg['items'])->toBe([])->and($rg['fires'])->toBe(0)->and($rg['precision'])->toBeNull()->and($rg['scoped'])->toBeTrue()
+        ->and(supervisorPage($s, supervisorPageViewer('All', drop: ['customers.rg_flag.view']))['rg'])->toBeNull();
+});
+
+it('the texts for a list that follows the scope exist in English and Amharic and are not the company-wide ones', function () {
+    foreach (['en', 'am'] as $locale) {
+        foreach (['rg_scoped', 'rg_empty_scoped', 'pending_n_scoped', 'sentiment_hidden', 'sentiment_hidden_plain'] as $key) {
+            expect(trans()->hasForLocale('ai.backoffice.'.$key, $locale))->toBeTrue("{$locale}: {$key}");
+        }
+        expect(__('ai.backoffice.rg_empty_scoped', [], $locale))->not->toBe(__('ai.backoffice.rg_empty', [], $locale));
+    }
+});
+
+it('a sentiment alert outside the tickets scope stays, without holder, link and details; inside the scope and for scope All it is complete', function (string $level) {
+    $s = supervisorPageScene();
+    $viewer = supervisorPageViewer($level);
+    $holder = User::factory()->create(['name' => 'Fixture Holder Person']);
+    $alert = function (array $ticket) use ($s): string {
+        $conversation = anotherConversation($s['id'], 'sup-'.Str::random(8), enforcedCustomer($s['id'], '2026-06-01 10:00:00+00'));
+        inboxTicketRow($s['id'], $conversation, 'open', $ticket);
+        app(SupervisorLog::class)->write('anomaly_scan', 'sentiment_watch', ['sentiment' => -2, 'intent' => 'fixture_intent'], $conversation->identifier());
+
+        return $conversation->identifier();
+    };
+    $in = $alert(['assignee_id' => $viewer->identifier(), 'department_id' => $s['mine']]);
+    $out = $alert(['assignee_id' => $holder->identifier(), 'department_id' => $s['other']]);
+
+    [$hidden, $shown] = supervisorPage($s, $viewer)['feed'];
+    expect($shown['conversation_id'])->toBe($in)->and($shown['holder'])->toBe($viewer->name)->and($shown['body'])->toContain('fixture_intent');
+    expect($hidden['conversation_id'])->toBeNull()->and($hidden['holder'])->toBeNull()
+        ->and($hidden['body'])->toBe(__('ai.backoffice.sentiment_hidden', ['department' => 'Deposits']))
+        ->and($hidden['title'])->toBe($shown['title'])
+        ->and(json_encode($hidden))->not->toContain($out)->not->toContain('Fixture Holder Person')->not->toContain('fixture_intent');
+
+    [$all] = supervisorPage($s, supervisorPageViewer('All'))['feed'];
+    expect($all['conversation_id'])->toBe($out)->and($all['holder'])->toBe('Fixture Holder Person')->and($all['body'])->toContain('fixture_intent');
+})->with(['Own', 'Team', 'Dept']);
+
+it('the hidden alert names no department when the ticket has none, and never the department of the RG queue to a person without the RG key', function () {
+    $s = supervisorPageScene();
+    $rgDepartment = (string) DB::table('queues')->where('is_rg', true)->value('department_id');
+    foreach ([null, $rgDepartment] as $department) {
+        $conversation = anotherConversation($s['id'], 'sup-'.Str::random(8), enforcedCustomer($s['id'], '2026-06-01 10:00:00+00'));
+        inboxTicketRow($s['id'], $conversation, 'open', ['department_id' => $department]);
+        app(SupervisorLog::class)->write('anomaly_scan', 'sentiment_watch', ['sentiment' => -2, 'intent' => null], $conversation->identifier());
+    }
+    $plain = __('ai.backoffice.sentiment_hidden_plain');
+
+    expect($rgDepartment)->not->toBe('')
+        ->and(array_column(supervisorPage($s, supervisorPageViewer('Own', drop: ['customers.rg_flag.view']))['feed'], 'body'))->toBe([$plain, $plain])
+        ->and(array_column(supervisorPage($s, supervisorPageViewer('Own'))['feed'], 'body'))->not->toBe([$plain, $plain]);
+});
