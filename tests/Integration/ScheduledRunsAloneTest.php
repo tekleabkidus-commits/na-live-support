@@ -177,6 +177,70 @@ it('an SMS ends once', function (string $command, string $timer, string $state, 
     'never sent' => ['sms:sweep-queued-ttl', 'sms_queued_ttl', 'queued', 'sms.failed'],
 ]);
 
+/** Tickets of an agent who is away, and one timer for them that is due. @return array{tenant: string, agent: App\Models\User, tickets: list<Ticket>, due: string} */
+function ticketsOfALostAgent(string $timer, int $tickets = 1): array
+{
+    $tenant = activateTenant(createTenant())->identifier();
+    app(OrganizationSeeder::class)->seed();
+    app(SettingsRepository::class)->set('routing.rescue.auto', true);
+    $department = (string) DB::table('departments')->where('slug', 'payments')->value('id');
+    [$lost, $admin] = array_map(static fn (string $name) => ticketActor(['tickets.view', 'tickets.assign', 'tickets.assign_self', 'tickets.status.change'], $name), ['Fixture Lost Agent', 'Fixture Alone Admin']);
+    $made = [];
+    for ($i = 0; $i < $tickets; $i++) {
+        [, $conversation] = conversationFixture();
+        $ticket = app(CreateTicket::class)->create(new NewTicket($conversation, TicketSource::Agent, departmentId: $department));
+        app(AssignTicket::class)->assign($ticket->fresh(), $lost, $admin);
+        $made[] = $ticket->fresh();
+    }
+    app(AgentStatus::class)->set($lost, 'away');
+
+    return ['tenant' => $tenant, 'agent' => $lost, 'tickets' => $made, 'due' => $timer === CourtesyHold::KIND ? (string) app(CourtesyHold::class)->onReopened($made[0]) : $lost->identifier()];
+}
+
+it('a ticket goes back also while somebody writes a row that only names it', function (string $timer): void {
+    // A split does that: it writes a link to the ticket, and holds the chat that the return needs next. If the
+    // return shut out such a writer, each of the two would wait for the other.
+    $scene = ticketsOfALostAgent($timer);
+    commitFixtures();
+    $other = DB::connection('pgsql_platform');
+    $other->beginTransaction();
+    $other->select('SELECT 1 FROM tickets WHERE id = ? FOR KEY SHARE', [$scene['tickets'][0]->identifier()]); // what a foreign key takes
+    DB::connection('pgsql')->statement("SET lock_timeout = '2s'");
+
+    try {
+        $visited = app($timer === CourtesyHold::KIND ? CourtesyHold::class : HeartbeatRescue::class)->visit($scene['due']);
+
+        expect(is_array($visited) ? $visited['outcome'] : $visited)->toBe('returned')
+            ->and($scene['tickets'][0]->fresh()->assignee_id)->toBeNull();
+    } finally {
+        $other->rollBack();
+        DB::connection('pgsql')->statement('RESET lock_timeout');
+        cleanupTenants([$scene['tenant']]);
+    }
+})->with([HeartbeatRescue::KIND, CourtesyHold::KIND]);
+
+it('an agent who comes back while the sweep is at work keeps what is left', function (): void {
+    $scene = ticketsOfALostAgent(HeartbeatRescue::KIND, 3);
+    $back = false;
+    DB::listen(static function ($event) use ($scene, &$back): void {
+        if (! $back && str_starts_with($event->sql, 'insert into "rescue_flags"')) {
+            $back = true;
+            app(AgentStatus::class)->set($scene['agent'], 'online');
+        }
+    });
+
+    try {
+        $visited = app(HeartbeatRescue::class)->visit($scene['due']);
+
+        expect($back)->toBeTrue()
+            ->and($visited)->toBe(['flagged' => 1, 'returned' => 0, 'outcome' => 'flagged'])
+            ->and(Ticket::query()->where('assignee_id', $scene['agent']->identifier())->count())->toBe(3);
+    } finally {
+        commitFixtures();
+        cleanupTenants([$scene['tenant']]);
+    }
+});
+
 it('a ticket that went back to the queue is not taken from its new agent', function (string $timer, string $query, string $told, bool $lockLost): void {
     $tenant = activateTenant(createTenant())->identifier();
     app(OrganizationSeeder::class)->seed();

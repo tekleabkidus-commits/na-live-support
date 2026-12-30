@@ -106,20 +106,27 @@ final class HeartbeatRescue
         }
         $this->timers->disarm($this->context->tenantId(), self::KIND, $userId);   // flagged (and returned when auto): the timer's job is done
 
-        return ['flagged' => $flagged, 'returned' => $returned, 'outcome' => $returned > 0 ? 'returned' : 'flagged'];
+        return ['flagged' => $flagged, 'returned' => $returned, 'outcome' => match (true) {
+            $returned > 0 => 'returned',
+            $flagged > 0 || $this->status->current($userId)['status'] !== 'online' => 'flagged',
+            default => 'released', // they came back before the first step
+        }];
     }
 
     /**
      * The list may be old: another sweep, or a supervisor, was there since. So each step asks for the row
-     * again, holds it until the step is written, and leaves a ticket alone that this agent holds no more.
+     * again, holds it until the step is written, and leaves a ticket alone that this agent holds no more,
+     * or when the agent is back by now. NO KEY: a row that only names the ticket (a split writes one) can
+     * still be written beside it; a plain FOR UPDATE shuts it out, and the split holds the chat that the
+     * return needs next.
      *
      * @param  Closure(Ticket): void  $step
      */
     private function whileStillHeld(Ticket $listed, string $userId, Closure $step): void
     {
         DB::transaction(function () use ($listed, $userId, $step): void {
-            $ticket = $this->heldBy($userId)->whereKey($listed->identifier())->lockForUpdate()->first();
-            if ($ticket instanceof Ticket) {
+            $ticket = $this->heldBy($userId)->whereKey($listed->identifier())->lock('FOR NO KEY UPDATE')->first();
+            if ($ticket instanceof Ticket && $this->status->current($userId)['status'] !== 'online') {
                 $step($ticket);
             }
         });

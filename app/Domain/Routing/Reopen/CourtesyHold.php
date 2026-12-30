@@ -95,8 +95,10 @@ final class CourtesyHold
             return 'released';   // they came back: the ticket stays theirs
         }
         // The row again, held until the return is written: another sweep, or a supervisor, may have been there since.
+        // NO KEY: a row that only names the ticket (a split writes one) can still be written beside it; a plain
+        // FOR UPDATE shuts it out, and the split holds the chat that the return needs next.
         $returned = DB::transaction(function () use ($ticket, $holdFor, $decisionId): bool {
-            $held = Ticket::query()->whereKey($ticket->identifier())->where('assignee_id', $holdFor)->lockForUpdate()->first();
+            $held = Ticket::query()->whereKey($ticket->identifier())->where('assignee_id', $holdFor)->lock('FOR NO KEY UPDATE')->first();
             if (! $held instanceof Ticket) {
                 return false;
             }
