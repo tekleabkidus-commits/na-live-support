@@ -73,3 +73,30 @@ it('the act is done once, also when the database ended it two times before', fun
         cleanupTenants([$tenantId]);
     }
 })->with(['set', 'clear', 'undo', 'unlink'])->with([2, 3]);
+
+it('ADR 0044: a clear holds the profiles it writes before its first write, the same as an undo: no merged one is taken later', function (): void {
+    legacyIdentityShapeEnforce();
+    $tenantId = createTenant()->identifier();
+    // The merged profile is the older one: an undo locks it first, and the survivor after it.
+    [$merged, $survivor] = [enforcedCustomer($tenantId, '2026-05-01 10:00:00+00'), enforcedCustomer($tenantId, '2026-06-01 10:00:00+00')];
+    $actor = User::factory()->create()->identifier();
+    app(RgFlagService::class)->set($merged, 'fixture: asked for a limit', 'staff', $actor);
+    app(CustomerMerge::class)->execute($survivor, $merged, [], 'fixture: same player', $actor);
+    commitFixtures();
+    try {
+        expect($merged < $survivor)->toBeTrue();
+        $free = null;
+        DB::connection()->beforeExecuting(function (string $sql) use (&$free, $merged): void {
+            if ($free === null && str_contains($sql, 'INSERT INTO rg_flag_history')) {
+                $free = DB::connection('pgsql_platform')
+                    ->select('SELECT id FROM customers WHERE id = ? FOR NO KEY UPDATE SKIP LOCKED', [$merged]) !== [];
+            }
+        });
+
+        expect(app(RgFlagService::class)->clear($survivor, 'fixture: reviewed, no risk', $actor))->not->toBeNull()
+            ->and($free)->toBeFalse()
+            ->and(DB::table('customers')->whereIn('id', [$merged, $survivor])->where('rg_flag', true)->count())->toBe(0);
+    } finally {
+        cleanupTenants([$tenantId]);
+    }
+});
