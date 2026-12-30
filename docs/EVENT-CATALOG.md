@@ -97,7 +97,7 @@ FR-09/FR-21: the chatbot marked a conversation AI-resolved (no ticket); Doc 12 s
 
 ## `ai.rg.flagged`
 
-FR-13/FR-21: the AI RG override fired — flag set through Doc 08's path (source=ai, mandatory excerpt), template sent, RG handoff created. FR-15's suppression contracts engage via customer.rg_flag.set, which the same path emits.
+FR-13/FR-21: the AI RG override fired — flag set through Doc 08's path (source=ai, mandatory excerpt), the fixed template queued in the same step unless the send door refused it (a blocked chat), so this event is no proof that it was sent. decision_id is the classify decision that raised it, the one the history row names. The RG handoff is a step of its own (ai.handoff.created). FR-15's suppression contracts engage via customer.rg_flag.set, which the same path emits.
 
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `customer_id`, `conversation_id`, `decision_id`, `history_id`

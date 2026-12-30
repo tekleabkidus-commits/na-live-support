@@ -140,7 +140,7 @@ Schedule::command('sms:missing-dlr-rate')->hourly()->withoutOverlapping(55);
 
 // Doc 09 FR-07 / Doc 06 FR-11: a customer message whose "ai" job was lost has no ticket and
 // nobody is told. Every minute such a message (60 s old, no ticket, no decision) goes through
-// the classify door again. A deadline check on rows, not a poll of a queue.
+// the classify door again, and a decided RG override that is not finished is finished (FR-13). A deadline check on rows, not a poll of a queue.
 // OFF until somebody switches it on (TICKETLESS_SWEEP_SCHEDULED=true): on a live system
 // run `conversations:ticketless-sweep --dry-run` by hand first and look at the number.
 // withoutOverlapping(5): the mark of a run that was killed is gone after 5 minutes, not 24 hours.
