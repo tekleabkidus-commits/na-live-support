@@ -159,6 +159,9 @@ final class SelectionTokens
             throw new DomainException('token_not_found');
         }
 
+        // Asked before the claim: a refused destination does not use up the selection.
+        $this->bulk->assertParams($action, $params);
+
         // SEC-06 single-use: claim the latch atomically; losing the race (or
         // re-presenting a consumed token) refuses. Sabotage #4's target.
         $claimed = DB::table('inbox_selection_tokens')
