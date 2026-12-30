@@ -30,3 +30,11 @@ RED   "down" of the poll replaces the "up" of a send | 1 failed, 31 passed (204 
 RED   the entry has no end | 2 failed, 30 passed (204 assertions)
 RED   only when a reply of the last hour failed | 1 failed, 32 passed (197 assertions)
 RED   an unanswered question looks at the cache only | 1 failed, 32 passed (209 assertions)
+
+Third part: replies that failed because of their customer. 47 tests: 47 passed (229 assertions).
+On the code before: 2 failed, 45 passed (225 assertions), the two cases of "a reply that failed because of its customer".
+RED   a reply that failed because of its customer counts | 2 failed, 45 passed (225 assertions)
+RED   it is attempted but not failed | 2 failed, 45 passed (227 assertions)
+RED   a refused text does not count | 1 failed, 46 passed (229 assertions)
+RED   an ended window counts | 1 failed, 46 passed (227 assertions)
+RED   a failed reply without a reason does not count | 1 failed, 46 passed (229 assertions)

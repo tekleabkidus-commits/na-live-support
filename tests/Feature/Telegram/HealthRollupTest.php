@@ -13,7 +13,9 @@ use App\Domain\Conversations\Outbound\ChannelHealthTracker;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
 use App\Domain\Conversations\Outbound\DeliveryStateMachine;
 use App\Domain\Conversations\Outbound\LaneWorker;
+use App\Domain\Telegram\Api\TelegramApiError;
 use App\Domain\Telegram\Api\TelegramTransportError;
+use App\Domain\Telegram\ErrorClassifier;
 use App\Domain\Telegram\Health\HealthRollup;
 use App\Domain\Telegram\Health\SilentWebhookVerdict;
 use App\Domain\Telegram\Window\WindowSweep;
@@ -54,8 +56,11 @@ function healthBot(): array
     return ['bot' => $bot, 'tenant' => $tenant->identifier()];
 }
 
-/** Seed N outbound messages, $failed of them failed, for the bot's rate. */
-function healthMessages(string $tenant, string $botId, int $total, int $failed): void
+/**
+ * Seed N outbound messages, $failed of them failed, for the bot's rate. The reason is a fault of the channel; it was
+ * `blocked_by_user` until the share stopped counting replies that failed because of one customer.
+ */
+function healthMessages(string $tenant, string $botId, int $total, int $failed, string $reason = 'network_error'): void
 {
     $customer = App\Models\Customer::query()->create([
         'display_name' => 'Health Player', 'username' => '@fixture_health_'.Str::random(6), 'is_shell' => true,
@@ -64,7 +69,7 @@ function healthMessages(string $tenant, string $botId, int $total, int $failed):
     $conversationId = (string) Str::uuid7();
     DB::table('conversations')->insert([
         'id' => $conversationId, 'tenant_id' => $tenant, 'channel' => 'telegram',
-        'channel_ref_id' => $botId, 'external_chat_id' => 'chat-h',
+        'channel_ref_id' => $botId, 'external_chat_id' => DB::table('conversations')->where('external_chat_id', 'chat-h')->exists() ? 'chat-'.$conversationId : 'chat-h',
         'customer_id' => $customer->identifier(), 'state' => 'active',
     ]);
 
@@ -73,7 +78,7 @@ function healthMessages(string $tenant, string $botId, int $total, int $failed):
             'id' => (string) Str::uuid7(), 'tenant_id' => $tenant, 'conversation_id' => $conversationId,
             'direction' => 'out', 'author_type' => 'agent', 'kind' => 'text', 'body' => 'fixture out '.$i,
             'delivery_state' => $i < $failed ? 'failed_final' : 'sent',
-            'delivery_error' => $i < $failed ? json_encode(['reason' => 'blocked_by_user']) : null,
+            'delivery_error' => $i < $failed ? json_encode(['reason' => $reason]) : null,
         ]);
     }
 }
@@ -91,6 +96,30 @@ it('FR-29: the rollup reads the registered thresholds — 60% failed is down, 20
     healthMessages($h['tenant'], $h['bot']->id, 10, 0);
     expect(app(HealthRollup::class)->evaluate($h['bot']))->toBe('healthy');
 });
+
+it('FR-29: a reply that failed because of its customer says nothing about the bot', function (string $reason): void {
+    $f = healthBot();
+    healthMessages($f['tenant'], $f['bot']->id, 1, 1, $reason); // a quiet evening: 100 % of the hour
+    expect(app(HealthRollup::class)->evaluate($f['bot']))->toBe('healthy');
+
+    // Many of them do not hide an outage: 3 of 5 other replies failed.
+    healthMessages($f['tenant'], $f['bot']->id, 20, 20, $reason);
+    healthMessages($f['tenant'], $f['bot']->id, 5, 3);
+    expect(app(HealthRollup::class)->evaluate($f['bot']))->toBe('down')
+        // The page still shows every failed reply by its kind.
+        ->and(app(HealthRollup::class)->panelMetrics($f['bot']->id)['failures_by_kind'])->toBe([$reason => 21, 'network_error' => 3]);
+})->with(['the customer blocked the bot' => ['blocked_by_user'], 'the reply window of the chat has ended' => ['window_expired']]);
+
+it('FR-29: every other failed reply counts, also one that Telegram refused and one without a known reason', function (string $reason): void {
+    $f = healthBot();
+    healthMessages($f['tenant'], $f['bot']->id, 1, 1, $reason);
+    expect(app(HealthRollup::class)->evaluate($f['bot']))->toBe('down');
+})->with(fn (): array => [...array_diff(array_column(DeliveryFailureReason::cases(), 'value'), ['blocked_by_user', 'window_expired']), 'something new', '']);
+
+it('FR-18 / FR-29: a revoked token and an ended connection are no fact about one customer', function (int $http, string $text): void {
+    $reason = ErrorClassifier::classify(TelegramApiError::fromResponse('sendMessage', $http, ['description' => $text]))->reason->value;
+    expect(['blocked_by_user', 'window_expired'])->not->toContain($reason);
+})->with([[401, 'Unauthorized'], [404, 'Not Found'], [400, 'Bad Request: BUSINESS_CONNECTION_INVALID']]);
 
 it('A-22 TRANSITION-ONLY: apply(down) emits ONE closed v2 event + audit; applying the same status again emits NOTHING', function (): void {
     $f = healthBot();

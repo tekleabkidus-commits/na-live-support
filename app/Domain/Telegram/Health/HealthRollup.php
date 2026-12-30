@@ -42,6 +42,12 @@ use Illuminate\Support\Facades\DB;
  */
 final class HealthRollup
 {
+    /**
+     * A reply that failed because of its customer says nothing about the bot. `invalid_content` is not one of them:
+     * ErrorClassifier writes it for every other refusal too, also for a revoked token and an ended connection.
+     */
+    private const ABOUT_ONE_CUSTOMER = "('blocked_by_user', 'window_expired')";
+
     public function __construct(
         private readonly SettingsRepository $settings,
         private readonly EventPublisher $events,
@@ -195,7 +201,10 @@ final class HealthRollup
         ];
     }
 
-    /** Failure percentage over the last hour of attempted sends (rollup input). */
+    /**
+     * Failure percentage over the last hour of attempted sends (rollup input). Replies that failed because of one
+     * customer are left out on both sides: many of them would otherwise hide an outage.
+     */
     public function failureRatePct(string $botId): float
     {
         /** @var object{attempted: int, failed: int}|null $row */
@@ -207,6 +216,7 @@ final class HealthRollup
               WHERE c.channel = 'telegram'
                 AND c.channel_ref_id = ?
                 AND m.direction = 'out'
+                AND NOT (m.delivery_state = 'failed_final' AND coalesce(m.delivery_error->>'reason', '') IN ".self::ABOUT_ONE_CUSTOMER.")
                 AND m.created_at > clock_timestamp() - interval '1 hour'",
             [$botId],
         );

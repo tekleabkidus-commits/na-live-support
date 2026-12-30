@@ -1476,12 +1476,15 @@ last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 sk
 - The row, the entry that the window sweep reads and the banner say the same after each check, also when the row does not change. One
   exception: when a send has arrived while the check still says "down" for another reason, the banner stays "healthy"; otherwise the two
   would take turns, one event each time (A-22).
+- The share of failed replies leaves out a reply that failed because of its customer (`blocked_by_user`, `window_expired`): it counts neither
+  as failed nor as tried. Every other class counts, also `invalid_content`: that is what the platform writes for every other refusal of
+  Telegram too, for a revoked token and an ended connection as well. The page shows all of them by kind, as before.
 - When Telegram does not answer the health question, the bot is "degraded" at least, and a "down" stays. So an outage in which nobody sends
   is not called over before Telegram answers.
 - `HealthRollupTest` plays it with the real command and the window sweep, one case with the real lane worker: one chat, six replies, an
-  outage of 100 minutes. 23 counter-checks: `docs/evidence/outage-stays-down/`.
+  outage of 100 minutes. 28 counter-checks: `docs/evidence/outage-stays-down/`.
 
-**Known limits.** When half of the replies of the last hour or more have failed (`telegram.health.down_failure_pct`), the bot stays "down"
+**Known limits.** A single text that Telegram refuses still counts for the bot. When half of the replies of the last hour or more have failed (`telegram.health.down_failure_pct`), the bot stays "down"
 until those replies are an hour old, as before. When nobody sends in an outage and Telegram still answers the health question, the bot is
 called well after the 15 minutes; the next send shows what is true. One health question without an answer shows "degraded" for up to five
 minutes; no mail depends on it. An entry of the time before this change has no time of the last failed try and counts as past.
