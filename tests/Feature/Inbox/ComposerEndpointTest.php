@@ -972,3 +972,109 @@ it('FR-29 ruling D: "the earlier text arrived" is said only for a reply that was
     }
     expect($pushesOfFirst())->toBe(2);
 });
+
+/*
+|--------------------------------------------------------------------------
+| The draft door's lock (Doc 04 FR-20, T-03): a draft save that names the key of a
+| reply and that reply never pass each other. Two real PostgreSQL sessions in one
+| process, the pattern of IdempotencyKeyRaceTest.
+|--------------------------------------------------------------------------
+*/
+
+/** @return Illuminate\Database\Connection the second session, bound to the tenant */
+function draftLockHolder(string $tenantId): Illuminate\Database\Connection
+{
+    commitFixtures(); // the second session must see the fixtures
+    config(['database.connections.pgsql_holder' => config('database.connections.pgsql')]);
+    $holder = DB::connection('pgsql_holder');
+    $holder->statement("SELECT set_config('app.tenant_id', ?, false)", [$tenantId]);
+
+    return $holder;
+}
+
+function draftLockCleanup(string $tenantId): void
+{
+    $holder = DB::connection('pgsql_holder');
+    if ($holder->transactionLevel() > 0) {
+        $holder->rollBack();
+    }
+    DB::purge('pgsql_holder');
+    DB::setDefaultConnection('pgsql');
+    DB::connection('pgsql')->statement("SET lock_timeout = '5s'"); // TestCase's own value
+    cleanupTenants([$tenantId]);
+}
+
+it('FR-20 / T-03 (the draft door\'s lock): the draft save of a closing page WAITS for the reply that is being written under the key it names, and then stores nothing', function (): void {
+    Illuminate\Support\Facades\Queue::fake();
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $door = 'https://localhost/inbox/thread/'.$conversation->identifier().'/draft';
+    $text = 'On its way while the page closes.';
+    $holder = draftLockHolder($tenantId);
+
+    try {
+        // Session one: the reply is written under the key and has not committed yet.
+        $holder->beginTransaction();
+        DB::setDefaultConnection('pgsql_holder');
+        app(App\Domain\Conversations\Outbound\ComposeOutbound::class)
+            ->compose($conversation, 'agent', $actor->identifier(), 'text', $text, 'fixture-key-n12');
+        DB::setDefaultConnection('pgsql');
+
+        // Session two: the page's draft save, naming that key, at the same moment.
+        DB::connection('pgsql')->statement("SET lock_timeout = '300ms'");
+        $waited = null;
+        try {
+            $this->withoutExceptionHandling()->actingAs($actor, 'staff')->patchJson($door, ['body' => $text, 'unless_sent' => 'fixture-key-n12']);
+        } catch (Illuminate\Database\QueryException $e) {
+            $waited = $e;
+        }
+        expect($waited)->not->toBeNull('the draft save did not wait for the reply — it looked before the reply was there')
+            ->and($waited?->getCode())->toBe('55P03');
+        expect(DB::connection('pgsql_platform')->table('message_drafts')->where('conversation_id', $conversation->identifier())->whereNotNull('body')->count())
+            ->toBe(0, 'a draft was stored while the reply was still being written');
+
+        // The reply lands. The draft save, tried again, finds it and stores nothing.
+        $holder->commit();
+        DB::connection('pgsql')->statement("SET lock_timeout = '5s'");
+        $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $text, 'unless_sent' => 'fixture-key-n12'])
+            ->assertOk()->assertJsonPath('sent', true);
+        expect(composerDraft($this, $actor, $conversation))->toBeNull();
+    } finally {
+        draftLockCleanup($tenantId);
+    }
+});
+
+it('FR-20 / T-03 (the draft door\'s lock): a reply WAITS for a draft save that holds the key, and then clears the draft that save stored', function (): void {
+    Illuminate\Support\Facades\Queue::fake();
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $text = 'The draft lands first.';
+    $holder = draftLockHolder($tenantId);
+
+    try {
+        // Session one: the draft door's own steps — the lock, then the draft — not committed yet.
+        $holder->beginTransaction();
+        DB::setDefaultConnection('pgsql_holder');
+        app(App\Domain\Conversations\Storage\MessageRepository::class)->lockIdempotencyKey($conversation, 'fixture-key-n12b');
+        app(App\Domain\Conversations\Drafts\DraftStore::class)->save($actor, $conversation, $text, null);
+        DB::setDefaultConnection('pgsql');
+
+        // Session two: the reply under that key must wait.
+        DB::connection('pgsql')->statement("SET lock_timeout = '300ms'");
+        $waited = null;
+        try {
+            $this->withoutExceptionHandling();
+            composerDoorPost($this, $actor, $conversation, 'reply', ['body' => $text, 'idempotency_key' => 'fixture-key-n12b', 'stale_draft' => null]);
+        } catch (Illuminate\Database\QueryException $e) {
+            $waited = $e;
+        }
+        expect($waited)->not->toBeNull('the reply did not wait for the draft save that held its key')
+            ->and($waited?->getCode())->toBe('55P03');
+
+        // The draft save commits; the reply goes through and clears that draft.
+        $holder->commit();
+        DB::connection('pgsql')->statement("SET lock_timeout = '5s'");
+        composerDoorPost($this, $actor, $conversation, 'reply', ['body' => $text, 'idempotency_key' => 'fixture-key-n12b', 'stale_draft' => null])->assertStatus(201);
+        expect(composerDraft($this, $actor, $conversation))->toBeNull('the draft of the sent reply stayed');
+    } finally {
+        draftLockCleanup($tenantId);
+    }
+});
