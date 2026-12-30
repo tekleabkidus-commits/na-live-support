@@ -1,4 +1,5 @@
 import { currentSignIn } from './offline';
+import { mintIdempotencyKey } from './sendQueue';
 import { useInboxConnection } from '../stores/inbox/connection';
 
 /**
@@ -26,6 +27,9 @@ export interface LeftTexts {
     /** The conversation has no reply box now (closed, spam): nothing the agent can do about it. */
     asleep?: boolean;
 }
+
+/** This tab, for what the tabs tell each other. */
+export const thisTab = mintIdempotencyKey();
 
 // The sign-in is over: what an open box still holds is not kept any more either.
 let over = false;
