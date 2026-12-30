@@ -1034,7 +1034,8 @@ one earlier sign-in from the same address: red before, green after. That this ha
 - **FS-01, drain on recovery:** when the channel comes back, replies that failed because it was away are tried at once, in order inside
   a chat, at the pace of FR-16 and FR-20. Two signals: a send that arrives in any chat, and Telegram's answer to the health question
   every 5 minutes. The second one counts once per outage and calls nothing healthy; the reply that arrives does that. A reply that waits
-  for another reason, or for another bot, is not woken. No extra attempt.
+  for another reason, or for another bot, is not woken. The signal brings one try, once per reply. When it fails, the reply still has all
+  its retries at their own times: a channel that works for some chats only does not use them up.
 - **FR-18:** the waiting time that Telegram asks for takes the place of the step. **EC-08:** when it does not fit into the reply window
   the reply ends at once with "window expired". **FR-20:** when our own pacing refuses, no attempt is used;
   the wait ends when the pacing allows the send, and after 10 minutes the newer replies pass (FR-15).
@@ -1044,10 +1045,12 @@ one earlier sign-in from the same address: red before, green after. That this ha
 - A message that fails for itself with "channel unavailable" now holds its chat up to 10 minutes, as FR-13 and FR-15 say.
 - After an outage of more than 10 minutes the newer replies go first (FR-15); after a shorter one the order is kept, when a signal comes
   before the cap. The web chat has the first signal only.
-- When Telegram answers questions but takes no messages, one retry per outage is used early.
+- So a reply can be sent once more than FR-13's six times, when a signal came in between. That try is FS-01's, not one of the five.
+- A send that is on its way when the worker is told to stop is written down first: one try, counted, tried again later.
 - An unknown answer (Telegram may have taken the message) stays final, as before (ADR 0025).
 
-**Tests:** `OutageRetryTest` plays the outages second by second. Two tests had the old numbers written down and were changed: in
+**Tests:** `OutageRetryTest` plays the outages second by second; `LaneTwoWorkersTest` has two workers on one skipped reply (told once, sent
+once, taken out by its id); `LaneSupervisorTest` stops a real worker in the middle of a send that fails. Two tests had the old numbers written down and were changed: in
 `OutboundPipelineTest` the fifth failed send was the last one, now it is the sixth; `LaneRepairTest` walks five waits, not four.
 Evidence: `docs/evidence/reply-retry/`.
 

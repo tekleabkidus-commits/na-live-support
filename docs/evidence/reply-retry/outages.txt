@@ -14,6 +14,11 @@ down 720, 1 chat, poll on: 2 of 2 arrived, each once, 1 skip
 down 180, 80 chats, poll on: 160 of 160 arrived, each once, 0 skips
  from 299 to 305 (the rate limit of FR-16 paces them)
 
+A channel that works for some chats only: 20 chats, every second one fails, changing, for 200 seconds, poll on:
+ 40 of 40 arrived, each once, 0 skips
+One chat fails for itself for 800 s with "channel unavailable", in the others a reply arrives every 5 s (from second 3):
+ tried at 0, 1, 4, 6, 36, 156, 756 (the one at 4 is the signal's); before the signal's try was free: 0, 1, 4, 9, 14, 19 and given up
+
 The same outages before this change, one chat with the replies 1, 2, 3:
 down 180: 1 failed for good at 156; 2 arrived at 193, 3 at 194
 down 720: 1, 2 and 3 failed for good at 156, 313 and 470

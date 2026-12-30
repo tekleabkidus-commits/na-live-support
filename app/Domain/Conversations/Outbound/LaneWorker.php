@@ -368,6 +368,12 @@ final class LaneWorker
 
         if (! isset($error[self::SKIPPED_AT])) {
             DB::transaction(function () use ($conversationId, $message, $error, $now): void {
+                $row = Message::query()->whereKey($message->identifier())->lockForUpdate()->first();
+
+                if ($row?->delivery_error !== $error) {
+                    return; // another worker told it, or has tried the reply since
+                }
+
                 $this->messages->moveDeliveryState(
                     $message,
                     DeliveryState::FailedRetryable->value,
