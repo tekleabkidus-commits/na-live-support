@@ -1414,6 +1414,25 @@ Evidence: `docs/evidence/reply-retry/`. Whole server suite without soak, joined 
 3458 passed, 12 skipped by their own rules, 4 failed because the machine has no PHP `zip`. Again on the
 last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 skipped, the same 4 failed; gates 17 of 17.
 
+## LAUNCH PREP — A REPLY THAT NEWER ONES MAY PASS SAYS SO (2026-12-30; Doc 04 FR-13, FR-15, FS-01, SS-04; Doc 05 FR-18; not a document close-out)
+
+- **FR-15:** after ten minutes of trying, newer replies go first. The reply that is set aside says so in the conversation, live and when it
+  is opened later, in English and Amharic (`messaging.lane.skipped`), as long as it is still being tried.
+- **SS-04:** when a worker dies in a later try, the reply keeps what it knows of the outage: its chat is not held a second time and the
+  skip is told once. When the customer was blocked in between, the reply still says that it is not known whether it arrived (ADR 0025).
+- **FS-01:** a channel that comes back while a send is failing counts as back for that reply too.
+- A worker that is told to stop finishes the send on its way and does not begin the one of the next chat.
+
+**Known limits**
+- Once a reply that was set aside has been sent, the conversation shows it at the time it was written, above the newer one. FR-15 asks
+  for the notice while it waits.
+- The one extra try after an outage (FS-01) keeps the reply's own next time, or waits longer when the channel asks for longer.
+
+**Tests:** `OutageRetryTest`, `LaneRepairTest`, `LaneSupervisorTest` (a real worker), `ThreadEndpointTest`, `ConversationSignalTest`; in the
+browser `inbox-realtime.spec.ts` (live and opened again) and `inbox-thread.spec.ts`. Evidence: `docs/evidence/reply-memory/`.
+Whole server suite without soak, joined with `main` c1f61df0: 3708 listed and run, 3692 passed, 12 skipped, 4 failed because the machine
+has no PHP `zip`; gates 17 of 17. The two browser files: 25 passed, 1 failed on this machine only (the file download, `:249`).
+
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 
 In the conversation, a reply the system is still trying to send says "Retrying…" and has no button. A reply that failed for good says

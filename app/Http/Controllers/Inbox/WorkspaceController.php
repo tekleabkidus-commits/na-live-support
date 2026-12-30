@@ -68,7 +68,7 @@ final class WorkspaceController extends Controller
         return Inertia::render('Inbox/Workspace', [
             // C-08: every visible string is an i18n key resolved server-side
             // (user language → tenant default → English).
-            't' => __('inbox'),
+            't' => array_replace_recursive((array) __('inbox'), ['thread' => ['set_aside' => __('messaging.lane.skipped')]]),
             // S08 escalation #3 part 2 (the slot fill): the Customer panel's
             // own strings ride the same C-08 chain.
             'tCustomers' => array_merge((array) __('customers.panel'), (array) __('customers.fields')),

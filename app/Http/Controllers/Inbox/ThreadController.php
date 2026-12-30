@@ -68,7 +68,9 @@ final class ThreadController extends Controller
                 'reply_to_message_id', 'is_internal', 'channel_meta',
             ])
             // Why a failed reply failed — the reason code only (FR-14's guidance).
-            ->selectRaw("delivery_error->>'reason' AS failed_reason");
+            ->selectRaw("delivery_error->>'reason' AS failed_reason")
+            // Doc 04 FR-15: newer replies may pass this one, and it is still tried.
+            ->selectRaw("delivery_state IN ('sending', 'failed_retryable') AND delivery_error->>'lane_skipped_at' IS NOT NULL AS set_aside");
 
         if (isset($input['anchor'])) {
             // EC-08: the page CONTAINING the anchor — half a page each side.

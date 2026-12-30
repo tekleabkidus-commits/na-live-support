@@ -22,7 +22,7 @@ use Illuminate\Support\Str;
 const CONVERSATION_SIGNALS = [
     'message.queued', 'message.sent', 'message.delivered', 'message.failed', 'message.canceled', 'message.edited',
     'message.deleted', 'note.added', 'media.stored', 'media.infected', 'ticket.created', 'ticket.status_changed',
-    'ticket.assigned', 'ticket.transferred',
+    'ticket.assigned', 'ticket.transferred', 'conversation.lane_skipped',
 ];
 
 function signalFor(string $event, array $payload): void
