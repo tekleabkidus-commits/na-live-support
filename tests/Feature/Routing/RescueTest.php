@@ -18,7 +18,9 @@ use App\Domain\Tickets\Creation\NewTicket;
 use App\Domain\Tickets\Creation\TicketSource;
 use App\Jobs\Routing\RescueConsumer;
 use App\Support\Events\ConsumerRegistry;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Redis;
 
 /*
@@ -284,6 +286,33 @@ it('FR-16a with auto-return off: the flag ends when a supervisor acts', function
     'gives it to a colleague' => ['ticket.assigned', fn ($ticket, $admin, $payments) => app(AssignTicket::class)->assign($ticket, ticketActor(['tickets.view', 'tickets.assign_self', 'tickets.status.change'], 'Fixture Colleague'), $admin)],
     'puts it back in the queue' => ['ticket.assigned', fn ($ticket, $admin, $payments) => app(AssignTicket::class)->unassign($ticket, $admin)],
     'resolves it' => ['ticket.status_changed', fn ($ticket, $admin, $payments) => app(App\Domain\Tickets\Transitions\TicketTransitionService::class)->transition($ticket, App\Domain\Tickets\Transitions\TicketStatus::Resolved, App\Domain\Tickets\Transitions\TransitionContext::staff($admin))],
+]);
+
+it('FR-16a with auto-return on: the flag of a ticket that a supervisor moves before the sweep returns it ends too', function (string $event, Closure $act): void {
+    [, $payments, , $admin, $agent] = rescueScene();
+    app(App\Support\Settings\SettingsRepository::class)->set('routing.rescue.auto', true);
+    $ticket = rescueTicketHeldBy($payments, $agent, $admin);
+    app(AgentStatus::class)->set($agent, 'away');
+    $acted = false;
+    Event::listen(TransactionCommitted::class, static function () use (&$acted, $act, $ticket, $admin): void {
+        if (! $acted && app(RescueFlags::class)->live($ticket->identifier()) !== null) { // the flag is written, the return comes next
+            $acted = true;
+            $act($ticket->fresh(), $admin);
+        }
+    });
+
+    expect(app(HeartbeatRescue::class)->visit($agent->identifier()))->toBe(['flagged' => 1, 'returned' => 0, 'outcome' => 'flagged'])
+        ->and($acted)->toBeTrue();
+    $holder = $ticket->fresh()->assignee_id;
+    runListProjector(relayOutboxRow('rescue.flagged'));
+    runListProjector(relayOutboxRow($event));
+
+    expectOutOfRescue($ticket);
+    expect($ticket->fresh()->assignee_id)->toBe($holder); // and nobody took it away again
+})->with([
+    'gives it to a colleague' => ['ticket.assigned', fn ($ticket, $admin) => app(AssignTicket::class)->assign($ticket, ticketActor(['tickets.view', 'tickets.assign_self', 'tickets.status.change'], 'Fixture Colleague'), $admin)],
+    'puts it back in the queue' => ['ticket.assigned', fn ($ticket, $admin) => app(AssignTicket::class)->unassign($ticket, $admin)],
+    'resolves it' => ['ticket.status_changed', fn ($ticket, $admin) => app(App\Domain\Tickets\Transitions\TicketTransitionService::class)->transition($ticket, App\Domain\Tickets\Transitions\TicketStatus::Resolved, App\Domain\Tickets\Transitions\TransitionContext::staff($admin))],
 ]);
 
 it('FR-16a: what happened before the flag does not end it, however late the event arrives', function (): void {
