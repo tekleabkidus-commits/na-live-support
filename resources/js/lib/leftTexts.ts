@@ -13,6 +13,10 @@ export interface LeftReply {
     text: string;
     /** What the server held or was asked to hold: another text there is a later one. */
     known: (string | null)[];
+    /** Typed before the page had seen the saved reply: the two are joined, none wins. */
+    early?: boolean;
+    /** It was sent without a clear answer and may have arrived: nothing is joined to it. */
+    maySent?: boolean;
 }
 
 export interface LeftTexts {

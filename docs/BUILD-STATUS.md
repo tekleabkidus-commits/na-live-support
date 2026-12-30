@@ -780,16 +780,22 @@ red on the code before, green now.
   sign-out, a lost sign-in, a reload, or when another person signs in. When the person may no longer see the chat,
   nothing is put back.
 - **A reply whose save did not succeed** is kept in the same way. When another device has written a later text, that one stays.
-- **A text begun as a note and then switched to Reply** is saved as a reply draft like any other. Switched back without
-  typing, no reply draft of it stays. A mere switch replaces no other saved reply of this chat.
+- **A text begun as a note and then switched to Reply** is saved as a reply draft when the agent types on or sends it,
+  not before (N-04). Left without typing, it is a note again when the chat is opened. It replaces no other saved reply.
 - What is typed while the chat is still loading stands below the kept text; also with an input method (Amharic keyboards).
 - The browser asks before the page goes also for a long note, and for a long text kept from another chat.
 - What is typed behind the question "reopen this ticket?" is saved, however fast the question is answered.
 - A reply that may have arrived is not called "not sent" later, also after a reload.
+- **The saved reply and the words typed beside it are both kept**: nothing is saved over a reply that the box has not shown yet.
+  It comes into the box above what was typed, also when the agent was in Note or in another chat meanwhile.
+  Only to a reply that may have arrived nothing is joined: sent again, it must stay the same reply. Then the saved one comes after it.
+- **A reply draft belongs to its writer** (SEC-03): each save says whose text it is, and the server refuses a foreign one (409).
+- Back online, the page saves only what the server has not confirmed (EC-06). A save that arrives after its reply leaves no draft.
 - **Keys**: after a window (priority, help) is closed, the keyboard goes back to where it was without lighting a row the agent
-  has left; in the list the keyboard follows the light; in the search the chosen line stays chosen when lines come in above it.
+  has left (with no row lit, to where the window was opened from); in the list the keyboard follows the light; in the search the
+  chosen line stays chosen when lines come in above it.
 
-**Proven** — `tests/Browser/inbox-no-text-lost.spec.ts` (22) and six more in `inbox-acts-on-open-chat.spec.ts`.
+**Proven** — `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, one in `ComposerEndpointTest`.
 
 **Open** — the browser's question stays for a long note of a chat that the agent can no longer open; it ends with "Leave". The
 search (Ctrl+K) still opens behind some windows (merge, split, confirm). After a reload a half-written note is gone (the

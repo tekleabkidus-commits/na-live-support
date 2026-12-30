@@ -755,6 +755,22 @@ it('SEC-03: the refusal comes BEFORE the permission check — a second person wi
         ->and(composerWrites($tenant))->toBe($before);
 });
 
+it('SEC-03: a reply draft that ANOTHER person wrote does not become the draft of the signed-in person — 409, nothing written; and the answer to "which reply is saved?" says whose it is', function (): void {
+    [$tenant, $conversation, $actor, $other] = composerPair();
+    $door = 'https://localhost/inbox/thread/'.$conversation->identifier().'/draft';
+    $save = fn (string $text, string $by) => $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $text, 'queued_by' => $by]);
+
+    $save('my own half', $actor->identifier())->assertOk();
+    $refused = $save('half of an old tab', $other->identifier());
+
+    $refused->assertStatus(409);
+    expect($refused->json('code'))->toBe('queued_send_owner_mismatch');
+    $this->actingAs($actor, 'staff')->getJson($door)->assertOk()
+        ->assertJsonPath('body', 'my own half')->assertJsonPath('user_id', $actor->identifier());
+    $this->actingAs($other, 'staff')->getJson($door)->assertOk()
+        ->assertJsonPath('body', null)->assertJsonPath('user_id', $other->identifier());
+});
+
 it('SEC-03 and N-02: queued_by equal to the signed-in person, or absent, sends as before; a tenant id in the body is never read', function (): void {
     $foreign = createTenant()->identifier();
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();

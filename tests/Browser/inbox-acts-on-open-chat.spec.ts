@@ -282,6 +282,41 @@ test('FR-31: the light and the keyboard go together: click one row, then J and O
     await expect(rowOf(page, A)).toHaveAttribute('data-active', 'true');
 });
 
+test('§13: a window that closes gives the keyboard back to the row it came from, also when no row is lit', async ({
+    page,
+}) => {
+    await byMouse(page, A);
+    const keyboardInRow = () =>
+        expect
+            .poll(() =>
+                page.evaluate(
+                    () =>
+                        document.activeElement
+                            ?.closest('[data-ticket]')
+                            ?.getAttribute('data-ticket') ?? '',
+                ),
+            )
+            .toBe(scene(A).ticket);
+    for (const [key, name] of [
+        ['p', 'action-palette'],
+        ['t', 'action-palette'],
+        ['a', 'action-palette'],
+        ['s', 'action-palette'],
+        ['?', 'shortcut-overlay'],
+    ] as const) {
+        await rowOf(page, A).focus();
+        await page.keyboard.press('Escape'); // the light goes out, the keyboard stays in the row
+        await expect
+            .poll(() => page.evaluate(() => window.__inboxList.state().activeId))
+            .toBeNull();
+        await page.keyboard.press(key);
+        await expect(page.getByTestId(name)).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByTestId(name)).toHaveCount(0);
+        await keyboardInRow();
+    }
+});
+
 test('FR-31: a live change or J/K never takes the keyboard out of the reply box', async ({
     page,
 }) => {

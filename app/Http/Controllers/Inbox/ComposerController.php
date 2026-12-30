@@ -550,6 +550,8 @@ final class ComposerController extends Controller
 
         return new JsonResponse([
             'body' => $draft?->getAttribute('body'),
+            // Whose it is: an old tab of another person on the same browser does not show it.
+            'user_id' => $user->identifier(),
             'updated_at' => $updatedAt instanceof \DateTimeInterface
                 ? CarbonImmutable::instance($updatedAt)->toIso8601String()
                 : null,
@@ -559,10 +561,12 @@ final class ComposerController extends Controller
     /** FR-22 drafts: LWW with the Doc 04 EC-06 conflict signal. */
     public function draft(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string|null, expected_updated_at?: string|null, unless_sent?: string, stale_draft?: string|null} $input */
+        /** @var array{body: string|null, expected_updated_at?: string|null, queued_by?: string, unless_sent?: string, stale_draft?: string|null} $input */
         $input = $request->validate([
             'body' => ['present', 'nullable', 'string', 'max:16384'],
             'expected_updated_at' => ['sometimes', 'nullable', 'string', 'max:64'],
+            // Who wrote it: compared, like a waiting send's, by RefuseForeignQueuedSend in front.
+            'queued_by' => ['sometimes', 'string', 'max:64'],
             // The key of the reply this text is on its way as (a page that closes mid-send).
             'unless_sent' => ['sometimes', 'string', 'max:64'],
             // The state this page saved before (a letter typed after the send and taken back).
