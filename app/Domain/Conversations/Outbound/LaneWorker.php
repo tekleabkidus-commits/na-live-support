@@ -233,12 +233,13 @@ final class LaneWorker
     private function attemptSend(Conversation $conversation, Message $message, CarbonImmutable $now, bool $isHead, ?CarbonImmutable $before, Closure $clock): void
     {
         $priorError = $message->delivery_error ?? [];
+        // Read before the send: when the channel comes back while this one is failing, that is news.
+        // And before the row says "sending": when this read fails, the channel was not asked.
+        $recoveries = $this->health->recoveries($conversation->channel, $conversation->channel_ref_id);
 
         $this->machine->transition($message, DeliveryState::Sending, $priorError === [] ? null : $priorError);
 
         $adapter = $this->registry->adapter($conversation->channel);
-        // Read before the send: when the channel comes back while this one is failing, that is news.
-        $recoveries = $this->health->recoveries($conversation->channel, $conversation->channel_ref_id);
 
         $result = $adapter->send(new OutboundMessage(
             externalChatId: $conversation->external_chat_id,

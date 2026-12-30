@@ -21,6 +21,7 @@ use App\Models\Conversation;
 use App\Models\Customer;
 use App\Models\Message;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\Adapters\FakeChannelAdapter;
 
@@ -583,4 +584,28 @@ it('Doc 05 FR-18: the wait that the channel asks for is never cut short, also be
     }
 
     expect($channel->tried)->toBe(['0 one', '2000 one']);
+});
+
+it('FR-13: when the memory of the outages cannot be read, the reply is not sent, does not say "sending", and goes out later', function () {
+    playOutage(0, 0, []);
+    $channel = app(AdapterRegistry::class)->adapter('fakechan');
+    assert($channel instanceof OutageChannel);
+    secondChat('one');
+    $reply = Message::query()->where('body', 'one')->firstOrFail();
+    $start = CarbonImmutable::parse('2026-12-01T08:00:00Z');
+
+    $away = Mockery::mock(RedisFactory::class);
+    $away->shouldReceive('connection')->once()->andThrow(new RedisException('fixture: connection lost'));
+    $worker = fn (RedisFactory $memory): LaneWorker => app()->makeWith(LaneWorker::class, [
+        'health' => app()->makeWith(ChannelHealthTracker::class, ['redis' => $memory]),
+    ]);
+
+    expect(fn () => $worker($away)->processOnce($start))->toThrow(RedisException::class, 'fixture: connection lost')
+        ->and($channel->tried)->toBe([])
+        ->and($reply->refresh()->delivery_state)->toBe('queued');
+
+    app(LaneWorker::class)->processOnce($start->addSecond());
+
+    expect($channel->tried)->toBe(['0 one'])
+        ->and($reply->refresh()->delivery_state)->toBe('sent');
 });
