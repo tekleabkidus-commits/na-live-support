@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Routing\Reopen;
 
+use App\Domain\Inbox\ReadModels\SystemViews;
 use App\Domain\Inbox\Status\AgentStatus;
 use App\Domain\Routing\Record\RoutingDecisionRecord;
 use App\Domain\Routing\Rescue\RescueTimers;
@@ -87,7 +88,7 @@ final class CourtesyHold
         if (! $ticket instanceof Ticket || ! is_string($holdFor) || $ticket->assignee_id !== $holdFor) {
             $this->timers->disarm($this->context->tenantId(), self::KIND, $decisionId);
 
-            return 'released';   // reassigned or resolved meanwhile — the hold is moot
+            return 'released';   // reassigned meanwhile — the hold is moot
         }
         if ($this->status->current($holdFor)['status'] === 'online') {
             $this->timers->disarm($this->context->tenantId(), self::KIND, $decisionId);
@@ -98,8 +99,9 @@ final class CourtesyHold
         // NO KEY: a row that only names the ticket (a split writes one) can still be written beside it; a plain
         // FOR UPDATE shuts it out, and the split holds the chat that the return needs next.
         $returned = DB::transaction(function () use ($ticket, $holdFor, $decisionId): bool {
-            $held = Ticket::query()->whereKey($ticket->identifier())->where('assignee_id', $holdFor)->lock('FOR NO KEY UPDATE')->first();
-            if (! $held instanceof Ticket) {
+            $held = Ticket::query()->whereKey($ticket->identifier())->where('assignee_id', $holdFor)
+                ->whereIn('status', SystemViews::OPEN_FAMILY)->lock('FOR NO KEY UPDATE')->first();
+            if (! $held instanceof Ticket || $this->status->isOnline($holdFor)) { // resolved, given to somebody else, or they are back
                 return false;
             }
             $this->return->returnToQueue($held, 'reopen:hold_expired', $decisionId);   // the hold's own record is the linkage
