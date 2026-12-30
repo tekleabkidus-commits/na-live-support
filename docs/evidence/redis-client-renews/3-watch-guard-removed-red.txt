@@ -1,0 +1,4 @@
+  ⨯ it WATCH: a transaction is NOT run on a new client that does not ho… 1.75s  
+  Failed asserting that null is an instance of class RedisException.
+    451▕             ->and($ran)->toBeFalse('the transaction ran without its watch')
+  Tests:    1 failed (1 assertions)

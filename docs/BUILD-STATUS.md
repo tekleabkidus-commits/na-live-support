@@ -1432,9 +1432,9 @@ in the middle and stayed stopped.
 event → queue every consumer → only then mark the row. A refused row stays and is tried again; the error log carries the
 attempt number. Later events of the same company wait behind it; other companies go on. After a refusal the company rests
 (1, 2, 5, 15, 30, then 60 seconds). Each try queues all consumers of the row again (accepted, C-09); the relay keeps no
-memory of what the queue took, because a queue cache can come back empty. After a refusal the relay opens new connections
-to the queue cache, so it recovers by itself when the cache is back (proven with the real process and a real Redis that is
-stopped and started). One relay works at a time (a database lock); a relay that is locked out for more than 30 seconds
+memory of what the queue took, because a queue cache can come back empty. The relay
+recovers by itself when the cache is back, through the Redis connection of ADR 0043 (proven with the real process and a
+real Redis that is stopped and started). One relay works at a time (a database lock); a relay that is locked out for more than 30 seconds
 warns and gives no heartbeat. The attempt counter stops at 32,767 instead of breaking the relay. `outbox:relay` finishes the row
 in hand when told to stop and ends with exit code 0. `ops:doctor` shows a refused row in the line **"waiting events"**
 (the line "event relay" stays green: the process is alive).
@@ -1498,6 +1498,81 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
   test; with real ages the older row is usually too fresh to be looked at.
 - `ops:doctor` shows replies that stay "Queued" only once its check "replies queued over 5 minutes" is in (a separate change).
 - No test kills the relay process between "queued" and "marked".
+
+## FIRST LIVE DAY — AFTER A CACHE OUTAGE THE APP WORKS AGAIN WITHOUT A RESTART (2026-12-29; CLAUDE.md §3 two Redis, Doc 01 C-06; ADR 0043, ADR 0028; not a document close-out)
+
+**Now**
+- **Every Redis connection ends a client it cannot trust and builds a new one** — also in `pipeline()`, `transaction()`
+  and the scan family. One place: `App\Support\Redis\RenewingPhpRedisConnector`, registered under the driver name
+  `phpredis`, so the cache, the queues, Horizon and the locks all use it.
+- **A call that throws, whatever it throws, ends its client:** it is closed and never used again; the next call builds a
+  new one. The failed call is **never sent a second time** by this class; the caller decides.
+- **After 2 seconds without a good answer** the next call first sends one `PING` with its own limit of 1 second. Only
+  the answer `PONG` counts; anything else, or none, ends the client.
+- **Time limits:** 10 seconds to open a connection, 60 seconds for an answer (`REDIS_CONNECT_TIMEOUT`,
+  `REDIS_READ_TIMEOUT`; defaults in `config/database.php`, live needs no new setting). For both, an empty value or zero is
+  the default, never "no limit". Over TLS the first one includes the handshake, so it is well above a pause of some seconds.
+- A client that is gone already is not opened again only to be closed.
+- When the client ended while a `WATCH` was open, the next transaction throws and is not run, also when a new client was
+  made at once. (Nobody uses `WATCH`.)
+- `OutboxRelay::renewQueueConnections()` is **removed**: the connection does it for every caller.
+
+**Proven** (`tests/Integration/RedisClientRenewsTest.php`, 44 tests; a real Redis behind a small forwarder that the test
+stops, starts, cuts, makes deaf or slow; evidence in `docs/evidence/redis-client-renews/`):
+- The real Octane server with the real Telegram webhook: all ten webhooks after the cache came back are accepted and
+  queued, in the same server process (before: 500 until a restart). After a silent break: accepted after 2.0 seconds,
+  exactly one job.
+- Ten keys of two companies each answer with their own value after (a) the caller's code broke off in the middle of a
+  pipeline or transaction, (b) one answer too many was handed to the client.
+- A job that may be tried once still runs when the cache is slow for 7 seconds while a worker takes it (real Horizon
+  supervisor and worker). Red with a read limit of 5 seconds, green with 60.
+- Over TLS, with a cache that pauses for 7 seconds: a command, a pipeline and a transaction on a quiet connection, and a
+  process that has no connection yet, all complete, once. Red with 2 seconds to open. One-off run: the real Octane server
+  answers the webhook 202 with one job (with 2 seconds: 500, no job).
+- A pipeline whose answer is cut is carried out once by the server, fails for the caller, and is not sent again.
+- The real `outbox:relay` works again by itself after the cache was away; red with the renewing connection off.
+
+**Which removal turned which test red** (`6-each-rule-removed-alone.txt`, every try is in the file, also those that
+stayed green):
+- "a throwing call ends its client" removed: the two "caller's own code breaks off" tests red;
+- "only PONG is a good answer" removed: the "answer nobody waits for" test red;
+- "close the ended client" removed: the same test red (third try; in the first two tries no test saw it);
+- "no PING inside a running callback" removed: its two tests red;
+- "the new client does not hold the watch" removed: the two WATCH tests red;
+- last round (`10-each-new-rule-removed-alone.txt`): "a lost watch is noted when the client ends", "… when a new one is
+  built" and "only a connected client is closed", each removed alone: one test red each.
+
+**CORRECTION of an over-claim.** The first version of this block said "each rule was taken out alone and a test turned
+red". Really shown then were four removals (the PING, its own limit, putting the limit back, the WATCH guard). The
+closing of a client that did not answer had no such run; the sentence was written from the list of rules, not from the
+list of runs. The review found it. Since then such a sentence names each removal with its output file.
+
+**Not red on this machine, kept as guards:** four tests "every later answer still belongs to its own question" (a
+script, a pipeline and a transaction with a script, a scan that give up on a slow server while no new client can be
+built) and "a connection that was given NO read time limit": red on phpredis 6.3.0 (lead's review), green on 6.4.0
+before the change because the library closes the socket. 6.4.0 is the version of this image (now named in
+`docker/app/Dockerfile`) and of live. The Horizon "works again by itself" test was never red either.
+
+**Which numbers are from which state** (honest). The state of today, joined with main `66ffa99f`: full suite (GitHub Stage 3's
+command, every folder, run alone) 3199 run against 3199 listed; 3185 passed, 14 skipped, 0 failed. `make gates` (alone) 17 of 17.
+PHPStan: no errors. Pint: pass. Earlier states: this branch joined with main `77353269`, head of the code commits then. Full suite (GitHub Stage 3's command, every folder, run alone): 2899 run against 2899 listed; 2886 passed,
+13 skipped, 0 failed. A first full run had 1 failure, `StackSmokeTest` "/up over TLS": the web-worker test's clean-up
+had deleted `public/frankenphp-worker.php`, which the stack's own app server needs; that deletion was taken out and the
+run repeated. `make gates` (alone): 17 of 17. PHPStan: no errors. Pint: pass.
+Then (joined with main `4d86e172`, image rebuilt with phpredis 6.4.0 named in the Dockerfile; it reports
+PHP 8.4.29, phpredis 6.4.0): full suite again (same command, alone): 2961 run against 2961 listed; 2947 passed,
+14 skipped, 0 failed. `make gates` (alone) 17 of 17; Pint pass. The 14th skip came in with main and skips itself.
+
+**KNOWN LIMITS**
+- A call made while the cache is away fails. When new connections are swallowed and not refused, the first call can take
+  about 40 seconds to fail, the next ones 10 each (without a limit: 240 seconds). A call that is cut in the middle fails.
+  Neither is repeated. A pause much longer than 10 seconds makes calls fail.
+- A connection that broke without a word within 2 seconds of its last good answer makes one call wait up to 60 seconds
+  and fail, as before this change.
+- Redis Cluster connections are not changed (none is configured). Reverb's own Redis client is not changed; it exists
+  only with `REVERB_SCALING_ENABLED`, which is off.
+- `pipeline()` and `transaction()` without a callback, `subscribe()` and `psubscribe()` hand out or use the raw
+  client; the application calls none of them (a test holds the blocking and listening calls).
 
 ## FIRST LIVE DAY — A CUSTOMER'S TELEGRAM MESSAGE IS NOT LOST ON THE WAY IN (2026-12-29; Doc 05 FR-07…FR-12, EC-03, SEC-04, FS-04; Doc 04 FR-08, FR-21, FS-05; not a document close-out)
 
