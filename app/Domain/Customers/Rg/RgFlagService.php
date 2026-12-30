@@ -205,9 +205,12 @@ final class RgFlagService
      * While we wait for the lock, a merge or an undo can end. So the way is read again with the lock held,
      * from the profile that was asked for.
      *
+     * Public for a caller that must know, before it writes, whose chat it has: whoever moves a chat to
+     * another profile needs this lock too. Call it inside a transaction.
+     *
      * @return object{id: string, rg_flag: bool, rg_flag_reason: ?string}
      */
-    private function lockLive(string $customerId): object
+    public function lockLive(string $customerId): object
     {
         $live = $this->liveId($customerId);
         do {

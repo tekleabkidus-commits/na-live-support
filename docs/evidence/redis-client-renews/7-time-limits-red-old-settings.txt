@@ -1,0 +1,124 @@
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Integration\RedisClientRenewsTest
+  ⨯ it gives a real command the full minute for its answer on every Red… 1.96s  
+  ⨯ it never turns an empty or zero REDIS_READ_TIMEOUT into a limit of…  0.03s  
+  ⨯ it never turns an empty or zero REDIS_READ_TIMEOUT into a limit of…  0.03s  
+  ⨯ it never turns an empty or zero REDIS_READ_TIMEOUT into a limit of…  0.04s  
+  ⨯ it never turns an empty or zero REDIS_READ_TIMEOUT into a limit of…  0.04s  
+  ⨯ it never turns an empty or zero REDIS_READ_TIMEOUT into a limit of…  0.05s  
+  ✓ it keeps a REDIS_READ_TIMEOUT that is a real number of seconds       0.04s  
+  ✓ it nothing in the application waits on Redis in a blocking command…  0.12s  
+  ✓ it the queue does not pop in a blocking way: block_for is not set,…  0.04s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it gives a real command…   
+  volatile: time for an answer
+Failed asserting that 5.0 is identical to 60.0.
+
+  at tests/Integration/RedisClientRenewsTest.php:528
+    524▕ 
+    525▕ it('gives a real command the full minute for its answer on every Redis connection, and two seconds to open one', function (): void {
+    526▕     foreach (redisTimeLimitsWith(null) as $name => [$open, $answer]) {
+    527▕         expect($open)->toBe(2.0, "{$name}: time to open")
+  ➜ 528▕             ->and($answer)->toBe(60.0, "{$name}: time for an answer");
+    529▕     }
+    530▕ 
+    531▕     // Horizon's own connection is a copy of `durable`.
+    532▕     expect((float) config('database.redis.horizon.read_timeout'))->toBe((float) config('database.redis.durable.read_timeout'))
+
+  1   tests/Integration/RedisClientRenewsTest.php:528
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it never turns an empty…   
+  volatile with REDIS_READ_TIMEOUT='0'
+Failed asserting that 0.0 is identical to 60.0.
+
+  at tests/Integration/RedisClientRenewsTest.php:538
+    534▕ });
+    535▕ 
+    536▕ it('never turns an empty or zero REDIS_READ_TIMEOUT into a limit of zero: the default counts', function (string $setting): void {
+    537▕     foreach (redisTimeLimitsWith($setting) as $name => [, $answer]) {
+  ➜ 538▕         expect($answer)->toBe(60.0, "{$name} with REDIS_READ_TIMEOUT='{$setting}'");
+    539▕     }
+    540▕ })->with(['0', '', '0.0', '-1', 'abc']);
+    541▕ 
+    542▕ it('keeps a REDIS_READ_TIMEOUT that is a real number of seconds', function (): void {
+
+  1   tests/Integration/RedisClientRenewsTest.php:538
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it never turns an empty…   
+  volatile with REDIS_READ_TIMEOUT=''
+Failed asserting that 0.0 is identical to 60.0.
+
+  at tests/Integration/RedisClientRenewsTest.php:538
+    534▕ });
+    535▕ 
+    536▕ it('never turns an empty or zero REDIS_READ_TIMEOUT into a limit of zero: the default counts', function (string $setting): void {
+    537▕     foreach (redisTimeLimitsWith($setting) as $name => [, $answer]) {
+  ➜ 538▕         expect($answer)->toBe(60.0, "{$name} with REDIS_READ_TIMEOUT='{$setting}'");
+    539▕     }
+    540▕ })->with(['0', '', '0.0', '-1', 'abc']);
+    541▕ 
+    542▕ it('keeps a REDIS_READ_TIMEOUT that is a real number of seconds', function (): void {
+
+  1   tests/Integration/RedisClientRenewsTest.php:538
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it never turns an empty…   
+  volatile with REDIS_READ_TIMEOUT='0.0'
+Failed asserting that 0.0 is identical to 60.0.
+
+  at tests/Integration/RedisClientRenewsTest.php:538
+    534▕ });
+    535▕ 
+    536▕ it('never turns an empty or zero REDIS_READ_TIMEOUT into a limit of zero: the default counts', function (string $setting): void {
+    537▕     foreach (redisTimeLimitsWith($setting) as $name => [, $answer]) {
+  ➜ 538▕         expect($answer)->toBe(60.0, "{$name} with REDIS_READ_TIMEOUT='{$setting}'");
+    539▕     }
+    540▕ })->with(['0', '', '0.0', '-1', 'abc']);
+    541▕ 
+    542▕ it('keeps a REDIS_READ_TIMEOUT that is a real number of seconds', function (): void {
+
+  1   tests/Integration/RedisClientRenewsTest.php:538
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it never turns an empty…   
+  volatile with REDIS_READ_TIMEOUT='-1'
+Failed asserting that -1.0 is identical to 60.0.
+
+  at tests/Integration/RedisClientRenewsTest.php:538
+    534▕ });
+    535▕ 
+    536▕ it('never turns an empty or zero REDIS_READ_TIMEOUT into a limit of zero: the default counts', function (string $setting): void {
+    537▕     foreach (redisTimeLimitsWith($setting) as $name => [, $answer]) {
+  ➜ 538▕         expect($answer)->toBe(60.0, "{$name} with REDIS_READ_TIMEOUT='{$setting}'");
+    539▕     }
+    540▕ })->with(['0', '', '0.0', '-1', 'abc']);
+    541▕ 
+    542▕ it('keeps a REDIS_READ_TIMEOUT that is a real number of seconds', function (): void {
+
+  1   tests/Integration/RedisClientRenewsTest.php:538
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Integration\RedisClientRenewsTest > it never turns an empty…   
+  volatile with REDIS_READ_TIMEOUT='abc'
+Failed asserting that 0.0 is identical to 60.0.
+
+  at tests/Integration/RedisClientRenewsTest.php:538
+    534▕ });
+    535▕ 
+    536▕ it('never turns an empty or zero REDIS_READ_TIMEOUT into a limit of zero: the default counts', function (string $setting): void {
+    537▕     foreach (redisTimeLimitsWith($setting) as $name => [, $answer]) {
+  ➜ 538▕         expect($answer)->toBe(60.0, "{$name} with REDIS_READ_TIMEOUT='{$setting}'");
+    539▕     }
+    540▕ })->with(['0', '', '0.0', '-1', 'abc']);
+    541▕ 
+    542▕ it('keeps a REDIS_READ_TIMEOUT that is a real number of seconds', function (): void {
+
+  1   tests/Integration/RedisClientRenewsTest.php:538
+
+
+  Tests:    6 failed, 3 passed (17 assertions)
+  Duration: 2.45s
+

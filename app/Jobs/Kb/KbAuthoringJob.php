@@ -7,6 +7,8 @@ namespace App\Jobs\Kb;
 use App\Domain\Ai\Copilot\DigitValidator;
 use App\Domain\Ai\DecisionLog\DecisionRecord;
 use App\Domain\Ai\DecisionLog\DecisionWriter;
+use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
+use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Prompt\LayeredAssembly;
 use App\Domain\Ai\Prompt\PiiRedaction;
@@ -96,7 +98,12 @@ final class KbAuthoringJob implements ShouldQueue
         $request = ['messages' => $assembled['messages'], 'masking_map' => $masked['map']];
 
         $started = microtime(true);
-        $result = $orchestrator->execute($this->task, $assembled['messages']);
+        try {
+            // An article belongs to no channel: only the Copilot's all-channels switch stops this.
+            $result = $orchestrator->execute($this->task, $assembled['messages'], SwitchScope::wholeCompany('copilot'));
+        } catch (SurfaceSwitchedOff) {
+            return; // FR-18: the draft stays as it is, and nothing failed
+        }
         $output = $redaction->unmask(trim((string) $result['response']->content), $masked['values']);
 
         $produced = $this->produce($output, $blocks);

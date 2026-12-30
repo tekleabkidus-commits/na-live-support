@@ -151,7 +151,7 @@ final class FormSeeder
                 'trigger' => 'message.received',
                 'description' => 'When a customer message contains urgent words, raise the ticket to high. Edit the words, then activate.',
                 'conditions' => ['all' => [['fact' => 'message.body', 'op' => 'contains', 'value' => 'urgent']]],
-                'actions' => [['type' => 'set_priority', 'value' => 'high']],
+                'actions' => [['type' => 'set_priority', 'priority' => 'high']],
             ],
             'Example: withdrawal form goes to Withdrawals' => [
                 'trigger' => 'form.submitted',

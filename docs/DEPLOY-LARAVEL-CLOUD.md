@@ -254,6 +254,15 @@ Laravel Cloud never shows a secret again after you save it.
 Make the three database passwords in your password manager. Only letters and digits, at least 32
 of them, all three different. The command in step 5 refuses anything weaker.
 
+**Time limits of the two caches — nothing to set.** Every ATTEMPT to open a connection to a cache waits
+at most 10 seconds; one call can make several attempts, so while a cache cannot be reached at all one
+call can take about 40 seconds before it fails. An answer may take up to 60 seconds: a cache that is slow for some
+seconds is not dead. A connection that broke without a word is found after a quiet time by a short
+question with its own limit of 1 second, and replaced. These are built-in defaults. Only if a cache
+host needs other values, add `REDIS_CONNECT_TIMEOUT` and `REDIS_READ_TIMEOUT` (seconds) to the plain
+settings; for both, an empty value or zero is ignored and the default counts. Do not set the first one
+to a few seconds: it includes the TLS handshake, and a cache that is slow for a moment would then make calls fail.
+
 ---
 
 ## 5. The first deploy
@@ -305,12 +314,18 @@ Do this on the first day. It stops nothing, so you can do it at any time, and as
 ### Switch on the repair for messages without a ticket
 
 A customer message whose background job was lost gets its ticket from a repair that runs every minute.
+It also finishes the hand-over of a customer with a gambling problem that the AI saw, when that hand-over
+stopped half-way. That is one more reason to switch it on.
 It is **off** after a deploy, so that it cannot open tickets for old chats before you have looked.
 
 1. In the console run `php artisan conversations:ticketless-sweep --dry-run`. It changes nothing and
-   prints, for each company, how many customer messages of the last 24 hours have no ticket and no answer.
+   prints, for each company, how many customer messages of the last 24 hours were not handed over: they have
+   no ticket and no answer, or the AI saw a gambling problem and that hand-over is not finished. Not counted:
+   a chat that already has the flag and still has another open ticket. It is taken when that ticket ends.
 2. If the number is what you expect (on a new system: 0), add the setting `TICKETLESS_SWEEP_SCHEDULED=true`
-   and deploy again. If it is large, ask before you switch it on: each of those chats gets a ticket.
+   and deploy again. If it is large, ask before you switch it on: each of those chats gets a ticket. A chat of the
+   second kind gets what is still missing of the flag, the fixed help text and the ticket. Nothing is sent twice,
+   and beside an open ticket no second one is made.
 
 ## 7. Start the first company
 
@@ -374,6 +389,9 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
   memory. Good: the line stays flat. Not good: it goes up hour after hour; then ended runs of the alarm stay behind. Tell the developer. Where a
   command can be run on that machine, `grep -l "^State:.Z" /proc/[0-9]*/status | wc -l` must say 0, or a small number that does not grow.
 - Run `php artisan ops:doctor` by hand always after a deploy, and when you want to read the warnings.
+- After a deploy, compare the versions with the image the tests ran on: `php -r 'echo PHP_VERSION, " ", phpversion("redis");'`
+  should say PHP 8.4 and phpredis 6.4.0 (`docker/app/Dockerfile`). If the host has moved to another version, tell the
+  developers before the next change to the cache code.
 - **A new version:** press **Deploy**. Customers do not notice it. The deploy runs the table updates.
 - **One time only, after the first deploy with the command `inbox:search-refresh`:** open **Commands > Open console** and run
   `php artisan inbox:search-refresh`. It answers with one line for each company, `... ticket(s) queued`, and ends with

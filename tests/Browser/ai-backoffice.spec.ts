@@ -87,6 +87,42 @@ test('AC-08 bannered + FR-18 grid: no banner while on; flip chatbot/telegram OFF
     await expect(page.getByTestId('ai-killswitch-banner')).toHaveCount(0);
 });
 
+test('FR-18: the grid shows what is true — under the all-channels OFF the Telegram cell is off too and names the switch that does it, its dialog makes no promise, and the recent activity is there without a reload', async ({
+    page,
+}) => {
+    await login(page);
+    await page.goto('/admin/ai/kill-switches');
+    const all = page.getByTestId('switch-chatbot-all-all');
+    const telegram = page.getByTestId('switch-chatbot-telegram-all');
+    const other = page.getByTestId('switch-copilot-telegram-all');
+    const flip = async (): Promise<void> => {
+        await all.click();
+        await page.getByTestId('killswitch-confirm-yes').click();
+    };
+    await expect(telegram).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('wider-chatbot')).toHaveCount(0);
+    await flip();
+    try {
+        await expect(all).toHaveAttribute('aria-checked', 'false');
+        await expect(telegram).toHaveAttribute('aria-checked', 'false');
+        await expect(page.getByTestId('wider-chatbot').first()).toHaveText(
+            /OFF by the switch “All channels”/,
+        );
+        await expect(other).toHaveAttribute('aria-checked', 'true');
+        await expect(page.getByTestId('ks-audit').locator('.ks-arow').first()).toContainText(
+            /Chatbot · .* → OFF/i,
+        );
+        await telegram.click();
+        await expect(page.getByTestId('ks-confirm-wider')).toContainText('All channels');
+        await page.getByTestId('killswitch-confirm').getByText('Cancel').click();
+    } finally {
+        await flip();
+        await expect(all).toHaveAttribute('aria-checked', 'true');
+    }
+    await expect(telegram).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('wider-chatbot')).toHaveCount(0);
+});
+
 test('FR-11/BR-07 UI: publish stays disabled until a simulation of these exact values ran; the simulation renders as a text table with deltas', async ({
     page,
 }) => {
