@@ -486,8 +486,16 @@ test('THE INPUT GUARD + FOCUS POLICY: letters typed into the composer never fire
     await openInbox(page);
     const startView = await page.evaluate(() => window.__inboxList.state().viewKey);
     await page.keyboard.press('j');
+    const draft = page.waitForResponse(
+        (r) =>
+            r.request().method() === 'GET' &&
+            /^\/inbox\/thread\/[^/]+\/draft$/.test(new URL(r.url()).pathname),
+    );
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('composer')).toBeVisible();
+    // The saved reply of this chat is in the box first: one that comes later stands above what was typed.
+    const saved = (await (await draft).json()) as { body: string | null };
+    await expect(page.getByTestId('composer-input')).toHaveValue(saved.body ?? '');
 
     // Type the ENTIRE bound alphabet into the composer — nothing may fire.
     await page.getByTestId('composer-input').click();
