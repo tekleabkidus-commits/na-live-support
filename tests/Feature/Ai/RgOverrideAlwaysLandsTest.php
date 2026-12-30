@@ -259,6 +259,11 @@ function rgLandsUntil(Closure $true, string $what): void
     throw new RuntimeException("waited 10 seconds for: {$what}");
 }
 
+function rgLandsSomebodyWaitsForMe(): bool
+{
+    return DB::selectOne('SELECT 1 AS w FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid)) LIMIT 1') !== null;
+}
+
 // ── The flag and the template do not depend on a ticket ─────────────────────────
 
 it('FR-13: the flag, the template and their events land also when the chat has an open ticket', function (string $status): void {
@@ -606,7 +611,7 @@ it('after an unlink the person whose chat it is now decides: their flag asks for
     DB::table('conversations')->where('id', $s['conversation']->identifier())->update(['customer_id' => $new]);
     $staff = ticketActor(['customers.rg_flag.set'])->identifier();
     $flags = app(RgFlagService::class);
-    $flags->set($new, '[FIXTURE] carried', 'staff', $staff);
+    $flags->carry($s['customer'], $new, $staff, 'unlink');
     $flags->clear($cleared === 'the old profile' ? $s['customer'] : $new, '[FIXTURE] not this person', $staff);
     rgLandsEnd($s, $open->identifier());
 
@@ -614,6 +619,60 @@ it('after an unlink the person whose chat it is now decides: their flag asks for
 
     expect(rgLandsState($s)['rg_tickets'])->toBe($tickets);
 })->with([['the old profile', 1], ['the chat\'s profile', 0]]);
+
+it('a profile without a flag is not yet a cleared flag: only a clear that was really made settles the ticket', function (string $case, bool $settled): void {
+    $s = rgLandsScene();
+    ['message' => $message] = rgLandsMessage($s);
+    $staff = ticketActor(['customers.rg_flag.set'])->identifier();
+    $flags = app(RgFlagService::class);
+    $other = (string) Str::uuid7();
+    DB::table('customers')->insert(['id' => $other, 'tenant_id' => $s['tenant'], 'created_source' => 'telegram', 'language' => 'en']);
+    $older = ['an older flag was cleared before the decision' => $other, 'the same, on the profile that had the chat' => $s['customer']][$case] ?? null;
+    if ($older !== null) {
+        $flags->set($older, '[FIXTURE] an older flag', 'staff', $staff);
+        $flags->clear($older, '[FIXTURE] the older flag', $staff);
+    }
+    $decision = rgLandsDecision($s, $message);
+    $flags->set($s['customer'], '[FIXTURE] landed', 'ai', null, ['message_id' => $message, 'conversation_id' => $s['conversation']->identifier(), 'decision_id' => $decision]);
+    if ($case === 'cleared before the chat went to another profile') {
+        $flags->clear($s['customer'], '[FIXTURE] not at risk', $staff);
+    }
+    if ($case === 'cleared, and flagged again') {
+        $flags->clear($s['customer'], '[FIXTURE] not at risk', $staff);
+        $flags->set($s['customer'], '[FIXTURE] at risk', 'staff', $staff);
+    } elseif ($case === 'the person cleared had a flag of their own') {
+        $flags->set($other, '[FIXTURE] a flag of their own', 'staff', $staff);
+        $flags->clear($other, '[FIXTURE] their own flag', $staff);
+        DB::table('conversations')->where('id', $s['conversation']->identifier())->update(['customer_id' => $other]);
+    } elseif (str_starts_with($case, 'carried to another profile')) {
+        $third = (string) Str::uuid7();
+        DB::table('customers')->insert(['id' => $third, 'tenant_id' => $s['tenant'], 'created_source' => 'telegram', 'language' => 'en']);
+        if (str_contains($case, 'two decisions')) {
+            $flags->set($s['customer'], '[FIXTURE] landed again', 'ai', null, ['message_id' => $message, 'conversation_id' => $s['conversation']->identifier(), 'decision_id' => (string) Str::uuid7()]);
+        }
+        $flags->carry($s['customer'], $third, $staff, 'unlink');
+        $flags->clear($third, '[FIXTURE] not at risk', $staff);
+        DB::table('conversations')->where('id', $s['conversation']->identifier())->update(['customer_id' => $other]);
+    } elseif ($case === 'cleared, then merged into a flagged profile, and the chat still names the old one') {
+        $flags->clear($s['customer'], '[FIXTURE] not at risk', $staff);
+        $flags->set($other, '[FIXTURE] at risk', 'staff', $staff);
+        DB::table('customers')->where('id', $s['customer'])->update(['merged_into_id' => $other]);
+    } else {
+        DB::table('conversations')->where('id', $s['conversation']->identifier())->update(['customer_id' => $other]);
+    }
+
+    expect(app(RgLanding::class)->of($decision, $s['conversation']->identifier()))->toBe(['flag' => true, 'ticket' => $settled]);
+})->with([
+    ['nobody cleared it', false],
+    ['an older flag was cleared before the decision', false],
+    ['the same, on the profile that had the chat', false],
+    ['cleared before the chat went to another profile', true],
+    ['the person cleared had a flag of their own', false],
+    ['carried to another profile, cleared there, and the chat went on to a third one', true],
+    ['carried to another profile after two decisions, cleared there', true],
+    ['cleared, and flagged again', false],
+    ['cleared, then merged into a flagged profile, and the chat still names the old one', false],
+]);
 
 it('a chat whose ticket slot names a ticket that has ended is not left waiting in silence', function (): void {
     $s = rgLandsScene();
@@ -647,21 +706,33 @@ it('a real deadlock with another session: the step runs again by itself and land
     $tries = 0;
 
     try {
-        // The other session holds the chat, waits until the override waits for it, and then asks
-        // for the row the override holds: neither can go on, the database ends one of them.
+        // The other session holds the chat and then waits for the row that the override holds. PostgreSQL looks
+        // for a deadlock ONCE per wait, after deadlock_timeout. The override asks for the chat only when the
+        // other session has had its look, so the override is the one that finds the circle and is ended,
+        // however slow the machine is.
         rgLandsProcesses($s['tenant'], [static function (string $dir) use ($s, $step): void {
             DB::connection('pgsql')->transaction(static function () use ($s, $step, $dir): void {
                 DB::select('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [$s['conversation']->identifier()]);
                 touch("{$dir}/holds");
-                rgLandsUntil(static fn (): bool => DB::selectOne('SELECT 1 AS w FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid)) LIMIT 1') !== null, 'the override to wait');
+                rgLandsUntil(static fn (): bool => file_exists("{$dir}/your-turn"), 'the override to hold its row');
                 $step === 'the flag'
                     ? DB::select('SELECT id FROM customers WHERE id = ? FOR UPDATE', [$s['customer']])
                     : DB::select("SELECT 1 FROM tenant_sequences WHERE tenant_id = ? AND name = 'ticket_number' FOR UPDATE", [$s['tenant']]);
             });
         }], static function (string $dir) use ($s, $decision, $message, $step, &$tries): void {
             rgLandsUntil(static fn (): bool => file_exists("{$dir}/holds"), 'the other session');
-            DB::connection('pgsql')->beforeExecuting(static function (string $query) use ($step, &$tries): void {
-                $tries += (int) (preg_match($step === 'the flag' ? '/^\s*INSERT INTO rg_flag_history/i' : '/^\s*UPDATE tenant_sequences/i', $query) === 1);
+            $holds = $met = false;
+            DB::connection('pgsql')->beforeExecuting(static function (string $query) use ($dir, $step, &$tries, &$holds, &$met): void {
+                if ($holds && ! $met) {
+                    $met = true;
+                    touch("{$dir}/your-turn");
+                    rgLandsUntil(static fn (): bool => DB::selectOne("SELECT 1 AS w FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid))
+                        AND l.waitstart < clock_timestamp() - 2 * current_setting('deadlock_timeout')::interval LIMIT 1") !== null, 'the other session to have had its look');
+                }
+                if (preg_match($step === 'the flag' ? '/^\s*INSERT INTO rg_flag_history/i' : '/^\s*UPDATE tenant_sequences/i', $query) === 1) {
+                    $tries++;
+                    $holds = true;   // from the next query on
+                }
             });
             rgLandsExecute($s, $decision, $message);
         });
@@ -673,6 +744,149 @@ it('a real deadlock with another session: the step runs again by itself and land
         rgLandsClean($s['tenant']);
     }
 })->with(['the flag', 'the ticket']);
+
+/** The chat account behind the conversation of the scene. */
+function rgLandsAccount(array $s): string
+{
+    DB::table('customer_identities')->insert([
+        'id' => $id = (string) Str::uuid7(), 'tenant_id' => $s['tenant'], 'customer_id' => $s['customer'], 'type' => 'telegram', 'source' => 'channel_auto',
+        'channel' => $s['conversation']->channel, 'external_user_id' => $s['conversation']->external_chat_id, 'value' => $s['conversation']->external_chat_id,
+    ]);
+
+    return $id;
+}
+
+it('a merge of two customers runs at the moment of the ticket: the ticket is made', function (): void {
+    $s = rgLandsScene();
+    ['message' => $message] = rgLandsMessage($s);
+    $decision = rgLandsDecision($s, $message);
+    app(RgFlagService::class)->set($s['customer'], '[FIXTURE] landed', 'ai', null, ['message_id' => $message, 'conversation_id' => $s['conversation']->identifier(), 'decision_id' => $decision]);
+    $survivor = (string) Str::uuid7();
+    DB::table('customers')->insert(['id' => $survivor, 'tenant_id' => $s['tenant'], 'created_source' => 'telegram', 'language' => 'en']);
+    $staff = ticketActor(['customers.merge'])->identifier();
+    commitFixtures();
+
+    try {
+        rgLandsProcesses($s['tenant'], [static function (string $dir) use ($s, $survivor, $staff): void {
+            app(App\Domain\Customers\Merge\CustomerMerge::class)->execute($survivor, $s['customer'], [], '[FIXTURE] the same person', $staff, static function (string $step) use ($dir): void {
+                if ($step === 'conversations') {
+                    touch("{$dir}/chats-moved");
+                    rgLandsUntil(static fn (): bool => file_exists("{$dir}/done") || rgLandsSomebodyWaitsForMe(), 'the override');
+                }
+            });
+        }], static function (string $dir) use ($s, $decision, $message): void {
+            rgLandsUntil(static fn (): bool => file_exists("{$dir}/chats-moved"), 'the merge');
+            rgLandsExecute($s, $decision, $message);
+            touch("{$dir}/done");
+        });
+
+        expect(rgLandsState($s)['rg_tickets'])->toBe(1)
+            ->and((bool) DB::table('customers')->where('id', $survivor)->value('rg_flag'))->toBeTrue();
+    } finally {
+        DB::purge('pgsql');
+        rgLandsClean($s['tenant']);
+    }
+});
+
+it('the chat goes to another profile at the moment of the flag or of the ticket: the flag, the ticket and its decision name the profile that has the chat', function (string $act, string $moment, string $step): void {
+    $s = rgLandsScene();
+    $identity = rgLandsAccount($s);
+    $staff = ticketActor(['customers.merge'])->identifier();
+    ['message' => $message] = rgLandsMessage($s);
+    $decision = rgLandsDecision($s, $message);
+    $snapshot = null;
+    if ($act === 'the undo of a merge') {
+        $survivor = (string) Str::uuid7();
+        DB::table('customers')->insert(['id' => $survivor, 'tenant_id' => $s['tenant'], 'created_source' => 'telegram', 'language' => 'en']);
+        $snapshot = app(App\Domain\Customers\Merge\CustomerMerge::class)->execute($survivor, $s['customer'], [], '[FIXTURE] the same person', $staff);
+    }
+    $before = (string) DB::table('conversations')->where('id', $s['conversation']->identifier())->value('customer_id');
+    if ($step === 'the ticket') {
+        app(RgFlagService::class)->set($before, '[FIXTURE] landed', 'ai', null, ['message_id' => $message, 'conversation_id' => $s['conversation']->identifier(), 'decision_id' => $decision]);
+    }
+    commitFixtures();
+
+    try {
+        rgLandsProcesses($s['tenant'], [static function (string $dir) use ($identity, $staff, $snapshot, $moment): void {
+            if ($moment === 'saved after the override has looked') {
+                rgLandsUntil(static fn (): bool => file_exists("{$dir}/looked"), 'the override to look');
+            } else {
+                DB::connection('pgsql')->beforeExecuting(static function (string $query) use ($dir): void {
+                    if (preg_match('/^\s*insert into "?audit_log/i', $query) === 1 && ! file_exists("{$dir}/moved")) {
+                        touch("{$dir}/moved");
+                        rgLandsUntil(static fn (): bool => rgLandsSomebodyWaitsForMe(), 'the override to wait');
+                    }
+                });
+            }
+            $snapshot === null
+                ? app(App\Domain\Customers\Identity\UnlinkIdentity::class)->unlink($identity, '[FIXTURE] another person', $staff)
+                : app(App\Domain\Customers\Merge\UnmergeCustomer::class)->undo($snapshot, '[FIXTURE] another person', $staff);
+            touch("{$dir}/saved");
+        }], static function (string $dir) use ($s, $decision, $message, $moment, $step): void {
+            if ($moment === 'saved after the override has looked') {
+                // This query comes after the first look at the chat.
+                $next = $step === 'the flag' ? 'from "customers"' : 'UPDATE tenant_sequences';
+                $looked = false;
+                DB::connection('pgsql')->beforeExecuting(static function (string $query) use ($dir, $next, &$looked): void {
+                    if (! $looked && str_contains($query, $next)) {
+                        $looked = true;
+                        touch("{$dir}/looked");
+                        rgLandsUntil(static fn (): bool => file_exists("{$dir}/saved"), 'the other act');
+                    }
+                });
+            } else {
+                rgLandsUntil(static fn (): bool => file_exists("{$dir}/moved"), 'the other act');
+            }
+            rgLandsExecute($s, $decision, $message);
+        });
+
+        $owner = (string) DB::table('conversations')->where('id', $s['conversation']->identifier())->value('customer_id');
+        expect($owner)->not->toBe($before)
+            ->and((bool) DB::table('customers')->where('id', $owner)->value('rg_flag'))->toBeTrue()
+            ->and(rgLandsState(['customer' => $owner] + $s))->toBe($step === 'the flag' ? RG_LANDS_ALL_ONCE : array_replace(RG_LANDS_ALL_ONCE, ['templates' => 0, 'flag_events' => 2, 'rg_events' => 0]))
+            ->and(DB::table('tickets')->where('idempotency_key', 'rg:'.$decision)->value('customer_id'))->toBe($owner)
+            ->and(DB::table('ai_decisions')->where('conversation_id', $s['conversation']->identifier())->where('action', 'handoff')->value('customer_id'))->toBe($owner);
+    } finally {
+        DB::purge('pgsql');
+        rgLandsClean($s['tenant']);
+    }
+})->with(['an unlink', 'the undo of a merge'])->with(['saved after the override has looked', 'not saved yet when the override looks'])->with(['the flag', 'the ticket']);
+
+it('an unlink that has the chat and wants the profile next is not held up by the ticket step: no deadlock', function (): void {
+    $s = rgLandsScene();
+    $identity = rgLandsAccount($s);
+    $staff = ticketActor(['customers.merge'])->identifier();
+    ['message' => $message] = rgLandsMessage($s);
+    $decision = rgLandsDecision($s, $message);
+    app(RgFlagService::class)->set($s['customer'], '[FIXTURE] landed', 'ai', null, ['message_id' => $message, 'conversation_id' => $s['conversation']->identifier(), 'decision_id' => $decision]);
+    commitFixtures();
+    $tries = 0;
+
+    try {
+        rgLandsProcesses($s['tenant'], [static function (string $dir) use ($identity, $staff): void {
+            DB::connection('pgsql')->beforeExecuting(static function (string $query) use ($dir): void {
+                if (preg_match('/^\s*update "tickets"/i', $query) === 1 && ! file_exists("{$dir}/has-the-chat")) {
+                    touch("{$dir}/has-the-chat");
+                    rgLandsUntil(static fn (): bool => rgLandsSomebodyWaitsForMe(), 'the override to wait');
+                }
+            });
+            app(App\Domain\Customers\Identity\UnlinkIdentity::class)->unlink($identity, '[FIXTURE] another person', $staff);
+        }], static function (string $dir) use ($s, $decision, $message, &$tries): void {
+            rgLandsUntil(static fn (): bool => file_exists("{$dir}/has-the-chat"), 'the unlink');
+            DB::connection('pgsql')->beforeExecuting(static function (string $query) use (&$tries): void {
+                $tries += (int) str_contains($query, 'UPDATE tenant_sequences');
+            });
+            rgLandsExecute($s, $decision, $message);
+        });
+
+        $owner = DB::table('conversations')->where('id', $s['conversation']->identifier())->value('customer_id');
+        expect($tries)->toBe(1)->and($owner)->not->toBe($s['customer'])
+            ->and(DB::table('tickets')->where('idempotency_key', 'rg:'.$decision)->value('customer_id'))->toBe($owner);
+    } finally {
+        DB::purge('pgsql');
+        rgLandsClean($s['tenant']);
+    }
+});
 
 it('five processes in the same moment: one flag, one template, one ticket, and no process reports a fault', function (string $who): void {
     $s = rgLandsScene();

@@ -130,23 +130,38 @@ final class RgOverride
         DB::select('SELECT pg_advisory_xact_lock(?, hashtext(?))', [self::LOCK_NAMESPACE, $decisionId]);
     }
 
-    /** @return array{Conversation, string, ?string} the conversation, its customer, its endpoint */
-    private function subject(string $conversationId): array
+    private function endpointOf(Conversation $conversation): ?string
     {
-        $conversation = Conversation::query()->findOrFail($conversationId);
-        $customerId = $conversation->getAttribute('customer_id');
-        if (! is_string($customerId)) {
-            throw new \RuntimeException('conversation without a customer — the RG override cannot flag nobody');
-        }
         $endpointRef = $conversation->getAttribute('channel_ref_id');
 
-        return [$conversation, $customerId, is_string($endpointRef) ? $endpointRef : null];
+        return is_string($endpointRef) ? $endpointRef : null;
+    }
+
+    /**
+     * Whose chat is it? An unlink, a merge or its undo can give it to another profile at any moment. So the
+     * profile is locked first, and the chat is read again after that. An unlink or an undo that was quicker
+     * is seen then; one that comes later has to wait for this lock, and takes the flag along
+     * (RgFlagService::carry). A merge takes the flag along too, at its end.
+     */
+    private function lockOwner(Conversation $conversation): string
+    {
+        do {
+            $customerId = $conversation->getAttribute('customer_id');
+            if (! is_string($customerId)) {
+                throw new \RuntimeException('conversation without a customer — the RG override cannot flag nobody');
+            }
+            $this->flags->lockLive($customerId);
+            $conversation->refresh();
+        } while ($conversation->getAttribute('customer_id') !== $customerId);
+
+        return $customerId;
     }
 
     private function flagAndTell(string $classificationDecisionId, string $conversationId, string $messageId, string $language, float $rgRisk): void
     {
-        [$conversation, $customerId, $endpointRef] = $this->subject($conversationId);
-        $threshold = $this->thresholds->value('rg_min', $endpointRef);
+        $conversation = Conversation::query()->findOrFail($conversationId);
+        $customerId = $this->lockOwner($conversation);
+        $threshold = $this->thresholds->value('rg_min', $this->endpointOf($conversation));
 
         // The flag through Doc 08's door — excerpt MANDATORY, actor NULL.
         $historyId = $this->flags->set(
@@ -179,7 +194,7 @@ final class RgOverride
     /** @param  array<string, mixed>  $classification */
     private function handOver(string $classificationDecisionId, string $conversationId, string $messageId, string $language, array $classification, float $rgRisk): void
     {
-        [$conversation, $customerId, $endpointRef] = $this->subject($conversationId);
+        $conversation = Conversation::query()->findOrFail($conversationId);
         // The specialist reads what really happened: the packet can never be corrected (T-05).
         $told = DB::table('messages')->where('conversation_id', $conversationId)
             ->where('client_idempotency_key', RgLanding::TEMPLATE_KEY.$classificationDecisionId)
@@ -214,9 +229,9 @@ final class RgOverride
             layerHashes: ['immutable' => ImmutableLayer::hash()],
             conversationId: $conversationId,
             ticketId: $ticket->identifier(),
-            customerId: $customerId,
+            customerId: $ticket->customer_id,   // the ticket's door locked the chat and read its owner again
             messageId: $messageId,
-            endpointRef: $endpointRef,
+            endpointRef: $this->endpointOf($conversation),
             language: $language,
             intent: 'rg_risk',
             confidence: $rgRisk,
