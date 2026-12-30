@@ -110,27 +110,17 @@ final class RgFlagService
         }
 
         return DB::transaction(function () use ($customerId, $reason, $actorId): ?string {
-            $live = $this->lockLive($customerId);
+            // The decision is about the person: it also covers the flags of the profiles merged into this
+            // one, so none of them comes back when a merge is undone.
+            [$live, $merged] = $this->lockPerson($customerId);
             if (! $live->rg_flag) {
                 return null;
             }
             $customerId = $live->id;
 
-            // The decision is about the person: it also covers the flags of the profiles merged into this
-            // one, so none of them comes back when a merge is undone.
-            /** @var list<object{id: string}> $merged */
-            $merged = DB::select(
-                'WITH RECURSIVE below AS (
-                     SELECT id, rg_flag FROM customers WHERE merged_into_id = ?
-                     UNION
-                     SELECT c.id, c.rg_flag FROM customers c JOIN below b ON c.merged_into_id = b.id
-                 )
-                 SELECT id FROM below WHERE rg_flag ORDER BY id',
-                [$customerId],
-            );
             $historyId = $this->writeClear($customerId, $reason, $actorId);
             foreach ($merged as $profile) {
-                $this->writeClear($profile->id, $reason, $actorId, ['via' => 'merge', 'from_customer_id' => $customerId, 'from_history_id' => $historyId]);
+                $this->writeClear($profile, $reason, $actorId, ['via' => 'merge', 'from_customer_id' => $customerId, 'from_history_id' => $historyId]);
             }
 
             return $historyId;
@@ -197,8 +187,9 @@ final class RgFlagService
 
     /**
      * Merged away in the meantime (a page still open, a merge that just finished)? The person is the
-     * survivor now. The way there is read without locks: clear() and an undo lock the survivor first and
-     * the merged profile after it, so holding the merged one while waiting would block both.
+     * survivor now, and only the survivor is locked. The way there is read without locks: who needs several
+     * profiles (a merge, an undo, clear()) locks them by id, so holding the merged one while waiting for the
+     * survivor could block both.
      *
      * While we wait for the lock, a merge or an undo can end. So the way is read again with the lock held,
      * from the profile that was asked for.
@@ -216,6 +207,40 @@ final class RgFlagService
         } while (($live = $this->liveId($customerId)) !== $asked);
 
         return $row;
+    }
+
+    /**
+     * The survivor and the flagged profiles merged into it, locked in one step by id, like a merge and an
+     * undo do it (ADR 0044). Read again with the locks held: a merge or an undo can have ended meanwhile.
+     *
+     * @return array{object{id: string, rg_flag: bool, rg_flag_reason: ?string}, list<string>}
+     */
+    private function lockPerson(string $customerId): array
+    {
+        $live = $this->liveId($customerId);
+        do {
+            [$asked, $merged] = [$live, $this->flaggedBelow($live)];
+            DB::table('customers')->whereIn('id', [$asked, ...$merged])->orderBy('id')->lock('for no key update')->pluck('id');
+        } while (($live = $this->liveId($customerId)) !== $asked || $this->flaggedBelow($live) !== $merged);
+
+        return [$this->lock($live), $merged];
+    }
+
+    /** @return list<string> */
+    private function flaggedBelow(string $customerId): array
+    {
+        /** @var list<object{id: string}> $rows */
+        $rows = DB::select(
+            'WITH RECURSIVE below AS (
+                 SELECT id, rg_flag FROM customers WHERE merged_into_id = ?
+                 UNION
+                 SELECT c.id, c.rg_flag FROM customers c JOIN below b ON c.merged_into_id = b.id
+             )
+             SELECT id FROM below WHERE rg_flag ORDER BY id',
+            [$customerId],
+        );
+
+        return array_column($rows, 'id');
     }
 
     private function liveId(string $customerId): string

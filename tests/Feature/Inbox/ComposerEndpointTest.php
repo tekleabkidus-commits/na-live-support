@@ -417,6 +417,123 @@ it('Doc 06 EC-08 with "and resolve": the ticket that is opened again is the one 
     expect($seen())->toBe([['resolved', 1], ['resolved', 0]]);
 });
 
+/** One chat: $own is the agent's, $outside is nobody's and newer; the agent sees their own tickets only. */
+function chatWithATicketOutsideTheScope(string $own, string $outside): array
+{
+    [$tenant, $tenantId, $conversation, $mine, $actor] = composerScene();
+    $actor = inboxScopedActor('All', 'S11 Own Scope');
+    grantPermissions($actor, ['tickets.view', 'conversations.view', 'tickets.reply', 'tickets.status.change', 'tickets.reopen', 'tickets.assign_self'], 'S11 Own Scope Role');
+    $other = secondLiveTicket($tenantId, $conversation);
+    $mine->forceFill(['assignee_id' => $actor->identifier(), 'status' => $own])->save();
+    $other->forceFill(['status' => $outside])->save();
+    $live = collect([$mine, $other])->first(fn (App\Models\Ticket $ticket): bool => $ticket->status === 'open');
+    $conversation->forceFill(['open_ticket_id' => $live?->identifier()])->save();
+    foreach ([$mine, $other] as $ticket) {
+        app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($ticket->identifier());
+    }
+    $actor->role()->first()?->forceFill(['scopes' => ['tickets' => 'Own', 'conversations' => 'All', 'customers' => 'All', 'reports' => 'All']])->save();
+    app(App\Support\Rbac\CapabilityCacheInvalidator::class)->forgetUser($actor);
+    activateTenant($tenant);
+
+    return [$tenant, $conversation, $mine, $other, $actor];
+}
+
+/** What a reply did to a ticket, and whether anything about it was written. */
+function ticketTraces(App\Models\Tenant $tenant, App\Models\Ticket $ticket): array
+{
+    return asTenant($tenant, fn (): array => [
+        $ticket->refresh()->status, $ticket->assignee_id, $ticket->reopened_count,
+        DB::table('outbox')->where('payload->ticket_id', $ticket->identifier())->count(),
+        DB::table('audit_log')->where('entity_id', $ticket->identifier())->count(),
+    ]);
+}
+
+it('C-10: a plain reply touches and names no ticket outside the scope, whatever the own one is — the reply is sent', function (string $own): void {
+    [$tenant, $conversation, , $other, $actor] = chatWithATicketOutsideTheScope($own, 'open');
+    $before = ticketTraces($tenant, $other);
+
+    $lines = 0;
+    Log::listen(function (Illuminate\Log\Events\MessageLogged $line) use (&$lines): void {
+        $lines += ($line->context['metric'] ?? null) === 'security.cross_tenant_probe' ? 1 : 0;
+    });
+    foreach ([[], ['ticket_id' => $other->identifier()]] as $named) {
+        $answer = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'A plain reply.', ...$named])
+            ->assertStatus(201)->assertJsonPath('implicit_claim', false)->assertJsonPath('transition', null);
+        expect((string) $answer->getContent())->not->toContain($other->identifier())->not->toContain((string) $other->number);
+        activateTenant($tenant);
+    }
+    Event::forget(Illuminate\Log\Events\MessageLogged::class);
+    // A ticket that is named and cannot be found is counted, as in the other doors.
+    expect($lines)->toBe(1)
+        ->and(ticketTraces($tenant, $other))->toBe($before);
+})->with(['open', 'resolved', 'closed']);
+
+it('Doc 06 EC-08: when no ticket of the chat is live, the question and the reopening are about the ticket inside the scope', function (): void {
+    [$tenant, $conversation, $mine, $other, $actor] = chatWithATicketOutsideTheScope('resolved', 'resolved');
+    $before = ticketTraces($tenant, $other);
+
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'One more thing.'])->assertStatus(409);
+    activateTenant($tenant);
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'One more thing.', 'confirm_reopen' => true])->assertStatus(201);
+
+    expect(ticketTraces($tenant, $other))->toBe($before)
+        ->and(ticketTraces($tenant, $mine)[0])->toBe('open');
+});
+
+it('Doc 06 EC-08: a ticket that comes alive while the agent answers the question - the reply is sent, and nothing is said about that ticket', function (): void {
+    [$tenant, $conversation, $mine, $other, $actor] = chatWithATicketOutsideTheScope('resolved', 'resolved');
+    $moved = false;
+    DB::listen(function ($query) use ($conversation, $other, &$moved): void {
+        // Between the look at the chat's tickets and the reopening.
+        if (! $moved && str_contains($query->sql, 'select exists') && str_contains($query->sql, '"tickets"')) {
+            $moved = true;
+            $conversation->forceFill(['open_ticket_id' => $other->identifier()])->save();
+        }
+    });
+
+    $answer = composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'One more thing.', 'confirm_reopen' => true])->assertStatus(201);
+
+    expect($moved)->toBeTrue()
+        ->and((string) $answer->getContent())->not->toContain($other->identifier())
+        ->and(ticketTraces($tenant, $mine)[0])->toBe('resolved')
+        ->and(ticketTraces($tenant, $other)[0])->toBe('resolved');
+});
+
+it('Doc 06 EC-08: a resolved ticket outside the scope asks nothing when the own one is closed', function (): void {
+    [$tenant, $conversation, , $other, $actor] = chatWithATicketOutsideTheScope('closed', 'resolved');
+    $before = ticketTraces($tenant, $other);
+
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'A plain reply.'])->assertStatus(201);
+
+    expect(ticketTraces($tenant, $other))->toBe($before);
+});
+
+it('ADR 0045: with a ticket on the page that is not live, a plain reply claims nothing, also not the live one without an owner', function (string $status): void {
+    [$tenant, $tenantId, $conversation, $shown] = composerScene($status);
+    $actor = inboxScopedActor('All', 'S11 Page Claimer');
+    grantPermissions($actor, ['tickets.view', 'conversations.view', 'tickets.reply', 'tickets.assign_self'], 'S11 Page Claimer Role');
+    $live = secondLiveTicket($tenantId, $conversation);
+    activateTenant($tenant);
+
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'One word more.', 'ticket_id' => $shown->identifier()])
+        ->assertStatus(201)->assertJsonPath('implicit_claim', false);
+
+    expect(asTenant($tenant, fn (): array => [$shown->refresh()->status, $shown->assignee_id, $live->refresh()->assignee_id]))->toBe([$status, null, null]);
+})->with(['resolved', 'closed']);
+
+it('Doc 06 FR-05: a plain reply claims the ticket on the page, not the newer one of the same chat', function (): void {
+    [$tenant, $tenantId, $conversation, $older] = composerScene();
+    $actor = inboxScopedActor('All', 'S11 Page Claimer');
+    grantPermissions($actor, ['tickets.view', 'conversations.view', 'tickets.reply', 'tickets.assign_self'], 'S11 Page Claimer Role');
+    $newer = secondLiveTicket($tenantId, $conversation);
+    activateTenant($tenant);
+
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'On it.', 'ticket_id' => $older->identifier()])
+        ->assertStatus(201)->assertJsonPath('implicit_claim', true);
+
+    expect(asTenant($tenant, fn (): array => [$older->refresh()->assignee_id, $newer->refresh()->assignee_id]))->toBe([$actor->identifier(), null]);
+});
+
 it('the status door knows a ticket whose list row is not written yet, as the panel does', function (bool $named): void {
     [$tenant, $tenantId, $conversation, $older, $actor] = composerScene('closed');
     $newer = secondLiveTicket($tenantId, $conversation, listed: false);

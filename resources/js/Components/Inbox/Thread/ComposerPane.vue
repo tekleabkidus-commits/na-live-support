@@ -1108,7 +1108,7 @@ async function send(
     const sendMode = fixed !== null ? 'reply' : mode.value;
     const text = fixed ?? body.value;
     const artifact = aiArtifactId.value;
-    const ticketId = then === null ? null : about;
+    const ticketId = about; // ADR 0045: also a plain reply says which ticket the page shows
     inFlight = { text, intact: body.value.startsWith(text) };
     if (sendMode === 'reply') {
         flying = text;
@@ -1212,7 +1212,8 @@ async function send(
                 ...supersedesField(series.previousKeys),
                 ...(sendMode === 'reply'
                     ? {
-                          ...(then ? { then, ticket_id: ticketId } : {}),
+                          ...(then ? { then } : {}),
+                          ...(ticketId !== null ? { ticket_id: ticketId } : {}),
                           ...(confirmReopen ? { confirm_reopen: true } : {}),
                           // S09 step 12 (countersigned packet): the Copilot artifact this body
                           // came from — FR-15's original-in-metadata + FR-16's verdict ride the
