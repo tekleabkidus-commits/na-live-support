@@ -26,6 +26,8 @@ require_once __DIR__.'/PipelineSupport.php';
 it('ticket.resolved → one queued row through the door; a re-drive of the SAME event lands nothing more (C-09 by causation — the FS-02 shape)', function (): void {
     $scene = smsPipeScene();
     Queue::fake();
+    // The event says "resolved", so the ticket is: the consumer asks the row.
+    app(App\Domain\Tickets\Transitions\TicketTransitionService::class)->transition(App\Models\Ticket::query()->findOrFail($scene['ticket']->identifier()), App\Domain\Tickets\Transitions\TicketStatus::Resolved, App\Domain\Tickets\Transitions\TransitionContext::system('fixture_resolved'));
     $eventId = inboxSeedEvent('ticket.resolved', [
         'tenant_id' => $scene['tenant']->identifier(),
         'ticket_id' => $scene['ticket']->identifier(),
@@ -156,4 +158,43 @@ it('customer.rg_flag.set skips held non-essential rows as rg_flagged; customer.r
     (new RgFlagSmsSuppression($cleared))->handle();
     expect((string) DB::table('sms_messages')->where('id', $announcement->smsMessageId)->value('state'))->toBe('skipped', 'nothing revived — the guard runs live at send anyway');
     expect(json_encode(end($records), JSON_THROW_ON_ERROR))->toContain('nothing revived');
+});
+
+it('ticket.resolved carried out after a reopen sends nothing: no SMS says "resolved" about an open ticket; resolved again, it is sent once', function (): void {
+    $scene = smsPipeScene();
+    Queue::fake();
+    $move = function (App\Domain\Tickets\Transitions\TicketStatus $to) use ($scene): void {
+        app(App\Domain\Tickets\Transitions\TicketTransitionService::class)->transition(App\Models\Ticket::query()->findOrFail($scene['ticket']->identifier()), $to, App\Domain\Tickets\Transitions\TransitionContext::system('fixture_late_event'));
+    };
+    $move(App\Domain\Tickets\Transitions\TicketStatus::Resolved);
+    $late = new TicketResolvedSms(relayOutboxRow('ticket.resolved'));
+    firstTryFails($late);
+    $move(App\Domain\Tickets\Transitions\TicketStatus::Open);
+
+    Illuminate\Support\Facades\Log::spy();
+    secondTryRuns($late);
+    expect(DB::table('sms_messages')->count())->toBe(0, 'the customer reads "resolved" while the ticket is open again');
+    Illuminate\Support\Facades\Log::shouldHaveReceived('info')->once()->withArgs(fn (string $line, array $context = []): bool => $line === 'outbox.event_overtaken'
+        && $context === ['event_id' => $late->eventId, 'event' => 'ticket.resolved', 'consumer' => 'TicketResolvedSms', 'ticket_id' => $scene['ticket']->identifier()]);
+
+    $move(App\Domain\Tickets\Transitions\TicketStatus::Resolved);
+    $move(App\Domain\Tickets\Transitions\TicketStatus::Closed);   // closed is resolved and over: the news is still true
+    secondTryRuns(new TicketResolvedSms(relayOutboxRow('ticket.resolved')));
+    secondTryRuns($late);
+    expect(DB::table('sms_messages')->where('event', 'ticket_resolved')->where('state', 'queued')->count())->toBe(1);
+});
+
+it('ticket.resolved carried out after a reopen and a merge sends nothing: "closed" by a merge is not resolved', function (): void {
+    $scene = smsPipeScene();
+    Queue::fake();
+    $ticket = fn (): App\Models\Ticket => App\Models\Ticket::query()->findOrFail($scene['ticket']->identifier());
+    foreach ([App\Domain\Tickets\Transitions\TicketStatus::Resolved, App\Domain\Tickets\Transitions\TicketStatus::Open] as $status) {
+        app(App\Domain\Tickets\Transitions\TicketTransitionService::class)->transition($ticket(), $status, App\Domain\Tickets\Transitions\TransitionContext::system('fixture_late_event'));
+    }
+    [$target] = inboxTicketRow($scene['tenant']->identifier(), anotherConversation($scene['tenant']->identifier(), 'merge-', $ticket()->customer_id), 'open');
+    app(App\Domain\Tickets\Merge\MergeTickets::class)->merge([$ticket()], App\Models\Ticket::query()->findOrFail($target->identifier()), ticketActor(['tickets.merge', 'tickets.view'], 'Fixture Merger'));
+    expect($ticket()->status()->value)->toBe('closed');
+
+    secondTryRuns(new TicketResolvedSms(relayOutboxRow('ticket.resolved')));
+    expect(DB::table('sms_messages')->count())->toBe(0);
 });

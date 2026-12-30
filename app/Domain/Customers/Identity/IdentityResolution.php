@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Customers\Identity;
 
 use App\Domain\Conversations\Adapters\InboundSender;
+use App\Domain\Customers\Profile\DisplayName;
 use App\Models\Customer;
 use App\Models\CustomerIdentity;
 use App\Support\Events\EventPublisher;
@@ -85,12 +86,51 @@ final class IdentityResolution
      * with {old, changed_at} history appended on a username change (Doc 05
      * EC-05's forward-rename; search matches the history at step 8). Runs
      * only when something actually changed — the hot path stays one SELECT.
+     *
+     * A change is decided again on the locked row: another message of the same
+     * chat may have brought a name since it was read. When the name that people
+     * see is another one now, the customer search has to know it.
      */
     private function refreshChannelDisplay(CustomerIdentity $identity, InboundSender $sender): void
     {
         $raw = $identity->getRawOriginal('metadata');
+        if ($this->changed(is_string($raw) ? $raw : null, $identity->value, $sender) === null) {
+            return;
+        }
+
+        DB::transaction(function () use ($identity, $sender): void {
+            /** @var object{customer_id: string, metadata: ?string}|null $row */
+            $row = DB::table('customer_identities')->where('id', $identity->identifier())->lock('for no key update')->first(['customer_id', 'metadata']);
+            $metadata = $row === null ? null : $this->changed($row->metadata, $identity->value, $sender);
+            if ($row === null || $metadata === null) {
+                return;
+            }
+            $json = (string) json_encode($metadata);
+            DB::table('customer_identities')->where('id', $identity->identifier())->update(['metadata' => $json, 'updated_at' => now()]);
+
+            if ($this->nameIn($row->metadata, $identity->value) !== $this->nameIn($json, $identity->value)) {
+                $this->events->publish('customer.updated', [
+                    'tenant_id' => $this->context->tenantId(), 'customer_id' => $row->customer_id, 'changed' => ['display_name'],
+                ]);
+            }
+        });
+    }
+
+    private function nameIn(?string $metadata, ?string $value): ?string
+    {
+        return DisplayName::derive(null, [DisplayName::factsFromMetadata($metadata, $value)]);
+    }
+
+    /** @return array<string, mixed>|null what the metadata becomes with this message; null = it stays */
+    private function changed(?string $raw, ?string $value, InboundSender $sender): ?array
+    {
         /** @var array<string, mixed> $metadata */
-        $metadata = (array) json_decode(is_string($raw) ? $raw : '{}', true);
+        $metadata = (array) json_decode($raw ?? '{}', true);
+
+        // What somebody else's message says about a person fills an empty name and replaces none (Doc 05 FR-11).
+        if (! $sender->selfReported) {
+            $sender = $this->onlyWhatIsMissing($sender, $value, $metadata);
+        }
 
         $dirty = false;
         $known = isset($metadata['username']) && is_string($metadata['username']) ? $metadata['username'] : null;
@@ -112,11 +152,21 @@ final class IdentityResolution
             $dirty = true;
         }
 
-        if ($dirty) {
-            DB::table('customer_identities')
-                ->where('id', $identity->identifier())
-                ->update(['metadata' => json_encode($metadata), 'updated_at' => now()]);
-        }
+        return $dirty ? $metadata : null;
+    }
+
+    /** @param  array<string, mixed>  $metadata */
+    private function onlyWhatIsMissing(InboundSender $sender, ?string $value, array $metadata): InboundSender
+    {
+        $facts = DisplayName::factsFromMetadata((string) json_encode($metadata), $value);
+        $display = $metadata['display'] ?? null;
+
+        return new InboundSender(
+            externalUserId: $sender->externalUserId,
+            display: $facts['display'] === null || ! is_string($display) ? $sender->display : $display,
+            username: $facts['username'] ?? $sender->username,
+            selfReported: false,
+        );
     }
 
     /**
@@ -197,6 +247,8 @@ final class IdentityResolution
         if (! $winner instanceof CustomerIdentity) {
             throw new RuntimeException('ON CONFLICT arbiter fired but no winner row is visible — investigate RLS context.');
         }
+
+        $this->refreshChannelDisplay($winner, $sender); // the winner may know less about the person than we do
 
         return new ResolutionResult($winner->customer_id, false);
     }

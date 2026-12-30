@@ -32,6 +32,7 @@ type PanelTicket = {
     merged_into_number?: number | string | null;
     origin_ticket_number?: number | string | null;
     final_survivor_number?: number | string | null;
+    final_survivor_id?: string | null;
     final_survivor_conversation_id?: string | null;
 };
 
@@ -60,7 +61,7 @@ const emit = defineEmits<{
     (e: 'open-split'): void;
     (e: 'open-unmerge'): void;
     // D12: the merged banner opens the FINAL survivor.
-    (e: 'open-survivor', conversationId: string): void;
+    (e: 'open-survivor', conversationId: string, ticketId: string | null): void;
 }>();
 
 // ── B9 state ────────────────────────────────────────────────────────────
@@ -227,9 +228,11 @@ async function post(to: string, pendingReason: string | null): Promise<void> {
                 'Content-Type': 'application/json',
                 'X-XSRF-TOKEN': props.xsrf(),
             },
-            body: JSON.stringify(
-                pendingReason === null ? { to } : { to, pending_reason: pendingReason },
-            ),
+            body: JSON.stringify({
+                to,
+                ticket_id: props.ticket?.id,
+                ...(pendingReason === null ? {} : { pending_reason: pendingReason }),
+            }),
         });
         if (response.ok) {
             const okBody = (await response.json().catch(() => null)) as {
@@ -407,7 +410,13 @@ const initials = computed(() => {
                 data-testid="merged-open-survivor"
                 class="mt-0.5 underline"
                 :style="{ color: 'var(--ds-text-secondary)' }"
-                @click="emit('open-survivor', ticket.final_survivor_conversation_id)"
+                @click="
+                    emit(
+                        'open-survivor',
+                        ticket.final_survivor_conversation_id,
+                        ticket.final_survivor_id ?? null,
+                    )
+                "
             >
                 {{
                     (t.open_survivor ?? '').replace(':number', String(ticket.final_survivor_number))

@@ -41,6 +41,17 @@ definition, and a new door must not be able to forget it.
    rows. Scope All has no condition: it keeps a flagged customer with no ticket. Below scope All the page says that it
    shows the viewer's scope. The weekly output (`WeeklyOutputs::rgPrecisionQueue()`) stays company-wide.
 
+## Added 2026-12-30: the AI decision log
+
+10. **One place for the rows of the AI decision log.** `App\Domain\Ai\DecisionLog\DecisionLogScope` holds both rules: the
+    tickets scope of the viewer (a row about a conversation or a ticket) and the responsible-gaming rule (Doc 08 BR-03):
+    without the key the whole case is absent, from the message that caused it to the end of its ticket. When that ticket
+    is merged, the case goes on in the ticket it was merged into (Doc 06 FR-20, EC-03). A sentiment alert names the
+    message that caused it, so it follows the same rule.
+    The list, its number, the simulation's list of changed outcomes and the supervisor alerts use it in their own query,
+    before any limit. The quality tabs and the article drafts use the second rule only: they are company-wide.
+11. **The search copy follows an unmerge.** `ticket.unmerged` writes a holder back, so the customer search indexer hears it.
+
 ## Not changed here
 
 `CustomerScope` itself and the directory.

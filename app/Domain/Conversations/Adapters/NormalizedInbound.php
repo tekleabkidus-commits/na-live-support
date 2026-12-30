@@ -24,6 +24,7 @@ final class NormalizedInbound
     /**
      * @param  list<InboundMedia>  $media
      * @param  array<string, mixed>  $channelMeta
+     * @param  ?InboundSender  $counterpart  the customer, when somebody else wrote (Doc 05 FR-11: the account owner on the phone)
      */
     public function __construct(
         public readonly string $externalChatId,
@@ -36,11 +37,18 @@ final class NormalizedInbound
         public readonly array $channelMeta,
         public readonly CarbonImmutable $occurredAt,
         public readonly string $dedupeKey,
+        public readonly ?InboundSender $counterpart = null,
     ) {
         if ($this->kind === MessageKind::Note) {
             throw new DomainException(
                 'a channel cannot originate an internal note (BR-01); adapters normalize customer and system kinds only.',
             );
         }
+    }
+
+    /** Whose chat this is (Doc 08 FR-07 is asked for this person). `sender` says who wrote. */
+    public function customer(): InboundSender
+    {
+        return $this->counterpart ?? $this->sender;
     }
 }

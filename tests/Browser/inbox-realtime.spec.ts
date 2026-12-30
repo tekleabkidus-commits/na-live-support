@@ -196,6 +196,20 @@ async function namelessConnection(browser: Browser, socketUrl: string): Promise<
     return page;
 }
 
+/**
+ * "Your rights changed, ask again" on a person's own channel, and nothing else in it: no word, no id of
+ * a customer, a conversation or a ticket. A new try of the close sends it once more.
+ */
+function onlyAskAgain(frame: string): boolean {
+    const { event, channel, data, ...more } = JSON.parse(frame) as Record<string, string>;
+    return (
+        event === 'access.changed' &&
+        /^private-tenant\.[0-9a-f-]{36}\.user\.[0-9a-f-]{36}$/.test(channel ?? '') &&
+        data === '{"v":1}' &&
+        Object.keys(more).length === 0
+    );
+}
+
 test.describe.configure({ timeout: 90_000 });
 
 test.beforeAll(() => {
@@ -263,6 +277,35 @@ test('NFR-02 / T-02: a new ticket, the next message, a reply, a note, a new owne
             await expect(bubble(page, `${text} ${chat}`)).toHaveCount(1);
         }
     }
+});
+
+test('Doc 04 FR-15: a reply that newer ones may pass says so in the open conversation by itself, and after a reload', async ({
+    browser,
+}) => {
+    const page = await signIn(browser, 'one');
+    const chat = newChat();
+    customersWrite([{ chat, text: `a question ${chat}` }]);
+    await openThread(page, `a question ${chat}`);
+
+    // It has failed for eleven minutes and its next try is an hour away. The worker of the lanes does the rest.
+    const at = (minutes: number): string => new Date(Date.now() + minutes * 60_000).toISOString();
+    inCompany(
+        COMPANY,
+        `$c = App\\Models\\Conversation::query()->where('external_chat_id', '${chat}')->firstOrFail();
+$m = App\\Models\\Message::query()->forceCreate(['conversation_id' => $c->identifier(), 'direction' => 'out', 'author_type' => 'agent', 'kind' => 'text', 'body' => 'a late answer ${chat}', 'delivery_state' => 'failed_retryable', 'delivery_error' => ['reason' => 'network_error', 'attempts' => 5, 'first_failed_at' => '${at(-11)}', 'next_attempt_at' => '${at(60)}']]);
+app(App\\Domain\\Conversations\\Outbound\\OutboundLanes::class)->push($c->identifier(), $m->identifier());`,
+    );
+
+    const note = bubble(page, `a late answer ${chat}`).locator('[data-role="set-aside"]');
+    const words =
+        'A stuck message was set aside so newer replies could send; it will keep retrying.';
+    await expect(note).toHaveText(words, ARRIVES);
+
+    // A reload opens the inbox without a conversation: open it again.
+    await openInbox(page);
+    await expect(note).toHaveCount(0);
+    await openThread(page, `a question ${chat}`);
+    await expect(note).toHaveText(words, ARRIVES);
 });
 
 test('T-03: two tickets that arrive together are counted as two', async ({ browser }) => {
@@ -458,7 +501,7 @@ test('SEC-01: an agent loses a right with the page open, while a nameless connec
     let socketUrl = '';
     boss.on('websocket', (socket) => (socketUrl = socket.url()));
     await openInbox(boss);
-    await namelessConnection(browser, socketUrl);
+    const nameless = await namelessConnection(browser, socketUrl);
 
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
@@ -496,6 +539,10 @@ test('SEC-01: an agent loses a right with the page open, while a nameless connec
     await listening(page);
     expect((await live(page))?.channels.filter((c) => c.includes('.conversation.'))).toEqual([]);
 
+    // The proof with the nameless connection is done: the thread is gone although it blocked the close.
+    // Without it the next try of the close works, and no try is left to fall into a later test.
+    await nameless.context().close();
+
     // Life goes on for the others; NOTHING of it reaches this browser.
     frames.length = 0;
     const later = newChat();
@@ -505,7 +552,7 @@ test('SEC-01: an agent loses a right with the page open, while a nameless connec
     ]);
     await expect(row(boss, `nor this ${later}`)).toBeVisible(ARRIVES);
     await page.waitForTimeout(3_000);
-    expect(frames.filter((frame) => !frame.includes('pusher'))).toEqual([]);
+    expect(frames.filter((frame) => !frame.includes('pusher') && !onlyAskAgain(frame))).toEqual([]);
     await expect(row(page, `nor this ${later}`)).toHaveCount(0);
 });
 
@@ -587,7 +634,15 @@ test('FR-11 / SEC-01: another session of the same person ends — the list under
 test('FR-10 / FR-29: another session of this person ends — a page that is still signed in goes on without a break; the page of the ended session stops', async ({
     browser,
 }) => {
-    const [stays, ends] = [await signIn(browser, 'two'), await signIn(browser, 'two')];
+    // A person of this test alone, and a new one for each repeat: the sixth sign-in of one person ends the
+    // oldest session (FR-10) and closes the connections of all, and `two` signs in for four other tests.
+    const who = `sessions-${Date.now()}`;
+    inCompany(
+        COMPANY,
+        `(new Database\\Seeders\\BrowserFixtureSeeder)->authorizedScenarioAgent('${COMPANY}', '${email(who)}');
+app(App\\Domain\\Org\\Seeding\\OrganizationSeeder::class)->seed();`,
+    );
+    const [stays, ends] = [await signIn(browser, who), await signIn(browser, who)];
     // Its session is gone; nobody closed its connection (LiveConnections: a close can fail).
     await ends.context().clearCookies();
     await stays.evaluate(() => {
@@ -600,7 +655,7 @@ test('FR-10 / FR-29: another session of this person ends — a page that is stil
     // What a sign-in too many sends to every page of the person — the newest one included.
     inCompany(
         COMPANY,
-        `App\\Events\\Realtime\\AccessChanged::dispatch($t, (string) App\\Models\\User::query()->where('email','${email('two')}')->value('id'), 'session_ended');`,
+        `App\\Events\\Realtime\\AccessChanged::dispatch($t, (string) App\\Models\\User::query()->where('email','${email(who)}')->value('id'), 'session_ended');`,
     );
     await expect(ends).toHaveURL(/\/login/, { timeout: 15_000 });
     await asked; // it did hear the signal, and asked the server
@@ -614,7 +669,7 @@ test('FR-10 / FR-29: another session of this person ends — a page that is stil
     await stays.route('**/broadcasting/auth', () => undefined);
     inCompany(
         COMPANY,
-        `App\\Events\\Realtime\\AccessChanged::dispatch($t, (string) App\\Models\\User::query()->where('email','${email('two')}')->value('id'), 'session_ended');`,
+        `App\\Events\\Realtime\\AccessChanged::dispatch($t, (string) App\\Models\\User::query()->where('email','${email(who)}')->value('id'), 'session_ended');`,
     );
     await expect(stays.getByTestId('reconnecting-pill')).toBeVisible({ timeout: 12_000 });
     await stays.unroute('**/broadcasting/auth');

@@ -279,3 +279,66 @@ it('SEC-01: a signal that the version before put in the queue still arrives afte
     expect($event)->toBeInstanceOf($class)
         ->and($event->broadcastWith())->toBe(['v' => 1]);
 });
+
+it('FR-10: when the close after an ended session fails, every new try says "a session ended" again, never "your rights changed"', function (): void {
+    createTenant();
+    [$user] = connectedStaff();
+    Event::fake([AccessChanged::class]);
+    Queue::fake();
+    Http::fakeSequence()->push('', 500)->push('', 500)->push('', 500)->push('{}');
+
+    app(App\Support\Auth\Sessions\SessionRevoker::class)
+        ->revoke($user->tenantId(), $user->identifier(), 'fixture-oldest-session', reason: 'concurrent_session_cap');
+    foreach ([2, 3, 4] as $attempt) {
+        $job = Queue::pushed(CloseLiveConnections::class)->sole();
+        expect($job->attempt)->toBe($attempt);
+        Queue::fake();
+        runClose(unserialize(serialize($job))); // as it comes out of the queue
+    }
+
+    Http::assertSentCount(4); // the closing itself was asked for each time, and the fourth worked
+    Queue::assertNotPushed(CloseLiveConnections::class);
+    expect(Event::dispatched(AccessChanged::class)->map(fn (array $call): array => $call[0]->broadcastWith())->all())
+        ->toBe(array_fill(0, 4, ['v' => 1, 'reason' => 'session_ended']));
+});
+
+it('SEC-01: when the close after a change of rights fails, every new try forgets the cached rights and says "your rights changed"', function (): void {
+    createTenant();
+    [$user, $role] = connectedStaff();
+    $maps = app(CapabilityMapProvider::class);
+    Event::fake([AccessChanged::class]);
+    Queue::fake();
+    Http::fake(['*' => Http::response('', 500)]);
+
+    app(LiveConnections::class)->rightsChanged([$user->identifier()]);
+    foreach ([1, 2, 3] as $attempt) {
+        $job = Queue::pushed(CloseLiveConnections::class)->sole();
+        expect($job->attempt)->toBe($attempt);
+        // A request that was still reading put the old rights into the cache once more.
+        DB::table('roles')->where('id', $role->getKey())->update(['permissions' => json_encode(['tickets.view'])]);
+        app(CapabilityCacheInvalidator::class)->clear($user->identifier());
+        expect($maps->mapFor($user->fresh())->allows('tickets.view'))->toBeTrue();
+        DB::table('roles')->where('id', $role->getKey())->update(['permissions' => json_encode(['conversations.view'])]);
+
+        Queue::fake();
+        runClose(unserialize(serialize($job)));
+        expect($maps->mapFor($user->fresh())->allows('tickets.view'))->toBeFalse();
+    }
+
+    expect(Event::dispatched(AccessChanged::class)->map(fn (array $call): array => $call[0]->broadcastWith())->all())
+        ->toBe(array_fill(0, 3, ['v' => 1]));
+});
+
+it('SEC-01: a close that the version before put in the queue still runs after an update, and says "your rights changed"', function (): void {
+    createTenant();
+    [$user] = connectedStaff();
+    Event::fake([AccessChanged::class]);
+    Http::fake(['*' => Http::response('{}')]);
+
+    // As it was written before there was a reason: the field is not in it at all.
+    $queued = preg_replace_callback('/^(O:\d+:"[^"]+":)(\d+)(:\{.*)s:6:"reason";N;(.*)$/s', static fn (array $m): string => $m[1].($m[2] - 1).$m[3].$m[4], serialize(new CloseLiveConnections([$user->identifier()], 2)));
+    expect($queued)->not->toContain('"reason"');
+    runClose(unserialize($queued));
+
+    expect(Event::dispatched(AccessChanged::class)->map(fn (array $call): array => $call[0]->broadcastWith())->all())->toBe([['v' => 1]]);
+});

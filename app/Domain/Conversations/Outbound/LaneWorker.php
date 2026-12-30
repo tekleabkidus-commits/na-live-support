@@ -67,6 +67,9 @@ final class LaneWorker
     /** In delivery_error: this reply was tried once because the channel came back. */
     private const WOKEN_AT = 'woken_at';
 
+    /** What a reply remembers of the outage, from one try to the next. */
+    public const MEMORY = [self::SKIPPED_AT => true, self::WOKEN_AT => true, self::RECOVERIES_SEEN => true];
+
     public function __construct(
         private readonly OutboundLanes $lanes,
         private readonly MessageRepository $messages,
@@ -83,8 +86,10 @@ final class LaneWorker
     /**
      * One round-robin cycle over every active lane. Returns attempted sends.
      *
-     * @param  (Closure(): void)|null  $beforeEachLane  `lanes:work` looks here whether it still is the
-     *                                                  only worker of its tenant; it throws when not
+     * @param  (Closure(): bool)|null  $beforeEachLane  `lanes:work` looks here whether it still is the
+     *                                                  only worker of its tenant; it throws when not.
+     *                                                  False: it is asked to stop, and the round ends
+     *                                                  before the next chat
      * @param  (Closure(): CarbonImmutable)|null  $clock  the time of an answer: a round can take long, and a wait
      *                                                    counts from the answer. Without it `$now` is that time.
      */
@@ -93,7 +98,9 @@ final class LaneWorker
         $attempts = 0;
 
         foreach ($this->lanes->activeLanes() as $conversationId) {
-            $beforeEachLane?->__invoke();
+            if ($beforeEachLane !== null && ! $beforeEachLane()) {
+                break;
+            }
             $attempts += $this->processLane($conversationId, $now, $clock ?? static fn (): CarbonImmutable => $now) ? 1 : 0;
         }
 
@@ -135,6 +142,15 @@ final class LaneWorker
             throw new DomainException('lane head references a conversation this tenant cannot see — investigate RLS context.');
         }
 
+        if ($state === 'sending') {
+            // A head stuck in `sending` is a worker that died mid-send. Re-sending
+            // blind risks a double delivery; SendingReconciler, which `lanes:work` runs,
+            // decides (SS-04, ADR 0025). Until then the lane holds — out-of-order
+            // prevention outranks throughput (FR-15). Also for a customer who is blocked
+            // since: the reply may have arrived, and its failure must say so.
+            return false;
+        }
+
         // EC-04/BR-02: blocked between compose and send. A pristine queued row
         // cancels (FR-13: canceled is pre-send only); a mid-retry row has already
         // been send-attempted, so its legal exit is failed_final — same reason.
@@ -167,11 +183,7 @@ final class LaneWorker
         $isHead = $message->identifier() === $headId;
 
         if ($state === 'sending') {
-            // A head stuck in `sending` is a worker that died mid-send. Re-sending
-            // blind risks a double delivery; SendingReconciler, which `lanes:work` runs,
-            // decides (SS-04, ADR 0025). Until then the lane holds — out-of-order
-            // prevention outranks throughput (FR-15).
-            return false;
+            return false; // the earlier part: the same as for the head above
         }
 
         // Doc 09 AC-08: a generated answer that waited here while the chatbot was switched off does
@@ -238,6 +250,9 @@ final class LaneWorker
     private function attemptSend(Conversation $conversation, Message $message, CarbonImmutable $now, bool $isHead, ?CarbonImmutable $before, Closure $clock): void
     {
         $priorError = $message->delivery_error ?? [];
+        // Read before the send: when the channel comes back while this one is failing, that is news.
+        // And before the row says "sending": when this read fails, the channel was not asked.
+        $recoveries = $this->health->recoveries($conversation->channel, $conversation->channel_ref_id);
 
         $this->machine->transition($message, DeliveryState::Sending, $priorError === [] ? null : $priorError);
 
@@ -309,7 +324,7 @@ final class LaneWorker
             // With the fraction of the second: without it the wait would be up to a second too short.
             'next_attempt_at' => $nextAttemptAt->format('Y-m-d\TH:i:s.uP'),
         ] + $kept + (ChannelHealthTracker::saysTheChannelIsAway($error->reason)
-            ? [self::RECOVERIES_SEEN => $this->health->recoveries($conversation->channel, $conversation->channel_ref_id)]
+            ? [self::RECOVERIES_SEEN => $recoveries]
             : []));
         // The head stays: that IS the lane block.
     }

@@ -107,7 +107,7 @@ rule 1 covers like the others.
 - A call made while the cache is away fails. A call that is cut in the middle fails.
   Neither is repeated.
 - A connection that broke without a word within 2 seconds of its last good answer makes
-  one call wait for the read time limit (60 seconds, as before this ADR) and fail; the
+  one call wait for the read time limit (60 seconds, as before this ADR; 14 in a web request) and fail; the
   client is ended and the next call gets a new one.
 - **Time limits.** `config/database.php` gives every connection `timeout` 10 s to open
   (`REDIS_CONNECT_TIMEOUT`) and `read_timeout` 60 s for an answer (`REDIS_READ_TIMEOUT`).
@@ -117,6 +117,13 @@ rule 1 covers like the others.
   its answer came 7 seconds late, and never ran (test "a job that may be tried ONCE",
   real Horizon supervisor and worker; red with 5, green with 60). An empty value, zero,
   a negative number or a word in either setting is the default, never "no limit".
+- **A web request waits 14 seconds at most for one answer.** Octane ends a request after 30
+  seconds, but not while it waits in a read. Two waits fit into that time: the silent
+  connection's and, when the whole cache is silent, the new one's. 14 is well above the
+  pause of 7 seconds that the tests use. The connector decides it when it connects, by
+  "is this a console program", not the settings file: `config:cache` writes that file from
+  a console program. Workers, relay and scheduler keep 60 (test in
+  `tests/Isolation/OctaneWorkerTenantTest.php`, real web server).
 - **Why 10 seconds to open.** Over TLS, as on live, the limit includes the handshake, and
   the server itself must answer that. With 2 seconds a cache that paused for 7 seconds
   made calls fail that need not fail (test "over TLS a cache that is slow for seven

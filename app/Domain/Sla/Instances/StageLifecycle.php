@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Domain\Sla\Instances;
 
+use App\Domain\Sla\Clock\IntervalSet;
 use App\Domain\Sla\Clock\SlaClock;
 use App\Domain\Sla\Timers\SlaTimers;
+use Closure;
 use DateTimeImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -32,10 +34,47 @@ use Illuminate\Support\Str;
  */
 final class StageLifecycle
 {
+    /** 'slac' — beside RgOverride's and the merge's two-number locks. */
+    private const LOCK_NAMESPACE = 0x736C6163;
+
+    /** outbox.occurred_at is kept to the whole second, so a time read from it can be this much off. */
+    private const ROUNDING_US = 500_000;
+
+    /** Inside oneAtATime() no timer is set: the sweep drops a timer whose row it cannot see yet. */
+    private bool $timersWait = false;
+
     public function __construct(
         private readonly SlaClock $clock,
         private readonly SlaTimers $timers,
     ) {}
+
+    /**
+     * One change of a ticket's clocks at a time, all or nothing; then the timers, from stored rows.
+     * Two changes side by side would each miss what the other one writes. An own lock, not the
+     * ticket row: a breach holds its clock and then asks for the ticket.
+     *
+     * @param  Closure(): void  $step
+     */
+    public function oneAtATime(string $ticketId, Closure $step): void
+    {
+        $waited = $this->timersWait;
+        $this->timersWait = true;
+        try {
+            $this->locked($ticketId, $step);
+        } finally {
+            $this->timersWait = $waited;
+        }
+        $this->locked($ticketId, fn () => $this->recomputeTicket($ticketId));
+    }
+
+    /** @param Closure(): void $step */
+    private function locked(string $ticketId, Closure $step): void
+    {
+        DB::transaction(function () use ($ticketId, $step): void {
+            DB::select('SELECT pg_advisory_xact_lock(?, hashtext(?))', [self::LOCK_NAMESPACE, $ticketId]);
+            $step();
+        });
+    }
 
     /** @param array<string, array<string, int>> $targets */
     public function armStage(string $instanceId, string $stage, string $priority, array $targets, string $clockStart): void
@@ -53,6 +92,7 @@ final class StageLifecycle
         ]);
     }
 
+    /** $occurredAt: a message that nobody answered yet. */
     public function onCustomerMessage(string $ticketId, string $occurredAt): void
     {
         $context = $this->instanceOf($ticketId);
@@ -60,6 +100,10 @@ final class StageLifecycle
             return;
         }
         [$instance, $snapshot] = $context;
+        // A clock that a LATER message started, because this one was carried out late, began too late.
+        DB::table('sla_instance_stages')->where('instance_id', $instance->id)->whereNull('cleared_at')->where('stage', 'next_response')
+            ->whereRaw("clock_start_at > ?::timestamptz + interval '500 milliseconds'", [$occurredAt])
+            ->update(['cleared_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
         $priorityRaw = DB::table('tickets')->where('id', $ticketId)->value('priority');
         $this->armStage((string) $instance->id, 'next_response', is_string($priorityRaw) ? $priorityRaw : 'normal', $snapshot['targets'], $occurredAt);
         $this->holdIfUnreachable($ticketId, $occurredAt);
@@ -95,37 +139,102 @@ final class StageLifecycle
         $this->recomputeTicket($ticketId);
     }
 
-    public function onStatusChanged(string $ticketId, string $old, string $new, string $occurredAt): void
+    /**
+     * This change and, when it is carried out late or again, every LATER one of the ticket, in order.
+     * What was recorded before this change stays; from it on the clocks are worked out anew. So the
+     * end is the same however late, how often and in which order the changes come (C-09).
+     *
+     * @param  list<array{old: string, new: string, at: string}>  $later
+     */
+    public function onStatusChanged(string $ticketId, string $old, string $new, string $occurredAt, array $later = []): void
     {
         $context = $this->instanceOf($ticketId);
         if ($context === null) {
             return;
         }
         [$instance, $snapshot] = $context;
-        $toggles = $snapshot['pause_conditions'];
+        $changes = [['old' => $old, 'new' => $new, 'at' => $occurredAt], ...$later];
 
-        foreach (['pending_customer', 'pending_internal'] as $reason) {
-            if (($toggles[$reason] ?? false) === true) {
-                if ($new === $reason) {
-                    $this->openPause((string) $instance->id, $reason, $occurredAt);
-                } elseif ($old === $reason) {
-                    $this->closePause((string) $instance->id, $reason, $occurredAt);
-                }
-            }
-        }
-        if ($new === 'resolved') {
-            DB::table('sla_instance_stages')
-                ->where('instance_id', $instance->id)->whereNull('cleared_at')->where('stage', 'resolution')
+        // The resolution clock ends with the newest resolve and starts again with the first reopen after
+        // it. The clock before keeps its own pauses; one that already runs from that reopen keeps its
+        // warning and its breach too. An undone merge is closed → open without any resolve: nothing ends.
+        $resolved = array_key_last(array_filter($changes, static fn (array $change): bool => $change['new'] === 'resolved'));
+        $reopened = array_key_first(array_filter($changes, static fn (array $change, int $i): bool => $i > ($resolved ?? -1)
+            && in_array($change['old'], ['resolved', 'closed'], true) && in_array($change['new'], ['open', 'new'], true), ARRAY_FILTER_USE_BOTH));
+        $turn = 0;
+        if ($resolved !== null || ($reopened !== null && $changes[$reopened]['old'] === 'resolved')) {
+            $turn = $reopened ?? $resolved;
+            $before = $reopened === null ? null : $changes[$reopened]['at'];
+            $this->recordWaiting($instance->id, $snapshot['pause_conditions'], array_slice($changes, 0, $turn + 1), $before);
+            DB::table('sla_instance_stages')->where('instance_id', $instance->id)->whereNull('cleared_at')->where('stage', 'resolution')
+                ->when($before, static fn (Builder $clock, string $time): Builder => $clock->where('clock_start_at', '<', $time))
                 ->update(['cleared_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
         }
-        if (in_array($old, ['resolved', 'closed'], true) && in_array($new, ['open', 'new'], true)) {
+        if ($reopened !== null) {
             // FR-09's lifecycle read for a reopen: the resolution obligation returns,
             // its clock from the reopen instant (a fresh live row; history stands).
+            $at = $changes[$reopened]['at'];
             $priorityRaw = DB::table('tickets')->where('id', $ticketId)->value('priority');
-            $this->armStage((string) $instance->id, 'resolution', is_string($priorityRaw) ? $priorityRaw : 'normal', $snapshot['targets'], $occurredAt);
-            $this->holdIfUnreachable($ticketId, $occurredAt);
+            $this->armStage($instance->id, 'resolution', is_string($priorityRaw) ? $priorityRaw : 'normal', $snapshot['targets'], $at);
+            $this->holdIfUnreachable($ticketId, $at);
         }
+        $this->recordWaiting($instance->id, $snapshot['pause_conditions'], array_slice($changes, $turn));
         $this->recomputeTicket($ticketId);
+    }
+
+    /**
+     * The pauses of the waiting statuses on every live clock, from the first of these changes on.
+     * A next_response clock that started later than a pause began is not stopped by it: a customer
+     * who writes into a waiting ticket waits for an answer.
+     *
+     * @param  array<string, bool>  $toggles
+     * @param  list<array{old: string, new: string, at: string}>  $changes
+     * @param  string|null  $startedBefore  only the clocks that started before this time
+     */
+    private function recordWaiting(string $instanceId, array $toggles, array $changes, ?string $startedBefore = null): void
+    {
+        if ($changes === []) {
+            return;
+        }
+        $us = static fn (string $at): int => IntervalSet::us(new DateTimeImmutable($at));
+        $first = $changes[0]['at'];
+        $reasons = array_filter(['pending_customer', 'pending_internal'], static fn (string $reason): bool => ($toggles[$reason] ?? false) === true);
+        /** @var list<array{from: string, until: ?string, reason: string}> $waiting */
+        $waiting = [];
+        foreach ($changes as $i => $change) {
+            if (in_array($change['new'], $reasons, true)) {
+                $waiting[] = ['from' => $change['at'], 'until' => $changes[$i + 1]['at'] ?? null, 'reason' => $change['new']];
+            }
+        }
+
+        $clocks = DB::table('sla_instance_stages')->where('instance_id', $instanceId)->whereNull('cleared_at')
+            ->when($startedBefore, static fn (Builder $clock, string $time): Builder => $clock->where('clock_start_at', '<', $time))->get();
+        /** @var object{id: string, stage: string, pauses: string, clock_start_at: string} $row */
+        foreach ($clocks as $row) {
+            /** @var list<array{from: string, until: ?string, reason: string}> $recorded */
+            $recorded = json_decode($row->pauses, true, 8) ?: [];
+            $pauses = [];
+            foreach ($recorded as $pause) {
+                if (in_array($pause['reason'], $reasons, true)) {
+                    if ($us($pause['from']) >= $us($first)) {
+                        continue;   // worked out anew
+                    }
+                    if ($pause['until'] === null || $us($pause['until']) > $us($first)) {
+                        $pause['until'] = $first;   // the ticket left that status here, or before
+                    }
+                }
+                $pauses[] = $pause;
+            }
+            foreach ($waiting as $pause) {
+                if ($row->stage !== 'next_response' || $us($pause['from']) >= $us($row->clock_start_at) - self::ROUNDING_US) {
+                    $pauses[] = $pause;
+                }
+            }
+            if ($pauses !== $recorded) {
+                DB::table('sla_instance_stages')->where('id', $row->id)
+                    ->update(['pauses' => json_encode($pauses, JSON_THROW_ON_ERROR), 'updated_at' => DB::raw('clock_timestamp()')]);
+            }
+        }
     }
 
     /** EC-03: retarget per the SNAPSHOT's mode; `keep` records nothing and changes nothing. */
@@ -148,6 +257,11 @@ final class StageLifecycle
             $newSeconds = $snapshot['targets'][$newPriority][$row->stage.'_s'] ?? null;
             if (! is_int($newSeconds) || $newSeconds <= 0) {
                 continue; // the new priority draws no target for this stage — keep (stated by absence)
+            }
+            /** @var array{new_target_us?: int} $last */
+            $last = is_string($row->retargeted) ? json_decode($row->retargeted, true, 4) : [];
+            if (($last['new_target_us'] ?? (int) $row->target_us) === $newSeconds * 1_000_000) {
+                continue; // on this target already: a second time would shorten what is left again (C-09)
             }
             $math = $this->timers->stageMath($row, $calendar);
             $effective = $this->effectiveTotal($row);
@@ -218,7 +332,7 @@ final class StageLifecycle
         if (($snapshot['pause_conditions']['channel_unreachable'] ?? false) !== true) {
             return; // EC-10's orthogonality: the flag changes answers only where the policy says so
         }
-        $this->openPause((string) $instance->id, 'channel_unreachable', $from);
+        $this->locked($ticketId, fn () => $this->openPause((string) $instance->id, 'channel_unreachable', $from));
         $this->recomputeTicket($ticketId);
     }
 
@@ -243,7 +357,7 @@ final class StageLifecycle
             ->pluck('i.ticket_id', 'i.id');
         /** @var string $ticketId */
         foreach ($paused as $instanceId => $ticketId) {
-            DB::transaction(function () use ($instanceId, $ticketId, $until): void {
+            $this->locked($ticketId, function () use ($instanceId, $ticketId, $until): void {
                 $this->closePause((string) $instanceId, 'channel_unreachable', $until);
                 $this->recomputeTicket($ticketId);
             });
@@ -253,6 +367,9 @@ final class StageLifecycle
     /** Recompute every live stage's next-fire and re-arm the ZSET (T-04's no-ticking law). */
     public function recomputeTicket(string $ticketId): void
     {
+        if ($this->timersWait) {
+            return;
+        }
         $context = $this->instanceOf($ticketId);
         if ($context === null) {
             return;

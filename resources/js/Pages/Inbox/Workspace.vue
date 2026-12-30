@@ -531,6 +531,8 @@ const openedChat = ref<{
           }
         : null,
 );
+// The tickets of the chat the page knew when it was opened, and since; null = none asked for yet.
+let seenTicketIds: Set<string> | null = null;
 const activeThread = computed(() => openedChat.value?.conversationId ?? null);
 const activeAnchor = computed(() => openedChat.value?.messageId ?? null);
 
@@ -540,7 +542,19 @@ function openChat(
     ticketId: string | null = null,
     messageId: string | null = null,
 ): void {
-    openedChat.value = { conversationId, ticketId, messageId };
+    const here = activeThread.value === conversationId;
+    openedChat.value = {
+        conversationId,
+        ticketId: ticketId ?? (here ? (newest(panelTickets.value)?.id ?? null) : null),
+        messageId,
+    };
+    // On a phone the chat is not read while the list is on the screen: what it knew is old.
+    if (mobileScreen.value === 'list') seenTicketIds = null;
+    // A ticket the open chat does not know yet: ask for it, and show no other one meanwhile.
+    if (here && ticketId !== null && !panelTickets.value.some((row) => row.id === ticketId)) {
+        panelLoading.value = true;
+        connection.threadRefetchTick += 1;
+    }
     // US-01/D1: the keys act on the lit row. An older light would keep them on another chat.
     list.activeId = ticketId !== null && ticketId in list.rows ? ticketId : null;
     mobileScreen.value = 'thread';
@@ -671,7 +685,7 @@ async function onPaletteAction(id: string): Promise<void> {
                 'Content-Type': 'application/json',
                 'X-XSRF-TOKEN': workspaceXsrf(),
             },
-            body: JSON.stringify({ to: 'resolve' }),
+            body: JSON.stringify({ to: 'resolve', ticket_id: activeTicketId.value }),
         });
     }
 }
@@ -765,17 +779,49 @@ watch(
     () => activeThread.value,
     () => {
         panelTickets.value = [];
+        seenTicketIds = null;
         panelLoading.value = activeThread.value !== null;
     },
 );
 const PANEL_LIVE = ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'];
-const panelTicket = computed(() => {
-    // Same law as the thread banner: the latest LIVE ticket governs; a
-    // retired linked-work child never outranks a live origin.
-    const rows = panelTickets.value as { status?: string }[];
-    const live = rows.filter((row) => PANEL_LIVE.includes(String(row.status ?? '')));
-    return ((live.length > 0 ? live[live.length - 1] : rows[rows.length - 1]) ?? null) as never;
-});
+const isLive = (row: PanelTicketRow): boolean => PANEL_LIVE.includes(row.status);
+// "Newest" and "after" are DB times (C-11): the server sends the rows in the order of created_at.
+const newest = (rows: PanelTicketRow[]): PanelTicketRow | null =>
+    rows.filter(isLive).at(-1) ?? rows.at(-1) ?? null;
+const time = (stamp: unknown): number => Date.parse(String(stamp));
+// ADR 0045: the panel belongs to the ticket the chat was opened by (openedChat); without one, to the
+// newest live ticket. It stays there: a ticket that is closed, by anybody, does not put another one
+// under the agent's hand. Only a ticket that BEGINS after that, and after the click, takes its place.
+function onThreadTickets(rows: PanelTicketRow[]): void {
+    const shown = rows.find((row) => row.id === openedChat.value?.ticketId);
+    const seen = seenTicketIds;
+    if (shown === undefined) {
+        showTicket(newest(rows)?.id ?? null);
+    } else if (!isLive(shown) && seen !== null) {
+        const ended = time(shown.resolved_at ?? shown.closed_at ?? shown.spam_marked_at);
+        const next = rows
+            .filter((row) => isLive(row) && !seen.has(row.id) && time(row.created_at) > ended)
+            .at(-1);
+        if (next) showTicket(next.id);
+    }
+    seenTicketIds = new Set(rows.map((row) => row.id));
+    panelTickets.value = rows;
+    panelLoading.value = false;
+    panelLoadTick.value += 1;
+}
+/** Another ticket of the open chat. The light goes with it: the keys act on the lit row. */
+function showTicket(id: string | null): void {
+    const opened = openedChat.value;
+    if (opened === null) return;
+    if (list.activeId !== null && list.activeId === opened.ticketId) {
+        list.activeId = id !== null && id in list.rows ? id : null;
+    }
+    opened.ticketId = id;
+}
+const panelTicket = computed(
+    () =>
+        (panelTickets.value.find((row) => row.id === openedChat.value?.ticketId) ?? null) as never,
+);
 const panelTicketId = computed(() => (panelTicket.value as PanelTicketRow | null)?.id ?? null);
 // ⌘K names the ticket its action works on; while the thread loads, none is named.
 const activeTicketMeta = computed(() => {
@@ -873,7 +919,7 @@ const actionToast = ref('');
 // The map's ticket actions target the ACTIVE LIST ROW when one is lit,
 // else the open thread's ticket (Gmail's semantics, US-01's shift): the one the panel shows,
 // and until the thread is loaded the one it was opened by.
-const activeTicketId = computed(() => panelTicketId.value ?? openedChat.value?.ticketId ?? null);
+const activeTicketId = computed(() => openedChat.value?.ticketId ?? null);
 // D1 (advisor ruling 2026-08-13): a lit id whose row has LEFT the view is
 // not "lit" — the store clears it on refetch/flush, and these resolvers
 // fall back to the open thread rather than dereferencing a ghost. The old
@@ -1091,7 +1137,7 @@ async function onPalettePick(id: string): Promise<void> {
                 fetch(`/inbox/thread/${conversationId}/transition`, {
                     method: 'POST',
                     headers: actionHeaders(),
-                    body: JSON.stringify({ to: 'pending_customer' }),
+                    body: JSON.stringify({ to: 'pending_customer', ticket_id: ticketId }),
                 }),
             rollback: () => undefined,
         });
@@ -1316,7 +1362,7 @@ async function claimActive(): Promise<void> {
 
 async function resolveActive(): Promise<void> {
     if (!props.can.tickets_status_change) return;
-    const conversationId = currentConversationId();
+    const { ticketId, conversationId } = targetNow();
     if (!requireTarget(conversationId)) return;
     if (!conversationId) return; // narrowing for the closure below
     const result = await runCommand({
@@ -1325,11 +1371,11 @@ async function resolveActive(): Promise<void> {
             fetch(`/inbox/thread/${conversationId}/transition`, {
                 method: 'POST',
                 headers: actionHeaders(),
-                body: JSON.stringify({ to: 'resolve' }),
+                body: JSON.stringify({ to: 'resolve', ticket_id: ticketId }),
             }),
         rollback: () => undefined,
     });
-    finishRowAction(result.ok, currentTicketId(), result.code);
+    finishRowAction(result.ok, ticketId, result.code);
 }
 
 function shortcutEscape(): void {
@@ -1999,17 +2045,12 @@ function dismissCoach(): void {
                     :conversation-id="activeThread"
                     :initial-anchor="activeAnchor"
                     :split-arm-tick="splitArmTick"
+                    :panel-ticket-id="activeTicketId"
                     :can-reply="can.tickets_reply"
                     :t="t.thread"
                     :composer-t="t.composer"
                     :voice-flag="features.voice_recording"
-                    @tickets="
-                        (rows) => {
-                            panelTickets = rows;
-                            panelLoading = false;
-                            panelLoadTick += 1;
-                        }
-                    "
+                    @tickets="onThreadTickets"
                     @open-rescue="activeView = 'rescue'"
                     @split-selection="onSplitSelection"
                     @scope-lost="
@@ -2066,7 +2107,7 @@ function dismissCoach(): void {
                             @open-operation="openOperation"
                             @open-split="onOpenSplit"
                             @open-unmerge="onOpenUnmerge"
-                            @open-survivor="(cid) => openChat(cid)"
+                            @open-survivor="openChat"
                         />
                     </template>
                     <template #customer>
@@ -2118,7 +2159,7 @@ function dismissCoach(): void {
                             @open-operation="openOperation"
                             @open-split="onOpenSplit"
                             @open-unmerge="onOpenUnmerge"
-                            @open-survivor="(cid) => openChat(cid)"
+                            @open-survivor="openChat"
                         />
                     </template>
                     <template #customer>
@@ -2325,17 +2366,12 @@ function dismissCoach(): void {
                         :conversation-id="activeThread"
                         :initial-anchor="activeAnchor"
                         :split-arm-tick="splitArmTick"
+                        :panel-ticket-id="activeTicketId"
                         :can-reply="can.tickets_reply"
                         :t="t.thread"
                         :composer-t="t.composer"
                         :voice-flag="features.voice_recording"
-                        @tickets="
-                            (rows) => {
-                                panelTickets = rows;
-                                panelLoading = false;
-                                panelLoadTick += 1;
-                            }
-                        "
+                        @tickets="onThreadTickets"
                         @open-rescue="activeView = 'rescue'"
                         @split-selection="onSplitSelection"
                         @scope-lost="
@@ -2407,7 +2443,7 @@ function dismissCoach(): void {
                                     @open-operation="openOperation"
                                     @open-split="onOpenSplit"
                                     @open-unmerge="onOpenUnmerge"
-                                    @open-survivor="(cid) => openChat(cid)"
+                                    @open-survivor="openChat"
                                 />
                             </template>
                             <template #customer>

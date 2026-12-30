@@ -66,6 +66,8 @@ const props = defineProps<{
     // B1-S04 split (step 14): the panel's Split… bumps this to arm the
     // message-selection mode here (the messages live in this pane).
     splitArmTick?: number;
+    // The ticket the panel shows: "Send and resolve" is about that one (ADR 0045).
+    panelTicketId?: string | null;
     // tickets.reply — without it a failed reply shows no retry (the server refuses too).
     canReply?: boolean;
 }>();
@@ -139,7 +141,7 @@ function confirmSplitSelection(): void {
         .filter(([, on]) => on)
         .map(([id]) => id);
     if (ids.length === 0) return;
-    const ticketId = String(latestTicket.value?.id ?? '');
+    const ticketId = props.panelTicketId ?? '';
     splitSelecting.value = false;
     emit('split-selection', { ticketId, messageIds: ids });
 }
@@ -298,6 +300,9 @@ async function load(anchor?: string, quiet = false, keep: string | null = null):
 // child never outranks a live origin. Only when nothing is live does the
 // latest overall govern (the C9/C10 closed-and-spam postures).
 const LIVE = ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'];
+const ticketNumbers = computed(() =>
+    Object.fromEntries(tickets.value.map((ticket) => [ticket.id, Number(ticket.number)])),
+);
 const latestTicket = computed(() => {
     if (tickets.value.length === 0) return null;
     const live = tickets.value.filter((t) => LIVE.includes(t.status));
@@ -345,8 +350,11 @@ function bannerXsrf(): string {
     const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
     return match?.[1] ? decodeURIComponent(match[1]) : '';
 }
+// The server's own sentence when it refuses: the reload below can take the banner away with the button.
+const bannerRefusal = ref('');
 async function bannerPost(path: string, payload: Record<string, unknown>): Promise<void> {
-    await fetch(path, {
+    bannerRefusal.value = '';
+    const response = await fetch(path, {
         method: 'POST',
         headers: {
             Accept: 'application/json',
@@ -355,11 +363,23 @@ async function bannerPost(path: string, payload: Record<string, unknown>): Promi
         },
         body: JSON.stringify(payload),
     }).catch(() => null);
+    if (response?.status === 422) {
+        const body = (await response.json().catch(() => null)) as {
+            detail?: string;
+            refusal_code?: string;
+        } | null;
+        // Only this one is a sentence in the reader's language.
+        bannerRefusal.value =
+            body?.refusal_code === 'open_ticket_exists' ? (body.detail ?? '') : '';
+    }
     await load();
 }
 function onReopenNow(): void {
     // resolved→open: the matrix demands no reason on this edge.
-    void bannerPost(`/inbox/thread/${props.conversationId}/transition`, { to: 'open' });
+    void bannerPost(`/inbox/thread/${props.conversationId}/transition`, {
+        to: 'open',
+        ticket_id: latestTicket.value?.id,
+    });
 }
 function onReopenWithReason(reason: string): void {
     const id = String(latestTicket.value?.id ?? '');
@@ -786,6 +806,16 @@ onMounted(async () => {
             {{ t.retry_failed }}
         </p>
 
+        <p
+            v-if="bannerRefusal"
+            role="alert"
+            data-testid="banner-refusal"
+            class="border-t px-4 py-2 text-xs"
+            :style="{ borderColor: 'var(--ds-border-soft)', color: 'var(--ds-text-primary)' }"
+        >
+            {{ bannerRefusal }}
+        </p>
+
         <!-- B1-S04: the split-selection strip (count + verb + cancel). -->
         <div
             v-if="splitSelecting"
@@ -829,6 +859,8 @@ onMounted(async () => {
             v-if="!composerReplaced && loadState !== 'scope-lost'"
             ref="composerRef"
             :conversation-id="conversationId"
+            :panel-ticket-id="panelTicketId ?? null"
+            :ticket-numbers="ticketNumbers"
             :channel="channel"
             :customer-name="customerName"
             :ticket-status="ticketStatus"

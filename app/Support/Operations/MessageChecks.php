@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Operations;
 
+use App\Domain\Ai\Rg\RgLanding;
 use App\Support\Egress\EgressGuard;
 use App\Support\Tenancy\PlatformActor;
 use App\Support\Tenancy\PlatformConnection;
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\Redis;
  * at the work itself, so they also see a fault for which every process looks alive.
  *
  * They only read, for all companies at once, and only for companies that are active: for the
- * others nothing is sent and nobody can sign in to repair it (Doc 01 FR-05). Ages are database
+ * others nothing is sent and nobody can sign in to repair it (Doc 01 FR-05). RG_NOT_LANDED is the exception. Ages are database
  * time (C-11). No customer, no text and no number of a person is ever in a sentence.
  */
 final class MessageChecks
@@ -84,7 +85,8 @@ final class MessageChecks
      * off that is always so. While AI is on, a chat that was answered needs no ticket, and one
      * that was stopped as spam gets none on purpose. A blocked customer never gets one.
      * A closed ticket counts until it was RESOLVED: the automatic close comes days later and
-     * would hide a message whose ticket was not opened again. What the AI finished before it was
+     * would hide a message whose ticket was not opened again. A split (Doc 06 FR-21, Ticket::isSplit) is not the
+     * chat's own ticket, unless it holds the chat's ticket slot or a ticket of the chat was merged into it. What the AI finished before it was
      * switched off stays finished.
      */
     private const NO_TICKET = <<<'SQL'
@@ -101,6 +103,8 @@ final class MessageChecks
                AND NOT EXISTS (
                     SELECT 1 FROM tickets k
                      WHERE k.tenant_id = m.tenant_id AND k.conversation_id = m.conversation_id
+                       AND (NOT (k.linked_work AND k.origin_ticket_id IS NOT NULL) OR k.id = c.open_ticket_id
+                            OR EXISTS (SELECT 1 FROM tickets s WHERE s.tenant_id = k.tenant_id AND s.conversation_id = k.conversation_id AND s.merged_into = k.id))
                        AND CASE k.status WHEN 'spam' THEN k.spam_marked_at
                                          WHEN 'resolved' THEN k.resolved_at
                                          WHEN 'closed' THEN coalesce(k.resolved_at, k.closed_at)
@@ -157,6 +161,52 @@ final class MessageChecks
          ORDER BY t.name, q.name
         SQL;
 
+    /**
+     * Decided responsible-gaming overrides (Doc 09 FR-13) that were not carried out (%s: RgLanding). Paused
+     * companies too: their messages come in, and nobody there can sign in and see it. A customer who is
+     * marked now, or was at some time after the decision, is marked: a mark that was taken away later was there, and a person saw it.
+     */
+    private const RG_NOT_LANDED = <<<'SQL'
+        SELECT company, count(*) FILTER (WHERE NOT marked AND age < interval '24 hours') AS recent,
+               count(*) FILTER (WHERE NOT marked AND age >= interval '24 hours' AND age < interval '7 days') AS older,
+               count(*) FILTER (WHERE NOT marked AND age >= interval '7 days') AS oldest,
+               count(*) FILTER (WHERE marked AND NOT ticket) AS no_ticket
+          FROM (SELECT t.id, t.name || CASE t.state WHEN 'suspended' THEN ', paused' ELSE '' END AS company, now() - d.created_at AS age,
+                       cu.rg_flag
+                           OR d.id::text IN (SELECT coalesce(h.excerpt_ref->>'decision_id', '') FROM rg_flag_history h WHERE h.action = 'set' AND h.source = 'ai')
+                           OR EXISTS (SELECT 1 FROM rg_flag_history h WHERE h.tenant_id = t.id AND h.customer_id = cu.id AND h.created_at >= d.created_at) AS marked,
+                       d.created_at < now() - interval '7 days' OR (%s) AS ticket
+                  FROM tenants t
+                  JOIN ai_decisions d ON d.tenant_id = t.id AND d.task = 'classify_message' AND d.action = 'rg_override'
+                                     AND d.created_at > now() - interval '35 days' AND d.created_at < now() - interval '5 minutes'
+                                     AND d.request_payload->'refresh' IS NULL
+                  JOIN conversations c ON c.id = d.conversation_id AND c.tenant_id = t.id
+                  JOIN customers cu ON cu.id = c.customer_id AND cu.tenant_id = t.id
+                 WHERE t.state IN ('active', 'suspended')) x
+         WHERE NOT marked OR NOT ticket
+         GROUP BY id, company
+         ORDER BY company
+        SQL;
+
+    /**
+     * Companies in which no active person holds the key to see the marks. The rule of CapabilityMapBuilder: a personal
+     * "no", then a personal grant, then the role. How far it reaches comes from the role alone, and without that it reaches nobody.
+     */
+    private const NOBODY_SEES_RG = <<<'SQL'
+        SELECT t.name AS company
+          FROM tenants t
+         WHERE t.state = 'active' AND NOT EXISTS (
+                SELECT 1 FROM users u
+                  LEFT JOIN roles r ON r.id = u.role_id AND r.tenant_id = u.tenant_id AND r.deleted_at IS NULL
+                  LEFT JOIN user_permission_overrides o ON o.tenant_id = u.tenant_id AND o.user_id = u.id AND o.permission = 'customers.rg_flag.view'
+                                                       AND o.revoked_at IS NULL AND (o.expires_at IS NULL OR o.expires_at > now())
+                 WHERE u.tenant_id = t.id AND u.disabled_at IS NULL AND u.password_set_at IS NOT NULL AND u.service_account_at IS NULL
+                   AND r.scopes->>'customers' IN ('All', 'Team', 'Dept', 'Own')
+                   AND CASE o.effect WHEN 'deny' THEN false WHEN 'allow' THEN true
+                                     ELSE coalesce(jsonb_exists(r.permissions, 'customers.rg_flag.view'), false) END)
+         ORDER BY t.name
+        SQL;
+
     public function __construct(private readonly EgressGuard $egress) {}
 
     /** @return list<Check> */
@@ -167,6 +217,8 @@ final class MessageChecks
             new Check('messages without a ticket', $this->withoutTicket(...), 'Could not count them. Check the database lines above.'),
             new Check('parked messages', $this->parked(...), 'Could not count them. Check the database lines above.'),
             new Check('waiting tickets', $this->nobodyOnline(...), 'Could not count them. Check the database lines and the "fast cache" line above.'),
+            new Check('gambling-help decisions', $this->rgDecisions(...), 'Could not count them. Check the database lines above.'),
+            new Check('people for gambling help', $this->rgPeople(...), 'Could not look. Check the database lines above.'),
         ];
     }
 
@@ -249,6 +301,36 @@ final class MessageChecks
         throw array_sum(array_map(static fn (array $row): int => self::number($row['recent'] ?? null), $rows)) > 0
             ? Finding::problem("Customer messages could not be read and wait for a person: {$places}. {$todo}", mark: max(array_map(static fn (array $row): int => self::number($row['mark'] ?? null), $rows)))
             : Finding::old("Customer messages could not be read, none of them in the last 24 hours: {$places}. {$todo}");
+    }
+
+    /** Whoever reads this may not learn WHO it is about (Doc 08 BR-03): companies and numbers only. */
+    private function rgDecisions(): string
+    {
+        $rows = $this->read('counts gambling-help decisions that were not carried out', sprintf(self::RG_NOT_LANDED, RgLanding::TICKET_SETTLED));
+        $with = static fn (string $column): array => array_values(array_filter($rows, static fn (array $row): bool => self::number($row[$column] ?? null) > 0));
+        [$recent, $older, $oldest, $noTicket] = [$with('recent'), $with('older'), $with('oldest'), $with('no_ticket')];
+
+        $rest = ($older === [] ? '' : ' Older ones of the last 7 days: '.self::perCompany($older, 'older').'.')
+            .($oldest === [] ? '' : ' Even older: '.self::perCompany($oldest, 'oldest').'.')
+            .($noTicket === [] ? '' : ' Marked now or earlier, but without a ticket for the gambling-help team: '.self::perCompany($noTicket, 'no_ticket').'. The chat may have another open ticket.');
+        $todo = ' The repair for messages does the rest for the last 24 hours in an active company: see "Switch on the repair for messages without a ticket" in the guide. For older ones, for a paused company, and when the customer or the chat is blocked, ask the developer.';
+
+        return match (true) {
+            $recent !== [] => throw Finding::problem('AI decided that a customer needs gambling help, and the customer was not marked. So the help text may not have gone out either. Decisions: '.self::perCompany($recent, 'recent').'.'.$todo.$rest, count: array_sum(array_map(static fn (array $row): int => self::number($row['recent'] ?? null), $recent))),
+            $older !== [] || $oldest !== [] => throw Finding::old('AI decided that a customer needs gambling help, and the customer was not marked. None of the last 24 hours.'.$rest.$todo),
+            $noTicket !== [] => throw Finding::warning('Every such customer is marked, or was marked and a person took the mark away.'.$rest),
+            default => 'all carried out',
+        };
+    }
+
+    /** Without such a person the marks and the alerts of these cases are on nobody's page. */
+    private function rgPeople(): string
+    {
+        $rows = $this->read('looks who may see gambling-help marks', self::NOBODY_SEES_RG);
+
+        return $rows === []
+            ? 'every active company has somebody who may see the marks'
+            : throw Finding::warning('Nobody who works there may see which customers need gambling help: '.implode(', ', array_map(static fn (array $row): string => self::text($row['company'] ?? null), $rows)).'. Give one active person, whose role reaches the customers, the permission customers.rg_flag.view.');
     }
 
     /**

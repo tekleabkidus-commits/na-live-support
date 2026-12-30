@@ -487,6 +487,7 @@ export async function queueSend(input: {
     mode: 'reply' | 'note';
     body: string;
     then: string | null;
+    ticketId: string | null;
     confirmReopen: boolean;
     previousKeys: string[];
     staleDraft: string | null;
@@ -671,6 +672,7 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
                 stale_draft: send.staleDraft ?? null,
                 ...supersedesField(send.previousKeys),
                 ...(send.mode === 'reply' && send.then ? { then: send.then } : {}),
+                ...(send.mode === 'reply' && send.ticketId ? { ticket_id: send.ticketId } : {}),
                 ...(send.mode === 'reply' && send.confirmReopen ? { confirm_reopen: true } : {}),
             }),
             signal: controller.signal,
@@ -714,10 +716,11 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
         // FR-21: the reply is SENT but its "& Resolve" / "& Pending" did not happen —
         // the composer shows the same strip and retry as for a send that never waited.
         if (answer.transition && !answer.transition.ok) {
-            connection.refusedTransitions[send.conversationId] = {
+            connection.refuseTransition(send.conversationId, {
                 to: answer.transition.to,
                 detail: answer.transition.detail ?? '',
-            };
+                ticketId: send.ticketId ?? null,
+            });
         }
         if (answer.superseded?.arrived === true) {
             connection.previousSent[send.conversationId] = send.mode;

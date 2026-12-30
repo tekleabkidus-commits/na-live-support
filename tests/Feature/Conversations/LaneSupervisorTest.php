@@ -297,3 +297,34 @@ it('FR-13: a worker told to stop while a send is on its way writes the answer do
         forgetLaneTenants([$tenant]);
     }
 });
+
+it('SS-04, FR-13: a worker told to stop does not begin the send of the next chat', function (): void {
+    [$tenant, $first] = laneTenant(8144039006, '8144039006:FAKECREDffffffffffffffffffffffffffff');
+    DB::connection('pgsql')->beginTransaction();
+    bindTenant($tenant);
+    $conversation = Conversation::query()->sole();
+    $other = app(App\Domain\Conversations\Storage\ConversationRepository::class)->findOrCreateForInbound($conversation->channel, $conversation->channel_ref_id, '8144039907', $conversation->customer_id);
+    $second = app(ComposeOutbound::class)->compose($other, 'system', null, 'text', 'the reply of another chat')->identifier();
+    commitFixtures();
+    $peer = new Process(['php', base_path('tests/Support/Telegram/failing-peer.php'), 'late502'], timeout: 60);
+    $peer->start();
+    $peer->waitUntil(static fn (string $type, string $output): bool => str_contains($output, "\n"));
+    $worker = startLaneProcess(['lanes:work', '--tenant='.$tenant->identifier()], [
+        'TELEGRAM_API_BASE' => 'http://mock-telegram:8081', 'TELEGRAM_EGRESS_PROXY' => 'http://'.strtok($peer->getOutput(), "\n"),
+    ]);
+
+    try {
+        eventually(fn (): bool => str_contains($peer->getOutput(), 'arrived POST'), 'a reply is on its way to Telegram', $worker);
+        $worker->signal(SIGTERM);
+        expect($worker->wait())->toBe(0);
+
+        $states = [laneDeliveryState($tenant, $first), laneDeliveryState($tenant, $second)];
+        sort($states);
+        expect($states)->toBe(['failed_retryable', 'queued'])
+            ->and(substr_count($peer->getOutput(), 'arrived POST'))->toBe(1);
+    } finally {
+        $worker->stop(5);
+        $peer->stop(1);
+        forgetLaneTenants([$tenant]);
+    }
+});

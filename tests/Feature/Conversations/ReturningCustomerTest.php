@@ -51,8 +51,9 @@ function returning(string $tenantId, string $past, int $secondsAgo = 300, string
         'nothing' => [null, 0], 'open' => ['open', 0], 'resolved' => ['resolved', 1], 'closed' => ['closed', 1], 'closed long ago' => ['closed', 40],
         'spam' => ['spam', 2], 'spam for good' => ['spam', 8], 'linked work only', 'merged away only' => ['closed', 1],
     };
-    $survivor = $past === 'merged away only' ? inboxTicketRow($tenantId, anotherConversation($tenantId, 'survivor', $customer), 'open')[0]->identifier() : null;
-    $ticket = $status === null ? null : inboxTicketRow($tenantId, $chat, $status, $past === 'linked work only' ? ['linked_work' => true] : [])[0]->identifier();
+    $other = in_array($past, ['merged away only', 'linked work only'], true) ? inboxTicketRow($tenantId, anotherConversation($tenantId, 'survivor', $customer), 'open')[0]->identifier() : null;
+    $survivor = $past === 'merged away only' ? $other : null;
+    $ticket = $status === null ? null : inboxTicketRow($tenantId, $chat, $status, $past === 'linked work only' ? ['linked_work' => true, 'origin_ticket_id' => $other] : [])[0]->identifier();
     $message = reopenCustomerMessage($tenantId, $chat->identifier());
     $event = reopenSeedEvent($chat, $message);
     commitFixtures();
@@ -506,7 +507,7 @@ it('FR-21: an open ticket for linked work is not the ticket of the message: the 
     try {
         $lost = returning($tenantId, 'resolved');
         DB::table('tickets')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $lost['conversation']->identifier(), 'customer_id' => $lost['conversation']->customer_id,
-            'number' => random_int(1, 2_000_000_000), 'status' => 'open', 'priority' => 'normal', 'source' => 'agent', 'linked_work' => true]);
+            'number' => random_int(1, 2_000_000_000), 'status' => 'open', 'priority' => 'normal', 'source' => 'agent', 'linked_work' => true, 'origin_ticket_id' => $lost['ticket']]);
         commitFixtures();
 
         returningSweep($tenantId, 2);

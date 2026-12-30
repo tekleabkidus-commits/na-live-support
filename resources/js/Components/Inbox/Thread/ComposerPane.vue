@@ -53,10 +53,16 @@ import {
     textMark,
     unansweredReplyKey,
 } from '../../../lib/sendSeries';
-import { useInboxConnection } from '../../../stores/inbox/connection';
+import {
+    useInboxConnection,
+    withRefusal,
+    type RefusedTransition,
+} from '../../../stores/inbox/connection';
 
 const props = defineProps<{
     conversationId: string;
+    panelTicketId: string | null; // what "Send and resolve" / "and pending" is about (ADR 0045)
+    ticketNumbers: Record<string, number>; // of the tickets of this chat, by id
     channel: string;
     customerName: string;
     ticketStatus: string;
@@ -94,7 +100,8 @@ const reopenPrompt = ref(false);
 // The reply the reopen question is about: "send" sends THIS text, whatever the box holds.
 const reopenText = ref<string | null>(null);
 const pendingThen = ref<string | null>(null);
-const transitionFailure = ref<{ to: string; detail: string } | null>(null);
+let pendingAbout: string | null = null; // the ticket `pendingThen` is about (ADR 0045)
+const transitionFailures = ref<RefusedTransition[]>([]);
 // BR-01: a direct send that was not answered "sent" says so. 'temporary' = no clear answer
 // (server error, too many requests, no connection); 'refused' = the server said no, and why.
 // `unanswered` = nobody knows: the server may have it. Then the page does not say "not sent".
@@ -614,6 +621,7 @@ watch(
         delete connection.failedAway[props.conversationId];
         if (failed.kind === 'reopen' && mode.value === 'reply' && body.value === failed.text) {
             pendingThen.value = failed.then;
+            pendingAbout = failed.ticketId;
             reopenText.value = failed.text;
             reopenStale = null;
             reopenPrompt.value = true; // Doc 06 EC-08's dialog
@@ -636,6 +644,7 @@ async function send(
     then: string | null = null,
     confirmReopen = false,
     fixed: string | null = null,
+    about: string | null = props.panelTicketId,
 ): Promise<void> {
     if ((fixed ?? body.value).trim() === '' || sending.value) return;
 
@@ -648,6 +657,7 @@ async function send(
         !confirmReopen
     ) {
         pendingThen.value = then;
+        pendingAbout = about;
         raceConfirmOpen.value = true;
         return;
     }
@@ -659,6 +669,7 @@ async function send(
     const sendMode = fixed !== null ? 'reply' : mode.value;
     const text = fixed ?? body.value;
     const artifact = aiArtifactId.value;
+    const ticketId = about; // ADR 0045: also a plain reply says which ticket the page shows
     inFlight = { text, intact: body.value.startsWith(text) };
     if (sendMode === 'reply') flying = text;
     if (sendMode === 'reply' || (pendingDraft !== null && pendingDraft !== '')) {
@@ -696,7 +707,7 @@ async function send(
             open.mode === sendMode &&
             serverForm(open.text).startsWith(serverForm(text))
         ) {
-            connection.failedAway[props.conversationId] = { ...failed, text, then };
+            connection.failedAway[props.conversationId] = { ...failed, text, then, ticketId };
             return;
         }
         if ((await queueSend(waiting)) === null) return;
@@ -718,6 +729,7 @@ async function send(
         mode: sendMode,
         body: text,
         then,
+        ticketId,
         confirmReopen,
         previousKeys: series.previousKeys,
         staleDraft,
@@ -731,12 +743,12 @@ async function send(
         if (connection.readOnly || connection.queuedFor(props.conversationId).length > 0) {
             if ((await queueSend(waiting)) === null) return; // nowhere to keep it: the text stays
             afterSend(sendMode, text, series, artifact, staleDraft);
-            transitionFailure.value = null;
+            transitionFailures.value = [];
             if (!connection.readOnly) void flushQueue();
             return;
         }
 
-        transitionFailure.value = null;
+        transitionFailures.value = [];
         markAttempted(currentUserId(), props.conversationId, sendMode);
         const response = await fetch(`/inbox/thread/${props.conversationId}/${sendMode}`, {
             method: 'POST',
@@ -756,6 +768,7 @@ async function send(
                 ...(sendMode === 'reply'
                     ? {
                           ...(then ? { then } : {}),
+                          ...(ticketId !== null ? { ticket_id: ticketId } : {}),
                           ...(confirmReopen ? { confirm_reopen: true } : {}),
                           // S09 step 12 (countersigned packet): the Copilot artifact this body
                           // came from — FR-15's original-in-metadata + FR-16's verdict ride the
@@ -793,7 +806,11 @@ async function send(
             }
             const refusedEdge =
                 payload.transition && !payload.transition.ok
-                    ? { to: payload.transition.to, detail: payload.transition.detail ?? '' }
+                    ? {
+                          to: payload.transition.to,
+                          detail: payload.transition.detail ?? '',
+                          ticketId,
+                      }
                     : null;
             if (!alive) {
                 // The agent moved on meanwhile. The conversation's box, when it is there
@@ -803,11 +820,13 @@ async function send(
                     text,
                     intact: inFlight?.intact ?? true,
                 };
-                if (refusedEdge) connection.refusedTransitions[props.conversationId] = refusedEdge;
+                if (refusedEdge) connection.refuseTransition(props.conversationId, refusedEdge);
                 return;
             }
             // FR-21: reply SENT, transition refused — rollback strip + retry.
-            if (refusedEdge) transitionFailure.value = refusedEdge;
+            if (refusedEdge) {
+                transitionFailures.value = withRefusal(transitionFailures.value, refusedEdge);
+            }
             return;
         }
         // Refused for good, or only for now: the agent is told which.
@@ -850,6 +869,7 @@ async function send(
         if (response.status === 409 && sendMode === 'reply') {
             if (mode.value === 'reply' && body.value === text) {
                 pendingThen.value = then;
+                pendingAbout = ticketId;
                 reopenText.value = text;
                 reopenStale = staleDraft;
                 reopenPrompt.value = true; // Doc 06 EC-08's dialog
@@ -1010,16 +1030,15 @@ watch(
     () => connection.refusedTransitions[props.conversationId],
     (refused) => {
         if (!refused) return;
-        transitionFailure.value = refused;
+        transitionFailures.value = withRefusal(transitionFailures.value, ...refused);
         delete connection.refusedTransitions[props.conversationId];
     },
     { immediate: true },
 );
 
 // B12-A01 AC-05: the one-tap retry.
-async function retryTransition(): Promise<void> {
-    if (!transitionFailure.value) return;
-    const to = transitionFailure.value.to === 'resolved' ? 'resolve' : transitionFailure.value.to;
+async function retryTransition(refused: RefusedTransition): Promise<void> {
+    const to = refused.to === 'resolved' ? 'resolve' : refused.to;
     const response = await fetch(`/inbox/thread/${props.conversationId}/transition`, {
         method: 'POST',
         headers: {
@@ -1027,9 +1046,13 @@ async function retryTransition(): Promise<void> {
             Accept: 'application/json',
             'X-XSRF-TOKEN': xsrf(),
         },
-        body: JSON.stringify({ to }),
+        body: JSON.stringify({ to, ticket_id: refused.ticketId }),
     });
-    if (response.ok) transitionFailure.value = null;
+    if (response.ok) {
+        transitionFailures.value = transitionFailures.value.filter(
+            (one) => one.ticketId !== refused.ticketId,
+        );
+    }
 }
 
 function label(key: string, replacements: Record<string, string> = {}): string {
@@ -1099,7 +1122,7 @@ onMounted(() => {
         state: () => ({
             mode: mode.value,
             state: composerState.value,
-            transitionFailure: transitionFailure.value,
+            transitionFailure: transitionFailures.value.at(-1) ?? null,
         }),
     };
 });
@@ -1247,19 +1270,26 @@ onMounted(() => {
 
         <!-- FR-21: the rollback strip — reply SENT, transition refused. -->
         <p
-            v-if="transitionFailure"
+            v-for="refused in transitionFailures"
+            :key="refused.ticketId ?? ''"
             data-testid="transition-rollback"
-            :data-detail="transitionFailure.detail"
+            :data-detail="refused.detail"
             role="status"
             class="flex items-center gap-2 px-3 py-1 text-xs"
             :style="{ background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }"
         >
-            {{ label('transition_failed', { detail: transitionFailure.detail }) }}
+            <!-- Not the ticket in the panel: its number says which one. -->
+            <template
+                v-if="refused.ticketId !== panelTicketId && ticketNumbers[refused.ticketId ?? '']"
+            >
+                #{{ ticketNumbers[refused.ticketId ?? ''] }}
+            </template>
+            {{ label('transition_failed', { detail: refused.detail }) }}
             <button
                 type="button"
                 data-testid="transition-retry"
                 class="underline"
-                @click="retryTransition"
+                @click="retryTransition(refused)"
             >
                 {{ t.transition_retry }}
             </button>
@@ -1698,7 +1728,7 @@ onMounted(() => {
                             background: 'var(--ds-accent)',
                             color: 'var(--ds-accent-contrast)',
                         }"
-                        @click="send(pendingThen, true, reopenText)"
+                        @click="send(pendingThen, true, reopenText, pendingAbout)"
                     >
                         {{ t.reopen_confirm }}
                     </button>
@@ -1846,7 +1876,7 @@ onMounted(() => {
                         @click="
                             raceBy = null;
                             raceConfirmOpen = false;
-                            send(pendingThen);
+                            send(pendingThen, false, null, pendingAbout);
                         "
                     >
                         {{ t.send_race_send }}

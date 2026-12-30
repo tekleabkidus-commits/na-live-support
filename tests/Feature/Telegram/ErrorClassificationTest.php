@@ -81,3 +81,12 @@ it('EC-08 retryAfter is carried on a within-window rate-limit so the lane honour
     expect($result->reason)->toBe(DeliveryFailureReason::RateLimited)
         ->and($result->retryAfterSeconds)->toBe(12);
 });
+
+it('FR-18: "too many requests" with a wait of zero is still an answer of Telegram: one second, never zero', function (?int $asked, ?int $wait): void {
+    $error = TelegramApiError::fromResponse('sendMessage', 429, [
+        'ok' => false, 'error_code' => 429, 'description' => 'Too Many Requests', 'parameters' => $asked === null ? [] : ['retry_after' => $asked],
+    ]);
+
+    // Zero is the word for "our own pacing refused, Telegram was not asked", which uses no attempt.
+    expect(ErrorClassifier::classify($error)->retryAfterSeconds)->toBe($wait);
+})->with(['zero' => [0, 1], 'one' => [1, 1], 'no wait named' => [null, null]]);

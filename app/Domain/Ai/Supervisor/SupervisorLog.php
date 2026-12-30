@@ -41,12 +41,13 @@ final class SupervisorLog
         int $latencyMs = 0,
         ?array $request = null,
         ?string $errorCategory = null,
+        ?string $messageId = null,
     ): string {
         $id = (string) new UuidV7;
         $this->decisions->record(new DecisionRecord(
             id: $id, surface: 'supervisor', task: $task, provider: $provider, model: $model,
             layerHashes: $layerHashes === [] ? ['immutable' => ImmutableLayer::hash()] : $layerHashes,
-            conversationId: $conversationId, ticketId: $ticketId, language: $language,
+            conversationId: $conversationId, ticketId: $ticketId, messageId: $messageId, language: $language,
             confidence: $confidence, action: $action, tokensIn: $tokensIn, tokensOut: $tokensOut,
             latencyMs: $latencyMs, errorCategory: $errorCategory, requestPayload: $request, responsePayload: $payload,
         ));

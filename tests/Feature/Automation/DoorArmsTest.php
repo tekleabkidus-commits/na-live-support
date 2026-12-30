@@ -42,7 +42,8 @@ it('clause 1: transfer_department moves the ticket with actor system + rule_ref;
         ['type' => 'transfer_department', 'department_id' => $payments],
         ['type' => 'add_note', 'body' => 'after the refusal and the move'],
     ];
-    $executionId = automationActionScene($tenant, $ticket, $actions);
+    // The empty card cannot be saved any more (Doc 12 §8); a rule stored before that check still runs like this.
+    $executionId = automationActionScene($tenant, $ticket, array_slice($actions, 1));
 
     $outcomes = runChain($executionId, $actions);
 
@@ -65,7 +66,8 @@ it('clause 2: tags add/remove through the system arms with rule_ref; the tags la
         ['type' => 'remove_tags', 'tags' => ['telebirr']],
         ['type' => 'add_tags', 'tags' => []],
     ];
-    $executionId = automationActionScene($tenant, $ticket, $actions);
+    // The card without a tag cannot be saved any more (Doc 12 §8); a rule stored before that check still runs like this.
+    $executionId = automationActionScene($tenant, $ticket, array_slice($actions, 0, 2));
 
     $outcomes = runChain($executionId, $actions);
 

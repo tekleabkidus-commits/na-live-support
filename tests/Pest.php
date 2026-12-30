@@ -308,7 +308,7 @@ function cleanupTenants(array $tenantIds): void
         'messages', 'conversations',
         // Doc 08 (same harness fix): every customer child before customers.
         'customer_block_cascade_items', 'customer_field_values', 'customer_identity_conflicts',
-        'customer_merge_snapshots', 'customer_notes', 'rg_flag_history',
+        'customer_marketing_suppressions', 'customer_merge_snapshots', 'customer_notes', 'rg_flag_history',
         'customer_identities', 'customers',
         'events', 'outbox', 'audit_log', 'tenant_settings', 'tenant_sequences',
         'tenant_provisioning_steps', 'tenant_quota_usage', 'widgets', 'webhook_credentials',
@@ -1732,24 +1732,24 @@ function classifyRow(string $tenantId, string $conversationId, string $intent, i
 
 /**
  * The relay's EFFECT for one published event, in-harness: copy the newest
- * outbox row of $name into `events` (same id, same payload) and return its
+ * outbox row of $name into `events` (the event's id, same payload) and return that
  * id — so a consumer test drives the REAL published payload, not a hand-made
  * one. (The relay itself runs on the platform connection and cannot see the
  * harness transaction.)
  */
 function relayOutboxRow(string $name): string
 {
-    /** @var object{id: string, tenant_id: string, name: string, payload: string, schema_version?: int}|null $row */
+    /** @var object{event_id: string, tenant_id: string, name: string, payload: string, schema_version?: int}|null $row */
     $row = DB::table('outbox')->where('name', $name)->orderByDesc('id')->first();
     if ($row === null) {
         throw new RuntimeException("no outbox row named {$name} was published");
     }
     DB::table('events')->insertOrIgnore([
-        'id' => $row->id, 'tenant_id' => $row->tenant_id, 'name' => $row->name,
+        'id' => $row->event_id, 'tenant_id' => $row->tenant_id, 'name' => $row->name,
         'schema_version' => $row->schema_version ?? 1, 'payload' => $row->payload,
     ]);
 
-    return $row->id;
+    return $row->event_id;
 }
 
 /**
@@ -2067,4 +2067,41 @@ function switchAiOff(): void
     app()->forgetInstance(Illuminate\Http\Client\Factory::class);
     Http::clearResolvedInstances();
     app()->forgetInstance(App\Domain\Ai\Providers\ProviderRegistry::class);
+}
+
+/**
+ * One queue delivery whose FIRST try fails before it did anything (the database refuses its first
+ * question), as a worker sees it. What happens between this and the second try is up to the test.
+ */
+function firstTryFails(App\Jobs\OutboxConsumer $job): void
+{
+    $broken = true;
+    DB::connection()->beforeExecuting(function () use (&$broken): void {
+        if ($broken) {
+            throw new RuntimeException('[FIXTURE] the first try fails');
+        }
+    });
+    try {
+        expect(fn (): mixed => app()->call([$job, 'handle']))->toThrow(RuntimeException::class, '[FIXTURE] the first try fails');
+    } finally {
+        $broken = false;
+    }
+}
+
+/** The second try of the same delivery, in the world as it is now. */
+function secondTryRuns(App\Jobs\OutboxConsumer $job): void
+{
+    app()->call([$job, 'handle']);
+}
+
+/** A public reply of a person that reached the customer (written now, in database time). */
+function sentAgentReply(string $tenantId, string $conversationId, array $attributes = []): string
+{
+    $id = (string) Str::uuid7();
+    DB::table('messages')->insert(array_merge([
+        'id' => $id, 'tenant_id' => $tenantId, 'conversation_id' => $conversationId, 'direction' => 'out', 'author_type' => 'agent',
+        'kind' => 'text', 'body' => '[FIXTURE] here is your answer', 'is_internal' => false, 'delivery_state' => 'sent',
+    ], $attributes));
+
+    return $id;
 }

@@ -106,19 +106,14 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
             $replyTo = (string) $replyMessage['message_id'];
         }
 
-        $display = trim(implode(' ', array_filter([
-            is_string($from['first_name'] ?? null) ? $from['first_name'] : null,
-            is_string($from['last_name'] ?? null) ? $from['last_name'] : null,
-        ])));
+        // FR-11: `from` wrote it. A Business chat is a private one, and Telegram names it by the OTHER person: its id is
+        // that person's id, its names are that person's (Doc 08 FR-10, the identity that anchors the chat).
+        $isBusiness = is_string($message['business_connection_id'] ?? null) && is_int($chatId) && $chatId > 0;
 
         return new NormalizedInbound(
             externalChatId: is_scalar($chatId) ? (string) $chatId : '',
             externalMessageId: is_scalar($messageId) ? (string) $messageId : '',
-            sender: new InboundSender(
-                externalUserId: is_scalar($fromId) ? (string) $fromId : '',
-                display: $display !== '' ? $display : ('telegram:'.(is_scalar($fromId) ? (string) $fromId : 'unknown')),
-                username: is_string($from['username'] ?? null) ? $from['username'] : null,
-            ),
+            sender: $this->person($from),
             kind: $kind,
             body: $body,
             media: $media,
@@ -139,6 +134,28 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
             ],
             occurredAt: CarbonImmutable::createFromTimestamp($date, 'UTC'),
             dedupeKey: sprintf('%s:%d', $botKey, $updateId), // FR-11
+            counterpart: $isBusiness && $chatId !== $fromId ? $this->person($chat, selfReported: false) : null,
+        );
+    }
+
+    /**
+     * A user or a private chat: Telegram gives both the same fields.
+     *
+     * @param  array<array-key, mixed>  $who
+     */
+    private function person(array $who, bool $selfReported = true): InboundSender
+    {
+        $id = is_scalar($who['id'] ?? null) ? (string) $who['id'] : null;
+        $name = trim(implode(' ', array_filter([
+            is_string($who['first_name'] ?? null) ? $who['first_name'] : null,
+            is_string($who['last_name'] ?? null) ? $who['last_name'] : null,
+        ])));
+
+        return new InboundSender(
+            externalUserId: $id ?? '',
+            display: $name !== '' ? $name : 'telegram:'.($id ?? 'unknown'),
+            username: is_string($who['username'] ?? null) ? $who['username'] : null,
+            selfReported: $selfReported,
         );
     }
 
