@@ -3439,6 +3439,119 @@ somebody opens the ticket by hand. EC-08 is unchanged for replies written in the
 No ruling was needed for the other cases: FR-01's source list has no owner phone message, FR-08 and EC-09 say "customer
 message". So an owner phone message never creates a ticket and never reopens a closed one.
 
+## OWNER RULING — waiting replies and notes: one send, never lost, never under another name (2026-12-29; Doc 07 FR-29/FR-21/SEC-03/BR-01, Doc 04 T-03/FR-17, Doc 06 EC-08)
+
+**The questions.** Doc 07 FR-29 says "queued sends with idempotency keys, flushed in order", and SEC-03 says the queue is
+"cleared on logout". No line says what a note carries, what a repeated send answers, what happens on a short server
+error, or what happens to a waiting reply when the ticket was resolved or another person signs in on the same browser.
+The owner ruled on each (letters as in the question list):
+
+**C — a note carries the key too.** "Doc 07 FR-29 asks for the key on every waiting send, and a note is a send." The key
+is stored in the existing column `messages.client_idempotency_key`. A repeated note saves nothing new: no second row,
+no second event, no second audit entry, no second mention. (The repeated request is a recorded audit no-op, ruling A-37.)
+
+**D — a changed text is a new message.** If the answer was lost and the agent changes the text and sends again, the
+changed text goes out as a new message. The agent is told **"your first text was already sent"** when it was, because
+the customer now gets both.
+
+**E — a short server error loses nothing.** On 500/502/503/504, 429 or no clear answer the waiting send is kept and the
+order is kept: the list stops at it. It is tried again after 2, 4, 8 and 16 seconds, then every 30 seconds; a
+`Retry-After` is honoured. After 10 minutes it is set aside **with its text kept and recoverable**, and the sends behind
+it go on. Nothing is deleted silently.
+
+**F — the inbox stays usable while the server is not answering.** New line: "The server is not answering — 2 replies are
+waiting and will send by themselves." and the chip "Waiting to send". English and Amharic.
+
+**G — the ticket was resolved while a reply waited.** The reply is not sent and not deleted. Its text comes back for
+that conversation with **the same question as Doc 06 EC-08** (send and reopen / discard). If the agent is in another
+conversation, a notice points to it.
+
+**H — a repeated send changes nothing by itself.** A known key is answered with the stored message; no second message,
+no second status change, no question. If the ticket is not in the status the send asked for, the existing strip
+"Reply sent — the status change was refused: …" is shown with its retry button.
+*Clarified by the advisor under the owner's delegation, 2026-12-29:* H speaks of the conversation and the ticket. A
+repeated send does clear the agent's saved draft when that draft is the repeated text (or the saved beginning of it), as
+the first answer would have; a newer text the agent is writing keeps its draft.
+
+**I — another person on the same browser.** Doc 07 SEC-03 "cleared on logout" holds. (1) Sign-out deletes the waiting
+texts, **after a warning**: "2 replies are waiting and will be deleted." (2) If the session ended without sign-out and
+another person signs in: the texts stay hidden and are never sent. (3) If the first person signs in again later, an old
+reply is **not** sent by itself — they are asked first, as in G. (4) The server also refuses a waiting send that
+belongs to another person.
+
+**Also ruled.** A really refused waiting send gets the button "Put the text back in the reply box". Two requests with
+the same key at the same moment are repaired on the server **and** by a lock between two tabs.
+
+**How it is built (engineering, not part of the ruling):**
+
+- The key belongs to the exact text in one mode of one conversation (`resources/js/lib/sendSeries.ts`); a changed text
+  names every key it replaces that never got a clear answer (`supersedes`, one key or a short list), and the server
+  says whether one of them arrived.
+- A repeat whose stored reply is still `queued` is pushed onto its lane again: the first attempt may have failed between
+  the commit and the lane push, and "sent" must be true.
+- The server takes a transaction-level advisory lock on (tenant, conversation, key) around lookup and insert
+  (`MessageRepository::lockIdempotencyKey()`); a known key with another author or another text is refused
+  (422 `idempotency_key_reused`).
+- A waiting send names who queued it (`queued_by`, only ever compared with the signed-in person — never a tenant, N-02).
+  `RefuseForeignQueuedSend` answers 409 `queued_send_owner_mismatch` before the permission check.
+- The page learns which sign-in it belongs to from a one-way mark (`sessionMark`, a hash of user id and sign-in time);
+  a waiting row from an earlier sign-in is held for a decision, never sent by itself.
+- G is drawn as a dialog that shows the kept text with three buttons: send and reopen, discard, and "Put the text back
+  in the reply box". The text is not pushed into the box by itself, so it can never overwrite what the agent is typing.
+  "Send and reopen" sends the one reply that is shown; a second held reply is its own question.
+- A kept text whose conversation has no reply box any more (out of scope, closed, spam) is shown in the workspace
+  itself, where it can be read, copied or deleted. It is never moved into a box that is not there.
+- An internal note that was kept is never put into a customer reply box that holds text, and the reverse (N-04, BR-02).
+- Sign-out deletes the rows of the person who signs out, and an answer that arrives late cannot bring one back. Hidden
+  rows of another person are not theirs to delete.
+- The sign-out control itself is built elsewhere; this part provides `signOutWarning()` and `clearOfflineStore()`.
+  Until that control calls them, I(1) is **not live** for a real sign-out.
+
+**Not ruled — provisional choices, reported to the owner (2026-12-29). The advisor session relayed them as "accepted
+for the pilot as built"; the owner has not answered them in the building session:**
+
+- Rows stored by the page from before this repair have no owner. They are never sent; they are counted, deleted and
+  reported ("N queued replies could not be recovered"). No agent works on the product yet, so no real text is affected.
+- A direct press of Send that gets a server error keeps the text in the reply box (as before). It does not go into the
+  waiting list by itself; only a send that was already waiting is retried by the page. Since the review round the
+  reply box says so ("Not sent — …"), and a send whose box the agent has left meanwhile does go to the waiting list.
+- A stopped send stops the person's whole waiting list (every conversation) for at most ten minutes — the order is kept.
+  A NEW reply in a conversation that has nothing waiting is sent at once, directly.
+- Time during which the browser was offline or asleep counts towards the ten minutes.
+
+**After the lead session's review of this change (2026-12-29). These are review points, relayed by the advisor
+session — engineering, not owner rulings. How each is built:**
+
+- **A note is never a customer-reply draft (N-04).** The text of a draft save is bound when its timer starts, in reply
+  mode; a note that is being written is never saved as a draft and never handed to another tab. A text begun as a
+  reply and then added as a note leaves no reply draft of it behind (page: it names the saved beginning; server: the
+  note door clears a reply draft that is the note's text).
+- **A late reply keeps the newer draft (Doc 04 FR-20).** The page tells the reply door what it had saved as the draft
+  of the sent text (`stale_draft`; the state it asked the server to save, from the moment the save starts). The door
+  then clears the draft only when it is the sent text or that state. A request without the field clears as before.
+- **One text, once.** When the waiting list has sent a reply, a reply box that shows exactly that text lets go of it —
+  the box on screen and a box opened later — and the half-written draft of a waiting reply is not loaded again.
+  After a send was handed to the waiting list by a box the agent had left, the same words typed again are a new message.
+- **"Put the text back" loses nothing.** A box that takes no customer reply now (reply window closed, connection
+  paused, blocked) takes no kept reply; the workspace shows the text, and it stays kept.
+- **"Your first text was already sent" is said only when it was.** Sent or delivered: said. Still in the queue: pushed
+  onto its lane again and called "still on its way". Failed for good or cancelled: nothing is said.
+- **The two sign-out functions name the person.** `clearOfflineStore(ownerUserId)` and
+  `signOutWarning(ownerUserId, t)` work on any page and throw when no person is named; the call order is
+  warning → show it → clear → sign out. The sign-out control itself is built by another session.
+- **The sent text is taken out of the box only when it is still the agent's unbroken beginning** of what the box holds
+  (on a new line), and never when the agent emptied the box since.
+- **A refused waiting send is said in words:** whose conversation, reply or note, and the server's own sentence.
+  "Delete this text" asks first.
+- **The question about a kept reply** takes the keyboard on the answer that changes nothing ("Decide later", also
+  Escape), keys pressed there run no inbox shortcut, and a line in the reply box leads back to the question.
+
+**One open question for the owner from this round.** An older test of the inbox (`inbox-offline.spec.ts`, "a queued
+send the server REFUSES on flush is reported visibly") requires the short technical code of the refusal (for example
+`forbidden`) to be visible. The review asked for "no machine code". Built for now: the sentence in words, and the code
+after it in brackets, in its own place. To decide: keep the code as a reference, or remove it (the older test would
+then be changed by the owner's ruling).
+
 ## RULINGS THROUGH THE ADVISOR — customer doors and the customers scope (2026-12-29; Doc 03 FR-03 / T-03, C-10, Doc 08 SEC-05 / BR-05 / SEC-04; ADR 0040)
 
 These answers came from the advisor session, which the owner gave the power to answer for him.

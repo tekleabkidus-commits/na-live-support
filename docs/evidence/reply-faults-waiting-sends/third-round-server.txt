@@ -1,0 +1,91 @@
+== SERVER, red on the earlier code (commit f19ae1f), the three new Pest tests
+S08 backfill: 0 unconsolidated shared-identity pair(s) recorded in customer_identity_conflicts.
+
+   FAIL  Tests\Feature\Inbox\ComposerEndpointTest
+  ⨯ it FR-20 (review 4): a sent reply clears the saved BEGINNING of its… 4.01s  
+  ⨯ it FR-20 (review 7): a repeated reply clears the draft of its OWN t… 0.63s  
+  ⨯ it N-04 (review 5): the note door clears a reply draft only when th… 0.96s  
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\ComposerEndpointTest > it FR-20 (review 4): a…   
+  the beginning of a reply that was sent is still a draft
+Failed asserting that 'Your withdr' is null.
+
+  at tests/Feature/Inbox/ComposerEndpointTest.php:813
+    809▕     // The page saved the beginning; the save of the whole text never arrived, so the page
+    810▕     // believes the draft IS the sent text and names nothing.
+    811▕     composerSaveDraft($this, $actor, $conversation, 'Your withdr');
+    812▕     composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Your withdrawal is on its way.', 'idempotency_key' => 'fixture-key-b1', 'stale_draft' => null])->assertStatus(201);
+  ➜ 813▕     expect(composerDraft($this, $actor, $conversation))->toBeNull('the beginning of a reply that was sent is still a draft');
+    814▕ 
+    815▕     // A text that merely shares its first letters with the sent one is another text.
+    816▕     composerSaveDraft($this, $actor, $conversation, 'Your account is next');
+    817▕     composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Your bonus is credited.', 'idempotency_key' => 'fixture-key-b2', 'stale_draft' => null])->assertStatus(201);
+
+  1   tests/Feature/Inbox/ComposerEndpointTest.php:813
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\ComposerEndpointTest > it FR-20 (review 7): a…   
+  a reply the server says is sent is still a draft
+Failed asserting that 'Hello, it is done.' is null.
+
+  at tests/Feature/Inbox/ComposerEndpointTest.php:833
+    829▕     $again = composerDoorPost($this, $actor, $conversation, 'reply', $payload);
+    830▕ 
+    831▕     $again->assertStatus(201);
+    832▕     expect($again->json('replayed'))->toBeTrue()
+  ➜ 833▕         ->and(composerDraft($this, $actor, $conversation))->toBeNull('a reply the server says is sent is still a draft');
+    834▕ 
+    835▕     // The earlier state the page names goes as well; a newer text does not.
+    836▕     composerSaveDraft($this, $actor, $conversation, 'Hello, it');
+    837▕     composerDoorPost($this, $actor, $conversation, 'reply', $payload)->assertStatus(201);
+
+  1   tests/Feature/Inbox/ComposerEndpointTest.php:833
+
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Inbox\ComposerEndpointTest > it N-04 (review 5): th…   
+  Failed asserting that null is identical to 'Dear customer, your case'.
+
+  at tests/Feature/Inbox/ComposerEndpointTest.php:853
+    849▕ 
+    850▕     // A reply was begun; then an unrelated note is added (an AI summary, say).
+    851▕     composerSaveDraft($this, $actor, $conversation, 'Dear customer, your case');
+    852▕     composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'Summary: the player asks about a late withdrawal.', 'idempotency_key' => 'fixture-key-b4', 'stale_draft' => 'Dear customer, your case'])->assertStatus(201);
+  ➜ 853▕     expect(composerDraft($this, $actor, $conversation))->toBe('Dear customer, your case');
+    854▕ 
+    855▕     // A reply text that was turned into a note and finished there does not stay behind.
+    856▕     composerSaveDraft($this, $actor, $conversation, 'The player was rude');
+    857▕     composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'The player was rude - do not refund (internal)', 'idempotency_key' => 'fixture-key-b5'])->assertStatus(201);
+
+  1   tests/Feature/Inbox/ComposerEndpointTest.php:853
+
+
+  Tests:    3 failed (14 assertions)
+  Duration: 5.73s
+
+exit=1
+
+== SERVER, green after the change (composer, drafts and note files)
+  ✓ it FR-20 (review 4): a sent reply clears the saved BEGINNING of its… 0.69s  
+  ✓ it FR-20 (review 7): a repeated reply clears the draft of its OWN t… 0.82s  
+  ✓ it N-04 (review 5): the note door clears a reply draft only when th… 0.66s  
+  Tests:    50 passed (415 assertions)
+  Duration: 26.65s
+exit=0
+
+== The trim list test: green; and red when one entry is taken out of the page's list
+   PASS  Tests\Unit\Inbox\ServerTrimListTest
+  ✓ it T-03: the characters the page takes off the ends of a text befor… 0.98s  
+  ✓ it T-03: nothing is taken out of the MIDDLE of a text, by the server or by the list
+
+  Tests:    2 passed (70 assertions)
+  Duration: 1.08s
+
+exit=0
+  ⨯ it T-03: the characters the page takes off the ends of a text befor… 0.94s  
+  ✓ it T-03: nothing is taken out of the MIDDLE of a text, by the server or by the list
+  the server trims characters the page does not: the same text could be sent under two keys
+  +    0 => 'U+2800',
+     45▕     $hex = static fn (array $points): array => array_map(static fn (int $point): string => sprintf('U+%04X', $point), array_values($points));
+  ➜  48▕     expect($hex(array_diff($server, $page)))->toBe([], 'the server trims characters the page does not: the same text could be sent under two keys')
+  Tests:    1 failed, 1 passed (67 assertions)
+exit=1

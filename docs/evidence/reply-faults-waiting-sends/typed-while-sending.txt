@@ -1,0 +1,154 @@
+TEXT TYPED WHILE AN EARLIER SEND IS STILL ON ITS WAY (tests W-28 x3, W-29)
+
+===== RED 1: the page of main (1cfef09) — the newer text is emptied by the first send's answer =====
+  ✘  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1655:5 › Doc 07 BR-01: what the agent types while an earlier send is still on its way stays in the box when that send is answered (sent), and can then b
+  ✘  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1655:5 › Doc 07 BR-01: what the agent types while an earlier send is still on its way stays in the box when that send is answered (refused), and can the
+  ✘  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1655:5 › Doc 07 BR-01: what the agent types while an earlier send is still on its way stays in the box when that send is answered (no answer), and can t
+  ✘  4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1706:1 › Doc 07 BR-01: the answer to a send removes the SENT text only — a longer text that merely begins with it is not cut (7.4s)
+    Error: expect(locator).toBeDisabled() failed
+    Expected: disabled
+    Received: enabled
+    > 1681 |         await expect.soft(page.getByTestId('send-resolve')).toBeDisabled({ timeout: 2_000 });
+    Error: expect(locator).toBeDisabled() failed
+    Expected: disabled
+    Received: enabled
+    > 1682 |         await expect.soft(page.getByTestId('send-pending')).toBeDisabled({ timeout: 2_000 });
+    Error: expect(locator).toHaveValue(expected) failed
+    Expected: "typed meanwhile, sent my8pw4r5"
+    Received: ""
+    > 1694 |         await expect(input).toHaveValue(reply);
+    Error: expect(locator).toBeDisabled() failed
+    Expected: disabled
+    Received: enabled
+    > 1681 |         await expect.soft(page.getByTestId('send-resolve')).toBeDisabled({ timeout: 2_000 });
+    Error: expect(locator).toBeDisabled() failed
+    Expected: disabled
+    Received: enabled
+    > 1682 |         await expect.soft(page.getByTestId('send-pending')).toBeDisabled({ timeout: 2_000 });
+    Error: expect(locator).toBeDisabled() failed
+    Expected: disabled
+    Received: enabled
+    > 1681 |         await expect.soft(page.getByTestId('send-resolve')).toBeDisabled({ timeout: 2_000 });
+    Error: expect(locator).toBeDisabled() failed
+    Expected: disabled
+    Received: enabled
+    > 1682 |         await expect.soft(page.getByTestId('send-pending')).toBeDisabled({ timeout: 2_000 });
+    Error: expect(locator).toHaveValue(expected) failed
+    Expected: "ok my8pxetyay, thank you"
+    Received: ""
+    > 1724 |     await expect(input).toHaveValue(grown);
+  4 failed
+exit=1
+
+===== RED 2: this branch before this repair (861d788) — the text is kept, but the menu entries can be pressed into nothing, and a word that begins like the sent text is cut =====
+  ✘  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1655:5 › Doc 07 BR-01: what the agent types while an earlier send is still on its way stays in the box when that send is answered (sent), and can then b
+  ✘  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1655:5 › Doc 07 BR-01: what the agent types while an earlier send is still on its way stays in the box when that send is answered (refused), and can the
+  ✘  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1655:5 › Doc 07 BR-01: what the agent types while an earlier send is still on its way stays in the box when that send is answered (no answer), and can t
+  ✘  4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1706:1 › Doc 07 BR-01: the answer to a send removes the SENT text only — a longer text that merely begins with it is not cut (7.7s)
+    Error: expect(locator).toBeDisabled() failed
+    Expected: disabled
+    Received: enabled
+    > 1681 |         await expect.soft(page.getByTestId('send-resolve')).toBeDisabled({ timeout: 2_000 });
+    Error: expect(locator).toBeDisabled() failed
+    Expected: disabled
+    Received: enabled
+    > 1682 |         await expect.soft(page.getByTestId('send-pending')).toBeDisabled({ timeout: 2_000 });
+    Error: expect(locator).toBeDisabled() failed
+    Expected: disabled
+    Received: enabled
+    > 1681 |         await expect.soft(page.getByTestId('send-resolve')).toBeDisabled({ timeout: 2_000 });
+    Error: expect(locator).toBeDisabled() failed
+    Expected: disabled
+    Received: enabled
+    > 1682 |         await expect.soft(page.getByTestId('send-pending')).toBeDisabled({ timeout: 2_000 });
+    Error: expect(locator).toBeDisabled() failed
+    Expected: disabled
+    Received: enabled
+    > 1681 |         await expect.soft(page.getByTestId('send-resolve')).toBeDisabled({ timeout: 2_000 });
+    Error: expect(locator).toBeDisabled() failed
+    Expected: disabled
+    Received: enabled
+    > 1682 |         await expect.soft(page.getByTestId('send-pending')).toBeDisabled({ timeout: 2_000 });
+    Error: expect(locator).toHaveValue(expected) failed
+    Expected: "ok my8pyn8nay, thank you"
+    Received: "ay, thank you"
+    > 1724 |     await expect(input).toHaveValue(grown);
+  4 failed
+exit=1
+
+===== GREEN: after the repair =====
+  ✓  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1655:5 › Doc 07 BR-01: what the agent types while an earlier send is still on its way stays in the box when that send is answered (sent), and can then b
+  ✓  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1655:5 › Doc 07 BR-01: what the agent types while an earlier send is still on its way stays in the box when that send is answered (refused), and can the
+  ✓  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1655:5 › Doc 07 BR-01: what the agent types while an earlier send is still on its way stays in the box when that send is answered (no answer), and can t
+  ✓  4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1706:1 › Doc 07 BR-01: the answer to a send removes the SENT text only — a longer text that merely begins with it is not cut (2.9s)
+  4 passed (16.7s)
+exit=0
+
+===== the whole file + inbox-composer, inbox-offline, inbox-store-recovery, ai-copilot, inbox-shortcuts =====
+  71 passed (6.2m)
+exit=0
+
+==================================================================
+SECOND ROUND — after a read-only review of the reply box (3 reviewers, 3 verifiers):
+W-29 (extended), W-30 … W-37
+
+===== RED: the page of the pushed head (861d788 / 718946d) =====
+  ✘  1 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1736:1 › Doc 07 BR-01: the answer to a send removes the SENT text only — a longer text that merely begins with it is not cut (7.9s)
+  ✘  2 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1779:1 › Doc 07 BR-01: a direct send that is not answered "sent" says so in the reply box — the text stays, and the same press again is the same send 
+  ✘  3 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1833:1 › Doc 06 EC-08: the reopen question after a direct send is about the reply that was sent — "send" sends THAT text, and a newer text in the box 
+  ✘  4 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1897:1 › Doc 04 FR-20: a text typed while an earlier reply is on its way keeps its saved draft when that reply is sent (8.5s)
+  ✘  5 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1932:1 › Doc 04 T-03: the agent leaves and comes back while a reply is on its way — the sent text leaves the box, and the customer gets it once (10.2s
+  ✘  6 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:1963:1 › Doc 07 BR-01: a send that fails after the agent has opened another conversation is not lost — the waiting list takes it, or asks (8.2s)
+  ✘  7 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2018:1 › Doc 07 BR-01: a direct send that never gets an answer is given up after the time limit and says so — the box is free again (8.1s)
+  ✓  8 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2049:1 › Doc 07 BR-01: "put the text back" pressed twice puts the text back once (3.4s)
+  ✘  9 [chromium] › tests/Browser/inbox-waiting-sends.spec.ts:2077:1 › Doc 04 T-03: a reply that waits to be sent does not come back into the reply box as a draft (10.9s)
+    Error: expect(locator).toHaveValue(expected) failed
+    Expected: "ok my8qs658ay, thank you"
+    Received: "ay, thank you"
+    > 1754 |     await expect(input).toHaveValue(grown);
+    Error: expect(locator).toBeVisible() failed
+    Expected: visible
+    Error: element(s) not found
+    > 1804 |     await expect(line).toBeVisible();
+    Error: expect(locator).toHaveText(expected) failed
+    Expected: "sent into a resolved ticket my8qt455"
+    Error: element(s) not found
+    > 1864 |     await expect(page.getByTestId('reopen-text')).toHaveText(alone);
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "written while the first was on its way my8qte87"
+    Received: null
+    > 1922 |     await expect.poll(() => savedDraft(page, conversation)).toBe(newer);
+    Error: expect(locator).toHaveValue(expected) failed
+    Expected: ""
+    Received: "sent, then the agent looked at another ticket my8qtopv"
+    > 1956 |     await expect(input).toHaveValue('');
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 2
+    Received: 1
+    > 1995 |     await expect.poll(() => of(sent, note).length).toBe(2);
+    Error: expect(locator).toHaveAttribute(expected) failed
+    Expected: "temporary"
+    Error: element(s) not found
+    > 2036 |     await expect(page.getByTestId('send-failed-line')).toHaveAttribute('data-kind', 'temporary');
+    Error: expect(locator).toHaveValue(expected) failed
+    Expected: ""
+    Received: "saved as a draft, then queued my8quldg"
+    > 2117 |     await expect(input).toHaveValue('');
+  8 failed
+  1 passed (2.2m)
+exit=1
+(W-36, the double press, passes there: it guards a path that was read in the code and not reproduced.)
+
+===== GREEN: the whole file + inbox-composer, inbox-offline, inbox-store-recovery, ai-copilot, inbox-shortcuts =====
+  79 passed (6.9m)
+exit=0
+
+===== the other inbox files: keyboard-shift, state-banners, status, thread, realtime, live-list, mobile, mobile-interactions =====
+  ✘  25 [chromium] › tests/Browser/inbox-realtime.spec.ts:575:1 › FR-10 / FR-29: another session of this person ends — a page that is still signed in goes on without a break; the page of the ended session stops (
+  ✘  47 [chromium] › tests/Browser/inbox-thread.spec.ts:211:1 › review A/H: Download SAVES the file under a real name and the inbox tab stays — the raw file never replaces the inbox (media lives on another host) 
+  2 failed
+  50 passed (9.7m)
+exit=1
+The two failures are the same two as before this change on this machine (inbox-realtime.spec.ts:575, inbox-thread.spec.ts:211); neither is in the reply path.
+
+make lint: exit 0 — make gates: Gate summary: 17 passed, 0 failed, 0 skipped.
