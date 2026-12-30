@@ -724,6 +724,47 @@ were red on the old code, and each part of the check that is taken out turns its
 
 **For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.
 
+## LAUNCH PREP — THE INBOX ACTS ON THE OPEN CHAT (2026-12-29; Doc 07 US-01, FR-23, FR-31; Doc 08 FR-21; Doc 09 FR-14)
+
+- Every way of opening a chat (a row, J/K with O, the bell, a search hit, the banner of a merged ticket) goes through
+  one function in `Workspace.vue`. The keys I, P, T, S and E work on the chat that is open. A row lit by J/K and not
+  opened stays their target (US-01; the ruling of 2026-08-13 is unchanged).
+- The window of P, T, A and S keeps the ticket it was opened for until the choice is made. Ctrl+K names the ticket of
+  the open chat, and offers no "Resolve" while that chat is loading.
+- The ticket panel starts new for every ticket and the Copilot tab for every chat; an answer that comes late for the
+  chat before is not used.
+- The Customer tab keeps the chosen inner tab (Notes, Files) from customer to customer, and a name whose save ends
+  after a switch is shown wherever that customer is open.
+
+**Proven** — `inbox-acts-on-open-chat.spec.ts` (12; 11 red on the page before, the twelfth holds US-01) and four more
+in `inbox-customer-switch.spec.ts` (3 red on the page before, the fourth holds "another customer's chat is untouched").
+In these tests the action doors and the Copilot doors answer from the test; the server was not changed.
+
+## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)
+
+The reply arrives, only the server's answer is lost. The agent closes the tab and opens the chat in a new one.
+
+- Every draft save of a text that was tried as a reply without a clear answer now names that reply's key (after the
+  failure, after a reconnect, after a letter typed and taken back). The draft door already refuses the text of a reply
+  it has. A reply that did NOT arrive is still saved and comes back.
+- That save outlives the page. On a reload the browser ends the send first and the page after it; a reply that was sent
+  at once and did not arrive was lost there.
+- When the server says "that reply is here", it also clears what was saved of it before (a letter typed behind it and
+  taken back), and the other open tab lets go of that text — never of a newer one.
+- "Not sent" is said when our own server says so: its refusal code (a refusal, 429, 503) or its login page. When nobody knows (no
+  answer, time limit, a gateway's page, 408, 500, 502, 504, an answer that cannot be read): "No answer from the server. Your reply may have been sent: look in the
+  conversation." A note has words of its own. Both in English and Amharic.
+
+**Proven by** ten tests in `tests/Browser/inbox-waiting-sends.spec.ts` ("ANSWER was lost", "network was cut", "did NOT
+arrive", four times "the page is reloaded … after Send", "another tab on the same conversation", "said only when it is
+true", "after the session has ended") and one in `ComposerEndpointTest`: red on the code before, green now. In three older tests of that file (a reply that ends in a blank; a draft that
+comes back by itself; the same from the other tab) the first send now never arrives: the text of a reply that arrived
+does not come back any more. What they check is unchanged.
+
+**Still true, not repaired here:** a text that is already in the box of a SECOND tab, or was opened there before the
+server had taken the first send, is sent from there as a new message. The same for a reply that was changed, tried
+again and changed back. That is why the line does not promise "pressing Send again does not send it twice".
+
 ## LAUNCH PREP — THE REBUILD OF THE ROUTING STATE NAMES ITS COMPANY (2026-12-30; Doc 11 FS-01, Doc 01 T-05; not a document close-out)
 
 - `routing:rebuild --tenant=<uuid>` rebuilds the waiting lists, counters and timers of one company from the database, as Doc 11 FS-01
@@ -1030,6 +1071,23 @@ fixed word "dev"; it now expects the id of the built files. Run once by hand: a 
   after an outage, the banner is already gone, because the worker has just been at work. (3) A page that
   is opened during an outage shows the banner at its first question, after up to 30 seconds.
 
+## LAUNCH PREP — ONE WORKER AT A TIME WRITES A TICKET INTO THE LISTS (2026-12-30; Doc 07 T-01, Doc 05 EC-04, Doc 06 FR-18; not a document close-out)
+
+- **Of two workers that read a ticket at different moments, the later one also writes later.** The ticket's row
+  and all its lists are written under one lock per ticket (`ListLock`, a database session lock like the ones for
+  merges and lanes). A page is still told after the row is visible.
+- **The marks of a customer's group** ("two chats", "older chat") have one lock per customer, always taken after a
+  ticket's. Nobody holds two ticket locks, so no order of tickets can block two workers.
+- **Somebody who stops following a ticket** leaves the list under the same lock.
+- After 2 seconds without the lock the work goes on and the log warns
+  (`inbox: the list lock was not free in time`); the hourly check compares.
+- A bulk change of tags and the building of a whole list do not take this lock.
+- Tests: `tests/Feature/Inbox/OneLockPerTicketTest.php`, with a second program and its own database connection.
+  Cost of 1,000 events, one worker: 8.3 s before and 8.3 s after.
+- Run on main `a17e2cd0` joined: whole suite 3,406 listed, 3,394 passed, 12 skipped; `make gates` 17 of 17.
+  Then on main `f0e00f2c` joined: the tests of inbox, tickets, SLA, realtime, integration and isolation 868 passed,
+  4 skipped; gates 17 of 17.
+
 ## LAUNCH PREP — FIRST ADMIN + STAFF SCREEN (2026-12-27; ADR 0022; not a document close-out)
 
 Owner ruling: go live with a Telegram-only MVP. Docs 15–17 are paused; the full browser battery and the load
@@ -1094,6 +1152,10 @@ where it is.
 An id in the **address** of a workflow or organization door (26 doors: rules, keyword sets, destinations, SLA policies, hours,
 macros, fields, forms, departments, queues, teams) is looked up before the rest of the request is read. An unknown one answers
 404 in the one form of C-04, whatever the body says. A personal macro of a colleague is unknown too.
+
+The same holds for the department of an escalation and for each row that an action of a rule names: queue, person, department, role,
+destination and macro. The rule is asked when it is saved. An action may still be saved without a target. A target that was deleted since
+does not stop an edit of the rule that already names it; a new rule cannot name it. Not part of it: a rule that escalates to nobody.
 
 `tests/Isolation/BodyIdDoorsTest.php` asks each door, the ticket doors with the scopes All, Team, Dept and Own, and compares
 the whole content of the company before and after.
@@ -1332,6 +1394,11 @@ Four rows are looked at again after open work is merged: Doc 07 AC-04 and AC-09,
 - A running ticket keeps the policy it started with (BR-03), so a hook that was switched on before works for it too.
 
 Proven: `tests/Feature/Sla/BreachEscalationTest.php` (10 tests, 5 red before). Evidence: `docs/evidence/sla-breach-escalation/`.
+
+**The sweep, one timer at a time (FR-10, 2026-12-30).** A timer that cannot be handled is written to the log (`sla.timer_failed`) and
+stays due; the other timers of that minute go on, and the command ends with exit code 1. The warning is told by the run that wrote it,
+in one transaction, as the breach already was; two runs that meet tell it once. Two tests in the same file, one with two real processes,
+red before. Known limit: a pass takes the 200 timers that are due longest, and timers that keep failing count among them.
 
 ## FIRST LIVE DAY — THE REPLY CLOCKS STOP WHEN AN AGENT ANSWERS (2026-12-28; Doc 12 FR-09, Doc 06 FR-24, Doc 07 FR-21; not a document close-out)
 
@@ -1717,12 +1784,31 @@ and knowledge base tests 306 passed, isolation 266, gates 17 of 17, browser 37 (
 
 **Known limits.**
 - The digest counts the "alerts" of yesterday's finished scans as they were; that one number cannot be split by channel.
-- A digest that left a channel out does not say so in its text.
 - An answer that is overtaken by a switch is counted in the daily token quota, but has no row in the decision log.
 - A message that is already in the sending line when the switch goes OFF is still sent.
 - A page that is already open learns of a flip at its next action or when another conversation is opened.
 - The switches know no scope for the web chat alone (D09-N2, below): only the all-channels switch reaches it.
 - The rule editor shows its "AI is unavailable" note for any switch that is off, also one that does not reach the rule.
+
+## THE SUPERVISOR PAGE SAYS WHAT THE CODE DOES (2026-12-30; Doc 09 FR-17, FR-18, FS-01, CLAUDE.md C-03; not a document close-out)
+
+- **A skipped run is called skipped.** The hourly scan looks at the last hour, the pre-score and the digest at
+  yesterday. A run that did not take place under an OFF, or without a provider, is not made up later. Two sentences
+  said "queued, not lost"; now they say this.
+- **A digest that left a channel or bot out says so** under its six bullets.
+- **The anomaly notes** name the comparison the scan makes (the same hour of the last 7 days; for the mood all of the
+  last 7 days), show the hour on the clock of the company, the drop in points, and "appeared (no baseline)" for a new
+  topic. One test lets a real scan write and reads the page, in English and Amharic. The bell entry holds only
+  identifiers and shows none of these values.
+- The digest's note names the one place where it arrives: this page, with a bell entry.
+- Tests: the events-sink test of `SecretsNeverSerializeTest` takes away everything it queued, not only its mails.
+- Run: whole suite 3,516 listed, 3,504 passed, 12 skipped (main `775f6b82` joined, before the commit about the hour,
+  the drop and the new topic). With all commits and main `8692c6c0` joined: AI, automation, knowledge base, isolation
+  and security 1,003 passed, 8 skipped; three more need helpers of other test files and pass only in the whole suite.
+  Browser 34 passed (`ai-backoffice`, `supervisor-scope`, `f1-b8`), on an empty database. `make gates` 17 of 17.
+- **NOT DONE — drawn in B8-S10, not in the code, and asked for by no document:** the comparison with the same weekday
+  over 4 weeks; the email form of the digest; "Mute this scan 2 h"; "View the conversations" of an anomaly; the
+  recurring phrases in an anomaly note.
 
 ## FIRST LIVE DAY — AN AI TEST THAT FAILED BY CHANCE (2026-12-28; Doc 09 FR-06, EC-01; test only)
 
