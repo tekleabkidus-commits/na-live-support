@@ -33,6 +33,8 @@ function redisForwarder(string $connection): array
 {
     $port = freePort();
     $cutFile = sys_get_temp_dir().'/redis-forwarder-cut-'.$port;
+    // An earlier forwarder may have had this port: its files are not about this one.
+    array_map('unlink', glob($cutFile.'{,.*}', GLOB_BRACE) ?: []);
     $host = (string) config("database.redis.{$connection}.host");
     $targetPort = (string) config("database.redis.{$connection}.port");
 
