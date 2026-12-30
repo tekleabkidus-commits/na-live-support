@@ -24,7 +24,7 @@ use Illuminate\Support\Facades\DB;
  *                    decision's flag was cleared: on the profile it landed on, or on one it was
  *                    carried to from there (RgFlagService::carry), after it came there.
  *
- * The SQL wants the aliases `d` (decision: id, created_at) and `c` (conversation: id, customer_id).
+ * The SQL wants the aliases `d` (decision: id, created_at) and `c` (conversation: id, tenant_id, customer_id).
  *
  * The history is found by lists, not row by row: the decision's id sits in a jsonb column, and
  * under row-level security no index can serve that. So one question reads the history a few times,
@@ -67,7 +67,7 @@ final class RgLanding
               FROM owner WHERE owner.merged_into_id IS NULL), false)
          OR EXISTS (
             SELECT 1 FROM tickets k LEFT JOIN queues q ON q.id = k.queue_id
-             WHERE k.conversation_id = c.id
+             WHERE k.tenant_id = c.tenant_id AND k.conversation_id = c.id
                AND (k.idempotency_key = 'rg:' || d.id::text
                     OR ((k.idempotency_key LIKE 'rg:%' OR q.is_rg)
                         AND (k.status IN ('new', 'open', 'pending_customer', 'pending_internal', 'escalated')

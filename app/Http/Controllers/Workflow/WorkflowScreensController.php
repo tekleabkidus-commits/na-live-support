@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Workflow;
 
+use App\Domain\Automation\Actions\ActionCardRefused;
+use App\Domain\Automation\Actions\ActionCards;
 use App\Domain\Automation\Actions\ActionRegistry;
 use App\Domain\Automation\Actions\RunAiTaskAction;
 use App\Domain\Automation\DryRun\DryRunner;
@@ -175,6 +177,7 @@ final class WorkflowScreensController extends Controller
             'definition' => ['conditions' => $definition['conditions'] ?? ['all' => []], 'actions' => $definition['actions'] ?? []],
             'triggers' => array_keys(\App\Domain\Automation\Engine\TriggerMap::EVENTS),
             'action_types' => ActionRegistry::TYPES,
+            'action_fields' => ActionCards::forEditor(),
             'ai_tasks' => RunAiTaskAction::TASKS,
             'keyword_sets' => DB::table('automation_keyword_sets')->orderBy('name')->get(['id', 'name', 'active'])->all(),
             'destinations' => DB::table('automation_webhook_destinations')->orderBy('name')->get(['id', 'name', 'url', 'active', 'auto_disabled_at'])->all(),
@@ -247,7 +250,9 @@ final class WorkflowScreensController extends Controller
             if ($position < 1) {
                 throw new InvalidArgumentException('position must be ≥ 1');
             }
-            $writer->reposition($ruleId, $position, $this->user($request));
+            if (! $writer->reposition($ruleId, $position, $this->user($request))) {
+                $request->attributes->set('audit.noop', true); // A-37: the rule stands there already
+            }
 
             return ['ok' => true];
         });
@@ -934,6 +939,8 @@ final class WorkflowScreensController extends Controller
             return new JsonResponse($work());
         } catch (WebhookDestinationRefused $e) {
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage(), errors: ['url' => [\App\Domain\Automation\Webhooks\SsrfRules::CODE]]);
+        } catch (ActionCardRefused $e) {
+            return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage(), errors: $e->errors());
         } catch (InvalidArgumentException|DomainException $e) {
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage());
         } catch (\Illuminate\Validation\ValidationException $e) {
