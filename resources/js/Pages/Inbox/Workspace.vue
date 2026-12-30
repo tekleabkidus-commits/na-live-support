@@ -247,13 +247,9 @@ function offlineLabel(key: string, replacements: Record<string, string> = {}): s
     return value;
 }
 function openConversation(conversationId: string): void {
-    if (activeThread.value !== conversationId) {
-        // Only for ANOTHER conversation: the open thread is never rebuilt under the
-        // agent's hands (it holds what they are typing).
-        activeAnchor.value = null;
-        activeTicketMeta.value = null;
-    }
-    activeThread.value = conversationId;
+    // Only for ANOTHER conversation: the open thread is never rebuilt under the
+    // agent's hands (it holds what they are typing).
+    if (activeThread.value !== conversationId) openChat(conversationId);
     mobileScreen.value = 'thread';
 }
 /**
