@@ -29,7 +29,9 @@ use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Database\Events\TransactionCommitting;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 
 require __DIR__.'/../bootstrap.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
@@ -60,6 +62,14 @@ if (isset($in['stand_after_sql'])) {
             $stood = true;
             $stand();
         }
+    });
+}
+
+if (($in['stand_at'] ?? '') === 'committed') {
+    // Before Laravel runs anything that waits for the COMMIT; its own event comes after that.
+    Event::listen(static function (TransactionCommitting $event) use ($stand): void {
+        $event->connection->getPdo()->commit();
+        $stand();
     });
 }
 

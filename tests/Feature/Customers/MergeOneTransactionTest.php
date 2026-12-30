@@ -68,8 +68,8 @@ function seenFromOutside(object $s): array
         'tickets' => $look->table('tickets')->where('tenant_id', $s->tenant)->orderBy('id')->pluck('customer_id', 'id')->all(),
         'identities' => $look->table('customer_identities')->where('tenant_id', $s->tenant)->orderBy('id')->pluck('customer_id', 'id')->all(),
         'snapshots' => $look->table('customer_merge_snapshots')->where('tenant_id', $s->tenant)->count(),
-        'events' => $look->table('outbox')->where('tenant_id', $s->tenant)->where('name', 'like', 'customer.%')->count(),
-        'audit' => $look->table('audit_log')->where('tenant_id', $s->tenant)->where('action_key', 'like', 'customer.%')->count(),
+        'events' => $look->table('outbox')->where('tenant_id', $s->tenant)->orderBy('name')->pluck('name')->all(),
+        'audit' => $look->table('audit_log')->where('tenant_id', $s->tenant)->orderBy('action_key')->pluck('action_key')->all(),
     ];
 }
 
@@ -190,6 +190,32 @@ it('a process that is killed in the middle leaves both profiles as they were, an
         endScene($s);
     }
 })->with(['conversations', 'tickets', 'customer_identities']);
+
+it('a process that is killed right after the COMMIT leaves the whole merge, its events and its audit entry included', function (): void {
+    $whole = $killed = oneMergeScene();
+    try {
+        oneMerge($whole); // what a merge leaves that nobody disturbs
+        $killed = oneMergeScene();
+        $before = seenFromOutside($killed);
+
+        $merge = inAnotherProcess($killed, 'merge', ['survivor' => $killed->a, 'merged' => $killed->b, 'actor' => $killed->actor, 'stand_at' => 'committed']);
+        $merge->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'standing'));
+        $merge->signal(9);
+        try {
+            $merge->wait();
+        } catch (Symfony\Component\Process\Exception\ProcessSignaledException) {
+        }
+
+        [$done, $seen] = [seenFromOutside($whole), seenFromOutside($killed)];
+        expect(array_values(array_unique([...$seen['chats'], ...$seen['tickets'], ...$seen['identities']])))->toBe([$killed->a])
+            ->and($seen['snapshots'])->toBe(1)
+            ->and($seen['events'])->toBe($done['events'])->not->toBe($before['events'])
+            ->and($seen['audit'])->toBe($done['audit'])->not->toBe($before['audit']);
+    } finally {
+        endScene($whole);
+        endScene($killed);
+    }
+});
 
 it('when the answer to the COMMIT is lost, the merge that was saved is reported as done', function (): void {
     $s = oneMergeScene();
