@@ -26,6 +26,35 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## LAUNCH PREP — OPS:DOCTOR ALSO WATCHES THE GAMBLING-HELP DECISIONS; TWO CLEARER LOG LINES (2026-12-30; Doc 18 FR-18 / NFR-03, Doc 09 FR-13, Doc 08 BR-03, C-08, C-13)
+
+```
+BUILT:        app/Support/Operations/MessageChecks.php — two lines: decisions that were not carried out, per company, and
+              active companies in which nobody may see the marks. Companies and numbers only, never a customer.
+              The line "messages without a ticket" no longer counts open linked work as the ticket of the message
+              (unless it holds the ticket slot of the chat, or the chat's own ticket was merged into it).
+              app/Support/Operations/Alerts.php, AlertMail.php — one log line for each alert email that was sent: which
+              lines started, which ended, to how many addresses. Never the address.
+              app/Support/I18n/TelemetricTranslator.php — the log names the text without a translation in the field
+              "translation". The log cleaner is unchanged.
+              app/Domain/Ai/Pipeline/TicketlessSweep.php — the query finds a decision by its chat and looks for the event
+              only where it is needed.
+              docs/DEPLOY-LARAVEL-CLOUD.md — the two lines, and the log line of the emails.
+              No new dependency, setting, permission key, audit action, event or migration.
+PROVEN:       tests/Feature/Foundation/OpsDoctorGamblingHelpTest.php (new), OpsDoctorMessageLinesTest, OpsAlertsTest,
+              LogScrubberTest, TicketlessSweepTest (additions); red first: 4, then 4 more after an independent review.
+              Full suite, the command of GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
+              3b0ec25d: 3,806 passed, 12 skipped, 0 failed = 3,818 run, the same number as listed.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates on the
+              host after a build). No gate file changed. 14 deliberate breaks of the code each turned a test red.
+              The query, on five companies with 2,000 chats and 6,000 messages in one day each: 0.9 seconds for all
+              five instead of 110, with the same answer. Not run here: the browser files and the 3 soak tests.
+              One existing test changed: I18nFallbackTest asks for the new name of the log field.
+NOT DONE:     nothing of this step.
+BLOCKERS:     none.
+RISKS:        "Marked now or earlier, but without a ticket" is only a warning: the chat may have another open ticket.
+```
+
 ## REPAIR — A CUSTOMER WHO COMES BACK IS FOUND AGAIN WHEN THE BACKGROUND JOBS WERE LOST (2026-12-30; Doc 06 FR-08 / FR-10 / BR-05 / EC-09, Doc 09 FR-07 / FR-13, C-09; not a document close-out)
 
 ```
