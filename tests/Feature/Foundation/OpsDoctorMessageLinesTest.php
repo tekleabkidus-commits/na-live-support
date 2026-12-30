@@ -332,7 +332,7 @@ it('says how many messages are parked, and when the newest came, on the clock of
         PlatformScene::db()->table('tenants')->where('id', $scene->tenantId)->update(['timezone_name' => 'Africa/Addis_Ababa']);
         parkedMessage($scene, 1500);
         parkedMessage($scene, 60);
-        $newest = PlatformScene::db()->scalar("SELECT to_char((now() - interval '1 hour') AT TIME ZONE 'Africa/Addis_Ababa', 'DD.MM. HH24:MI')");
+        $newest = PlatformScene::db()->scalar("SELECT to_char(max(created_at) AT TIME ZONE 'Africa/Addis_Ababa', 'DD.MM. HH24:MI') FROM message_dead_letters WHERE tenant_id = ?", [$scene->tenantId]);
         expect(messageLine('parked messages')[1])->toContain("{$scene->company} (2, the newest {$newest})");
     });
 });
