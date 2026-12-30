@@ -82,10 +82,12 @@ final class LanesWork extends Command
             return self::FAILURE;
         }
 
-        $stillAlone = static function () use ($lock): void {
+        $goOn = function () use ($lock): bool {
             if (! $lock->keep()) {
                 throw new LockLost;
             }
+
+            return ! $this->stopAsked();
         };
         $reconcileAt = 0;
         $repairAt = 0;
@@ -93,7 +95,7 @@ final class LanesWork extends Command
         try {
             do {
                 if (hrtime(true) >= min($reconcileAt, $repairAt)) {
-                    $stillAlone();
+                    $goOn();
                 }
 
                 if (hrtime(true) >= $reconcileAt) {
@@ -108,7 +110,7 @@ final class LanesWork extends Command
                     $repairAt = hrtime(true) + self::REPAIR_EVERY_SECONDS * 1_000_000_000;
                 }
 
-                $attempts = $worker->processOnce(CarbonImmutable::now('UTC'), $stillAlone, static fn (): CarbonImmutable => CarbonImmutable::now('UTC'));
+                $attempts = $worker->processOnce(CarbonImmutable::now('UTC'), $goOn, static fn (): CarbonImmutable => CarbonImmutable::now('UTC'));
 
                 if (! $this->option('once') && $attempts === 0) {
                     usleep(self::CYCLE_SLEEP_MICROSECONDS);

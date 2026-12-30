@@ -2076,6 +2076,7 @@ entries:
       THE BY-ID DOORS (ADR 0040): every customer door reads its customer through ScopedCustomer — tests/Security/CustomerDoorScopeTest.php (Own, Team, Dept, All, none) and the source sweep tests/Security/CustomerDoorsUseResolverTest.php.
       THE SEARCH AND THE LISTS (ADR 0040, points 8 and 9): tests/Security/CustomerSearchFollowsTicketTest.php,
       tests/Security/SupervisorPageScopeTest.php and tests/Security/CustomerSurvivorChainTest.php.
+      THE AI DECISION LOG (ADR 0040, point 10): tests/Security/DecisionLogScopeTest.php.
   - ac_ref: "Doc08 AC-08"
     suite_path: tests/Browser/customers-panel.spec.ts
     type: automated

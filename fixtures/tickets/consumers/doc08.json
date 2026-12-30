@@ -1,7 +1,7 @@
 {
   "doc": "Doc08",
   "spec": "Doc 06 NFR-06/T-09 — consumer contract for Doc 08's ticket.* consumption (S08 step 4; ADR 0011)",
-  "note": "Doc 08's RollupConsumer reads ticket_id ONLY from the ticket.* payloads — the customer id comes from the ticket ROW (truth), never the payload. These mirror fixtures/customers/consumers/doc08-events.json (this file feeds Doc 06's NFR-06 completeness machinery; that one feeds Doc 08's own). S08 step 8/9 reconciliation: CustomerSearchIndexer joins on the four scope-array events — same ticket_id-only read law.",
+  "note": "Doc 08's RollupConsumer reads ticket_id ONLY from the ticket.* payloads — the customer id comes from the ticket ROW (truth), never the payload. These mirror fixtures/customers/consumers/doc08-events.json (this file feeds Doc 06's NFR-06 completeness machinery; that one feeds Doc 08's own). S08 step 8/9 reconciliation: CustomerSearchIndexer joins on the four scope-array events — same ticket_id-only read law. ticket.unmerged joins too: it names two tickets, so its slice reads source_ticket_id and target_ticket_id.",
   "entries": [
     {
       "event": "ticket.created",
@@ -73,6 +73,16 @@
       "reads": [
         "tenant_id",
         "ticket_id"
+      ]
+    },
+    {
+      "event": "ticket.unmerged",
+      "consumer": "Doc08/SearchIndexer",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "source_ticket_id",
+        "target_ticket_id"
       ]
     }
   ]

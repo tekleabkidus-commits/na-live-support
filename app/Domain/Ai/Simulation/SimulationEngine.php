@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Domain\Ai\Simulation;
 
+use App\Domain\Ai\DecisionLog\DecisionLogScope;
 use App\Domain\Ai\Pipeline\RoutePolicy;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -17,37 +19,46 @@ use Illuminate\Support\Facades\DB;
  */
 final class SimulationEngine
 {
+    public function __construct(private readonly DecisionLogScope $scope) {}
+
     /**
      * SESSION-F1 (B8-S05 E03): the conversations whose outcome FLIPS between two threshold sets
      * on the same day — the drill-down under the simulation. Read-only, the same rows, the same
      * RoutePolicy call as simulateDay(); names are masked here (a tuning surface, not an inbox).
+     * This list is about single conversations, so it follows DecisionLogScope. Without the RG key the score plays
+     * no part in it either: otherwise trying values would measure it, row by row (Doc 08 BR-03).
      *
      * @param  array<string, float>  $before
      * @param  array<string, float>  $after
-     * @return array{total: int, items: list<array{who: string, intent: ?string, confidence: ?float, at: string, from: string, to: string, conversation_id: ?string}>}
+     * @return array{total: int, items: list<array{who: string, intent: ?string, confidence: ?float, at: string, from: string, to: string}>}
      */
-    public function flips(string $dayStartIso, array $before, array $after, ?string $endpointRef = null, int $limit = 20): array
+    public function flips(User $viewer, string $dayStartIso, array $before, array $after, ?string $endpointRef = null, int $limit = 20): array
     {
+        $seesRg = $this->scope->seesRg($viewer);
+        if (! $seesRg) {
+            $before['rg_min'] = $after['rg_min'] = 1.0;
+        }
         $query = DB::table('ai_decisions as d')
             ->leftJoin('conversations as c', 'c.id', '=', 'd.conversation_id')
             ->leftJoin('customers as cu', 'cu.id', '=', 'c.customer_id')
             ->where('d.task', 'classify_message')
             ->whereRaw('d.created_at >= ?::timestamptz', [$dayStartIso])
             ->whereRaw("d.created_at < ?::timestamptz + interval '1 day'", [$dayStartIso]);
+        $this->scope->constrain($query, $viewer, 'd');
         if ($endpointRef !== null) {
             $query->where('d.endpoint_ref', $endpointRef);
         }
 
         $total = 0;
         $items = [];
-        foreach ($query->select(['d.response_payload', 'd.confidence', 'd.rg_risk', 'd.intent', 'd.conversation_id', DB::raw('d.created_at::text AS created_at'), 'cu.display_name'])->orderBy('d.created_at')->cursor() as $row) {
+        foreach ($query->select(['d.response_payload', 'd.confidence', 'd.rg_risk', 'd.intent', DB::raw('d.created_at::text AS created_at'), 'cu.display_name'])->orderBy('d.created_at')->cursor() as $row) {
             $response = json_decode(is_string($row->response_payload) ? $row->response_payload : '', true);
             if (! is_array($response) || ! is_array($response['classification'] ?? null)) {
                 continue;
             }
             $spam = is_numeric($response['classification']['spam'] ?? null) ? (float) $response['classification']['spam'] : 0.0;
             $confidence = is_numeric($row->confidence) ? (float) $row->confidence : 0.0;
-            $risk = is_numeric($row->rg_risk) ? (float) $row->rg_risk : 0.0;
+            $risk = $seesRg && is_numeric($row->rg_risk) ? (float) $row->rg_risk : 0.0;
             $from = RoutePolicy::outcomeFor($confidence, $risk, $spam, $before);
             $to = RoutePolicy::outcomeFor($confidence, $risk, $spam, $after);
             if ($from === $to) {
@@ -62,7 +73,6 @@ final class SimulationEngine
                     'at' => is_string($row->created_at) ? substr($row->created_at, 0, 16) : '',
                     'from' => $from,
                     'to' => $to,
-                    'conversation_id' => is_string($row->conversation_id) ? $row->conversation_id : null,
                 ];
             }
         }

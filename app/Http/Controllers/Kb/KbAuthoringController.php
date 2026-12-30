@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Kb;
 
+use App\Domain\Ai\DecisionLog\DecisionLogScope;
 use App\Domain\Kb\Authoring\AuthoringTools;
 use App\Http\Controllers\Controller;
 use App\Models\User;
@@ -52,7 +53,11 @@ final class KbAuthoringController extends Controller
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, 'invalid draft request', errors: $errors);
         }
 
-        return $this->run(fn () => $this->tools->draftFromConversations($input['intent'], $input['category_id'], $input['audience'], $input['language'], $this->actor($request)));
+        /** @var User $viewer */
+        $viewer = $request->user();
+        $seesRg = app(DecisionLogScope::class)->seesRg($viewer);
+
+        return $this->run(fn () => $this->tools->draftFromConversations($input['intent'], $input['category_id'], $input['audience'], $input['language'], $this->actor($request), $seesRg));
     }
 
     public function simplify(Request $request, string $variantId): JsonResponse
