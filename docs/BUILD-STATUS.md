@@ -41,13 +41,10 @@ BUILT:        app/Domain/Ai/DecisionLog/DecisionLogScope.php — one rule for th
 PROVEN:       tests/Security/DecisionLogScopeTest.php (new), SupervisorPageScopeTest.php, CustomerSearchIndexerTest.php:
               red first, then green. 31 parts of the new code were broken one by one: each time a test turned red.
               RgOverrideAlwaysLandsTest.php: one scene more for its merge test.
-              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts), on main
-              9485c10b: 3,587 passed, 12 skipped, 1 failed = 3,600 run, the same as listed. The failed one was a new test
-              of this change that still used an older answer of the override; the test was corrected.
-              Then joined with main 365464cf: the touched groups (Security, Contract, Isolation; Ai, Kb, Customers,
-              Routing, Automation, Tickets): 1,758 passed, 8 skipped, 0 failed. Browser: supervisor-scope,
-              f1-b8 and ai-backoffice: 35 passed.
-              PHPStan (max): no errors. Pint, ESLint: clean. Gates: 17 of 17 (15 in the container; the two bundle gates
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
+              754a1117: 3,812 passed, 12 skipped, 0 failed = 3,824 run, the same number as listed. Browser on the same
+              state: supervisor-scope, f1-b8 and ai-backoffice: 36 passed.
+              PHPStan (max): no errors. Pint: clean. ESLint: no errors. Gates: 17 of 17 (15 in the container; the two bundle gates
               on the host after a build). No gate file changed.
               Not run here: the other browser files and the 3 soak tests.
               Two existing tests were changed: SupervisorPageScopeTest, "the topic of an RG alert is told only to a person
@@ -78,8 +75,8 @@ PROVEN:       tests/Feature/Conversations/ReturningCustomerTest.php (76 tests), 
               9 of 76 for the tries of the jobs. Eight kinds of chat, each once without a loss, once through the repair and
               twice more; each also after an outage of 5, 20 and 90 seconds; a person who ends the ticket or corrects a
               transfer after an outage.
-              Real Horizon workers, the database really cut, a person at work 1 to 8 seconds after it (cuts of 3.5,
-              11 and 25 seconds, 54 chats): what the person did stays, no second ticket. Outage of 5, 20 and 90 seconds, repair on: a person
+              Real Horizon workers, the database really cut (3.5, 11 and 25 seconds), a person at work after it: from the
+              second try of the reopen job on, what the person did stays. Outage of 5, 20 and 90 seconds, repair on: a person
               has the message of a customer who came back after 6, 21 and 93 to 96 seconds, one open ticket each.
               Full suite, the command of GitHub's Stage 3 (pest --exclude-group=soak, here in parts), joined with main
               3b0ec25d: 3,755 passed, 12 skipped, 0 failed = 3,767 run, the same number as listed. After it, one assertion
@@ -94,6 +91,9 @@ PROVEN:       tests/Feature/Conversations/ReturningCustomerTest.php (76 tests), 
 NOT DONE:     nothing of this repair.
 BLOCKERS:     none.
 RISKS:        With the scheduled repair OFF, an outage longer than about 10 seconds can still lose these messages.
+              The FIRST try of the reopen job does not ask whether a person was there. When a person ends the ticket in the
+              first seconds after a cut, the behaviour is the one of before this repair: a second ticket can stand beside the
+              ended one, or the ended ticket is opened again (corrected on 2026-12-30: this text said more than is true).
               A new ticket can stand beside the ended one, never two open ones, and a person has the message then too:
               when the database comes back in the second just before a try of the hand-over, and when a try has
               failed and a person ends the ticket in the few seconds before the next try of the hand-over.
