@@ -236,7 +236,7 @@ final class DailyDigest
         }
 
         if (! $seesRg) {
-            $this->decisions->withoutRg($ai);
+            $this->decisions->withoutRg($ai, static fn (string $row): string => "{$row}.created_at >= (SELECT clock_timestamp() - interval '3 days')");
         }
 
         $aiResolved = (int) (clone $ai)->where('surface', 'chatbot')->where('action', 'resolve')->count();

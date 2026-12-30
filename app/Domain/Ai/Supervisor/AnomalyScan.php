@@ -90,7 +90,7 @@ final class AnomalyScan
     private function look(int $minVolume, int $deltaPct, bool $withRg): array
     {
         // FR-18: the conversations of a switched-off channel or bot are left out — now and in the comparison.
-        $seen = KillSwitches::notStopped('supervisor', 'ai_decisions.conversation_id').($withRg ? '' : ' AND '.$this->scope->rgAbsent('ai_decisions'));
+        $seen = KillSwitches::notStopped('supervisor', 'ai_decisions.conversation_id').($withRg ? '' : ' AND '.$this->scope->rgAbsent('ai_decisions', static fn (string $row): string => "{$row}.created_at >= (SELECT clock_timestamp() - interval '8 days')"));
 
         /** @var list<object{intent: string, current: int|string, baseline: string|float|null}> $rows */
         $rows = DB::select(<<<SQL

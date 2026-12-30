@@ -887,6 +887,104 @@ it('every reader of the rule keeps the compiler of PostgreSQL out: it would take
     expect(array_column($asked, 'jit'))->toBe(array_fill(0, $questions, 'off'));
 })->with([['the list', 1], ['the page', 3], ['the changed conversations', 1], ['the draft button of the knowledge base', 1], ['the supervisor page', 1]]);
 
+/**
+ * How many rows PostgreSQL takes into its hands to answer this question, those it lays aside included. A count, not a time.
+ *
+ * @param  list<mixed>  $bindings
+ */
+function decisionLogWork(string $sql, array $bindings): float
+{
+    $count = static function (array $node) use (&$count): float {
+        $rows = 1.0 + $node['Actual Rows'];
+        foreach (['Rows Removed by Filter', 'Rows Removed by Join Filter', 'Rows Removed by Index Recheck'] as $aside) {
+            $rows += $node[$aside] ?? 0;
+        }
+
+        return $rows * $node['Actual Loops'] + array_sum(array_map($count, $node['Plans'] ?? []));
+    };
+    $plan = DB::selectOne('EXPLAIN (ANALYZE, FORMAT JSON) '.$sql, $bindings);
+
+    return $count(json_decode((string) $plan->{'QUERY PLAN'}, true)[0]['Plan']);
+}
+
+/**
+ * The tests before this one took their rows back, and PostgreSQL may have counted the table just then: it would believe
+ * that it is empty, and take any index. So the tables are tidied first, and nobody counts them while this test measures.
+ */
+function decisionLogCounted(Closure $test): void
+{
+    $owner = DB::connection('pgsql_migrator');
+    $tables = 'ai_decisions, messages, tickets, conversations';
+    $owner->statement("VACUUM (FULL, ANALYZE) {$tables}");
+    $owner->beginTransaction();
+    try {
+        $owner->statement("LOCK TABLE {$tables} IN SHARE UPDATE EXCLUSIVE MODE");
+        $test();
+    } finally {
+        $owner->rollBack();
+    }
+}
+
+it('the work grows evenly with a long chat, with many chats and with many tickets, not with the square of them', fn (string $shape) => decisionLogCounted(function () use ($shape) {
+    $s = decisionLogScene();
+    $viewer = decisionLogViewer('All');
+    $chat = decisionLogChat($s['id']);
+    $id = $chat->identifier();
+    $insert = 'INSERT INTO ai_decisions (id, tenant_id, surface, task, provider, model, layer_hashes, conversation_id, message_id, ticket_id, action, intent, confidence, rg_risk, response_payload)';
+    $more = static function (int $rows) use ($s, $id, $shape, $insert): void {
+        if (in_array($shape, ['one row tells', 'every second row tells', 'the answers are emptied'], true)) {
+            DB::insert("INSERT INTO messages (id, tenant_id, conversation_id, direction, author_type, kind) SELECT gen_random_uuid(), ?, ?, 'in', 'customer', 'text' FROM generate_series(1, {$rows})", [$s['id'], $id]);
+            DB::insert("{$insert} SELECT gen_random_uuid(), tenant_id, 'chatbot', 'classify_message', 'fake', 'fake', '{}', conversation_id, id, NULL, CASE WHEN ? AND row_number() OVER () % 2 = 0 THEN 'rg_override' ELSE 'copilot_context' END, 'complaint', 0.9, 0.0, CASE WHEN ? THEN '{\"policy\": \"eligible\"}'::jsonb END
+                FROM messages m WHERE NOT EXISTS (SELECT 1 FROM ai_decisions d WHERE d.message_id = m.id)", [$shape === 'every second row tells', $shape !== 'the answers are emptied']);
+        } else {
+            // Each chat, or each ticket of the one chat, has its own case, and rows that name no message (a translation).
+            for ($n = 0; $n < $rows / 8; $n++) {
+                $one = $shape === 'many chats' ? decisionLogChat($s['id'])->identifier() : $id;
+                $ticket = $shape === 'many chats' ? null : (string) Str::uuid7();
+                if ($ticket !== null) {
+                    DB::insert("INSERT INTO tickets (id, tenant_id, conversation_id, customer_id, number, status, priority, source) SELECT ?, tenant_id, id, customer_id, (SELECT coalesce(max(number), 0) + 1 FROM tickets), 'closed', 'normal', 'agent' FROM conversations WHERE id = ?", [$ticket, $id]);
+                }
+                DB::insert("{$insert} SELECT gen_random_uuid(), ?, 'chatbot', CASE WHEN g = 1 THEN 'classify_message' ELSE 'translate' END, 'fake', 'fake', '{}', ?, CASE WHEN g = 1 THEN gen_random_uuid() END, CASE WHEN g = 1 THEN ?::uuid END, CASE WHEN g = 1 THEN 'handoff' ELSE 'artifact' END, CASE WHEN g = 1 THEN 'rg_risk' END, 0.9, 0.0, '{}'
+                    FROM generate_series(1, 8) g", [$s['id'], $one, $ticket]);
+            }
+        }
+    };
+    inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogTurn($s['id'], $id, 'rg_override');
+    $more(800);
+    // The page of the decisions reads more than one time window; the list, a page of newest rows, is asked for itself.
+    $asked = decisionLogQuestions(fn () => decisionLogPage($s['tenant'], $viewer));
+    expect($asked)->toHaveCount(3);
+    $work = static fn (): array => array_map(static fn (array $q): float => decisionLogWork($q['sql'], $q['bindings']), $asked);
+    $small = $work();
+    $more(2400);
+    $large = $work();
+
+    foreach ($small as $i => $rows) {
+        // Four times the rows; the square would be sixteen times the work. Below five looks per row the plan may still change.
+        // For the many tickets it is a fixed number: a test has no statistics, so PostgreSQL finds a ticket through its tenant.
+        $most = $shape === 'many tickets' ? 3200 * 400 : max($rows, 800 * 5) * 6;
+        expect($large[$i])->toBeLessThan($most, "question {$i}: {$rows} for 800 rows, {$large[$i]} for 3,200");
+    }
+}))->with(['one row tells', 'every second row tells', 'the answers are emptied', 'many chats', 'many tickets']);
+
+it('a page of newest rows holds each row once and no more than it was asked for, also when it looks a second time', function () {
+    $s = decisionLogScene();
+    $ordinary = [];
+    foreach (range(1, 4) as $n) {
+        $ordinary[] = decisionLogTurn($s['id'], decisionLogChat($s['id'])->identifier());
+    }
+    $chat = decisionLogChat($s['id']);
+    inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogTurn($s['id'], $chat->identifier(), 'rg_override');
+    DB::insert("INSERT INTO ai_decisions (id, tenant_id, surface, task, provider, model, layer_hashes, conversation_id, message_id, action, confidence, rg_risk)
+        SELECT gen_random_uuid(), ?, 'chatbot', 'classify_message', 'fake', 'fake', '{}', ?, gen_random_uuid(), 'chatbot_turn', 0.9, 0.0 FROM generate_series(1, 58)", [$s['id'], $chat->identifier()]);
+
+    // The first look is 60 rows: 59 absent ones and, as the last of them, the newest ordinary one.
+    $page = app(App\Domain\Ai\DecisionLog\DecisionLogScope::class)->newest(DB::table('ai_decisions')->select('id'), decisionLogViewer('All'), 2);
+    expect($page->pluck('id')->all())->toBe([$ordinary[3], $ordinary[2]]);
+});
+
 it('a page that shows only the review of the ticket that was open at the message knows the case too', function () {
     $s = decisionLogScene();
     $viewer = decisionLogViewer('All');
@@ -940,4 +1038,71 @@ it('a row about a message from before the end of the named ticket stays absent w
     $after = decisionLogTurn($s['id'], $id);
 
     expect(decisionLogIds($s['tenant'], decisionLogViewer('All')))->toBe([$after, $between]);
+});
+
+it('a sum asks the rule about a wider time than its own, so a row that passes the edge while the query runs is not counted', function () {
+    $s = decisionLogScene();
+    decisionLogTurn($s['id'], decisionLogChat($s['id'])->identifier());
+    $viewer = decisionLogViewer('All');
+    $asked = implode("\n", array_column(decisionLogQuestions(fn () => decisionLogPage($s['tenant'], $viewer)), 'sql'));
+
+    preg_match_all("/ai_decisions seen WHERE \(seen\.created_at >= \(SELECT clock_timestamp\(\) - interval '(\d+) days'\)\)/", $asked, $wide);
+    expect(array_values(array_unique($wide[1])))->toBe(['2', '8', '31'])
+        ->and($asked)->toContain("date_trunc('day', clock_timestamp())")->toContain("interval '7 days'")->toContain("interval '30 days'");
+});
+
+it('a page of the list costs the same after years: only the chats of its newest rows are looked at', fn () => decisionLogCounted(function () {
+    $s = decisionLogScene();
+    $viewer = decisionLogViewer('All');
+    $old = static function (int $chats) use ($s): void {
+        for ($n = 0; $n < $chats; $n++) {
+            DB::insert("INSERT INTO ai_decisions (id, tenant_id, surface, task, provider, model, layer_hashes, conversation_id, message_id, action, confidence, rg_risk)
+                SELECT gen_random_uuid(), ?, 'chatbot', 'classify_message', 'fake', 'fake', '{}', ?, gen_random_uuid(), CASE WHEN g = 1 THEN 'rg_override' ELSE 'chatbot_turn' END, 0.9, 0.0 FROM generate_series(1, 20) g", [$s['id'], decisionLogChat($s['id'])->identifier()]);
+        }
+    };
+    $new = static fn () => DB::insert("INSERT INTO ai_decisions (id, tenant_id, surface, task, provider, model, layer_hashes, conversation_id, message_id, action, confidence, rg_risk)
+        SELECT gen_random_uuid(), ?, 'chatbot', 'classify_message', 'fake', 'fake', '{}', ?, gen_random_uuid(), 'chatbot_turn', 0.9, 0.0 FROM generate_series(1, 500)", [$s['id'], decisionLogChat($s['id'])->identifier()]);
+    $old(10);
+    $new();
+    $work = static function () use ($s, $viewer): float {
+        $asked = decisionLogQuestions(function () use ($s, $viewer) {
+            expect(decisionLogIds($s['tenant'], $viewer))->toHaveCount(100);
+        });
+        expect($asked)->toHaveCount(1);
+
+        return decisionLogWork($asked[0]['sql'], $asked[0]['bindings']);
+    };
+    $before = $work();
+    $old(40);
+    $new();
+
+    expect($work())->toBeLessThan($before * 1.5);
+}));
+
+it('a page of the list is full even when the newest rows are absent: it looks further back', function () {
+    $s = decisionLogScene();
+    $viewer = decisionLogViewer('All');
+    $ordinary = [];
+    for ($n = 0; $n < 3; $n++) {
+        $ordinary[] = decisionLogTurn($s['id'], decisionLogChat($s['id'])->identifier());
+    }
+    $chat = decisionLogChat($s['id']);
+    inboxTicketRow($s['id'], $chat, 'open');
+    decisionLogTurn($s['id'], $chat->identifier(), 'rg_override');
+    DB::insert("INSERT INTO ai_decisions (id, tenant_id, surface, task, provider, model, layer_hashes, conversation_id, message_id, action, confidence, rg_risk)
+        SELECT gen_random_uuid(), ?, 'chatbot', 'classify_message', 'fake', 'fake', '{}', ?, gen_random_uuid(), 'chatbot_turn', 0.9, 0.0 FROM generate_series(1, 450)", [$s['id'], $chat->identifier()]);
+
+    expect(decisionLogIds($s['tenant'], $viewer))->toBe(array_reverse($ordinary));
+});
+
+it('the rows that tell are found by their own index: the text of the rule and of the index are the same', function () {
+    $s = decisionLogScene();
+    decisionLogTurn($s['id'], decisionLogChat($s['id'])->identifier(), 'rg_override');
+    DB::statement('SET LOCAL enable_seqscan = off');
+    $plan = implode("\n", array_column(DB::select('EXPLAIN SELECT id FROM ai_decisions d WHERE '.app(App\Domain\Ai\DecisionLog\DecisionLogScope::class)->rgAbsent('d', static fn (string $row): string => 'true')), 'QUERY PLAN'));
+
+    // Each partition gives the index the name PostgreSQL makes for it: ai_decisions_2026_12_tenant_id_conversation_id_ticket_id_idx.
+    expect($plan)->toMatch('/ai_decisions_\d{4}_\d{2}_tenant_id_conversation_id_ticket_id_idx/')
+        ->and(DB::selectOne("SELECT count(*) AS n FROM pg_inherits WHERE inhparent = 'ai_decisions'::regclass")->n)
+        ->toBe(DB::selectOne("SELECT count(*) AS n FROM pg_inherits WHERE inhparent = 'ai_decisions_tells_rg_index'::regclass")->n);
 });

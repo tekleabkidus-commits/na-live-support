@@ -492,7 +492,7 @@ final class AiBackofficeController extends Controller
             $categories[] = ['id' => $cat->id, 'name' => is_array($name) ? self::s($name['en'] ?? reset($name)) : (string) $cat->name];
         }
 
-        $today = $scope->numbers(static fn (): int => $scope->constrain(DB::table('ai_decisions'), $viewer)->whereRaw("created_at >= (SELECT date_trunc('day', clock_timestamp()))")->count());
+        $today = $scope->numbers(static fn (): int => $scope->constrain(DB::table('ai_decisions'), $viewer, static fn (string $row): string => "{$row}.created_at >= (SELECT clock_timestamp() - interval '2 days')")->whereRaw("created_at >= (SELECT date_trunc('day', clock_timestamp()))")->count());
         $unanswerable = $weekly->topUnanswerable(withRg: $seesRg);
         $calibration = $weekly->calibrationCurve(withRg: $seesRg);
 
@@ -536,13 +536,11 @@ final class AiBackofficeController extends Controller
         $digest = null;
         $qa = [];
         /** @var list<object{id: string, task: string, action: string, response_payload: ?string, conversation_id: ?string, ticket_id: ?string, language: ?string, created_at: string}> $rows */
-        $rows = $scope->numbers(static fn () => DB::table('ai_decisions')->where('surface', 'supervisor')
-            // Doc 08 BR-03: without the RG key an alert that a responsible-gaming message caused is absent.
-            ->unless($scope->seesRg($user), static fn (\Illuminate\Database\Query\Builder $q) => $scope->withoutRg($q, page: true))
+        // Doc 08 BR-03: without the RG key an alert that a responsible-gaming message caused is absent.
+        $rows = $scope->newest(DB::table('ai_decisions')->where('surface', 'supervisor')
             // Doc 03 FR-03: a pre-score is about one ticket, so it follows the tickets scope — before the cut.
             ->where(static fn (\Illuminate\Database\Query\Builder $q) => $q->where('action', '!=', 'qa_prescore')->orWhereIn('ticket_id', app(\App\Domain\Tickets\Storage\TicketScope::class)->query($user)->select('id')))
-            ->orderByDesc('created_at')->limit(60)
-            ->get(['id', 'task', 'action', 'response_payload', 'conversation_id', 'ticket_id', 'language', DB::raw('created_at::text AS created_at')])->all());
+            ->select(['id', 'task', 'action', 'response_payload', 'conversation_id', 'ticket_id', 'language', DB::raw('created_at::text AS created_at')]), $user, 60, scoped: false)->all();
         $watched = array_values(array_unique(array_filter(array_map(static fn (object $r): ?string => $r->action === 'sentiment_watch' ? $r->conversation_id : null, $rows))));
         $details = $watched === [] ? [] : app(\App\Domain\Ai\Supervisor\SentimentDetails::class)->for($user, $watched);
         foreach ($rows as $row) {

@@ -44,7 +44,7 @@ final class SimulationEngine
             ->where('d.task', 'classify_message')
             ->whereRaw('d.created_at >= ?::timestamptz', [$dayStartIso])
             ->whereRaw("d.created_at < ?::timestamptz + interval '1 day'", [$dayStartIso]);
-        $this->scope->constrain($query, $viewer, 'd');
+        $this->scope->constrain($query, $viewer, static fn (string $row): string => "{$row}.created_at >= ?::timestamptz AND {$row}.created_at < ?::timestamptz + interval '1 day'", 'd', [$dayStartIso, $dayStartIso]);
         if ($endpointRef !== null) {
             $query->where('d.endpoint_ref', $endpointRef);
         }

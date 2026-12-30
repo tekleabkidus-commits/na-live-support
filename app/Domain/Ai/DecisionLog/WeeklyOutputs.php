@@ -31,7 +31,7 @@ final class WeeklyOutputs
     /** @return list<array{intent: string, count: int, no_grounding: int, locked: int, message_ids: list<string>, sample_conversation_ids: list<string>}> */
     public function topUnanswerable(int $limit = 10, bool $withRg = true): array
     {
-        $condition = $withRg ? 'true' : $this->scope->rgAbsent('d');
+        $condition = $withRg ? 'true' : $this->scope->rgAbsent('d', static fn (string $row): string => "{$row}.created_at >= (SELECT clock_timestamp() - interval '8 days')");
         /** @var list<object{intent: ?string, kind: string, message_id: ?string, conversation_id: ?string}> $rows */
         $rows = $this->scope->numbers(static fn (): array => DB::select(<<<SQL
             SELECT d.intent, 'no_grounding' AS kind, d.message_id, d.conversation_id, d.created_at, d.id
@@ -78,7 +78,7 @@ final class WeeklyOutputs
     /** @return list<array{bucket: string, total: int, resolved: int, reopened: int, handoff: int, discarded: int}> */
     public function calibrationCurve(bool $withRg = true): array
     {
-        $condition = $withRg ? 'true' : $this->scope->rgAbsent('d');
+        $condition = $withRg ? 'true' : $this->scope->rgAbsent('d', static fn (string $row): string => "{$row}.created_at >= (SELECT clock_timestamp() - interval '31 days')");
         /** @var list<object{bucket: int|string, total: int|string, resolved: int|string, reopened: int|string, handoff: int|string, discarded: int|string}> $rows */
         $rows = $this->scope->numbers(static fn (): array => DB::select(<<<SQL
             SELECT least(9, floor(confidence * 10))::int AS bucket,
