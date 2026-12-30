@@ -78,6 +78,64 @@ $scenes = [
 
         return ['after' => $read()];
     },
+    // The company was named only inside something that was taken back, in these ways.
+    'taken-back' => static function (string $a, string $b) use ($bind): array {
+        $connection = DB::connection('pgsql');
+        $connection->beginTransaction();
+        $bind($a);
+        $connection->rollBack();
+
+        return [];
+    },
+    'nested-and-taken-back' => static function (string $a, string $b) use ($bind): array {
+        $connection = DB::connection('pgsql');
+        $connection->transaction(static function () use ($bind, $connection, $a, $b): void {
+            $bind($a);
+            $connection->beginTransaction();
+            $bind($b);
+            $connection->rollBack();
+        });
+
+        return [];
+    },
+    // Emptied inside a transaction that is taken back: the session names the company again.
+    'emptied-and-taken-back' => static function (string $a) use ($bind): array {
+        $connection = DB::connection('pgsql');
+        $bind($a);
+        $connection->beginTransaction();
+        app(TenantContext::class)->clear();
+        app(RlsSession::class)->clear($connection);
+        $connection->rollBack();
+
+        return [];
+    },
+    // A job that runs in the web worker when the answer is out, and leaves its company behind.
+    'job-after-the-answer' => static function (string $a) use ($bind): array {
+        dispatch(static function () use ($bind, $a): void {
+            $bind($a);
+        })->afterResponse();
+
+        return [];
+    },
+    // The same, and the request has no end: the next one has to look after itself.
+    'taken-back-and-fails' => static function (string $a) use ($bind): Symfony\Component\HttpFoundation\StreamedResponse {
+        $connection = DB::connection('pgsql');
+        $bind($a);
+        $connection->beginTransaction();
+        app(RlsSession::class)->clear($connection);
+        $connection->rollBack();
+
+        return response()->stream(static function (): never {
+            echo 'the first piece';
+            flush();
+            throw new RuntimeException('fixture: the stream fails');
+        });
+    },
+    'reads' => static function (string $a) use ($bind, $read): array {
+        $bind($a);
+
+        return $read();
+    },
     // The last write of the request stands in a transaction, and nothing is asked after it.
     'commit-and-end' => static function (string $a) use ($bind): array {
         DB::connection('pgsql')->transaction(static fn () => $bind($a));

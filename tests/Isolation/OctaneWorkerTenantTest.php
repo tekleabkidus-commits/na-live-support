@@ -82,7 +82,7 @@ it('N-01: on one web worker no request hands its company to the next, and the co
 });
 
 it('N-01: a request that fails while its answer is written, or after it, hands its company to nobody', function (string $scene): void {
-    onARealWebWorker(function (Closure $ask, string $a) use ($scene): void {
+    onARealWebWorker(function (Closure $ask, string $a, string $b) use ($scene): void {
         // What the visitor gets of such a request is not the question here.
         rescue(fn () => $ask($scene, ['a' => $a]), report: false);
 
@@ -92,8 +92,25 @@ it('N-01: a request that fails while its answer is written, or after it, hands i
             // Refused, no rows. Its session was given up, and a new one has never named a company: "unrecognized
             // configuration parameter", where an emptied session says 22P02.
             ->and($nobody['read'])->toBe(['rows' => [], 'error' => '42704']);
+        // The next company in the same worker sees itself and nobody else.
+        expect($ask('reads', ['a' => $b]))->toMatchArray(['rows' => [$b], 'error' => null, 'worker' => $nobody['worker']]);
     });
 })->with(['fails-before-the-first-piece', 'fails-after-the-first-piece', 'fails-after-the-answer']);
+
+it('N-01: a session that did name a company is never taken for one that names nobody', function (string $scene): void {
+    onARealWebWorker(function (Closure $ask, string $a, string $b) use ($scene): void {
+        $ask('nobody'); // the session is open, and clean
+        rescue(fn () => $ask($scene, ['a' => $a, 'b' => $b]), report: false);
+
+        // Refused in every case: never rows, and never an empty answer without an error.
+        $nobody = $ask('nobody');
+        expect($nobody['context'])->toBeNull()
+            ->and($nobody['session'])->toBe('')
+            ->and($nobody['read']['rows'])->toBe([])
+            ->and($nobody['read']['error'])->toBeIn(['22P02', '42704']);
+        expect($ask('reads', ['a' => $b]))->toMatchArray(['rows' => [$b], 'error' => null, 'worker' => $nobody['worker']]);
+    });
+})->with(['taken-back', 'nested-and-taken-back', 'emptied-and-taken-back', 'job-after-the-answer', 'taken-back-and-fails']);
 
 it('T-05: the clean-up at the start of a request opens no connection of its own', function (): void {
     $connection = Illuminate\Support\Facades\DB::connection('pgsql');
