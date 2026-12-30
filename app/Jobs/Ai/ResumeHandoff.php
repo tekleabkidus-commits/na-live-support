@@ -32,7 +32,7 @@ use Throwable;
  *                                            routing reasons — N-11. No model is asked.)
  *
  * SAFE TO RUN TWICE (C-09): it runs under the message's turn lock, and inside the lock it
- * looks again — a conversation that has a ticket by now, or an answer, is left alone. A handoff writes
+ * looks again — a message that a person has in a ticket by now, or that has an answer, is left alone. A handoff writes
  * its ticket, its message to the customer and its rows in ONE transaction under the keys
  * above, so a second crash leaves nothing behind and a third run starts clean. RgOverride has
  * two such steps and does only the one that is missing; a ticket or an answer does not stop it.
@@ -67,7 +67,7 @@ final class ResumeHandoff implements ShouldQueue
         $ran = MessageTurnLock::run($messageId, function () use ($executor, $decision, $conversationId, $messageId): void {
             // Looked at again HERE, under the lock: a ticket or an answer can have come
             // between the sweep and this job.
-            if (! TicketlessSweep::stillWaits($messageId, responsibleGambling: $decision->action === 'rg_override')) {
+            if (! TicketlessSweep::stillWaits($messageId, responsibleGambling: $decision->action === 'rg_override', openTicketStops: true)) {
                 return;
             }
 

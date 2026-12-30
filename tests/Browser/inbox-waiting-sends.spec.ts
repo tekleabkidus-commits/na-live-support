@@ -3967,7 +3967,13 @@ test('Doc 07 BR-01: "Not sent" is said only when it is true - refused by our own
 test('Doc 07 BR-01: a reply sent after the session has ended was not taken - the page does not say that it may have been sent', async ({
     page,
 }) => {
+    // The page asks "what did I miss" once when it opens. Were that question still open when the
+    // cookies go, its answer would be the login page, and the inbox would leave as it should.
+    const synced = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/inbox/sync',
+    );
     await openThread(page, THREAD);
+    await synced;
     await page.getByTestId('composer-input').fill(`the session is over ${RUN}`);
     const cookies = await page.context().cookies();
     for (const gone of ['all cookies', 'the session only'] as const) {
