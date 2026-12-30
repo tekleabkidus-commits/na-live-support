@@ -43,6 +43,9 @@ final class OutageChannel extends FakeChannelAdapter
     /** @var list<string> replies that our own pacing refuses at the moment */
     public array $paced = [];
 
+    /** "Too many requests", with this many seconds to wait. */
+    public ?int $asksToWait = null;
+
     public function __construct(private readonly int $back)
     {
         parent::__construct(new Capabilities(
@@ -57,6 +60,10 @@ final class OutageChannel extends FakeChannelAdapter
 
         if ($this->second < $this->back) {
             return SendResult::failed(new AdapterError(DeliveryFailureReason::NetworkError));
+        }
+
+        if ($this->asksToWait !== null) {
+            return SendResult::failed(new AdapterError(DeliveryFailureReason::RateLimited, $this->asksToWait));
         }
 
         if (in_array($message->payload->body, $this->paced, true)) {
@@ -206,7 +213,7 @@ it('FS-01: with one chat open, an answer of the channel to the health question i
         ->and(laneSkipsTold())->toBe([0, 0]);
 });
 
-it('FS-01: a channel that answers questions but takes no messages costs one retry per outage, not one per question', function () {
+it('FS-01: a channel that answers questions but takes no messages brings one try, not one per question', function () {
     $ask = function (int $second): void {
         if ($second === 50 || $second === 60 || $second === 70) {
             app(ChannelHealthTracker::class)->observeAnswer('fakechan', 'bot-1');
@@ -214,7 +221,7 @@ it('FS-01: a channel that answers questions but takes no messages costs one retr
     };
     [$channel, $states] = playOutage(5000, 75, ['one'], each: $ask);
 
-    // 156 s was the next try; the answer at 50 s brought it forward, those at 60 and 70 did nothing.
+    // The answer at 50 s brought a try, those at 60 and 70 did nothing; the next one is due at 156 s.
     expect($channel->tried)->toBe(['0 one', '1 one', '6 one', '36 one', '50 one'])
         ->and($states)->toBe(['one' => 'failed_retryable']);
 });
@@ -269,8 +276,8 @@ it('FR-13: a reply that alone gets "channel unavailable" is woken by the others 
 
     $tries = array_values(array_filter($channel->tried, static fn (string $try): bool => str_ends_with($try, ' one')));
     // Three failures in a row look like an outage (FS-01's threshold), so the next success brings
-    // one try forward: 11 s instead of 36 s. After that the waits are its own: 2 min, then 10 min.
-    expect($tries)->toBe(['0 one', '1 one', '6 one', '11 one', '131 one'])
+    // one more try, at 11 s. The waits stay its own: 36 s, then 2 min, then 10 min.
+    expect($tries)->toBe(['0 one', '1 one', '6 one', '11 one', '36 one', '156 one'])
         ->and($states)->toBe(['one' => 'failed_retryable']);
 });
 
@@ -344,3 +351,71 @@ it('Doc 05 EC-08: a send says how long the reply window stays open, and nothing 
     'closed a minute ago' => ['2026-12-01T07:59:00Z', -60],
     'no window' => [null, null],
 ]);
+
+it('FS-01: when the channel works for some chats only, the others keep all their waits', function () {
+    $faulty = ['one', 'x', 'y', 'z'];
+    [$channel, $states] = playOutage(0, 800, ['one'], each: function (int $second, OutageChannel $channel) use ($faulty): void {
+        if ($second === 0) {
+            foreach (array_slice($faulty, 1) as $body) {
+                secondChat($body);
+            }
+        }
+        $channel->ownFault = array_fill_keys($faulty, DeliveryFailureReason::ChannelUnavailable);
+        if ($second % 5 === 3 && $second < 780) {
+            secondChat('ok '.$second); // "the channel is back", again and again
+        }
+    });
+
+    $tries = array_values(array_filter($channel->tried, static fn (string $try): bool => str_ends_with($try, ' one')));
+
+    // The six sends of FR-13 at their own times, and one more that the first signal brought.
+    expect($tries)->toBe(['0 one', '1 one', '4 one', '6 one', '36 one', '156 one', '756 one'])
+        ->and($states)->toBe(['one' => 'failed_final']);
+});
+
+it('FS-01: a try that the signal brought and that fails costs nothing: the reply still gets its last retry', function () {
+    [$channel, $states] = playOutage(500, 800, ['one'], each: function (int $second): void {
+        if ($second === 200) {
+            app(ChannelHealthTracker::class)->observeAnswer('fakechan', 'bot-1');
+        }
+    });
+
+    expect(array_slice($channel->tried, 4))->toBe(['156 one', '200 one', '756 one'])
+        ->and($states)->toBe(['one' => 'sent']);
+});
+
+it('EC-08: a reply whose window closed while it waited ends as "window expired" and is asked once', function () {
+    [$channel, $states] = playOutage(180, 900, ['one'], each: function (int $second, OutageChannel $channel): void {
+        $channel->ownFault = ['one' => DeliveryFailureReason::WindowExpired];
+    });
+
+    expect(array_slice($channel->tried, 5))->toBe(['756 one'])
+        ->and($states)->toBe(['one' => 'failed_final'])
+        ->and($channel->arrived)->toBe([])
+        ->and(DB::table('messages')->where('body', 'one')->value('delivery_error'))->toContain('window_expired');
+});
+
+it('FS-01, FR-16: our own pacing may refuse the reply that the signal woke: it goes as soon as the pacing allows it', function () {
+    [$channel, $states] = playOutage(180, 800, ['one'], each: function (int $second, OutageChannel $channel): void {
+        $channel->paced = $second < 204 ? ['one'] : [];
+        if ($second === 200) {
+            app(ChannelHealthTracker::class)->observeAnswer('fakechan', 'bot-1');
+        }
+    });
+
+    // Not at 756 s, its own next time.
+    expect(array_slice($channel->tried, 5))->toBe(['200 one', '201 one', '202 one', '203 one', '204 one'])
+        ->and($states)->toBe(['one' => 'sent']);
+});
+
+it('Doc 05 FR-18: the channel asks for a longer wait in the try that the signal brought: that wait counts', function () {
+    [$channel, $states] = playOutage(180, 1200, ['one'], each: function (int $second, OutageChannel $channel): void {
+        $channel->asksToWait = $second < 201 ? 900 : null;
+        if ($second === 200) {
+            app(ChannelHealthTracker::class)->observeAnswer('fakechan', 'bot-1');
+        }
+    });
+
+    expect(array_slice($channel->tried, 5))->toBe(['200 one', '1100 one'])
+        ->and($states)->toBe(['one' => 'sent']);
+});

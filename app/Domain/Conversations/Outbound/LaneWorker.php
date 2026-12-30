@@ -62,6 +62,9 @@ final class LaneWorker
     /** In delivery_error, only when the channel was away: how often it had come back by then. */
     private const RECOVERIES_SEEN = 'channel_recoveries';
 
+    /** In delivery_error: this reply was tried once because the channel came back. */
+    private const WOKEN_AT = 'woken_at';
+
     public function __construct(
         private readonly OutboundLanes $lanes,
         private readonly MessageRepository $messages,
@@ -88,6 +91,7 @@ final class LaneWorker
 
     private function processLane(string $conversationId, CarbonImmutable $now): bool
     {
+        $before = null; // the time of the next try, when it is tried before that
         $headId = $this->lanes->peekHead($conversationId);
 
         if ($headId === null) {
@@ -165,7 +169,9 @@ final class LaneWorker
             $nextAttemptAt = is_string($nextRaw) ? CarbonImmutable::parse($nextRaw) : $now;
             $firstFailedAt = is_string($firstRaw) ? CarbonImmutable::parse($firstRaw) : $now;
 
-            if ($now->lessThan($nextAttemptAt) && ! $this->channelCameBack($conversation, $error)) {
+            $before = $now->lessThan($nextAttemptAt) ? $nextAttemptAt : null;
+
+            if ($before !== null && ! $this->channelCameBack($conversation, $error)) {
                 if ($now->diffInSeconds($firstFailedAt, true) > self::HEAD_BLOCK_CAP_SECONDS) {
                     $this->laneSkip($conversation, $message, $now);
                 }
@@ -179,14 +185,18 @@ final class LaneWorker
             return false;
         }
 
-        $this->attemptSend($conversation, $message, $now, $isHead);
+        $this->attemptSend($conversation, $message, $now, $isHead, $before);
 
         return true;
     }
 
     /**
      * FS-01, "automatic drain on recovery": this reply failed because the channel was away, and
-     * the channel has come back since. It uses its next attempt now; the rate limits still pace it.
+     * the channel has come back since. It is tried now; the rate limits still pace it.
+     *
+     * Once per reply, and when that try fails the reply keeps its waits and its sends. When a
+     * channel works for some chats only, it "comes back" every few seconds, and a reply would
+     * otherwise use up FR-13's twelve minutes within one.
      *
      * @param  array<string, mixed>  $error
      */
@@ -194,10 +204,10 @@ final class LaneWorker
     {
         $seen = $error[self::RECOVERIES_SEEN] ?? null;
 
-        return is_int($seen) && $this->health->recoveries($conversation->channel, $conversation->channel_ref_id) > $seen;
+        return is_int($seen) && ! isset($error[self::WOKEN_AT]) && $this->health->recoveries($conversation->channel, $conversation->channel_ref_id) > $seen;
     }
 
-    private function attemptSend(Conversation $conversation, Message $message, CarbonImmutable $now, bool $isHead): void
+    private function attemptSend(Conversation $conversation, Message $message, CarbonImmutable $now, bool $isHead, ?CarbonImmutable $before): void
     {
         $priorError = $message->delivery_error ?? [];
 
@@ -234,10 +244,11 @@ final class LaneWorker
         $reason = $error?->reason->value ?? 'unknown';
         $priorAttempts = $priorError['attempts'] ?? 0;
         // Zero seconds: our own pacing refused and the channel was never asked. That is FR-16's
-        // waiting, so it uses no attempt.
-        $asked = $error?->retryAfterSeconds !== 0;
-        $attempts = (is_int($priorAttempts) ? $priorAttempts : 0) + ($asked ? 1 : 0);
-        $skipped = array_intersect_key($priorError, [self::SKIPPED_AT => true]);
+        // waiting, so it uses no attempt. A try before its time (FS-01) uses none either.
+        $paced = $error?->retryAfterSeconds === 0;
+        $attempts = (is_int($priorAttempts) ? $priorAttempts : 0) + ($paced || $before !== null ? 0 : 1);
+        $kept = array_intersect_key($priorError, [self::SKIPPED_AT => true, self::WOKEN_AT => true] + ($paced ? [self::RECOVERIES_SEEN => true] : []))
+            + ($before !== null && ! $paced ? [self::WOKEN_AT => $now->toIso8601String()] : []);
 
         // FR-14: non-retryable classes go final IMMEDIATELY with their reason code.
         if ($error === null || ! $error->retryable() || $attempts >= DeliveryStateMachine::MAX_SEND_ATTEMPTS) {
@@ -245,16 +256,20 @@ final class LaneWorker
                 'reason' => $reason,
                 'attempts' => $attempts,
                 'failed_at' => $now->toIso8601String(),
-            ] + $skipped, $reason);
+            ] + $kept, $reason);
             $this->popIf($isHead, $conversation->identifier());
 
             return;
         }
 
         // Doc 05 FR-18: the channel's own waiting time takes the place of the step.
-        $backoff = $error->retryAfterSeconds !== null
-            ? max(1, $error->retryAfterSeconds)
-            : DeliveryStateMachine::BACKOFF_SECONDS[$attempts - 1];
+        $asked = $error->retryAfterSeconds;
+        $nextAttemptAt = $now->addSeconds($asked !== null ? max(1, $asked) : DeliveryStateMachine::BACKOFF_SECONDS[$attempts - 1]);
+
+        if ($before !== null) {
+            // It keeps its own time, unless the channel asks for a longer wait.
+            $nextAttemptAt = $asked !== null ? $nextAttemptAt->max($before) : $before;
+        }
 
         $this->machine->transition($message, DeliveryState::FailedRetryable, [
             'reason' => $reason,
@@ -262,8 +277,8 @@ final class LaneWorker
             'first_failed_at' => is_string($priorError['first_failed_at'] ?? null)
                 ? $priorError['first_failed_at']
                 : $now->toIso8601String(),
-            'next_attempt_at' => $now->addSeconds($backoff)->toIso8601String(),
-        ] + $skipped + (ChannelHealthTracker::saysTheChannelIsAway($error->reason)
+            'next_attempt_at' => $nextAttemptAt->toIso8601String(),
+        ] + $kept + (ChannelHealthTracker::saysTheChannelIsAway($error->reason)
             ? [self::RECOVERIES_SEEN => $this->health->recoveries($conversation->channel, $conversation->channel_ref_id)]
             : []));
         // The head stays: that IS the lane block.
