@@ -204,6 +204,8 @@ test('H06 (+375): erasure — "This does not delete anything" is the FIRST sente
     // request leaves the pending card standing — in that case the modal is
     // gone BY DESIGN and the card is the assertion.
     const pending = page.getByTestId('erasure-pending');
+    // count() does not wait: the page must have drawn one of the two first.
+    await expect(pending.or(page.getByTestId('erasure-open'))).toBeVisible();
     if ((await pending.count()) === 0) {
         await page.getByTestId('erasure-open').click();
         const modal = page.getByTestId('erasure-modal');

@@ -1205,6 +1205,8 @@ test.describe('B8-S12 — the cross-cutting proof sheet', () => {
         ).toBe(0);
         for (const path of ['/admin/ai/thresholds', '/admin/ai/kill-switches']) {
             await page.goto(path);
+            // The next line reads once and does not wait: the page must be drawn first.
+            await expect(page.locator('.ai-shell')).toBeVisible();
             const n = await page.evaluate(
                 () =>
                     Array.from(document.querySelectorAll('.ai-shell *')).filter((el) => {

@@ -104,10 +104,17 @@ async function targets44(page: Page, selector: string, label: string): Promise<v
         expect(box?.height ?? 0, `${label}: ${selector} height`).toBeGreaterThanOrEqual(44);
     }
 }
+// Opens a page and waits until it is drawn. count() and evaluateAll() do not wait: on an empty
+// page they say "nothing there", and the proof would make a second rule, form or policy.
+// A check of the whole page (no overflow, no animation) would pass without having seen anything.
+async function gotoDrawn(page: Page, path: string): Promise<void> {
+    await page.goto(path);
+    await expect(page.getByTestId('backoffice-shell')).toBeVisible();
+}
 // The Workflow fixtures are created through the doors by the proofs themselves (the built
 // workflow-screens spec's habit); names carry [F1] so a leak is self-identifying.
 async function ensureRule(page: Page, name: string): Promise<string> {
-    await page.goto('/admin/workflow/rules');
+    await gotoDrawn(page, '/admin/workflow/rules');
     const row = page.locator('[data-rule-row]', { hasText: name });
     if ((await row.count()) > 0) return (await row.first().getAttribute('data-rule-row')) ?? '';
     await page.getByTestId('wf-rule-new').click();
@@ -618,7 +625,7 @@ test.describe('B9-S06 — the rule editor', () => {
 
 test.describe('B9-S07 — SLA policies', () => {
     async function ensurePolicy(page: Page, name: string): Promise<string> {
-        await page.goto('/admin/workflow/sla');
+        await gotoDrawn(page, '/admin/workflow/sla');
         const row = page.locator('[data-policy-row]', { hasText: name });
         if ((await row.count()) > 0)
             return (await row.first().getAttribute('data-policy-row')) ?? '';
@@ -796,7 +803,7 @@ test.describe('B9-S07 — SLA policies', () => {
 
 test.describe('B9-S08 — business hours', () => {
     async function ensureDefaultCalendar(page: Page): Promise<string> {
-        await page.goto('/admin/workflow/hours');
+        await gotoDrawn(page, '/admin/workflow/hours');
         const card = page.locator('[data-calendar-row]', {
             has: page.locator('.bo-chip', { hasText: 'tenant default' }),
         });
@@ -982,7 +989,7 @@ test.describe('B9-S08 — business hours', () => {
 
 test.describe('B9-S09 — macros manager', () => {
     async function ensureMacro(page: Page, name: string): Promise<string> {
-        await page.goto('/admin/workflow/macros');
+        await gotoDrawn(page, '/admin/workflow/macros');
         const row = page.locator('[data-macro-row]', { hasText: name });
         if ((await row.count()) > 0)
             return (await row.first().getAttribute('data-macro-row')) ?? '';
@@ -1110,7 +1117,7 @@ test.describe('B9-S09 — macros manager', () => {
 test.describe('B9-S10 — fields manager', () => {
     const KEY = 'f1_proof_field';
     async function ensureField(page: Page): Promise<void> {
-        await page.goto('/admin/workflow/fields');
+        await gotoDrawn(page, '/admin/workflow/fields');
         const row = page.locator(`[data-field-row="${KEY}"]`);
         if ((await row.count()) > 0) {
             const re = page.getByTestId(`wf-field-reactivate-${KEY}`);
@@ -1286,7 +1293,7 @@ test.describe('B9-S10 — fields manager', () => {
 test.describe('B9-S11 — form builder', () => {
     const FORM = '[F1] form proof';
     async function ensureForm(page: Page): Promise<string> {
-        await page.goto('/admin/workflow/forms');
+        await gotoDrawn(page, '/admin/workflow/forms');
         const row = page.locator('[data-form-row]', { hasText: FORM });
         if ((await row.count()) > 0) return (await row.first().getAttribute('data-form-row')) ?? '';
         await page.getByTestId('wf-form-name').fill(FORM);
@@ -1675,13 +1682,13 @@ test.describe('B9-S13 — degraded, error and cross-cutting', () => {
     }) => {
         await login(page);
         await page.setViewportSize(V1440);
-        await page.goto('/admin/workflow/rules');
+        await gotoDrawn(page, '/admin/workflow/rules');
         const ids = await page
             .locator('[data-rule-row]')
             .evaluateAll((els) => els.map((e) => e.getAttribute('data-rule-row') ?? ''));
         let found = '';
         for (const id of ids) {
-            await page.goto(`/admin/workflow/rules/${id}`);
+            await gotoDrawn(page, `/admin/workflow/rules/${id}`);
             const rows = page.locator('[data-testid^="wf-log-row-"]');
             if ((await rows.count()) > 0) {
                 await rows.first().click();
@@ -1718,7 +1725,7 @@ test.describe('B9-S13 — degraded, error and cross-cutting', () => {
                 `DB::table('automation_rules')->where('name', '${name}')->update(['schedule_next_run_at' => now()->subMinutes(2)]);`,
             );
             artisan('automation:schedule-sweep');
-            await page.goto(`/admin/workflow/rules/${id}`);
+            await gotoDrawn(page, `/admin/workflow/rules/${id}`);
             const rows = page.locator('[data-testid^="wf-log-row-"]');
             if ((await rows.count()) > 0) {
                 await rows.first().click();
@@ -1795,7 +1802,7 @@ test.describe('B9-S13 — degraded, error and cross-cutting', () => {
         await login(page);
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.setViewportSize(V1440);
-        await page.goto('/admin/workflow/rules');
+        await gotoDrawn(page, '/admin/workflow/rules');
         expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
         const row = page.locator('[data-rule-row]').first();
         await row.focus();
@@ -1805,10 +1812,10 @@ test.describe('B9-S13 — degraded, error and cross-cutting', () => {
         });
         expect(ring).toBe(true);
         await page.setViewportSize(V375);
-        await page.goto('/admin/workflow/rules');
+        await gotoDrawn(page, '/admin/workflow/rules');
         await targets44(page, '.bo-btn', 'workflow verbs at 375');
         await page.setViewportSize(V1440);
-        await page.goto('/admin/workflow/sla');
+        await gotoDrawn(page, '/admin/workflow/sla');
         const first = page.locator('[data-policy-row]').first();
         if ((await first.count()) > 0) {
             await first.locator('.body').click();
@@ -1834,7 +1841,7 @@ test.describe('B9-S13 — degraded, error and cross-cutting', () => {
                 await expect(page.getByTestId('bo-nav-workflow')).toContainText('የስራ ፍሰት');
                 await noOverflow(page, `am 1440 ${path || '/'}`);
                 await page.setViewportSize(V375);
-                await page.goto(`/admin/workflow${path}`);
+                await gotoDrawn(page, `/admin/workflow${path}`);
                 await noOverflow(page, `am 375 ${path || '/'}`);
             }
             await page.setViewportSize(V1440);
