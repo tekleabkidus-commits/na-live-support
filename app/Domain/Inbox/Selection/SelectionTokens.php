@@ -12,6 +12,7 @@ use App\Domain\Inbox\Views\ViewVariants;
 use App\Domain\Routing\Waiting\WaitingSets;
 use App\Domain\Tickets\Bulk\BulkOperation;
 use App\Domain\Tickets\Storage\TicketScope;
+use App\Domain\Tickets\Transitions\TicketStatus;
 use App\Models\User;
 use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\RlsSession;
@@ -97,7 +98,14 @@ final class SelectionTokens
             return [];
         }
 
-        return $this->scope->visibleIds($user, $this->waitingSets->head($queueId, 0)); // 0: to the end
+        // The set can still name a ticket that a person took, moved or closed: the ticket's own row decides.
+        $waiting = DB::table('tickets')->where('queue_id', $queueId)->whereNull('assignee_id')
+            ->whereIn('status', TicketStatus::openFamily())
+            ->whereIn('id', $this->waitingSets->head($queueId, 0)) // 0: to the end
+            ->pluck('id')->all();
+
+        /** @var list<string> $waiting */
+        return $this->scope->visibleIds($user, $waiting);
     }
 
     /**

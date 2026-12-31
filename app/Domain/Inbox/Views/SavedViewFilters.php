@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Inbox\Views;
 
+use App\Domain\Inbox\ReadModels\ReadMarkers;
 use Illuminate\Database\Query\Builder;
 
 /**
@@ -84,10 +85,8 @@ final class SavedViewFilters
     {
         if (isset($filters['has_draft']) && $viewerId !== null) {
             // Nobody learns here that a colleague is writing: only the viewer's own rows are read.
-            $query->whereExists(static function (Builder $draft) use ($viewerId): void {
-                $draft->selectRaw('1')->from('message_drafts as d')->whereColumn('d.conversation_id', 'li.conversation_id')
-                    ->where('d.user_id', $viewerId)->whereNull('d.cleared_at');
-            }, not: $filters['has_draft'] === false);
+            $mine = ReadMarkers::openDrafts($viewerId)->whereColumn('message_drafts.conversation_id', 'li.conversation_id');
+            $query->addWhereExistsQuery($mine->selectRaw('1'), not: $filters['has_draft'] === false);
         }
         if (isset($filters['status']) && is_array($filters['status'])) {
             $query->whereIn('li.status', self::strings($filters['status']));

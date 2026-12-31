@@ -147,18 +147,25 @@ it('FR-05 / T-05: "select all" in a queue view takes what the view shows — for
     $token = $select($agent)->assertCreated();
     expect($token->json('count'))->toBe(3);
     $select($stranger)->assertStatus(422);
-    $select($agent, ['priority' => ['urgent']])->assertStatus(422);
+    $select($agent, ['priority' => ['low', 'normal', 'high', 'urgent']])->assertStatus(422); // all three have one of these
     $this->actingAs($agent, 'staff')->postJson('https://localhost/inbox/selections', ['view_key' => 'queue:not-a-queue'])->assertStatus(422);
 
-    // One leaves the queue before the action: it is not touched, and the person is told.
+    // A colleague takes one before the action: it is not touched, and the person is told.
     bindTenant($tenant);
-    app(WaitingSets::class)->remove($queue, $ids[1]);
+    $colleague = qvActor(['tickets.view', 'conversations.view', 'tickets.assign_self', 'tickets.status.change'], 'Fixture Queue Colleague');
+    app(App\Domain\Tickets\Assignment\AssignTicket::class)->claim(App\Models\Ticket::query()->findOrFail($ids[1]), $colleague);
     $this->actingAs($agent, 'staff')->postJson("https://localhost/inbox/selections/{$token->json('id')}/execute", ['action' => 'priority', 'params' => ['priority' => 'urgent']])
         ->assertOk()->assertJson(['resolved' => 2, 'skipped' => 1]);
     asTenant($tenant, function () use ($ids, $other): void {
         expect(DB::table('tickets')->where('priority', 'urgent')->orderBy('id')->pluck('id')->all())->toBe(collect([$ids[0], $ids[2]])->sort()->values()->all())
             ->and(DB::table('tickets')->where('id', $other->identifier())->value('priority'))->not->toBe('urgent');
     });
+
+    // One that ended does not count either, also when the queue still names it.
+    bindTenant($tenant);
+    app(WaitingSets::class)->add($queue, $ids[1], 1);
+    DB::table('tickets')->where('id', $ids[1])->update(['assignee_id' => null, 'status' => 'closed']);
+    expect($select($agent)->assertCreated()->json('count'))->toBe(2);
 
     // No longer a member: the selection made before takes nothing.
     $late = $select($agent)->assertCreated();
