@@ -1087,6 +1087,7 @@ test('T-02 / FR-09: an older page that arrives after a newer answer does not tak
     server.ids.splice(5, 0, 't110');
     server.ages = { t110: age(1) };
     server.own = { unread: 1, has_draft: true };
+    await change(page, 't110', 5, 1, 'add');
     await news();
     (await server.next(isQuiet)).go();
     await expect.poll(() => row('t110')).toMatchObject({ unread: 1, has_draft: true });
