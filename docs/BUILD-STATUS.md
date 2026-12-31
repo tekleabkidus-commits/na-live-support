@@ -762,7 +762,7 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
   A session that names no company is not asked anything, so `/up` does not wait for a database that says nothing; one that may
   still name a company, or has a transaction open, is given up at the start of the next request.
   **Limit:** with a transaction left open, giving up sends a ROLLBACK and waits for the answer. While the database says nothing, that one request
-  (also `/up`) waits: in a measurement nothing had ended it after 280 seconds. When the database speaks again it goes on, and the next request does not wait.
+  (also `/up`) waits: in a measurement nothing had ended it after 280 seconds. (A dead line ends it after about 15 seconds: ADR 0052.) When the database speaks again it goes on, and the next request does not wait.
 - **Moving a rule to the place where it stands** answers normally, with no event and no audit entry.
 - **The rule editor checks the fields of all fifteen actions** (five had the check). A field that the card does not have, or no value in the one
   it needs, is refused with 422 and the field's name; the editor shows it at the card, in English and Amharic. A stored rule still opens,
