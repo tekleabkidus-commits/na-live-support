@@ -44,6 +44,7 @@ final class ListController extends Controller
     private const SORTS = [
         // key => [expression column, direction, nulls-last]
         'last_activity' => ['last_activity_at', 'desc', false],
+        'oldest_activity' => ['last_activity_at', 'asc', false], // a saved view's own order; no choice of the sort menu
         'created' => ['ticket_created_at', 'asc', false],
         'sla_due' => ['sla_due_at', 'asc', true],
         'priority' => ['priority_ord', 'desc', false],
@@ -127,7 +128,7 @@ final class ListController extends Controller
 
         $total = $this->zsets->count($zsetKey);
 
-        if ($extraFilters !== null) {
+        if ($extraFilters !== null || SavedViewFilters::ofTheViewer($savedFilters ?? []) !== []) {
             // Filtered reads ride the SQL path (membership ∧ extra filters);
             // the header total is the FILTERED count — the list never lies
             // about what it shows (BR-01).
@@ -135,7 +136,8 @@ final class ListController extends Controller
             $countQuery = TicketListItem::query()->whereIn('ticket_id', $membership->select('li.ticket_id'));
             $this->scopes->apply($countQuery, 'tickets', $user, ListReadModel::columns());
             $total = $countQuery->count();
-            [$rows, $nextCursor] = $this->overridePage($input['sort'] ?? 'last_activity', $view, $savedFilters, $user, $input['cursor'] ?? null, $limit, $extraFilters);
+            $order = $input['sort'] ?? ($extraFilters === null ? 'oldest_activity' : 'last_activity');
+            [$rows, $nextCursor] = $this->overridePage($order, $view, $savedFilters, $user, $input['cursor'] ?? null, $limit, $extraFilters);
         } elseif (isset($input['sort'])) {
             [$rows, $nextCursor] = $this->overridePage($input['sort'], $view, $savedFilters, $user, $input['cursor'] ?? null, $limit);
         } else {
@@ -199,7 +201,7 @@ final class ListController extends Controller
     /** @return array{0: list<object>, 1: string|null} */
     private function defaultPage(string $zsetKey, string $view, User $user, ?string $cursor, int $limit): array
     {
-        [$cursorScore, $cursorId] = $this->decodeCursor($cursor);
+        [$cursorScore, $cursorId] = $this->decodeCursor($cursor, ofStoredSet: true);
 
         $entries = $this->zsets->cursorPage(
             $zsetKey,
@@ -254,7 +256,7 @@ final class ListController extends Controller
         // Layer 2, same law as the ZSET path (R-03 / BR-03).
         $this->scopes->apply($query, 'tickets', $user, ListReadModel::columns());
 
-        [$cursorValue, $cursorId] = $this->decodeCursor($cursor);
+        [$cursorValue, $cursorId] = $this->decodeCursor($cursor, ofStoredSet: false);
         $op = $direction === 'desc' ? '<' : '>';
 
         if ($cursorId !== null) {
@@ -311,7 +313,7 @@ final class ListController extends Controller
         }
 
         if ($savedFilters !== null) {
-            return SavedViewFilters::sql($query, $savedFilters);
+            return SavedViewFilters::sql($query, $savedFilters, $user->identifier());
         }
 
         return match ($view) {
@@ -362,7 +364,7 @@ final class ListController extends Controller
 
             return new JsonResponse(['rows' => [], 'next_cursor' => null, 'total' => 0, 'error' => 'queue_view_gone'], 404);
         }
-        [$cursorScore, $cursorId] = $this->decodeCursor($cursor);
+        [$cursorScore, $cursorId] = $this->decodeCursor($cursor, ofStoredSet: true);
         $waiting = app(\App\Domain\Routing\Waiting\WaitingSets::class);
         $entries = $waiting->cursorPage($queueId, $cursorScore !== null ? (int) $cursorScore : null, $cursorId, $limit);
         $rows = $this->readModel->hydrate(array_map(fn (array $entry): string => $entry['id'], $entries), $user);
@@ -403,7 +405,7 @@ final class ListController extends Controller
     }
 
     /** @return array{0: string|null, 1: string|null} */
-    private function decodeCursor(?string $cursor): array
+    private function decodeCursor(?string $cursor, bool $ofStoredSet): array
     {
         if ($cursor === null || $cursor === '') {
             return [null, null];
@@ -415,6 +417,11 @@ final class ListController extends Controller
         }
 
         [$value, $id] = explode('|', $decoded, 2);
+        // A page from the stored set ends with a score in microseconds, any other with a column's value. When the
+        // view was edited in between, the next page is of the other kind: it starts from the top as well.
+        if ((strlen($value) > 1 && ctype_digit($value)) !== $ofStoredSet) {
+            return [null, null];
+        }
 
         return [$value, $id];
     }

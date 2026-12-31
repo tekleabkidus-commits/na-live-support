@@ -114,3 +114,68 @@ test('FR-24/T-05: "select all" under the filter bar takes what the list shows, n
     expect(((await (await minted).json()) as { count: number }).count).toBe(2);
     await expect(page.getByTestId('bulk-count')).toHaveText('2 selected');
 });
+
+test('FR-24: a filter ends with its view — after a change of the view the buttons, the list and "select all" say the same', async ({
+    page,
+}) => {
+    await openInbox(page);
+    await expect(page.locator('[data-ticket]', { hasText: 'Paused Conn Player' })).toBeVisible();
+    const whole = await page.getByTestId('list-total').textContent();
+    const button = page.locator('[data-filter="priority"]');
+
+    await page.locator('[data-view="unassigned"]').first().click();
+    await expect(page.locator('[data-ticket]', { hasText: 'Kidist Haile' })).toBeVisible();
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-ticket]', { hasText: 'Kidist Haile' })).toHaveCount(0);
+
+    // My Open comes whole: a normal-priority ticket is there, and no button says otherwise.
+    await page.locator('[data-view="my_open"]').first().click();
+    await expect(page.locator('[data-ticket]', { hasText: 'Paused Conn Player' })).toBeVisible();
+    await expect(page.getByTestId('list-total')).toHaveText(whole ?? '');
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('filter-clear-all')).toHaveCount(0);
+
+    // One press filters the new view, and "select all" takes just those.
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-ticket]', { hasText: 'Paused Conn Player' })).toHaveCount(0);
+    await expect(page.getByTestId('list-total')).not.toHaveText(whole ?? '');
+    const shown = Number((await page.getByTestId('list-total').textContent())?.match(/\d+/)?.[0]);
+    expect(shown).toBe(await page.locator('[data-ticket]').count());
+    await page.locator('[data-role="row-select"]').first().click();
+    const minted = page.waitForResponse('**/inbox/selections');
+    await page.getByTestId('select-all-in-view').click();
+    expect(((await (await minted).json()) as { count: number }).count).toBe(shown);
+});
+
+test('FR-06: a saved view with "Has draft" holds the reader\'s own open drafts, and the number says how many', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const viewName = 'My drafts (spec ' + Date.now() + ')';
+
+    await page.getByTestId('new-saved-view').first().click();
+    await page.getByTestId('view-editor-name').fill(viewName);
+    await page.getByTestId('view-editor-add-key').selectOption('has_draft');
+    await page.getByTestId('view-editor-add-confirm').click();
+    await page.getByTestId('view-editor-save').click();
+    await expect(page.getByTestId('saved-view-editor')).toHaveCount(0);
+
+    // The seeder leaves this person one open draft: R2's.
+    const row = page.locator('[data-saved-view]', { hasText: viewName });
+    await row.click();
+    await expect(page.locator('[data-ticket]', { hasText: 'Kidist Haile' })).toBeVisible();
+    await expect(page.locator('[data-ticket]')).toHaveCount(1);
+    await expect(page.getByTestId('list-total')).toHaveText('1 tickets');
+
+    // The view that is open is edited: the list on the screen follows at once.
+    await row.hover();
+    await row.locator('[data-edit-view]').click();
+    await page.getByTestId('view-editor-add-key').selectOption('priority');
+    await page.getByTestId('view-editor-add-value').fill('urgent');
+    await page.getByTestId('view-editor-add-confirm').click();
+    await page.getByTestId('view-editor-save').click();
+    await expect(page.getByTestId('list-total')).toHaveText('0 tickets');
+    await expect(page.locator('[data-ticket]')).toHaveCount(0);
+});

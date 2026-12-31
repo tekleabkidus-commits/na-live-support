@@ -738,6 +738,8 @@ async function duplicateView(viewId: string): Promise<void> {
 function onEditorSaved(): void {
     editorOpen.value = false;
     router.reload({ only: ['savedViews'] });
+    // The open list may be the edited one: ask again, or it shows the old filters under the new view.
+    if (activeView.value === 'saved:' + editorTarget.value?.id) connection.viewRefetchTick += 1;
 }
 
 function workspaceXsrf(): string {

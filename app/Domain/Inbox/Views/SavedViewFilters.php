@@ -18,9 +18,9 @@ use Illuminate\Database\Query\Builder;
  * queue_id, assignee_id ('unassigned' sentinel for ∅), tags[] (any overlap),
  * language, channel, has_draft, created_from/created_to,
  * updated_from/updated_to. `has_draft` is VIEWER-RELATIVE (Doc 04 drafts are
- * per user): the filter bar (FR-24) names the person who looks, and gets the
- * tickets with that person's own open draft. A saved view's stored set is one
- * for many people, so there it is kept and not part of the membership.
+ * per user). A saved view's stored set is one for many people, so it holds the
+ * tickets of all the OTHER filters; every read (list, number, "select all")
+ * then asks this one for the person who looks, and so does the filter bar (FR-24).
  */
 final class SavedViewFilters
 {
@@ -51,6 +51,17 @@ final class SavedViewFilters
         }
 
         return true;
+    }
+
+    /**
+     * The part of a saved view that its stored set cannot hold: it depends on who looks.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    public static function ofTheViewer(array $filters): array
+    {
+        return array_intersect_key($filters, ['has_draft' => true]);
     }
 
     /** A validated string value (validate() enforces; this makes the contract explicit). */
