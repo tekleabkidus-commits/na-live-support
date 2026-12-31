@@ -36,7 +36,8 @@ Sources: [attachmentAV prices](https://attachmentav.com/pricing/virus-malware-sc
    `MEDIA_SCANNER` chooses; an unknown name stops the work.
 3. **Only an explicit "clean" passes.** "Infected" rejects. Everything else holds the file: no
    answer, slow, a wrong key, the monthly limit, a redirect, an unknown word, "could not scan".
-   After three tries or 15 minutes staff see a marker (EC-11); the file is never allowed.
+   A scanner that is away is asked again for 15 minutes (EC-11); one that answers "could not
+   scan" is asked three times (NFR-05). Then staff see a marker; the file is never allowed.
 4. **Only the bytes leave.** No file name, no customer, no company. The key goes to that host only.
 5. **The limit is 10 MB with this scanner** (Docker: `media.max_mb`, 25). A larger file can never be
    scanned, so it is refused at once and the customer is told, instead of waiting for ever.

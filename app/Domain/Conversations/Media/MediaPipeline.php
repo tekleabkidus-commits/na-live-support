@@ -31,9 +31,10 @@ use RuntimeException;
  *  - EC-02 cap crossed mid-stream → scan_status `rejected`, a media_rejected
  *    SYSTEM marker for staff, and an adapter-delivered customer notice
  *    (messaging.fail.too_large) — terminal, files do not shrink.
- *  - the scanner gave no answer, at once or after a wait → `scanning`, held (EC-11) and asked
+ *  - the scanner is away: no answer, at once or after a wait → `scanning`, held (EC-11) and asked
  *    again every minute, until 15 minutes after the first time → `quarantined_pending` + staff
- *    marker. Such an attempt is none of the three (NFR-05). There is no default-allow.
+ *    marker. Such an attempt is none of the three. There is no default-allow.
+ *  - the scanner is there and could not scan this file → ×3 (NFR-05), then the same end.
  *  - fetch transport failure → retry ×3 (FS-02's "attachment pending"), then
  *    `failed` + staff marker.
  *  - Infected → `infected` + media.infected event; the bytes are NEVER stored,
@@ -108,12 +109,12 @@ final class MediaPipeline
         $conversation = Conversation::query()->findOrFail($message->conversation_id);
 
         $attempts = (is_int($item['scan_attempts'] ?? null) ? $item['scan_attempts'] : 0) + 1;
-        $firstAttemptAt = is_string($item['first_attempt_at'] ?? null)
-            ? CarbonImmutable::parse($item['first_attempt_at'])
-            : $now;
-
         // The attempts that ended only because the scanner was away: EC-11's clock is for them, not the count of three.
+        // It starts at the first of them: a file that did not come before that waited for something else.
         $unanswered = is_int($item['scans_unanswered'] ?? null) ? $item['scans_unanswered'] : 0;
+        $unansweredSince = is_string($item['unanswered_since'] ?? null)
+            ? CarbonImmutable::parse($item['unanswered_since'])
+            : $now;
 
         if ($attempts - $unanswered > self::MAX_ATTEMPTS) {
             // Three attempts started and none of them came to an end.
@@ -142,19 +143,26 @@ final class MediaPipeline
 
             return MediaOutcome::Done;
         } catch (RuntimeException) {
-            return $this->holdOrFail($message, $index, $conversation, $attempts, $attempts - $unanswered, $firstAttemptAt, $now);
+            return $this->holdOrEnd($message, $index, $conversation, $attempts, $attempts - $unanswered, 'failed');
         }
 
         $scan = $this->scanner->scan($stream);
 
         if ($scan['verdict'] === ScanVerdict::Unavailable) {
-            if ($this->heldLongEnough($firstAttemptAt, $now)) {
+            if ($scan['of_this_file'] ?? false) {
+                return $this->holdOrEnd($message, $index, $conversation, $attempts, $attempts - $unanswered, 'quarantined_pending');
+            }
+
+            if ($unansweredSince->diffInMinutes($now, true) >= $this->scanHoldMinutes) {
                 $this->settle($message, $index, $conversation, 'quarantined_pending', $attempts);
 
                 return MediaOutcome::Done;
             }
 
-            return $this->hold($message, $index, $attempts, $firstAttemptAt, ['scans_unanswered' => $unanswered + 1]);
+            return $this->hold($message, $index, $attempts, [
+                'scans_unanswered' => $unanswered + 1,
+                'unanswered_since' => $unansweredSince->toIso8601String(),
+            ]);
         }
 
         if ($scan['verdict'] === ScanVerdict::Infected) {
@@ -203,7 +211,7 @@ final class MediaPipeline
             // 9c drill: this throw previously killed the tries=1 job with the
             // item stuck in `pending` and no retry at all. Alert routing is
             // Doc 18's (bucket).
-            return $this->holdOrFail($message, $index, $conversation, $attempts, $attempts - $unanswered, $firstAttemptAt, $now);
+            return $this->holdOrEnd($message, $index, $conversation, $attempts, $attempts - $unanswered, 'failed');
         }
 
         $brought = DB::transaction(function () use ($message, $index, $conversation, $storageKey, $kind, $attempts): bool {
@@ -264,37 +272,28 @@ final class MediaPipeline
         );
     }
 
-    /** The file did not come, or could not be stored: three tries, a minute apart (FS-02). */
-    private function holdOrFail(
+    /** The file did not come, could not be scanned or could not be stored: three tries, a minute apart (NFR-05, FS-02). */
+    private function holdOrEnd(
         Message $message,
         int $index,
         Conversation $conversation,
         int $attempts,
         int $tries,
-        CarbonImmutable $firstAttemptAt,
-        CarbonImmutable $now,
+        string $terminalStatus,
     ): MediaOutcome {
-        if ($tries >= self::MAX_ATTEMPTS || $this->heldLongEnough($firstAttemptAt, $now)) {
-            $this->settle($message, $index, $conversation, 'failed', $attempts);
+        if ($tries >= self::MAX_ATTEMPTS) {
+            $this->settle($message, $index, $conversation, $terminalStatus, $attempts);
 
             return MediaOutcome::Done;
         }
 
-        return $this->hold($message, $index, $attempts, $firstAttemptAt);
+        return $this->hold($message, $index, $attempts);
     }
 
-    private function heldLongEnough(CarbonImmutable $firstAttemptAt, CarbonImmutable $now): bool
+    /** @param array<string, int|string> $noted */
+    private function hold(Message $message, int $index, int $attempts, array $noted = []): MediaOutcome
     {
-        return $firstAttemptAt->diffInMinutes($now, true) >= $this->scanHoldMinutes;
-    }
-
-    /** @param array<string, int> $noted */
-    private function hold(Message $message, int $index, int $attempts, CarbonImmutable $firstAttemptAt, array $noted = []): MediaOutcome
-    {
-        $held = $this->messages->updateMediaItem($message, $index, [
-            'scan_status' => 'scanning',
-            'first_attempt_at' => $firstAttemptAt->toIso8601String(),
-        ] + $noted, ofAttempt: $attempts);
+        $held = $this->messages->updateMediaItem($message, $index, ['scan_status' => 'scanning'] + $noted, ofAttempt: $attempts);
 
         return $held ? MediaOutcome::Held : MediaOutcome::Done;
     }

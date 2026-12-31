@@ -18,7 +18,7 @@ use Illuminate\Foundation\Queue\Queueable;
  * message, they never share a queue).
  *
  * tries = 1 on purpose: retry state lives in the media ITEM (scan_attempts,
- * first_attempt_at), and a Held outcome re-dispatches with a delay — so the
+ * unanswered_since), and a Held outcome re-dispatches with a delay — so the
  * EC-11 15-minute clock is data that survives worker restarts, not queue
  * bookkeeping that dies with a process.
  */
