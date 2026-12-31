@@ -12,8 +12,8 @@ use Illuminate\Foundation\Queue\Queueable;
 /**
  * FR-12's queue leg: after the compose transaction commits (C-06 afterCommit),
  * push the message id onto its conversation's FIFO lane. This is the ONLY lane
- * producer — ordering is compose-commit order because this job runs on the
- * channel's outbound family in dispatch order.
+ * producer. The family has several processes, so two of these jobs can end in either
+ * order; LaneWorker looks for an older reply that still waits before it sends one (FR-15).
  *
  * Idempotent enough for at-least-once (C-09): a duplicate push would put the
  * same id in the lane twice, and the worker pops already-terminal rows without

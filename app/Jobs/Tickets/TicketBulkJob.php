@@ -81,7 +81,9 @@ use Throwable;
  */
 final class TicketBulkJob implements ShouldQueue
 {
-    use Queueable, TenantAware;
+    use Queueable, TenantAware {
+        middleware as tenantMiddleware;
+    }
 
     public int $tries = 3;
 
@@ -95,7 +97,7 @@ final class TicketBulkJob implements ShouldQueue
     public function middleware(): array
     {
         return [
-            new \App\Jobs\Middleware\BindTenantContextToJob,
+            ...$this->tenantMiddleware(),
             (new WithoutOverlapping('t:'.($this->tenantId ?? 'unbound').':bulk'))->releaseAfter(30),
         ];
     }

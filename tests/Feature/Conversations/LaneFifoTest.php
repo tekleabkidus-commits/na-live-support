@@ -9,13 +9,16 @@ use App\Domain\Conversations\Adapters\DeliveryFailureReason;
 use App\Domain\Conversations\Adapters\ReplyWindow;
 use App\Domain\Conversations\Adapters\SendResult;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
+use App\Domain\Conversations\Outbound\LaneRepair;
 use App\Domain\Conversations\Outbound\LaneWorker;
 use App\Domain\Conversations\Outbound\OutboundLanes;
+use App\Domain\Conversations\Outbound\RetryOutbound;
 use App\Domain\Conversations\Storage\ConversationRepository;
 use App\Domain\Conversations\Storage\MessageRepository;
 use App\Models\Conversation;
 use App\Models\Customer;
 use App\Models\Message;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\Adapters\FakeChannelAdapter;
@@ -170,4 +173,150 @@ test('§12 fairness: a hot lane cannot starve idle lanes — one attempt per lan
     ));
 
     expect($hotBodies)->toBe(['hot-0']); // round-robin, not hot-lane monopoly
+});
+
+/** @return list<string> */
+function laneSentBodies(FakeChannelAdapter $adapter): array
+{
+    return array_map(static fn ($outbound): string => (string) $outbound->payload->body, $adapter->sent);
+}
+
+test('FR-15: replies leave in the order they were written, in whatever order their jobs fill the lane', function (array $jobs, int $seconds = 0) {
+    [$adapter, $repo] = laneFixture();
+    $conversation = laneConversation($repo, 'chat-jobs');
+    $lanes = app(OutboundLanes::class);
+    $now = CarbonImmutable::now('UTC');
+    $ids = [];
+
+    // Every reply is saved; the lane is empty, because no job has come so far.
+    foreach (['one', 'two', 'three', 'four'] as $body) {
+        $ids[] = $id = laneCompose($conversation, $body)->identifier();
+        $lanes->remove($conversation->identifier(), $id);
+    }
+
+    $now = $now->addSeconds($seconds);
+    // The jobs end in this order, and the worker makes a round after each of them.
+    foreach ($jobs as $job) {
+        $lanes->push($conversation->identifier(), $ids[$job]);
+        app(LaneWorker::class)->processOnce($now);
+    }
+    foreach (range(1, 8) as $round) {
+        app(LaneWorker::class)->processOnce($now);
+    }
+
+    expect(laneSentBodies($adapter))->toBe(['one', 'two', 'three', 'four'])
+        ->and($lanes->entries($conversation->identifier()))->toBe([]);
+})->with(['in order' => [[0, 1, 2, 3]], 'backwards' => [[3, 2, 1, 0]], 'mixed' => [[2, 0, 3, 1]], 'one job for all' => [[3]], 'one job for all, the others lost' => [[3], LaneRepair::WAIT_SECONDS + 1]]);
+
+test('FR-15: an older reply that comes late holds the lane like every head when its send fails', function () {
+    [$adapter, $repo] = laneFixture();
+    $conversation = laneConversation($repo, 'chat-late');
+    $now = CarbonImmutable::now('UTC');
+    $older = laneCompose($conversation, 'older');
+    $newer = laneCompose($conversation, 'newer');
+    app(OutboundLanes::class)->remove($conversation->identifier(), $older->identifier());
+
+    $adapter->scriptResult(SendResult::failed(new AdapterError(DeliveryFailureReason::NetworkError)));
+    app(LaneWorker::class)->processOnce($now);
+    app(LaneWorker::class)->processOnce($now);
+
+    expect($older->refresh()->delivery_state)->toBe('failed_retryable')
+        ->and($newer->refresh()->delivery_state)->toBe('queued')
+        ->and(app(OutboundLanes::class)->entries($conversation->identifier()))->toBe([$older->identifier(), $newer->identifier()]);
+
+    app(LaneWorker::class)->processOnce($now->addMinute());
+    app(LaneWorker::class)->processOnce($now->addMinute());
+
+    expect(laneSentBodies($adapter))->toBe(['older', 'older', 'newer']); // the first of them failed
+});
+
+test('FR-15: a reply that must not go by itself is not brought in front', function (string $why) {
+    [$adapter, $repo] = laneFixture();
+    $conversation = laneConversation($repo, 'chat-out');
+    $lanes = app(OutboundLanes::class);
+    $now = CarbonImmutable::now('UTC');
+    $older = laneCompose($conversation, 'older');
+    $lanes->remove($conversation->identifier(), $older->identifier());
+
+    if ($why === 'a newer one has gone') {
+        app(MessageRepository::class)->updateDeliveryState(laneCompose($conversation, 'gone'), 'sent');
+        $now = $now->addSeconds(LaneRepair::WAIT_SECONDS + 1); // its job is not expected any more
+    } elseif ($why === 'it is a day old') {
+        $now = $now->addHours(LaneRepair::MAX_AGE_HOURS)->addMinute();
+    } else {
+        $split = static fn (int $index): string => json_encode(['split' => ['id' => 'fixture-split', 'index' => $index, 'total' => 2]], JSON_THROW_ON_ERROR);
+        $part = laneCompose($conversation, 'part two');
+        $lanes->remove($conversation->identifier(), $part->identifier());
+        DB::table('messages')->where('id', $older->identifier())->update(['channel_meta' => $split(1), 'delivery_state' => 'failed_final']);
+        DB::table('messages')->where('id', $part->identifier())->update(['channel_meta' => $split(2)]);
+    }
+    laneCompose($conversation, 'newest');
+
+    foreach (range(1, 4) as $round) {
+        app(LaneWorker::class)->processOnce($now);
+    }
+
+    expect(laneSentBodies($adapter))->toBe(['newest']);
+})->with(['a newer one has gone', 'it is a day old', 'the first part of its text failed']);
+
+test('FR-15: two replies that will both go keep their order, also when something newer has gone before them', function (string $older, bool $long) {
+    [$adapter, $repo] = laneFixture();
+    $conversation = laneConversation($repo, 'chat-passed');
+    $lanes = app(OutboundLanes::class);
+    $rows = app(MessageRepository::class);
+    $now = CarbonImmutable::now('UTC');
+    $one = laneCompose($conversation, 'one');
+    $two = laneCompose($conversation, 'two');
+    $rows->updateDeliveryState(laneCompose($conversation, 'gone'), 'sent');
+    foreach ([$one, $two] as $row) {
+        $lanes->remove($conversation->identifier(), $row->identifier());
+        if ($older === 'sent again by a person') {
+            $rows->updateDeliveryState($row, 'failed_final', ['reason' => 'network_error']);
+            app(RetryOutbound::class)->retry($conversation, $row->refresh(), User::factory()->create());
+            bindTenant($row->getAttribute('tenant_id'));
+            $lanes->remove($conversation->identifier(), $row->identifier());
+        }
+    }
+    $lanes->push($conversation->identifier(), $two->identifier()); // its job was the faster one
+    if ($older === 'in the lane, behind') {
+        $lanes->push($conversation->identifier(), $one->identifier());
+    }
+    $now = $long ? $now->addSeconds(LaneRepair::WAIT_SECONDS + 1) : $now;
+
+    foreach (range(1, 4) as $round) {
+        app(LaneWorker::class)->processOnce($now);
+    }
+
+    expect(laneSentBodies($adapter))->toBe(['one', 'two']);
+})->with([
+    'its job is on its way' => ['on its way', false],
+    'its entry stands behind' => ['in the lane, behind', true],
+    'a person sent both again' => ['sent again by a person', true],
+]);
+
+test('FR-15: an older reply that came in front holds the chat for ten minutes at most', function () {
+    [$adapter, $repo] = laneFixture();
+    $conversation = laneConversation($repo, 'chat-ten');
+    $start = CarbonImmutable::now('UTC');
+    $older = laneCompose($conversation, 'older');
+    laneCompose($conversation, 'newer');
+    app(OutboundLanes::class)->remove($conversation->identifier(), $older->identifier());
+    foreach (range(1, 5) as $try) {
+        $adapter->scriptResult(SendResult::failed(new AdapterError(DeliveryFailureReason::NetworkError)));
+    }
+
+    $at = [];
+    for ($second = 0; $second <= 700; $second += 10) {
+        $before = count($adapter->sent);
+        app(LaneWorker::class)->processOnce($start->addSeconds($second));
+        foreach (array_slice(laneSentBodies($adapter), $before) as $body) {
+            $at[$body][] = $second;
+        }
+    }
+
+    expect($at['newer'])->toHaveCount(1)
+        ->and($at['newer'][0])->toBeGreaterThan(600)->toBeLessThanOrEqual(630)
+        // The channel is back with that send, so the one that waited goes right behind it (FS-01), once.
+        ->and(array_slice(laneSentBodies($adapter), -2))->toBe(['newer', 'older'])
+        ->and($older->refresh()->delivery_state)->toBe('sent');
 });

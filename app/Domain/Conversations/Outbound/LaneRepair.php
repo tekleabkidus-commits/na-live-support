@@ -6,6 +6,7 @@ namespace App\Domain\Conversations\Outbound;
 
 use App\Models\Message;
 use Carbon\CarbonImmutable;
+use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -32,7 +33,8 @@ use Illuminate\Support\Facades\Log;
  *  - a row of a chat where the customer already got something NEWER — a later reply, or
  *    an answer the account owner typed on the phone: it would arrive out of order
  *    (FR-15), perhaps hours late. It is marked failed with the reason
- *    `overtaken`, so a person sees it and can send it again;
+ *    `overtaken`, so a person sees it and can send it again. A row that a person has sent
+ *    again already does go back;
  *  - a row behind an older reply of the same chat that waits for its retry;
  *  - a row nobody touched for MAX_AGE_HOURS: a reply from last week is not sent to the
  *    customer out of nowhere. It stays `queued`; `ops:doctor` shows such replies only
@@ -48,7 +50,10 @@ use Illuminate\Support\Facades\Log;
  */
 final class LaneRepair
 {
-    /** How long a row must be untouched before it counts as lost. Longer than any wait a live lane push has. */
+    /**
+     * How long a row must be untouched before it counts as lost. A job that waits longer than that (ADR 0054) adds a
+     * second entry afterwards; the worker takes it out unsent.
+     */
     public const WAIT_SECONDS = 120;
 
     public const MAX_AGE_HOURS = 24;
@@ -118,7 +123,7 @@ final class LaneRepair
                 // FR-15: never out of order. A newer reply of this chat has gone to the
                 // customer already; this one is not sent after it. It is marked failed, so
                 // a person sees it and decides ("Send again" is FR-13's manual retry).
-                if ($this->newerOneWasSent($message)) {
+                if (! self::askedForAgain($message) && $this->newerOneWasSent($message)) {
                     $this->markOvertaken($message, $now);
                     $overtaken++;
 
@@ -155,6 +160,48 @@ final class LaneRepair
         }
 
         return $back;
+    }
+
+    /**
+     * The oldest reply of this chat that was written before `$head` and has not been tried yet, wherever its
+     * entry is: behind `$head`, or in no lane because its job is still on its way (FR-15: a chat's replies
+     * leave in the order they were written, and that order is in the rows, not in the jobs).
+     *
+     * Out stay: a row that repair() will not send either (a newer one has passed it and nobody waits for it any
+     * more), one older than a day, and a later part of a split text behind a part that is not sent: that part
+     * decides for it (LaneWorker::earlierUnsentPart).
+     */
+    public function olderOneThatWaits(Message $head, CarbonImmutable $now): ?Message
+    {
+        return Message::query()
+            ->where('conversation_id', $head->conversation_id)
+            ->where('direction', 'out')
+            ->where('delivery_state', DeliveryState::Queued->value)
+            ->where('created_at', '>=', $now->subHours(self::MAX_AGE_HOURS))
+            ->where('id', '<', $head->identifier())
+            ->orderBy('id')
+            ->get()
+            ->first(fn (Message $older): bool => ! $this->behindAnUnsentPart($older) && $this->willBeSent($older, $now));
+    }
+
+    /**
+     * It goes out sooner or later, so it goes out in its order, also when something newer has passed it: its entry
+     * is there, or its job is still expected, or a person asked for it, or nothing has passed it.
+     */
+    private function willBeSent(Message $message, CarbonImmutable $now): bool
+    {
+        $touched = $message->getAttribute('updated_at');
+
+        return ($touched instanceof DateTimeInterface && $touched > $now->subSeconds(self::WAIT_SECONDS))
+            || self::askedForAgain($message)
+            || ! $this->newerOneWasSent($message)
+            || in_array($message->identifier(), $this->lanes->entries((string) $message->conversation_id), true);
+    }
+
+    /** A person pressed "send again" (RetryOutbound empties the error; a new reply has none): newer ones do not matter then. */
+    private static function askedForAgain(Message $message): bool
+    {
+        return $message->delivery_state === DeliveryState::Queued->value && $message->delivery_error === [];
     }
 
     /**
@@ -217,6 +264,17 @@ final class LaneRepair
         }
 
         return ! is_string($next) || $now->greaterThanOrEqualTo(CarbonImmutable::parse($next));
+    }
+
+    /** Is an earlier part of the same split text not sent? */
+    private function behindAnUnsentPart(Message $message): bool
+    {
+        $index = $message->splitPosition()['index'] ?? 1;
+
+        return $index > 1 && collect($this->messages->splitParts($message))->contains(
+            static fn (Message $part): bool => ($part->splitPosition()['index'] ?? 0) < $index
+                && ! in_array($part->delivery_state, [DeliveryState::Sent->value, DeliveryState::Delivered->value], true),
+        );
     }
 
     private function droppedOnPurpose(Message $message): bool

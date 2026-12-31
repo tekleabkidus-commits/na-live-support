@@ -2060,6 +2060,26 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
 can cut a healthy query; a connection whose packets are still confirmed is not covered; the server
 lets go of the lock of a relay or a lane after about 25 seconds, and the next one waits for that. The rest is in ADR 0052.
 
+## LAUNCH PREP — QUEUE JOBS WAIT FOR A DATABASE THAT IS AWAY (2026-12-31; Doc 04 FR-07/FR-10/FR-15/FS-05/SS-01, CLAUDE.md C-09, C-11, N-01; ADR 0054; not a document close-out)
+
+**Now**
+- **While the database is away no queue worker takes a job.** The jobs wait in their queue, in their order, and use up no
+  try. The workers stay alive, also those that start meanwhile, and go on by themselves.
+- **A job that is in hand when the database goes away goes back to its place** with the number of tries it had: always when its work had not
+  begun; when it was cut in the middle, if a second run is safe. `SafeToRunAgain` says for every consumer which it
+  is, and a test is red when a new one has no answer. After five cuts of its own work a job uses its ordinary tries.
+- A job that was finished does not run again.
+- **The replies of one chat leave in the order they were written**, in whatever order their jobs end (FR-15): the lane worker looks for an older one
+  that still waits before it sends. A reply that a person has sent again is never failed because something newer has gone meanwhile.
+- The deploy guide says how to restart the database as planned.
+
+**Known limits:** two messages of a customer that wait at the same moment can change places, because several processes take them (its own
+piece of work); jobs that do not use `TenantAware` keep their tries as they are when they are in hand at that moment.
+
+**Proven:** `JobsWaitForDatabaseTest` (real queue, real workers), `InboundRepairTest`, `LaneFifoTest`, `LaneRepairTest`; each rule was taken out once, and a test turned red.
+Runs with the whole stack (refused for 90 s, 150 s and 10 minutes, silent, restarted, killed, Horizon stopped meanwhile; 40 and 80 replies in one chat):
+`docs/evidence/jobs-wait-for-database/`. Full suite: 4,310 of 4,310 listed tests ran, 4,294 passed, 12 skipped, 4 failed: `CustomerExportTest` SEC-04 and FS-05 and the two export tests of `CustomerDoorScopeTest`, because the machine of this run has no `zip` program. `LaneFifoTest` got one more case afterwards and ran again. 17 gates passed.
+
 ## FIRST LIVE DAY — AFTER A CACHE OUTAGE THE APP WORKS AGAIN WITHOUT A RESTART (2026-12-29; CLAUDE.md §3 two Redis, Doc 01 C-06; ADR 0043, ADR 0028; not a document close-out)
 
 **Now**

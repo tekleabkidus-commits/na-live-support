@@ -451,6 +451,20 @@ it('FS-05: a try that saved the message and then failed is FINISHED by the next 
         ->and(DB::table('message_revisions')->count())->toBe(0);
 });
 
+it('FS-05: a job that went back without using a try finishes such a message as well — the photo is fetched (ADR 0054)', function (): void {
+    $bot = repairBot();
+    $job = repairInterrupted($bot);
+    $queue = (new App\Support\Queue\PatientRedisConnector(app('redis')))->connect(['queue' => 'x'] + config('queue.connections.redis'));
+    $body = json_encode(['uuid' => '01a2c176-0000-7000-8000-00000000fa11', 'attempts' => 0, 'given_back' => 1, 'cut' => 1], JSON_THROW_ON_ERROR);
+    $again = new App\Support\Queue\ReturnableJob(app(), $queue, $body, $body, 'redis', 'x');
+    expect($again->attempts())->toBe(1);
+
+    app()->call([$job->setJob($again), 'handle']);
+
+    Queue::assertPushed(App\Jobs\Conversations\FetchInboundMedia::class, 1);
+    expect(DB::table('outbox')->where('name', 'message.received')->count())->toBe(1);
+});
+
 it('FS-05: "Re-drive" finishes such a message too', function (): void {
     $bot = repairBot();
     $job = repairInterrupted($bot);

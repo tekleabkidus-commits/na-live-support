@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Jobs\Sms;
 
 use App\Domain\Sms\Pipeline\SendPipeline;
-use App\Jobs\Middleware\BindTenantContextToJob;
 use App\Support\Tenancy\TenantAware;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -32,12 +31,6 @@ final class SendSmsJob implements ShouldQueue
     {
         $this->captureTenant();
         $this->onQueue($lane);
-    }
-
-    /** @return list<object> */
-    public function middleware(): array
-    {
-        return [new BindTenantContextToJob];
     }
 
     public function handle(SendPipeline $pipeline): void

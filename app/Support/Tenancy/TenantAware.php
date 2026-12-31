@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Tenancy;
 
 use App\Jobs\Middleware\BindTenantContextToJob;
+use App\Jobs\Middleware\WaitsForDatabase;
 
 /**
  * Applied to every queued job (Doc 01 T-05, FR-03f, C-14).
@@ -48,6 +49,8 @@ trait TenantAware
     /** @return list<object> */
     public function middleware(): array
     {
-        return [new BindTenantContextToJob];
+        $waits = new WaitsForDatabase; // ADR 0054
+
+        return [$waits, new BindTenantContextToJob, $waits->begins()];
     }
 }

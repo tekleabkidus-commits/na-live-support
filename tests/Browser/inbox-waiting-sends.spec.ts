@@ -3976,13 +3976,21 @@ test('Doc 07 BR-01: a reply sent after the session has ended was not taken - the
     await synced;
     await page.getByTestId('composer-input').fill(`the session is over ${RUN}`);
     await syncHeld(page); // the page asks again some seconds later; that question waits too
+    // It may still be joining a live channel. Refused without the cookies, the page would be
+    // "reconnecting", and the reply would wait on the list, as it should.
+    await page.route('**/broadcasting/auth', () => undefined);
     const cookies = await page.context().cookies();
     for (const gone of ['all cookies', 'the session only'] as const) {
         await page.context().clearCookies();
         if (gone === 'the session only') {
             await page.context().addCookies(cookies.filter((one) => one.name === 'XSRF-TOKEN'));
         }
+        // The page speaks when the server has answered THIS press: with its login page.
+        const answer = page.waitForResponse(
+            (one) => one.request().method() === 'POST' && /\/reply$/.test(one.url()),
+        );
         await page.getByTestId('composer-send').click();
+        expect((await answer).status(), `${gone}: sent to the login page`).toBe(302);
         await expect(page.getByTestId('send-failed-line'), gone).toHaveText(
             'Not sent — the server did not answer. Please try again.',
         );

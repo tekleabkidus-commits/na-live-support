@@ -9,7 +9,6 @@ use App\Domain\Sms\Broadcasts\BroadcastWriter;
 use App\Domain\Sms\Catalog\SendableEvent;
 use App\Domain\Sms\Pipeline\EnqueueSms;
 use App\Domain\Sms\Pipeline\SendRequest;
-use App\Jobs\Middleware\BindTenantContextToJob;
 use App\Models\SmsBroadcast;
 use App\Models\User;
 use App\Support\Events\CausationTrace;
@@ -49,12 +48,6 @@ final class BroadcastChunkJob implements ShouldQueue
     {
         $this->captureTenant();
         $this->onQueue('sms-broadcast');
-    }
-
-    /** @return list<object> */
-    public function middleware(): array
-    {
-        return [new BindTenantContextToJob];
     }
 
     public function handle(AudienceQuery $audience, BroadcastWriter $writer, EnqueueSms $enqueue, EventPublisher $events): void

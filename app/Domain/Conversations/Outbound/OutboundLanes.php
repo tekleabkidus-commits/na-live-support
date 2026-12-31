@@ -51,7 +51,7 @@ final class OutboundLanes
 
     /**
      * Put a row back where it belongs: in front of the first entry that was written after
-     * it (UUIDv7 ids sort by time, C-11), else at the tail. For LaneRepair only — a normal
+     * it (UUIDv7 ids sort by time, C-11), else at the tail. For a row that waits — a normal
      * push is always the newest row. Also (re)writes the index entry.
      */
     public function putInOrder(string $conversationId, string $messageId): void

@@ -31,6 +31,8 @@ use Illuminate\Support\Facades\DB;
  *    is a work queue, not truth;
  *  - EC-04: conversation blocked between compose and send → canceled, with
  *    reason `conversation_blocked`;
+ *  - an older reply of the chat that still waits goes first, in front of this one: the entries
+ *    are pushed by jobs, and two jobs of one chat can run at the same moment;
  *  - a failed_retryable head inside its backoff window BLOCKS the lane
  *    (out-of-order prevention) until the 10-min cap, then lane-skip: the head
  *    demotes to the tail, `conversation.lane_skipped` fires (A-4's name) with
@@ -79,6 +81,7 @@ final class LaneWorker
         private readonly AuditLogger $audit,
         private readonly ChannelHealthTracker $health,
         private readonly CustomerSendGuard $customerGuard,
+        private readonly LaneRepair $repair,
     ) {}
 
     /**
@@ -163,6 +166,15 @@ final class LaneWorker
             $this->lanes->remove($conversationId, $headId);
 
             return false;
+        }
+
+        $older = $this->repair->olderOneThatWaits($message, $now);
+
+        if ($older instanceof Message) {
+            $this->lanes->putInOrder($conversationId, $older->identifier());
+            $message = $older;
+            $headId = $older->identifier();
+            $state = DeliveryState::Queued->value;
         }
 
         $earlier = $this->earlierUnsentPart($message);

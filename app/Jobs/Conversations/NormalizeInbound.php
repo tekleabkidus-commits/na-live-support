@@ -16,6 +16,7 @@ use App\Domain\Foundation\Retention\InboundAccrual;
 use App\Domain\Foundation\Retention\InboundAccrualPolicy;
 use App\Models\Message;
 use App\Models\Tenant;
+use App\Support\Queue\ReturnableJob;
 use App\Support\Tenancy\TenantAware;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -146,7 +147,9 @@ final class NormalizeInbound implements ShouldQueue
 
             // FS-05: an earlier try of this job may have saved the row and then lost Redis. What it
             // did not finish is finished here; the row's event is out, so nobody answers twice.
-            if ($this->claimantOverride !== null || (int) ($this->job?->attempts() ?? 1) > 1) {
+            // A job that went back because the database was away has used up no try (ADR 0054).
+            if ($this->claimantOverride !== null || (int) ($this->job?->attempts() ?? 1) > 1
+                || ($this->job instanceof ReturnableJob && $this->job->cuts() > 0)) {
                 $this->fanOut($message->refresh(), $registry, $batchTail, again: true);
             }
 

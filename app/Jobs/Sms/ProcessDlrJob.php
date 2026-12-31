@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Jobs\Sms;
 
 use App\Domain\Sms\Dlr\DlrApplier;
-use App\Jobs\Middleware\BindTenantContextToJob;
 use App\Models\SmsGateway;
 use App\Support\Tenancy\TenantAware;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -30,12 +29,6 @@ final class ProcessDlrJob implements ShouldQueue
     {
         $this->captureTenant();
         $this->onQueue('sms-dlr');
-    }
-
-    /** @return list<object> */
-    public function middleware(): array
-    {
-        return [new BindTenantContextToJob];
     }
 
     public function handle(DlrApplier $applier): void

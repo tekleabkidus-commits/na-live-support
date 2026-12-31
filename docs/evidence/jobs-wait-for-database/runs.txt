@@ -1,0 +1,178 @@
+maintenance cache database  workers 20 files not equal 0
+=== STORM refuse 90 s · 6 chats · workers cache database 20
+server sessions before 28
+  20.4 s DATABASE AWAY refuse
+ 110.4 s DATABASE BACK
+ 110.6 s worker processes before 23 now 26 the same ones 20
+ 110.7 s server sessions now 43
+ 119.2 s traffic ended; accepted 236 refused tries 180
+ 125.4 s telegram-in empty
+ 171.6 s all queues but search empty
+   chat 930000001 missing [] twice 0 out of order 1 [('m030', 'm029')]
+CHATS 6 bad 1 inversions 1
+TICKETS (chat count | has ticket | queue | list row | more than one open): 6|6|6|6|0
+OUT: replies per chat 1,1,1,1,1,1
+dead letters 0 · failed_jobs 695 App\Jobs\Ai\ClassifyInboundMessage, App\Jobs\Ai\GenerateTicketSubject | horizon na_live_support_horizon:recent_failed_jobs=721 na_live_support_horizon:failed_jobs=721
+all queues {}
+
+=== STORM refuse 150 s · 6 chats · workers cache database 20
+server sessions before 31
+  20.4 s DATABASE AWAY refuse
+ 170.5 s DATABASE BACK
+ 170.6 s worker processes before 22 now 27 the same ones 18
+ 170.7 s server sessions now 34
+ 179.0 s traffic ended; accepted 232 refused tries 300
+ 183.2 s telegram-in empty
+ 225.3 s all queues but search empty
+CHATS 6 bad 0 inversions 0
+TICKETS (chat count | has ticket | queue | list row | more than one open): 6|6|6|6|0
+OUT: replies per chat 1,1,1,1,1,1
+dead letters 0 · failed_jobs 702 App\Jobs\Ai\ClassifyInboundMessage, App\Jobs\Ai\GenerateTicketSubject | horizon na_live_support_horizon:recent_failed_jobs=728 na_live_support_horizon:failed_jobs=728
+all queues {}
+
+=== STORM silent 90 s · 6 chats · workers cache database 20
+server sessions before 32
+  20.4 s DATABASE AWAY silent
+ 110.4 s DATABASE BACK
+ 110.6 s worker processes before 22 now 26 the same ones 19
+ 110.7 s server sessions now 45
+ 119.2 s traffic ended; accepted 234 refused tries 54
+ 125.1 s telegram-in empty
+ 142.7 s all queues but search empty
+   chat 930000205 missing [] twice 0 out of order 1 [('m036', 'm035')]
+CHATS 6 bad 1 inversions 1
+TICKETS (chat count | has ticket | queue | list row | more than one open): 6|6|6|6|0
+OUT: replies per chat 1,1,1,1,1,1
+dead letters 0 · failed_jobs 708 App\Jobs\Ai\ClassifyInboundMessage, App\Jobs\Ai\GenerateTicketSubject | horizon na_live_support_horizon:recent_failed_jobs=734 na_live_support_horizon:failed_jobs=734
+all queues {'search:reserved': 'zset', 'search': 'list'}
+
+=== STORM restart 0 s · 6 chats · workers cache database 20
+server sessions before 34
+  20.4 s POSTGRES RESTART
+  20.9 s na-live-support-postgres-1
+  21.0 s ready
+  21.2 s worker processes before 26 now 26 the same ones 24
+  21.3 s server sessions now 7
+  29.5 s traffic ended; accepted 210 refused tries 6
+  35.1 s telegram-in empty
+  97.2 s all queues but search empty
+   chat 930000301 missing [] twice 0 out of order 1 [('m012', 'm011')]
+   chat 930000302 missing [] twice 0 out of order 1 [('m023', 'm022')]
+   chat 930000304 missing [] twice 0 out of order 1 [('m030', 'm029')]
+CHATS 6 bad 3 inversions 3
+TICKETS (chat count | has ticket | queue | list row | more than one open): 6|6|6|6|0
+OUT: replies per chat 1,1,1,1,1,1
+dead letters 0 · failed_jobs 714 App\Jobs\Ai\ClassifyInboundMessage, App\Jobs\Ai\GenerateTicketSubject | horizon na_live_support_horizon:recent_failed_jobs=740 na_live_support_horizon:failed_jobs=740
+all queues {}
+
+=== STORM crash 20 s · 6 chats · workers cache database 20
+server sessions before 31
+  20.4 s POSTGRES KILLED (recovery at the start)
+  40.9 s ready
+  41.1 s worker processes before 27 now 26 the same ones 23
+  41.3 s server sessions now 13
+  49.7 s traffic ended; accepted 213 refused tries 24
+  50.6 s telegram-in empty
+ 110.1 s all queues but search empty
+CHATS 6 bad 0 inversions 0
+TICKETS (chat count | has ticket | queue | list row | more than one open): 6|6|6|6|0
+OUT: replies per chat 1,1,1,1,1,1
+dead letters 0 · failed_jobs 720 App\Jobs\Ai\ClassifyInboundMessage, App\Jobs\Ai\GenerateTicketSubject | horizon na_live_support_horizon:recent_failed_jobs=746 na_live_support_horizon:failed_jobs=746
+all queues {}
+
+=== STORM refuse 60 s · 6 chats · workers cache database 20
+server sessions before 31
+  20.5 s DATABASE AWAY refuse
+  50.5 s HORIZON STOPPED in the wait (SIGTERM, 60 s to end)
+  53.3 s stopped after 2.2 s, exit 0 queue {'telegram-in': 'list 43'}
+  53.4 s new workers start
+  83.5 s DATABASE BACK
+  83.6 s worker processes before 27 now 24 the same ones 9
+  83.7 s server sessions now 38
+  92.2 s traffic ended; accepted 237 refused tries 126
+  96.4 s telegram-in empty
+ 163.0 s all queues but search empty
+   chat 930000503 missing [] twice 0 out of order 1 [('m038', 'm037')]
+   chat 930000505 missing [] twice 0 out of order 1 [('m023', 'm022')]
+CHATS 6 bad 2 inversions 2
+TICKETS (chat count | has ticket | queue | list row | more than one open): 6|6|6|6|0
+OUT: replies per chat 1,1,1,1,1,1
+dead letters 0 · failed_jobs 726 App\Jobs\Ai\ClassifyInboundMessage, App\Jobs\Ai\GenerateTicketSubject | horizon na_live_support_horizon:recent_failed_jobs=752 na_live_support_horizon:failed_jobs=752
+all queues {}
+
+=== HEALTHY, a backlog of 90 messages of 3 chats, run 1
+   7.4 s backlog {'telegram-in': 'list 90'}
+  28.0 s after {'telegram-in:line': 'string WRONGTYPE Operation against a key holding the wrong kind of value'}
+930000610 30 swaps 0 []
+930000611 30 swaps 0 []
+930000612 30 swaps 1 [('m017', 'm016')]
+SWAPS 1 of 90
+
+=== HEALTHY, a backlog of 90 messages of 3 chats, run 2
+   7.3 s backlog {'telegram-in': 'list 90'}
+  27.9 s after {'telegram-in:line': 'string WRONGTYPE Operation against a key holding the wrong kind of value'}
+930000620 30 swaps 0 []
+930000621 30 swaps 0 []
+930000622 30 swaps 0 []
+SWAPS 0 of 90
+
+=== HEALTHY, a backlog of 90 messages of 3 chats, run 3
+   7.7 s backlog {'telegram-in': 'list 90'}
+  28.4 s after {'telegram-in:line': 'string WRONGTYPE Operation against a key holding the wrong kind of value'}
+930000630 30 swaps 0 []
+930000631 30 swaps 1 [('m016', 'm015')]
+930000632 30 swaps 0 []
+SWAPS 1 of 90
+
+maintenance cache redis  workers 20 files not equal 0
+=== STORM refuse 60 s · 6 chats · workers cache redis 20
+server sessions before 29
+  20.4 s DATABASE AWAY refuse
+  80.5 s DATABASE BACK
+  80.6 s worker processes before 26 now 28 the same ones 20
+  80.7 s server sessions now 43
+  89.2 s traffic ended; accepted 236 refused tries 120
+ 132.2 s telegram-in empty
+ 159.8 s all queues but search empty
+   chat 930000702 missing [] twice 0 out of order 1 [('m035', 'm034')]
+   chat 930000705 missing [] twice 0 out of order 1 [('m032', 'm031')]
+CHATS 6 bad 2 inversions 2
+TICKETS (chat count | has ticket | queue | list row | more than one open): 6|6|6|6|0
+OUT: replies per chat 1,1,1,1,1,1
+dead letters 0 · failed_jobs 742 App\Jobs\Ai\ClassifyInboundMessage, App\Jobs\Ai\GenerateTicketSubject | horizon na_live_support_horizon:recent_failed_jobs=769 na_live_support_horizon:failed_jobs=769
+all queues {}
+
+maintenance cache database  workers 20 files not equal 0
+=== STORM refuse 600 s · 6 chats · workers cache database 20
+server sessions before 31
+  20.4 s DATABASE AWAY refuse
+ 620.5 s DATABASE BACK
+ 620.6 s worker processes before 27 now 25 the same ones 21
+ 620.7 s server sessions now 39
+ 629.2 s traffic ended; accepted 241 refused tries 1194
+ 635.5 s telegram-in empty
+ 701.4 s all queues but search empty
+   chat 930000801 missing [] twice 0 out of order 1 [('m027', 'm026')]
+CHATS 6 bad 1 inversions 1
+TICKETS (chat count | has ticket | queue | list row | more than one open): 6|6|6|6|0
+OUT: replies per chat 1,1,1,1,1,1
+dead letters 0 · failed_jobs 747 App\Jobs\Ai\ClassifyInboundMessage, App\Jobs\Ai\GenerateTicketSubject | horizon na_live_support_horizon:recent_failed_jobs=775 na_live_support_horizon:failed_jobs=775
+all queues {}
+Once more on the last state of the branch:
+
+=== STORM refuse 90 s · 6 chats · workers cache database 20
+server sessions before 28
+  20.4 s DATABASE AWAY refuse
+ 110.5 s DATABASE BACK
+ 110.6 s worker processes before 27 now 25 the same ones 22
+ 110.7 s server sessions now 40
+ 119.1 s traffic ended; accepted 250 refused tries 180
+ 124.8 s telegram-in empty
+ 232.5 s all queues but search empty
+   chat 960000003 missing [] twice 0 out of order 1 [('m019', 'm018')]
+   chat 960000005 missing [] twice 0 out of order 1 [('m043', 'm042')]
+CHATS 6 bad 2 inversions 2
+TICKETS (chat count | has ticket | queue | list row | more than one open): 6|6|6|6|0
+OUT: replies per chat 1,1,1,1,1,1
+dead letters 0 · failed_jobs 1005 App\Jobs\Ai\ClassifyInboundMessage, App\Jobs\Ai\GenerateTicketSubject | horizon na_live_support_horizon:recent_failed_jobs=1038 na_live_support_horizon:failed_jobs=1038
+all queues {'webchat-in': 'list', 'automation': 'list', 'ai:delayed': 'zset'}
