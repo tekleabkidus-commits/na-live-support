@@ -12,6 +12,7 @@ use Closure;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Octane\Events\RequestReceived;
 use Laravel\Octane\Events\RequestTerminated;
@@ -68,6 +69,10 @@ final class TenancyServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $ignored = config()->string('database.postgres_line_ignored');
+        if ($ignored !== '') {
+            Log::warning("The defaults count (ADR 0052), because these settings hold no number that can be used: {$ignored}");
+        }
         $this->reapplyOnReconnect();
         $this->clearAtOctaneBoundaries();
     }

@@ -31,9 +31,9 @@ afterEach(fn () => DeadLine::say('clean'));
 /** @param array<string, string> $env */
 function lineScene(string $scene, string $given = '', array $env = DeadLine::SHORT, ?InputStream $input = null): Process
 {
-    $process = new Process([PHP_BINARY, 'tests/Support/Database/dead-line-scene.php', $scene, $given], base_path(), [
+    $process = new Process([PHP_BINARY, 'tests/Support/Database/dead-line-scene.php', $scene, $given], base_path(), $env + [
         'APP_ENV' => 'testing', 'DB_DATABASE' => (string) config('database.connections.pgsql.database'), 'LOG_CHANNEL' => 'null',
-    ] + $env, $input, timeout: 90);
+    ], $input, timeout: 90);
     $process->start();
 
     return $process;
@@ -66,7 +66,7 @@ function stepsOf(Process $process, int $within = 40): array
     return $ended ? $steps : throw new RuntimeException("it still waits after {$within} seconds: ".$process->getOutput().$process->getErrorOutput());
 }
 
-it('notices a dead line after 15 seconds while it sends and after 20 while it waits; a slow answer of a minute on a living line is not cut', function (): void {
+it('notices a dead line after about 20 seconds, while it sends and while it waits; a slow answer of a minute on a living line is not cut', function (): void {
     DB::connection('pgsql')->rollBack(0); // the test's own transaction must not stay open for a minute
     $real = ['DB_HOST' => DeadLine::HOST]; // the application's own numbers
     $slow = lineScene('slow', '60', []);
@@ -83,13 +83,28 @@ it('notices a dead line after 15 seconds while it sends and after 20 while it wa
 
     [$send, $wait] = [stepsOf($sends)['send'], stepsOf($waits)['slow']];
     expect($send['error'] ?? null)->toContain('Connection timed out')
-        ->and($send['seconds'])->toBeGreaterThan(14.0)->toBeLessThan(20.0)
+        ->and($send['seconds'])->toBeGreaterThan(19.0)->toBeLessThan(28.0)
         ->and($wait['error'] ?? null)->toContain('Connection timed out')
         ->and($wait['seconds'])->toBeGreaterThan(18.0)->toBeLessThan(28.0);
 
     $slow = stepsOf($slow, 75)['slow'];
     expect($slow['answer'] ?? $slow['error'])->toBe(1)->and($slow['seconds'])->toBeGreaterThan(59.0);
 });
+
+it('a line that is broken for some seconds does not cut a healthy query that waits longer than the limit', function (int $seconds): void {
+    $slow = lineScene('slow', '27', ['DB_HOST' => DeadLine::HOST]); // the application's own numbers
+    saysWithin($slow, 'ready');
+    sleep(1);
+
+    $lost = DeadLine::say('break:'.$seconds);
+    $slow = stepsOf($slow)['slow'];
+
+    expect($slow['answer'] ?? $slow['error'])->toBe(1, "the packets that were thrown away: {$lost}")
+        ->and((int) substr($lost, 5))->toBeGreaterThanOrEqual(1);
+    if ($seconds === 0) {
+        expect($lost)->toBe('lost 1');
+    }
+})->with(['exactly one packet is lost' => 0, '2 seconds' => 2, '8 seconds' => 8]);
 
 it('takes each number from the settings', function (array $numbers, float $from, float $to): void {
     $waits = lineScene('slow', '60', $numbers + ['DB_HOST' => DeadLine::HOST]);
@@ -107,8 +122,24 @@ it('takes no word, zero or empty value for "no limit"', function (string $writte
     $names = ['DB_CONNECT_TIMEOUT', 'DB_TCP_USER_TIMEOUT', 'DB_KEEPALIVES_IDLE', 'DB_KEEPALIVES_INTERVAL', 'DB_KEEPALIVES_COUNT'];
     $process = new Process([PHP_BINARY, 'artisan', 'tinker', '--execute=echo json_encode(array_values(config("database.postgres_line")));'], base_path(), array_fill_keys($names, $written));
 
-    expect($process->mustRun()->getOutput())->toContain('[5,15,15,5,3]');
-})->with(['zero' => '0', 'empty' => '', 'a word' => 'never', 'below zero' => '-1']);
+    expect($process->mustRun()->getOutput())->toContain('[5,20,5,5,3]');
+})->with(['zero' => '0', 'empty' => '', 'a word' => 'never', 'below zero' => '-1', 'twenty digits' => '99999999999999999999', 'a switch' => 'true', 'a fraction' => '0.5']);
+
+it('a number that the client library or Linux does not take is the default, and the log names the setting', function (string $setting, int $highest): void {
+    $opens = static fn (int $number): Process => lineScene('connect', '', [$setting => (string) $number, 'LOG_CHANNEL' => 'stderr']);
+
+    $ok = $opens($highest);
+    $tooHigh = $opens($highest + 1);
+
+    foreach ([$ok, $tooHigh] as $process) {
+        $connect = stepsOf($process)['connect'];
+        expect($connect['answer'] ?? $connect['error'])->toBeInt();
+    }
+    expect($tooHigh->getErrorOutput())->toContain($setting)
+        ->and($ok->getErrorOutput())->not->toContain('DB_');
+})->with([
+    ['DB_CONNECT_TIMEOUT', 2147483], ['DB_TCP_USER_TIMEOUT', 2147483], ['DB_KEEPALIVES_IDLE', 32767], ['DB_KEEPALIVES_INTERVAL', 32767], ['DB_KEEPALIVES_COUNT', 127],
+]);
 
 it('opens a connection within 5 seconds or gives up; who set a limit of its own keeps it', function (): void {
     DeadLine::say('shut');
@@ -145,6 +176,31 @@ it('goes on with the next transaction, also a program that asks nothing outside 
         ->and($steps['next']['answer'] ?? $steps['next']['error'])->toBeInt()->not->toBe($steps['ready']['answer'])
         ->and($steps['and next']['answer'] ?? $steps['and next']['error'])->toBe($steps['next']['answer']);
 });
+
+it('goes on, with its company, when the ROLLBACK is the first to meet the dead line', function (): void {
+    $a = createTenant()->identifier();
+    commitFixtures();
+
+    try {
+        $steps = stepsOf(lineScene('rollback', $a));
+
+        expect($steps['dies']['error'] ?? null)->toContain('Connection timed out')
+            ->and($steps['level']['answer'])->toBe(0)
+            ->and($steps['after']['answer'] ?? $steps['after']['error'])->toBe([$a])
+            ->and($steps['in a transaction']['answer'] ?? $steps['in a transaction']['error'])->toBe([$a])
+            ->and($steps['late']['answer'])->toBe(0);
+    } finally {
+        cleanupTenants([$a]);
+    }
+});
+
+it('never tells an outer transaction as done when the line died in the one inside it', function (string $how): void {
+    $steps = stepsOf(lineScene('savepoint', $how));
+
+    expect($steps['outer'])->toHaveKey('error')
+        ->and($steps['level']['answer'])->toBe(0)
+        ->and($steps['after']['answer'] ?? $steps['after']['error'])->toBeInt()->not->toBe($steps['ready']['answer']);
+})->with(['its ROLLBACK meets it', 'its own question meets it']);
 
 it('never asks a second time what the server may have carried out', function (): void {
     $owner = DB::connection('pgsql_migrator');

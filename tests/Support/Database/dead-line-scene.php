@@ -71,6 +71,47 @@ match ($scene) {
             }));
         }
     })(),
+    // The ROLLBACK is the first to meet the dead line; the work itself failed for another reason, or was given up.
+    'rollback' => (static function () use ($step, $db, $rows, $given): void {
+        app(TenantContext::class)->bind($given, ResolutionSource::Console);
+        app(RlsSession::class)->set($given);
+        $late = 0;
+        $step('dies', static function () use ($db, &$late): void {
+            $db->beginTransaction();
+            $db->afterCommit(static function () use (&$late): void {
+                $late++;
+            });
+            DeadLine::say('die');
+            $db->rollBack();
+        });
+        $step('level', static fn (): int => $db->transactionLevel());
+        $step('after', $rows);
+        $step('in a transaction', static fn (): array => $db->transaction($rows));
+        $step('late', static function () use (&$late): int {
+            return $late;
+        });
+    })(),
+    // Work inside a transaction fails and is caught there; the line died meanwhile, and the outer work goes on.
+    'savepoint' => (static function () use ($step, $db, $given, $process): void {
+        $step('ready', $process);
+        $step('outer', static fn (): string => $db->transaction(static function () use ($db, $given, $process): string {
+            try {
+                $db->transaction(static function () use ($given, $process): never {
+                    DeadLine::say('die');
+                    if ($given === 'its own question meets it') {
+                        $process();
+                    }
+                    throw new DomainException('fixture: the inner work fails');
+                });
+            } catch (Throwable) {
+            }
+            $process();
+
+            return 'told as done';
+        }));
+        $step('level', static fn (): int => $db->transactionLevel());
+        $step('after', $process);
+    })(),
     // The server carries the question out, and nobody hears the answer.
     'counts' => (static function () use ($step, $db, $given, $process): void {
         $step('ready', $process);

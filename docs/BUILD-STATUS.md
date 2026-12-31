@@ -762,7 +762,7 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
   A session that names no company is not asked anything, so `/up` does not wait for a database that says nothing; one that may
   still name a company, or has a transaction open, is given up at the start of the next request.
   **Limit:** with a transaction left open, giving up sends a ROLLBACK and waits for the answer. While the database says nothing, that one request
-  (also `/up`) waits: in a measurement nothing had ended it after 280 seconds. (A dead line ends it after about 15 seconds: ADR 0052.) When the database speaks again it goes on, and the next request does not wait.
+  (also `/up`) waits: in a measurement nothing had ended it after 280 seconds. (A dead line ends it after about 20 seconds: ADR 0052.) When the database speaks again it goes on, and the next request does not wait.
 - **Moving a rule to the place where it stands** answers normally, with no event and no audit entry.
 - **The rule editor checks the fields of all fifteen actions** (five had the check). A field that the card does not have, or no value in the one
   it needs, is refused with 422 and the field's name; the editor shows it at the card, in English and Amharic. A stored rule still opens,
@@ -1962,18 +1962,28 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
 
 **Now**
 - **Every Postgres connection has limits** (`GuardedPostgresConnector`; numbers in `config/database.php`, `postgres_line`):
-  5 seconds to open; a line that died without a word is noticed after 15 seconds while we send and about 20 while we
-  wait. A slow query on a living line is never cut.
+  5 seconds to open; a line that died without a word is noticed after about 20. A slow query is not cut, also when a
+  packet is lost or the line is broken for some seconds: three questions in a row must stay without an answer.
+- **A number that cannot be used is the default**, and the log names the setting.
 - **On a line that stays silent nothing is sent a second time.** The call that waited fails; the next one gets a new connection with its own company,
-  also when it is a transaction (`RenewingPostgresConnection`).
+  also when it is a transaction, and when a ROLLBACK
+  was the first to meet the dead line (`RenewingPostgresConnection`).
 - **`outbox:relay` and `lanes:supervise` wait for the database and go on.** The relay ends its pass when the session that
   held its lock was replaced; the row in hand stays in the backlog.
+- **A transaction fails as a whole with its session** (2026-12-31), also when the session is lost in a transaction inside it and that error
+  is caught: the next write and the COMMIT of the outer one fail, and nothing goes to a new session before. Proven in
+  `TransactionFailsAsAWholeTest`: five ways to lose the session, four ways to go on, and two errors on a living session.
+- **A COMMIT that saved nothing is an error** (2026-12-31, ADR 0055, C-06): when a question failed inside a transaction, the connection asks the
+  server once at its end whether it still takes anything. If not, the transaction fails, and nothing that waited for the commit
+  runs. Code that wants to go on after such an error puts the question under its own `DB::transaction()`, as `RoleSeeder`
+  and `OrganizationSeeder` do now.
 - **New service `dead-line` in the local/CI stack**, for tests only: a line whose packets are really thrown away.
 
 **Proven:** `DatabaseLineDiesTest`, and one or two tests each in `OctaneWorkerTenantTest`, `OutboxQueueRefusalTest` and
 `LaneLockAskedAgainTest`. Real processes: web worker, queue worker, relay, the lanes' supervisor and worker.
 
-**Known limits:** no limit for a query itself; a connection whose packets are still confirmed is not covered; the server
+**Known limits:** no limit for a query itself; a line that is broken for longer than about 10 seconds
+can cut a healthy query; a connection whose packets are still confirmed is not covered; the server
 lets go of the lock of a relay or a lane after about 25 seconds, and the next one waits for that. The rest is in ADR 0052.
 
 ## FIRST LIVE DAY — AFTER A CACHE OUTAGE THE APP WORKS AGAIN WITHOUT A RESTART (2026-12-29; CLAUDE.md §3 two Redis, Doc 01 C-06; ADR 0043, ADR 0028; not a document close-out)
