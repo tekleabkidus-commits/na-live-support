@@ -12,6 +12,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\BuildId;
 use App\Support\Rbac\CapabilityMapProvider;
+use App\Support\Rbac\WorkspaceLinks;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -145,6 +146,8 @@ final class WorkspaceController extends Controller
                 'tickets_escalate' => $map->allows('tickets.escalate'),
                 'tickets_spam_mark' => $map->allows('tickets.spam.mark'),
                 'tickets_split' => $map->allows('tickets.split'),
+                'tickets_department_change' => $map->allows('tickets.department.change'),
+                'tickets_note' => $map->allows('tickets.note'),
                 // Unit D (C15/C16): the bulk bar's Close — the EXISTING
                 // tickets.close key, catalog untouched.
                 'tickets_close' => $map->allows('tickets.close'),
@@ -152,6 +155,8 @@ final class WorkspaceController extends Controller
                 'ai_copilot_use' => $map->allows('ai.copilot.use'),
                 'ai_copilot_insert' => $map->allows('ai.copilot.insert_draft'),
             ],
+            // FR-03/FR-23: the other staff pages this person may open.
+            'links' => app(WorkspaceLinks::class)->for($user),
             // EC-07 (step 13): the handshake's clock anchor — DB time, the
             // same source SyncReader answers with; the client renders
             // relative times from (server_now − local now), never raw client.
