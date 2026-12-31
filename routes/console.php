@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\Schedule;
 |   customers:consistency-check   writes counted numbers, never adds to them
 |   sms:missing-dlr-rate          the same end state; the change can be written down twice
 |   conversations:ticketless-sweep  each message has a lock of its own (MessageTurnLock); a chat has one slot for an open ticket
+|   conversations:media-sweep     one worker at a time has a file (MediaPipeline); a second job finds nothing to do
 |   ops:doctor                    it ends itself after 90 seconds (operations.limits)
 | The other nine would do harm, so they run alone (App\Support\Operations\RunsAlone).
 |
@@ -146,6 +147,10 @@ Schedule::command('sms:missing-dlr-rate')->hourly()->withoutOverlapping(55);
 // withoutOverlapping(5): the mark of a run that was killed is gone after 5 minutes, not 24 hours.
 Schedule::command('conversations:ticketless-sweep')->everyMinute()->withoutOverlapping(5)
     ->when(static fn (): bool => config()->boolean('ai.ticketless_sweep.scheduled'));
+
+// Doc 04 FR-10 step 5 / FS-02: a customer's file whose job was lost is sent in again. A deadline check on
+// rows, not a poll of a queue. Two runs at once send one job too many; the pipeline lets only one work.
+Schedule::command('conversations:media-sweep')->everyMinute()->withoutOverlapping(5);
 
 // ADR 0026: the scheduler's sign of life for `ops:doctor` (it runs on another machine there).
 Schedule::call(static fn () => App\Support\Operations\Heartbeat::beat(App\Support\Operations\Heartbeat::SCHEDULER))->everyMinute()->name('platform:heartbeat');
