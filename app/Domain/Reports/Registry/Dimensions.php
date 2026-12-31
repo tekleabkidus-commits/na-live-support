@@ -1,0 +1,32 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Reports\Registry;
+
+/** The ways a number can be cut: the columns of the store, and the family dimensions inside `dims`. */
+final class Dimensions
+{
+    /** The global filter bar (FR-07), as name → column. */
+    public const COLUMNS = [
+        'department' => 'department_id', 'queue' => 'queue_id', 'team' => 'team_ids', 'agent' => 'agent_id',
+        'channel' => 'channel', 'language' => 'language', 'priority' => 'priority', 'tag' => 'tags',
+    ];
+
+    /** Family dimensions. `true` = its values are identifiers with a name of their own (looked up when shown). */
+    public const FAMILY = [
+        'policy' => true, 'stage' => false, 'template' => true, 'gateway' => true, 'country' => false, 'campaign' => true,
+        'connection' => true, 'endpoint' => true, 'intent' => false, 'reason' => false, 'score' => false, 'source' => false, 'path' => false,
+        'step' => false, 'result' => false, 'kind' => false, 'by' => false, 'article' => true, 'surface' => false, 'provider' => false,
+        'macro' => true, 'rule' => true, 'opened' => false, 'band' => false, 'event' => false, 'permission' => false, 'status' => false, 'task' => false, 'ended' => false, 'how' => false, 'line' => false,
+    ];
+
+    public const TICKET = ['department', 'queue', 'team', 'agent', 'channel', 'language', 'tag', 'priority'];
+
+    public const NAMED = ['department', 'queue', 'team', 'agent'];
+
+    public static function known(string $name): bool
+    {
+        return isset(self::COLUMNS[$name]) || isset(self::FAMILY[$name]);
+    }
+}

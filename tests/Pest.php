@@ -270,6 +270,9 @@ function cleanupTenants(array $tenantIds): void
     $platform->table('forms')->whereIn('tenant_id', $tenantIds)->update(['current_version_id' => null]);
 
     foreach ([
+        // Doc 15: the report store and everything people made of it — nothing else references these.
+        'report_touches', 'report_facts', 'reports_aggregates', 'report_state', 'report_checks', 'report_team_memberships', 'report_calendars', 'report_wait_estimates',
+        'report_deliveries', 'report_exports', 'report_schedules', 'report_tv_screens', 'report_dashboards', 'report_preferences',
         // Docs 05/14: children before the bot / gateway / template they reference, and all of
         // them before customers, users, webhook credentials and tenant keys.
         'telegram_acquisitions', 'telegram_flow_targets', 'telegram_templates', 'telegram_menu_versions', 'telegram_menus',
