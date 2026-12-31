@@ -10,6 +10,7 @@
 // directory. P lists Doc 06's four fixed levels. S offers the one
 // pending-customer snooze the transition door owns.
 import { nextTick, ref, watch } from 'vue';
+import { returnFocus } from '../../lib/returnFocus';
 
 export type PaletteItem = { id: string; label: string; hint?: string };
 
@@ -50,7 +51,7 @@ watch(
             // global map underneath.
             void nextTick(() => (props.searchable ? input.value?.focus() : dialog.value?.focus()));
         } else {
-            opener?.focus();
+            returnFocus(opener);
             opener = null;
         }
     },
