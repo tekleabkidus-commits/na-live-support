@@ -55,14 +55,13 @@ final class ModePolicy
      */
     public function assertRedirectHasLink(string $body): void
     {
-        // A tappable link = a t.me/@ mention or an inline URL (Markdown/HTML)
-        // or a bare https link. A redirect with none is a dead end.
-        $hasTme = (bool) preg_match('~(?:https?://)?t\.me/\S+~i', $body);
-        $hasAt = (bool) preg_match('/@\w{3,}/', $body);
-        $hasUrl = (bool) preg_match('~https?://\S+~i', $body);
-        $hasMdLink = (bool) preg_match('/\[[^\]]+\]\([^)]+\)/', $body);
+        // What Telegram makes tappable in plain text: t.me/name, an @name, an https address. Messages are sent
+        // without a parse mode, so "[text](link)" is no link by itself, and "help@brand.com" names no account.
+        $hasTme = preg_match('~\bt\.me/\w{4,}~i', $body) === 1;
+        $hasAt = preg_match('/(?<![\w.])@[a-z]\w{3,31}\b/i', $body) === 1;
+        $hasUrl = preg_match('~\bhttps?://\S+\.\S+~i', $body) === 1;
 
-        if (! ($hasTme || $hasAt || $hasUrl || $hasMdLink)) {
+        if (! ($hasTme || $hasAt || $hasUrl)) {
             throw new DomainException('BR-06: the business-mode redirect must include a tappable account link — dead ends are prohibited.');
         }
     }

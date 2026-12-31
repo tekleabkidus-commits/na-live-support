@@ -27,6 +27,7 @@ final class CommandHandler
     public function __construct(
         private readonly EventPublisher $events,
         private readonly TenantContext $context,
+        private readonly TemplateResolver $templates,
     ) {}
 
     /**
@@ -84,33 +85,16 @@ final class CommandHandler
 
     /**
      * FR-25 /language + §14: only languages whose template set is COMPLETE are
-     * offered. "Complete" = every FR-28 template_key present for that bot in
-     * that language.
+     * offered. "Complete" = every FR-28 message exists for that bot in that
+     * language, in the operator's wording or the shipped one (ADR 0080).
      *
      * @return list<string>
      */
     public function availableLanguages(string $botId): array
     {
-        $required = TemplateResolver::REQUIRED_KEYS;
-        $needed = count($required);
-
-        /** @var list<object{language: string, n: int}> $rows */
-        $rows = DB::table('telegram_templates')
-            ->where('bot_id', $botId)
-            ->whereIn('template_key', $required)
-            ->groupBy('language')
-            ->select('language', DB::raw('count(distinct template_key) as n'))
-            ->get()
-            ->all();
-
-        $complete = [];
-        foreach ($rows as $row) {
-            if ((int) $row->n === $needed) {
-                $complete[] = (string) $row->language;
-            }
-        }
-        sort($complete);
-
-        return $complete;
+        return array_values(array_filter(
+            TemplateEditor::LANGUAGES,
+            fn (string $language): bool => $this->templates->missing($botId, $language) === [],
+        ));
     }
 }

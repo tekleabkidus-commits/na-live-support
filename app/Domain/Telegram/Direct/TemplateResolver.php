@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class TemplateResolver
 {
+    public function __construct(private readonly ShippedTemplates $shipped) {}
+
     /** FR-28 / §8's six message kinds — "complete" for the /language gate. */
     public const REQUIRED_KEYS = [
         'greeting', 'off_hours', 'handoff', 'resolved_csat', 'redirect', 'window_guidance',
@@ -35,7 +37,8 @@ final class TemplateResolver
 
     /**
      * Render a bot's template in a language with the given real variables.
-     * Returns null if the template does not exist.
+     * Without an operator's wording the shipped one is in force (ADR 0080).
+     * Returns null when neither exists; the caller goes on to English (C-08).
      *
      * @param  array<string, string>  $variables  real data sources (e.g. first_name)
      */
@@ -48,6 +51,9 @@ final class TemplateResolver
             ->value('body');
 
         if (! is_string($body)) {
+            $body = $this->shipped->text($botId, $language, $key);
+        }
+        if ($body === null) {
             return null;
         }
 
@@ -58,5 +64,23 @@ final class TemplateResolver
             static fn (array $m): string => $resolved[$m[1]] ?? '{{'.$m[1].'}}',
             $body,
         );
+    }
+
+    /**
+     * §14: the messages a customer of this language would not get, by key. An empty list is a complete set.
+     * The redirect is asked of a business-mode bot alone: no other bot ever sends it (FR-05).
+     *
+     * @return list<string>
+     */
+    public function missing(string $botId, string $language): array
+    {
+        $written = DB::table('telegram_templates')->where('bot_id', $botId)->where('language', $language)->pluck('template_key')->all();
+        $sendsRedirect = DB::table('telegram_bots')->where('id', $botId)->value('mode') === 'business';
+
+        return array_values(array_filter(
+            self::REQUIRED_KEYS,
+            fn (string $key): bool => ($key !== 'redirect' || $sendsRedirect)
+                && ! in_array($key, $written, true) && $this->shipped->text($botId, $language, $key) === null,
+        ));
     }
 }

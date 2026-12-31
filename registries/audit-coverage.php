@@ -976,6 +976,39 @@ return [
         'owning_doc' => 'Doc05',
     ],
 
+    [
+        // FR-27: the draft of a bot's menu; nothing changed for customers.
+        'action_key' => 'telegram.menu_draft_saved',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'buttons'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
+        // FR-27: what customers see from their next message on.
+        'action_key' => 'telegram.menu_published',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'version'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
+        // FR-27: rollback to an earlier version.
+        'action_key' => 'telegram.menu_restored',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'version'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
+        // FR-28: each changed message with its old and its new words.
+        'action_key' => 'telegram.templates_published',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'changes'],
+        'owning_doc' => 'Doc05',
+    ],
+
     // ── Doc 05 (Telegram) — S23 step 11: health rollup + FR-30 test tools.
     [
         // FR-29/A-22: the rollup transition (system actor; old/new statuses).

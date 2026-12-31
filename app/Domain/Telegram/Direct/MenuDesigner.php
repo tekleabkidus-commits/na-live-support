@@ -8,14 +8,18 @@ use App\Support\Tenancy\TenantContext;
 use DomainException;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * FR-27/T-06: the menu designer backend. Publish is VERSIONED with instant
  * rollback (a pointer move over the immutable telegram_menu_versions store),
  * and the published definition is cached per bot/language in redis-volatile;
  * publish INVALIDATES the cache so the next customer interaction sees it —
- * NFR-05's ≤10 s propagation (measured, config-cache invalidation).
+ * NFR-05's ≤10 s propagation (measured, config-cache invalidation). An entry
+ * never lives longer than those ten seconds: a reader that fetched the old
+ * version a moment before the publish can still write it back.
  *
  * Limits (FR-27): ≤12 buttons, rows of ≤3. Five target types resolve through
  * the SEC-05 indirection table (telegram_flow_targets) — never executed as
@@ -25,9 +29,12 @@ final class MenuDesigner
 {
     private const CONNECTION = 'volatile';
 
-    private const MAX_BUTTONS = 12;
+    public const MAX_BUTTONS = 12;
 
-    private const MAX_ROW = 3;
+    public const MAX_ROW = 3;
+
+    /** NFR-05: no old menu outlives a publish by more than this. */
+    private const CACHE_SECONDS = 10;
 
     public function __construct(
         private readonly RedisFactory $redis,
@@ -38,13 +45,17 @@ final class MenuDesigner
      * Publish the draft as a new immutable version and point the menu at it;
      * invalidate the config cache. Returns the version number.
      *
-     * @param  list<array{row: int, buttons: list<array{label: string, target_key: string}>}>  $definition
+     * @param  list<array{row: int, buttons: list<array{label: string, label_am?: string|null, target_key: string}>}>  $definition
+     * @param  string|null  $note  the operator's name for this version ("Ramadan promo")
      */
-    public function publish(string $menuId, string $publishedBy, array $definition): int
+    public function publish(string $menuId, string $publishedBy, array $definition, ?string $note = null): int
     {
         $this->validate($definition);
 
-        return DB::transaction(function () use ($menuId, $publishedBy, $definition): int {
+        return DB::transaction(function () use ($menuId, $publishedBy, $definition, $note): int {
+            // Two publishes at once would both count the same next version.
+            DB::table('telegram_menus')->where('id', $menuId)->lockForUpdate()->value('id');
+
             $maxVersion = DB::table('telegram_menu_versions')->where('menu_id', $menuId)->max('version');
             $next = (is_numeric($maxVersion) ? (int) $maxVersion : 0) + 1;
 
@@ -56,6 +67,7 @@ final class MenuDesigner
                 'version' => $next,
                 'definition' => json_encode($definition),
                 'published_by' => $publishedBy,
+                'note' => $note,
             ]);
 
             DB::table('telegram_menus')->where('id', $menuId)->update([
@@ -94,7 +106,7 @@ final class MenuDesigner
      */
     public function activeDefinition(string $menuId): ?array
     {
-        $cached = $this->redis->connection(self::CONNECTION)->command('get', [$this->cacheKey($menuId)]);
+        $cached = $this->cache('get', [$this->cacheKey($menuId)]);
         if (is_string($cached)) {
             /** @var array<mixed> $decoded */
             $decoded = json_decode($cached, true);
@@ -111,7 +123,7 @@ final class MenuDesigner
             return null;
         }
 
-        $this->redis->connection(self::CONNECTION)->command('set', [$this->cacheKey($menuId), $json, ['EX' => 600]]);
+        $this->cache('set', [$this->cacheKey($menuId), $json, ['EX' => self::CACHE_SECONDS]]);
 
         /** @var array<mixed> $decoded */
         $decoded = json_decode($json, true);
@@ -153,8 +165,12 @@ final class MenuDesigner
         }
     }
 
-    /** @param list<array{row: int, buttons: list<array{label: string, target_key: string}>}> $definition */
-    private function validate(array $definition): void
+    /**
+     * FR-27's limits. Public: a draft is held to them too.
+     *
+     * @param  list<array{buttons: list<array<string, mixed>>}>  $definition
+     */
+    public function validate(array $definition): void
     {
         $total = 0;
         foreach ($definition as $row) {
@@ -171,7 +187,26 @@ final class MenuDesigner
 
     private function invalidate(string $menuId): void
     {
-        $this->redis->connection(self::CONNECTION)->command('del', [$this->cacheKey($menuId)]);
+        $key = $this->cacheKey($menuId);
+        $this->cache('del', [$key]);
+        // And once more after the commit: until then a customer's message still reads the old version and caches it.
+        DB::afterCommit(fn (): mixed => $this->cache('del', [$key]));
+    }
+
+    /**
+     * C-07: the database holds the menu. Without Redis a read goes there, and a publish still counts.
+     *
+     * @param  list<mixed>  $arguments
+     */
+    private function cache(string $command, array $arguments): mixed
+    {
+        try {
+            return $this->redis->connection(self::CONNECTION)->command($command, $arguments);
+        } catch (Throwable $e) {
+            Log::warning('telegram menu cache unavailable', ['metric' => 'telegram.menu.cache_unavailable', 'command' => $command, 'reason' => $e::class]);
+
+            return null;
+        }
     }
 
     private function cacheKey(string $menuId): string
