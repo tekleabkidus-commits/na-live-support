@@ -87,7 +87,7 @@ function lockoutStateOf(string $email): object
  */
 function attemptLogin(string $email, string $password, ?string $ip = null): Illuminate\Testing\TestResponse
 {
-    $ip ??= sprintf('203.0.113.%d', random_int(2, 250));
+    $ip ??= isolatedAuthIp();
     lockoutIpLedger($ip); // 0f rung 1: every attempted address is on the ledger
 
     return test()

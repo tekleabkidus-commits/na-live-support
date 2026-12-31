@@ -126,8 +126,9 @@ final class RlsSession
      * its commit.
      *
      * Without a transaction the database is not asked anything. WITH one it is: PHP sends ROLLBACK before it
-     * drops the connection, and waits for the answer. When the database says nothing, nothing here ends that
-     * wait (measured: still waiting after 280 seconds); it happens once, in the first request after the one that left the transaction open.
+     * drops the connection, and waits for the answer. A dead line ends that wait after about 20 seconds
+     * (ADR 0052). When the line lives and the database says nothing, nothing here ends it (measured: still waiting after
+     * 280 seconds). It happens once, in the first request after the one that left the transaction open.
      */
     public function giveUp(Connection $connection): void
     {

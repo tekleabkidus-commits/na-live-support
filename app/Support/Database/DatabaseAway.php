@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Database;
 
 use Illuminate\Database\DetectsLostConnections;
+use Illuminate\Support\Str;
 use PDOException;
 
 /**
@@ -22,6 +23,12 @@ final class DatabaseAway
      */
     private const NOT_READY = ['42P01', '57P01', '57P03', '3D000'];
 
+    /**
+     * What the framework does not know: the server ends the session, and a line that died without a word (ADR 0052).
+     * The framework must not learn the last two: it would ask again what the server may have carried out.
+     */
+    private const SAID = ['terminating connection', 'could not receive data from server', 'could not send data to server'];
+
     /** The code of the error; a failed CONNECTION has it only in errorInfo, getCode() is then the driver's own number. */
     public static function code(PDOException $e): string
     {
@@ -33,8 +40,7 @@ final class DatabaseAway
     /**
      * 08xxx = no connection. A connection that is cut while it is used comes as HY000, "general error": only
      * then, and only in the driver's own words, the sentence tells. The text of a QueryException also holds our
-     * query and its values, and those can hold any sentence. The framework knows the sentences of the client
-     * side; "terminating connection" is what the server itself says when it ends a session.
+     * query and its values, and those can hold any sentence.
      */
     public static function isCauseOf(PDOException $e): bool
     {
@@ -48,6 +54,6 @@ final class DatabaseAway
             $driver = $driver->getPrevious();
         }
 
-        return str_contains($driver->getMessage(), 'terminating connection') || (new self)->causedByLostConnection($driver);
+        return Str::contains($driver->getMessage(), self::SAID) || (new self)->causedByLostConnection($driver);
     }
 }

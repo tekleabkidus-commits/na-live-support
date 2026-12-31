@@ -7,6 +7,7 @@ use App\Models\Conversation;
 use App\Models\Tenant;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Tests\Support\Network\DeadLine;
 
 /*
 |--------------------------------------------------------------------------
@@ -112,6 +113,44 @@ it('a worker with nothing to send notices it as well', function (): void {
     } finally {
         $platform->select('SELECT pg_advisory_unlock_all()');
         $worker->stop(5);
+        forgetLaneTenants([$tenant]);
+    }
+});
+
+it('ADR 0052: a worker whose line to the database dies ends without a send; the next one waits until the server lets go, about half a minute, and sends once', function (): void {
+    Http::delete('http://mock-telegram:8081/_recorded');
+    DeadLine::say('clean');
+    [$tenant, $first] = laneTenant(8144039014, '8144039014:FAKECREDdddddddddddddddddddddddddddd');
+    $command = ['lanes:work', '--tenant='.$tenant->identifier()];
+    $telegram = ['TELEGRAM_API_BASE' => 'http://mock-telegram:8081'];
+    $worker = startLaneProcess($command, $telegram + DeadLine::SHORT);
+    $next = null;
+
+    try {
+        eventually(fn (): bool => laneDeliveryState($tenant, $first) === 'sent', 'the worker sends', $worker);
+        DeadLine::say('die');
+        $reply = laneReply($tenant, 'the reply that waits');
+
+        eventually(fn (): bool => ! $worker->isRunning(), 'the worker ends', $worker);
+        expect($worker->getExitCode())->not->toBe(0)
+            ->and(laneDeliveryState($tenant, $reply))->toBe('queued')
+            ->and(laneLockSession($tenant))->not->toBeNull(); // the server has not noticed yet
+
+        $refused = startLaneProcess([...$command, '--once'], $telegram);
+        expect($refused->wait())->toBe(1)->and($refused->getOutput())->toContain('refusing to send twice');
+
+        // The server notices by itself; the other workers of this lane keep out until then.
+        for ($i = 0; laneLockSession($tenant) !== null && $i < 200; $i++) {
+            usleep(200_000);
+        }
+        expect(laneLockSession($tenant))->toBeNull('the server still holds the lock of the dead worker');
+        $next = startLaneProcess($command, $telegram);
+        eventually(fn (): bool => laneDeliveryState($tenant, $reply) === 'sent', 'a new worker sends it', $next);
+        expect(laneTextsAtTelegram())->toBe(['reply from bot 8144039014', 'the reply that waits']);
+    } finally {
+        DeadLine::say('clean');
+        $worker->stop(5);
+        $next?->stop(5);
         forgetLaneTenants([$tenant]);
     }
 });
