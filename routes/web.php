@@ -538,6 +538,20 @@ Route::middleware([
     // Doc 04 FR-13: failed(final) → manual retry (permission tickets.reply).
     Route::post('thread/{conversationId}/messages/{messageId}/retry', [App\Http\Controllers\Inbox\ComposerController::class, 'retry'])
         ->middleware(['permission:tickets.reply', 'audit:conversation.message_retried'])->name('inbox.composer.retry');
+    // Doc 04 FR-22: change a sent reply (its writer), or take it back (telegram.message.delete). Capability-gated.
+    Route::patch('thread/{conversationId}/messages/{messageId}', [App\Http\Controllers\Inbox\SentMessageController::class, 'update'])
+        ->middleware(['permission:tickets.reply', 'audit:conversation.message_edited'])->name('inbox.message.update');
+    Route::delete('thread/{conversationId}/messages/{messageId}', [App\Http\Controllers\Inbox\SentMessageController::class, 'destroy'])
+        ->middleware(['permission:telegram.message.delete', 'audit:conversation.message_deleted'])->name('inbox.message.destroy');
+    // Doc 07 FR-18 (ADR 0083): the files of the reply box. Scanned before they are stored; sent by the reply door.
+    Route::get('thread/{conversationId}/files', [App\Http\Controllers\Inbox\ReplyFilesController::class, 'index'])
+        ->middleware('permission:tickets.reply')->name('inbox.composer.files.index');
+    Route::post('thread/{conversationId}/files', [App\Http\Controllers\Inbox\ReplyFilesController::class, 'store'])
+        ->middleware([App\Http\Middleware\RefuseForeignQueuedSend::class, 'permission:tickets.reply', 'audit:conversation.file_uploaded'])->name('inbox.composer.files.store');
+    Route::get('thread/{conversationId}/files/{uploadId}', [App\Http\Controllers\Inbox\ReplyFilesController::class, 'show'])
+        ->middleware('permission:tickets.reply')->name('inbox.composer.files.show');
+    Route::delete('thread/{conversationId}/files/{uploadId}', [App\Http\Controllers\Inbox\ReplyFilesController::class, 'destroy'])
+        ->middleware(['permission:tickets.reply', 'audit:conversation.file_removed'])->name('inbox.composer.files.destroy');
     Route::post('thread/{conversationId}/note', [App\Http\Controllers\Inbox\ComposerController::class, 'note'])
         ->middleware([App\Http\Middleware\RefuseForeignQueuedSend::class, 'permission:tickets.note', 'audit:conversation.note_added'])->name('inbox.composer.note');
     Route::get('thread/{conversationId}/draft', [App\Http\Controllers\Inbox\ComposerController::class, 'draftShow'])

@@ -304,7 +304,7 @@ function cleanupTenants(array $tenantIds): void
         'ticket_merge_snapshots', 'ticket_handoff_packets', 'ticket_followers', 'tickets',
         // Doc 04: messages reference conversations, conversations reference
         // customers — so drafts/revisions/messages first, customers last.
-        'message_drafts', 'message_revisions', 'legal_hold_messages', 'message_dead_letters',
+        'message_uploads', 'message_drafts', 'message_revisions', 'legal_hold_messages', 'message_dead_letters',
         'messages', 'conversations',
         // Doc 08 (same harness fix): every customer child before customers.
         'customer_block_cascade_items', 'customer_field_values', 'customer_identity_conflicts',

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Inbox;
 
 use App\Domain\Conversations\Drafts\DraftStore;
+use App\Domain\Conversations\Files\FileGone;
+use App\Domain\Conversations\Files\ReplyFiles;
 use App\Domain\Conversations\Notes\NotesWriter;
 use App\Domain\Conversations\Outbound\BodyTooLong;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
@@ -83,9 +85,12 @@ final class ComposerController extends Controller
 
     public function reply(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string, idempotency_key?: string, queued_by?: string, stale_draft?: string|null, supersedes?: string|list<string>, then?: string, ticket_id?: string|null, confirm_reopen?: bool, ai_artifact_id?: string}|JsonResponse $input */
+        /** @var array{body?: string|null, files?: list<string>, idempotency_key?: string, queued_by?: string, stale_draft?: string|null, supersedes?: string|list<string>, then?: string, ticket_id?: string|null, confirm_reopen?: bool, ai_artifact_id?: string}|JsonResponse $input */
         $input = $this->validInput($request, [
-            'body' => ['required', 'string', 'max:16384'],
+            'body' => ['required_without:files', 'nullable', 'string', 'max:16384'],
+            // Doc 07 FR-18: files this person has uploaded in this chat (ReplyFilesController), in their order.
+            'files' => ['sometimes', 'list', 'min:1', 'max:'.ReplyFiles::MOST],
+            'files.*' => ['uuid', 'distinct'],
             'idempotency_key' => ['sometimes', 'string', 'max:64'],
             // Who put this send into the browser's waiting list — a user id, only ever
             // COMPARED with the signed-in person, by RefuseForeignQueuedSend in front of
@@ -115,6 +120,8 @@ final class ComposerController extends Controller
             return $this->notFound();
         }
 
+        $body = $input['body'] ?? '';
+        $files = $input['files'] ?? [];
         $key = $input['idempotency_key'] ?? null;
         $then = $input['then'] ?? null;
         $about = $input['ticket_id'] ?? null;
@@ -124,7 +131,7 @@ final class ComposerController extends Controller
         // refuse or change — the message is in the thread whatever happened since.
         $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
         if ($known !== null) {
-            return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $about, $supersedes, $input['stale_draft'] ?? null);
+            return $this->replayedReply($conversation, $user, $known, $body, $files, $then, $about, $supersedes, $input['stale_draft'] ?? null);
         }
 
         // ADR 0045: the ticket on the page, else the newest live one — inside the person's scope. A
@@ -144,7 +151,7 @@ final class ComposerController extends Controller
             // before asking a question about (or reopening for) the agent's own reply.
             $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
             if ($known !== null) {
-                return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $about, $supersedes, $input['stale_draft'] ?? null);
+                return $this->replayedReply($conversation, $user, $known, $body, $files, $then, $about, $supersedes, $input['stale_draft'] ?? null);
             }
             if (($input['confirm_reopen'] ?? false) !== true) {
                 return ProblemDetails::response(ErrorCode::ReopenConfirmationRequired, 409, 'the ticket is resolved — confirm to reopen and send');
@@ -166,13 +173,15 @@ final class ComposerController extends Controller
         // caller without ai.copilot.insert_draft, yields [] and the reply
         // proceeds exactly as without the parameter.
         $channelMeta = isset($input['ai_artifact_id'])
-            ? $this->copilot->channelMetaForSend($user, $input['ai_artifact_id'], $conversation->identifier(), $input['body'])
+            ? $this->copilot->channelMetaForSend($user, $input['ai_artifact_id'], $conversation->identifier(), $body)
             : [];
 
         try {
-            $composed = $this->compose->composeOnce($conversation, 'agent', $user->identifier(), 'text', $input['body'], $key, $channelMeta);
+            $composed = $this->compose->composeOnce($conversation, 'agent', $user->identifier(), 'text', $body, $key, $channelMeta, $files);
         } catch (BodyTooLong) {
             return $this->tooLong();
+        } catch (FileGone) {
+            return ProblemDetails::response(ErrorCode::FileGone, 422, (string) __(ErrorCode::FileGone->titleI18nKey()));
         } catch (DomainException $e) {
             return ProblemDetails::response(ErrorCode::ConversationBlocked, 422, $e->getMessage());
         }
@@ -181,16 +190,18 @@ final class ComposerController extends Controller
         // Two requests with one key at the same moment: this one waited for the
         // other and found its row. It is a repeat like any other.
         if (! $composed->created) {
-            return $this->replayedReply($conversation, $user, $message, $input['body'], $then, $about, $supersedes, $input['stale_draft'] ?? null);
+            return $this->replayedReply($conversation, $user, $message, $body, $files, $then, $about, $supersedes, $input['stale_draft'] ?? null);
         }
 
         // FR-22: a successful send clears the sender's draft (tombstone). A page that
         // says what its draft was (`stale_draft`, null for "the sent text itself") keeps
         // a draft the agent wrote AFTER pressing send.
-        if (array_key_exists('stale_draft', $input)) {
-            $this->drafts->clearSent($user, $conversation, $input['body'], $input['stale_draft']);
+        if ($body === '') {
+            // Files without a text: the draft is not theirs to clear.
+        } elseif (array_key_exists('stale_draft', $input)) {
+            $this->drafts->clearSent($user, $conversation, $body, $input['stale_draft']);
             if ($key !== null) {
-                $this->drafts->cutSent($user, $conversation, $input['body'], $key);
+                $this->drafts->cutSent($user, $conversation, $body, $key);
             }
         } else {
             $this->drafts->clearOnSend($user, $conversation);
@@ -251,12 +262,14 @@ final class ComposerController extends Controller
      * The answer to a send whose key the server already knows (FR-29): the stored
      * message. No message, event or status change is written; only the draft of this
      * very text is cleared. Refused when the key was used by another author or for
-     * another text — "sent" would be a lie about the text the page holds.
+     * another text or other files — "sent" would be a lie about what the page holds.
+     *
+     * @param  list<string>  $files
+     * @param  list<string>  $supersedes
      */
-    /** @param  list<string>  $supersedes */
-    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, ?string $then, ?string $about, array $supersedes, ?string $staleDraft = null): JsonResponse
+    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, array $files, ?string $then, ?string $about, array $supersedes, ?string $staleDraft = null): JsonResponse
     {
-        if ($known->getAttribute('author_id') !== $user->identifier() || ! $this->compose->carriesText($conversation, $known, $body)) {
+        if ($known->getAttribute('author_id') !== $user->identifier() || ! $this->compose->carriesText($conversation, $known, $body, $files)) {
             return ProblemDetails::response(ErrorCode::IdempotencyKeyReused, 422, (string) __(ErrorCode::IdempotencyKeyReused->titleI18nKey()));
         }
         // "Sent" must be true: if the first attempt wrote the row but never reached the
@@ -265,9 +278,11 @@ final class ComposerController extends Controller
         // And the draft of THIS text goes, as the first answer would have cleared it (the
         // page may have saved the text again when that answer was lost). A newer text
         // the agent is writing is another text and keeps its draft.
-        $this->drafts->clearSent($user, $conversation, $body, $staleDraft);
         $key = $known->getAttribute('client_idempotency_key');
-        if (is_string($key)) {
+        if ($body !== '') {
+            $this->drafts->clearSent($user, $conversation, $body, $staleDraft);
+        }
+        if ($body !== '' && is_string($key)) {
             $this->drafts->cutSent($user, $conversation, $body, $key);
         }
 

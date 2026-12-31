@@ -645,6 +645,29 @@ return [
         'owning_doc' => 'Doc04',
     ],
     [
+        // Doc 07 FR-18 (ADR 0083): a file added to a reply box; the message that carries it has its own trail.
+        'action_key' => 'conversation.file_uploaded',
+        'entity' => 'message_upload',
+        'actor_types' => ['staff'],
+        'required_fields' => ['conversation_id', 'upload_id', 'mime', 'bytes'],
+        'owning_doc' => 'Doc04',
+    ],
+    [
+        'action_key' => 'conversation.file_removed',
+        'entity' => 'message_upload',
+        'actor_types' => ['staff'],
+        'required_fields' => ['conversation_id', 'upload_id'],
+        'owning_doc' => 'Doc04',
+    ],
+    [
+        // SEC-04: an agent's own file failed the virus scan. Nothing was stored.
+        'action_key' => 'conversation.file_blocked',
+        'entity' => 'conversation',
+        'actor_types' => ['staff'],
+        'required_fields' => ['conversation_id', 'signature'],
+        'owning_doc' => 'Doc04',
+    ],
+    [
         // AC-06: ACCESS to preserved history is itself the audited mutation of
         // record — who read the disputed content, and when.
         'action_key' => 'conversation.history_viewed',

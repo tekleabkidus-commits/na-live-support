@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Inbox;
 use App\Domain\Conversations\Revisions\HistoryReader;
 use App\Domain\Customers\Profile\CustomerNames;
 use App\Domain\Inbox\ReadModels\ListReadModel;
+use App\Domain\Inbox\ReadModels\ThreadRevisions;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -41,6 +42,7 @@ final class ThreadController extends Controller
     public function __construct(
         private readonly ScopeSets $scopes,
         private readonly HistoryReader $history,
+        private readonly ThreadRevisions $revisions,
     ) {}
 
     public function show(Request $request, string $conversationId): JsonResponse
@@ -195,9 +197,12 @@ final class ThreadController extends Controller
         $first = $messages->first();
         $oldest = $first !== null ? base64_encode($first->created_at.'|'.$first->id) : null;
 
+        // B12-S02: what this person may do with each sent reply, and what the "edited" and "deleted" marks say.
+        $revisions = $this->revisions->of($conversation, $user, array_values($messages->all()));
+
         return new JsonResponse([
             'conversation' => $this->conversationMeta($conversation),
-            'messages' => $messages->map(function (object $row): array {
+            'messages' => $messages->map(function (object $row) use ($revisions): array {
                 /** @var array<string, mixed> $data */
                 $data = (array) $row;
                 $data['media'] = is_string($row->media ?? null) ? json_decode((string) $row->media, true, 8, JSON_THROW_ON_ERROR) : null;
@@ -214,7 +219,7 @@ final class ThreadController extends Controller
                         // Where the bytes live is the server's business: the page gets
                         // the door address above and never a storage key.
                         if (is_array($item)) {
-                            unset($item['storage_key'], $item['thumb_key']);
+                            unset($item['storage_key'], $item['thumb_key'], $item['upload_id']);
                         }
                         $media[] = $item;
                     }
@@ -226,7 +231,7 @@ final class ThreadController extends Controller
                     $data['media'] = null;
                 }
 
-                return $data;
+                return $data + ($revisions[is_string($row->id ?? null) ? $row->id : ''] ?? []);
             })->all(),
             'prev_cursor' => $hasMore ? $oldest : null,
             'tickets' => array_map(function (object $ticket) use ($assigneeNames, $reopenDays, $conversationMessageCount, $conversationLinkedWork): array {

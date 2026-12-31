@@ -166,6 +166,14 @@ enum ErrorCode: string
     /** Inside a repeated answer: the ticket is not in the status the first attempt asked for. */
     case TransitionNotApplied = 'transition_not_applied';
 
+    // Files on a reply, and changes of a sent reply (ADR 0083, 0084). `refusal_code` carries the reason.
+    /** The file was not taken: too large, not a type that may be sent, infected, not checked … */
+    case FileRefused = 'file_refused';
+    /** The reply names a file that is not there any more (or never was this person's). Nothing was sent. */
+    case FileGone = 'file_gone';
+    /** The sent message stays as it is. */
+    case RevisionRefused = 'revision_refused';
+
     // S07 step 13 — Doc 06 FR-16's claim race surfaces over HTTP: the loser
     // DECIDES on this code (renders "claimed by {name}"), so it is enum-stable.
     case AlreadyClaimed = 'already_claimed';
