@@ -74,7 +74,8 @@ final class LanesWork extends Command
 
         $tenantId = (string) $this->option('tenant');
 
-        $lock = new SessionLock(self::LOCK_NAMESPACE, $tenantId);
+        // Short keep-alives: when the line to this worker dies, the next one has the lock after about half a minute.
+        $lock = new SessionLock(self::LOCK_NAMESPACE, $tenantId, shortKeepalives: true);
 
         if (! $lock->take()) {
             $this->error(sprintf('lanes:work: another worker already serves tenant %s — refusing to send twice.', $tenantId));

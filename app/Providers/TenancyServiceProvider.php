@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Support\Database\GuardedPostgresConnector;
+use App\Support\Database\RenewingPostgresConnection;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
 use Closure;
@@ -60,6 +61,9 @@ final class TenancyServiceProvider extends ServiceProvider
 
         // Every physical Postgres connection passes through the guard (ADR 0027).
         $this->app->bind('db.connector.pgsql', GuardedPostgresConnector::class);
+
+        // ... and none of them starts a transaction on a session that is dead (ADR 0052).
+        Connection::resolverFor('pgsql', static fn (Closure|PDO $pdo, string $database, string $prefix, array $config): Connection => new RenewingPostgresConnection($pdo, $database, $prefix, $config));
     }
 
     public function boot(): void

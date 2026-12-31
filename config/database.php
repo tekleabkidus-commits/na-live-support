@@ -18,6 +18,16 @@ $redisTimeLimit = static function (string $setting, float $default): float {
 $redisConnectTimeout = $redisTimeLimit('REDIS_CONNECT_TIMEOUT', 10.0);
 $redisReadTimeout = $redisTimeLimit('REDIS_READ_TIMEOUT', 60.0);
 
+/*
+| A time limit for the line to Postgres (ADR 0052), in whole seconds. The same rule: what is no positive number is
+| the default, because the client library reads zero as "no limit" or "as the system does".
+*/
+$postgresLimit = static function (string $setting, int $default): int {
+    $seconds = (int) env($setting, $default);
+
+    return $seconds > 0 ? $seconds : $default;
+};
+
 return [
 
     /*
@@ -44,6 +54,24 @@ return [
     | is supported by Laravel. You're free to add / remove connections.
     |
     */
+
+    /*
+    |--------------------------------------------------------------------------
+    | The line to Postgres
+    |--------------------------------------------------------------------------
+    |
+    | App\Support\Database\GuardedPostgresConnector gives these to EVERY Postgres connection. A connection whose other
+    | side is gone without a word is noticed after about 20 seconds; a slow query on a living line is never cut.
+    |
+    */
+
+    'postgres_line' => [
+        'connect' => $postgresLimit('DB_CONNECT_TIMEOUT', 5),            // to open a connection
+        'unconfirmed' => $postgresLimit('DB_TCP_USER_TIMEOUT', 15),      // what we sent is not confirmed
+        'keepalive_idle' => $postgresLimit('DB_KEEPALIVES_IDLE', 15),    // silence before the first "are you there"
+        'keepalive_interval' => $postgresLimit('DB_KEEPALIVES_INTERVAL', 5),
+        'keepalive_count' => $postgresLimit('DB_KEEPALIVES_COUNT', 3),
+    ],
 
     'connections' => [
 

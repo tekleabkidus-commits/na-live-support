@@ -1924,6 +1924,24 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
 - `ops:doctor` shows replies that stay "Queued" only once its check "replies queued over 5 minutes" is in (a separate change).
 - No test kills the relay process between "queued" and "marked".
 
+## A TIME LIMIT FOR THE CONNECTION TO THE DATABASE (2026-12-30; Doc 01 T-01 / T-03 / NFR-01, C-09; ADR 0052, ADR 0037; not a document close-out)
+
+**Now**
+- **Every Postgres connection has limits** (`GuardedPostgresConnector`; numbers in `config/database.php`, `postgres_line`):
+  5 seconds to open; a line that died without a word is noticed after 15 seconds while we send and about 20 while we
+  wait. A slow query on a living line is never cut.
+- **On a line that stays silent nothing is sent a second time.** The call that waited fails; the next one gets a new connection with its own company,
+  also when it is a transaction (`RenewingPostgresConnection`).
+- **`outbox:relay` and `lanes:supervise` wait for the database and go on.** The relay ends its pass when the session that
+  held its lock was replaced; the row in hand stays in the backlog.
+- **New service `dead-line` in the local/CI stack**, for tests only: a line whose packets are really thrown away.
+
+**Proven:** `DatabaseLineDiesTest`, and one or two tests each in `OctaneWorkerTenantTest`, `OutboxQueueRefusalTest` and
+`LaneLockAskedAgainTest`. Real processes: web worker, queue worker, relay, the lanes' supervisor and worker.
+
+**Known limits:** no limit for a query itself; a connection whose packets are still confirmed is not covered; the server
+lets go of the lock of a relay or a lane after about 25 seconds, and the next one waits for that. The rest is in ADR 0052.
+
 ## FIRST LIVE DAY — AFTER A CACHE OUTAGE THE APP WORKS AGAIN WITHOUT A RESTART (2026-12-29; CLAUDE.md §3 two Redis, Doc 01 C-06; ADR 0043, ADR 0028; not a document close-out)
 
 **Now**

@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
+use Tests\Support\Network\DeadLine;
 
 /*
 |--------------------------------------------------------------------------
@@ -217,6 +218,36 @@ it('T-05: the page that says "the web server answers" does not wait for a databa
         }
     }
 })->with(['a good end' => ['commit-and-end'], 'no end: it failed after its first piece' => ['fails-after-the-first-piece']]);
+
+it('ADR 0052: a web worker whose line to the database dies is free again, and the next page has its own company', function (string $meets): void {
+    DeadLine::say('clean');
+
+    try {
+        onARealWebWorker(function (Closure $ask, string $a, string $b, int $web) use ($meets): void {
+            $page = static fn (string $path): Process => new Process(['curl', '-s', '-o', '/dev/null', '-m', '30', '-H', 'X-Forwarded-Proto: https', '-w', '%{http_code} %{time_total}', "http://127.0.0.1:{$web}/octane-worker.php{$path}"]);
+            if ($meets === 'a question that waits') {
+                $first = $page('/scene/waits?a='.$a);
+                $first->start();
+                sleep(2); // the question is with the server
+                DeadLine::say('die');
+            } else {
+                $ask('left-open', ['a' => $a]);
+                DeadLine::say('die');
+                $first = $page('/up');
+                $first->start();
+            }
+            $first->wait();
+            [$status, $seconds] = explode(' ', $first->getOutput());
+
+            expect((int) $status)->toBe($meets === 'a question that waits' ? 500 : 200)
+                ->and((float) $seconds)->toBeLessThan(12.0)
+                ->and($ask('reads', ['a' => $b])['rows'])->toBe([$b])
+                ->and($ask('nobody')['session'])->toBe('');
+        }, DeadLine::SHORT);
+    } finally {
+        DeadLine::say('clean');
+    }
+})->with(['a question that waits', 'the end of a transaction that was left open']);
 
 it('N-01: only RlsSession writes the company of a session, so it knows which session may name one', function (): void {
     $writers = [];

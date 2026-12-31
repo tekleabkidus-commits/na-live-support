@@ -7,10 +7,12 @@ use App\Jobs\Tickets\TicketReopenConsumer;
 use App\Support\Events\ConsumerRegistry;
 use App\Support\Events\EventPublisher;
 use App\Support\Events\OutboxRelay;
+use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Testing\Fakes\QueueFake;
 use Symfony\Component\Process\Process;
+use Tests\Support\Network\DeadLine;
 
 /*
 |--------------------------------------------------------------------------
@@ -408,6 +410,8 @@ it('says for how long another session has held the relay lock, so a relay that d
     // The relay's database session notices a dead network within about half a minute.
     $idle = asPlatformWorker(fn (): string => (string) DB::connection('pgsql_platform')->selectOne("SELECT current_setting('tcp_keepalives_idle') AS v")->v);
     expect($idle)->toBe('10');
+    // Also when an answer is on its way to it (what it does: DatabaseLineDiesTest, "lets go of a lock").
+    expect(DB::connection('pgsql_platform')->scalar("SELECT current_setting('tcp_user_timeout')"))->toBe('25s');
 });
 
 it('outbox:relay gives no sign of life and warns while another session holds its lock for more than 30 seconds', function (): void {
@@ -480,3 +484,53 @@ it('outbox:relay recovers BY ITSELF after the queue cache was away: the real pro
         cleanupTenants([$tenantId]);
     }
 });
+
+it('ADR 0037: the relay ends its pass when the session that held its lock is gone', function (Closure $lose): void {
+    [$tenant, $conversation] = ticketFixture('open');
+    $events = [];
+    foreach (range(1, 3) as $ignored) {
+        $events[] = publishedCustomerMessage($tenant->identifier(), $conversation);
+    }
+    commitFixtures();
+    config(['database.connections.pgsql_second' => config('database.connections.pgsql_platform')]); // straight to the database
+    config(['database.connections.pgsql_platform.host' => DeadLine::HOST, 'database.postgres_line' => ['connect' => 2, 'unconfirmed' => 2, 'keepalive_idle' => 2, 'keepalive_interval' => 1, 'keepalive_count' => 3]]);
+    DB::purge('pgsql_platform');
+    $platform = DB::connection('pgsql_platform');
+    $fake = Queue::fake();
+
+    try {
+        $second = false;
+        $platform->beforeExecuting(function (string $query, array $bindings) use ($lose, $platform, $events, &$second): void {
+            if (! $second && str_starts_with($query, 'insert into "events"') && in_array($events[1], $bindings, true)) {
+                $second = true;
+                $lose($platform);
+            }
+        });
+        rescue(static fn () => asPlatformWorker(static fn (): int => app(OutboxRelay::class)->relayBatch()), report: false);
+
+        expect($second)->toBeTrue();
+        $relayed = DB::connection('pgsql_second')->table('outbox')->whereIn('event_id', $events)->orderBy('id')->get(['relayed_at', 'relay_attempts']);
+        expect($relayed->map(static fn (object $row): array => [$row->relayed_at !== null, $row->relay_attempts])->all())->toBe([[true, 1], [false, 0], [false, 0]])
+            ->and($fake->pushed(TicketReopenConsumer::class))->toHaveCount(1);
+
+        // The server lets go of the dead session's lock; the next pass takes it and does the rest.
+        DeadLine::say('clean');
+        for ($i = 0; $i < 100 && DB::connection('pgsql_second')->selectOne("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted AND ((classid::bigint << 32) | objid::bigint) = ?", [OutboxRelay::LOCK_KEY]) !== null; $i++) {
+            usleep(50_000);
+        }
+        expect(asPlatformWorker(static fn (): int => app(OutboxRelay::class)->relayBatch()))->toBe(2)
+            ->and($fake->pushed(TicketReopenConsumer::class))->toHaveCount(3);
+    } finally {
+        DB::purge('pgsql_platform');
+        DB::purge('pgsql_second');
+        config(['database.connections.pgsql_platform' => config('database.connections.pgsql_second')]);
+        DeadLine::say('clean');
+        cleanupTenants([$tenant->identifier()]);
+    }
+})->with([
+    'the line died' => [static fn () => DeadLine::say('die')],
+    'the server ended it, and the framework took a new one' => [static function (Connection $platform): void {
+        $process = $platform->getRawPdo()->query('SELECT pg_backend_pid()')->fetchColumn();
+        DB::connection('pgsql_second')->select('SELECT pg_terminate_backend(?, 5000)', [$process]);
+    }],
+]);
