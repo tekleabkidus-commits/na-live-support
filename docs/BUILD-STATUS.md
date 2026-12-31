@@ -1573,6 +1573,31 @@ browser `inbox-realtime.spec.ts` (live and opened again) and `inbox-thread.spec.
 Whole server suite without soak, joined with `main` c1f61df0: 3708 listed and run, 3692 passed, 12 skipped, 4 failed because the machine
 has no PHP `zip`; gates 17 of 17. The two browser files: 25 passed, 1 failed on this machine only (the file download, `:249`).
 
+## LAUNCH PREP — A CUSTOMER'S FILE THAT WAITS IS FETCHED AGAIN (2026-12-31; Doc 04 FR-10, NFR-05, EC-02, EC-11, FS-02; Doc 05 EC-07; not a document close-out)
+
+- **The sweep.** `conversations:media-sweep` runs every minute, for every active company. A customer's file (photo,
+  voice, document) that is not at its end and with which nothing happened for 5 minutes is sent to the media queue
+  again: the oldest first, at most 50 per company in one run. A file whose job only waits in a long queue is asked for
+  again after 10, 20, 40, 80 and 160 minutes, not every minute.
+- **Three attempts (NFR-05), counted when they start.** An attempt that never ends counts too. After the third one the
+  file is `failed`, with the marker for staff. The 15 minutes of EC-11 are counted from the moment a file is on hold.
+- **One worker at a time has a file**, and two attempts stay a minute apart. What a worker writes at the end counts only
+  while its attempt is the newest one. So a file that is asked for twice is stored once and reported once.
+- **The scan is unchanged:** nothing is shown before it is `clean`, also when a file comes in late.
+- **"Your file is too large"** goes to the customer only for a message of the last 24 hours that is still there. The
+  marker for staff is always written.
+- **Two files of one message** are changed one by one in the database.
+- **Index.** `messages_media_open_index` holds only the files that are not at their end. It is built without stopping
+  the table, and the migration can be run again after a cut. Measured with 200,000 photos of one company, as the app's
+  login: 0.14 ms.
+- **Proven:** `tests/Feature/Conversations/PendingMediaSweepTest.php` (24), one of them with a real worker process that
+  is killed in the middle of its work. Whole suite on this branch: 4,217 listed = 4,205 passed + 12 skipped; gates 17
+  of 17.
+- **Known limits.** A file on hold for 15 minutes ends also when it had fewer than three attempts (EC-11). The files of
+  a company that is not active wait until it is active. The first run after a deploy also takes the older files that
+  are not at their end. A Telegram file reference that is no longer valid ends as `failed`. The small preview picture
+  has no such sweep; the picture itself is there.
+
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 
 In the conversation, a reply the system is still trying to send says "Retrying…" and has no button. A reply that failed for good says
