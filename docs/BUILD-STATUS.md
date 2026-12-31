@@ -655,6 +655,22 @@ SEC-01 test the FR-10 test was red twice in a row before and passes now; the who
 
 **Known limits.** On a page whose rights changed, a refused close still cuts the connection once with each new try. That is meant: the page asks for every channel again.
 
+## REPAIR — A DELETED, EDITED OR HELD-BACK MESSAGE SHOWS EVERYWHERE WHAT THE CONVERSATION SHOWS (2026-12-31; Doc 04 BR-03, FR-11, FR-21, FR-24; Doc 07 T-01, T-04; Doc 08 FR-19; not a document close-out)
+
+- **The list's line of text and the search follow** a deletion and an edit by their events (`message.deleted`, `message.edited`). The
+  ticket keeps its place in the list: an edit is no activity. The search answer compares every message with its present text.
+- **A held-back message** (it came while the chat was blocked) is in no transcript, not in the list's line of text, not in the
+  number of unread messages, and not in the files of the customer. Doc 08 FR-19 is read together with Doc 04 FR-11 here.
+- **The file of a deleted message** has no link in the transcript and is not in the customer's files. The customer's data export
+  goes on naming that a file was there. The original text stays behind `conversations.history.full`, with an audit entry.
+- **One command, once after the deploy:** `inbox:search-refresh --messages` brings earlier edits and deletions up to date, in the
+  search and in the ticket lists. It may be run again. The steps are in `DEPLOY-LARAVEL-CLOUD.md`.
+- **Proven:** `SearchPresentScopeTest` (24, over the real search server), `ListProjectorTest`, `ListEndpointTest`,
+  `EditDeleteTranscriptTest`, `FilesGalleryTest`, `CustomerExportTest`. Whole server suite on this branch: 4,216 listed = 4,204
+  passed + 12 skipped; gates 17 of 17.
+- **Known limits.** The number of unread messages of an open list goes down at the next refresh, not at the moment of a deletion.
+  An open list of mentions shows a changed text at its next refresh.
+
 ## REPAIR — THE AGENT CAN SEE (2026-12-29; Doc 07 FR-14/FR-28/FS-02/NFR-07, Doc 04 T-04/SEC-04, C-07, C-10; not a document close-out)
 
 Three faults that stopped an agent from seeing the work. Each was confirmed in the code, given a
