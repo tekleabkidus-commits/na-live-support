@@ -29,7 +29,8 @@ final class AuditChainCommand extends Command
             SELECT t.id FROM tenants t
             WHERE EXISTS (SELECT 1 FROM audit_chain_pending p WHERE p.tenant_id = t.id)
                OR NOT EXISTS (SELECT 1 FROM audit_day_seals s WHERE s.tenant_id = t.id AND s.day = (now() AT TIME ZONE 'UTC')::date - 1)
-                  AND (t.created_at AT TIME ZONE 'UTC')::date < (now() AT TIME ZONE 'UTC')::date
+                  AND ((t.created_at AT TIME ZONE 'UTC')::date < (now() AT TIME ZONE 'UTC')::date
+                       OR EXISTS (SELECT 1 FROM audit_log a WHERE a.tenant_id = t.id) AND NOT EXISTS (SELECT 1 FROM audit_chain c WHERE c.tenant_id = t.id)) -- made today, before the chain began
             ORDER BY t.id"));
 
         foreach ($companies as $company) {

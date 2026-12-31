@@ -219,6 +219,18 @@ it('D-4: entries from before the chain are linked by the first run, and their se
     }
 });
 
+it('D-4: a company that was made on the day of the upgrade, before it, is linked at once and not reported as changed', function (): void {
+    $tenant = auditCompany(now('UTC')->toDateString());
+    try {
+        auditDays($tenant, [now('UTC')->toDateString() => 2]);
+        tamper($tenant, 'DELETE FROM audit_chain_pending');
+        expect(runScheduledCommand('audit:chain', ['--now' => true]))->toBe(0)
+            ->and(auditRows($tenant, 'audit_chain')->count())->toBe(2)->and(auditRows($tenant, 'audit_chain_pending')->count())->toBe(0);
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+});
+
 it('NFR-03: the schedule gives every company with open work its own job on the audit queue', function (): void {
     [$busy, $new] = [auditCompany(now('UTC')->subDays(3)->toDateString()), createTenant()];
     commitFixtures();
