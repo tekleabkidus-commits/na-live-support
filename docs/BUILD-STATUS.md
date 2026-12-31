@@ -26,6 +26,33 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — TESTS THAT WERE RED BY CHANCE: ONE ADDRESS PER SIGN-IN, A COUNT OF ITS OWN (2026-12-31; Doc 02 FR-03 / FR-16, Doc 12 FR-22; tests only, not a document close-out)
+
+```
+BUILT:        Tests only; no product code, setting, gate or dependency changed.
+              tests/Pest.php isolatedAuthIp() — every test sign-in that drew a random address out of 249 now takes an address
+              that no other test uses. A draw can no longer land on an address that a test counts.
+              PasswordResetFlowTest — "unlocks EXACTLY the account ..." was red about once in 249 draws.
+              LoginFlowTest, MachineTokenTest, TwoFactorChallengeTest — they sign in from 127.0.0.1, as other files do; they
+              begin with an empty count now. The limit itself stays proven in LockoutTest.
+              FormPublishTest — it counts the audit entries it wrote itself, not those of files that ran before it.
+              EnumerationTest, the success case — it gave its address as a header, so the address was not used; now it is
+              used, and the test also asks that the sign-in succeeded.
+PROVEN:       Each one red first: the draw fixed to the counted address; the Widget folder run before FormPublishTest (19
+              instead of 2); the sign-in files run one after the other within a minute (8 red). Then green in the same order.
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak), in parts, on extra test machines:
+              4,193 run, the same number as listed: 4,179 passed, 12 skipped, 2 failed (StackSmokeTest: they need the full
+              stack, and are green there).
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17. No gate file changed.
+              Not run here: the browser battery (no page changed) and the 3 soak tests.
+              No assertion was removed or made weaker; one was added (EnumerationTest).
+NOT DONE:     MembershipTransitionTest and SmsCredentialWriteOnlyTest use helpers from other folders: they are red when
+              tests/Security is run alone, and green in the full suite. Not changed here.
+BLOCKERS:     none.
+RISKS:        none known.
+NEXT SESSION: decided by the lead session.
+```
+
 ## REPAIR — A GATEWAY'S MESSAGE IS SPENT WHEN IT IS TAKEN (2026-12-30; Doc 02 FR-24, Doc 14 FR-13/FR-15; ADR 0049; not a document close-out)
 
 **Now**

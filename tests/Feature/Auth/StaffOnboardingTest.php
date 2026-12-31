@@ -62,7 +62,7 @@ function onboardingTokens(string $email): array
 function onboardingSetPassword(string $token, string $password): void
 {
     onboardingFreshClient();
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])
         ->postJson('https://localhost/invitation', ['token' => $token, 'password' => $password, 'password_confirmation' => $password])
         ->assertOk()->assertExactJson(['status' => 'password_set']);
     onboardingFreshClient();
@@ -70,7 +70,7 @@ function onboardingSetPassword(string $token, string $password): void
 
 function onboardingLogin(string $email, string $password): Illuminate\Testing\TestResponse
 {
-    return test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
+    return test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])
         ->postJson('https://localhost/login', ['email' => $email, 'password' => $password]);
 }
 
