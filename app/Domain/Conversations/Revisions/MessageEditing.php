@@ -5,10 +5,18 @@ declare(strict_types=1);
 namespace App\Domain\Conversations\Revisions;
 
 use App\Domain\Conversations\Adapters\AdapterRegistry;
+use App\Domain\Conversations\Adapters\CarriesFiles;
+use App\Domain\Conversations\Adapters\ChannelAdapter;
 use App\Domain\Conversations\Adapters\ChannelContext;
 use App\Domain\Conversations\Adapters\DeliverablePayload;
+use App\Domain\Conversations\Adapters\DeliveryFailureReason;
+use App\Domain\Conversations\Adapters\SendResult;
+use App\Domain\Conversations\Adapters\SendState;
+use App\Domain\Conversations\Adapters\SplitsLongText;
 use App\Domain\Conversations\Adapters\SupportsDelete;
 use App\Domain\Conversations\Adapters\SupportsEdit;
+use App\Domain\Conversations\Outbound\MessagePayload;
+use App\Domain\Conversations\Storage\MessageRepository;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\MessageRevision;
@@ -16,8 +24,7 @@ use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
-use App\Support\Rbac\CapabilityMapProvider;
-use DomainException;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -35,15 +42,9 @@ use Illuminate\Support\Str;
  * IS the edit (the messages migration recorded this). Deletes have no fake-
  * channel raw shape; Doc 05 maps Telegram's reality onto customerDeleted().
  *
- * Staff side: capability-gated through the extension interfaces — a channel
- * without supports_edit simply has no staff-edit path (FR-22's "only where
- * capability supports it"); deletes are additionally gated by the seeded
- * `telegram.message.delete` permission through the Doc 03 verdict provider
- * (the KEY is wired here; Telegram's semantics are Doc 05's).
- *
- * FR-23 is absolute: AI messages are never edited post-send — corrections are
- * new messages (Doc 09's honesty rule). The refusal lives HERE, before any
- * capability or permission question.
+ * Staff side: {@see RevisionRules} says who may change what and how long — capability, the
+ * seeded `telegram.message.delete` permission, and FR-23, which is absolute: AI messages are
+ * never edited post-send, corrections are new messages (Doc 09's honesty rule).
  */
 final class MessageEditing
 {
@@ -51,7 +52,7 @@ final class MessageEditing
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
         private readonly AdapterRegistry $registry,
-        private readonly CapabilityMapProvider $verdicts,
+        private readonly RevisionRules $rules,
     ) {}
 
     /**
@@ -145,83 +146,119 @@ final class MessageEditing
         });
     }
 
-    /** FR-22/FR-23: staff-side outbound edit, capability-gated. */
+    /**
+     * FR-22/FR-23: staff-side outbound edit. RevisionRules decides who, what and how long; the channel has the
+     * last word. The row changes only when the channel said yes: what an agent reads is what the customer has.
+     *
+     * @throws RevisionRefused
+     */
     public function staffEdit(Message $message, User $actor, string $newBody): Message
     {
-        $this->refuseAiAuthor($message);
+        return $this->byStaff($message, $actor, 'edit', function (Message $current, Conversation $conversation) use ($actor, $newBody): void {
+            if ($current->body === $newBody) {
+                return; // C-09: the same edit twice is one edit
+            }
 
-        if ($message->direction !== 'out' || $message->delivery_state !== 'sent') {
-            throw new DomainException('staff edit applies to SENT outbound messages (FR-22); pre-send content changes are composes, not edits.');
-        }
+            $adapter = $this->registry->adapter($conversation->channel);
+            $payload = MessagePayload::of((clone $current)->forceFill(['body' => $newBody]));
+            if (! $adapter instanceof SupportsEdit || $payload === null) {
+                throw new RevisionRefused(RevisionRefused::CHANNEL_CANNOT);
+            }
+            if (! $this->fits($adapter, $payload)) {
+                throw new RevisionRefused(RevisionRefused::TOO_LONG);
+            }
 
-        $conversation = Conversation::query()->findOrFail($message->conversation_id);
-        $adapter = $this->registry->adapter($conversation->channel);
+            $this->writeRevision($current, 'edit', 'staff', $actor->identifier());
+            Message::query()->whereKey($current->identifier())->update(['body' => $newBody, 'edited_at' => DB::raw('now()')]);
+            $this->emit($current, 'message.edited', 'conversation.message_edited', AuditActor::Staff, $actor->identifier());
 
-        if (! $adapter->capabilities()->supportsEdit || ! $adapter instanceof SupportsEdit) {
-            throw new DomainException('this channel cannot edit sent messages (capability off) — FR-22 edits exist only where the channel allows them.');
-        }
-
-        return DB::transaction(function () use ($message, $actor, $newBody, $conversation, $adapter): Message {
-            $this->writeRevision($message, 'edit', 'staff', $actor->identifier());
-
-            Message::query()->whereKey($message->identifier())
-                ->update(['body' => $newBody, 'edited_at' => DB::raw('now()')]);
-            $message->refresh();
-
-            $adapter->editMessage(
+            $this->mustWork($adapter->editMessage(
                 $conversation->external_chat_id,
-                (string) $message->external_message_id,
-                DeliverablePayload::text($newBody),
+                (string) $current->external_message_id,
+                $payload,
                 ChannelContext::for($conversation),
-            );
-
-            $this->emit($message, 'message.edited', 'conversation.message_edited', AuditActor::Staff, $actor->identifier());
-
-            return $message;
+            ));
         });
     }
 
-    /** FR-22: staff-side delete — capability AND telegram.message.delete gated. */
+    /**
+     * FR-22: staff-side delete, for the customer too — capability AND telegram.message.delete gated.
+     *
+     * @throws RevisionRefused
+     */
     public function staffDelete(Message $message, User $actor): Message
     {
-        $this->refuseAiAuthor($message);
+        return $this->byStaff($message, $actor, 'delete', function (Message $current, Conversation $conversation) use ($actor): void {
+            $adapter = $this->registry->adapter($conversation->channel);
+            if (! $adapter instanceof SupportsDelete) {
+                throw new RevisionRefused(RevisionRefused::CHANNEL_CANNOT);
+            }
 
-        if (! $this->verdicts->verdictFor($actor, 'telegram.message.delete')->allowed) {
-            throw new DomainException('telegram.message.delete is required to delete a sent message (FR-22, Doc 03 catalog).');
-        }
+            $this->writeRevision($current, 'delete', 'staff', $actor->identifier());
+            Message::query()->whereKey($current->identifier())->update(['deleted_at' => DB::raw('now()')]);
+            $this->emit($current, 'message.deleted', 'conversation.message_deleted', AuditActor::Staff, $actor->identifier());
 
-        $conversation = Conversation::query()->findOrFail($message->conversation_id);
-        $adapter = $this->registry->adapter($conversation->channel);
-
-        if (! $adapter->capabilities()->supportsDelete || ! $adapter instanceof SupportsDelete) {
-            throw new DomainException('this channel cannot delete sent messages (capability off).');
-        }
-
-        return DB::transaction(function () use ($message, $actor, $conversation, $adapter): Message {
-            $this->writeRevision($message, 'delete', 'staff', $actor->identifier());
-
-            Message::query()->whereKey($message->identifier())
-                ->update(['deleted_at' => DB::raw('now()')]);
-            $message->refresh();
-
-            $adapter->deleteMessage(
+            $this->mustWork($adapter->deleteMessage(
                 $conversation->external_chat_id,
-                (string) $message->external_message_id,
+                (string) $current->external_message_id,
                 ChannelContext::for($conversation),
-            );
-
-            $this->emit($message, 'message.deleted', 'conversation.message_deleted', AuditActor::Staff, $actor->identifier());
-
-            return $message;
+            ));
         });
     }
 
-    /** FR-23: corrections to AI messages are NEW messages, never edits. */
-    private function refuseAiAuthor(Message $message): void
+    /**
+     * One change of one message at a time, all of it or nothing: the row is locked, the channel is asked last,
+     * and its "no" takes back what was written here.
+     *
+     * @param  'edit'|'delete'  $what
+     * @param  Closure(Message, Conversation): void  $change
+     */
+    private function byStaff(Message $message, User $actor, string $what, Closure $change): Message
     {
-        if ($message->author_type === 'ai') {
-            throw new DomainException('AI messages are never edited or deleted post-send (FR-23, Doc 09 honesty rule) — send a correction instead.');
+        return DB::transaction(function () use ($message, $actor, $what, $change): Message {
+            $current = Message::query()->whereKey($message->identifier())->lockForUpdate()->firstOrFail();
+            $conversation = Conversation::query()->findOrFail($current->conversation_id);
+
+            if ($what === 'delete' && $current->deleted_at !== null) {
+                return $message->refresh(); // C-09: gone already
+            }
+            $rule = $this->rules->of($conversation, $actor, [$current->identifier()])[$current->identifier()] ?? throw new RevisionRefused(RevisionRefused::CHANNEL_CANNOT);
+            $refused = $rule[$what];
+            if ($refused !== null) {
+                throw new RevisionRefused($refused);
+            }
+            if ($current->external_message_id === null) {
+                throw new RevisionRefused(RevisionRefused::NOT_SENT); // the channel gave it no number to name it by
+            }
+
+            $change($current, $conversation);
+
+            return $message->refresh();
+        });
+    }
+
+    private function fits(ChannelAdapter $adapter, DeliverablePayload $payload): bool
+    {
+        $body = (string) $payload->body;
+
+        return strlen($body) <= MessageRepository::MAX_BODY_BYTES && match (true) {
+            $payload->media !== [] && $adapter instanceof CarriesFiles => $adapter->captionFits($body),
+            $payload->media === [] && $adapter instanceof SplitsLongText => count($adapter->splitText($body, 'en')) === 1,
+            default => mb_strlen($body) <= $adapter->capabilities()->maxText,
+        };
+    }
+
+    private function mustWork(SendResult $result): void
+    {
+        if ($result->state === SendState::Sent) {
+            return;
         }
+
+        throw new RevisionRefused(match ($result->error?->reason) {
+            DeliveryFailureReason::NetworkError, DeliveryFailureReason::ChannelUnavailable, DeliveryFailureReason::DeliveryUnknown,
+            DeliveryFailureReason::RateLimited, DeliveryFailureReason::CredentialsUnavailable => RevisionRefused::NO_ANSWER,
+            default => RevisionRefused::CHANNEL_REFUSED,
+        });
     }
 
     private function writeRevision(Message $message, string $kind, string $source, ?string $actorId): void
