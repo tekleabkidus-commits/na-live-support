@@ -340,7 +340,7 @@ final class EventCatalog
             // maps to messaging.fail.* guidance — a stable identifier, not text.
             'payload' => ['tenant_id', 'message_id', 'conversation_id', 'reason'],
             'producers' => ['Doc04/DeliveryStateMachine'],
-            'consumers' => ['Doc07/Realtime', 'Doc15/Reporting', 'Doc18/Alerting', 'Doc07/ListProjector'],
+            'consumers' => ['Doc07/Realtime', 'Doc15/Reporting', 'Doc18/Alerting', 'Doc07/ListProjector', 'Doc05/WindowCalibration'],
             'description' => 'A send reached failed_final — non-retryable class immediately, or the FR-13 backoff exhausted (×5). Retryable interim failures are event-silent by design.',
         ],
         'message.canceled' => [
@@ -381,7 +381,7 @@ final class EventCatalog
         'telegram.window.expired' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'conversation_id', 'expires_at'],
-            'producers' => ['Doc05/WindowSweep'],
+            'producers' => ['Doc05/WindowSweep', 'Doc05/WindowCalibration'],
             'consumers' => ['Doc07/Inbox', 'Doc12/Automation'],
             'description' => 'FR-22: the reply window closed. The composer disables (Doc 07); a customer message reopens it (FR-24).',
         ],

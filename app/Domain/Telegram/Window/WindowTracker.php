@@ -55,13 +55,14 @@ final class WindowTracker
         // The expiry is DB-derived: the message's own created_at + interval,
         // computed and written in ONE statement so the app never supplies a
         // wall-clock value. telegram_date is never read here.
+        // BR-05: LEAST passes over NULL, so an account that Telegram never cut short has the setting alone.
         $row = DB::selectOne(
-            'UPDATE conversations c
-                SET reply_window_expires_at = m.created_at + (? * interval \'1 hour\'),
+            sprintf('UPDATE conversations c
+                SET reply_window_expires_at = m.created_at + LEAST(? * interval \'1 hour\', %s * interval \'1 second\'),
                     reply_window_state = \'open\'
                FROM messages m
               WHERE m.id = ? AND c.id = ?
-          RETURNING c.reply_window_expires_at AS expiry',
+          RETURNING c.reply_window_expires_at AS expiry', WindowObservations::LIMIT_SQL),
             [$windowHours, $messageId, $conversationId],
         );
 

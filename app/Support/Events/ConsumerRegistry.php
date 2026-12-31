@@ -227,7 +227,8 @@ final class ConsumerRegistry
         //    mark) and queued (a reply sent again, or a newer one, takes the mark off) and canceled (brings it back).
         'message.queued' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'message.delivered' => [ConversationSignalConsumer::class],
-        'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
+        // Doc 05 FR-21/EC-14: a reply that Telegram refused for a closed window teaches the account's real window.
+        'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class, \App\Jobs\Telegram\WindowCalibrationConsumer::class],
         'message.canceled' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'message.edited' => [ConversationSignalConsumer::class],
         'message.deleted' => [ConversationSignalConsumer::class],

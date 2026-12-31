@@ -11,12 +11,15 @@ namespace App\Domain\Conversations\Adapters;
  * so the pair can never disagree. `retryAfterSeconds` is the waiting time
  * the channel asked for; the next try waits at least that long (Doc 05 FR-18). Zero means
  * that our own pacing refused and the channel was not asked: no attempt was used (FR-16).
+ * `foreseen` is true when the adapter worked the reason out itself and the channel did not say it
+ * (Doc 05 EC-08), so nothing about the channel can be learned from it (Doc 05 FR-21).
  */
 final class AdapterError
 {
     public function __construct(
         public readonly DeliveryFailureReason $reason,
         public readonly ?int $retryAfterSeconds = null,
+        public readonly bool $foreseen = false,
     ) {}
 
     public function retryable(): bool

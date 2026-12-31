@@ -696,7 +696,7 @@ A send reached failed_final — non-retryable class immediately, or the FR-13 ba
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`, `reason`
 - **Producers:** Doc04/DeliveryStateMachine
-- **Consumers:** Doc07/Realtime, Doc15/Reporting, Doc18/Alerting, Doc07/ListProjector
+- **Consumers:** Doc07/Realtime, Doc15/Reporting, Doc18/Alerting, Doc07/ListProjector, Doc05/WindowCalibration
 
 ## `message.queued`
 
@@ -1253,7 +1253,7 @@ FR-22: the reply window closed. The composer disables (Doc 07); a customer messa
 
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `conversation_id`, `expires_at`
-- **Producers:** Doc05/WindowSweep
+- **Producers:** Doc05/WindowSweep, Doc05/WindowCalibration
 - **Consumers:** Doc07/Inbox, Doc12/Automation
 
 ## `telegram.window.reopened`

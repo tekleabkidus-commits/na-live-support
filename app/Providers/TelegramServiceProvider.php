@@ -45,6 +45,14 @@ final class TelegramServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // BR-05: the window may be made shorter and never longer than Telegram has been seen to allow.
+        \App\Support\Settings\SettingsRepository::registerWriteGuard('telegram.business.window_hours', function (mixed $hours): void {
+            $most = app(\App\Domain\Telegram\Window\WindowObservations::class)->mostHours();
+            if ($most !== null && is_int($hours) && $hours > $most) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['value' => __('telegram.error.window_learned', ['hours' => $most])]);
+            }
+        });
+
         // The FIRST REAL channel registration (T-01/T-02): one adapter for
         // channel 'telegram' on the constitutional telegram-in/out families.
         // Channel-level capability envelope per T-01; per-conversation

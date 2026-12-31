@@ -40,6 +40,7 @@ use App\Jobs\Sms\Consumers\TicketClosedSms;
 use App\Jobs\Sms\Consumers\TicketCreatedSms;
 use App\Jobs\Sms\Consumers\TicketResolvedSms;
 use App\Jobs\Telegram\RouteTelegramUpdate;
+use App\Jobs\Telegram\WindowCalibrationConsumer;
 use App\Jobs\Telegram\WindowReopenConsumer;
 use App\Jobs\Tickets\TicketReopenConsumer;
 use App\Jobs\Webchat\ChannelHealthConsumer;
@@ -70,6 +71,7 @@ final class SafeToRunAgain
         BlockingCascadeConsumer::class => 'One transaction under a lock for each customer: all of it happened, or nothing.',
         CustomerFieldSeederConsumer::class => 'Each field is made complete in one transaction, and one that is there is skipped.',
         ConversationSignalConsumer::class => 'It stores nothing; the signal says only "read again".',
+        WindowCalibrationConsumer::class => 'What was observed, the closed chat and the event are one transaction, with one row for each refused message.',
         MediaStatePush::class => 'It stores nothing; the signal says only "read again".',
         RgFlagSmsSuppression::class => 'Each held row changes together with its event; a second run takes those that are still held.',
         SuppressionSetSms::class => 'Each held row changes together with its event; a second run takes those that are still held.',
