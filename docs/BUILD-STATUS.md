@@ -1598,6 +1598,13 @@ has no PHP `zip`; gates 17 of 17. The two browser files: 25 passed, 1 failed on 
   are not at their end. A Telegram file reference that is no longer valid ends as `failed`. The small preview picture
   has no such sweep; the picture itself is there.
 
+## TESTS — TEST COMPANIES GET NAMES THAT CANNOT MEET (2026-12-31; tests only)
+
+`TenantFactory` drew six letters from Faker, whose memory of used names ends with every test, while some tests leave companies in the
+database for the rest of the run (0 to 20 counted during one run). Now 16 letters and digits from the system's own random source, which
+no pinned seed changes. **Proven:** `TenantFactoryTest`, red on the old factory with the same name twice. Joined with "A CUSTOMER'S FILE
+THAT WAITS IS FETCHED AGAIN": whole server suite 4,277 listed = 4,265 passed + 12 skipped; gates 17 of 17.
+
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 
 In the conversation, a reply the system is still trying to send says "Retrying…" and has no button. A reply that failed for good says
