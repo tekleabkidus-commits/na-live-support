@@ -960,8 +960,8 @@ red on the code before, green now.
   when the agent only looks at it in Note; the saved draft; this tab's memory; the other tab. What was written on a new
   line below it stays, as the reply or the note it was.
 - **A note does not go along into the reply box** (N-04): when Reply is pressed while a note is on its way, the reply box
-  starts without its words, and a note that fails waits on the list as a note. When a text that was saved as a reply draft is
-  added as a note, its words leave the reply draft, a save that is still on its way and the reply box of the other tab
+  starts without its words, and a note that fails is in the note box again: a reply never waits behind it. When a text
+  that was saved as a reply draft is added as a note, its words leave the reply draft, a save that is still on its way and the reply box of the other tab
   **from the press on**, whenever the answer comes. Without an answer it is a note again, never a reply.
 - A reply that is only looked at in Note when the agent leaves the chat stays a reply.
 - When a saved reply has come into the box above words that are being typed, Send sends nothing for one second: the agent
@@ -976,7 +976,7 @@ red on the code before, green now.
   chosen line stays chosen when lines come in above it.
 
 **Proven** — `tests/Browser/inbox-sent-text-leaves.spec.ts` (101), `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, five in
-`inbox-waiting-sends.spec.ts`, seven in `ComposerEndpointTest`.
+`inbox-waiting-sends.spec.ts`, eight in `ComposerEndpointTest`.
 
 **Open** — the browser's question stays for a long note of a chat that the agent can no longer open; it ends with "Leave". The
 search (Ctrl+K) still opens behind some windows (merge, split, confirm), and when it is closed with Escape the keyboard does not

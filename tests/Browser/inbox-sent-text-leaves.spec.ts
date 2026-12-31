@@ -1647,19 +1647,19 @@ for (const end of ['is saved', 'fails', 'is refused'] as const) {
         const [note, reply] = [`INTERNAL ${end} ${RUN}`, ` for the customer ${end} ${RUN}`];
         let answer = (): void => undefined;
         const held = new Promise<void>((resolve) => (answer = resolve));
-        const notes: string[] = [];
+        const notes: { body: string; idempotency_key: string }[] = [];
         const replies: string[] = [];
         await page.route(/\/inbox\/thread\/[^/]+\/(reply|note)$/, async (route) => {
-            const { body } = route.request().postDataJSON() as { body: string };
-            if (route.request().url().endsWith('/reply')) replies.push(body);
-            else notes.push(body);
-            if (notes.length === 1 && replies.length === 0) {
-                await held;
-                if (end === 'fails') return problem(route, 503, 'server_error');
+            const asked = route.request().postDataJSON() as (typeof notes)[number];
+            if (route.request().url().endsWith('/reply')) {
+                replies.push(asked.body);
+                return route.fallback();
             }
-            if (end === 'is refused' && replies.length === 0) {
-                return problem(route, 403, 'forbidden');
-            }
+            notes.push(asked);
+            if (notes.length > 1) return route.fallback();
+            await held;
+            if (end === 'fails') return problem(route, 503, 'server_error');
+            if (end === 'is refused') return problem(route, 403, 'forbidden');
             await route.fallback();
         });
         await mode(page, 'note');
@@ -1674,21 +1674,23 @@ for (const end of ['is saved', 'fails', 'is refused'] as const) {
         await page.waitForTimeout(1_500);
         expect((await input(page).inputValue()).trim()).toBe(reply.trim());
         expect(drafts.filter((one) => one?.includes('INTERNAL'))).toEqual([]);
-        if (end === 'is refused') {
-            // It is kept as the note it is, with the reason.
-            await expect(page.getByTestId('flush-failure-banner')).toHaveCount(1);
-        } else {
-            await expect(page.locator('[data-message]', { hasText: note })).toHaveCount(1);
-        }
+        await expect(page.getByTestId('send-failed-line')).toHaveCount(end === 'is saved' ? 0 : 1);
+        // The reply does not wait for the note.
         await pressSend(page);
         await expect.poll(() => replies.map((one) => one.trim())).toEqual([reply.trim()]);
-        if (end === 'is refused') {
-            await expect(input(page)).toHaveValue('');
-            await page.getByTestId('flush-failure-restore').click();
-            await inNoteMode(page);
+        await expect(input(page)).toHaveValue('');
+        if (end !== 'is saved') {
+            // It is a note again, and added once more it is the same note.
+            await mode(page, 'note');
             await expect(input(page)).toHaveValue(note);
-            await input(page).fill('');
+            await page.waitForTimeout(1_100);
+            await pressSend(page);
+            await expect.poll(() => notes.length).toBe(2);
+            expect(notes[1]).toMatchObject(notes[0] as Record<string, unknown>);
+            await expect(input(page)).toHaveValue('');
         }
+        await expect(page.locator('[data-message]', { hasText: note })).toHaveCount(1);
+        await mode(page, 'reply');
         await clean(page, conversation);
     });
 }

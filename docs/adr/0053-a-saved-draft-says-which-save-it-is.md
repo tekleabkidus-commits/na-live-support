@@ -35,7 +35,8 @@ Three nullable columns on `message_drafts`:
   them stays. A draft that names no key, or another one, is never cut, also when it begins with the same words: that is
   a text the agent wrote anew.
 - A save that names a reply which has arrived already is stored without that reply's words. The key of an internal note
-  that has been stored works the same way: its words are no reply draft (N-04).
+  that has been stored works the same way: its words are no reply draft (N-04). With `only_clear` such a save takes a
+  sent text away and stores nothing, also when the server does not know the key.
 - A save without the numbers is treated as before: it is never refused, and it wins as the last writer. So a page
   that was loaded before the change goes on working, and so does the program of before with the new columns in the table.
 

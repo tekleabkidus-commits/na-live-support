@@ -1300,6 +1300,17 @@ it('N-04/BR-02: a draft save that arrives after the internal NOTE with its words
     }
 });
 
+it('Doc 04 FR-20: a page that only takes a sent text out of its draft stores nothing, also when the server does not know that text', function (): void {
+    [, , $conversation, , $actor] = composerScene();
+    $door = 'https://localhost/inbox/thread/'.$conversation->identifier().'/draft';
+
+    foreach ([null, 'Something else.'] as $row) {
+        $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $row])->assertOk();
+        $this->actingAs($actor, 'staff')->patchJson($door, ['body' => 'Not known here.', 'unless_sent' => 'fixture-key-nowhere', 'only_clear' => true])->assertOk();
+        expect(composerDraft($this, $actor, $conversation))->toBe($row);
+    }
+});
+
 it('FR-29 ruling D: "the earlier text arrived" is said only for a reply that was SENT — one still in the queue is pushed again and reported as waiting, a failed one is not reported', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
     Illuminate\Support\Facades\Queue::fake();

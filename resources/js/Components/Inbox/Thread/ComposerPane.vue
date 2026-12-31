@@ -501,8 +501,8 @@ watch([mode, body], ([now, text], [was, before]) => {
 });
 /**
  * Reply is pressed while a note is on its way: the note does not go along into the reply box
- * (N-04), whatever stands behind it. What the agent wrote after it does. A note that fails waits
- * on the list, as a note.
+ * (N-04), whatever stands behind it. What the agent wrote after it does. A note that fails is
+ * there again when Note is pressed.
  */
 function noteStaysBehind(note: Flight, text: string): string {
     if (!note.intact && !continues(note.text, text)) return text; // another text, begun after it
@@ -736,7 +736,13 @@ async function dropSentDraft(
             Accept: 'application/json',
             'X-XSRF-TOKEN': xsrf(),
         },
-        body: JSON.stringify({ body: text, ...sender(), unless_sent: key, stale_draft: stale }),
+        body: JSON.stringify({
+            body: text,
+            ...sender(),
+            unless_sent: key,
+            stale_draft: stale,
+            only_clear: true,
+        }),
     }).catch(() => null);
     if (response?.ok !== true) return;
     if (draftStored !== null && text.startsWith(draftStored)) draftStored = null;
@@ -1055,6 +1061,8 @@ function composed(): void {
 function boxFree(): Promise<void> {
     return when(() => !composing.value);
 }
+/** The note that was not saved while the box was in Reply: added once more, it is the same note. */
+let failedNote: { text: string; series: ReturnType<typeof seriesFor> } | null = null;
 /** Into a note box only (N-04). */
 async function bringNoteBack(): Promise<void> {
     if (leftNote(props.conversationId) === null) return;
@@ -1067,6 +1075,11 @@ async function bringNoteBack(): Promise<void> {
     if (restored !== null && body.value === restored && restored.endsWith(`\n${note}`))
         putBack(note);
     else putAbove(note);
+    if (failedNote !== null && body.value === failedNote.text) {
+        const series = { ...failedNote.series, ended: false };
+        adoptSeries(currentUserId(), props.conversationId, series);
+    }
+    failedNote = null;
     noteBack.value = true;
 }
 /** Which reply draft the server holds. False: no answer. One question at a time. */
@@ -1560,15 +1573,7 @@ async function send(
     };
     /** The box holds something else by now: the list takes this one, and what follows it stays. */
     const toTheList = async (): Promise<boolean> => {
-        if ((await queueSend(waiting).catch(() => null)) === null) {
-            if (flight.away === true) {
-                // Nowhere to keep it: this tab does, for the note box.
-                leaveNote(props.conversationId, joined(text, leftNote(props.conversationId) ?? ''));
-                flight.away = false;
-                if (mode.value === 'note') void bringNoteBack();
-            }
-            return false;
-        }
+        if ((await queueSend(waiting)) === null) return false;
         if (sendMode === 'reply') {
             out.push(flight);
             serverLetGo(text, null, flight.reply);
@@ -1581,12 +1586,19 @@ async function send(
         void flushQueue();
         return true;
     };
-    /** The reply is behind a note, or the note is out of the box: nothing in it could be sent again. */
-    const outOfBox = (): boolean =>
-        flight.away === true ||
-        (sendMode === 'reply' &&
-            mode.value === 'note' &&
-            !(writtenAs === 'reply' && without(body.value, text) !== null));
+    /** The reply is behind a note: nothing in the box could be sent again. */
+    const behindNote = (): boolean =>
+        sendMode === 'reply' &&
+        mode.value === 'note' &&
+        !(writtenAs === 'reply' && without(body.value, text) !== null);
+    /** The note is not saved, and Reply was pressed meanwhile: it waits in the note box (N-04). */
+    const noteAgain = (): void => {
+        if (flight.away !== true) return;
+        flight.away = false;
+        failedNote = { text, series };
+        leaveNote(props.conversationId, joined(text, leftNote(props.conversationId) ?? ''));
+        if (mode.value === 'note') void bringNoteBack();
+    };
     const limit = new AbortController();
     const limitTimer = setTimeout(() => limit.abort(), sendTimeout());
     // The key belongs to this exact text (lib/sendSeries.ts): the same text sent again
@@ -1760,7 +1772,8 @@ async function send(
         }
         // Anything else: the text and its key stay, and the agent is told. The same text
         // sent again is the same send.
-        if (outOfBox() && (await toTheList())) return;
+        noteAgain();
+        if (behindNote() && (await toTheList())) return;
         sendFailure.value = failure;
     } catch {
         // No answer at all (or none in time). The text and its key stay: the next press —
@@ -1771,7 +1784,8 @@ async function send(
             await handOver({ kind: 'temporary', reason: '', unanswered: sendMode }).catch(
                 () => undefined,
             );
-        } else if (!outOfBox() || !(await toTheList().catch(() => false))) {
+        } else if (!behindNote() || !(await toTheList().catch(() => false))) {
+            noteAgain();
             sendFailure.value = { kind: 'temporary', reason: '', unanswered: sendMode };
         }
     } finally {

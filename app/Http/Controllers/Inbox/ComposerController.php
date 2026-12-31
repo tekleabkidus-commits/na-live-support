@@ -576,7 +576,7 @@ final class ComposerController extends Controller
     /** FR-22 drafts: LWW with the Doc 04 EC-06 conflict signal. */
     public function draft(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string|null, expected_updated_at?: string|null, queued_by?: string, unless_sent?: string, stale_draft?: string|null, sent_text?: string, writer?: string, writer_seq?: int|string} $input */
+        /** @var array{body: string|null, expected_updated_at?: string|null, queued_by?: string, unless_sent?: string, stale_draft?: string|null, sent_text?: string, only_clear?: bool, writer?: string, writer_seq?: int|string} $input */
         $input = $request->validate([
             'body' => ['present', 'nullable', 'string', 'max:16384'],
             'expected_updated_at' => ['sometimes', 'nullable', 'string', 'max:64'],
@@ -588,6 +588,8 @@ final class ComposerController extends Controller
             'stale_draft' => ['sometimes', 'nullable', 'string', 'max:16384'],
             // The text goes on below that reply: these are the reply's own words, at its beginning.
             'sent_text' => ['sometimes', 'string', 'max:16384'],
+            // The page only takes a sent text away: nothing is stored, whatever is known of it.
+            'only_clear' => ['sometimes', 'boolean'],
             // Which page saves, and its how-manieth save this is: a later one is not undone.
             'writer' => ['required_with:writer_seq', 'string', 'max:64'],
             'writer_seq' => ['required_with:writer', 'integer', 'min:1'],
@@ -630,6 +632,10 @@ final class ComposerController extends Controller
                 $this->drafts->clearSent($user, $conversation, (string) $input['body'], $input['stale_draft'] ?? null);
 
                 return ['draft' => $this->drafts->for($user, $conversation), 'conflict' => false, 'sent' => true];
+            }
+
+            if (($input['only_clear'] ?? false) === true) {
+                return ['draft' => $this->drafts->for($user, $conversation), 'conflict' => false];
             }
 
             return $this->drafts->save($user, $conversation, $input['body'], $expected, $writer, $seq, $sentText === null ? null : $replyKey);
