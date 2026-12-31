@@ -219,6 +219,14 @@ $scenes = [
 
         return ['answered' => (bool) $answered, 'error' => $error, 'seconds' => (hrtime(true) - $began) / 1e9];
     },
+    // Writes more into its log than a pipe that nobody reads can hold.
+    'talks' => static function (): array {
+        for ($i = 0; $i < 300; $i++) {
+            Illuminate\Support\Facades\Log::error(str_repeat('fixture ', 128));
+        }
+
+        return [];
+    },
     // Slow enough that several of them at once meet several workers.
     'slow-hello' => static function (): array {
         DB::connection('pgsql')->select('SELECT pg_sleep(0.2)');
