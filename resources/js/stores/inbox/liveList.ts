@@ -38,6 +38,16 @@ export type Delta = {
     patch?: Record<string, unknown>;
 };
 
+/** One question for the list, and what the page knew when it asked. */
+export type Question = {
+    number: number;
+    /** View, sort and filters. */
+    about: string;
+    changes: number;
+    list: number;
+    pages: number;
+};
+
 export const RESORT_BATCH_MS = 5000;
 
 export const useLiveList = defineStore('inbox-live-list', {
@@ -55,8 +65,28 @@ export const useLiveList = defineStore('inbox-live-list', {
         // older than a live change is recognised, row by row, and does not undo it.
         changes: 0,
         changedAt: {} as Record<string, number>,
+        // The same for each field a live change named. What it never names is this reader's own
+        // (unread, draft): only an answer knows that.
+        toldAt: {} as Record<string, Record<string, number>>,
+        // The age of the row in the answer that gave each row what only an answer knows.
+        filledAt: {} as Record<string, string>,
+        // The place where the loaded part ends, when there is more after it.
+        end: null as number | null,
+        // Several questions can be under way at once, and their answers arrive in any order:
+        // the last one asked, the newest one answered; the one this list was begun with, what
+        // it was about ('' = the list was emptied), and how many pages were added since.
+        asked: 0,
+        answered: 0,
+        begun: 0,
+        about: '',
+        pages: 0,
+        // The age of each row this view has heard of, also of one that left it: the moment the
+        // database wrote it, in its own text (UTC), which sorts as the moments do.
+        ages: {} as Record<string, string>,
         // Rows whose move, entry or exit waits for the batch: nothing may drop that change.
         waiting: {} as Record<string, boolean>,
+        // Waiting rows that are not in the server's newer answer: they go with the batch.
+        absent: {} as Record<string, boolean>,
         // The server's answer disagreed about a waiting row: ask again once the batch landed.
         doubted: false,
         askAgainTick: 0,
@@ -95,21 +125,107 @@ export const useLiveList = defineStore('inbox-live-list', {
     },
 
     actions: {
+        ask(about: string): Question {
+            return {
+                number: ++this.asked,
+                about,
+                changes: this.changes,
+                list: this.begun,
+                pages: this.pages,
+            };
+        },
+
+        /** A newer question has its answer already: this one has nothing more to say. */
+        isLate(question: Question): boolean {
+            return question.number < this.answered;
+        },
+
+        /** Older than what this view already knows of the ticket? Without an age nobody can say. */
+        isOlder(id: string, age: unknown): boolean {
+            const known = this.ages[id];
+            return typeof age === 'string' && known !== undefined && age < known;
+        },
+
+        isYounger(id: string, age: unknown): boolean {
+            const known = this.ages[id];
+            return typeof age === 'string' && known !== undefined && age > known;
+        },
+
+        remember(id: string, age: unknown): void {
+            if (typeof age === 'string' && !this.isOlder(id, age)) {
+                this.ages[id] = age;
+            }
+        },
+
+        /** It left the view, and this answer is older than that. */
+        isGone(row: ListRow, question: Question): boolean {
+            const id = row.ticket_id;
+            return (
+                (this.rows[id] === undefined || id in this.leaving) &&
+                ((this.changedAt[id] ?? 0) > question.changes || this.isOlder(id, row.updated_at))
+            );
+        },
+
+        /**
+         * The row of an answer, with what this page knows better: the fields that a live change
+         * named after the question left. An answer older than what the question already knew, or than
+         * the last one gave, only fills gaps; a younger row is right as it stands.
+         */
+        newest(row: ListRow, question: Question): ListRow {
+            const id = row.ticket_id;
+            const mine = this.rows[id];
+            const filled = this.filledAt[id] ?? '';
+            const age = typeof row.updated_at === 'string' ? row.updated_at : filled;
+            if (age > filled) this.filledAt[id] = age;
+            if (mine === undefined || this.isYounger(id, age)) {
+                return row;
+            }
+            const heard = (this.changedAt[id] ?? 0) > question.changes;
+            if (age < filled || (!heard && this.isOlder(id, age))) {
+                return { ...row, ...mine };
+            }
+            const told = this.toldAt[id] ?? {};
+            const better = Object.entries(mine).filter(
+                ([field]) => (told[field] ?? 0) > question.changes,
+            );
+            return { ...row, ...Object.fromEntries(better) };
+        },
+
         hydrate(
             viewKey: string,
             rows: ListRow[],
             total: number,
             nextCursor: string | null,
             plain = false,
+            question?: Question,
         ): void {
+            // Emptied, no question: every answer still under way is older.
+            const from = question ?? this.ask('');
+            const { number, about } = from;
+            this.answered = this.begun = number;
+            this.about = about;
+            this.pages = 0;
+            if (viewKey === this.viewKey) {
+                // A live change younger than this answer: its row stays, or stays away.
+                rows = rows
+                    .filter((row) => !this.isGone(row, from))
+                    .map((row) => this.newest(row, from));
+            } else {
+                this.ages = {};
+                this.filledAt = {};
+            }
+            for (const row of rows) this.remember(row.ticket_id, row.updated_at);
             this.viewKey = viewKey;
             this.plain = plain;
             this.serverOrder = null;
             this.entering = {};
             this.leaving = {};
             this.changedAt = {};
+            this.toldAt = {};
             this.waiting = {};
+            this.absent = {};
             this.doubted = false;
+            this.endsWith(rows, nextCursor);
             this.rows = Object.fromEntries(rows.map((row) => [row.ticket_id, row]));
             this.order = rows.map((row) => row.ticket_id);
             this.total = total;
@@ -128,12 +244,29 @@ export const useLiveList = defineStore('inbox-live-list', {
             }
         },
 
-        appendPage(rows: ListRow[], nextCursor: string | null): void {
+        /** Its place was in THIS list, and the list still ends there. */
+        continues(question: Question, cursor: string): boolean {
+            return question.list === this.begun && this.nextCursor === cursor;
+        },
+
+        /** The next page says nothing about the rows before it: it is no newer answer to them. */
+        appendPage(rows: ListRow[], nextCursor: string | null, question: Question): void {
+            this.pages += 1;
+            this.endsWith(rows, nextCursor);
             for (const row of rows) {
+                const id = row.ticket_id;
+                if (this.isGone(row, question)) {
+                    continue; // taken out while the page was on its way
+                }
+                const newest = this.newest(row, question);
+                this.remember(id, row.updated_at);
+                // It left the loaded part, and here it is again.
+                delete this.leaving[id];
+                delete this.absent[id];
                 if (!(row.ticket_id in this.rows)) {
                     this.order.push(row.ticket_id);
                 }
-                this.rows[row.ticket_id] = row;
+                this.rows[row.ticket_id] = newest;
             }
             this.nextCursor = nextCursor;
         },
@@ -142,19 +275,32 @@ export const useLiveList = defineStore('inbox-live-list', {
          * A delta from the live feed. `refetch` = it cannot say everything about the row
          * (the reader's own unread count, or a row we never had — T-02's "full-row fetch
          * on cache miss"), so the page asks the server too.
+         *
+         * A change older than the row is passed over (T-02). Only the way OUT is always taken,
+         * however old it is (N-01): the server says whether the ticket came back since.
          */
         applyLive(delta: Delta): 'applied' | 'refetch' {
             const existing = this.rows[delta.id];
+            const older = this.isOlder(delta.id, delta.patch?.updated_at);
             if (delta.op === 'remove') {
                 this.applyDelta(delta);
+                return older ? 'refetch' : 'applied';
+            }
+            if (older) {
                 return 'applied';
             }
             if (existing) {
                 const activity = delta.patch?.last_activity_at;
                 const news = activity !== undefined && activity !== existing.last_activity_at;
-                delete this.leaving[delta.id];
+                const beyond = delta.sort_key !== undefined && !this.reaches(delta.sort_key);
+                // Back before the batch: what happened to it meanwhile, only the server can say.
+                const back = delta.id in this.leaving || delta.id in this.absent;
+                // Outside the loaded part it does not come back into it; it is on a later page.
+                if (!beyond) delete this.leaving[delta.id];
                 this.applyDelta({ ...delta, op: 'patch' });
-                return news ? 'refetch' : 'applied';
+                return news || beyond || back || existing.unread === undefined
+                    ? 'refetch'
+                    : 'applied';
             }
             if (typeof delta.patch?.conversation_id !== 'string') {
                 return 'refetch'; // not enough to draw a row that opens
@@ -167,12 +313,17 @@ export const useLiveList = defineStore('inbox-live-list', {
 
         /** Does this position fall inside the part of the list that is loaded? */
         reaches(sortKey: number): boolean {
-            const last = this.rows[this.order[this.order.length - 1] ?? ''];
-            if (this.nextCursor === null || last === undefined) {
+            if (this.end === null) {
                 return true;
             }
-            const end = Number(last.sort_key ?? 0);
-            return this.descendingViews().includes(this.viewKey) ? sortKey >= end : sortKey <= end;
+            return this.descendingViews().includes(this.viewKey)
+                ? sortKey >= this.end
+                : sortKey <= this.end;
+        },
+
+        endsWith(rows: ListRow[], nextCursor: string | null): void {
+            const last = rows[rows.length - 1];
+            this.end = nextCursor === null || !last ? null : Number(last.sort_key ?? 0);
         },
 
         /** T-03: a count is only ever the server's. */
@@ -186,7 +337,8 @@ export const useLiveList = defineStore('inbox-live-list', {
          * The server's own answer for the loaded part of the list, laid over it without a
          * jump: fields change now, rows enter, leave and move with FR-11's batch.
          *
-         * A live change NEWER than this answer wins (the question left before it happened).
+         * A live change NEWER than this answer wins (the question left before it happened), field
+         * by field: what the change did not name comes from the answer.
          * A change that still waits for its batch keeps its place until then, also against a
          * newer answer: the row was promised to the reader, and it moves once, not twice.
          */
@@ -195,38 +347,52 @@ export const useLiveList = defineStore('inbox-live-list', {
             rows: ListRow[],
             total: number,
             nextCursor: string | null,
-            asOf: number,
+            question: Question,
         ): void {
-            if (viewKey !== this.viewKey) {
+            if (viewKey !== this.viewKey || this.isLate(question)) {
                 return;
             }
+            this.answered = question.number;
             this.total = total;
             this.nextCursor = nextCursor;
+            this.endsWith(rows, nextCursor);
             const ids = rows.map((row) => row.ticket_id);
-            const newer = (id: string): boolean => (this.changedAt[id] ?? 0) > asOf;
+            const newer = (id: string): boolean => (this.changedAt[id] ?? 0) > question.changes;
             for (const row of rows) {
                 const id = row.ticket_id;
                 const known = this.rows[id];
-                if (newer(id)) {
+                if (this.isGone(row, question)) {
                     continue;
                 }
+                const newest = this.newest(row, question);
+                this.remember(id, row.updated_at);
+                delete this.absent[id];
                 if (known !== undefined && this.waiting[id]) {
-                    this.doubted ||= id in this.leaving || row.sort_key !== known.sort_key;
-                    this.rows[id] = { ...row, sort_key: known.sort_key };
+                    this.doubted ||= id in this.leaving || newest.sort_key !== known.sort_key;
+                    this.rows[id] = { ...newest, sort_key: known.sort_key };
                     continue;
                 }
                 if (known === undefined) {
                     this.entering[id] = true;
                 }
                 delete this.leaving[id];
-                this.rows[id] = row;
+                this.rows[id] = newest;
             }
             for (const id of Object.keys(this.rows)) {
-                if (ids.includes(id) || newer(id)) {
+                if (ids.includes(id)) {
+                    continue;
+                }
+                if (newer(id)) {
+                    // It stays for now. At the end of the loaded part a new question decides.
+                    const place = Number(this.rows[id]?.sort_key ?? 0);
+                    if (place === this.end || !this.reaches(place)) {
+                        this.doubted = true;
+                        this.queueResort();
+                    }
                     continue;
                 }
                 if (this.waiting[id]) {
-                    this.doubted ||= !(id in this.leaving);
+                    this.absent[id] = true;
                 } else {
                     this.leaving[id] = true;
                 }
@@ -242,6 +408,11 @@ export const useLiveList = defineStore('inbox-live-list', {
         applyDelta(delta: Delta): void {
             this.changes += 1;
             this.changedAt[delta.id] = this.changes;
+            const told = (this.toldAt[delta.id] ??= {});
+            for (const field of Object.keys(delta.patch ?? {})) told[field] = this.changes;
+            if (typeof delta.sort_key === 'number') told.sort_key = this.changes;
+            delete this.absent[delta.id];
+            this.remember(delta.id, delta.patch?.updated_at);
             const existing = this.rows[delta.id];
             if (delta.op === 'patch' && existing) {
                 Object.assign(existing, delta.patch ?? {});
@@ -299,7 +470,7 @@ export const useLiveList = defineStore('inbox-live-list', {
             if (!this.pendingResort) {
                 return;
             }
-            for (const id of Object.keys(this.leaving)) {
+            for (const id of Object.keys({ ...this.leaving, ...this.absent })) {
                 delete this.rows[id];
                 delete this.leaving[id];
             }
@@ -315,10 +486,11 @@ export const useLiveList = defineStore('inbox-live-list', {
                 if (scoreA !== scoreB) {
                     return descending ? scoreB - scoreA : scoreA - scoreB;
                 }
-                return a < b ? -1 : 1; // the R-23 lexical tiebreak, mirrored
+                return a < b === descending ? 1 : -1; // the R-23 lexical tiebreak, in the view's direction
             });
             this.order = currentIds;
             this.waiting = {};
+            this.absent = {};
             if (this.doubted) {
                 this.doubted = false;
                 this.askAgainTick += 1;

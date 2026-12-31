@@ -36,6 +36,9 @@ test.beforeAll(() => {
     artisan('db:seed', '--class=Database\\Seeders\\InboxBrowserSeeder', '--force');
     artisan('db:seed', '--class=Database\\Seeders\\AiBrowserSeeder', '--force');
 });
+// An answer can still be under way when a test ends; it belongs to no later one.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test.beforeEach(() => {
     artisan('auth:session-inspect', 'clear-throttle');
 });
