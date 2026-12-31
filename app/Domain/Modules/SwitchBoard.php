@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Modules;
 
+use App\Domain\Translations\Languages;
 use App\Support\Flags\FeatureRegistry;
 use App\Support\Flags\TenantFlagStore;
 use App\Support\Settings\LocalTime;
@@ -29,6 +30,7 @@ final class SwitchBoard
         private readonly ParkedWork $parked,
         private readonly TenantFlagStore $store,
         private readonly LocalTime $time,
+        private readonly Languages $languages,
     ) {}
 
     /** @return array<string, mixed> */
@@ -275,7 +277,7 @@ final class SwitchBoard
         $replace += ['count' => number_format($main), 'needed' => (string) count($this->catalog->dependents($module))];
         if ($short === 'translation') {
             $replace = [
-                'languages' => (string) ($f['languages'] ?? 0),
+                'languages' => implode(', ', array_map(static fn (string $code): string => (string) __('ref.language.'.$code), $this->languages->enabled())),
                 'missing' => trans_choice('flags.usage.translation_missing', (int) ($f['missing'] ?? 0), ['count' => number_format($f['missing'] ?? 0)]),
             ];
         }

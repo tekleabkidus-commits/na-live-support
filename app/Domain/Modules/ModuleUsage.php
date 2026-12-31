@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Modules;
 
+use App\Domain\Translations\Languages;
+use App\Domain\Translations\ShippedTexts;
 use App\Support\Tenancy\TenantContext;
 use App\Support\Values\Scalar;
 use Illuminate\Support\Facades\DB;
@@ -127,6 +129,9 @@ final class ModuleUsage
             'uploads.enabled' => static fn (): array => [
                 'per_day' => self::perDay(DB::table('messages')->whereIn('kind', ['photo', 'document', 'video', 'audio'])->whereRaw("created_at > clock_timestamp() - interval '7 days'")->count()),
                 'gb' => round(Scalar::number(DB::table('tenant_quota_usage')->where('quota', 'storage_gb')->orderByDesc('window_start')->value('used')) / 1073741824, 1),
+            ],
+            'translation.enabled' => static fn (): array => [
+                'missing' => array_sum(array_map(app(ShippedTexts::class)->missingIn(...), app(Languages::class)->enabled())),
             ],
             'surveys.enabled' => static fn (): array => [
                 'sent' => DB::table('surveys')->count(),
