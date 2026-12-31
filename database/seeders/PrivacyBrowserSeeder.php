@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -80,9 +81,10 @@ final class PrivacyBrowserSeeder extends Seeder
         $add('customer_identities', ['customer_id' => $customer, 'channel' => 'phone', 'external_user_id' => $phone, 'type' => 'phone', 'value' => $phone, 'source' => 'channel_auto', 'metadata' => '{}']);
         $ids = [];
         for ($n = 0; $n < $conversations; $n++) {
-            $ids[] = $id = $add('conversations', ['channel' => 'telegram', 'channel_ref_id' => 'fixture_bot', 'external_chat_id' => $chat.$n, 'customer_id' => $customer, 'state' => 'active', 'last_customer_message_at' => DB::raw('now() - interval \''.(20 - $n * 5).' days\''), 'created_at' => DB::raw("now() - interval '30 days'")]);
+            $at = CarbonImmutable::now('UTC')->subDays(20 - $n * 5);
+            $ids[] = $id = $add('conversations', ['channel' => 'telegram', 'channel_ref_id' => 'fixture_bot', 'external_chat_id' => $chat.$n, 'customer_id' => $customer, 'state' => 'active', 'last_customer_message_at' => $at, 'created_at' => DB::raw("now() - interval '30 days'")]);
             foreach (['in' => "Hello, this is {$first}. My deposit is missing.", 'out' => "Hello {$first}, I am looking into it."] as $direction => $body) {
-                $add('messages', ['conversation_id' => $id, 'direction' => $direction, 'author_type' => $direction === 'in' ? 'customer' : 'ai', 'kind' => 'text', 'body' => $body, 'delivery_state' => $direction === 'in' ? null : 'delivered', 'created_at' => DB::raw('now() - interval \''.(20 - $n * 5).' days\'')]);
+                $add('messages', ['conversation_id' => $id, 'direction' => $direction, 'author_type' => $direction === 'in' ? 'customer' : 'ai', 'kind' => 'text', 'body' => $body, 'delivery_state' => $direction === 'in' ? null : 'delivered', 'created_at' => $at]);
             }
             $add('tickets', ['conversation_id' => $id, 'customer_id' => $customer, 'number' => (int) substr($chat, -6) * 10 + $n, 'status' => $n === 0 ? $status : 'closed', 'priority' => 'normal', 'source' => 'ai_handoff', 'subject' => "Deposit of {$first}", 'subject_source' => 'ai', 'form_data' => '{}', 'escalation' => '{}']);
         }

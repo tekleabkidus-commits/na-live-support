@@ -146,7 +146,9 @@ it('SEC-03/EC-12: RawUpdateLog stores raw but READS masked — and no unmask pat
     $read = $reflection->getMethod('read');
     expect($read->getNumberOfParameters())->toBe(1, 'SEC-03: an unmask flag on read() would be a bypass');
     $public = array_map(fn (ReflectionMethod $m): string => $m->getName(), $reflection->getMethods(ReflectionMethod::IS_PUBLIC));
-    expect(array_diff($public, ['__construct', 'push', 'read']))->toBeEmpty('SEC-03: no other read door may exist');
+    // forget() takes entries out for an erasure (Doc 17 FR-15) and gives nothing back.
+    expect((string) $reflection->getMethod('forget')->getReturnType())->toBe('void', 'it takes away and shows nothing')
+        ->and(array_diff($public, ['__construct', 'push', 'read', 'forget']))->toBeEmpty('SEC-03: no other read door may exist');
 });
 
 it('FR-30 BOTH WAYS: simulate-window-expiry expires a real window outside production — and REFUSES in production with a stable code, no bypass', function (): void {

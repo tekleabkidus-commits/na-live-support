@@ -90,11 +90,10 @@ foreach ($keys as $key) {
     if (isset($matrix['exempt'][$key]) || str_contains($code, "'{$key}'")) {
         continue;
     }
-    // Some services build the key from a fixed beginning: 'sms.template.'.$event.
-    $built = false;
-    for ($at = strrpos($key, '.'); $at !== false && ! $built; $at = strrpos(substr($key, 0, $at), '.')) {
-        $built = str_contains($code, "'".substr($key, 0, $at + 1)."'") || preg_match("/[\"']".preg_quote(substr($key, 0, $at + 1), '/').'[{$%]/', $code) === 1;
-    }
+    // Some services build the key from a fixed beginning: 'sms.template.'.$event. Only the last part
+    // may be built, or a beginning like 'sms.' would vouch for keys that nothing writes.
+    $beginning = substr($key, 0, (int) strrpos($key, '.') + 1);
+    $built = substr_count($beginning, '.') >= 2 && (str_contains($code, "'".$beginning."'") || preg_match("/[\"']".preg_quote($beginning, '/').'[{$%]/', $code) === 1);
     if (! $built) {
         $problems[] = "{$key}: registered, but nothing in app/ writes it";
     }

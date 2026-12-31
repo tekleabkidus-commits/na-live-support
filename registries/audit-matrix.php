@@ -228,5 +228,8 @@ return [
         'routing.capacity_override.set' => 'Doc 11: the screen for a personal ticket limit is not built, nothing writes it yet',
         'routing.capacity_override.removed' => 'Doc 11: the screen for a personal ticket limit is not built, nothing writes it yet',
         'user_skills.updated' => 'Doc 11: the screen for skills is not built, nothing writes it yet',
+        'tenant.quota_changed' => 'Doc 01: a limit is a setting (quota.*); its change is tenant.setting_changed, raised to high',
+        'sms.hold_all.changed' => 'Doc 14: the switch is the setting sms.hold_all_sends; its change is tenant.setting_changed, raised to high',
+        'widget.bundle.pointer_changed' => 'Doc 13: a release of the widget for every company, from the console; it belongs to no company log, stands in ref_widget_bundles and in the application log',
     ],
 ];

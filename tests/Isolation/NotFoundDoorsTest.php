@@ -33,6 +33,7 @@ function notFoundLeftOut(): array
 function notFoundBodyFirst(): array
 {
     return [
+        'audit.holds.release', 'audit.investigations.rename', 'audit.investigations.share',
         'auth.2fa.admin_reset', 'inbox.ai.copilot.sent', 'inbox.composer.draft', 'inbox.composer.note', 'inbox.composer.reply',
         'inbox.composer.transition', 'inbox.queue.broadcast', 'inbox.queue.pull_in', 'inbox.selections.execute',
         'inbox.status.force', 'inbox.ticket.assign', 'inbox.ticket.deescalate', 'inbox.ticket.escalate', 'inbox.ticket.priority',

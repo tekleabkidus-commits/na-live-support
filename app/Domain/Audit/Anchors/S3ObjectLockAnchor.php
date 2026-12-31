@@ -8,7 +8,7 @@ use App\Support\Egress\EgressGuard;
 use Aws\Handler\Guzzle\GuzzleHandler;
 use Aws\S3\S3Client;
 use Carbon\CarbonImmutable;
-use GuzzleHttp\Client;
+use GuzzleHttp\ClientInterface;
 use RuntimeException;
 
 /**
@@ -18,8 +18,8 @@ use RuntimeException;
  */
 final class S3ObjectLockAnchor implements AnchorDriver
 {
-    /** @param (callable(\Psr\Http\Message\RequestInterface): \GuzzleHttp\Promise\PromiseInterface)|null $wire in place of the network, for a test */
-    public function __construct(private readonly EgressGuard $egress, private readonly mixed $wire = null) {}
+    /** @param ClientInterface|null $client in place of the guarded one, for a test */
+    public function __construct(private readonly EgressGuard $egress, private readonly ?ClientInterface $client = null) {}
 
     public function write(array $seal): string
     {
@@ -46,7 +46,7 @@ final class S3ObjectLockAnchor implements AnchorDriver
         return new S3Client(array_filter([
             'version' => 'latest', 'region' => $config['region'], 'endpoint' => $config['endpoint'], 'use_path_style_endpoint' => $config['endpoint'] !== null,
             'credentials' => ['key' => (string) $config['key'], 'secret' => (string) $config['secret']],
-            'http_handler' => $this->wire !== null ? new GuzzleHandler(new Client(['handler' => $this->wire])) : ($this->egress->enforced() ? new GuzzleHandler($this->egress->client([], 'anchor')) : null),
+            'http_handler' => $this->client !== null || $this->egress->enforced() ? new GuzzleHandler($this->client ?? $this->egress->client([], 'anchor')) : null,
         ], static fn (mixed $v): bool => $v !== null));
     }
 }

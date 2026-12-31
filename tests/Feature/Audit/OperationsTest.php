@@ -115,7 +115,7 @@ it('SEC-05: the Object Lock anchor writes under a lock nobody can lift, to a key
     };
     config(['audit.anchor.s3' => ['bucket' => 'fixture-seals', 'region' => 'eu-central-1', 'endpoint' => 'https://objects.example', 'key' => 'k', 'secret' => 's', 'lock_years' => 7]]);
 
-    $where = app(App\Domain\Audit\Anchors\S3ObjectLockAnchor::class, ['wire' => $wire])->write(['tenant' => 'company', 'day' => '2026-11-19', 'seal_hash' => 'abc']);
+    $where = app(App\Domain\Audit\Anchors\S3ObjectLockAnchor::class, ['client' => new GuzzleHttp\Client(['handler' => $wire])])->write(['tenant' => 'company', 'day' => '2026-11-19', 'seal_hash' => 'abc']);
     expect($where)->toBe('fixture-seals/audit-seals/company/2026-11-19.json')->and($sent)->toHaveCount(1)
         ->and($sent[0]->getMethod())->toBe('PUT')->and((string) $sent[0]->getUri())->toBe('https://objects.example/fixture-seals/audit-seals/company/2026-11-19.json')
         ->and($sent[0]->getHeaderLine('x-amz-object-lock-mode'))->toBe('COMPLIANCE')->and($sent[0]->getHeaderLine('x-amz-object-lock-retain-until-date'))->toStartWith('2033-11-19');

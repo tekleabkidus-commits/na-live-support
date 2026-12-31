@@ -46,6 +46,7 @@ return Application::configure(basePath: dirname(__DIR__))
             // (token-scope intersection in Doc 02's token step, staff verdicts in
             // Doc 03). See the middleware's docblock before assuming it enforces.
             'permission' => App\Http\Middleware\RequirePermission::class,
+            'also' => App\Http\Middleware\RequireSecondPermission::class,
             // Doc 02 FR-23/FR-24/FR-25: the webhook second credential and the
             // per-key limit. Both are plain classes the middleware SORTER
             // cannot see (neither implements a priority-listed contract) —

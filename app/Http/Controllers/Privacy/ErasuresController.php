@@ -9,6 +9,7 @@ use App\Domain\Privacy\Erasure\BackupExpiry;
 use App\Domain\Privacy\Erasure\ErasurePlanner;
 use App\Domain\Privacy\Erasure\ErasureReport;
 use App\Domain\Privacy\Erasure\ErasureRequests;
+use App\Http\Controllers\Customers\Concerns\ResolvesCustomer;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -29,6 +30,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class ErasuresController
 {
+    use ResolvesCustomer;
+
     public function __construct(private readonly ErasureRequests $requests, private readonly ErasurePlanner $planner, private readonly ScopedCustomer $customers) {}
 
     public function index(Request $request): JsonResponse
@@ -48,9 +51,9 @@ final class ErasuresController
     }
 
     /** What can be chosen when a request is made: the customer's conversations and what stands in the way already. */
-    public function subject(Request $request, string $customerId): JsonResponse
+    public function subject(string $customerId): JsonResponse
     {
-        $customer = $this->customers->find($this->user($request), $customerId);
+        $customer = $this->customer($customerId);
         $family = $this->planner->family($customer->identifier());
         $conversations = DB::table('conversations AS c')->whereIn('c.customer_id', $family['members'])->orderByDesc('c.last_customer_message_at')->limit(200)
             ->get(['c.id', 'c.channel', DB::raw('(SELECT count(*) FROM messages m WHERE m.conversation_id = c.id) AS messages'), DB::raw("to_char(c.last_customer_message_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS last_at"),

@@ -26,8 +26,8 @@ Route::middleware([
         Route::get('log', [A\AuditScreensController::class, 'log'])->name('log');
         Route::get('investigations', [A\AuditScreensController::class, 'investigations'])->name('investigations');
         Route::get('holds', [A\AuditScreensController::class, 'holds'])->name('holds');
-        Route::get('exports', [A\AuditScreensController::class, 'exports'])->middleware('permission:audit.export')->name('exports');
         Route::get('integrity', [A\AuditScreensController::class, 'integrity'])->name('integrity');
+        Route::get('exports', [A\AuditScreensController::class, 'exports'])->middleware('also:audit.export')->name('exports');
 
         // What stands in them (FR-08, FR-13).
         Route::get('entries', [A\AuditLogController::class, 'entries'])->name('entries');
@@ -43,16 +43,19 @@ Route::middleware([
         Route::post('investigations/{id}/share', [A\InvestigationsController::class, 'share'])->middleware('audit:audit.investigation.shared')->name('investigations.share');
         Route::delete('investigations/{id}', [A\InvestigationsController::class, 'destroy'])->middleware('audit:audit.investigation.deleted')->name('investigations.delete');
 
-        // Holds (FR-10). Whoever may read the log may see them; making and releasing one is for audit.export.
+        // Holds (FR-10). Whoever may read the log may see them.
         Route::get('holds/list', [A\HoldsController::class, 'index'])->name('holds.list');
-        Route::get('holds/preview', [A\HoldsController::class, 'preview'])->middleware('permission:audit.export')->name('holds.preview');
-        Route::post('holds', [A\HoldsController::class, 'store'])->middleware(['permission:audit.export', 'audit:audit.hold.created'])->name('holds.store');
-        Route::post('holds/{id}/release', [A\HoldsController::class, 'release'])->middleware(['permission:audit.export', 'audit:audit.hold.released'])->name('holds.release');
+    });
 
-        // Exports (FR-17).
-        Route::get('exports/list', [A\AuditExportsController::class, 'index'])->middleware('permission:audit.export')->name('exports.list');
-        Route::post('exports', [A\AuditExportsController::class, 'store'])->middleware(['permission:audit.export', 'audit:audit.export_requested'])->name('exports.store');
-        Route::post('exports/{id}/download', [A\AuditExportsController::class, 'download'])->middleware(['permission:audit.export', 'audit:audit.export_downloaded'])->name('exports.download');
+    // FR-06: exports (FR-17) and the making and releasing of holds (FR-10) have a key of their own, and
+    // are still for readers of the log. A route names one key; `also` asks for the second.
+    Route::middleware(['permission:audit.export', 'also:audit.view'])->prefix('audit')->name('audit.')->group(function (): void {
+        Route::get('holds/preview', [A\HoldsController::class, 'preview'])->name('holds.preview');
+        Route::post('holds', [A\HoldsController::class, 'store'])->middleware('audit:audit.hold.created')->name('holds.store');
+        Route::post('holds/{id}/release', [A\HoldsController::class, 'release'])->middleware('audit:audit.hold.released')->name('holds.release');
+        Route::get('exports/list', [A\AuditExportsController::class, 'index'])->name('exports.list');
+        Route::post('exports', [A\AuditExportsController::class, 'store'])->middleware('audit:audit.export_requested')->name('exports.store');
+        Route::post('exports/{id}/download', [A\AuditExportsController::class, 'download'])->middleware('audit:audit.export_downloaded')->name('exports.download');
     });
 
     // FR-15, FR-16: erasure. Asking, reviewing and deciding all need customers.delete, and the one

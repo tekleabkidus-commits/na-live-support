@@ -9,6 +9,7 @@ use App\Jobs\Ai\ClassifyInboundMessage;
 use App\Jobs\Ai\GenerateTicketSubject;
 use App\Jobs\Ai\OcrReceiptConsumer;
 use App\Jobs\Ai\TranscribeVoiceConsumer;
+use App\Jobs\Audit\SecurityFeed;
 use App\Jobs\Automation\AutomationEventConsumer;
 use App\Jobs\Conversations\NormalizeInbound;
 use App\Jobs\Csat\CsatArmConsumer;
@@ -72,6 +73,7 @@ final class SafeToRunAgain
         ConversationSignalConsumer::class => 'It stores nothing; the signal says only "read again".',
         MediaStatePush::class => 'It stores nothing; the signal says only "read again".',
         RgFlagSmsSuppression::class => 'Each held row changes together with its event; a second run takes those that are still held.',
+        SecurityFeed::class => 'It writes one line to the log with the id of the audit entry, and the reader of the feed counts by that id.',
         SuppressionSetSms::class => 'Each held row changes together with its event; a second run takes those that are still held.',
     ];
 
