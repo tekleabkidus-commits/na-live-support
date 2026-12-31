@@ -14,5 +14,5 @@ Synthetic chats only. `dbaway.py` holds what the programs share.
 **Replies of staff:** `replies.py` and `replies.php`, `replies.txt` what they printed. Only the queue workers lose the database. What was sent, and in
 which order, is what the stand-in for Telegram received.
 
-**Speed:** `speed.txt`, new and old code in turns, 600 messages that wait. These runs came before the last commit about the order of the replies, which
-changes nothing in the queue workers.
+**Speed:** `speed.txt`, new and old code in turns, 600 messages that wait. The speed and all runs of `storm.py` but the last came before the
+commits about the order of the replies, which change nothing in the queue workers.

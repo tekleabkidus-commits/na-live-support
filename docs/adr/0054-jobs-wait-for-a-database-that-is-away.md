@@ -22,7 +22,7 @@ while the database is away a job uses its tries without having done anything. Do
    worker has it already, nothing is put back. When Redis does not answer in that moment, the step is asked once more, and
    the worker then leaves the job alone: it is back already or still reserved, never in the queue twice.
 3. **What goes back:**
-   - every job that uses `TenantAware` and whose own work had not begun;
+   - every job that uses `TenantAware` and whose own work had not begun (not `ProvisionTenant`, which binds its company itself);
    - never a job whose work was finished, when only the company of the session could not be cleared: it is done;
    - when its work was cut in the middle, only a class on `SafeToRunAgain::WHY`: a second run from the start, at any
      later moment, ends like one run. The list gives the reason for each (reading a photo or a voice message asks the AI provider again, and pays again). The other consumers of `ConsumerRegistry` stand in
@@ -42,9 +42,10 @@ while the database is away a job uses its tries without having done anything. Do
 8. **The replies of one chat leave in the order they were written** (FR-15). The job that puts a reply into its lane
    (`EnqueueOutboundLane`) touches only Redis, so it goes back like every job whose work had not begun. But four processes can finish the jobs of
    one chat in any order, so the order does not come from the jobs: before the one lane worker of a company sends a
-   reply, it asks the database for an older one of the same chat that still waits, and sends that first. This is safer than the place of the job,
-   because it also holds when a job is late or lost. Not brought in front: a reply that a newer one has passed
-   already, one older than a day, and a later part of a long text whose first part is not sent.
+   reply, it asks the database for an older one of the same chat that is `queued` (not tried yet), and sends that first. This is safer than the
+   place of the job, because it also holds when a job is late or lost. Not brought in front: a reply older than a day, a later part of a long text
+   whose first part is not sent, and a reply without job and entry that a newer one has passed; `LaneRepair` marks that one as failed, for a
+   person to decide. A reply that a person has sent again is not marked so, however long its job waits.
 
 ## Horizon
 - **A waiting worker is not killed.** The time limit of Horizon belongs to a job, and a waiting worker has none. It asks
@@ -63,6 +64,7 @@ the list, one welcome for each chat. The runs stand in `docs/evidence/jobs-wait-
 | The database | accepted | missing / twice | queue empty after | neighbours that changed places |
 |---|---|---|---|---|
 | refuses for 90 s | 236 | 0 / 0 | 6 s | 1 |
+| the same once more, on the last state | 250 | 0 / 0 | 6 s | 2 |
 | refuses for 150 s | 232 | 0 / 0 | 4 s | 0 |
 | refuses for 10 minutes | 241 | 0 / 0 | 6 s | 1 |
 | is silent for 90 s | 234 | 0 / 0 | 6 s | 1 |
@@ -73,7 +75,7 @@ the list, one welcome for each chat. The runs stand in `docs/evidence/jobs-wait-
 | healthy, 90 messages waiting at once (three runs) | 270 | 0 / 0 | | 2 |
 
 "Queue empty after" is counted from the end of the traffic, 8 seconds after the database was back. In the 10 minutes the
-same 20 worker processes stayed alive. Horizon stopped in 2 seconds.
+worker processes stayed alive (21 of the 27 counted before were still there, and Horizon ends some by itself when less is to do). Horizon stopped in 2 seconds.
 
 **The replies of staff.** One person writes to one chat, and only the queue workers lose the database (`replies.txt`):
 
@@ -89,20 +91,22 @@ same 20 worker processes stayed alive. Horizon stopped in 2 seconds.
 | refuses for 60 s | 80, one a second | 80 | 0 | 0 |
 
 **When all is well.** New and old code in turns, 600 messages that wait: 71 and 78 messages a second with this change, 82 and 75
-without; 67 and 61 new connections against 59 and 80 (`speed.txt`). In a quiet minute: 34 new connections with and without. One process alone,
-3,000 very small jobs: 455 a second against 469; one connection more when a process starts, none per job.
+without; 67 and 61 new connections against 59 and 80 (`speed.txt`). A process opens one connection more when it starts, none per job.
 
 ## Consequences and limits
 - **Known limit: the order of a customer's messages with several processes.** The queue keeps its order. Two messages of one chat that wait next to
-  each other can be handled at the same moment by two processes, with or without an outage (last line of the first table). That needs a rule of its own for each chat.
+  each other can be handled at the same moment by two processes, with or without an outage (last line of the first table). When only ONE process
+  loses its line without a word, the message in its hand comes after those that the others took in these 20 seconds. That needs a rule of its own for each chat.
 - **A cut line and the server.** The server notices a cut line later than we do. Until then a transaction that was cut keeps its locks, and the next
   jobs of that chat wait for them; nothing is lost. The 43 seconds in the table fit this. The session also counts among the free connections until then.
-- **The download of a photo or voice message** waits like every other job; one that is cut in the middle of its work ends, as after every error of its single try.
+- **The download of a photo or voice message** waits like every other job; one that is cut in the middle of its work ends, as after every error of its single try. The same holds for every
+  job with one try that is not in `SafeToRunAgain::WHY`, `WebhookDeliveryJob` for example.
 - **Not covered:** what does not use `TenantAware` keeps its tries as they are when it is in hand at the moment of the cut: mails,
-  pushes to the browser, the jobs of the platform, and `PersistAiDecisions`, `CustomerExportJob` and `RestructureJob`. Like all others they
+  pushes to the browser, the jobs of the platform, and `IndexSearchDocuments`, `PersistAiDecisions`, `CustomerExportJob` and `RestructureJob`. Like all others they
   are not taken afterwards.
 - The queue `broadcasts` gives a job 15 seconds, less than a silent line needs to give up. A job taken there in the last
   seconds before the silence can come back after `retry_after` instead, with one of its tries used.
+- A database that confirms every packet and answers nothing is not noticed (ADR 0052): a worker that asks it waits until that line ends.
 - A failed job that is started again by hand keeps the number of its cuts.
 - The queue `redis` no longer supports `block_for` (it was not used): the way a job is taken is our own script now. It is
   the framework's, and the number.

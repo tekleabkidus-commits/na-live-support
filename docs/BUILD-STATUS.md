@@ -2016,13 +2016,13 @@ lets go of the lock of a relay or a lane after about 25 seconds, and the next on
   is, and a test is red when a new one has no answer. After five cuts of its own work a job uses its ordinary tries.
 - A job that was finished does not run again.
 - **The replies of one chat leave in the order they were written**, in whatever order their jobs end (FR-15): the lane worker looks for an older one
-  that still waits before it sends.
+  that still waits before it sends. A reply that a person has sent again is never failed because something newer has gone meanwhile.
 - The deploy guide says how to restart the database as planned.
 
-**Known limits:** two messages of a customer that wait next to each other can be handled at the same moment by two processes (its own
+**Known limits:** two messages of a customer that wait at the same moment can change places, because several processes take them (its own
 piece of work); jobs that do not use `TenantAware` keep their tries as they are when they are in hand at that moment.
 
-**Proven:** `JobsWaitForDatabaseTest` (real queue, real workers), `InboundRepairTest`, `LaneFifoTest`; each rule was taken out once, and a test turned red.
+**Proven:** `JobsWaitForDatabaseTest` (real queue, real workers), `InboundRepairTest`, `LaneFifoTest`, `LaneRepairTest`; each rule was taken out once, and a test turned red.
 Runs with the whole stack (refused for 90 s, 150 s and 10 minutes, silent, restarted, killed, Horizon stopped meanwhile; 40 and 80 replies in one chat):
 `docs/evidence/jobs-wait-for-database/`. @@SUITE@@
 

@@ -158,3 +158,21 @@ TICKETS (chat count | has ticket | queue | list row | more than one open): 6|6|6
 OUT: replies per chat 1,1,1,1,1,1
 dead letters 0 · failed_jobs 747 App\Jobs\Ai\ClassifyInboundMessage, App\Jobs\Ai\GenerateTicketSubject | horizon na_live_support_horizon:recent_failed_jobs=775 na_live_support_horizon:failed_jobs=775
 all queues {}
+Once more on the last state of the branch:
+
+=== STORM refuse 90 s · 6 chats · workers cache database 20
+server sessions before 28
+  20.4 s DATABASE AWAY refuse
+ 110.5 s DATABASE BACK
+ 110.6 s worker processes before 27 now 25 the same ones 22
+ 110.7 s server sessions now 40
+ 119.1 s traffic ended; accepted 250 refused tries 180
+ 124.8 s telegram-in empty
+ 232.5 s all queues but search empty
+   chat 960000003 missing [] twice 0 out of order 1 [('m019', 'm018')]
+   chat 960000005 missing [] twice 0 out of order 1 [('m043', 'm042')]
+CHATS 6 bad 2 inversions 2
+TICKETS (chat count | has ticket | queue | list row | more than one open): 6|6|6|6|0
+OUT: replies per chat 1,1,1,1,1,1
+dead letters 0 · failed_jobs 1005 App\Jobs\Ai\ClassifyInboundMessage, App\Jobs\Ai\GenerateTicketSubject | horizon na_live_support_horizon:recent_failed_jobs=1038 na_live_support_horizon:failed_jobs=1038
+all queues {'webchat-in': 'list', 'automation': 'list', 'ai:delayed': 'zset'}
