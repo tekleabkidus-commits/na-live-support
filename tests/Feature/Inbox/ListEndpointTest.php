@@ -268,11 +268,9 @@ it('FR-10 / FR-24: every system view holds the same tickets, and the same number
     DB::table('tickets')->where('id', $closedAndMarked)->update(['status' => 'resolved', 'assignee_id' => $colleague->identifier()]);
     DB::table('tickets')->where('id', $unreachable)->update(['channel_unreachable' => true]);
     foreach ([$marked, $closedAndMarked, $plain] as $ticketId) {
-        DB::table('rescue_flags')->insert([
-            'id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'ticket_id' => $ticketId, 'agent_id' => $me,
-            'reason' => 'heartbeat_lost', 'cleared_at' => $ticketId === $plain ? DB::raw('clock_timestamp()') : null,
-        ]);
+        app(App\Domain\Routing\Rescue\RescueFlags::class)->flag($ticketId, 'heartbeat_lost');
     }
+    DB::table('rescue_flags')->where('ticket_id', $plain)->update(['cleared_at' => DB::raw('clock_timestamp()')]);
     DB::table('ticket_followers')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'ticket_id' => $followed, 'user_id' => $me, 'added_by' => $me]);
     DB::table('conversations')->where('id', $rows[5][1]->identifier())->update(['reply_window_state' => 'closing', 'reply_window_expires_at' => DB::raw("clock_timestamp() + interval '30 minutes'")]);
     DB::table('ticket_list_items')->where('ticket_id', $atRisk)->update(['sla_state' => 'breached', 'sla_due_at' => DB::raw("clock_timestamp() - interval '5 minutes'")]);

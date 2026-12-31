@@ -307,7 +307,7 @@ final class ListController extends Controller
 
         // FR-24: extra filters COMPOSE (∧) with the base membership.
         if ($extraFilters !== null) {
-            $query = SavedViewFilters::sql($query, $extraFilters);
+            $query = SavedViewFilters::sql($query, $extraFilters, $user->identifier());
         }
 
         if ($savedFilters !== null) {

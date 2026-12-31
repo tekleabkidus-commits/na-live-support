@@ -120,3 +120,50 @@ it('FR-05/FR-08 step 3: the queue view LIST serves the waiting set in the dispat
     // An unknown/foreign queue id: the same 404 shape — no existence oracle.
     $this->actingAs($agent, 'staff')->getJson('https://localhost/inbox/list?view=queue:'.(string) Str::uuid7())->assertStatus(404);
 });
+
+it('FR-05 / T-05: "select all" in a queue view takes what the view shows — for a member, at the moment of the action, and nothing with a filter that changes nothing there', function (): void {
+    $tenant = createTenant();
+    app(OrganizationSeeder::class)->seed();
+    $payments = (string) DB::table('departments')->where('slug', 'payments')->value('id');
+    $queue = (string) DB::table('departments')->where('id', $payments)->value('default_queue_id');
+    $admin = qvActor(['org.queues.manage', 'tickets.view', 'views.manage', 'conversations.view'], 'Fixture Queue Admin');
+    $agent = qvActor(['tickets.view', 'views.manage', 'conversations.view', 'tickets.priority.change'], 'Fixture Queue Member');
+    $stranger = qvActor(['tickets.view', 'views.manage', 'conversations.view', 'tickets.priority.change'], 'Fixture Queue Stranger');
+    app(QueueWriter::class)->addMember($queue, $agent->identifier(), $admin->identifier());
+    $ids = [];
+    for ($i = 0; $i < 3; $i++) {
+        [, $conversation] = conversationFixture();
+        $t = app(App\Domain\Tickets\Creation\CreateTicket::class)->create(new App\Domain\Tickets\Creation\NewTicket($conversation, App\Domain\Tickets\Creation\TicketSource::Agent, departmentId: $payments));
+        app(RoutingPipeline::class)->route($t, 'created', ['explicit_department_id' => $payments]);
+        app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($t->identifier());
+        $ids[] = $t->identifier();
+    }
+    [, $elsewhere] = conversationFixture();
+    $other = app(App\Domain\Tickets\Creation\CreateTicket::class)->create(new App\Domain\Tickets\Creation\NewTicket($elsewhere, App\Domain\Tickets\Creation\TicketSource::Agent));
+    activateTenant($tenant);
+    $select = fn (User $user, array $filters = []) => $this->actingAs($user, 'staff')->postJson('https://localhost/inbox/selections', ['view_key' => 'queue:'.$queue, 'filters' => $filters]);
+
+    expect($this->actingAs($agent, 'staff')->getJson('https://localhost/inbox/list?view=queue:'.$queue)->json('total'))->toBe(3);
+    $token = $select($agent)->assertCreated();
+    expect($token->json('count'))->toBe(3);
+    $select($stranger)->assertStatus(422);
+    $select($agent, ['priority' => ['urgent']])->assertStatus(422);
+    $this->actingAs($agent, 'staff')->postJson('https://localhost/inbox/selections', ['view_key' => 'queue:not-a-queue'])->assertStatus(422);
+
+    // One leaves the queue before the action: it is not touched, and the person is told.
+    bindTenant($tenant);
+    app(WaitingSets::class)->remove($queue, $ids[1]);
+    $this->actingAs($agent, 'staff')->postJson("https://localhost/inbox/selections/{$token->json('id')}/execute", ['action' => 'priority', 'params' => ['priority' => 'urgent']])
+        ->assertOk()->assertJson(['resolved' => 2, 'skipped' => 1]);
+    asTenant($tenant, function () use ($ids, $other): void {
+        expect(DB::table('tickets')->where('priority', 'urgent')->orderBy('id')->pluck('id')->all())->toBe(collect([$ids[0], $ids[2]])->sort()->values()->all())
+            ->and(DB::table('tickets')->where('id', $other->identifier())->value('priority'))->not->toBe('urgent');
+    });
+
+    // No longer a member: the selection made before takes nothing.
+    $late = $select($agent)->assertCreated();
+    bindTenant($tenant);
+    app(QueueWriter::class)->removeMember($queue, $agent->identifier(), $admin->identifier());
+    $this->actingAs($agent, 'staff')->postJson("https://localhost/inbox/selections/{$late->json('id')}/execute", ['action' => 'priority', 'params' => ['priority' => 'low']])
+        ->assertOk()->assertJson(['resolved' => 0]);
+});

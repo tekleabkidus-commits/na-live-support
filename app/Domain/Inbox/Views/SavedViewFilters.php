@@ -17,9 +17,9 @@ use Illuminate\Database\Query\Builder;
  * queue_id, assignee_id ('unassigned' sentinel for ∅), tags[] (any overlap),
  * language, channel, has_draft, created_from/created_to,
  * updated_from/updated_to. `has_draft` is VIEWER-RELATIVE (Doc 04 drafts are
- * per user) — it is validated and stored here but evaluated at HYDRATION
- * overlay (step 9's drafts wiring), never in membership; stated in the plan's
- * step-4 report, not silently.
+ * per user): the filter bar (FR-24) names the person who looks, and gets the
+ * tickets with that person's own open draft. A saved view's stored set is one
+ * for many people, so there it is kept and not part of the membership.
  */
 final class SavedViewFilters
 {
@@ -78,9 +78,17 @@ final class SavedViewFilters
      * The SQL form over ticket_list_items (aliased li).
      *
      * @param  array<string, mixed>  $filters
+     * @param  string|null  $viewerId  the person who filters; null for a set that is stored for many
      */
-    public static function sql(Builder $query, array $filters): Builder
+    public static function sql(Builder $query, array $filters, ?string $viewerId = null): Builder
     {
+        if (isset($filters['has_draft']) && $viewerId !== null) {
+            // Nobody learns here that a colleague is writing: only the viewer's own rows are read.
+            $query->whereExists(static function (Builder $draft) use ($viewerId): void {
+                $draft->selectRaw('1')->from('message_drafts as d')->whereColumn('d.conversation_id', 'li.conversation_id')
+                    ->where('d.user_id', $viewerId)->whereNull('d.cleared_at');
+            }, not: $filters['has_draft'] === false);
+        }
         if (isset($filters['status']) && is_array($filters['status'])) {
             $query->whereIn('li.status', self::strings($filters['status']));
         }
