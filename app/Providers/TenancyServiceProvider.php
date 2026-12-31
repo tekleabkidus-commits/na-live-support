@@ -141,7 +141,8 @@ final class TenancyServiceProvider extends ServiceProvider
         // on the way has no end event, and after its first piece Octane reports no error either
         // (tests/Isolation/OctaneWorkerTenantTest). What it left is gone before anything reads it.
         // At the start a session that may still name a company is given up, not emptied: that asks the
-        // database nothing, and a request must not wait for a database that it does not use (/up).
+        // database nothing, and a request must not wait for a database that it does not use (/up). The
+        // exception is a transaction that was left open: its ROLLBACK is sent and waited for (RlsSession::giveUp).
         Event::listen(RequestReceived::class, function (): void {
             $this->scrub(static fn (Connection $connection) => app(RlsSession::class)->giveUp($connection));
         });

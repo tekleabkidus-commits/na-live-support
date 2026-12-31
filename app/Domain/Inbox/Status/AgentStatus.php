@@ -85,9 +85,7 @@ final class AgentStatus
         }
 
         if ($row->status === 'online') {
-            /** @var int|string $alive */
-            $alive = $this->redis->connection('volatile')->command('exists', [$this->heartbeatKey($userId)]);
-            if ((int) $alive === 0) {
+            if (! $this->browserIsThere($userId)) {
                 $this->write($userId, 'away', 'heartbeat_lost', null);
 
                 return $this->current($userId);
@@ -95,6 +93,90 @@ final class AgentStatus
         }
 
         return ['status' => $row->status, 'reason' => $row->reason, 'since' => $row->since, 'set_by_user_id' => $row->set_by_user_id];
+    }
+
+    /** The row as it is, for a step that runs after current(): nobody is declared lost here. */
+    public function isOnline(string $userId): bool
+    {
+        return DB::table('agent_statuses')->where('user_id', $userId)->value('status') === 'online';
+    }
+
+    private function browserIsThere(string $userId): bool
+    {
+        /** @var int|string $alive */
+        $alive = $this->redis->connection('volatile')->command('exists', [$this->heartbeatKey($userId)]);
+
+        return (int) $alive !== 0;
+    }
+
+    /**
+     * Did the browser go silent, and the agent chose no status since? Away by choice is not lost (FR-28).
+     * Under a supervisor's Away or Offline the loss counts only while the browser is silent now.
+     */
+    public function isLost(string $userId): bool
+    {
+        [$since, $forced] = $this->loss($userId);
+
+        return $since !== null && (! $forced || ! $this->browserIsThere($userId));
+    }
+
+    /**
+     * Since when the loss counts, in epoch seconds of the database (C-11); null when there is none.
+     * "Away" or "Offline" set by a supervisor overwrites the row, but not the loss: then the event log tells.
+     */
+    public function lostSince(string $userId): ?int
+    {
+        return $this->loss($userId)[0];
+    }
+
+    /**
+     * The row is read once: a supervisor's status that comes between two looks would hide the loss.
+     *
+     * @return array{0: int|null, 1: bool} [since when the agent is lost, under a supervisor's Away or Offline]
+     */
+    private function loss(string $userId): array
+    {
+        /** @var object{status: string, reason: string|null, s: int|string}|null $row */
+        $row = DB::table('agent_statuses')->where('user_id', $userId)
+            ->selectRaw('status, reason, EXTRACT(EPOCH FROM since)::bigint AS s')->first();
+        $forced = $row !== null && $row->status !== 'online' && $row->reason === 'forced';
+        $since = match (true) {
+            $forced => $this->lossBeforeItWasForced($userId),
+            $row?->status === 'away' && $row->reason === 'heartbeat_lost' => $row->s,
+            default => null,
+        };
+
+        return [is_numeric($since) ? (int) $since : null, $forced];
+    }
+
+    /**
+     * The newest change that was no forced Away or Offline: was it the loss? The event log knows it as soon as the
+     * relay was there; until then it waits in the outbox. A month back is enough, and keeps the look short.
+     */
+    private function lossBeforeItWasForced(string $userId): mixed
+    {
+        /** @var object{reason: string|null, s: int|string}|null $last */
+        $last = DB::selectOne(<<<'SQL'
+            SELECT c.payload->>'reason' AS reason, EXTRACT(EPOCH FROM c.occurred_at)::bigint AS s
+              FROM (SELECT id, payload, occurred_at FROM events
+                     WHERE name = 'agent.status_changed' AND occurred_at > now() - interval '31 days'
+                    UNION ALL
+                    SELECT event_id, payload, occurred_at FROM outbox
+                     WHERE name = 'agent.status_changed' AND relayed_at IS NULL) c
+             WHERE c.payload->>'user_id' = ?
+               AND (c.payload->>'status' = 'online' OR COALESCE(c.payload->>'reason', '') <> 'forced')
+             ORDER BY c.id DESC
+             LIMIT 1
+            SQL, [$userId]);
+
+        return $last?->reason === 'heartbeat_lost' ? $last->s : null;
+    }
+
+    /** The same row: Online, or a status that this person chose. "Away" or "Offline" set by a supervisor brings nobody back. */
+    public function isBack(string $userId): bool
+    {
+        return DB::table('agent_statuses')->where('user_id', $userId)
+            ->whereRaw("(status = 'online' OR COALESCE(reason, '') NOT IN ('heartbeat_lost', 'forced'))")->exists();
     }
 
     private function write(string $userId, string $status, string $reason, ?string $setByUserId): void

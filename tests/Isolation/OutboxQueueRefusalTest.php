@@ -411,7 +411,7 @@ it('says for how long another session has held the relay lock, so a relay that d
     $idle = asPlatformWorker(fn (): string => (string) DB::connection('pgsql_platform')->selectOne("SELECT current_setting('tcp_keepalives_idle') AS v")->v);
     expect($idle)->toBe('10');
     // Also when an answer is on its way to it (what it does: DatabaseLineDiesTest, "lets go of a lock").
-    expect(DB::connection('pgsql_platform')->scalar("SELECT current_setting('tcp_user_timeout')"))->toBe('25s');
+    expect(DB::connection('pgsql_platform')->scalar("SELECT current_setting('tcp_user_timeout')"))->toBe('25000');
 });
 
 it('outbox:relay gives no sign of life and warns while another session holds its lock for more than 30 seconds', function (): void {

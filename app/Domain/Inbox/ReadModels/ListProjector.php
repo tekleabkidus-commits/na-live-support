@@ -9,6 +9,7 @@ use App\Domain\Inbox\Realtime\ViewDeltaPusher;
 use App\Domain\Inbox\Views\SavedViewFilters;
 use App\Domain\Inbox\Views\SavedViews;
 use App\Domain\Inbox\Views\ViewVariants;
+use App\Domain\Routing\Rescue\RescueFlags;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -57,6 +58,7 @@ final class ListProjector
         // their recipients by live verdict — never a cached holder list.
         private readonly \App\Support\Rbac\CapabilityMapProvider $verdicts,
         private readonly FailedReplies $failedReplies,
+        private readonly RescueFlags $rescueFlags,
     ) {}
 
     /**
@@ -127,6 +129,7 @@ final class ListProjector
             return;
         }
 
+        $this->rescueFlags->settle($event->id, $name, $payload); // before the rows are read: the Rescue list follows the flag
         $affected = $this->affectedTicketIds($name, $payload);
         foreach ($affected as $ticketId) {
             $this->recomputeTicket($ticketId);
