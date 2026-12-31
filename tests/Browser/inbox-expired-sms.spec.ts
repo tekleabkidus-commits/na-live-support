@@ -115,3 +115,28 @@ test('no phone on file -> the card is absent (the drawn absence)', async ({ page
     await expect(page.getByTestId('expired-no-phone')).toBeVisible();
     await expect(page.getByTestId('expired-sms')).toHaveCount(0);
 });
+
+/*
+ * Doc 05 FR-23/FR-28 — the bot's `window_guidance` text is what the agent reads in the closed
+ * composer; without one the platform's own line stands there. The server's half is BotTextsTest;
+ * here the answer of the thread door is given the text on its way to the page.
+ */
+test("the closed composer shows the operator's own guidance, and the platform's line without it", async ({
+    page,
+}) => {
+    prepareExpired(false, false);
+    await login(page);
+    await openExpiredThread(page);
+    const platformLine = await page.getByTestId('expired-hint').innerText();
+    expect(platformLine.trim()).not.toBe('');
+
+    const guidance = 'Call the customer, or wait until the customer writes.';
+    await page.route(/\/inbox\/thread\/[0-9a-f-]{36}(\?.*)?$/, async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        body.conversation.window_guidance = guidance;
+        await route.fulfill({ response, json: body });
+    });
+    await openExpiredThread(page);
+    await expect(page.getByTestId('expired-hint')).toHaveText(guidance);
+});
