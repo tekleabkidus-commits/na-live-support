@@ -265,7 +265,7 @@ export async function refresh(conversationId: string, refused = false): Promise<
         } else if (
             !gone.has(file.id) &&
             !waiting.includes(file.id) &&
-            !box.files.some((one) => one.key === file.key)
+            !box.files.some((one) => one.key === file.key || one.id === file.id)
         ) {
             missing.push({ ...file, state: 'ready', progress: 100, why: null });
         }

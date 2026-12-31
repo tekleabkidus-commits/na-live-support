@@ -737,11 +737,13 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
             connection.previousSent[send.conversationId] = 'waiting';
         }
         // The server has this text now: a reply box that shows exactly it lets go of it.
-        connection.sentAway[send.conversationId] = {
-            mode: send.mode,
-            text: send.body,
-            exact: true,
-        };
+        if (send.body.trim() !== '') {
+            connection.sentAway[send.conversationId] = {
+                mode: send.mode,
+                text: send.body,
+                exact: true,
+            };
+        }
         await removeSend(send.id);
         clearRetry();
         counters.sent += 1;

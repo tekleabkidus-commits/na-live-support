@@ -365,7 +365,9 @@ watch(
             serverForm(before) === '' &&
             serverForm(value) !== '' &&
             !comingBack &&
-            !reopenPrompt.value
+            !reopenPrompt.value &&
+            // (Files stood in it: the words go with them, and a try without words is named.)
+            readyFiles(props.conversationId).length === 0
         ) {
             endSeries(currentUserId(), props.conversationId);
         }
@@ -1548,12 +1550,13 @@ async function send(
     // A NOTE names nothing: a reply the agent had begun keeps its draft when a note is
     // added (the server clears only a draft that is the note's own text or beginning).
     const namedDraft = draftOnServer !== text ? draftOnServer : draftStored;
-    const staleDraft =
-        fixed !== null
-            ? reopenStale // the answer to the question: what the asked reply itself named
-            : sendMode === 'reply' && namedDraft !== text && own(namedDraft)
-              ? namedDraft
-              : null; // … nor does a text that has another reply behind it, not shown yet
+    const staleDraft = !worded
+        ? null // only files: no draft is theirs
+        : fixed !== null
+          ? reopenStale // the answer to the question: what the asked reply itself named
+          : sendMode === 'reply' && namedDraft !== text && own(namedDraft)
+            ? namedDraft
+            : null; // … nor does a text that has another reply behind it, not shown yet
     // The box has gone (the agent moved on) and the send did not end as "sent": the
     // waiting list takes it — it tries again, or asks, or keeps the text to put back.
     const handOver = async (failed: {
@@ -1961,7 +1964,7 @@ async function restoreKept(send: QueuedSend): Promise<boolean> {
             mine.add(serverForm(send.staleDraft)); // an older state of this one
         }
         mode.value = send.mode;
-        putBack(empty ? send.body : body.value + '\n\n' + send.body);
+        putBack([body.value, send.body].filter((text) => text !== '').join('\n\n'));
         adoptSeries(currentUserId(), props.conversationId, {
             // The kept text alone is still the same send. Joined to other text it is a new
             // one — not tried yet — that names the kept send, so the server can say if THAT
