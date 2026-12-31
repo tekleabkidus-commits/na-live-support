@@ -57,6 +57,12 @@ function machineBearer(string $plaintext, string $path = 'https://localhost/api/
     return test()->getJson($path, ['Authorization' => 'Bearer '.$plaintext]);
 }
 
+beforeEach(function (): void {
+    // These sign-ins come from 127.0.0.1, like those of other files; the limit per address
+    // counts them all together. The limit itself is proven in LockoutTest.
+    app(Illuminate\Cache\RateLimiter::class)->clear(md5('auth-ip'.'127.0.0.1'));
+});
+
 it('creates a service-account-bound machine token that authenticates (FR-19 — the positive control)', function (): void {
     [$tenant, $admin] = machineFixture();
 

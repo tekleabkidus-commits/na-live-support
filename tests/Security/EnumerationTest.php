@@ -69,7 +69,7 @@ function postLogin(string $email, string $password): array
     // and passed for the wrong reason, exactly like the redirect bug this file
     // already documents.
     $response = test()
-        ->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
+        ->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])
         ->postJson('https://localhost/login', [
             'email' => $email,
             'password' => $password,
@@ -343,10 +343,13 @@ it('never reveals which of several tenants the address belongs to, even on SUCCE
     // in", not "signed in to operator X of 3 candidates".
     [, $user] = enumerationTenant();
 
-    $response = test()->postJson('https://localhost/login', [
-        'email' => 'real.account@fixture.example',
-        'password' => 'a-genuinely-correct-password',
-    ], ['REMOTE_ADDR' => '203.0.113.9']);
+    $response = test()
+        ->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])
+        ->postJson('https://localhost/login', [
+            'email' => 'real.account@fixture.example',
+            'password' => 'a-genuinely-correct-password',
+        ]);
+    $response->assertOk(); // a refusal would not name the company either
 
     $body = $response->getContent() ?: '';
 

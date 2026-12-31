@@ -52,6 +52,39 @@ final class GuardedPostgresConnector extends PostgresConnector
         return $pdo;
     }
 
+    /**
+     * The time limits of the line (ADR 0052), for every connection that is built here. They are the client library's
+     * own words, so they belong into its text.
+     *
+     * @param  array<array-key, mixed>  $config
+     */
+    protected function getDsn(array $config): string
+    {
+        $line = self::line(...);
+
+        return parent::getDsn($config).sprintf(
+            ';keepalives=1;keepalives_idle=%d;keepalives_interval=%d;keepalives_count=%d;tcp_user_timeout=%d',
+            $line('keepalive_idle'), $line('keepalive_interval'), $line('keepalive_count'), $line('unconfirmed') * 1000,
+        );
+    }
+
+    /**
+     * The limit for opening a connection cannot stand in that text: PDO writes its own (30 seconds) behind it, and the
+     * last one counts. A connection that names a limit of its own keeps it (Limits, CatalogBootCheck).
+     *
+     * @param  array<array-key, mixed>  $config
+     * @return array<array-key, mixed>
+     */
+    public function getOptions(array $config): array
+    {
+        return parent::getOptions($config) + [PDO::ATTR_TIMEOUT => self::line('connect')];
+    }
+
+    private static function line(string $what): int
+    {
+        return config()->integer("database.postgres_line.{$what}");
+    }
+
     public static function isPooler(string $host): bool
     {
         return preg_match('/-pooler(\.|$)/i', $host) === 1;

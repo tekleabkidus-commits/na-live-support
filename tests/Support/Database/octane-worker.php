@@ -162,6 +162,13 @@ $scenes = [
 
         return [];
     },
+    // A question whose answer never comes when the line dies meanwhile (ADR 0052).
+    'waits' => static function (string $a) use ($bind): array {
+        $bind($a);
+        DB::connection('pgsql')->select('SELECT pg_sleep(60)');
+
+        return [];
+    },
     // The connection is gone when the clean-up at the end of the request wants to use it.
     'cut-and-end' => static function (string $a) use ($bind, $cut): array {
         $bind($a);

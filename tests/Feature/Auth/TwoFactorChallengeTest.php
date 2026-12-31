@@ -79,6 +79,12 @@ function pendingStateFor(string $tenantId, User $user, int $attempts = 0): array
     ];
 }
 
+beforeEach(function (): void {
+    // These sign-ins come from 127.0.0.1, like those of other files; the limit per address
+    // counts them all together. The limit itself is proven in LockoutTest.
+    app(Illuminate\Cache\RateLimiter::class)->clear(md5('auth-ip'.'127.0.0.1'));
+});
+
 it('the login half: a correct password on a 2FA account yields 401 two_factor_required and NO session', function (): void {
     challengeUser();
 

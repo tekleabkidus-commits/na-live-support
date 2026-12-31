@@ -26,6 +26,33 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — TESTS THAT WERE RED BY CHANCE: ONE ADDRESS PER SIGN-IN, A COUNT OF ITS OWN (2026-12-31; Doc 02 FR-03 / FR-16, Doc 12 FR-22; tests only, not a document close-out)
+
+```
+BUILT:        Tests only; no product code, setting, gate or dependency changed.
+              tests/Pest.php isolatedAuthIp() — every test sign-in that drew a random address out of 249 now takes an address
+              that no other test uses. A draw can no longer land on an address that a test counts.
+              PasswordResetFlowTest — "unlocks EXACTLY the account ..." was red about once in 249 draws.
+              LoginFlowTest, MachineTokenTest, TwoFactorChallengeTest — they sign in from 127.0.0.1, as other files do; they
+              begin with an empty count now. The limit itself stays proven in LockoutTest.
+              FormPublishTest — it counts the audit entries it wrote itself, not those of files that ran before it.
+              EnumerationTest, the success case — it gave its address as a header, so the address was not used; now it is
+              used, and the test also asks that the sign-in succeeded.
+PROVEN:       Each one red first: the draw fixed to the counted address; the Widget folder run before FormPublishTest (19
+              instead of 2); the sign-in files run one after the other within a minute (8 red). Then green in the same order.
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak), in parts, on extra test machines:
+              4,193 run, the same number as listed: 4,179 passed, 12 skipped, 2 failed (StackSmokeTest: they need the full
+              stack, and are green there).
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17. No gate file changed.
+              Not run here: the browser battery (no page changed) and the 3 soak tests.
+              No assertion was removed or made weaker; one was added (EnumerationTest).
+NOT DONE:     MembershipTransitionTest and SmsCredentialWriteOnlyTest use helpers from other folders: they are red when
+              tests/Security is run alone, and green in the full suite. Not changed here.
+BLOCKERS:     none.
+RISKS:        none known.
+NEXT SESSION: decided by the lead session.
+```
+
 ## REPAIR — A GATEWAY'S MESSAGE IS SPENT WHEN IT IS TAKEN (2026-12-30; Doc 02 FR-24, Doc 14 FR-13/FR-15; ADR 0049; not a document close-out)
 
 **Now**
@@ -762,7 +789,7 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
   A session that names no company is not asked anything, so `/up` does not wait for a database that says nothing; one that may
   still name a company, or has a transaction open, is given up at the start of the next request.
   **Limit:** with a transaction left open, giving up sends a ROLLBACK and waits for the answer. While the database says nothing, that one request
-  (also `/up`) waits: in a measurement nothing had ended it after 280 seconds. When the database speaks again it goes on, and the next request does not wait.
+  (also `/up`) waits: in a measurement nothing had ended it after 280 seconds. (A dead line ends it after about 20 seconds: ADR 0052.) When the database speaks again it goes on, and the next request does not wait.
 - **Moving a rule to the place where it stands** answers normally, with no event and no audit entry.
 - **The rule editor checks the fields of all fifteen actions** (five had the check). A field that the card does not have, or no value in the one
   it needs, is refused with 422 and the field's name; the editor shows it at the card, in English and Amharic. A stored rule still opens,
@@ -1972,6 +1999,27 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
   test; with real ages the older row is usually too fresh to be looked at.
 - `ops:doctor` shows replies that stay "Queued" only once its check "replies queued over 5 minutes" is in (a separate change).
 - No test kills the relay process between "queued" and "marked".
+
+## A TIME LIMIT FOR THE CONNECTION TO THE DATABASE (2026-12-30; Doc 01 T-01 / T-03 / NFR-01, C-09; ADR 0052, ADR 0037; not a document close-out)
+
+**Now**
+- **Every Postgres connection has limits** (`GuardedPostgresConnector`; numbers in `config/database.php`, `postgres_line`):
+  5 seconds to open; a line that died without a word is noticed after about 20. A slow query is not cut, also when a
+  packet is lost or the line is broken for some seconds: three questions in a row must stay without an answer.
+- **A number that cannot be used is the default**, and the log names the setting.
+- **On a line that stays silent nothing is sent a second time.** The call that waited fails; the next one gets a new connection with its own company,
+  also when it is a transaction, and when a ROLLBACK
+  was the first to meet the dead line (`RenewingPostgresConnection`).
+- **`outbox:relay` and `lanes:supervise` wait for the database and go on.** The relay ends its pass when the session that
+  held its lock was replaced; the row in hand stays in the backlog.
+- **New service `dead-line` in the local/CI stack**, for tests only: a line whose packets are really thrown away.
+
+**Proven:** `DatabaseLineDiesTest`, and one or two tests each in `OctaneWorkerTenantTest`, `OutboxQueueRefusalTest` and
+`LaneLockAskedAgainTest`. Real processes: web worker, queue worker, relay, the lanes' supervisor and worker.
+
+**Known limits:** no limit for a query itself; a line that is broken for longer than about 10 seconds
+can cut a healthy query; a connection whose packets are still confirmed is not covered; the server
+lets go of the lock of a relay or a lane after about 25 seconds, and the next one waits for that. The rest is in ADR 0052.
 
 ## FIRST LIVE DAY — AFTER A CACHE OUTAGE THE APP WORKS AGAIN WITHOUT A RESTART (2026-12-29; CLAUDE.md §3 two Redis, Doc 01 C-06; ADR 0043, ADR 0028; not a document close-out)
 

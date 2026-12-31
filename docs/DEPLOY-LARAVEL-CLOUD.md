@@ -263,6 +263,14 @@ host needs other values, add `REDIS_CONNECT_TIMEOUT` and `REDIS_READ_TIMEOUT` (s
 settings; for both, an empty value or zero is ignored and the default counts. Do not set the first one
 to a few seconds: it includes the TLS handshake, and a cache that is slow for a moment would then make calls fail.
 
+**Time limits of the connection to the database — nothing to set.** Opening a connection waits at most 5 seconds. A
+connection that died without a word is noticed after about 20 seconds, and the next question gets a new one. A slow
+query is not cut, also when the line is disturbed for some seconds. Only if a host needs other values, add
+`DB_CONNECT_TIMEOUT`, `DB_TCP_USER_TIMEOUT`, `DB_KEEPALIVES_IDLE`, `DB_KEEPALIVES_INTERVAL` and `DB_KEEPALIVES_COUNT`
+(seconds, the last one a number) to the plain settings. A value that cannot be used is ignored, and the log names it (ADR 0052).
+These are the limits of OUR side. The database host needs its own ones: keep-alive questions, and an end for a session that
+sits idle inside a transaction (`idle_in_transaction_session_timeout`); otherwise a session that nobody owns any more keeps its locks.
+
 ---
 
 ## 5. The first deploy
