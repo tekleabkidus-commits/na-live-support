@@ -255,6 +255,57 @@ it('FR-10 sort override: ?sort=priority serves urgent-first with a working keyse
         ->toBe(['normal', 'low'], 'the keyset cursor lost or duplicated rows across the priority pages');
 });
 
+it('FR-10 / FR-24: every system view holds the same tickets, and the same number, with a sort or a filter as without', function (): void {
+    [$tenant, $tenantId, $rows] = listScene(9);
+    activateTenant($tenant);
+    $actor = inboxScopedActor('All', 'Fixture Every View');
+    $colleague = App\Models\User::factory()->create();
+    $me = $actor->identifier();
+    [$plain, $mine, $mentioned, $followed, $atRisk, $closing, $unreachable, $marked, $closedAndMarked] = array_map(static fn (array $row): string => $row[0]->identifier(), $rows);
+
+    // Two kinds of rescue (Doc 11 FR-16, Doc 05 FR-10), and one of them is resolved: the view takes any status.
+    DB::table('tickets')->whereIn('id', [$mine, $marked])->update(['assignee_id' => $me]);
+    DB::table('tickets')->where('id', $closedAndMarked)->update(['status' => 'resolved', 'assignee_id' => $colleague->identifier()]);
+    DB::table('tickets')->where('id', $unreachable)->update(['channel_unreachable' => true]);
+    foreach ([$marked, $closedAndMarked, $plain] as $ticketId) {
+        DB::table('rescue_flags')->insert([
+            'id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'ticket_id' => $ticketId, 'agent_id' => $me,
+            'reason' => 'heartbeat_lost', 'cleared_at' => $ticketId === $plain ? DB::raw('clock_timestamp()') : null,
+        ]);
+    }
+    DB::table('ticket_followers')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'ticket_id' => $followed, 'user_id' => $me, 'added_by' => $me]);
+    DB::table('conversations')->where('id', $rows[5][1]->identifier())->update(['reply_window_state' => 'closing', 'reply_window_expires_at' => DB::raw("clock_timestamp() + interval '30 minutes'")]);
+    DB::table('ticket_list_items')->where('ticket_id', $atRisk)->update(['sla_state' => 'breached', 'sla_due_at' => DB::raw("clock_timestamp() - interval '5 minutes'")]);
+    runListProjector(inboxSeedEvent('note.mentioned', [
+        'tenant_id' => $tenantId, 'message_id' => (string) Str::uuid7(), 'conversation_id' => $rows[2][1]->identifier(),
+        'author_id' => $colleague->identifier(), 'mentioned_user_id' => $me,
+    ]));
+    runListProjector(inboxSeedEvent('ticket.follower_added', ['tenant_id' => $tenantId, 'ticket_id' => $followed, 'user_id' => $me, 'by' => $me]));
+    foreach ($rows as [$ticket]) {
+        app(ListProjector::class)->recomputeTicket($ticket->identifier());
+    }
+
+    $holds = [
+        'my_open' => [$mine, $marked],
+        'unassigned' => [$plain, $mentioned, $followed, $atRisk, $closing, $unreachable],
+        'mentions' => [$mentioned],
+        'following' => [$followed],
+        'sla_at_risk' => [$atRisk],
+        'expiring_windows' => [$closing],
+        'rescue' => [$unreachable, $marked, $closedAndMarked],
+    ];
+    $everything = '&filters='.urlencode((string) json_encode(['channel' => DB::table('ticket_list_items')->value('channel')]));
+    foreach ($holds as $view => $tickets) {
+        sort($tickets);
+        foreach (['', '&sort=last_activity', '&sort=created', '&sort=sla_due', '&sort=priority', $everything, $everything.'&sort=created'] as $how) {
+            $answer = $this->actingAs($actor, 'staff')->getJson("https://localhost/inbox/list?view={$view}{$how}")->assertOk();
+            $shown = $answer->collect('rows')->pluck('ticket_id')->sort()->values()->all();
+            expect($shown)->toBe($tickets, "{$view} {$how}")
+                ->and($answer->json('total'))->toBe(count($tickets), "{$view} {$how}");
+        }
+    }
+});
+
 it('Doc 05 EC-04, the closing row\'s LIST half: one customer on TWO conversations with open tickets → BOTH rows carry dual_channel, the stale one carries older_channel_activity; resolving one collapses the group flags', function (): void {
     [$tenant, $conversationA, $ticketA] = ticketFixture('open');
     $tenantId = $tenant->identifier();
