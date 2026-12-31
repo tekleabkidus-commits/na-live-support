@@ -38,7 +38,7 @@ function recallerCookiesFromLogin(): array
     ]));
     activateTenant($tenant);
 
-    $login = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
+    $login = test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])
         ->post('https://localhost/login', [
             'email' => 'recaller@fixture.example',
             'password' => 'the-correct-password',
@@ -71,7 +71,7 @@ function recallerCookiesFromLogin(): array
 it('signs the user back in from the remember cookie when the session is gone (FR-13 — the recaller path)', function (): void {
     [$user, $recallerName, $recaller, $hint] = recallerCookiesFromLogin();
 
-    $response = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
+    $response = test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])
         ->withUnencryptedCookie($recallerName, (string) $recaller->getValue())
         ->withUnencryptedCookie(TenantHint::COOKIE, (string) $hint->getValue())
         ->get('https://localhost/security');
@@ -102,7 +102,7 @@ it('NEGATIVE CONTROL: a recaller whose token no longer matches the stored one au
     app(TenantContext::class)->clear();
     app(RlsSession::class)->clear();
 
-    $response = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
+    $response = test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])
         ->withUnencryptedCookie($recallerName, (string) $recaller->getValue())
         ->withUnencryptedCookie(TenantHint::COOKIE, (string) $hint->getValue())
         ->get('https://localhost/security');

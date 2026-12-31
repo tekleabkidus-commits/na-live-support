@@ -47,7 +47,7 @@ function resetUser(string $email = 'reset@fixture.example', array $overrides = [
 function resetLogin(string $email, string $password, ?string $ip = null): Illuminate\Testing\TestResponse
 {
     return test()
-        ->withServerVariables(['REMOTE_ADDR' => $ip ?? '203.0.113.'.random_int(2, 250)])
+        ->withServerVariables(['REMOTE_ADDR' => $ip ?? isolatedAuthIp()])
         ->postJson('https://localhost/login', ['email' => $email, 'password' => $password]);
 }
 
