@@ -26,7 +26,7 @@ Three nullable columns on `message_drafts`:
 | Column | Meaning |
 |---|---|
 | `writer` | the page (one load of the inbox in one tab) that saved the draft |
-| `writer_seq` | its how-manieth save this is. The page counts; no clock is compared (C-11) |
+| `writer_seq` | the number of this save within that page. The page counts; no clock is compared (C-11) |
 | `reply_key` | the send key of the reply that stands at the beginning of the body and is on its way |
 
 - A save that a later save of the **same** page has overtaken is not stored; the door answers 200 with `late: true`.
@@ -34,7 +34,8 @@ Three nullable columns on `message_drafts`:
 - When a reply is stored, a draft that names **its** key loses the reply's words, and what stands on a new line below
   them stays. A draft that names no key, or another one, is never cut, also when it begins with the same words: that is
   a text the agent wrote anew.
-- A save that names a reply which has arrived already is stored without that reply's words.
+- A save that names a reply which has arrived already is stored without that reply's words. The key of an internal note
+  that has been stored works the same way: its words are no reply draft (N-04).
 - A save without the numbers is treated as before: it is never refused, and it wins as the last writer. So a page
   that was loaded before the change goes on working, and so does the program of before with the new columns in the table.
 

@@ -865,7 +865,8 @@ test('N-04: what is typed in Reply below a note that is on its way is saved with
     await page.getByTestId('composer-send').click();
     await expect.poll(() => bodies.length).toBe(1);
     await mode(page, 'reply');
-    await input(page).fill(`${note}\n${reply}`);
+    await expect(input(page)).toHaveValue('');
+    await input(page).fill(reply);
     await expect.poll(() => savedDraft(page, conversation)).toBe(reply);
     await openRow(page, OTHER_THREAD);
     answer();
@@ -1517,6 +1518,329 @@ test('Doc 07 BR-01: a reply waits on the list after the chat was left, and the s
     store();
     await other.waitForTimeout(1_500);
     await expect(input(other)).toHaveValue('');
+    await page.close();
+    await clean(other, conversation);
+});
+
+// ── (i) a reply, a note, and the box they share ─────────────────────────────
+
+const replyBox = async (page: Page): Promise<string> => {
+    await mode(page, 'reply');
+    await page.waitForTimeout(500);
+    return input(page).inputValue();
+};
+const pressSend = (page: Page) => page.getByTestId('composer-send').click();
+
+for (const end of ['is saved', 'fails', 'is refused'] as const) {
+    test(`N-04: Reply is pressed while a note is on its way, and the agent types on - none of the note's words go to the customer (the note ${end})`, async ({
+        page,
+    }) => {
+        await openInbox(page);
+        const conversation = await openRow(page, THREAD);
+        const drafts = draftsAsked(page);
+        const [note, reply] = [`INTERNAL ${end} ${RUN}`, ` for the customer ${end} ${RUN}`];
+        let answer = (): void => undefined;
+        const held = new Promise<void>((resolve) => (answer = resolve));
+        const notes: string[] = [];
+        const replies: string[] = [];
+        await page.route(/\/inbox\/thread\/[^/]+\/(reply|note)$/, async (route) => {
+            const { body } = route.request().postDataJSON() as { body: string };
+            if (route.request().url().endsWith('/reply')) replies.push(body);
+            else notes.push(body);
+            if (notes.length === 1 && replies.length === 0) {
+                await held;
+                if (end === 'fails') return problem(route, 503, 'server_error');
+            }
+            if (end === 'is refused' && replies.length === 0) {
+                return problem(route, 403, 'forbidden');
+            }
+            await route.fallback();
+        });
+        await mode(page, 'note');
+        await input(page).fill(note);
+        await pressSend(page);
+        await expect.poll(() => notes.length).toBe(1);
+        await mode(page, 'reply');
+        await input(page).press('Control+End');
+        await page.keyboard.type(reply);
+        await page.waitForTimeout(1_200);
+        answer();
+        await page.waitForTimeout(1_500);
+        expect((await input(page).inputValue()).trim()).toBe(reply.trim());
+        expect(drafts.filter((one) => one?.includes('INTERNAL'))).toEqual([]);
+        if (end === 'is refused') {
+            // It is kept as the note it is, with the reason.
+            await expect(page.getByTestId('flush-failure-banner')).toHaveCount(1);
+        } else {
+            await expect(page.locator('[data-message]', { hasText: note })).toHaveCount(1);
+        }
+        await pressSend(page);
+        await expect.poll(() => replies.map((one) => one.trim())).toEqual([reply.trim()]);
+        if (end === 'is refused') {
+            await expect(input(page)).toHaveValue('');
+            await page.getByTestId('flush-failure-restore').click();
+            await inNoteMode(page);
+            await expect(input(page)).toHaveValue(note);
+            await input(page).fill('');
+        }
+        await clean(page, conversation);
+    });
+}
+
+for (const goes of ['leaves the chat', 'reloads the page'] as const) {
+    test(`N-04: Reply and a line there while a note is on its way, then Note again, and the agent ${goes} - the reply draft holds that line only`, async ({
+        page,
+    }) => {
+        await openInbox(page);
+        const conversation = await openRow(page, THREAD);
+        const drafts = draftsAsked(page);
+        const [note, reply] = [`INTERNAL ${goes} ${RUN}`, `the line ${goes} ${RUN}`];
+        const { bodies, answer } = await onItsWay(page, 'note');
+        await mode(page, 'note');
+        await input(page).fill(note);
+        await pressSend(page);
+        await expect.poll(() => bodies.length).toBe(1);
+        await mode(page, 'reply');
+        await input(page).press('Control+End');
+        await page.keyboard.press('Enter');
+        await page.keyboard.type(reply);
+        await page.waitForTimeout(1_200);
+        await mode(page, 'note');
+        await page.waitForTimeout(300);
+        if (goes === 'leaves the chat') await openRow(page, OTHER_THREAD);
+        else await page.reload();
+        answer();
+        await page.waitForTimeout(1_200);
+        expect(drafts.filter((one) => one?.includes('INTERNAL'))).toEqual([]);
+        expect(await savedDraft(page, conversation)).toBe(reply);
+        await openRow(page, THREAD);
+        expect((await replyBox(page)).trim()).toBe(reply);
+        await clean(page, conversation);
+    });
+}
+
+test('N-04: a text begun in Reply becomes a note, and its save reaches the server after that note - it is no reply draft', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const conversation = await openRow(page, THREAD);
+    const text = `INTERNAL after all ${RUN}`;
+    let store = (): void => undefined;
+    const stored = new Promise<void>((resolve) => (store = resolve));
+    let asked = 0;
+    await page.route('**/inbox/thread/*/draft', async (route) => {
+        if (route.request().method() === 'PATCH' && ++asked === 1) await stored;
+        await route.fallback();
+    });
+    await input(page).fill(text);
+    await expect.poll(() => asked).toBe(1);
+    await mode(page, 'note');
+    await pressSend(page);
+    await expect(input(page)).toHaveValue('');
+    store();
+    await page.waitForTimeout(1_200);
+    expect(await savedDraft(page, conversation)).toBeNull();
+    expect(await replyBox(page)).toBe('');
+    await openRow(page, OTHER_THREAD);
+    await openRow(page, THREAD);
+    expect(await replyBox(page)).toBe('');
+    await clean(page, conversation);
+});
+
+for (const below of ['', 'their own next line'] as const) {
+    test(`N-04: a text begun in Reply becomes a note - it leaves the reply box of the other tab${below === '' ? '' : ', and what was typed below it there stays'}`, async ({
+        page,
+    }) => {
+        await openInbox(page);
+        const conversation = await openRow(page, THREAD);
+        const other = await secondPage(page);
+        const text = `INTERNAL now ${below} ${RUN}`;
+        await input(page).fill(text);
+        await expect(input(other)).toHaveValue(text);
+        await mode(page, 'note');
+        if (below !== '') await input(other).fill(`${text}\n${below}`);
+        await pressSend(page);
+        await expect(input(page)).toHaveValue('');
+        await expect(input(other)).toHaveValue(below);
+        await other.waitForTimeout(1_500);
+        await expect(input(other)).toHaveValue(below);
+        expect(await savedDraft(other, conversation)).toBe(below === '' ? null : below);
+        await page.close();
+        await clean(other, conversation);
+    });
+}
+
+for (const where of ['stays in the chat', 'leaves and comes back'] as const) {
+    test(`N-04: a saved reply becomes a note, and the agent ${where} and presses Reply before the answer - its words do not stay in the reply box`, async ({
+        page,
+    }) => {
+        await openInbox(page);
+        const conversation = await openRow(page, THREAD);
+        const text = `INTERNAL was a reply, ${where} ${RUN}`;
+        await input(page).fill(text);
+        await expect.poll(() => savedDraft(page, conversation)).toBe(text);
+        const { bodies, answer } = await onItsWay(page, 'note');
+        await mode(page, 'note');
+        await pressSend(page);
+        await expect.poll(() => bodies.length).toBe(1);
+        if (where === 'leaves and comes back') {
+            await openRow(page, OTHER_THREAD);
+            await openRow(page, THREAD);
+        }
+        await mode(page, 'reply');
+        await page.waitForTimeout(1_000);
+        if (where === 'stays in the chat') await expect(input(page)).toHaveValue('');
+        answer();
+        await expect(page.locator('[data-message]', { hasText: text })).toHaveCount(1);
+        await expect(input(page)).toHaveValue('');
+        await page.waitForTimeout(1_200);
+        expect(await savedDraft(page, conversation)).toBeNull();
+        await clean(page, conversation);
+    });
+}
+
+// From the press of "Add note" on, whenever the answer comes.
+for (const then of ['no answer at all', 'it fails'] as const) {
+    test(`N-04: a saved reply is added as a note (${then}) - from the press on it is no reply draft, not in the other tab either, and a note again here`, async ({
+        page,
+    }) => {
+        await openInbox(page);
+        const conversation = await openRow(page, THREAD);
+        const other = await secondPage(page);
+        const text = `INTERNAL from the press, ${then} ${RUN}`;
+        await input(page).fill(text);
+        await expect(input(other)).toHaveValue(text);
+        const { bodies, answer } = await onItsWay(page, 'note');
+        await mode(page, 'note');
+        await pressSend(page);
+        await expect.poll(() => bodies.length).toBe(1);
+        // (Nothing has answered yet.)
+        await expect(input(other)).toHaveValue('');
+        await expect.poll(() => savedDraft(page, conversation)).toBeNull();
+        if (then === 'it fails') {
+            answer('fails');
+            await expect(page.getByTestId('composer-send')).toBeEnabled();
+            await inNoteMode(page);
+            await expect(input(page)).toHaveValue(text);
+            await page.waitForTimeout(1_000);
+            await openRow(page, OTHER_THREAD);
+            await openRow(page, THREAD);
+            await inNoteMode(page);
+            await expect(input(page)).toHaveValue(text);
+        } else {
+            await page.reload();
+            await openRow(page, THREAD);
+        }
+        expect(await savedDraft(page, conversation)).toBeNull();
+        if (then === 'it fails') await input(page).fill('');
+        expect(await replyBox(page)).toBe('');
+        await expect(input(other)).toHaveValue('');
+        await other.close();
+        await clean(page, conversation);
+    });
+}
+
+test('N-04: a text begun in Reply is added as a note while its save is on the way, and the note has no answer - it is no reply draft', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const conversation = await openRow(page, THREAD);
+    const text = `INTERNAL save under way ${RUN}`;
+    let store = (): void => undefined;
+    const stored = new Promise<void>((resolve) => (store = resolve));
+    let asked = 0;
+    await page.route('**/inbox/thread/*/draft', async (route) => {
+        if (route.request().method() === 'PATCH' && ++asked === 1) await stored;
+        await route.fallback();
+    });
+    const { bodies, answer } = await onItsWay(page, 'note');
+    await input(page).fill(text);
+    await expect.poll(() => asked).toBe(1);
+    await mode(page, 'note');
+    await pressSend(page);
+    await expect.poll(() => bodies.length).toBe(1);
+    await page.waitForTimeout(500);
+    store();
+    await page.waitForTimeout(1_200);
+    expect(await savedDraft(page, conversation)).toBeNull();
+    expect(await replyBox(page)).toBe('');
+    answer();
+    await expect(page.locator('[data-message]', { hasText: text })).toHaveCount(1);
+    await clean(page, conversation);
+});
+
+test('N-04: the line is slow for everything - the chat is opened again while a saved reply is on its way as a note, and its words are not in the reply box', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const conversation = await openRow(page, THREAD);
+    const text = `INTERNAL slow for all ${RUN}`;
+    await input(page).fill(text);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(text);
+    let go = (): void => undefined;
+    const held = new Promise<void>((resolve) => (go = resolve));
+    await page.route('**/inbox/thread/*/draft', async (route) => {
+        if (route.request().method() === 'PATCH') await held;
+        await route.fallback();
+    });
+    const { bodies, answer } = await onItsWay(page, 'note');
+    await mode(page, 'note');
+    await pressSend(page);
+    await expect.poll(() => bodies.length).toBe(1);
+    await openRow(page, OTHER_THREAD);
+    await openRow(page, THREAD);
+    expect(await replyBox(page)).toBe('');
+    await page.waitForTimeout(1_000);
+    await expect(input(page)).toHaveValue('');
+    go();
+    answer();
+    await expect(page.locator('[data-message]', { hasText: text })).toHaveCount(1);
+    await page.waitForTimeout(800);
+    await expect(input(page)).toHaveValue('');
+    expect(await savedDraft(page, conversation)).toBeNull();
+    await clean(page, conversation);
+});
+
+test('N-04: a note on its way is corrected in the box, and Reply is pressed - the corrected note stays a note', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const conversation = await openRow(page, THREAD);
+    const drafts = draftsAsked(page);
+    const text = `INTERNAL corrected ${RUN}`;
+    const { bodies, answer } = await onItsWay(page, 'note');
+    await mode(page, 'note');
+    await input(page).fill(`${text}!`);
+    await pressSend(page);
+    await expect.poll(() => bodies.length).toBe(1);
+    await input(page).fill(text);
+    expect(await replyBox(page)).toBe('');
+    await input(page).fill(`for the customer ${RUN}`);
+    await expect.poll(() => savedDraft(page, conversation)).toBe(`for the customer ${RUN}`);
+    answer();
+    await expect(page.locator('[data-message]', { hasText: text })).toHaveCount(1);
+    expect(drafts.filter((one) => one?.includes('INTERNAL'))).toEqual([]);
+    await input(page).fill('');
+    await mode(page, 'note');
+    await expect(input(page)).toHaveValue(text);
+    await input(page).fill('');
+    await clean(page, conversation);
+});
+
+test('N-04: a note does not take away the same words that the agent typed in the reply box of the other tab', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const conversation = await openRow(page, THREAD);
+    const other = await secondPage(page);
+    const text = `the same words ${RUN}`;
+    await mode(page, 'note');
+    await input(page).fill(text);
+    await input(other).fill(text);
+    await pressSend(page);
+    await expect(input(page)).toHaveValue('');
+    await other.waitForTimeout(1_500);
+    await expect(input(other)).toHaveValue(text);
     await page.close();
     await clean(other, conversation);
 });

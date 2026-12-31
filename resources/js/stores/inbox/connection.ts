@@ -66,6 +66,8 @@ export const useInboxConnection = defineStore('inbox-connection', {
                 next?: string;
                 /** The half of it that was saved as the draft before the whole was typed. */
                 stale?: string;
+                /** A note whose words were saved as a reply draft before. */
+                draft?: boolean;
             }
         >,
         // The reply box that is on the page now, per conversation: its mode, its text, and what

@@ -6,7 +6,8 @@ import { serverForm } from './sendSeries';
 /**
  * What the tabs of one person tell each other about the reply draft of a conversation (Doc 07
  * EC-03): the text that was saved, or — `sent` — a reply that is out of the box for good, because
- * it was sent or waits on the list. Never a note (N-04).
+ * it was sent or waits on the list. Never a note (N-04) - but a saved reply that became one says
+ * so (`note`), for its words to leave the reply boxes.
  */
 export type DraftNews = {
     conversationId: string;
@@ -17,6 +18,8 @@ export type DraftNews = {
     stale?: string;
     /** The box that saved it has gone: the saved text that this one took the place of. */
     over?: string;
+    /** It was a reply draft, and is a note now. */
+    note?: boolean;
     from?: string;
 };
 
@@ -42,7 +45,7 @@ export function isNewest(conversationId: string, number: number): boolean {
 let channel: BroadcastChannel | null = null;
 export function tellOtherTabs(
     conversationId: string,
-    news: { body: string; sent?: string; stale?: string; over?: string },
+    news: { body: string; sent?: string; stale?: string; over?: string; note?: boolean },
 ): void {
     if (typeof BroadcastChannel === 'undefined') return;
     channel ??= new BroadcastChannel(NAME);
@@ -105,4 +108,23 @@ export function replyIsOut(
         sent: text,
         ...(stale !== null ? { stale } : {}),
     });
+}
+/** The words of a reply draft are in the thread as a note now: no reply box keeps them (N-04). */
+export function noteIsOut(conversationId: string, text: string): void {
+    keptWithout(conversationId, text);
+    tellOtherTabs(conversationId, { body: '', sent: text, note: true });
+}
+
+const became = new Map<string, string>();
+/** Until a reply is saved again, the server's draft with these words is the note they became. */
+export function noteWords(conversationId: string, text: string | null): void {
+    if (text === null) became.delete(conversationId);
+    else became.set(conversationId, text);
+}
+/** The saved reply draft as the server says it — null: there is none, or it is a note by now. */
+export function noNote(conversationId: string, draft: string | null): string | null {
+    const note = became.get(conversationId);
+    if (draft === null || draft === '') return null;
+    if (note === undefined) return draft;
+    return serverForm(note).startsWith(serverForm(draft)) ? null : without(draft, note) || draft;
 }

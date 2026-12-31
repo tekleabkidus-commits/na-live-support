@@ -958,7 +958,11 @@ red on the code before, green now.
   what the server holds, or when the agent leaves the chat at once and comes back.
 - **A sent reply leaves every place that held it**: the box, also while a word is being composed (Amharic keyboards) and
   when the agent only looks at it in Note; the saved draft; this tab's memory; the other tab. What was written on a new
-  line below it stays, as the reply or the note it was. A note on its way is no part of a reply draft (N-04).
+  line below it stays, as the reply or the note it was.
+- **A note does not go along into the reply box** (N-04): when Reply is pressed while a note is on its way, the reply box
+  starts without its words, and a note that fails waits on the list as a note. When a text that was saved as a reply draft is
+  added as a note, its words leave the reply draft, a save that is still on its way and the reply box of the other tab
+  **from the press on**, whenever the answer comes. Without an answer it is a note again, never a reply.
 - **The saved draft knows which save it is and which reply stands above it** (ADR 0053, three nullable columns on
   `message_drafts`): of two saves of one page the later one stays, whichever arrives last; when the reply lands, the
   server takes its words out of the draft that names it. A page without these numbers saves as before.
@@ -968,8 +972,8 @@ red on the code before, green now.
   agent has left (with no row lit, to where the window was opened from); in the list the keyboard follows the light; in the search the
   chosen line stays chosen when lines come in above it.
 
-**Proven** — `tests/Browser/inbox-sent-text-leaves.spec.ts` (74), `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, five in
-`inbox-waiting-sends.spec.ts`, six in `ComposerEndpointTest`.
+**Proven** — `tests/Browser/inbox-sent-text-leaves.spec.ts` (94), `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, five in
+`inbox-waiting-sends.spec.ts`, seven in `ComposerEndpointTest`.
 
 **Open** — the browser's question stays for a long note of a chat that the agent can no longer open; it ends with "Leave". The
 search (Ctrl+K) still opens behind some windows (merge, split, confirm), and when it is closed with Escape the keyboard does not

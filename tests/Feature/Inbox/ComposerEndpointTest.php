@@ -1285,6 +1285,21 @@ it('N-04/BR-02: a text saved as a reply draft and then added as an internal NOTE
     expect(composerDraft($this, $actor, $conversation))->toBe('A reply in progress');
 });
 
+it('N-04/BR-02: a draft save that arrives after the internal NOTE with its words is no customer-reply draft', function (): void {
+    [, , $conversation, , $actor] = composerScene();
+    $door = 'https://localhost/inbox/thread/'.$conversation->identifier().'/draft';
+    $text = 'INTERNAL: ask the bank first.';
+
+    composerDoorPost($this, $actor, $conversation, 'note', ['body' => $text, 'idempotency_key' => 'fixture-key-late-note'])->assertStatus(201);
+    // The slow save of the same words lands now; the page then names the note it became.
+    foreach ([$text => null, 'INTERNAL: ask' => null, 'For the customer.' => 'For the customer.'] as $row => $left) {
+        $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $row])->assertOk();
+        $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $text, 'unless_sent' => 'fixture-key-late-note'])
+            ->assertOk()->assertJsonPath('sent', true);
+        expect(composerDraft($this, $actor, $conversation))->toBe($left);
+    }
+});
+
 it('FR-29 ruling D: "the earlier text arrived" is said only for a reply that was SENT — one still in the queue is pushed again and reported as waiting, a failed one is not reported', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
     Illuminate\Support\Facades\Queue::fake();

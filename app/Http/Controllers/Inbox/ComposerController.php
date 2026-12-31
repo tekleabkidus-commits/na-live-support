@@ -615,7 +615,9 @@ final class ComposerController extends Controller
         // cleared by the reply itself; one that comes after it is not stored.
         return new JsonResponse(DB::transaction(function () use ($user, $conversation, $input, $expected, $replyKey, $writer, $seq): array {
             $this->messages->lockIdempotencyKey($conversation, $replyKey);
-            $sent = $this->messages->findByIdempotencyKey($conversation, $replyKey);
+            // (Or the internal note that the text has become: N-04.)
+            $sent = $this->messages->findByIdempotencyKey($conversation, $replyKey)
+                ?? $this->messages->findNoteByIdempotencyKey($conversation, $replyKey);
             $sentText = $input['sent_text'] ?? null;
             if ($sent !== null && $sent->author_id === $user->identifier()) {
                 if ($sentText !== null && $sentText !== $input['body']) {
