@@ -956,6 +956,24 @@ until the page is online before it cuts the connection; its check is unchanged. 
 - **Known limits.** A refresh asks for at most a hundred rows (the server's limit): a longer list goes back to a hundred when it is
   refreshed, as before. A mention or a "following" that ends has no age.
 
+## LAUNCH PREP — A TICKET THAT CHANGES WHILE THE LIST ANSWERS IS WHOLE (2026-12-31; Doc 07 T-02, FR-09, FR-10, FR-11, FR-12, N-01; not a document close-out)
+
+- **Field by field.** What a live change names stays; what it never names (this reader's unread number and draft mark) comes from the
+  server's answer. An answer that is older than the one the row has already only fills gaps.
+- **The page asks again** when it cannot know: a ticket without an answer yet, one that comes back before the batch, one that changed
+  at the end of the loaded part.
+- **Order.** Tickets of the same moment stand in the server's order in both directions. A changed ticket that is no longer in the
+  loaded part goes with the batch, and one that "load more" brings stays.
+- **Browser tests:** an answer that is still under way when a test ends does not reach the next test. The test of an ended session
+  waits until the page may listen to its chat.
+- **Proven:** `tests/Browser/inbox-live-list.spec.ts` (31, of them 8 new; three times in a row 93 of 93). 50 real assignments, each
+  followed by a second change about a second later, with 150 ms and 400 ms on the line: no unread number missing. The neighbour
+  browser files 125 passed, 1 failed on this machine only (the file download). The inbox, contract and unit tests of the server 411
+  of 411; gates 17 of 17.
+- **Known limits.** The total under the list can be one off until the next refresh. In a list of more than a hundred tickets, a ticket
+  that changes while "load more" brings it shows the change at its next one. A number of unread messages goes down in other open pages
+  at the next refresh.
+
 ## LAUNCH PREP — "DESELECT" AFTER "SELECT ALL" (2026-12-29; Doc 07 FR-13, EC-02, T-05; not a document close-out)
 
 **Built** — a ticket that is taken out with "Deselect" after "select all" is no longer part of the group action: the action
