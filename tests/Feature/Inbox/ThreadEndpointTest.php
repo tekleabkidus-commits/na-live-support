@@ -202,6 +202,7 @@ it('N-03 / C-08: every code a system line can carry has its words on the inbox p
     activateTenant($tenant);
     $actor = grantAllPermissions(ticketActor(['tickets.view', 'conversations.view'], 'Fixture Reader Role'));
 
+    $customerId = (string) DB::table('customers')->value('id');
     $codes = ['media_failed', 'media_rejected', 'media_quarantined_pending', 'routing_rescue_returned', 'routing_orphan_moved'];
     // The list is whole: nothing else in the application writes one.
     $written = [];
@@ -215,7 +216,14 @@ it('N-03 / C-08: every code a system line can carry has its words on the inbox p
     foreach (['en', 'am'] as $locale) {
         bindTenant($tenant); // the request before took its binding along
         $actor->forceFill(['locale' => $locale])->save();
-        $texts = $this->actingAs($actor, 'staff')->get('https://localhost/inbox')->assertOk()->viewData('page')['props']['t']['thread'];
+        $page = $this->actingAs($actor, 'staff')->get('https://localhost/inbox')->assertOk()->viewData('page')['props'];
+        $texts = $page['t']['thread'];
+        // The customer's list of files, beside the conversation and on the customer's own page, says the same.
+        bindTenant($tenant);
+        $profile = $this->actingAs($actor, 'staff')->get('https://localhost/customers/'.$customerId)->assertOk()->viewData('page')['props'];
+        foreach (['media_pending', 'media_infected', 'media_failed', 'media_rejected', 'media_quarantined_pending'] as $state) {
+            expect($page['tCustomers'][$state])->toBe($texts[$state])->and($profile['t'][$state])->toBe($texts[$state]);
+        }
         foreach ($codes as $code) {
             expect($texts[$code] ?? '')->not->toBe('', "{$locale}: {$code}")
                 ->and(preg_match('/\p{Ethiopic}/u', (string) ($texts[$code] ?? '')) === 1)->toBe($locale === 'am', "{$locale}: {$code}");

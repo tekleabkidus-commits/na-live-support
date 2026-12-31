@@ -9,6 +9,7 @@
 // history-by-capability. EC-10: 40-line clamp with "show more".
 // US-03 (Doc 05 closing row): owner-phone attribution renders MARKED.
 import { computed, ref } from 'vue';
+import { fileStateText } from '../../../lib/fileState';
 
 type Media = {
     url?: string;
@@ -106,12 +107,10 @@ const mediaItems = computed(() =>
 // the scan can be done), or it came to an end without being brought in. Never the file, never a code.
 const onItsWay = (item: Media): boolean =>
     item.scan_status === 'pending' || item.scan_status === 'scanning';
-const fileNote = (item: Media): string => {
-    if (onItsWay(item)) return props.t.media_pending ?? '';
-    return ['failed', 'rejected', 'quarantined_pending'].includes(item.scan_status ?? '')
-        ? (props.t['media_' + item.scan_status] ?? '')
-        : '';
-};
+const fileNote = (item: Media): string =>
+    ['clean', 'infected'].includes(item.scan_status ?? 'clean')
+        ? ''
+        : fileStateText(props.t, item.scan_status ?? '');
 // P-F1-BUBBLE clause 2 (countersigned) — Doc 04 EC-07 / Doc 09 FS-03: a voice message whose
 // transcript is absent (no transcript text, no transcript_ref on the voice media) carries a
 // labelled degrade line; the audio itself is Doc 04's media and plays as normal.
