@@ -59,6 +59,11 @@ final class TicketSummaryEmbedder
             ->get(['tickets.id', 'tickets.conversation_id', 'tickets.customer_id', 'customers.language'])
             ->all();
 
+        // The vector is what the summary is made for: without a service for it (ADR 0087) nobody is asked, or paid, for one.
+        if (! $this->orchestrator->embeddingsConfigured()) {
+            return ['embedded' => 0, 'skipped' => count($tickets)];
+        }
+
         $embedded = 0;
         $skipped = 0;
 

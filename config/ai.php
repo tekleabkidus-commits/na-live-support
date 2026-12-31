@@ -47,8 +47,11 @@ return [
         // another provider to the seam.
         'local-embeddings' => [
             'driver' => 'openai-compatible',
-            'base_url' => env('AI_EMBEDDINGS_BASE_URL', 'http://embeddings:8081/v1'),
-            'key' => null,
+            // Empty = there is no such service (ADR 0087): the knowledge base is then searched by words only.
+            // Our own Docker stack has the container; the managed host has none until somebody sets this.
+            'base_url' => env('AI_EMBEDDINGS_BASE_URL', laravel_cloud() ? '' : 'http://embeddings:8081/v1'),
+            // Only when it stands at an address other machines can reach. A C-13 reference like the one above.
+            'key' => env('AI_EMBEDDINGS_KEY') ?: null,
             'proxy' => null,
         ],
         // T-09: the deterministic record/replay driver CI runs against.
@@ -60,7 +63,7 @@ return [
     'default_routing' => [
         'fast' => [['provider' => 'addis', 'model' => 'addis-አሌፍ-፩']],
         'strong' => [['provider' => 'addis', 'model' => 'addis-አሌፍ-፩']],
-        'embeddings' => [['provider' => 'local-embeddings', 'model' => 'bge-m3']],
+        'embeddings' => [['provider' => 'local-embeddings', 'model' => env('AI_EMBEDDINGS_MODEL', 'bge-m3')]],
     ],
 
     // T-01 circuit breakers, per provider, PLATFORM scope (an outage is not

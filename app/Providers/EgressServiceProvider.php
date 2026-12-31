@@ -32,7 +32,7 @@ final class EgressServiceProvider extends ServiceProvider
         $this->app->extend(HttpFactory::class, function (HttpFactory $http, Application $app): HttpFactory {
             $guard = $app->make(EgressGuard::class);
 
-            return $guard->enforced() ? $http->globalMiddleware($guard->middleware('', 'live')) : $http;
+            return $guard->enforced() ? $http->globalMiddleware($guard->middleware('', 'live', 'embeddings')) : $http;
         });
 
         $this->callAfterResolving(BroadcastManager::class, function (BroadcastManager $broadcast): void {

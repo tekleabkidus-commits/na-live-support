@@ -39,6 +39,8 @@ return [
     // comes from the settings — and must still belong to the provider named here.
     'services' => [
         'search' => ['host' => 'services.meilisearch.host', 'provider' => '.meilisearch.io'],
+        // ADR 0087: our own embeddings service, run as a second application on the same host.
+        'embeddings' => ['host' => 'ai.providers.local-embeddings.base_url', 'provider' => '.laravel.cloud'],
         'live' => ['host' => 'services.reverb.internal_host', 'provider' => '.laravel.cloud'],
         'storage' => ['host' => 'filesystems.disks.media.endpoint', 'provider' => '.r2.cloudflarestorage.com', 'bucket' => 'filesystems.disks.media.bucket'],
     ],

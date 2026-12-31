@@ -526,6 +526,8 @@ return [
         'tier_fast_desc' => 'classify_message, language detection · budget ≤ 1.2 s p95',
         'tier_strong' => 'Strong tier — drafting',
         'tier_strong_desc' => 'chatbot_turn, draft_reply, summarize, translate · streamed',
+        'meaning_search_off' => 'Search by meaning is off: no embeddings service is set up.',
+        'meaning_search_off_sub' => 'The AI finds an article only when the question uses the same words, so it hands over to a person more often. “Similar tickets” stays empty.',
         'tier_embeddings' => 'Embeddings — retrieval',
         'tier_embeddings_desc' => 'KB chunks, similar-ticket index (pgvector)',
         'node_serving' => 'Serving',
