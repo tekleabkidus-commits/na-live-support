@@ -1,7 +1,7 @@
 # 0084 — A sent reply changes here only when the channel said yes
 
 ## Status
-Accepted by the lead session, 2027-01-01, to be confirmed by the owner. Adds no dependency, no setting and no table.
+Proposed with this change, 2027-01-01; the lead session and the owner have still to confirm it. Adds no dependency, no setting and no table.
 
 ## Context
 Doc 04 FR-22: staff may edit or delete a sent message where the channel can do it. FR-21 and BR-03: every version is kept. FR-23: never

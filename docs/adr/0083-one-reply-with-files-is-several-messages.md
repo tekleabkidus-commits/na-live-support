@@ -1,7 +1,7 @@
 # 0083 — One reply with files is several messages, and a file waits on the server
 
 ## Status
-Accepted by the lead session, 2027-01-01, to be confirmed by the owner. Adds no dependency and no setting; one table (`message_uploads`).
+Proposed with this change, 2027-01-01; the lead session and the owner have still to confirm it. Adds no dependency and no setting; one table (`message_uploads`).
 
 ## Context
 Doc 07 FR-18 wants files in the reply box (pick, drop, paste). Doc 04 wants every message delivered once (T-03), in order
