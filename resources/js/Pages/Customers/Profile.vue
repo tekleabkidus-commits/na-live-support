@@ -14,8 +14,10 @@
  *          FILED divergence: the frames draw none, SEC-02's document wins.
  *   B4-S05 E04–E07 RG set/clear/history (Reason-Required drawn pattern —
  *          also D04–D06's class-2 fill source), F01–F05 block/unblock.
- *   [D17]  the Audit tab renders its seam for audit.view holders.
+ *   Doc 17 FR-07: the history tab, for whoever may open the profile; what needs audit.view is elided.
  */
+import EmbeddedTimeline from '../../Components/Audit/EmbeddedTimeline.vue';
+import type { Copy } from '../../Components/Audit/audit';
 import { onMounted, ref } from 'vue';
 import CustomerPanel from '../../Components/Customers/CustomerPanel.vue';
 import ErasureRequestModal from '../../Components/Customers/ErasureRequestModal.vue';
@@ -32,6 +34,7 @@ const props = defineProps<{
     customerId: string;
     can: Record<string, boolean>;
     erasure?: ErasureStatus | null;
+    history: Copy;
 }>();
 
 // ── Export + erasure (B4-S07 H05/H06) ─────────────────────────
@@ -294,7 +297,6 @@ const tab = ref<'profile' | 'audit'>('profile');
                 {{ t.actions }}
             </button>
             <button
-                v-if="can.audit_view"
                 type="button"
                 role="tab"
                 :aria-selected="tab === 'audit'"
@@ -309,14 +311,13 @@ const tab = ref<'profile' | 'audit'>('profile');
             </button>
         </div>
 
-        <p
+        <EmbeddedTimeline
             v-if="tab === 'audit'"
-            class="mt-3 text-sm"
-            :style="{ color: 'var(--ds-text-muted)' }"
-            data-testid="audit-seam"
-        >
-            {{ t.audit_seam }}
-        </p>
+            class="mt-4"
+            type="customer"
+            :id="customerId"
+            :t="history"
+        />
 
         <div v-else class="mt-4 grid gap-6 lg:grid-cols-2">
             <!-- LEFT: the panel's own fill — one brain, wider frame (B4-S02). -->

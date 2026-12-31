@@ -15,7 +15,7 @@ return [
     'shell' => [
         'nav_backoffice' => 'Backoffice', 'nav_organization' => 'Organization', 'nav_people' => 'People & roles', 'nav_channels' => 'Channels',
         'nav_kb' => 'Knowledge base', 'nav_workflow' => 'Workflow', 'nav_widgets' => 'Web chat widget', 'nav_sms_channel' => 'SMS', 'nav_sms_settings' => 'SMS settings',
-        'title' => 'Audit log', 'sections' => 'Audit log sections',
+        'title' => 'Audit log', 'subtitle' => 'What happened in this system, by whom and why.', 'sections' => 'Audit log sections',
         'tab_log' => 'Entries', 'tab_investigations' => 'Investigations', 'tab_holds' => 'Legal holds', 'tab_exports' => 'Exports', 'tab_integrity' => 'Integrity',
         'break_title' => 'The audit log of :day does not match its seal.',
         'break_more' => ':count days do not match their seals. The latest is :day.',
@@ -32,7 +32,7 @@ return [
         'high' => 'High visibility', 'high_hint' => 'A sensitive action. Only people with the audit permission see it.',
         'masked_hint' => 'Hidden because it is personal data. The log keeps only that it changed.',
         'sealed' => 'Sealed', 'pending' => 'Not sealed yet', 'mismatch' => 'Does not match its seal',
-        'old' => 'Before', 'new' => 'After', 'empty_value' => 'empty', 'not_recorded' => 'not recorded',
+        'old' => 'Before', 'new' => 'After', 'empty_value' => 'empty', 'kept' => ':count unchanged', 'not_recorded' => 'not recorded',
         'id' => 'Entry', 'open_object' => 'Open',
     ],
 
@@ -81,7 +81,7 @@ return [
         'action_key' => 'Action key', 'browser' => 'Browser', 'open_trace' => 'Show everything from the same request',
         'corrects' => 'Corrects an earlier entry', 'corrects_link' => 'Show the entry it corrects', 'flawed' => 'This entry was written without a required field. It is kept and marked instead of being lost.',
         'expanded' => 'Details shown.', 'loaded' => ':count more entries loaded.',
-        'day_sealed' => 'Sealed :time · :entries entries', 'day_adopted' => 'Sealed later, when the seal was introduced', 'day_removed' => ':count removed by retention', 'day_pending' => 'Not sealed yet. A day is sealed shortly after midnight UTC.',
+        'day_sealed' => 'Sealed :time · :entries', 'day_adopted' => 'Sealed later, when the seal was introduced', 'day_removed' => ':count removed by retention', 'day_pending' => 'Not sealed yet. A day is sealed shortly after midnight UTC.',
         'day_break' => 'Does not match its seal at position :position. See the runbook "audit-mismatch".',
     ],
 

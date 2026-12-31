@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Customers;
 use App\Http\Controllers\Customers\Concerns\ResolvesCustomer;
 use App\Models\Customer;
 use App\Models\User;
+use App\Support\Audit\HistoryCopy;
 use App\Support\Rbac\CapabilityMapProvider;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -102,9 +103,8 @@ final class ProfilePageController
                 'rg_view' => $map->allows('customers.rg_flag.view'),
                 'export' => $map->allows('customers.export'),
                 'delete' => $map->allows('customers.delete'),
-                // [D17]: the Audit tab renders its seam for audit.view holders.
-                'audit_view' => $map->allows('audit.view'),
             ],
+            'history' => HistoryCopy::strings(), // Doc 17 FR-07
         ]);
     }
 }

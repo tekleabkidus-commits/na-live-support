@@ -6,9 +6,11 @@
 // screens — structure and tokens verbatim, content localized.
 // Strings arrive server-localized (the house pattern: Laravel's i18n chain
 // resolves them; the client never holds raw keys).
+import { useComplianceNav } from '../Backoffice/complianceNav';
 import { useTelegramNav } from '../Backoffice/telegramNav';
 
 const telegram = useTelegramNav();
+const compliance = useComplianceNav();
 withDefaults(
     defineProps<{
         title: string;
@@ -161,6 +163,14 @@ const activeRow = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-prim
                         class="rounded-md px-2.5 py-1.5"
                         data-testid="nav-telegram"
                         >{{ telegram.label }}</a
+                    >
+                    <a
+                        v-for="row in compliance"
+                        :key="row.key"
+                        :href="row.href"
+                        class="rounded-md px-2.5 py-1.5"
+                        :data-testid="'bo-nav-' + row.key"
+                        >{{ row.label }}</a
                     >
                 </div>
             </nav>

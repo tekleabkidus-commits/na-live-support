@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
+import EmbeddedTimeline from '../../../Components/Audit/EmbeddedTimeline.vue';
+import type { Copy } from '../../../Components/Audit/audit';
 import BackofficeShell from '../../../Components/Rbac/BackofficeShell.vue';
 import CountdownChip from '../../../Components/Rbac/CountdownChip.vue';
 import VerdictChip from '../../../Components/Rbac/VerdictChip.vue';
@@ -30,6 +32,7 @@ const props = defineProps<{
         module_label: string;
         keys: { key: string; label: string; high: boolean }[];
     }[];
+    history: Copy;
 }>();
 
 const chromeProps = computed(() => ({
@@ -343,5 +346,6 @@ async function removeOverride(id: string): Promise<void> {
                 </li>
             </ul>
         </section>
+        <EmbeddedTimeline class="mt-6" type="user" :id="subject.id" :t="history" heading />
     </BackofficeShell>
 </template>

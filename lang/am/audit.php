@@ -14,7 +14,7 @@ return [
     'shell' => [
         'nav_backoffice' => 'የኋላ ቢሮ', 'nav_organization' => 'ድርጅት', 'nav_people' => 'ሰዎች እና ሚናዎች', 'nav_channels' => 'ቻናሎች',
         'nav_kb' => 'የእውቀት ማዕከል', 'nav_workflow' => 'የስራ ፍሰት', 'nav_widgets' => 'የድር ውይይት መግብር', 'nav_sms_channel' => 'SMS', 'nav_sms_settings' => 'የSMS ቅንብሮች',
-        'title' => 'የኦዲት መዝገብ', 'sections' => 'የኦዲት መዝገብ ክፍሎች',
+        'title' => 'የኦዲት መዝገብ', 'subtitle' => 'በዚህ ሥርዓት ምን እንደተደረገ፣ በማን እና ለምን።', 'sections' => 'የኦዲት መዝገብ ክፍሎች',
         'tab_log' => 'ምዝገባዎች', 'tab_investigations' => 'ምርመራዎች', 'tab_holds' => 'ሕጋዊ እገዳዎች', 'tab_exports' => 'ወደ ውጭ የተላኩ', 'tab_integrity' => 'ትክክለኛነት',
         'break_title' => 'የ:day የኦዲት መዝገብ ከማኅተሙ ጋር አይዛመድም።',
         'break_more' => ':count ቀናት ከማኅተማቸው ጋር አይዛመዱም። የቅርቡ :day ነው።',
@@ -31,7 +31,7 @@ return [
         'high' => 'ከፍተኛ ክትትል', 'high_hint' => 'ጥንቃቄ የሚፈልግ ድርጊት። የኦዲት ፈቃድ ያላቸው ሰዎች ብቻ ያዩታል።',
         'masked_hint' => 'የግል መረጃ ስለሆነ ተደብቋል። መዝገቡ የሚይዘው መቀየሩን ብቻ ነው።',
         'sealed' => 'ታትሟል', 'pending' => 'ገና አልታተመም', 'mismatch' => 'ከማኅተሙ ጋር አይዛመድም',
-        'old' => 'በፊት', 'new' => 'በኋላ', 'empty_value' => 'ባዶ', 'not_recorded' => 'አልተመዘገበም',
+        'old' => 'በፊት', 'new' => 'በኋላ', 'empty_value' => 'ባዶ', 'kept' => ':count ያልተቀየሩ', 'not_recorded' => 'አልተመዘገበም',
         'id' => 'ምዝገባ', 'open_object' => 'ክፈት',
     ],
 
@@ -80,7 +80,7 @@ return [
         'action_key' => 'የድርጊት ቁልፍ', 'browser' => 'አሳሽ', 'open_trace' => 'ከተመሳሳይ ጥያቄ የመጣውን ሁሉ አሳይ',
         'corrects' => 'ቀደም ያለ ምዝገባን ያርማል', 'corrects_link' => 'የሚያርመውን ምዝገባ አሳይ', 'flawed' => 'ይህ ምዝገባ የግድ የሆነ መስክ ሳይኖረው ተጽፏል። እንዳይጠፋ ምልክት ተደርጎበት ተቀምጧል።',
         'expanded' => 'ዝርዝሩ ታይቷል።', 'loaded' => 'ተጨማሪ :count ምዝገባዎች ተጭነዋል።',
-        'day_sealed' => 'በ:time ታትሟል · :entries ምዝገባዎች', 'day_adopted' => 'ማኅተሙ ሲጀመር ዘግይቶ ታትሟል', 'day_removed' => ':count በማቆያ ጊዜ ደንብ ተወግደዋል', 'day_pending' => 'ገና አልታተመም። ቀኑ ከUTC እኩለ ሌሊት በኋላ ወዲያው ይታተማል።',
+        'day_sealed' => 'በ:time ታትሟል · :entries', 'day_adopted' => 'ማኅተሙ ሲጀመር ዘግይቶ ታትሟል', 'day_removed' => ':count በማቆያ ጊዜ ደንብ ተወግደዋል', 'day_pending' => 'ገና አልታተመም። ቀኑ ከUTC እኩለ ሌሊት በኋላ ወዲያው ይታተማል።',
         'day_break' => 'በቦታ :position ከማኅተሙ ጋር አይዛመድም። "audit-mismatch" የሚለውን መመሪያ ይመልከቱ።',
     ],
 

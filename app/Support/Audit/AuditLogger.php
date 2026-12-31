@@ -91,6 +91,7 @@ final class AuditLogger
         $diff = PayloadDiff::of($payload);
         $related = array_values(array_unique([...AuditMatrix::secondaryObjects($payload, $entity, $entityId), ...$secondary], SORT_REGULAR));
         $reason = $payload['reason'] ?? null;
+        $objectLabel ??= $entity === 'tenant_setting' && is_string($payload['key'] ?? null) ? $payload['key'] : null; // its name is its key
 
         // A queued job is the system working for somebody (BR-05): both are named.
         $inJob = $actorType === AuditActor::Staff && AuditOrigin::inJob();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Audit;
 
+use App\Domain\Audit\Exports\AuditExportBuilder;
 use App\Domain\Audit\Investigations\Investigations;
 use App\Domain\Audit\Reading\EntryFilters;
 use App\Domain\Audit\Reading\Reader;
@@ -55,7 +56,7 @@ final class AuditScreensController
     public function exports(Request $request): Response
     {
         return $this->page($request, 'Admin/Audit/Exports', [
-            'userId' => $this->reader($request)->user->identifier(), 'prefill' => $request->only(['source', 'investigation']) + ['filters' => (object) $request->except(['source', 'investigation'])],
+            'userId' => $this->reader($request)->user->identifier(), 'pdfEntries' => AuditExportBuilder::PDF_ENTRIES, 'prefill' => $request->only(['source', 'investigation']) + ['filters' => (object) $request->except(['source', 'investigation'])],
         ]);
     }
 

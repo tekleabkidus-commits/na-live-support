@@ -145,6 +145,7 @@ final class SmsScreensController extends Controller
             'quota' => ['segments_used' => $spend['segments_used'], 'segments_limit' => $spend['segments_limit']],
             'broadcast_cap' => is_numeric($cap) ? (int) $cap : 0,
             'checklist' => $this->checklist(),
+            'history' => \App\Support\Audit\HistoryCopy::strings(), // Doc 17 FR-07
         ]);
     }
 

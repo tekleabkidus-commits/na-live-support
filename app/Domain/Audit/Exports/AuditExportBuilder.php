@@ -27,7 +27,7 @@ use Generator;
 final class AuditExportBuilder
 {
     /** A PDF is for reading, and dompdf needs a megabyte for two rows; the CSV has all, and the PDF says so. */
-    private const PDF_ENTRIES = 250;
+    public const PDF_ENTRIES = 250;
 
     public function __construct(private readonly EntryQuery $query, private readonly EntryPresenter $presenter) {}
 

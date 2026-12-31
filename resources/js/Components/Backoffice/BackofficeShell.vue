@@ -6,12 +6,23 @@
 // Doc 12's hub) — the WorkflowShell idiom generalised for a second document. Tokens only;
 // logical properties (RTL-safe); no animation. Under 640 px the nav folds away and the
 // page states its READ posture (Doc 10 §9): nothing greyed, nothing blank.
+import { useComplianceNav } from './complianceNav';
 import { useTelegramNav } from './telegramNav';
 
 const telegram = useTelegramNav();
+const compliance = useComplianceNav();
 defineProps<{
     t: Record<string, string>;
-    active: 'telegram' | 'kb' | 'workflow' | 'organization' | 'widgets' | 'sms' | 'sms-settings';
+    active:
+        | 'telegram'
+        | 'kb'
+        | 'workflow'
+        | 'organization'
+        | 'widgets'
+        | 'sms'
+        | 'sms-settings'
+        | 'audit'
+        | 'privacy';
     title: string;
     crumb?: { label: string; href?: string }[];
     readNote?: string;
@@ -88,6 +99,17 @@ defineProps<{
                     :aria-current="active === 'sms-settings' ? 'page' : undefined"
                     data-testid="bo-nav-sms-settings"
                     >{{ t.nav_sms_settings }}</a
+                >
+                <!-- Doc 17: the audit log and privacy requests, for whoever may open them -->
+                <a
+                    v-for="row in compliance"
+                    :key="row.key"
+                    :href="row.href"
+                    class="bo-nav-a"
+                    :class="{ on: active === row.key }"
+                    :aria-current="active === row.key ? 'page' : undefined"
+                    :data-testid="'bo-nav-' + row.key"
+                    >{{ row.label }}</a
                 >
                 <!-- the Workflow group's sub-rows (Doc 12's pages render them; B9-S05 §E chrome) -->
                 <div v-if="$slots['nav-sub']" class="bo-nav-sub"><slot name="nav-sub" /></div>

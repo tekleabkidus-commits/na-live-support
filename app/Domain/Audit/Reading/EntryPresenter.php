@@ -19,7 +19,7 @@ use Illuminate\Support\Str;
  *
  * @phpstan-import-type Row from EntryQuery
  *
- * @phpstan-type Change array{field: string, old: string|null, new: string|null, had_old: bool, has_new: bool, masked: bool}
+ * @phpstan-type Change array{field: string, old: string|null, new: string|null, had_old: bool, has_new: bool, kept: int|null, masked: bool}
  * @phpstan-type Entry array{id: string, at: string, action: string, phrase: string, module: string, high: bool, actor: array{type: string, id: string|null, label: string|null}, behalf: array{type: string, id: string|null, label: string|null}|null, object: array{type: string, id: string|null, label: string|null, name: string|null, href: string|null}, related: list<array{type: string, id: string, label: string|null, href: string|null}>, changes: list<Change>, details: list<array{field: string, value: string}>, reason: string|null, ip: string|null, user_agent: string|null, trace: string|null, corrects: string|null, flawed: bool}
  */
 final class EntryPresenter
@@ -73,18 +73,30 @@ final class EntryPresenter
             if ($value === null) {
                 return null;
             }
-            $text = is_string($value) ? ($names[$value] ?? $value) : (string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $text = match (true) {
+                is_string($value) => $names[$value] ?? $value,
+                self::isPlainList($value) => implode(', ', array_map(static fn (string $v): string => $names[$v] ?? $v, $value)),
+                default => (string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            };
 
             return in_array(Str::afterLast($field, '.'), $secret, true) && $text !== '' ? PayloadMasker::MASK : $text;
         };
 
         $changes = [];
         foreach (array_keys($diff['old'] + $diff['new']) as $field) {
+            // Of a list (a role's permissions) only what went and what came is worth reading.
+            [$was, $is] = [$diff['old'][$field] ?? null, $diff['new'][$field] ?? null];
+            $kept = null;
+            if (self::isPlainList($was) && self::isPlainList($is)) {
+                $kept = count(array_intersect($was, $is));
+                $diff['old'][$field] = array_values(array_diff($was, $is));
+                $diff['new'][$field] = array_values(array_diff($is, $was));
+            }
             $old = $show((string) $field, $diff['old'][$field] ?? null);
             $new = $show((string) $field, $diff['new'][$field] ?? null);
             $changes[] = [
                 'field' => (string) $field, 'old' => $old, 'new' => $new,
-                'had_old' => array_key_exists($field, $diff['old']), 'has_new' => array_key_exists($field, $diff['new']),
+                'had_old' => array_key_exists($field, $diff['old']), 'has_new' => array_key_exists($field, $diff['new']), 'kept' => $kept,
                 'masked' => str_contains(($old ?? '').($new ?? ''), PayloadMasker::MASK),
             ];
         }
@@ -178,6 +190,12 @@ final class EntryPresenter
         $list = $json === null ? [] : json_decode($json, true);
 
         return $list;
+    }
+
+    /** @phpstan-assert-if-true list<string> $value */
+    private static function isPlainList(mixed $value): bool
+    {
+        return is_array($value) && array_is_list($value) && array_filter($value, is_string(...)) === $value;
     }
 
     /** @return array<string, mixed> */

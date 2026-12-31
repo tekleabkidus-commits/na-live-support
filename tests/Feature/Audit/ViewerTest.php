@@ -121,11 +121,17 @@ it('FR-01/FR-08: an entry says who, for whom, what changed, why and from where, 
     expect($entry)->toMatchArray(['action' => 'customer.blocked', 'phrase' => __('audit_actions')['customer.blocked'], 'module' => 'customer', 'reason' => 'fixture: rude', 'flawed' => false])
         ->and($entry['actor'])->toBe(['type' => 'staff', 'id' => $sara->identifier(), 'label' => 'Sara Fixture'])
         ->and($entry['object'])->toMatchArray(['type' => 'customer', 'id' => $customerId, 'name' => 'Abebe Fixture', 'href' => '/customers/'.$customerId])
-        ->and($entry['changes'])->toBe([['field' => 'blocked', 'old' => 'false', 'new' => 'true', 'had_old' => true, 'has_new' => true, 'masked' => false]]);
+        ->and($entry['changes'])->toBe([['field' => 'blocked', 'old' => 'false', 'new' => 'true', 'had_old' => true, 'has_new' => true, 'kept' => null, 'masked' => false]]);
 
     // The entry itself keeps no name (BR-07): once the person is erased, no screen has it either.
     DB::table('customers')->where('id', $customerId)->update(['erased_at' => DB::raw('now()'), 'display_name' => 'Erased customer']);
     expect(json_encode(auditDoor($tenant, $reader, 'GET', 'audit/entries')->json()))->not->toContain('Abebe')->not->toContain('fixture: rude')->toContain('Erased customer');
+});
+
+it('section 8: of a list the entry shows what went and what came, not all of it twice', function (): void {
+    [$tenant, $reader] = auditReader();
+    auditEntry('rbac.role.updated', ['old' => ['permissions' => ['a.view', 'b.view', 'c.view']], 'new' => ['permissions' => ['a.view', 'c.view', 'd.view']]], entity: 'role');
+    expect(auditDoor($tenant, $reader, 'GET', 'audit/entries?module=rbac')->json('entries.0.changes.0'))->toMatchArray(['old' => 'b.view', 'new' => 'd.view', 'kept' => 2]);
 });
 
 it('FR-06/BR-03 (Doc 08): an entry about responsible gaming is not there at all without the second permission', function (): void {

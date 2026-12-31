@@ -203,6 +203,7 @@ final class KbUiController extends Controller
 
         return Inertia::render('Admin/Kb/History', [
             't' => __('kb.manager'),
+            'history' => \App\Support\Audit\HistoryCopy::strings(), // Doc 17 FR-07
             'variant' => (array) $variant,
             'article' => $article === null ? null : (array) $article + ['category_name' => $category === null ? null : $this->localName($category->name)],
             'versions' => array_map(fn (object $v): array => [

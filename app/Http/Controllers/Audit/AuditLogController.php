@@ -68,10 +68,10 @@ final class AuditLogController
     /** People for the filter "who": staff and service accounts, by name. */
     public function people(Request $request): JsonResponse
     {
-        /** @var array{q?: string|null} $input */
-        $input = $request->validate(['q' => ['nullable', 'string', 'max:80']]);
+        /** @var array{q?: string|null, id?: string} $input */
+        $input = $request->validate(['q' => ['nullable', 'string', 'max:80'], 'id' => ['uuid']]);
         $search = $input['q'] ?? '';
-        $rows = DB::table('users')->when($search !== '', fn ($q) => $q->where('name', 'ilike', '%'.addcslashes($search, '%_\\').'%'))
+        $rows = DB::table('users')->when(isset($input['id']), fn ($q) => $q->where('id', $input['id'] ?? ''))->when($search !== '', fn ($q) => $q->where('name', 'ilike', '%'.addcslashes($search, '%_\\').'%'))
             ->orderBy('name')->limit(20)->get(['id', 'name', DB::raw('service_account_at IS NOT NULL AS machine')])->all();
 
         return $this->fresh(['people' => $rows]);

@@ -8,6 +8,8 @@
 // §13 prev/next changed-block landmarks; the restore CONFIRMATION (a NEW draft, history
 // untouched); the archive dialog with its consequences in nouns and the archived banner.
 // The doors: versions history/show/diff/restore, workflow archive/unarchive. Tokens only.
+import EmbeddedTimeline from '../../../Components/Audit/EmbeddedTimeline.vue';
+import type { Copy } from '../../../Components/Audit/audit';
 import { computed, onMounted, ref } from 'vue';
 import BackofficeShell from '@/Components/Backoffice/BackofficeShell.vue';
 import { kbCall } from './kbApi';
@@ -67,6 +69,7 @@ const props = defineProps<{
         category_name: string | null;
     } | null;
     versions: Version[];
+    history: Copy;
 }>();
 
 function fill(template: string | undefined, vars: Record<string, string | number>): string {
@@ -758,6 +761,13 @@ const emptyCompareText = computed(
                 </dl>
             </div>
         </section>
+        <EmbeddedTimeline
+            style="margin: 0 18px 24px"
+            type="kb_article"
+            :id="variant.article_id"
+            :t="history"
+            heading
+        />
     </BackofficeShell>
 </template>
 

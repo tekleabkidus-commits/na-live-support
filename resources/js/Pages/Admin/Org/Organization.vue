@@ -7,10 +7,12 @@
 // the platform SR cadence (CountdownChip).
 import { computed, ref } from 'vue';
 import AddPerson from '../../../Components/Org/AddPerson.vue';
+import { useComplianceNav } from '../../../Components/Backoffice/complianceNav';
 import { useTelegramNav } from '../../../Components/Backoffice/telegramNav';
 import CountdownChip from '../../../Components/Rbac/CountdownChip.vue';
 
 const telegram = useTelegramNav();
+const compliance = useComplianceNav();
 
 type Dept = {
     id: string;
@@ -341,6 +343,15 @@ function strategyLabel(strategy: string): string {
                         >{{ t.nav[key] }}</a
                     >
                 </div>
+                <a
+                    v-for="row in compliance"
+                    :key="row.key"
+                    :href="row.href"
+                    :data-testid="'bo-nav-' + row.key"
+                    class="rounded-md px-2 py-1.5"
+                    :style="{ color: 'var(--ds-text-primary)' }"
+                    >{{ row.label }}</a
+                >
             </nav>
             <main class="flex min-w-0 flex-1 flex-col overflow-hidden">
                 <div class="flex-none px-[18px] pt-3.5">
