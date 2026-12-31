@@ -84,6 +84,16 @@ final readonly class ErasureScope
         return $this->plan['chats'] ?? [];
     }
 
+    /**
+     * The chats on one family of channels ('telegram' also gives its variants).
+     *
+     * @return list<array{channel: string, ref: string, chat: string}>
+     */
+    public function chatsOf(string $channel): array
+    {
+        return array_values(array_filter($this->chats(), static fn (array $chat): bool => str_starts_with($chat['channel'], $channel)));
+    }
+
     public function text(string $value): string
     {
         return (string) $this->db->getPdo()->quote($value);

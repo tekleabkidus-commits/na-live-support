@@ -225,7 +225,7 @@ async function release(): Promise<void> {
                     <tr v-for="hold in holds" :key="hold.id" :data-hold="hold.scope">
                         <th scope="row">
                             {{ what(hold) }}
-                            <p class="au-plain" v-if="hold.starts_on || hold.ends_on">
+                            <p v-if="hold.starts_on || hold.ends_on" class="au-plain">
                                 {{
                                     h('period', {
                                         from: hold.starts_on ? day(hold.starts_on) : '…',

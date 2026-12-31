@@ -130,5 +130,6 @@ return new class extends Migration
     }
 
     /** Nothing: a schema of the audit log is only ever rolled forward (FR-11). */
+    /** Forward only: this moved the log into partitions and gave it a chain; undoing that would lose entries. */
     public function down(): void {}
 };

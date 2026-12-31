@@ -145,7 +145,7 @@ final class EraseCopies implements TenantSideHook
                 $this->cache->forget('ai:copilot:panel:'.$conversation.':'.(is_string($user) ? $user : ''));
             }
         }
-        $this->raw->forget(array_values(array_unique(array_column(array_filter($scope->chats(), static fn (array $c): bool => str_starts_with($c['channel'], 'telegram')), 'chat'))));
+        $this->raw->forget(array_values(array_unique(array_column($scope->chatsOf('telegram'), 'chat'))));
     }
 
     /** @return array<string, string> storage key => export id */

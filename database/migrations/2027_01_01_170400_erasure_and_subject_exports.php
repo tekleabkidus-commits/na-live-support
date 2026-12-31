@@ -15,6 +15,8 @@ use Illuminate\Support\Str;
  * SEC-04 IN THE DATABASE. `erasure_requests_two_people` refuses a row whose requester also decided
  * it. No setting, no code path and no console can switch that off; the same person can still
  * cancel their own request, which decides nothing.
+ *
+ * @audit-change-control: Doc17-FR-14-FR-15 (reads audit_log to take over older requests, changes nothing in it)
  */
 return new class extends Migration
 {

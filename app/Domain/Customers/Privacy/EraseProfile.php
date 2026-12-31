@@ -7,6 +7,7 @@ namespace App\Domain\Customers\Privacy;
 use App\Domain\Privacy\Erasure\ErasureScope;
 use App\Domain\Privacy\Erasure\TableErasure;
 use App\Domain\Privacy\Erasure\TableStep;
+use App\Domain\Webchat\WebchatAdapter;
 
 /**
  * The profile and everything that hangs on it. The row itself becomes "Erased customer": tickets
@@ -28,7 +29,7 @@ final class EraseProfile extends TableErasure
             return [];
         }
         $of = $scope->customers('x.customer_id');
-        $visitors = array_map(static fn (array $chat): string => 'w:'.$chat['chat'], array_values(array_filter($scope->chats(), static fn (array $chat): bool => $chat['channel'] === 'webchat')));
+        $visitors = array_map(static fn (array $chat): string => 'w:'.$chat['chat'], $scope->chatsOf(WebchatAdapter::CHANNEL));
 
         return [
             new TableStep('notes', 'customer_notes', $of),

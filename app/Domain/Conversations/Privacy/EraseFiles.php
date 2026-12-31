@@ -6,6 +6,7 @@ namespace App\Domain\Conversations\Privacy;
 
 use App\Domain\Privacy\Erasure\ErasureHook;
 use App\Domain\Privacy\Erasure\ErasureScope;
+use App\Domain\Webchat\Media\WidgetIntake;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
@@ -67,12 +68,10 @@ final class EraseFiles implements ErasureHook
     /** What no message points at any more: an upload that was never sent, a thumbnail of a lost row. */
     private function strays(Filesystem $disk, ErasureScope $scope): int
     {
-        $folders = array_map(static fn (string $id): string => "t/{$scope->tenantId}/conversations/{$id}", $scope->plan['conversations']);
-        foreach ($scope->chats() as $chat) {
-            if ($chat['channel'] === 'webchat') {
-                $folders[] = "t/{$scope->tenantId}/widget-intake/{$chat['ref']}/{$chat['chat']}";
-            }
-        }
+        $folders = [
+            ...array_map(static fn (string $id): string => "t/{$scope->tenantId}/conversations/{$id}", $scope->plan['conversations']),
+            ...WidgetIntake::foldersOf($scope),
+        ];
         $gone = 0;
         foreach ($folders as $folder) {
             /** @var list<string> $files */

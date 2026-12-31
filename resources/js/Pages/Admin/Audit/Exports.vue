@@ -199,7 +199,7 @@ const LOOKS: Record<string, string> = {
                             <span class="bo-chip" :class="LOOKS[item.status]" role="status">{{
                                 x(item.status)
                             }}</span>
-                            <div class="au-under" v-if="item.status === 'ready'">
+                            <div v-if="item.status === 'ready'" class="au-under">
                                 <button
                                     v-if="item.requested_by === userId"
                                     type="button"
@@ -222,7 +222,7 @@ const LOOKS: Record<string, string> = {
                                     <CopyId :value="item.manifest.sha256" :t="t"
                                 /></span>
                             </div>
-                            <div class="au-under" v-else-if="item.status === 'failed'">
+                            <div v-else-if="item.status === 'failed'" class="au-under">
                                 {{
                                     item.error_reference === 'no_permission'
                                         ? x('no_permission')
@@ -239,7 +239,7 @@ const LOOKS: Record<string, string> = {
                                     {{ x('again') }}
                                 </button>
                             </div>
-                            <div class="au-under" v-else-if="item.status === 'expired'">
+                            <div v-else-if="item.status === 'expired'" class="au-under">
                                 {{ x('expired_hint') }}
                                 <button
                                     type="button"

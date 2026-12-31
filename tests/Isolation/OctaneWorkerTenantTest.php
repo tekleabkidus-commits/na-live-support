@@ -310,7 +310,11 @@ it('N-01: only RlsSession writes the company of a session, so it knows which ses
     }
 
     // MessagesRetention: on the connection of the migrator, which the web never opens; nobody's id.
-    expect($writers)->toBe(['Domain/Conversations/Retention/MessagesRetention.php'])
+    // AuditRetention (Doc 17): the same connection, and only inside one transaction (the `true`).
+    sort($writers);
+    expect($writers)->toBe(['Domain/Audit/Retention/AuditRetention.php', 'Domain/Conversations/Retention/MessagesRetention.php'])
+        ->and(substr_count((string) file_get_contents(app_path('Domain/Audit/Retention/AuditRetention.php')), "\$db->statement(\"SELECT set_config('app.tenant_id', ?, true)\""))->toBe(3)
+        ->and(file_get_contents(app_path('Domain/Audit/Retention/AuditRetention.php')))->toContain("OWNER = 'pgsql_migrator'")
         ->and(file_get_contents(app_path('Support/Tenancy/RlsSession.php')))->toContain("sprintf(\"SELECT set_config('%s', ?, false)\", self::VARIABLE)");
 });
 
