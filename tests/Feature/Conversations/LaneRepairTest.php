@@ -20,6 +20,7 @@ use App\Models\Customer;
 use App\Models\Message;
 use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use Tests\Support\Adapters\FakeChannelAdapter;
 
@@ -311,10 +312,13 @@ test('FR-15: a lost reply is NOT sent after a newer reply of the same chat has g
     $conversation = repairLaneConversation($repo, 'chat-overtaken');
     $now = CarbonImmutable::now('UTC');
 
+    // The worker saw the second answer alone: the first one was not saved yet when it looked for older ones.
     $lost = repairLaneCompose($conversation, 'the first answer');
     wipeLanes($conversation);
+    DB::table('messages')->where('id', $lost->identifier())->update(['delivery_state' => 'canceled']); // not there for it
     $newer = repairLaneCompose($conversation, 'the second answer');
     app(LaneWorker::class)->processOnce($now);
+    DB::table('messages')->where('id', $lost->identifier())->update(['delivery_state' => 'queued']);
     expect(repairSentBodies($adapter))->toBe(['the second answer']);
 
     expect(app(LaneRepair::class)->repair($now->addMinutes(3)))->toBe(0)
@@ -328,7 +332,7 @@ test('FR-15: a lost reply is NOT sent after a newer reply of the same chat has g
         ->and($newer->refresh()->delivery_state)->toBe('sent');
 
     // Somebody is told: the failure is an event like every other final failure.
-    $failed = Illuminate\Support\Facades\DB::table('outbox')->where('name', 'message.failed')->where('payload->message_id', $lost->identifier())->first();
+    $failed = DB::table('outbox')->where('name', 'message.failed')->where('payload->message_id', $lost->identifier())->first();
     expect($failed)->not->toBeNull()
         ->and(json_decode($failed->payload, true)['reason'])->toBe('overtaken');
 
@@ -424,7 +428,7 @@ test('a reply that waits in a lane is not sent to a customer who was blocked in 
 
     $reply = repairLaneCompose($conversation, 'must not go');
     // The customer is blocked and the cascade has not reached this conversation yet.
-    Illuminate\Support\Facades\DB::table('customers')->where('id', $conversation->customer_id)->update(['blocked' => true]);
+    DB::table('customers')->where('id', $conversation->customer_id)->update(['blocked' => true]);
 
     app(LaneWorker::class)->processOnce($now);
 
@@ -437,7 +441,7 @@ test('FR-15: a lost reply is NOT sent after the account owner answered from the 
     [$adapter, $repo] = repairLaneFixture();
     $now = CarbonImmutable::now('UTC');
     $tenantId = app(TenantContext::class)->tenantId();
-    $inbound = static fn (Conversation $conversation, string $author, string $kind): bool => Illuminate\Support\Facades\DB::table('messages')->insert([
+    $inbound = static fn (Conversation $conversation, string $author, string $kind): bool => DB::table('messages')->insert([
         'id' => (string) Illuminate\Support\Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $conversation->identifier(),
         'direction' => 'in', 'author_type' => $author, 'kind' => $kind, 'body' => '[FIXTURE] later', 'is_internal' => $kind === 'note',
     ]);

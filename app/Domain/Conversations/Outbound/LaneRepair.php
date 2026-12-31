@@ -158,6 +158,27 @@ final class LaneRepair
     }
 
     /**
+     * The oldest reply of this chat that was written before `$head` and has not been tried yet, wherever its
+     * entry is: behind `$head`, or in no lane because its job is still on its way (FR-15: a chat's replies
+     * leave in the order they were written, and that order is in the rows, not in the jobs).
+     *
+     * Out stay: a row that a newer one has passed already, one older than a day, and a later part of a split text
+     * behind a part that is not sent: that part decides for it (LaneWorker::earlierUnsentPart).
+     */
+    public function olderOneThatWaits(Message $head, CarbonImmutable $now): ?Message
+    {
+        return Message::query()
+            ->where('conversation_id', $head->conversation_id)
+            ->where('direction', 'out')
+            ->where('delivery_state', DeliveryState::Queued->value)
+            ->where('created_at', '>=', $now->subHours(self::MAX_AGE_HOURS))
+            ->where('id', '<', $head->identifier())
+            ->orderBy('id')
+            ->get()
+            ->first(fn (Message $older): bool => ! $this->behindAnUnsentPart($older) && ! $this->newerOneWasSent($older));
+    }
+
+    /**
      * Has the customer already got something NEWER in this chat: a later reply that was
      * sent, or an answer the account owner typed on the phone (stored as an inbound row
      * with the author `agent`; a note is not an answer)?
@@ -217,6 +238,17 @@ final class LaneRepair
         }
 
         return ! is_string($next) || $now->greaterThanOrEqualTo(CarbonImmutable::parse($next));
+    }
+
+    /** Is an earlier part of the same split text not sent? */
+    private function behindAnUnsentPart(Message $message): bool
+    {
+        $index = $message->splitPosition()['index'] ?? 1;
+
+        return $index > 1 && collect($this->messages->splitParts($message))->contains(
+            static fn (Message $part): bool => ($part->splitPosition()['index'] ?? 0) < $index
+                && ! in_array($part->delivery_state, [DeliveryState::Sent->value, DeliveryState::Delivered->value], true),
+        );
     }
 
     private function droppedOnPurpose(Message $message): bool
