@@ -7,6 +7,7 @@ namespace App\Support\Queue;
 use Illuminate\Queue\Jobs\RedisJob;
 use Laravel\Horizon\Events\JobReleased;
 use Laravel\Horizon\RedisQueue;
+use Throwable;
 
 /**
  * Horizon's queue, and one more door: a job whose database is away goes back to the place it was taken from, with
@@ -96,15 +97,26 @@ LUA;
             : null;
     }
 
-    /** @return bool false: it was no longer reserved for this worker, so somebody else has it */
+    /** @return bool false: it was no longer reserved for this worker */
     public function giveBack(ReturnableJob $job, bool $cut): bool
     {
         $queue = $this->getQueueRedisKey($job->getQueue());
 
-        $given = $this->script(self::GIVE_BACK, [$queue, $queue.':reserved', $queue.':notify'], [$job->getReservedJob(), $cut ? '1' : '0', self::FRONT]) === 1;
+        $ask = fn (): bool => $this->script(self::GIVE_BACK, [$queue, $queue.':reserved', $queue.':notify'], [$job->getReservedJob(), $cut ? '1' : '0', self::FRONT]) === 1;
+
+        try {
+            $given = $ask();
+        } catch (Throwable $e) {
+            report($e);
+            $given = $ask(); // when the first one was carried out, this one finds nothing reserved and changes nothing
+        }
 
         if ($given) {
-            $this->event($this->getQueue($job->getQueue()), new JobReleased($job->getReservedJob(), 0));
+            try {
+                $this->event($this->getQueue($job->getQueue()), new JobReleased($job->getReservedJob(), 0));
+            } catch (Throwable $e) {
+                report($e); // it is for the page of Horizon only
+            }
         }
 
         return $given;

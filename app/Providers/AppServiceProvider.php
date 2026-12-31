@@ -18,7 +18,7 @@ use App\Support\Redis\RenewingPhpRedisConnector;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Foundation\MaintenanceMode;
-use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\QueueManager;
 use Illuminate\Redis\RedisManager;
@@ -136,7 +136,7 @@ class AppServiceProvider extends ServiceProvider
 
         // ADR 0054: no queue worker takes a job while the database is away.
         Event::listen(Looping::class, [DatabaseGate::class, 'looping']);
-        Event::listen(JobExceptionOccurred::class, [DatabaseGate::class, 'jobFailed']);
+        Event::listen(JobAttempted::class, [DatabaseGate::class, 'jobAttempted']);
         // Before the command runs: a worker that starts meanwhile asks for maintenance in its first line.
         Event::listen(function (CommandStarting $event): void {
             if (in_array($event->command, ['horizon:work', 'queue:work'], true)) {

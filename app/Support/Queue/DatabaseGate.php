@@ -6,20 +6,20 @@ namespace App\Support\Queue;
 
 use App\Support\Database\DatabaseAway;
 use App\Support\Tenancy\RlsSession;
+use App\Support\Tenancy\TenantContext;
 use Illuminate\Database\Connection;
-use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use PDO;
 use Throwable;
 
 /**
  * No queue worker takes a job while the database is away (ADR 0054). The jobs wait in their line, in their order,
  * and use up no try. One object per process; the worker asks it before each pop (Looping).
  *
- * WHAT IT COSTS WHEN ALL IS WELL: one `SELECT 1` in ASK_AGAIN_SECONDS for each process, on the session the process
- * has anyway. A process without a session asks once, at its start, and closes what it opened.
+ * WHAT IT COSTS WHEN ALL IS WELL: one `SELECT 1` in ASK_AGAIN_SECONDS for each process, always on the same session, the one its
+ * jobs use too.
  */
 final class DatabaseGate
 {
@@ -31,8 +31,8 @@ final class DatabaseGate
 
     private bool $closed = false;
 
-    /** Nobody has asked yet: this process has just started. */
-    private bool $fresh = true;
+    /** A job, or this gate, met a database that is away; nobody has had a good answer since. */
+    private bool $doubt = false;
 
     /** @return false|null false: take no job now */
     public function looping(Looping $event): ?bool
@@ -40,9 +40,10 @@ final class DatabaseGate
         return $this->open() ? null : false;
     }
 
-    public function jobFailed(JobExceptionOccurred $event): void
+    /** JobAttempted is the event that also comes when the failure of a job could not be written down. */
+    public function jobAttempted(JobAttempted $event): void
     {
-        if ($event->job instanceof ReturnableJob && DatabaseAway::isBehind($event->exception)) {
+        if ($event->exception !== null && $event->job instanceof ReturnableJob && DatabaseAway::isBehind($event->exception)) {
             $this->doubt();
         }
     }
@@ -51,20 +52,37 @@ final class DatabaseGate
     public function doubt(): void
     {
         $this->goodAt = null;
+        $this->doubt = true;
         app(RlsSession::class)->giveUp($this->connection());
+    }
+
+    /**
+     * A job that could not clear up leaves its company bound, so that the record of its failure can name it (C-14). The
+     * session that is opened next must not get that company (N-01): here it is left behind, before anybody asks.
+     */
+    public function leaveTheLastCompany(): void
+    {
+        if (! $this->doubt) {
+            return;
+        }
+
+        app(TenantContext::class)->clear();
+        $rls = app(RlsSession::class);
+        if ($rls->mayName($this->connection())) {
+            $rls->giveUp($this->connection());
+        }
     }
 
     public function open(): bool
     {
-        $connection = $this->connection();
-        $hadSession = $connection->getRawPdo() instanceof PDO;
-
-        if ($this->goodAt !== null && (! $hadSession || self::now() - $this->goodAt < self::ASK_AGAIN_SECONDS)) {
+        if ($this->goodAt !== null && self::now() - $this->goodAt < self::ASK_AGAIN_SECONDS) {
             return true;
         }
 
+        $this->leaveTheLastCompany();
+
         try {
-            $connection->select('SELECT 1');
+            $this->connection()->select('SELECT 1');
         } catch (Throwable $e) {
             if (! DatabaseAway::isBehind($e)) {
                 // Not "away": a wrong setting, for example. The job then says what is wrong, as before.
@@ -78,10 +96,7 @@ final class DatabaseGate
             return false;
         }
 
-        if ($this->fresh && ! $hadSession) {
-            $connection->disconnect();
-        }
-        $this->fresh = false;
+        $this->doubt = false;
         $this->goodAt = self::now();
         $this->say(closed: false);
 
@@ -91,7 +106,7 @@ final class DatabaseGate
     public function close(): void
     {
         $this->goodAt = null;
-        $this->fresh = false;
+        $this->doubt = true;
         $this->say(closed: true);
     }
 

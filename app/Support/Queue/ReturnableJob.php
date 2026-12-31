@@ -11,14 +11,17 @@ final class ReturnableJob extends RedisJob
 {
     /**
      * @param  bool  $cut  its own work had begun
-     * @return bool false: somebody else has it already. In both cases this worker is done with it.
+     * @return bool false: it was no longer reserved for this worker. In every case this worker is done with it.
      */
     public function giveBack(bool $cut): bool
     {
-        $given = $this->redis instanceof PatientRedisQueue && $this->redis->giveBack($this, $cut);
-        $this->released = true;
-
-        return $given;
+        try {
+            return $this->redis instanceof PatientRedisQueue && $this->redis->giveBack($this, $cut);
+        } finally {
+            // Also when Redis did not answer: the job is then back already, or still reserved and comes back after
+            // retry_after. The framework's release() would put a second one beside it.
+            $this->released = true;
+        }
     }
 
     /** How often it went back although its own work had begun. */

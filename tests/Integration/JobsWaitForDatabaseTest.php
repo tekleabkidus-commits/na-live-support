@@ -10,19 +10,25 @@ use App\Jobs\Telegram\RouteTelegramUpdate;
 use App\Support\Database\DatabaseAway;
 use App\Support\Events\ConsumerRegistry;
 use App\Support\Queue\DatabaseGate;
+use App\Support\Queue\PatientRedisQueue;
 use App\Support\Queue\ReturnableJob;
 use App\Support\Queue\SafeToRunAgain;
 use App\Support\Tenancy\TenantAware;
+use Illuminate\Contracts\Redis\Factory;
 use Illuminate\Database\QueryException;
-use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
+use Laravel\Horizon\Events\JobReleased;
 use Symfony\Component\Finder\Finder;
 use Symfony\Component\Process\Process;
+use Tests\Support\Database\LosesTheDatabase;
 use Tests\Support\Database\SaysItsName;
+use Tests\Support\Database\TellsItsCompany;
 use Tests\Support\Network\DeadLine;
 
 /*
@@ -146,6 +152,61 @@ it('is another entry each time it is taken: a worker that is late cannot end the
     expect(Redis::connection('durable')->zcard('queues:'.$this->queue.':reserved'))->toBe(1);
 });
 
+/** The queue, over a Redis whose first $silent answers are lost: it does what it is asked, and nobody hears of it. */
+function queueWithLostAnswers(int $silent): PatientRedisQueue
+{
+    $line = new class(Redis::connection('durable'), $silent)
+    {
+        public function __construct(private readonly object $real, private int $silent) {}
+
+        public function isCluster(): bool
+        {
+            return false;
+        }
+
+        /** @param array<int, mixed> $parameters */
+        public function command(string $method, array $parameters): mixed
+        {
+            $answer = $this->real->command($method, $parameters);
+
+            return $this->silent-- > 0 ? throw new RedisException('read error on connection') : $answer;
+        }
+    };
+    $factory = new class($line) implements Factory
+    {
+        public function __construct(private readonly object $line) {}
+
+        public function connection($name = null): object
+        {
+            return $this->line;
+        }
+    };
+    $queue = new PatientRedisQueue($factory, 'default', 'durable', 90);
+    $queue->setContainer(app());
+    $queue->setConnectionName('redis');
+
+    return $queue;
+}
+
+it('puts one job back, never two, also when Redis does not answer or the page of Horizon cannot be told', function (int $lost, bool $page): void {
+    putInLine($this->queue, ['a', 'b']);
+    $taken = takeOne($this->queue);
+    $job = new ReturnableJob(app(), queueWithLostAnswers($lost), $taken->getRawBody(), $taken->getReservedJob(), 'redis', $this->queue);
+    if ($page) {
+        Event::listen(JobReleased::class, static fn (): never => throw new RedisException('horizon is away'));
+    }
+
+    try {
+        $job->giveBack(cut: false);
+    } catch (RedisException $e) {
+        expect($lost)->toBe(2, $e->getMessage());
+    }
+
+    expect($job->isReleased())->toBeTrue() // so the worker does not put a second one beside it
+        ->and(waiting($this->queue))->toBe(['a', 'b'])
+        ->and(Redis::connection('durable')->zcard('queues:'.$this->queue.':reserved'))->toBe(0);
+})->with(['one answer is lost' => [1, false], 'two answers are lost' => [2, false], 'the page' => [0, true]]);
+
 it('counts only the returns that cut the work of the job, and an ordinary try is counted as before', function (): void {
     putInLine($this->queue, ['a']);
     takeOne($this->queue)->giveBack(cut: false);
@@ -195,6 +256,23 @@ it('gives a job back whose work was cut, when a second run is safe; five times, 
         ->and(waiting($this->queue))->toBe(['b']);
 });
 
+it('does not run a job again whose work was finished when the database went, whatever its class', function (string $class): void {
+    putInLine($this->queue, ['a']);
+    $job = (new ReflectionClass($class))->newInstanceWithoutConstructor();
+    $job->job = takeOne($this->queue);
+    $waits = new WaitsForDatabase;
+    expect(app(DatabaseGate::class)->open())->toBeTrue();
+
+    $waits->handle($job, function (object $j) use ($waits): never {
+        $waits->begins()($j, static fn (): string => 'done');
+        throw databaseIsGone(); // the company of the session cannot be cleared
+    });
+
+    // Neither back nor failed: the worker takes it off the list as after every job that is done.
+    expect($job->job->isReleased())->toBeFalse()->and($job->job->hasFailed())->toBeFalse()->and(waiting($this->queue))->toBe([])
+        ->and((new ReflectionProperty(DatabaseGate::class, 'goodAt'))->getValue(app(DatabaseGate::class)))->toBeNull();
+})->with([SlaLifecycleConsumer::class, SuppressionSetSms::class]);
+
 it('leaves a job to its ordinary tries when its cut work is not safe to run again, or the fault is its own', function (string $class, string $fault, bool $begun): void {
     putInLine($this->queue, ['a']);
     $missing = new PDOException('SQLSTATE[42P01]: Undefined table');
@@ -235,6 +313,18 @@ it('asks the database once in five seconds and opens no connection for it', func
     expect($asked)->toBe(1)->and(DB::scalar('SELECT pg_backend_pid()'))->toBe($session);
 });
 
+it('asks again when the last good answer is old, also in a process that has no session', function (): void {
+    config(['database.connections.gate' => config('database.connections.pgsql'), 'database.default' => 'gate']);
+    $gate = new DatabaseGate;
+    expect($gate->open())->toBeTrue();
+    config(['database.connections.gate.port' => 1]);
+    DB::purge('gate');
+    expect($gate->looping(new Looping('redis', 'x')))->toBeNull(); // younger than five seconds
+
+    (new ReflectionProperty($gate, 'goodAt'))->setValue($gate, hrtime(true) / 1e9 - DatabaseGate::ASK_AGAIN_SECONDS);
+    expect($gate->looping(new Looping('redis', 'x')))->toBeFalse();
+});
+
 it('asks again at once after a job that met a database that is away, and not after another error', function (): void {
     putInLine($this->queue, ['a']);
     $job = takeOne($this->queue);
@@ -246,13 +336,24 @@ it('asks again at once after a job that met a database that is away, and not aft
     DB::connection('gate')->disconnect();
     DB::purge('gate');
 
-    $gate->jobFailed(new JobExceptionOccurred('redis', $job, new RuntimeException('its own')));
+    $gate->jobAttempted(new JobAttempted('redis', $job, new RuntimeException('its own')));
     expect($gate->looping(new Looping('redis', 'x')))->toBeNull();
-    $gate->jobFailed(new JobExceptionOccurred('redis', $job, databaseIsGone()));
+    $gate->jobAttempted(new JobAttempted('redis', $job, databaseIsGone()));
     expect($gate->looping(new Looping('redis', 'x')))->toBeFalse();
 });
 
 // ── the real worker ─────────────────────────────────────────────────────────
+
+it('hears of every job that met a database that is away, also when its failure cannot be written down', function (): void {
+    putInLine($this->queue, ['a']);
+    $gate = app(DatabaseGate::class);
+    expect($gate->open())->toBeTrue();
+
+    // The worker sends this one in every case; the event of an ordinary failure is left out when the record cannot be saved.
+    event(new JobAttempted('redis', takeOne($this->queue), databaseIsGone()));
+
+    expect((new ReflectionProperty($gate, 'goodAt'))->getValue($gate))->toBeNull();
+});
 
 it('a real worker takes nothing while the database is away, lives on, and then works in the order of the line', function (string $driver): void {
     $tenant = createTenant();
@@ -288,6 +389,38 @@ it('a real worker takes nothing while the database is away, lives on, and then w
         cleanupTenants([$tenant->identifier()]);
     }
 })->with(['the maintenance mark in a file' => 'file', 'the maintenance mark in the database' => 'cache']);
+
+it('a job that fails for good while the database goes away takes no other with it, and leaves no company behind', function (): void {
+    $tenant = createTenant();
+    commitFixtures();
+    $worker = null;
+    $told = $this->queue.'-told';
+
+    try {
+        Queue::connection('redis')->pushOn($this->queue, new LosesTheDatabase);
+        Queue::connection('redis')->pushOn($this->queue, new TellsItsCompany($told)); // one try, and nothing gives it back
+        $worker = new Process([PHP_BINARY, 'artisan', 'queue:work', 'redis', '--queue='.$this->queue, '--max-jobs=2', '--sleep=0', '--tries=1'], base_path(), [
+            'APP_ENV' => 'local', 'QUEUE_CONNECTION' => 'redis', 'DB_DATABASE' => (string) config('database.connections.pgsql.database'),
+        ] + DeadLine::SHORT, timeout: 90);
+        $worker->start();
+        for ($until = hrtime(true) + 25e9; hrtime(true) < $until && Redis::connection('durable')->llen('queues:'.$this->queue) > 1; usleep(50_000));
+        sleep(15); // the first job has failed long ago, and that could not be written down
+
+        expect($worker->isRunning())->toBeTrue($worker->getOutput().$worker->getErrorOutput())
+            ->and(Redis::connection('durable')->zcard('queues:'.$this->queue.':reserved'))->toBe(0)
+            ->and(Redis::connection('durable')->llen('queues:'.$this->queue))->toBe(1);
+
+        DeadLine::say('clean');
+        $worker->wait();
+
+        expect(json_decode((string) Redis::connection('durable')->get($told), true))->toBe(['bound' => null, 'session' => null], $worker->getOutput().$worker->getErrorOutput());
+    } finally {
+        DeadLine::say('clean');
+        $worker?->stop(0);
+        Redis::connection('durable')->del($told);
+        cleanupTenants([$tenant->identifier()]);
+    }
+});
 
 // ── the lists ───────────────────────────────────────────────────────────────
 

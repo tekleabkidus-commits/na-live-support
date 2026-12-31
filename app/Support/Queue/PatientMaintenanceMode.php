@@ -19,6 +19,8 @@ final class PatientMaintenanceMode implements MaintenanceMode
 
     public function active(): bool
     {
+        $this->gate->leaveTheLastCompany();
+
         try {
             return $this->real->active();
         } catch (Throwable $e) {

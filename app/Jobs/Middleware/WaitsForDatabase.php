@@ -19,6 +19,8 @@ use Throwable;
  *   - always, when its own work had not begun (the tenant could not be bound);
  *   - when its work had begun, only a class of SafeToRunAgain, and MOST_CUTS times at most: a job that breaks
  *     the connection by itself then uses its tries like any other and ends where it always ended.
+ * A job whose work was FINISHED when the database went (only the company of the session could not be cleared) is
+ * done, whatever its class: it does not run again.
  * Every other error is the job's own. The gate keeps the next job in the queue until the database answers.
  *
  * It stands OUTSIDE BindTenantContextToJob; begins() stands inside, right before the job's own work.
@@ -28,6 +30,8 @@ final class WaitsForDatabase
     public const MOST_CUTS = 5;
 
     private bool $begun = false;
+
+    private bool $finished = false;
 
     public function handle(object $job, Closure $next): mixed
     {
@@ -46,15 +50,29 @@ final class WaitsForDatabase
     {
         return function (object $job, Closure $next): mixed {
             $this->begun = true;
+            $result = $next($job);
+            $this->finished = true;
 
-            return $next($job);
+            return $result;
         };
     }
 
+    /** @return bool true: this worker has nothing more to do with the job */
     private function givenBack(object $job, Throwable $e): bool
     {
         $queued = $job->job ?? null;
-        if (! $queued instanceof ReturnableJob || $queued->isDeletedOrReleased()
+        if (! $queued instanceof ReturnableJob) {
+            return false;
+        }
+
+        if ($this->finished) {
+            app(DatabaseGate::class)->doubt(); // it also gives the session up, and with it the company
+            app(TenantContext::class)->clear();
+
+            return true;
+        }
+
+        if ($queued->isDeletedOrReleased()
             || ($this->begun && (! SafeToRunAgain::holds($job::class) || $queued->cuts() >= self::MOST_CUTS))) {
             return false;
         }
@@ -63,20 +81,18 @@ final class WaitsForDatabase
 
         try {
             $given = $queued->giveBack($this->begun);
+            Log::warning('the database is away: the job went back to its place in the line', [
+                'metric' => 'queue.job_given_back',
+                'job' => $job::class,
+                'begun' => $this->begun,
+                'was_reserved' => $given,
+                'error' => $e::class,
+            ]);
         } catch (Throwable $redis) {
-            report($redis); // the job is still reserved: the worker does what it does after every error
-
-            return false;
+            report($redis); // the job is back already, or still reserved: ReturnableJob::giveBack()
+        } finally {
+            app(TenantContext::class)->clear(); // last: the line above names the company
         }
-
-        Log::warning('the database is away: the job went back to its place in the line', [
-            'metric' => 'queue.job_given_back',
-            'job' => $job::class,
-            'begun' => $this->begun,
-            'taken_by_another' => ! $given,
-            'error' => $e::class,
-        ]);
-        app(TenantContext::class)->clear();
 
         return true;
     }
