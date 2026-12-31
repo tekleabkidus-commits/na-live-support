@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
-// Doc 05 operator-facing strings (§14: all under telegram.*, en + am).
-// Customer-facing bot content is OPERATOR CONTENT (telegram_templates /
-// menus), never i18n keys — the §14 boundary. Grows per step; every key
+// Doc 05 strings (§14: all under telegram.*, en + am). The bot's greeting,
+// menus and other texts are OPERATOR CONTENT (telegram_templates / menus),
+// never i18n keys — the §14 boundary; the short lines between them are the
+// group `bot` below. Grows per step; every key
 // added here lands in lang/am/telegram.php in the same commit.
 return [
     'notify' => [
@@ -48,6 +49,39 @@ return [
 
     'callback' => [
         'neutral_toast' => 'This button has expired — send the message again or type /menu.',
+    ],
+
+    // What the bot itself says to a customer (FR-25/FR-27, Doc 12 FR-21/FR-25). The operator's own
+    // texts are the templates of FR-28; these are the short lines between them.
+    'bot' => [
+        'menu' => 'What can we help you with? Choose from the menu.',
+        'no_menu' => 'There is no menu here at the moment. Write your question and we will answer it.',
+        'free_chat' => 'Write your question here. We will answer you.',
+        'unavailable' => 'This is not available at the moment. Write your question here and we will help you.',
+        'link' => 'You can open this page: :url',
+        'link_open' => 'Open the page',
+        'article_no_summary' => 'Write your question about this here. We will answer you.',
+        'talk_to_person' => 'Talk to a person',
+        'with_person' => 'Our team already has your request, number :number. A person will answer you here.',
+        'form_added' => 'Thank you. We added your answers to your request, number :number. A person will answer you here.',
+        'status_open' => 'Your open requests:',
+        'status_recent' => 'Solved recently:',
+        'status_line' => 'Number :number: :state',
+        'status_in_work' => 'we are working on it',
+        'status_waits_for_you' => 'we are waiting for your answer',
+        'status_solved' => 'solved',
+        'status_none' => 'You have no requests with us. Write your question here to start one.',
+        'language_pick' => 'Choose your language.',
+        'language_set' => 'We will write to you in :language from now on.',
+        'language_only_one' => 'There is only one language here at the moment.',
+        'language_name' => 'English',
+        'form_skip' => 'Leave this out',
+        'form_skip_hint' => 'To leave this out, send :sign',
+        'form_file' => 'Send a photo or a file.',
+        'survey_scale' => '1 is poor, 5 is very good.',
+        'survey_number' => 'Reply with a number from 1 (poor) to 5 (very good).',
+        'survey_comment' => 'Thank you! If you want to add something, reply to this message.',
+        'survey_saved' => 'Thank you. Your answer is saved.',
     ],
 
     'mode' => [

@@ -18,11 +18,16 @@ use App\Domain\Conversations\Adapters\SplitsLongText;
 use App\Domain\Conversations\Adapters\SupportsDelete;
 use App\Domain\Conversations\Adapters\SupportsEdit;
 use App\Domain\Conversations\Adapters\SupportsTyping;
+use App\Domain\Conversations\Adapters\WordsHandoff;
+use App\Domain\Conversations\Adapters\WordsSurvey;
 use App\Domain\Conversations\Messages\MessageKind;
 use App\Domain\Telegram\Api\TelegramApi;
 use App\Domain\Telegram\Api\TelegramApiError;
 use App\Domain\Telegram\Api\TelegramTransportError;
+use App\Domain\Telegram\Direct\OperatorTexts;
+use App\Domain\Telegram\Direct\SurveyPrompt;
 use App\Domain\Telegram\Inbound\ContentLine;
+use App\Models\Conversation;
 use Carbon\CarbonImmutable;
 use Closure;
 use DomainException;
@@ -53,11 +58,17 @@ use Throwable;
  * - Telegram's `date` is METADATA (EC-13/ADR 0010): preserved exact in
  *   occurredAt/channel_meta, never an ordering input.
  */
-final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsDelete, SupportsEdit, SupportsTyping
+final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsDelete, SupportsEdit, SupportsTyping, WordsHandoff, WordsSurvey
 {
+    /** Telegram's cap for the data of one inline button (T-05). */
+    private const CALLBACK_BYTES = 64;
+
     /**
      * @param  Closure(array<string, mixed>): string  $tokenResolver
      * @param  Closure(): (Outbound\TelegramRateLimiter|null)|null  $rateLimiterResolver
+     * @param  (Closure(string, string): string)|null  $callbackData  (bot id, flow key) → the signed, single-use data
+     *                                                                of a button (T-05), made at the moment of the
+     *                                                                send: its 15 minutes start when the customer gets it
      */
     public function __construct(
         private readonly TelegramApi $api,
@@ -69,6 +80,7 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
         // perturbed the volatile-Redis-outage tests (WebhookHmac/Quota).
         // Resolved only when a real send needs it.
         private readonly ?Closure $rateLimiterResolver = null,
+        private readonly ?Closure $callbackData = null,
     ) {}
 
     public function handleWebhook(array $raw): NormalizedInbound
@@ -212,6 +224,18 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
     public function splitText(string $text, string $language): array
     {
         return array_column(Outbound\MessageSplitter::split($text, $this->capabilities->maxText, $language), 'text');
+    }
+
+    /** Doc 09 FR-12 / FR-28. Resolved per call: the texts belong to the company of this job. */
+    public function handoffText(Conversation $conversation, string $language): ?string
+    {
+        return app(OperatorTexts::class)->handoff($conversation, $language);
+    }
+
+    /** Doc 12 FR-25. */
+    public function surveyPrompt(Conversation $conversation, string $token): ?array
+    {
+        return app(SurveyPrompt::class)->for($conversation, $token);
     }
 
     public function capabilities(): Capabilities
@@ -396,7 +420,7 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
         $params = ['chat_id' => $message->externalChatId] + $this->connectionParams($message->channelMeta);
 
         if ($message->payload->kind === DeliverableKind::Text) {
-            return ['sendMessage', $params + ['text' => (string) $message->payload->body]];
+            return ['sendMessage', $params + ['text' => (string) $message->payload->body] + $this->replyMarkup($message)];
         }
 
         $method = match ($message->payload->kind) {
@@ -411,5 +435,69 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
         // Media upload mechanics (multipart/signed fetch) land with step 7's
         // outbound work; the method mapping is T-01's declared shape.
         return [$method, $params + ['caption' => $message->payload->body]];
+    }
+
+    /**
+     * What the customer can press (T-01: `supports_buttons: direct_only`). A message on behalf of a
+     * business account gets none: its choices already stand as numbers in the text (FR-27).
+     *
+     * @return array<string, mixed>
+     */
+    private function replyMarkup(OutboundMessage $message): array
+    {
+        if ($this->connectionParams($message->channelMeta) !== []) {
+            return [];
+        }
+
+        $botId = is_string($message->channelMeta['bot_id'] ?? null) ? $message->channelMeta['bot_id'] : $this->botKey;
+        $buttons = [];
+        foreach ($message->payload->buttons as $button) {
+            if (isset($button['url'])) {
+                $buttons[] = ['text' => $button['text'], 'url' => $button['url']];
+
+                continue;
+            }
+            $data = $this->dataOf($botId, $button['value']);
+            if ($data !== null) {
+                $buttons[] = ['text' => $button['text'], 'callback_data' => $data];
+            }
+        }
+
+        if ($buttons !== []) {
+            // Five scores fit in one row; a choice with words gets a row of its own.
+            $short = array_filter($buttons, static fn (array $button): bool => mb_strlen($button['text']) > 2) === [];
+
+            return ['reply_markup' => ['inline_keyboard' => $short ? [$buttons] : array_map(static fn (array $button): array => [$button], $buttons)]];
+        }
+
+        if ($message->payload->keyboard === []) {
+            return [];
+        }
+
+        return ['reply_markup' => [
+            'keyboard' => array_map(
+                static fn (array $row): array => array_map(static fn (string $label): array => ['text' => $label], $row),
+                $message->payload->keyboard,
+            ),
+            'resize_keyboard' => true,
+            'is_persistent' => true,
+        ]];
+    }
+
+    /**
+     * A survey button carries the survey's own token instead of a nonce: it stays valid for the
+     * survey's 72 hours and may be pressed again within the hour (Doc 12 FR-25, SEC-05, EC-11).
+     */
+    private function dataOf(string $botId, string $value): ?string
+    {
+        if (str_starts_with($value, SurveyPrompt::BUTTON)) {
+            $data = $value;
+        } elseif ($this->callbackData === null || str_contains($value, ':')) {
+            return null;
+        } else {
+            $data = ($this->callbackData)($botId, $value);
+        }
+
+        return strlen($data) <= self::CALLBACK_BYTES ? $data : null;
     }
 }

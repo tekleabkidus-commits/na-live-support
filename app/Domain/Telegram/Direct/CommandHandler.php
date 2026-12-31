@@ -71,14 +71,21 @@ final class CommandHandler
         ];
     }
 
-    /** FR-25 /human: emit the handoff-request event (Doc 09/06 seam). */
-    public function human(string $conversationId, string $externalChatId): void
+    /**
+     * FR-25 /human: emit the handoff-request event (Doc 09/06 seam); HandoffRequestedConsumer
+     * carries it out.
+     *
+     * @param  string|null  $messageId  the message that asked; a pressed button has none
+     * @param  string|null  $formCheckpointId  the form the customer filled in, to the end or half (Doc 12 FR-21)
+     */
+    public function human(string $conversationId, string $externalChatId, ?string $messageId = null, ?string $formCheckpointId = null): void
     {
-        // Its own transaction (Doc 01 T-03): the command writes nothing else.
         DB::transaction(fn () => $this->events->publish('telegram.handoff_requested', [
             'tenant_id' => $this->context->tenantId(),
             'conversation_id' => $conversationId,
             'external_chat_id' => $externalChatId,
+            'message_id' => $messageId,
+            'form_checkpoint_id' => $formCheckpointId,
         ]));
     }
 

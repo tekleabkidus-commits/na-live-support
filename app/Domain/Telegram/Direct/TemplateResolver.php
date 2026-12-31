@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Telegram\Direct;
 
+use Closure;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -37,7 +38,8 @@ final class TemplateResolver
      * Render a bot's template in a language with the given real variables.
      * Returns null if the template does not exist.
      *
-     * @param  array<string, string>  $variables  real data sources (e.g. first_name)
+     * @param  array<string, string|Closure(): string>  $variables  real data sources (e.g. first_name);
+     *                                                              a closure is asked only when the text uses it
      */
     public function render(string $botId, string $language, string $key, array $variables): ?string
     {
@@ -55,7 +57,11 @@ final class TemplateResolver
 
         return (string) preg_replace_callback(
             '/\{\{\s*(\w+)\s*\}\}/',
-            static fn (array $m): string => $resolved[$m[1]] ?? '{{'.$m[1].'}}',
+            static function (array $m) use ($resolved): string {
+                $value = $resolved[$m[1]] ?? '{{'.$m[1].'}}';
+
+                return $value instanceof Closure ? $value() : $value;
+            },
             $body,
         );
     }

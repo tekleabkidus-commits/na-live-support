@@ -84,6 +84,7 @@ final class TelegramServiceProvider extends ServiceProvider
                     return $token;
                 },
                 rateLimiterResolver: fn (): \App\Domain\Telegram\Outbound\TelegramRateLimiter => $this->app->make(\App\Domain\Telegram\Outbound\TelegramRateLimiter::class),
+                callbackData: static fn (string $botId, string $flowKey): string => app(\App\Domain\Telegram\Direct\CallbackNonce::class)->make($botId, $flowKey, time()),
             ),
             'telegram-in',
             'telegram-out',
@@ -97,12 +98,18 @@ final class TelegramServiceProvider extends ServiceProvider
             });
 
         // FR-10: the customer wrote on a line that works — the "channel unreachable" mark ends.
+        // FR-25/FR-27: and the bot's self-service says whether this message is for it (ADR 0082).
         $this->app->make(\App\Domain\Conversations\Inbound\CustomerMessageHooks::class)
-            ->register('telegram', function (\App\Models\Conversation $conversation, \App\Domain\Conversations\Adapters\NormalizedInbound $inbound): void {
+            ->register('telegram', function (\App\Models\Conversation $conversation, \App\Domain\Conversations\Adapters\NormalizedInbound $inbound, \App\Models\Message $message): void {
                 $connectionId = $inbound->channelMeta['connection_id'] ?? null;
                 if (is_string($connectionId) && $connectionId !== '') {
                     $this->app->make(\App\Domain\Telegram\Connections\ChannelUnreachableWriter::class)->onCustomerMessage($conversation, $connectionId);
                 }
+                $this->app->make(\App\Domain\Telegram\Direct\IntentReader::class)->take($conversation, $inbound, $message);
+            });
+        $this->app->make(\App\Domain\Conversations\Inbound\SelfService::class)
+            ->register('telegram', static function (string $messageId): void {
+                app(\App\Domain\Telegram\Direct\BotTurn::class)->answer($messageId);
             });
 
         // Doc 04 FS-05: an update parked by the router goes back through the router, and every parked

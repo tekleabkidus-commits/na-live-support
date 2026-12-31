@@ -32,8 +32,14 @@ final class CallbackNonce
         return sprintf('%s:%d:%s', $flowKey, $timestamp, $this->mac($botKey, $flowKey, $timestamp));
     }
 
-    /** @return array{valid: bool, flow_key: ?string, reason: ?string} */
-    public function validate(string $botKey, string $callbackData, int $now): array
+    /**
+     * @param  string  $where  the chat and the message the button hangs on: messages made in the same
+     *                         second can hold the same data, and each may be pressed once
+     * @param  string  $claimant  who presses: a job that runs again after a crash finds its own press
+     *                            and goes on (C-09). Empty: every second use is a replay
+     * @return array{valid: bool, flow_key: ?string, reason: ?string}
+     */
+    public function validate(string $botKey, string $callbackData, int $now, string $where = '', string $claimant = ''): array
     {
         $parts = explode(':', $callbackData);
         if (count($parts) !== 3 || ! ctype_digit($parts[1])) {
@@ -53,13 +59,14 @@ final class CallbackNonce
         // Single-use: first SETNX wins; a replay finds the key spent (SEC-06).
         // phpredis wants the option flags as ONE array arg, not spread
         // (['NX' => true, 'EX' => seconds]) — the atomic SET NX EX.
+        $key = sprintf('t:%s:tg-nonce:%s', $this->context->tenantId(), hash('sha256', $callbackData.'|'.$where));
         $spent = $this->redis->connection('volatile')->command('set', [
-            sprintf('t:%s:tg-nonce:%s', $this->context->tenantId(), hash('sha256', $callbackData)),
-            '1',
+            $key,
+            $claimant === '' ? '1' : $claimant,
             ['NX', 'EX' => self::VALIDITY_SECONDS],
         ]);
 
-        if (! $spent) {
+        if (! $spent && ($claimant === '' || $this->redis->connection('volatile')->command('get', [$key]) !== $claimant)) {
             return ['valid' => false, 'flow_key' => $flowKey, 'reason' => 'replayed'];
         }
 
