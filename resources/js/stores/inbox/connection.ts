@@ -3,6 +3,7 @@
 // nothing else keeps its own opinion of whether the socket is alive (BR-01:
 // the inbox never lies about state — one source, visibly reconciled).
 import { defineStore } from 'pinia';
+import type { LeftTexts } from '../../lib/leftTexts';
 import type { SyncedState } from '../../lib/offline';
 import type { QueuedSend } from '../../lib/sendQueue';
 import type { SendSeries } from '../../lib/sendSeries';
@@ -56,10 +57,30 @@ export const useInboxConnection = defineStore('inbox-connection', {
         sentAway: {} as Record<
             string,
             // `intact`: the box held the text as its beginning until the agent left.
-            { mode: 'reply' | 'note'; text: string; exact?: boolean; intact?: boolean }
+            // `next`: the text begun after it that a box was left with: that one stays.
+            {
+                mode: 'reply' | 'note';
+                text: string;
+                exact?: boolean;
+                intact?: boolean;
+                next?: string;
+                /** The half of it that was saved as the draft before the whole was typed. */
+                stale?: string;
+                /** A note whose words were saved as a reply draft before. */
+                draft?: boolean;
+            }
         >,
-        // The reply box that is on the page now, per conversation: its mode and its text.
-        openBox: {} as Record<string, { mode: 'reply' | 'note'; text: string; box: string }>,
+        // The reply box that is on the page now, per conversation: its mode, its text, and what
+        // that text was written as (a reply may be looked at in Note).
+        openBox: {} as Record<
+            string,
+            {
+                mode: 'reply' | 'note';
+                text: string;
+                box: string;
+                kind: () => 'reply' | 'note';
+            }
+        >,
         // A send failed after its box had gone, and the conversation's new box shows that
         // text: nothing was put on the waiting list — the box says so (and asks Doc 06
         // EC-08's question itself, when that was the answer).
@@ -118,6 +139,8 @@ export const useInboxConnection = defineStore('inbox-connection', {
         threadRemountTick: 0,
         composerLiveText: {} as Record<string, string>,
         preservedText: {} as Record<string, string>,
+        // Texts an agent left behind that the server does not hold (lib/leftTexts.ts).
+        leftTexts: {} as Record<string, LeftTexts>,
     }),
     getters: {
         readOnly: (state): boolean => state.state !== 'online',

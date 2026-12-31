@@ -54,6 +54,7 @@ import {
     type NotifierPrefs,
     type NotifyEvent,
 } from '../../lib/notifier';
+import { dropOthersTexts, longTextLeft } from '../../lib/leftTexts';
 import {
     SEND_GIVE_UP_MINUTES,
     advanceSendClock,
@@ -396,6 +397,7 @@ onMounted(() => {
         tenantId: props.tenantId,
         sessionMark: props.sessionMark ?? '',
     });
+    dropOthersTexts();
 
     // The scripted seam (FR-29): what the live feed's callbacks drive in
     // production, the specs drive here — SAME machine entry points.
@@ -459,6 +461,12 @@ function onBellThread(payload: { ticketId: string; conversationId: string | null
     window.location.assign('/inbox/t/' + payload.ticketId);
 }
 onBeforeUnmount(() => window.removeEventListener('resize', onResize));
+// Doc 07 FR-22: a text this tab keeps for a conversation that is not open now.
+function onPageLeave(event: BeforeUnloadEvent): void {
+    if (longTextLeft()) event.preventDefault();
+}
+onMounted(() => window.addEventListener('beforeunload', onPageLeave));
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onPageLeave));
 
 const isMobile = computed(() => width.value < 768);
 const railForcedIcons = computed(() => width.value >= 768 && width.value < 1024);
@@ -1439,7 +1447,12 @@ onMounted(() => {
         goMyOpen: () => (activeView.value = 'my_open'),
         goSlaAtRisk: () => (activeView.value = 'sla_at_risk'),
         goMentions: () => (activeView.value = 'mentions'),
-        openPalette: () => (paletteOpen.value = true),
+        openPalette: () => {
+            // One window at a time: the search never opens behind another one.
+            overlayOpen.value = false;
+            if (palette.value.kind !== null) closeActionPalette();
+            paletteOpen.value = true;
+        },
         assignToMe: () => void claimActive(),
         assignPalette: () => void openAssignPalette(),
         resolve: () => void resolveActive(),

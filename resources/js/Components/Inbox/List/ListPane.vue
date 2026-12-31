@@ -481,9 +481,11 @@ async function onListPointerUp(): Promise<void> {
 
 // ── FR-31/§13 (step 13): the roving-tabindex listbox ───────────────────────
 // J/K arrive globally (the shortcut map moves list.activeId — highlight and
-// scroll follow, FOCUS DOES NOT: live updates and shortcuts never steal it,
-// §13's focus policy). The ARROWS arrive from a focused option — there the
-// roving pattern moves focus WITH the active row.
+// scroll follow). Live updates and shortcuts never steal the focus from
+// somewhere else (§13's focus policy); focus that is IN the list goes with the
+// light, or the next key would act on the row that is not lit any more.
+// The ARROWS arrive from a focused option — there the roving pattern moves
+// focus WITH the active row.
 function moveActive(delta: 1 | -1, moveFocus: boolean): void {
     list.activateStep(delta);
     requestAnimationFrame(() => {
@@ -494,7 +496,19 @@ function moveActive(delta: 1 | -1, moveFocus: boolean): void {
         }
     });
 }
-// The global J/K path (no focus move) — scroll keeps the active row seen.
+// Before the next key: whatever moved the light, focus inside the list goes with it.
+watch(
+    () => list.activeId,
+    (id) => {
+        const lit = id === null ? null : document.getElementById('inbox-row-' + id);
+        const at = document.activeElement;
+        if (lit && at && scroller.value?.contains(at) && !lit.contains(at)) {
+            lit.focus({ preventScroll: true });
+        }
+    },
+    { flush: 'sync' },
+);
+// The global J/K path — scroll keeps the active row seen.
 watch(
     () => list.activeId,
     (id) => {

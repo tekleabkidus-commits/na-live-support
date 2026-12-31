@@ -196,6 +196,9 @@ final class ComposerController extends Controller
         // a draft the agent wrote AFTER pressing send.
         if (array_key_exists('stale_draft', $input)) {
             $this->drafts->clearSent($user, $conversation, $input['body'], $input['stale_draft']);
+            if ($key !== null) {
+                $this->drafts->cutSent($user, $conversation, $input['body'], $key);
+            }
         } else {
             $this->drafts->clearOnSend($user, $conversation);
         }
@@ -270,6 +273,10 @@ final class ComposerController extends Controller
         // page may have saved the text again when that answer was lost). A newer text
         // the agent is writing is another text and keeps its draft.
         $this->drafts->clearSent($user, $conversation, $body, $staleDraft);
+        $key = $known->getAttribute('client_idempotency_key');
+        if (is_string($key)) {
+            $this->drafts->cutSent($user, $conversation, $body, $key);
+        }
 
         return new JsonResponse([
             'message_id' => $known->identifier(),
@@ -563,6 +570,10 @@ final class ComposerController extends Controller
 
         return new JsonResponse([
             'body' => $draft?->getAttribute('body'),
+            // The reply on its way that this text begins with, if there is one.
+            'reply_key' => $draft?->reply_key,
+            // Whose it is: an old tab of another person on the same browser does not show it.
+            'user_id' => $user->identifier(),
             'updated_at' => $updatedAt instanceof \DateTimeInterface
                 ? CarbonImmutable::instance($updatedAt)->toIso8601String()
                 : null,
@@ -572,14 +583,23 @@ final class ComposerController extends Controller
     /** FR-22 drafts: LWW with the Doc 04 EC-06 conflict signal. */
     public function draft(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string|null, expected_updated_at?: string|null, unless_sent?: string, stale_draft?: string|null} $input */
+        /** @var array{body: string|null, expected_updated_at?: string|null, queued_by?: string, unless_sent?: string, stale_draft?: string|null, sent_text?: string, only_clear?: bool, writer?: string, writer_seq?: int|string} $input */
         $input = $request->validate([
             'body' => ['present', 'nullable', 'string', 'max:16384'],
             'expected_updated_at' => ['sometimes', 'nullable', 'string', 'max:64'],
+            // Who wrote it: compared, like a waiting send's, by RefuseForeignQueuedSend in front.
+            'queued_by' => ['sometimes', 'string', 'max:64'],
             // The key of the reply this text is on its way as (a page that closes mid-send).
             'unless_sent' => ['sometimes', 'string', 'max:64'],
             // The state this page saved before (a letter typed after the send and taken back).
             'stale_draft' => ['sometimes', 'nullable', 'string', 'max:16384'],
+            // The text goes on below that reply: these are the reply's own words, at its beginning.
+            'sent_text' => ['sometimes', 'string', 'max:16384'],
+            // The page only takes a sent text away: nothing is stored, whatever is known of it.
+            'only_clear' => ['sometimes', 'boolean'],
+            // Which page saves, and its how-manieth save this is: a later one is not undone.
+            'writer' => ['required_with:writer_seq', 'string', 'max:64'],
+            'writer_seq' => ['required_with:writer', 'integer', 'min:1'],
         ]);
 
         /** @var User $user */
@@ -589,28 +609,43 @@ final class ComposerController extends Controller
             return $this->notFound();
         }
 
+        $writer = $input['writer'] ?? null;
+        $seq = isset($input['writer_seq']) ? (int) $input['writer_seq'] : null;
         $expectedRaw = $input['expected_updated_at'] ?? null;
         $expected = is_string($expectedRaw) ? CarbonImmutable::parse($expectedRaw) : null;
 
         $replyKey = $input['unless_sent'] ?? null;
         if ($replyKey === null) {
-            return new JsonResponse($this->drafts->save($user, $conversation, $input['body'], $expected));
+            return new JsonResponse($this->drafts->save($user, $conversation, $input['body'], $expected, $writer, $seq));
         }
 
         // FR-20: the text of a reply that HAS been sent is not a draft. One at a time with
         // that reply (Doc 04 T-03's lock): a draft stored just before the reply lands is
         // cleared by the reply itself; one that comes after it is not stored.
-        return new JsonResponse(DB::transaction(function () use ($user, $conversation, $input, $expected, $replyKey): array {
+        return new JsonResponse(DB::transaction(function () use ($user, $conversation, $input, $expected, $replyKey, $writer, $seq): array {
             $this->messages->lockIdempotencyKey($conversation, $replyKey);
-            $sent = $this->messages->findByIdempotencyKey($conversation, $replyKey);
+            // (Or the internal note that the text has become: N-04.)
+            $sent = $this->messages->findByIdempotencyKey($conversation, $replyKey)
+                ?? $this->messages->findNoteByIdempotencyKey($conversation, $replyKey);
+            $sentText = $input['sent_text'] ?? null;
             if ($sent !== null && $sent->author_id === $user->identifier()) {
+                if ($sentText !== null && $sentText !== $input['body']) {
+                    // The next text, below that reply. (Not on a new line: it is all the next text.)
+                    $next = DraftStore::below((string) $input['body'], $sentText) ?? $input['body'];
+
+                    return $this->drafts->save($user, $conversation, $next, $expected, $writer, $seq);
+                }
                 // What the row still holds of it goes too; another text stays (another tab's).
                 $this->drafts->clearSent($user, $conversation, (string) $input['body'], $input['stale_draft'] ?? null);
 
                 return ['draft' => $this->drafts->for($user, $conversation), 'conflict' => false, 'sent' => true];
             }
 
-            return $this->drafts->save($user, $conversation, $input['body'], $expected);
+            if (($input['only_clear'] ?? false) === true) {
+                return ['draft' => $this->drafts->for($user, $conversation), 'conflict' => false];
+            }
+
+            return $this->drafts->save($user, $conversation, $input['body'], $expected, $writer, $seq, $sentText === null ? null : $replyKey);
         }));
     }
 

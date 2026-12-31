@@ -534,7 +534,8 @@ Route::middleware([
     // reply and note are SEPARATE routes to SEPARATE services — the note
     // door has no adapter path beyond it (N-04; sabotage #14's target).
     // RefuseForeignQueuedSend runs FIRST on both doors (Doc 07 SEC-03): a waiting send
-    // of another person is refused before the permission check can answer "forbidden".
+    // of another person is refused before the permission check can answer "forbidden". So is
+    // the reply draft of an old tab: it does not become the next person's draft.
     Route::post('thread/{conversationId}/reply', [App\Http\Controllers\Inbox\ComposerController::class, 'reply'])
         ->middleware([App\Http\Middleware\RefuseForeignQueuedSend::class, 'permission:tickets.reply'])->name('inbox.composer.reply');
     // Doc 04 FR-13: failed(final) → manual retry (permission tickets.reply).
@@ -545,7 +546,7 @@ Route::middleware([
     Route::get('thread/{conversationId}/draft', [App\Http\Controllers\Inbox\ComposerController::class, 'draftShow'])
         ->middleware('permission:tickets.reply')->name('inbox.composer.draft_show');
     Route::patch('thread/{conversationId}/draft', [App\Http\Controllers\Inbox\ComposerController::class, 'draft'])
-        ->middleware('permission:tickets.reply')->name('inbox.composer.draft');
+        ->middleware([App\Http\Middleware\RefuseForeignQueuedSend::class, 'permission:tickets.reply'])->name('inbox.composer.draft');
     Route::post('thread/{conversationId}/transition', [App\Http\Controllers\Inbox\ComposerController::class, 'transition'])
         ->middleware(['permission:tickets.status.change', 'audit:ticket.status_changed'])->name('inbox.composer.transition');
     // ── Doc 09 FR-14/15/16 (S09 step 10): the Copilot's doors — the Doc 07

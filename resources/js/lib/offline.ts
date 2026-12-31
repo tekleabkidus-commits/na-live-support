@@ -56,6 +56,7 @@ import {
     type QueuedSend,
 } from './sendQueue';
 import { clearSeries, clearStoredSeries, hydrateSeries } from './sendSeries';
+import { dropAllTexts } from './leftTexts';
 import { useInboxConnection } from '../stores/inbox/connection';
 
 /** The parts of T-07's answer the page renders from. */
@@ -170,9 +171,15 @@ export function currentUserId(): string {
     return options?.userId ?? '';
 }
 
+/** This person's sign-in on this page: another one after a new sign-in, also of the same person. */
+export function currentSignIn(): string {
+    return options === null ? '' : `${options.userId}|${options.sessionMark}`;
+}
+
 /** The server no longer takes this page for who it says it is: go to who is signed in now. */
 export function sessionLost(): void {
     if (!leavingPage) {
+        dropAllTexts();
         options?.onSignedOut();
     }
 }
@@ -292,7 +299,7 @@ async function sync(): Promise<{ changed: Set<string> | null } | { waitMs: numbe
     // A page route sends a signed-out person to the login page: a redirect, not a 401.
     if (response.redirected || [401, 403, 419].includes(response.status)) {
         if (!leavingPage) {
-            options.onSignedOut();
+            sessionLost();
             return null;
         }
         return { waitMs: slower }; // still here then? ask again
@@ -915,6 +922,7 @@ export async function clearOfflineStore(ownerUserId: string): Promise<void> {
         clearSeries();
         connection.previousSent = {};
         connection.restoreRequest = null;
+        dropAllTexts();
         await changed();
     }
 }

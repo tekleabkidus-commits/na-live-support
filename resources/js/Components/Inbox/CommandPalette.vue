@@ -174,6 +174,23 @@ const flatRows = computed<PaletteRow[]>(() => {
     return rows;
 });
 
+// Enter acts on the line the agent SEES chosen. Lines come and go while the palette is open (the
+// chat has loaded: "Resolve ticket" stands on top): the choice stays on its line, not its number.
+const lineKey = (row: PaletteRow): string =>
+    row.kind === 'message' ? `message ${row.messageId}` : `${row.kind} ${row.id}`;
+let linesFor = '';
+watch(flatRows, (now, before) => {
+    const chosen = before[selected.value];
+    const sameQuestion = linesFor === query.value;
+    linesFor = query.value;
+    if (!sameQuestion || chosen === undefined) {
+        selected.value = 0; // another question: its best answer
+        return;
+    }
+    const at = now.findIndex((row) => lineKey(row) === lineKey(chosen));
+    selected.value = Math.max(0, at);
+});
+
 function openRow(row: PaletteRow): void {
     switch (row.kind) {
         case 'action':
@@ -224,6 +241,7 @@ watch(
             query.value = '';
             searchResult.value = null;
             selected.value = 0;
+            linesFor = '';
             await nextTick();
             input.value?.focus();
         }
