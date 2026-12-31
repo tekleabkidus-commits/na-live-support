@@ -29,21 +29,15 @@ use Illuminate\Support\Facades\DB;
  *   Own        only a ticket that stays THEIRS — the actor is its assignee and
  *              survives retention (their Own scope follows the assignment, so the
  *              destination cannot take the ticket out of their sight)
- *   Team/Dept  the destination must be in their membership — and pre-Doc 11 that is
- *              EmptyMembership, so these levels FAIL CLOSED (target_out_of_scope),
- *              the step-4 posture exactly
+ *   Team/Dept  the department must be one their own ticket scope reaches
  *
  * RETENTION IS THE SAME QUESTION asked about the ASSIGNEE: would they still see the
- * ticket in the new department? All/Own → yes (Own follows the assignment — A-11's
- * reading); Team/Dept → membership, fail-closed pre-Doc 11 → reset to the queue,
- * which is what "re-routes per Doc 11" means until a router exists (the event is the
- * seam). The reset emits FR-15's ticket.assigned {old, null} alongside the transfer.
+ * ticket in the new department? If not, the ticket goes back to the queue, and FR-15's
+ * ticket.assigned {old, null} goes out beside the transfer.
  *
- * DEPARTMENTS ARE OPAQUE IDS until Doc 11's structures land — the schema's own
- * posture (tickets.department_id carries no FK for the same reason). Existence
- * validation is Doc 11's arrival gift; recorded, not invented. The SLA instance
- * keeps its original targets unless Doc 12's policy says re-target — Doc 12 consumes
- * ticket.transferred for exactly that; nothing to do here but say so.
+ * The router (Doc 11 FR-07) hears ticket.transferred and routes a ticket without an
+ * assignee: into the queue that was chosen here, else the department's own. The SLA
+ * instance keeps its original targets unless Doc 12's policy says re-target.
  */
 final class TransferTicket
 {
@@ -59,8 +53,7 @@ final class TransferTicket
     /**
      * @param  string|null  $queueId  FR-22's queue half (S11 STOP-A packet): when a transfer names a
      *                                queue, PlaceInQueue — the one queue_id writer — places it inside
-     *                                this transaction; null keeps the ticket queue-less (routing's
-     *                                transferred trigger re-places it, Doc 11 FR-07).
+     *                                this transaction; null leaves the choice to routing (Doc 11 FR-07).
      */
     public function transfer(Ticket $ticket, string $departmentId, User $actor, ?string $queueId = null, Move $move = Move::StaffTransfer): Ticket
     {
@@ -72,6 +65,9 @@ final class TransferTicket
             throw new DomainException('a transfer names a destination department (FR-22).');
         }
         $this->assertKnown($departmentId, $queueId);
+        if ($queueId !== null && $move === Move::StaffTransfer && DB::table('queues')->where('id', $queueId)->value('department_id') !== $departmentId) {
+            throw new TransitionRefused('queue_not_found', 'unknown queue'); // a queue of another department is not there
+        }
 
         if (! $this->destinationInScope($actor, $ticket, $departmentId)) {
             throw new TransitionRefused(
@@ -104,6 +100,12 @@ final class TransferTicket
     {
         // N-11 / Doc 11 BR-02: the department writer asks the one guard before anything is read or written.
         $this->guard->permit($ticket, $move, $actor, $queueId);
+
+        // A second press of the same button: the ticket is there already. No second event, no second entry.
+        if ($move === Move::StaffTransfer && $ticket->department_id === $departmentId
+            && ($queueId === null || $queueId === $ticket->getAttribute('queue_id'))) {
+            return $ticket;
+        }
 
         $oldDepartmentId = $ticket->department_id;
         $assigneeId = $ticket->assignee_id;
@@ -188,15 +190,31 @@ final class TransferTicket
         }
     }
 
+    /**
+     * SEC-01, for the page: which of these departments this person may move this ticket to, and
+     * whether its assignee stays there. The same two questions transfer() asks, so the dialog can
+     * never offer, or promise, what the door does not do.
+     *
+     * @param  list<string>  $departmentIds
+     * @return array<string, bool> department id => the assignee keeps the ticket
+     */
+    public function destinations(Ticket $ticket, User $actor, array $departmentIds): array
+    {
+        $out = [];
+        foreach ($departmentIds as $departmentId) {
+            if ($this->destinationInScope($actor, $ticket, $departmentId)) {
+                $out[$departmentId] = $ticket->assignee_id !== null && $this->assigneeRetained($ticket->assignee_id, $departmentId);
+            }
+        }
+
+        return $out;
+    }
+
     private function destinationInScope(User $actor, Ticket $ticket, string $departmentId): bool
     {
-        $level = $this->verdicts->mapFor($actor)->scopeFor('tickets');
-
-        return match ($level) {
-            'All' => true,
+        return match ($this->verdicts->mapFor($actor)->scopeFor('tickets')) {
             'Own' => $ticket->assignee_id === $actor->identifier() && $this->assigneeRetained($actor->identifier(), $departmentId),
-            'Team', 'Dept' => in_array($departmentId, $this->membership->departmentIdsFor($actor), true),
-            default => false,
+            default => $this->seesDepartment($actor, $departmentId),
         };
     }
 
@@ -208,12 +226,17 @@ final class TransferTicket
             return false;
         }
 
-        $level = $this->verdicts->mapFor($assignee)->scopeFor('tickets');
+        // Own follows the assignment (A-11).
+        return $this->verdicts->mapFor($assignee)->scopeFor('tickets') === 'Own' || $this->seesDepartment($assignee, $departmentId);
+    }
 
-        return match ($level) {
-            // Own follows the assignment (A-11), All follows everything.
-            'All', 'Own' => true,
-            'Team', 'Dept' => in_array($departmentId, $this->membership->departmentIdsFor($assignee), true),
+    /** Does this person's ticket scope reach that department? Team reaches through the team's queues, as TicketScope reads it. */
+    public function seesDepartment(User $user, string $departmentId): bool
+    {
+        return match ($this->verdicts->mapFor($user)->scopeFor('tickets')) {
+            'All' => true,
+            'Team' => in_array($departmentId, $this->membership->teamReachDepartmentIdsFor($user), true),
+            'Dept' => in_array($departmentId, $this->membership->departmentIdsFor($user), true),
             default => false,
         };
     }

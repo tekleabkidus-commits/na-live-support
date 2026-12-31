@@ -89,6 +89,7 @@ return [
         // FR-22 transfer: the destination is looked up first.
         'department_not_found' => 'That department is not available. Reload the page and pick another.',
         'queue_not_found' => 'That queue is not available. Reload the page and pick another.',
+        'field_not_permitted' => 'Your role does not allow you to set one of these fields. Leave it empty and try again.',
 
         // FR-23 escalation (step 6).
         'escalation_target_invalid' => 'That person is deactivated or cannot see this ticket. Pick another target, or use supervisor review.',

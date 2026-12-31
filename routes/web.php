@@ -632,6 +632,10 @@ Route::middleware([
     // attributed), pull-in (Doc 03 grant through OverrideAdministration, SEC-03), its manual
     // end, broadcast ([D16] contract-only). Force status is Doc 07's door above (inbox.status.force).
     Route::post('t/{ticketId}/reassign', [App\Http\Controllers\Routing\SupervisorOpsController::class, 'reassign'])
+    Route::get('t/{ticketId}/transfer-options', [App\Http\Controllers\Inbox\TicketOperationsController::class, 'transferOptions'])
+        ->middleware('permission:tickets.department.change')->name('inbox.ticket.transfer_options');
+    Route::get('t/{ticketId}/escalation-targets', [App\Http\Controllers\Inbox\TicketOperationsController::class, 'escalationTargets'])
+        ->middleware('permission:tickets.escalate')->name('inbox.ticket.escalation_targets');
         ->middleware(['permission:supervision.reassign', 'audit:routing.manual_reassign'])->name('inbox.ticket.reassign');
     Route::post('queues/{queueId}/pull-in', [App\Http\Controllers\Routing\SupervisorOpsController::class, 'pullIn'])
         ->middleware(['permission:org.queues.pull_in', 'audit:routing.pull_in.created'])->name('inbox.queue.pull_in');

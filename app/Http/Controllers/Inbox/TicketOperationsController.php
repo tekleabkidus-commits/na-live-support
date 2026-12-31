@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Inbox;
 
+use App\Domain\Conversations\Notes\NotesWriter;
 use App\Domain\Inbox\ReadModels\ListProjector;
 use App\Domain\Inbox\ReadModels\ListReadModel;
+use App\Domain\Org\Directory\DepartmentDirectory;
 use App\Domain\Tickets\Escalation\EscalateTicket;
 use App\Domain\Tickets\Escalation\EscalationPath;
 use App\Domain\Tickets\Merge\UnmergeTicket;
 use App\Domain\Tickets\Reopen\ReopenTicket;
 use App\Domain\Tickets\Spam\SpamTicket;
 use App\Domain\Tickets\Split\SplitTicket;
+use App\Domain\Tickets\Storage\TicketScope;
 use App\Domain\Tickets\Transfer\TransferTicket;
 use App\Domain\Tickets\Transitions\TransitionRefused;
 use App\Http\Controllers\Controller;
@@ -20,10 +23,12 @@ use App\Models\TicketListItem;
 use App\Models\User;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
+use App\Support\Rbac\CapabilityMapProvider;
 use App\Support\Rbac\Scopes\ScopeSets;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -44,6 +49,9 @@ use InvalidArgumentException;
  */
 final class TicketOperationsController extends Controller
 {
+    /** C-05: a list is never unbounded; the page filters it by name. */
+    private const PEOPLE_MAX = 200;
+
     public function __construct(
         private readonly SplitTicket $splits,
         private readonly EscalateTicket $escalations,
@@ -53,6 +61,8 @@ final class TicketOperationsController extends Controller
         private readonly ReopenTicket $reopens,
         private readonly ListProjector $projector,
         private readonly ScopeSets $scopes,
+        private readonly CapabilityMapProvider $capabilities,
+        private readonly TicketScope $ticketScope,
     ) {}
 
     /** C7: FR-20's reversal — window, snapshot and refusals all the service's. */
@@ -179,20 +189,91 @@ final class TicketOperationsController extends Controller
         );
     }
 
-    /** D4's cause: FR-22 department transfer through the owning service. */
-    public function transfer(Request $request, string $ticketId): JsonResponse
+    /**
+     * FR-22 for the page: where this person may send this ticket, and whether its assignee stays. SEC-01:
+     * a department outside their scope is not in the list (absence, no lock icon).
+     */
+    public function transferOptions(Request $request, string $ticketId, DepartmentDirectory $directory): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $ticket = $this->resolveScoped($user, $ticketId) === null ? null : Ticket::query()->find($ticketId);
+        if ($ticket === null) {
+            return $this->notFound();
+        }
+
+        $departments = $directory->live();
+        $allowed = $this->transfers->destinations($ticket, $user, array_column($departments, 'id'));
+
+        return new JsonResponse([
+            'number' => $ticket->getAttribute('number'),
+            'department_id' => $ticket->department_id,
+            'assignee_name' => $ticket->assignee_id === null ? null : User::query()->whereKey($ticket->assignee_id)->value('name'),
+            'departments' => array_values(array_map(
+                static fn (array $department): array => $department + ['keeps_assignee' => $allowed[$department['id']]],
+                array_filter($departments, static fn (array $department): bool => isset($allowed[$department['id']])),
+            )),
+        ]);
+    }
+
+    /** FR-22: another department, with a queue of it when the person names one, and a note for whoever takes it. */
+    public function transfer(Request $request, string $ticketId, NotesWriter $notes): JsonResponse
     {
         return $this->door(
             $request,
             $ticketId,
-            rules: ['department_id' => ['required', 'string', 'uuid']],
-            operation: function (Ticket $ticket, User $user, array $input): array {
-                /** @var array{department_id: string} $input */
-                $moved = $this->transfers->transfer($ticket, $input['department_id'], $user);
+            rules: PlaceFields::rules(departmentRequired: true) + [
+                'note' => ['sometimes', 'nullable', 'string', 'max:4000'],
+            ],
+            operation: function (Ticket $ticket, User $user, array $input) use ($request, $notes): array {
+                /** @var array{department_id: string, queue_id?: string|null, note?: string|null} $input */
+                $note = trim($input['note'] ?? '');
+                if ($note !== '' && ! $this->capabilities->mapFor($user)->allows('tickets.note')) {
+                    throw new TransitionRefused('field_not_permitted', 'tickets.note is required to add a note.');
+                }
 
-                return ['department_id' => $moved->getAttribute('department_id')];
+                return DB::transaction(function () use ($request, $ticket, $user, $input, $note, $notes): array {
+                    // Two presses at the same moment: the second waits here, and finds the ticket moved.
+                    $held = Ticket::query()->whereKey($ticket->identifier())->lockForUpdate()->firstOrFail();
+                    $before = [$held->department_id, $held->getAttribute('queue_id')];
+                    $assigneeId = $held->assignee_id;
+                    $moved = $this->transfers->transfer($held, $input['department_id'], $user, $input['queue_id'] ?? null);
+                    $changed = $before !== [$moved->department_id, $moved->getAttribute('queue_id')];
+
+                    if (! $changed) {
+                        $request->attributes->set('audit.noop', true); // A-37: nothing written, nothing to audit
+                    } elseif ($note !== '') {
+                        // An internal note (N-04): it stays in the chat for the colleague who takes the ticket.
+                        $notes->addNote(\App\Models\Conversation::query()->findOrFail($moved->conversation_id), $user, $note);
+                    }
+
+                    return [
+                        'department_id' => $moved->department_id,
+                        'changed' => $changed,
+                        'assignee_kept' => $assigneeId !== null && $moved->assignee_id === $assigneeId,
+                        // Doc 07 EC-06 / D4: the page says it when the ticket has left the mover's own scope.
+                        'still_visible' => $this->ticketScope->visible($user, $moved->identifier()),
+                    ];
+                });
             },
         );
+    }
+
+    /** FR-23 for the page: the departments and the people an escalation can name. */
+    public function escalationTargets(Request $request, string $ticketId, DepartmentDirectory $directory): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        if ($this->resolveScoped($user, $ticketId) === null) {
+            return $this->notFound();
+        }
+
+        return new JsonResponse([
+            'departments' => array_map(static fn (array $department): array => ['id' => $department['id'], 'name' => $department['name']], $directory->live()),
+            'people' => User::query()->whereNull('disabled_at')->whereNull('service_account_at')
+                ->orderBy('name')->limit(self::PEOPLE_MAX)->get(['id', 'name'])
+                ->map(static fn (User $person): array => ['id' => $person->identifier(), 'name' => (string) $person->name])->all(),
+        ]);
     }
 
     /**
