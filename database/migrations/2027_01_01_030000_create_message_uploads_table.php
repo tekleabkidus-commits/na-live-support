@@ -34,9 +34,9 @@ return new class extends Migration
             $table->integer('width')->nullable();
             $table->integer('height')->nullable();
             $table->string('file_name', 200);
-            $table->timestampTz('used_at')->nullable();
-            $table->timestampTz('removed_at')->nullable();
-            $table->timestampTz('created_at')->default(DB::raw('clock_timestamp()'));
+            $table->timestampTz('used_at', 6)->nullable();
+            $table->timestampTz('removed_at', 6)->nullable();
+            $table->timestampTz('created_at', 6)->default(DB::raw('clock_timestamp()'));
 
             $table->foreign('tenant_id')->references('id')->on('tenants');
             $table->foreign('conversation_id')->references('id')->on('conversations');

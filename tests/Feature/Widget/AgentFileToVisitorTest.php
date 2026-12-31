@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
@@ -48,6 +49,13 @@ it('the visitor sees the file with its name and saves it; another visitor of the
         ->and((string) $document->headers->get('Content-Disposition'))->toStartWith('attachment;')->toContain(rawurlencode('ደረሰኝ.pdf'));
     $photo = widgetClient($key, $token, $cookie)->get('/api/widget/v1/media/'.$sent[0]->identifier().'/0')->assertOk();
     expect($photo->headers->get('Content-Type'))->toBe('image/png')->and($photo->headers->get('Content-Disposition'))->toBeNull();
+
+    // SEC-04: a file that is not known to be clean has no address, and the door gives nothing.
+    bindTenant($tenant);
+    DB::table('messages')->where('id', $sent[0]->identifier())->update(['media' => json_encode([['scan_status' => 'pending'] + $sent[0]->media[0]], JSON_THROW_ON_ERROR)]);
+    $page = widgetClient($key, $token, $cookie)->getJson('/api/widget/v1/messages')->assertOk();
+    expect(collect($page->json('data'))->firstWhere('id', $sent[0]->identifier())['media'][0]['url'])->toBeNull();
+    widgetClient($key, $token, $cookie)->get('/api/widget/v1/media/'.$sent[0]->identifier().'/0')->assertNotFound();
 
     $other = widgetSession($key);
     widgetClient($key, $other->json('token'), visitorCookieFrom($other))->get($shown['media'][0]['url'])->assertNotFound();

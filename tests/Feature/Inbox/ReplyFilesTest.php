@@ -9,6 +9,7 @@ use App\Domain\Conversations\Adapters\DeliverableKind;
 use App\Domain\Conversations\Adapters\DeliveryFailureReason;
 use App\Domain\Conversations\Adapters\ReplyWindow;
 use App\Domain\Conversations\Adapters\SendResult;
+use App\Domain\Conversations\Files\FileGone;
 use App\Domain\Conversations\Files\FileTypes;
 use App\Domain\Conversations\Files\PhotoDetails;
 use App\Domain\Conversations\Files\ReplyFiles;
@@ -184,6 +185,11 @@ it('C-10: another company, a chat out of scope and another person\'s file are th
     });
     addFile($outside, $conversation, pdfFile())->assertNotFound();
 
+    // The same agent, another chat: the file of one customer never goes to another one.
+    $otherChat = anotherConversation($tenant->identifier());
+    expect(app(ReplyFiles::class)->find($otherChat, $agent, $mine))->toBeNull()
+        ->and(fn () => app(ReplyFiles::class)->take($otherChat, $agent->identifier(), [$mine]))->toThrow(FileGone::class);
+
     [$otherTenant] = ticketFixture('open');
     activateTenant($otherTenant);
     $stranger = asTenant($otherTenant, fn (): User => grantAllPermissions(User::factory()->create()));
@@ -345,6 +351,11 @@ it('BR-06: a photo leaves without place, device and time, and still the right wa
     $photo = substr($plain, 0, 2)."\xFF\xE1".pack('n', strlen($exif) + 2).$exif.substr($plain, 2);
 
     $clean = (string) PhotoDetails::without($photo, 'image/jpeg');
+
+    // … and it is the cleaned photo that the door stores.
+    [, $conversation, $agent] = replyFilesScene();
+    $id = addFile($agent, $conversation, UploadedFile::fake()->createWithContent('street.jpg', $photo))->assertCreated()->json('id');
+    expect(Storage::disk('media')->get((string) MessageUpload::query()->whereKey($id)->value('storage_key')) === $clean)->toBeTrue();
 
     expect($clean)->not->toContain('GPS')->not->toContain('Cam')
         ->and($clean)->toContain("MM\x00\x2A\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06")

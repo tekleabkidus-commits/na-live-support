@@ -209,6 +209,9 @@ it('C-10: a customer\'s message, a note, a message of another chat and another c
     changeReply($agent, $incoming, 'x')->assertNotFound();
     changeReply($agent, $note, 'x')->assertNotFound();
     $this->actingAs($agent, 'staff')->patchJson('https://localhost/inbox/thread/'.$conversation->identifier().'/messages/not-an-id', ['body' => 'x'])->assertNotFound();
+    bindTenant($tenant);
+    $elsewhere = sentReply(anotherConversation($tenant->identifier()), $agent);
+    $this->actingAs($agent, 'staff')->patchJson('https://localhost/inbox/thread/'.$conversation->identifier().'/messages/'.$elsewhere->identifier(), ['body' => 'x'])->assertNotFound();
 
     [$other] = ticketFixture('open');
     activateTenant($other);
