@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Audit\Registry;
 
+use Illuminate\Support\Facades\DB;
+
 /**
  * The name of an audited object at the moment of the action (Doc 17 FR-01, BR-07): a later rename
  * or deletion does not make the entry unreadable.
@@ -58,5 +60,31 @@ final class ObjectLabels
         [$table, $name] = self::SOURCES[$entity];
 
         return ["(SELECT ({$name})::text FROM {$table} WHERE id = ?::uuid)", [$entityId]];
+    }
+
+    /**
+     * The names of these objects as they are now, for reading; what is gone has none.
+     *
+     * @param  array<string, list<string>>  $ids  kind of object => ids
+     * @return array<string, string> id => name
+     */
+    public static function names(array $ids): array
+    {
+        $names = [];
+        foreach ($ids as $entity => $list) {
+            if ($entity === 'customer' || ! isset(self::SOURCES[$entity]) || $list === []) {
+                continue;
+            }
+            [$table, $name] = self::SOURCES[$entity];
+            /** @var list<object{id: string, name: string|null}> $rows */
+            $rows = DB::select("SELECT id, ({$name})::text AS name FROM {$table} WHERE id IN (".implode(',', array_fill(0, count($list), '?')).')', $list);
+            foreach ($rows as $row) {
+                if ($row->name !== null) {
+                    $names[$row->id] = $row->name;
+                }
+            }
+        }
+
+        return $names;
     }
 }

@@ -25,7 +25,7 @@ final class SecurityFeed extends OutboxConsumer
     public function handle(): void
     {
         $payload = DB::table('events')->where('id', $this->eventId)->where('name', 'audit.high_visibility_recorded')->value('payload');
-        $auditId = is_string($payload) ? json_decode($payload, true)['audit_id'] ?? null : null;
+        $auditId = is_string($payload) ? data_get(json_decode($payload, true), 'audit_id') : null;
         /** @var object{id: string, action_key: string, module: string|null, actor_type: string, actor_id: string|null, on_behalf_of_id: string|null, entity: string, entity_id: string|null, occurred_at: string, schema_violation: bool}|null $entry */
         $entry = is_string($auditId)
             ? DB::table('audit_log')->where('id', $auditId)->first(['id', 'action_key', 'module', 'actor_type', 'actor_id', 'on_behalf_of_id', 'entity', 'entity_id', 'occurred_at', 'schema_violation'])

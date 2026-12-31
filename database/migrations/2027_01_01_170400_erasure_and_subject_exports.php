@@ -89,6 +89,7 @@ return new class extends Migration
                 storage_key text,
                 error_reference varchar(32),
                 created_at timestamptz NOT NULL DEFAULT now(),
+                started_at timestamptz,
                 finished_at timestamptz,
                 expires_at timestamptz
             );

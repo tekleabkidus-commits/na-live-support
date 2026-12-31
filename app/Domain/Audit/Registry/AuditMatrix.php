@@ -135,6 +135,12 @@ final class AuditMatrix
     /** @return Matrix */
     private static function matrix(): array
     {
-        return self::$matrix ??= require base_path('registries/audit-matrix.php');
+        if (self::$matrix === null) {
+            /** @var Matrix $matrix */
+            $matrix = require base_path('registries/audit-matrix.php');
+            self::$matrix = $matrix;
+        }
+
+        return self::$matrix;
     }
 }

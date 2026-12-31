@@ -67,7 +67,8 @@ final class AuditVerifyCommand extends Command
     private function check(string $file): int
     {
         $signed = json_decode((string) @file_get_contents($file), true);
-        if (is_array($signed) && is_array($signed['report'] ?? null) && is_string($signed['signature']['value'] ?? null) && is_string($signed['signature']['public_key'] ?? null)) {
+        $signature = is_array($signed) ? $signed['signature'] ?? null : null;
+        if (is_array($signed) && is_array($signed['report'] ?? null) && is_array($signature) && is_string($signature['value'] ?? null) && is_string($signature['public_key'] ?? null)) {
             /** @var array{report: array<string, mixed>, signature: array{algorithm: string, public_key: string, value: string}} $signed */
             if (ReportSigner::isValid($signed) && $signed['signature']['public_key'] === ReportSigner::publicKey()) {
                 $this->info('The report was made by this system and was not changed.');

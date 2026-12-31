@@ -66,6 +66,12 @@ final class PageCapabilities
         'Admin/Sms/OptOuts' => ['sms.optout.manage', 'customers.export'],
         'Admin/Sms/Broadcasts' => ['sms.send', 'sms.templates.view', 'sms.gateways.manage'],
         'Admin/Sms/Settings' => ['settings.view', 'settings.edit'],
+        // Doc 17: the audit log's pages.
+        'Admin/Audit/Log' => ['audit.export'],
+        'Admin/Audit/Investigations' => ['audit.export'],
+        'Admin/Audit/Holds' => ['audit.export'],
+        'Admin/Audit/Exports' => ['audit.export'],
+        'Admin/Audit/Integrity' => ['audit.export'],
         'Conversations/DeadLetters' => [
             'tickets.reply',
         ],

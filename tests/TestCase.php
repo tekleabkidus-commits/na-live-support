@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests;
 
+use App\Support\Audit\AuditLogger;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
@@ -48,6 +49,25 @@ abstract class TestCase extends BaseTestCase
         $this->failFastInsteadOfHanging();
 
         DB::connection('pgsql')->beginTransaction();
+
+        $this->keepAuditLedger();
+    }
+
+    /**
+     * Doc 17 FR-03a, US-07: which test really writes which audit action. With AUDIT_LEDGER set to a
+     * folder, every key that is written goes there with the test file; `php ci/audit-matrix.php
+     * --ledger=<folder>` turns it into tests/Support/audit-emissions.php, which the gate reads.
+     */
+    private function keepAuditLedger(): void
+    {
+        $folder = getenv('AUDIT_LEDGER');
+        if ($folder === false || $folder === '') {
+            return;
+        }
+        $file = property_exists(static::class, '__filename') ? str_replace(base_path().'/', '', (string) static::$__filename) : static::class;
+        AuditLogger::observe(static function (string $key) use ($folder, $file): void {
+            file_put_contents($folder.'/'.getmypid().'.tsv', "{$key}\t{$file}\n", FILE_APPEND);
+        });
     }
 
     /**

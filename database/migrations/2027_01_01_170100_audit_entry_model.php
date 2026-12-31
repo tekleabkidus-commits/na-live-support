@@ -47,6 +47,9 @@ return new class extends Migration
                 ADD COLUMN corrects uuid,
                 ADD COLUMN schema_violation boolean NOT NULL DEFAULT false
             SQL);
+        // Whole seconds were rounded, also up: an entry could stand in the future, or in tomorrow's
+        // seal. More precision does not rewrite the table.
+        DB::statement('ALTER TABLE audit_log ALTER COLUMN occurred_at TYPE timestamptz, ALTER COLUMN created_at TYPE timestamptz');
         DB::statement('ALTER TABLE audit_log DROP CONSTRAINT audit_log_actor_type_check');
         DB::statement('ALTER TABLE audit_log ADD CONSTRAINT audit_log_actor_type_check CHECK (actor_type IN '.self::ACTORS.')');
         DB::statement("ALTER TABLE audit_log ADD CONSTRAINT audit_log_visibility_check CHECK (visibility IN ('standard', 'high'))");

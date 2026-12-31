@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\Schedule;
 |   audit:verify-sample           reads only; a check can be written down twice
 |   audit:anchor                  the same seal written twice is the same seal
 |   audit:access-summary          marks what it has told in the same transaction
+|   exports:tidy                  a package that is gone is not there for the second run
 |   audit:retention, messages:retention  a month that is gone is not there for the second run
 |   ops:doctor                    it ends itself after 90 seconds (operations.limits)
 | The other nine would do harm, so they run alone (App\Support\Operations\RunsAlone).
@@ -166,6 +167,8 @@ Schedule::command('audit:verify-sample')->dailyAt('01:15')->timezone('UTC')->wit
 Schedule::command('audit:anchor')->everyFiveMinutes()->withoutOverlapping(10);
 // FR-06: who looked at the audit log yesterday, one entry per reader.
 Schedule::command('audit:access-summary')->dailyAt('00:20')->timezone('UTC')->withoutOverlapping(30);
+// FR-14, FR-17: a finished export can be downloaded for three days; this removes the copy after that.
+Schedule::command('exports:tidy')->hourlyAt(25)->withoutOverlapping(30);
 // FR-10 and Doc 04 T-08. These two DELETE old data for good, so they are OFF until the owner
 // switches them on (docs/runbooks/retention-switches.md). `--dry-run` shows what would go.
 Schedule::command('audit:retention')->monthlyOn(2, '04:30')->timezone('UTC')->withoutOverlapping(120)

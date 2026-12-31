@@ -78,8 +78,9 @@ final class ChainVerifier
             'day' => $day, 'status' => $seal === null ? 'pending' : 'ok', 'entries' => 0, 'removed' => 0, 'final_hash' => $seal?->final_hash,
             'seal_hash' => $seal?->seal_hash, 'canon_version' => $seal?->canon_version, 'retroactive' => $seal->retroactive ?? false, 'break' => null,
         ];
-        $broken = static function (string $kind, ?int $position = null, ?string $auditId = null) use (&$result): array {
-            return ['status' => 'mismatch', 'break' => ['position' => $position, 'audit_id' => $auditId, 'kind' => $kind]] + $result;
+        $broken = /** @return DayResult */ static function (string $kind, ?int $position = null, ?string $auditId = null) use (&$result): array {
+            /** @var DayResult $result */
+            return array_merge($result, ['status' => 'mismatch', 'break' => ['position' => $position, 'audit_id' => $auditId, 'kind' => $kind]]);
         };
 
         $position = 0;

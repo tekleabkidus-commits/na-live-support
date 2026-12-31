@@ -38,6 +38,7 @@ final class S3ObjectLockAnchor implements AnchorDriver
 
     private function client(): S3Client
     {
+        /** @var array{region: string, endpoint: string|null, key: string|null, secret: string|null} $config */
         $config = config()->array('audit.anchor.s3');
 
         return new S3Client(array_filter([

@@ -72,7 +72,7 @@ final class HoldService
         [$where, $bindings] = $this->where($scope);
         if (! $exact) {
             $plan = DB::scalar("EXPLAIN (FORMAT JSON) SELECT 1 FROM audit_log a WHERE {$where}", $bindings);
-            $rows = is_string($plan) ? json_decode($plan, true)[0]['Plan']['Plan Rows'] ?? 0 : 0;
+            $rows = is_string($plan) ? data_get(json_decode($plan, true), '0.Plan.Plan Rows', 0) : 0;
             if (is_numeric($rows) && $rows > self::EXACT_UP_TO) {
                 return ['count' => (int) $rows, 'exact' => false];
             }
