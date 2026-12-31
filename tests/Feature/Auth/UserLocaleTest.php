@@ -109,12 +109,12 @@ it('guest cookie hop: locale=am renders the login card in Amharic; en and am tit
 
     // Control first: test cookies persist for the remainder of the test, so
     // the cookie-less request must come before the cookie is ever set.
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->get('https://localhost/login')
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->get('https://localhost/login')
         ->assertInertia(fn ($page) => $page->where('copy.title', $en));
 
     test()->flushSession();
 
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->withUnencryptedCookie('locale', 'am')
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->withUnencryptedCookie('locale', 'am')
         ->get('https://localhost/login')
         ->assertInertia(fn ($page) => $page->where('copy.title', $am));
 });
@@ -126,7 +126,7 @@ it('holds the cookie to EXACT membership in {en, am} — a shape-plausible value
     // pattern-match alone.
     Log::spy();
 
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->withUnencryptedCookie('locale', 'fr')
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->withUnencryptedCookie('locale', 'fr')
         ->get('https://localhost/login')
         ->assertInertia(fn ($page) => $page->where('copy.title', trans('auth.login.title', locale: 'en')));
 
