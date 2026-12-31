@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace App\Support\Events;
 
+use App\Support\Database\DatabaseAway;
 use App\Support\Tenancy\PlatformActor;
 use App\Support\Tenancy\PlatformConnection;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use PDO;
+use PDOException;
 use Throwable;
+use WeakReference;
 
 /**
  * Moves committed outbox rows onto the event queues (Doc 01 T-03, FS-02, AC-04, NFR-04).
@@ -99,6 +103,9 @@ final class OutboxRelay
     /** Since when another session holds the relay's lock (this relay's clock); null = not locked out. */
     private ?float $lockedOutSince = null;
 
+    /** @var WeakReference<PDO>|null the database session that took the lock of this pass */
+    private ?WeakReference $session = null;
+
     /** @var Closure(): float seconds on a clock that only goes forward */
     private readonly Closure $clock;
 
@@ -142,11 +149,13 @@ final class OutboxRelay
                 $connection = DB::connection(PlatformConnection::NAME);
                 // Short keepalives on this session: when the network to this relay breaks
                 // without the database hearing of it, the database ends the session after
-                // about half a minute and the lock is free — not after hours.
+                // about half a minute and the lock is free — not after hours. The fourth limit is
+                // for an answer that is on its way: then no keep-alive question is sent.
                 /** @var object{locked: bool} $lock */
                 $lock = $connection->selectOne(
                     "SELECT set_config('tcp_keepalives_idle', '10', false), set_config('tcp_keepalives_interval', '5', false),
-                            set_config('tcp_keepalives_count', '3', false), pg_try_advisory_lock(?) AS locked",
+                            set_config('tcp_keepalives_count', '3', false), set_config('tcp_user_timeout', '25000', false),
+                            pg_try_advisory_lock(?) AS locked",
                     [self::LOCK_KEY],
                 );
 
@@ -157,6 +166,8 @@ final class OutboxRelay
                 }
 
                 $this->lockedOutSince = null;
+                $session = $connection->getRawPdo();
+                $this->session = $session instanceof PDO ? WeakReference::create($session) : null;
 
                 try {
                     return $this->relayLocked($limit, $shouldStop);
@@ -235,6 +246,8 @@ final class OutboxRelay
                 if ($outcome === self::RELAYED) {
                     $relayed++;
                     unset($this->resting[$row->tenant_id]);
+                } elseif ($outcome === self::LOCK_LOST) {
+                    return $relayed;
                 } elseif ($outcome === self::QUEUE_REFUSED) {
                     $held[$row->tenant_id] = true;
                     $refusals = ($this->resting[$row->tenant_id]['refusals'] ?? 0) + 1;
@@ -262,6 +275,19 @@ final class OutboxRelay
 
     private const QUEUE_REFUSED = 'queue_refused';
 
+    private const LOCK_LOST = 'lock_lost';
+
+    /**
+     * The lock ends with the session that took it (ADR 0052). When the framework has replaced that session, another
+     * relay can be at work, so this pass ends; the next one asks for the lock again. Nothing is sent to the database.
+     */
+    private function hasItsSession(): bool
+    {
+        $session = DB::connection(PlatformConnection::NAME)->getRawPdo();
+
+        return $session instanceof PDO && $this->session?->get() === $session;
+    }
+
     /**
      * Relay a single row, in three steps that each can be repeated (ADR 0037):
      *
@@ -283,7 +309,7 @@ final class OutboxRelay
      * worker can take the job at once.
      *
      * @param  OutboxRow  $row
-     * @return self::RELAYED|self::POISONED|self::QUEUE_REFUSED
+     * @return self::RELAYED|self::POISONED|self::QUEUE_REFUSED|self::LOCK_LOST
      */
     private function relayOne(object $row): string
     {
@@ -321,6 +347,11 @@ final class OutboxRelay
             // the mark (a stop, a crash, a refusing queue). The primary key refused the
             // second copy — that refusal IS the proof, so the row goes on to its consumers.
         } catch (Throwable $e) {
+            // The database is away: that says nothing about this row, and the lock is gone with the session.
+            if ($e instanceof PDOException && DatabaseAway::isCauseOf($e)) {
+                throw $e;
+            }
+
             // A single poisoned row must not stop the backlog. Counted so a row that fails
             // forever becomes visible rather than silently retried at every pass.
             $this->countAttempt($id);
@@ -334,6 +365,10 @@ final class OutboxRelay
             ]);
 
             return self::POISONED;
+        }
+
+        if (! $this->hasItsSession()) {
+            return self::LOCK_LOST;
         }
 
         if (! $this->dispatchConsumers($row)) {

@@ -20,7 +20,8 @@ final class SessionLock
     /** The backend pid of the session that has the lock; null = we do not have it. */
     private ?int $session = null;
 
-    /** @param bool $shortKeepalives a lost machine is noticed after about half a minute, not after hours */
+    /** @param bool $shortKeepalives a lost machine is noticed after about half a minute, not after hours; the last of the four
+     *                              limits is for an answer that is on its way to it, when no keep-alive question is sent (ADR 0052) */
     public function __construct(
         private readonly int $namespace,
         private readonly string $name,
@@ -31,7 +32,7 @@ final class SessionLock
     public function take(): bool
     {
         $keepalives = $this->shortKeepalives
-            ? "set_config('tcp_keepalives_idle', '10', false), set_config('tcp_keepalives_interval', '5', false), set_config('tcp_keepalives_count', '3', false), "
+            ? "set_config('tcp_keepalives_idle', '10', false), set_config('tcp_keepalives_interval', '5', false), set_config('tcp_keepalives_count', '3', false), set_config('tcp_user_timeout', '25000', false), "
             : '';
         /** @var object{session: int, locked: bool} $row */
         $row = DB::connection('pgsql')->selectOne(
