@@ -2078,7 +2078,7 @@ piece of work); jobs that do not use `TenantAware` keep their tries as they are 
 
 **Proven:** `JobsWaitForDatabaseTest` (real queue, real workers), `InboundRepairTest`, `LaneFifoTest`, `LaneRepairTest`; each rule was taken out once, and a test turned red.
 Runs with the whole stack (refused for 90 s, 150 s and 10 minutes, silent, restarted, killed, Horizon stopped meanwhile; 40 and 80 replies in one chat):
-`docs/evidence/jobs-wait-for-database/`. @@SUITE@@
+`docs/evidence/jobs-wait-for-database/`. Full suite: 4,310 of 4,310 listed tests ran, 4,294 passed, 12 skipped, 4 failed: `CustomerExportTest` SEC-04 and FS-05 and the two export tests of `CustomerDoorScopeTest`, because the machine of this run has no `zip` program. `LaneFifoTest` got one more case afterwards and ran again. 17 gates passed.
 
 ## FIRST LIVE DAY — AFTER A CACHE OUTAGE THE APP WORKS AGAIN WITHOUT A RESTART (2026-12-29; CLAUDE.md §3 two Redis, Doc 01 C-06; ADR 0043, ADR 0028; not a document close-out)
 

@@ -46,6 +46,18 @@ while the database is away a job uses its tries without having done anything. Do
    place of the job, because it also holds when a job is late or lost. Not brought in front: a reply older than a day, a later part of a long text
    whose first part is not sent, and a reply without job and entry that a newer one has passed; `LaneRepair` marks that one as failed, for a
    person to decide. A reply that a person has sent again is not marked so, however long its job waits.
+   - *Why in the lane worker:* it is the one place of a company where replies leave one after the other. The order of the
+     rows is fixed when they are saved; the order in which jobs end is not, with or without an outage: with four processes and no
+     outage, 5 of 40 replies written one a second changed places, and 8 of 40 at one every 0.4 seconds. With the question it was none.
+   - *What it costs:* one read for each reply the worker looks at, through the index `messages_outbound_pending_index` (company, state, time),
+     which holds the few replies that wait: 0.02 ms for each month's table in the plan below. When there is an older one, one or two reads more.
+   - *It holds no chat for ever.* The older reply becomes the head of the lane, and the rules for a head are the same as before: when its
+     send fails, the lane waits for its next try, for ten minutes at most, and then the newer ones go (FR-15, AC-03). A test plays these ten minutes.
+
+   ```
+   Index Scan using messages_2026_12_tenant_id_delivery_state_created_at_idx on messages_2026_12 (actual time=0.018..0.018 rows=0 loops=1)
+     Index Cond: ((tenant_id = …) AND (delivery_state = 'queued') AND (created_at >= (now() - '24:00:00'::interval)))
+   ```
 
 ## Horizon
 - **A waiting worker is not killed.** The time limit of Horizon belongs to a job, and a waiting worker has none. It asks
