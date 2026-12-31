@@ -26,6 +26,35 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — BROWSER TESTS THAT LOOKED BEFORE THE PAGE WAS DRAWN, AND A SWIPE MADE WITH A MOUSE (2026-12-31; Doc 12 FR-20, Doc 07 §8; tests only, not a document close-out)
+
+```
+BUILT:        Tests only; no product code, setting, gate or dependency changed.
+              count(), isVisible() and evaluate() do not wait. On a page that is not drawn yet they say "nothing there".
+              f1-b12.spec.ts — the helpers that make a rule, policy, calendar, macro, field or form wait for the page before
+              they look whether it exists (gotoDrawn). Before, a late page got a second, empty form of the same name. The
+              execution page proof was left out when the page was late, and the check for overflow, for animations and for
+              the height of the buttons could pass without having seen anything.
+              f1-b8.spec.ts, f1-b9.spec.ts — the check for animations waits for the page; the cleaning of the category test too.
+              customers-honesty.spec.ts — H06 waits for one of the two states of the page before it asks which one it is.
+              inbox-mobile-interactions.spec.ts — swipe and long press are made with a real finger (touch events), not a
+              mouse; the first-run hints and the list are waited for with the shared helpers that the other files use.
+PROVEN:       Red first. Page code 1.5 seconds late: 5 of 5 tests of the form builder, 5 of 5 of the mobile file and H06 were
+              red, the execution page proof was left out; with the repair they are green and nothing is left out.
+              Swipe: with the page busy for 0.7 seconds, or moved down during the swipe, the old test gave the error seen on
+              GitHub ("mobile-actions-sheet" not found); the repaired one is green.
+              Without any delay, all five files on fresh data: 99 of 100 green. H04 (f1-b12) needs a department that an
+              earlier file brings; with that data the whole file is green (42 of 42).
+              Gates: 17 of 17. ESLint and Prettier: clean.
+              Not run here: the full browser battery (GitHub runs it) and the PHP suite (no PHP file changed).
+              No assertion was removed or made weaker; no retry and no longer time limit was added.
+NOT DONE:     The pull-to-refresh test still uses the mouse: pulling with a finger is reported to the owner separately.
+BLOCKERS:     none.
+RISKS:        The swipe test was red once on GitHub. The disturbances above give the same error; which one it was there is
+              not known.
+NEXT SESSION: decided by the lead session.
+```
+
 ## REPAIR — TESTS THAT WERE RED BY CHANCE: ONE ADDRESS PER SIGN-IN, A COUNT OF ITS OWN (2026-12-31; Doc 02 FR-03 / FR-16, Doc 12 FR-22; tests only, not a document close-out)
 
 ```
