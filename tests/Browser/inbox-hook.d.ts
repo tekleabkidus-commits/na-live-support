@@ -3,13 +3,18 @@
  * store entry points the realtime consumer will call. Shared declaration so
  * every inbox spec sees one type.
  */
+type InboxListDelta = {
+    op: string;
+    id: string;
+    sort_key?: number;
+    patch?: Record<string, unknown>;
+};
 type InboxListHook = {
-    applyDelta: (delta: {
-        op: string;
-        id: string;
-        sort_key?: number;
-        patch?: Record<string, unknown>;
-    }) => void;
+    applyDelta: (delta: InboxListDelta) => void;
+    /** What the live feed calls. */
+    applyLive: (delta: InboxListDelta) => 'applied' | 'refetch';
+    /** How many live changes the page has heard, about any list. */
+    heard: () => number;
     viewRemoved: (viewKey: string) => void;
     flush: () => void;
     state: () => {
