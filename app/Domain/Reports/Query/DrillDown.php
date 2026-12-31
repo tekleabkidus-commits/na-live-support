@@ -184,7 +184,7 @@ final class DrillDown
             if ($viewer->seesPeople || $viewer->scope === 'Own') {
                 $line['agent'] = $row->agent_id === null ? null : ($agents[$row->agent_id]['label'] ?? null);
             }
-            if ($list === 'sms' && $row->ref_id !== null) {
+            if ($sms !== [] && $row->ref_id !== null) {
                 $line['sms'] = $sms[$row->ref_id] ?? null;
             }
             $out[] = $line;

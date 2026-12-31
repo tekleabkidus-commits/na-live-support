@@ -278,6 +278,7 @@ const things = computed(() => dimensionName(props.panel.by[0], props.copy, true)
     color: var(--ds-text-muted);
 }
 .scroll {
+    position: relative; /* the hidden words of the table stay inside it */
     overflow-x: auto;
     border: 1px solid var(--ds-border);
     border-radius: 8px;

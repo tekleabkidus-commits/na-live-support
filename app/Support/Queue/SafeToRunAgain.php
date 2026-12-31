@@ -23,6 +23,7 @@ use App\Jobs\Kb\KbIndexMaintenanceConsumer;
 use App\Jobs\Kb\KbSearchIndexer;
 use App\Jobs\Kb\KbTranslationStateConsumer;
 use App\Jobs\Kb\KnowledgeBaseSeederConsumer;
+use App\Jobs\Reports\ReportTouchConsumer;
 use App\Jobs\Routing\AssigneeDeactivatedRouter;
 use App\Jobs\Routing\AssignmentStatsConsumer;
 use App\Jobs\Routing\AvailabilityConsumer;
@@ -66,6 +67,7 @@ final class SafeToRunAgain
         TranscribeVoiceConsumer::class => 'The transcript and the mark "done" are the same single write. A second run asks the AI provider again, and pays for it again.',
         KbSearchIndexer::class => 'It writes the whole document again from the rows of now, under a fixed id.',
         CustomerSearchIndexer::class => 'It writes the whole document again from the rows of now, under the id of the customer.',
+        ReportTouchConsumer::class => 'It writes down which rows are to be counted again; naming a row twice is naming it once, and the count is made from the rows of now.',
         RollupConsumer::class => 'It counts again from the tickets and messages and never adds.',
         BlockingCascadeConsumer::class => 'One transaction under a lock for each customer: all of it happened, or nothing.',
         CustomerFieldSeederConsumer::class => 'Each field is made complete in one transaction, and one that is there is skipped.',

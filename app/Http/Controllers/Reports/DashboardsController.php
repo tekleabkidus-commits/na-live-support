@@ -271,7 +271,7 @@ final class DashboardsController extends Controller
             $opening = ReportAsk::from(['preset' => 'last_7_days']);
         }
 
-        return Inertia::render('Reports/Dashboard', $this->base($user, 'Reports/Dashboard') + [
+        return Inertia::render('Reports/Dashboard', $this->base($user, 'Reports/Dashboard') + ($board !== null && $may->allows('reports.export') ? ['exports' => __('reports_exports')] : []) + [
             'board' => [
                 'id' => $board?->id, 'name' => $name, 'mine' => $mine, 'owner' => $board === null ? $user->name : $board->ownerName, 'version' => $board->version ?? 0,
                 'sharing' => $board->sharing ?? 'private', 'team_ids' => $board->teamIds ?? [], 'updated_at' => $board?->updatedAt,

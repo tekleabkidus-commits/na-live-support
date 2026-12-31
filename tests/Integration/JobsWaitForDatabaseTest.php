@@ -481,7 +481,7 @@ it('a job that fails for good while the database goes away takes no other with i
 // ── the lists ───────────────────────────────────────────────────────────────
 
 it('says for every consumer of the registry whether a second run is safe, and why', function (): void {
-    $map = (new ReflectionClassConstant(ConsumerRegistry::class, 'MAP'))->getValue();
+    $map = ConsumerRegistry::map();
     $consumers = array_values(array_unique(array_merge(...array_values($map))));
     $named = [...array_keys(SafeToRunAgain::WHY), ...SafeToRunAgain::ORDINARY_TRIES];
 

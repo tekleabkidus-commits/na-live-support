@@ -37,6 +37,8 @@ import type {
 } from '../../Components/Reports/builder/types';
 import { openList, type ListState } from '../../Components/Reports/drill/list';
 import ListBehind from '../../Components/Reports/drill/ListBehind.vue';
+import ExportDialog from '../../Components/Reports/exports/ExportDialog.vue';
+import type { Target } from '../../Components/Reports/exports/exports';
 import RangeChoice from '../../Components/Reports/filters/RangeChoice.vue';
 import { formatRange } from '../../Components/Reports/format';
 import {
@@ -50,7 +52,7 @@ import type { Health } from '../../Components/Reports/shell/health';
 import PopBox from '../../Components/Reports/shell/PopBox.vue';
 import ReportShell from '../../Components/Reports/shell/ReportShell.vue';
 import { useDialog } from '../../Components/Reports/shell/useDialog';
-import VerifiedBadge from '../../Components/Reports/shell/VerifiedBadge.vue';
+import TrustBadge from '../../Components/Reports/shell/TrustBadge.vue';
 import { sayer, type Copy } from '../../Components/Reports/shell/words';
 import TvDialog from '../../Components/Reports/tv/TvDialog.vue';
 import type { ChartCopy, Drill, PanelType, Range, Side } from '../../Components/Reports/types';
@@ -61,6 +63,8 @@ const props = defineProps<{
     /** EC-05: shared with this person, whose role has no reports any more. Nothing else comes with it. */
     restricted?: { name: string; owner: string };
     charts?: ChartCopy;
+    /** The words of the export dialog, for those who may export. */
+    exports?: Copy;
     can?: Record<string, boolean>;
     timezone?: string;
     presets?: string[];
@@ -487,6 +491,13 @@ const saveText = computed(() =>
 
 // ── sharing ──
 const sharingOpen = ref(false);
+const exporting = ref<{ target: Target; ask: Ask } | null>(null);
+const exportOpen = ref(false);
+function sendOut(target: Target, what: Ask): void {
+    exporting.value = { target, ask: { ...what } };
+    exportOpen.value = true;
+}
+
 const shareBusy = ref(false);
 const shareError = ref('');
 async function share(next: BoardData['sharing'], ids: string[]): Promise<void> {
@@ -668,7 +679,7 @@ const trusted = computed(() => trust.value as Health | null);
                 <span v-if="dirty" class="rb-badge is-warn" data-testid="board-dirty">{{
                     say('page.unsaved')
                 }}</span>
-                <VerifiedBadge
+                <TrustBadge
                     v-if="trusted && !building"
                     :health="trusted"
                     :timezone="timezone"
@@ -706,6 +717,15 @@ const trusted = computed(() => trust.value as Health | null);
                 </button>
             </template>
             <template v-else>
+                <button
+                    v-if="id && exports && may('reports.export')"
+                    type="button"
+                    class="rp-btn"
+                    data-testid="board-export"
+                    @click="sendOut({ kind: 'dashboard', key: id }, ask)"
+                >
+                    {{ say('page.export') }}
+                </button>
                 <button
                     v-if="given.mine && may('reports.dashboards.share')"
                     type="button"
@@ -1065,12 +1085,13 @@ const trusted = computed(() => trust.value as Health | null);
             :panel="list ? (panels[list.panel] ?? null) : null"
             :page="listAsk"
             :timezone="timezone"
-            :can-export="false"
+            :can-export="exports !== undefined && may('reports.export')"
             :say="pageSay"
             :name-of="(dimension: string) => pageSay(`filter.dim.${dimension}`)"
             @close="list = null"
             @widen="list = $event"
             @half="half"
+            @export="(one) => sendOut({ kind: 'list', key: one.metric, side: one.side }, one.ask)"
         />
 
         <ConfirmBox
@@ -1112,5 +1133,15 @@ const trusted = computed(() => trust.value as Health | null);
                 {{ say('ask.leave_drop') }}
             </button>
         </ConfirmBox>
+        <!-- stays after it is closed: the file is made while the board is used (B5-I13) -->
+        <ExportDialog
+            v-if="exporting && exports"
+            :key="JSON.stringify(exporting.target)"
+            :target="exporting.target"
+            :ask="exporting.ask"
+            :copy="exports"
+            :open="exportOpen"
+            @close="exportOpen = false"
+        />
     </ReportShell>
 </template>

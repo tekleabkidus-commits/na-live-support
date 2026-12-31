@@ -70,9 +70,11 @@ final class ReportsController extends Controller
             $ask = $this->remembered($user, $family); // an old or broken link still opens the report
         }
         $this->opened($user, $family);
+        $words = ($this->capabilities->for($user, 'Reports/Family')['reports.export'] ?? false) ? ['exports' => __('reports_exports')] : [];
 
-        return Inertia::render('Reports/Family', $this->base($request, 'Reports/Family') + [
+        return Inertia::render('Reports/Family', $this->base($request, 'Reports/Family') + $words + [
             'family' => $family,
+            'viewer' => $user->name, // who printed it (B5-I)
             'ask' => $ask->toArray(),
             'filters' => array_values(array_filter([...ReportBook::FILTERS, ...$this->book->filters($family)], static fn (string $dimension): bool => $dimension !== 'agent' || $viewer->seesPeople)),
             'own_filters' => $this->book->filters($family),

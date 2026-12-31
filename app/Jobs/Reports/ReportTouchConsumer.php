@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs\Reports;
 
+use App\Domain\Reports\Live\FloorPoke;
 use App\Domain\Reports\Sources\EventTime;
 use App\Domain\Reports\Store\Filler;
 use App\Domain\Reports\Store\TouchPlan;
@@ -21,6 +22,15 @@ use Illuminate\Support\Facades\DB;
  */
 final class ReportTouchConsumer extends OutboxConsumer
 {
+    /** @var list<string>|null */
+    private static ?array $events = null;
+
+    /** @return list<string> every event that can change a report or the live floor: ConsumerRegistry's rows for this job */
+    public static function events(): array
+    {
+        return self::$events ??= array_values(array_unique([...TouchPlan::events(), ...FloorPoke::EVENTS]));
+    }
+
     protected function queueFamily(): string
     {
         return 'reports';
@@ -53,5 +63,6 @@ final class ReportTouchConsumer extends OutboxConsumer
             $plan->follow($this->eventId, $event->name, $payload, $us);
         });
         ProjectReports::soon();
+        FloorPoke::changed($event->name);
     }
 }

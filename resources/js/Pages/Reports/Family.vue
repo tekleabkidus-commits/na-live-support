@@ -6,7 +6,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import ReportShell from '../../Components/Reports/shell/ReportShell.vue';
 import ReportPanel from '../../Components/Reports/ReportPanel.vue';
-import VerifiedBadge from '../../Components/Reports/shell/VerifiedBadge.vue';
+import TrustBadge from '../../Components/Reports/shell/TrustBadge.vue';
 import FilterBar from '../../Components/Reports/filters/FilterBar.vue';
 import ListBehind from '../../Components/Reports/drill/ListBehind.vue';
 import { formatDay, formatRange, zoneName } from '../../Components/Reports/format';
@@ -371,7 +371,7 @@ onBeforeUnmount(() => {
             >
         </template>
         <template #actions>
-            <VerifiedBadge :health="trust" :copy="copy" :timezone="timezone" />
+            <TrustBadge :health="trust" :copy="copy" :timezone="timezone" />
             <button
                 type="button"
                 class="rp-btn rp-no-print"

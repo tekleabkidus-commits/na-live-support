@@ -68,7 +68,7 @@ final class PageCapabilities
         'Admin/Sms/Settings' => ['settings.view', 'settings.edit'],
         // Doc 15: the report area. `reports.view` opens it; these switch single controls on.
         'Reports/Home' => ['reports.dashboards.create', 'reports.export', 'reports.schedule', 'reports.supervisor.live'],
-        'Reports/Family' => ['reports.dashboards.create', 'reports.export', 'reports.schedule', 'reports.supervisor.live', 'reports.agents.individual'],
+        'Reports/Family' => ['reports.dashboards.create', 'reports.export', 'reports.schedule', 'reports.supervisor.live', 'reports.agents.individual', 'ai.providers.manage', 'sms.gateways.view'],
         'Reports/Dashboards' => ['reports.dashboards.create', 'reports.dashboards.share', 'reports.supervisor.live'],
         'Reports/Dashboard' => ['reports.dashboards.create', 'reports.dashboards.share', 'reports.export', 'reports.agents.individual', 'reports.supervisor.live'],
         'Reports/Live' => ['reports.agents.individual', 'supervision.monitor', 'supervision.reassign', 'supervision.agent_status.force', 'supervision.broadcast', 'org.queues.pull_in', 'org.queues.manage', 'tickets.view', 'tickets.note', 'tickets.assign', 'reports.dashboards.create'],

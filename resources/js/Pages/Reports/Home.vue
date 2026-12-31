@@ -3,7 +3,7 @@
 // it right now. Historical figures only: nothing here moves while you watch (BR-03).
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import ReportShell from '../../Components/Reports/shell/ReportShell.vue';
-import VerifiedBadge from '../../Components/Reports/shell/VerifiedBadge.vue';
+import TrustBadge from '../../Components/Reports/shell/TrustBadge.vue';
 import FamilyCard from '../../Components/Reports/home/FamilyCard.vue';
 import FeedPanel from '../../Components/Reports/home/FeedPanel.vue';
 import { zoneName } from '../../Components/Reports/format';
@@ -82,7 +82,7 @@ const name = (family: string): string => say(`family.${family}.title`);
             <span class="rp-narrow-only">{{ say('home.sub_short', { zone }) }}</span>
         </template>
         <template #actions>
-            <VerifiedBadge :health="health" :copy="copy" :timezone="timezone" wide />
+            <TrustBadge :health="health" :copy="copy" :timezone="timezone" wide />
             <a v-if="can['reports.schedule']" href="/reports/schedules" class="rp-btn">
                 <span class="rp-act-g" aria-hidden="true">⧖</span>
                 <span class="rp-act-t">{{ say('nav.schedules') }}</span>

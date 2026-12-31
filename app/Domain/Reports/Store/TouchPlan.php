@@ -38,7 +38,7 @@ final class TouchPlan
     /** After these the ticket counts differently for EVERYTHING that hangs on it: its messages, chats, ratings and AI decisions. */
     private const WHOLE_CASE = ['ticket.spam_marked', 'ticket.spam_unmarked', 'ticket.tagged', 'ticket.untagged', 'ticket.merged', 'ticket.unmerged'];
 
-    private const MESSAGE = ['message.received', 'message.queued', 'message.sent', 'message.delivered', 'message.failed', 'message.canceled', 'message.deleted'];
+    private const MESSAGE = ['message.received', 'message.queued', 'message.sent', 'message.delivered', 'message.failed', 'message.canceled', 'message.deleted', 'media.stored'];
 
     private const SMS = ['sms.queued', 'sms.held', 'sms.sent', 'sms.delivered', 'sms.undelivered', 'sms.failed', 'sms.skipped', 'sms.expired'];
 
