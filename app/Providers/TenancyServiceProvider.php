@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Support\Database\GuardedPostgresConnector;
+use App\Support\Database\RenewingPostgresConnection;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
 use Closure;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Octane\Events\RequestReceived;
 use Laravel\Octane\Events\RequestTerminated;
@@ -60,10 +62,17 @@ final class TenancyServiceProvider extends ServiceProvider
 
         // Every physical Postgres connection passes through the guard (ADR 0027).
         $this->app->bind('db.connector.pgsql', GuardedPostgresConnector::class);
+
+        // ... and none of them starts a transaction on a session that is dead (ADR 0052).
+        Connection::resolverFor('pgsql', static fn (Closure|PDO $pdo, string $database, string $prefix, array $config): Connection => new RenewingPostgresConnection($pdo, $database, $prefix, $config));
     }
 
     public function boot(): void
     {
+        $ignored = config()->string('database.postgres_line_ignored');
+        if ($ignored !== '') {
+            Log::warning("The defaults count (ADR 0052), because these settings hold no number that can be used: {$ignored}");
+        }
         $this->reapplyOnReconnect();
         $this->clearAtOctaneBoundaries();
     }
@@ -137,7 +146,8 @@ final class TenancyServiceProvider extends ServiceProvider
         // on the way has no end event, and after its first piece Octane reports no error either
         // (tests/Isolation/OctaneWorkerTenantTest). What it left is gone before anything reads it.
         // At the start a session that may still name a company is given up, not emptied: that asks the
-        // database nothing, and a request must not wait for a database that it does not use (/up).
+        // database nothing, and a request must not wait for a database that it does not use (/up). The
+        // exception is a transaction that was left open: its ROLLBACK is sent and waited for (RlsSession::giveUp).
         Event::listen(RequestReceived::class, function (): void {
             $this->scrub(static fn (Connection $connection) => app(RlsSession::class)->giveUp($connection));
         });

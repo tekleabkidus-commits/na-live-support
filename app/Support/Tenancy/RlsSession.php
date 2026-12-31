@@ -57,6 +57,11 @@ use WeakMap;
  *   - inside a transaction: when the transaction has ended, the company that is BOUND THEN is
  *     written, before anything else is asked. It is not the company of the failed write: the work
  *     that wanted that one may be over by then.
+ *
+ * A session that names NO company: most policies read `current_setting('app.tenant_id')`, and a query fails. Twelve
+ * tables read it with `true` (missing is allowed): the four side tables of `widgets` (not `widgets` itself),
+ * `vault_secrets` and the seven SMS tables. There a NEW session gives no rows and NO error, and one that clear() has
+ * emptied fails like the others. Nobody else's row is seen in either case.
  */
 final class RlsSession
 {
@@ -116,9 +121,14 @@ final class RlsSession
     }
 
     /**
-     * Give the session up, without a word to the database. A session that is gone names nobody, and the
-     * next query makes a new one. A transaction that was left open in it ends there, and the
-     * framework forgets what was to be done after its commit.
+     * Give the session up. A session that is gone names nobody, and the next query makes a new one. A
+     * transaction that was left open in it ends there, and the framework forgets what was to be done after
+     * its commit.
+     *
+     * Without a transaction the database is not asked anything. WITH one it is: PHP sends ROLLBACK before it
+     * drops the connection, and waits for the answer. A dead line ends that wait after about 20 seconds
+     * (ADR 0052). When the line lives and the database says nothing, nothing here ends it (measured: still waiting after
+     * 280 seconds). It happens once, in the first request after the one that left the transaction open.
      */
     public function giveUp(Connection $connection): void
     {

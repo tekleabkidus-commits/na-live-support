@@ -26,6 +26,48 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — TESTS THAT WERE RED BY CHANCE: ONE ADDRESS PER SIGN-IN, A COUNT OF ITS OWN (2026-12-31; Doc 02 FR-03 / FR-16, Doc 12 FR-22; tests only, not a document close-out)
+
+```
+BUILT:        Tests only; no product code, setting, gate or dependency changed.
+              tests/Pest.php isolatedAuthIp() — every test sign-in that drew a random address out of 249 now takes an address
+              that no other test uses. A draw can no longer land on an address that a test counts.
+              PasswordResetFlowTest — "unlocks EXACTLY the account ..." was red about once in 249 draws.
+              LoginFlowTest, MachineTokenTest, TwoFactorChallengeTest — they sign in from 127.0.0.1, as other files do; they
+              begin with an empty count now. The limit itself stays proven in LockoutTest.
+              FormPublishTest — it counts the audit entries it wrote itself, not those of files that ran before it.
+              EnumerationTest, the success case — it gave its address as a header, so the address was not used; now it is
+              used, and the test also asks that the sign-in succeeded.
+PROVEN:       Each one red first: the draw fixed to the counted address; the Widget folder run before FormPublishTest (19
+              instead of 2); the sign-in files run one after the other within a minute (8 red). Then green in the same order.
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak), in parts, on extra test machines:
+              4,193 run, the same number as listed: 4,179 passed, 12 skipped, 2 failed (StackSmokeTest: they need the full
+              stack, and are green there).
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17. No gate file changed.
+              Not run here: the browser battery (no page changed) and the 3 soak tests.
+              No assertion was removed or made weaker; one was added (EnumerationTest).
+NOT DONE:     MembershipTransitionTest and SmsCredentialWriteOnlyTest use helpers from other folders: they are red when
+              tests/Security is run alone, and green in the full suite. Not changed here.
+BLOCKERS:     none.
+RISKS:        none known.
+NEXT SESSION: decided by the lead session.
+```
+
+## REPAIR — A GATEWAY'S MESSAGE IS SPENT WHEN IT IS TAKEN (2026-12-30; Doc 02 FR-24, Doc 14 FR-13/FR-15; ADR 0049; not a document close-out)
+
+**Now**
+- **The replay mark of a signed or secret-URL webhook has two steps:** a claim of 60 seconds while the request runs, then "taken" for the whole
+  window of 5 minutes. A request that fails gives its claim back. The claim of a process that died ends by itself.
+- **A repeat while the first one still runs** gets 503 with `Retry-After`, never "accepted", so the gateway tries again.
+- **When the mark cannot be written after the message was taken,** the gateway still hears "accepted"; metric `webhook.replay_mark_not_written`.
+  A second run of the same message then changes nothing (a delivery report and a STOP are idempotent).
+- Unchanged: one use inside the window, refusal when the cache cannot be reached (A-1), the secret and the signature are checked first.
+
+**Known limit.** An unreachable cache is still answered with 403 (ruling A-1). A gateway that never repeats after a 403 does not send that message
+again; A-1 says when Doc 14 has to look at this once more.
+
+**Proven:** `WebhookTakenOnceTest`, `DlrAuthTest`, `DlrIngestionTest`, `WebhookHmacTest`; each rule was taken out once, and a test turned red.
+
 ## REPAIR — THE AI DECISION LOG FOLLOWS THE VIEWER'S SCOPE; THE SEARCH HEARS AN UNMERGE (2026-12-30; Doc 03 FR-03, Doc 08 BR-03 / SEC-02, Doc 09 FR-11 / FR-20, Doc 06 FR-20; ADR 0040 points 10 and 11)
 
 ```
@@ -699,6 +741,38 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
 - The walk sees what a service holds after it was made. A service that is handed a context later, or keeps one in a static property, is not seen.
 - Services of the framework and of packages are not walked.
 
+## REPAIR — A RESCUE FLAG ENDS, AND A HOLD LEAVES A RESOLVED TICKET ALONE (2026-12-30; Doc 11 FR-16/EC-08, Schema Amendment 5 addition 1; not a document close-out)
+
+**Now**
+- **The flag of a lost agent's ticket ends** when the agent is back, when somebody else gets the ticket, when it goes back to the queue, and when
+  it is resolved or closed. Before, with automatic return switched off, it stayed. The flag of an orphaned ticket ends when somebody takes the
+  ticket, when a supervisor transfers it, and when it is resolved or closed. What happened before the flag does not end it, however late the event
+  arrives.
+- **Only a lost agent is rescued** (Doc 11 FR-16a: the browser went silent, and the agent chose no status since). An agent's own Away or Offline ends the
+  flags, as Online does, and the tickets stay with the agent (Doc 07 FR-28).
+- **A loss goes on counting when a supervisor sets the lost agent to Away or Offline.** The timer keeps its deadline. When it is reached, and again
+  while the ticket is held, the browser is asked: still silent, then the ticket is flagged, and with automatic return on it goes back to the queue; there
+  again, then the ticket stays and nothing is flagged. For an agent who was not lost, a supervisor's Away or Offline starts nothing. The event log and the
+  outbox tell that there was a loss; `routing:rebuild` asks them too.
+- **A ticket that a lost agent gets** (given to them, also while the sweep is with this agent, or back after an undone merge or spam mark,
+  also by "Open" or the reopen door) starts their
+  rescue timer when none is running. The timer counts from the moment the agent was lost. An event that comes late, or
+  twice, neither moves it nor stops it.
+- **The Rescue list follows the flag at once:** the flag ends before the ticket's lists are read again.
+- **A courtesy hold that ends** leaves a ticket alone that was resolved or closed meanwhile (it keeps its agent, so a new reopening finds them), and
+  asks "is the agent back?" once more while it holds the ticket's row.
+
+**Known limits**
+- The page sends its heartbeat only while it believes the agent is Online. So under a supervisor's Away or Offline a browser counts as "there again" for
+  90 seconds after its last heartbeat. An agent who came back earlier than that, and chose no status, is treated like every other lost agent;
+  "Go online" or a status of their own ends it.
+- A loss that is older than 31 days does not count any more once a supervisor has set a status.
+- A flag that was left over before this repair ends with the next of these events, not by itself.
+- An orphaned ticket that a rule or a restructuring puts into a live queue keeps its flag until somebody takes it (as before this repair).
+- An orphaned ticket whose merge or spam mark is undone comes back to Unassigned without its flag.
+
+**Proven:** `RescueTest`, `ReopenHoldTest`, `ScheduledRunsAloneTest`; each rule was taken out once, and a test turned red.
+
 ## A SCHEDULED STEP IS TAKEN ONCE BY THE WRITE ITSELF, AND A RULE IS CHECKED WHEN IT IS SAVED (2026-12-30; Doc 12 §8/FR-01/FR-03, Doc 11 FR-16a/EC-08, Doc 01 T-05; not a document close-out)
 
 **Now**
@@ -714,6 +788,8 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
 - **A web request cleans up the database session at its start too,** not only at its end, and opens no connection for it.
   A session that names no company is not asked anything, so `/up` does not wait for a database that says nothing; one that may
   still name a company, or has a transaction open, is given up at the start of the next request.
+  **Limit:** with a transaction left open, giving up sends a ROLLBACK and waits for the answer. While the database says nothing, that one request
+  (also `/up`) waits: in a measurement nothing had ended it after 280 seconds. (A dead line ends it after about 20 seconds: ADR 0052.) When the database speaks again it goes on, and the next request does not wait.
 - **Moving a rule to the place where it stands** answers normally, with no event and no audit entry.
 - **The rule editor checks the fields of all fifteen actions** (five had the check). A field that the card does not have, or no value in the one
   it needs, is refused with 422 and the field's name; the editor shows it at the card, in English and Amharic. A stored rule still opens,
@@ -907,15 +983,31 @@ red on the code before, green now.
 - Back online, the page saves only what the server has not confirmed (EC-06). A save that arrives after its reply leaves no draft.
 - **The same words begun again after a reply went out are the next reply**: they stay, also when the page learns late
   what the server holds, or when the agent leaves the chat at once and comes back.
-- **Keys**: after a window (priority, help) is closed, the keyboard goes back to where it was without lighting a row the agent
-  has left (with no row lit, to where the window was opened from); in the list the keyboard follows the light; in the search the
+- **A sent reply leaves every place that held it**: the box, also while a word is being composed (Amharic keyboards) and
+  when the agent only looks at it in Note; the saved draft; this tab's memory; the other tab. What was written on a new
+  line below it stays, as the reply or the note it was.
+- **A note does not go along into the reply box** (N-04): when Reply is pressed while a note is on its way, the reply box
+  starts without its words, and a note that fails is in the note box again: a reply never waits behind it. When a text
+  that was saved as a reply draft is added as a note, its words leave the reply draft, a save that is still on its way and the reply box of the other tab
+  **from the press on**, whenever the answer comes. Without an answer it is a note again, never a reply.
+- A reply that is only looked at in Note when the agent leaves the chat stays a reply.
+- When a saved reply has come into the box above words that are being typed, Send sends nothing for one second: the agent
+  sees first what will go out.
+- **The saved draft knows which save it is and which reply stands above it** (ADR 0053, three nullable columns on
+  `message_drafts`): of two saves of one page the later one stays, whichever arrives last; when the reply lands, the
+  server takes its words out of the draft that names it. A page without these numbers saves as before.
+- A deleted reply is deleted at once when the agent presses Note. The chat opens in the mode it was last shown in.
+- A reply that fails while a note stands in the box goes on the waiting list.
+- **Keys**: after the priority window or the help is closed, the keyboard goes back to where it was without lighting a row the
+  agent has left (with no row lit, to where the window was opened from); in the list the keyboard follows the light; in the search the
   chosen line stays chosen when lines come in above it.
 
-**Proven** — `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, five in
-`inbox-waiting-sends.spec.ts`, one in `ComposerEndpointTest`.
+**Proven** — `tests/Browser/inbox-sent-text-leaves.spec.ts` (101), `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, six in
+`inbox-waiting-sends.spec.ts`, eight in `ComposerEndpointTest`.
 
 **Open** — the browser's question stays for a long note of a chat that the agent can no longer open; it ends with "Leave". The
-search (Ctrl+K) still opens behind some windows (merge, split, confirm). After a reload a half-written note is gone (the
+search (Ctrl+K) still opens behind some windows (merge, split, confirm), and when it is closed with Escape the keyboard does not
+go back to where it was. After a reload a half-written note is gone (the
 browser asks first).
 
 ## LAUNCH PREP — A LETTER IS A SHORTCUT ONLY WHEN NO WINDOW IS OPEN (2026-12-30; Doc 07 FR-23, FR-31, §13; not a document close-out)
@@ -1955,6 +2047,27 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
   test; with real ages the older row is usually too fresh to be looked at.
 - `ops:doctor` shows replies that stay "Queued" only once its check "replies queued over 5 minutes" is in (a separate change).
 - No test kills the relay process between "queued" and "marked".
+
+## A TIME LIMIT FOR THE CONNECTION TO THE DATABASE (2026-12-30; Doc 01 T-01 / T-03 / NFR-01, C-09; ADR 0052, ADR 0037; not a document close-out)
+
+**Now**
+- **Every Postgres connection has limits** (`GuardedPostgresConnector`; numbers in `config/database.php`, `postgres_line`):
+  5 seconds to open; a line that died without a word is noticed after about 20. A slow query is not cut, also when a
+  packet is lost or the line is broken for some seconds: three questions in a row must stay without an answer.
+- **A number that cannot be used is the default**, and the log names the setting.
+- **On a line that stays silent nothing is sent a second time.** The call that waited fails; the next one gets a new connection with its own company,
+  also when it is a transaction, and when a ROLLBACK
+  was the first to meet the dead line (`RenewingPostgresConnection`).
+- **`outbox:relay` and `lanes:supervise` wait for the database and go on.** The relay ends its pass when the session that
+  held its lock was replaced; the row in hand stays in the backlog.
+- **New service `dead-line` in the local/CI stack**, for tests only: a line whose packets are really thrown away.
+
+**Proven:** `DatabaseLineDiesTest`, and one or two tests each in `OctaneWorkerTenantTest`, `OutboxQueueRefusalTest` and
+`LaneLockAskedAgainTest`. Real processes: web worker, queue worker, relay, the lanes' supervisor and worker.
+
+**Known limits:** no limit for a query itself; a line that is broken for longer than about 10 seconds
+can cut a healthy query; a connection whose packets are still confirmed is not covered; the server
+lets go of the lock of a relay or a lane after about 25 seconds, and the next one waits for that. The rest is in ADR 0052.
 
 ## FIRST LIVE DAY — AFTER A CACHE OUTAGE THE APP WORKS AGAIN WITHOUT A RESTART (2026-12-29; CLAUDE.md §3 two Redis, Doc 01 C-06; ADR 0043, ADR 0028; not a document close-out)
 

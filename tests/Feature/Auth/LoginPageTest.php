@@ -36,7 +36,7 @@ afterEach(function (): void {
 });
 
 it('renders the card for a guest with nothing account-shaped in the props (AC-01 extended to the screen)', function (): void {
-    $response = test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->get('https://localhost/login');
+    $response = test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->get('https://localhost/login');
 
     $response->assertOk()->assertInertia(
         fn ($page) => $page
@@ -56,13 +56,13 @@ it('renders the card for a guest with nothing account-shaped in the props (AC-01
 it('redirects an already-authenticated user away from the card instead of re-authenticating', function (): void {
     [, $user] = loginPageUser();
 
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->actingAs($user)->get('https://localhost/login')->assertRedirect('/');
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->actingAs($user)->get('https://localhost/login')->assertRedirect('/');
 });
 
 it('re-enters the 2FA step on reload while a challenge is pending (§8 — the step is a card state)', function (): void {
     [$tenantId, $user] = loginPageUser();
 
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->withSession([
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->withSession([
         '2fa.pending_user_id' => $user->identifier(),
         '2fa.pending_tenant_id' => $tenantId,
     ])->get('https://localhost/login')->assertInertia(
@@ -72,13 +72,13 @@ it('re-enters the 2FA step on reload while a challenge is pending (§8 — the s
 });
 
 it('shows the FR-11 expired notice exactly when the lifetime middleware flagged it', function (): void {
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->withSession(['auth.session_expired' => true])
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->withSession(['auth.session_expired' => true])
         ->get('https://localhost/login')
         ->assertInertia(fn ($page) => $page->where('sessionExpired', true));
 
     test()->flushSession();
 
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->get('https://localhost/login')
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->get('https://localhost/login')
         ->assertInertia(fn ($page) => $page->where('sessionExpired', false));
 });
 
@@ -102,7 +102,7 @@ it('walks FR-11 end to end: expiry redirects to the card, flags the notice, and 
 
     // The card then reads both back — and the same-origin absolute the
     // framework stored comes out as a local path, not a refused '/'.
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->get('https://localhost/login')->assertInertia(
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->get('https://localhost/login')->assertInertia(
         fn ($page) => $page
             ->where('sessionExpired', true)
             ->where('returnTo', '/security'),
@@ -110,7 +110,7 @@ it('walks FR-11 end to end: expiry redirects to the card, flags the notice, and 
 });
 
 it('refuses the ruled return-URL shapes through the real page (owner ruling: the guard sits on the login flow)', function (string $planted): void {
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->withSession(['url.intended' => $planted])
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->withSession(['url.intended' => $planted])
         ->get('https://localhost/login')
         ->assertInertia(fn ($page) => $page->where('returnTo', '/'));
 })->with([
@@ -121,7 +121,7 @@ it('refuses the ruled return-URL shapes through the real page (owner ruling: the
 ]);
 
 it('POSITIVE CONTROL: a legitimate stored return path survives the guard', function (): void {
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->withSession(['url.intended' => '/security?tab=sessions'])
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->withSession(['url.intended' => '/security?tab=sessions'])
         ->get('https://localhost/login')
         ->assertInertia(fn ($page) => $page->where('returnTo', '/security?tab=sessions'));
 });
@@ -132,7 +132,7 @@ it('carries EC-01\'s time-sync help sentence into the challenge copy, en and am 
     // The prop rides the same copy chain as every other challenge string —
     // asserted against the translator, not against a literal, so a key rename
     // on either side goes red here.
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->withSession([
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->withSession([
         '2fa.pending_user_id' => $user->identifier(),
         '2fa.pending_tenant_id' => $tenantId,
     ])->get('https://localhost/login')->assertInertia(

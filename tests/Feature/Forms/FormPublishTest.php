@@ -20,6 +20,7 @@ use Tests\Support\Adapters\FakeChannelAdapter;
 
 it('FR-22: publish mints sequential immutable versions, moves the pointer, audits high-risk, and events kind=published', function (): void {
     [, , $agent, $writer, $publisher] = formScene();
+    $audited = AuditLogger::recordedCount('form.published'); // counts for the whole process: other files publish forms too
     $formId = $writer->create(['name' => 'Fixture Form'], $agent->identifier());
     expect((int) DB::table('outbox')->where('name', 'form.changed')->count())->toBe(1);
 
@@ -27,7 +28,7 @@ it('FR-22: publish mints sequential immutable versions, moves the pointer, audit
     $second = $publisher->publish($formId, minimalFormSchema(), $agent->identifier());
     expect($first['version'])->toBe(1)->and($second['version'])->toBe(2);
     expect(DB::table('forms')->where('id', $formId)->value('current_version_id'))->toBe($second['version_id']);
-    expect(AuditLogger::recordedCount('form.published'))->toBe(2);
+    expect(AuditLogger::recordedCount('form.published') - $audited)->toBe(2);
     expect((int) DB::table('outbox')->where('name', 'form.changed')->whereRaw("payload->>'kind' = 'published'")->count())->toBe(2);
 });
 

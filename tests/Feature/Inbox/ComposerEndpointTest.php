@@ -1204,6 +1204,74 @@ it('FR-20 (third review, S4): a draft save that names the key of a reply is not 
     expect(composerDraft($this, $actor, $conversation))->toBe('Typing on.');
 });
 
+it('Doc 07 FR-22: of two draft saves of one page the later one stays, whichever arrives last', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $door = 'https://localhost/inbox/thread/'.$conversation->identifier().'/draft';
+    $save = fn (?string $body, string $writer, int $seq) => $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $body, 'writer' => $writer, 'writer_seq' => $seq]);
+
+    $save('the first words, and the last', 'fixture-page-a', 2)->assertOk()->assertJsonMissingPath('late');
+    $save('the first words', 'fixture-page-a', 1)->assertOk()->assertJsonPath('late', true);
+    expect(composerDraft($this, $actor, $conversation))->toBe('the first words, and the last');
+
+    // A deletion is a save too.
+    $save(null, 'fixture-page-a', 4)->assertOk();
+    $save('the first words, and the last', 'fixture-page-a', 3)->assertOk()->assertJsonPath('late', true);
+    expect(composerDraft($this, $actor, $conversation))->toBeNull();
+
+    // Another page counts for itself: last writer wins (Doc 04 EC-06).
+    $save('from the other tab', 'fixture-page-b', 1)->assertOk();
+    expect(composerDraft($this, $actor, $conversation))->toBe('from the other tab');
+    $this->actingAs($actor, 'staff')->patchJson($door, ['body' => 'a page that does not count'])->assertOk();
+    expect(composerDraft($this, $actor, $conversation))->toBe('a page that does not count');
+    $this->actingAs($actor, 'staff')->patchJson($door, ['body' => 'x', 'writer' => 'fixture-page-a'])->assertInvalid('writer_seq');
+});
+
+it('Doc 04 FR-20/T-03: what was written below a reply on its way stays a draft without the words of that reply', function (string $order): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $door = 'https://localhost/inbox/thread/'.$conversation->identifier().'/draft';
+    [$reply, $next] = ['Your code is on its way.', "Thank you.\nGoodbye."];
+    $blanks = $order === 'saved after it' ? "\u{00A0}\n" : " \n\n"; // (the ends of the reply are trimmed)
+    $send = fn () => composerDoorPost($this, $actor, $conversation, 'reply', ['body' => $reply, 'idempotency_key' => 'fixture-key-below', 'stale_draft' => null])->assertStatus(201);
+    $save = fn () => $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $reply.$blanks.$next, 'unless_sent' => 'fixture-key-below', 'sent_text' => $reply])->assertOk();
+
+    if ($order === 'saved first') {
+        $save();
+        $this->actingAs($actor, 'staff')->getJson($door)->assertJsonPath('reply_key', 'fixture-key-below');
+        $send();
+    } elseif ($order === 'saved after it') {
+        $send();
+        $save();
+    } else {
+        $send();
+        $this->actingAs($actor, 'staff')->patchJson($door, ['body' => null])->assertOk();
+        asTenant($tenant, fn () => DB::table('message_drafts')->where('conversation_id', $conversation->identifier())
+            ->update(['body' => $reply."\n".$next, 'cleared_at' => null, 'reply_key' => 'fixture-key-below']));
+        $send()->assertJsonPath('replayed', true);
+    }
+    expect(composerDraft($this, $actor, $conversation))->toBe($next);
+    $this->actingAs($actor, 'staff')->getJson($door)->assertJsonPath('reply_key', null);
+})->with(['saved first', 'saved after it', 'sent again']);
+
+it('Doc 07 BR-01: a new text that begins with the words of a sent reply is not cut', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
+    $door = 'https://localhost/inbox/thread/'.$conversation->identifier().'/draft';
+
+    // It names no reply: the agent wrote it as a text of its own.
+    composerSaveDraft($this, $actor, $conversation, "Hello.\nThis is a new reply.");
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Hello.', 'idempotency_key' => 'fixture-key-hello', 'stale_draft' => null])->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBe("Hello.\nThis is a new reply.");
+
+    // Below a sent reply, but not on a new line: all of it is the next text.
+    $this->actingAs($actor, 'staff')->patchJson($door, ['body' => 'Hello. And more.', 'unless_sent' => 'fixture-key-hello', 'sent_text' => 'Hello.'])
+        ->assertOk()->assertJsonMissingPath('sent');
+    expect(composerDraft($this, $actor, $conversation))->toBe('Hello. And more.');
+
+    // It goes on in the same line: not the next text below the reply.
+    $this->actingAs($actor, 'staff')->patchJson($door, ['body' => 'Good morning, sir.', 'unless_sent' => 'fixture-key-morning', 'sent_text' => 'Good morning'])->assertOk();
+    composerDoorPost($this, $actor, $conversation, 'reply', ['body' => 'Good morning', 'idempotency_key' => 'fixture-key-morning', 'stale_draft' => null])->assertStatus(201);
+    expect(composerDraft($this, $actor, $conversation))->toBe('Good morning, sir.');
+});
+
 it('N-04/BR-02: a text saved as a reply draft and then added as an internal NOTE does not stay behind as a customer-reply draft', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene();
 
@@ -1215,6 +1283,32 @@ it('N-04/BR-02: a text saved as a reply draft and then added as an internal NOTE
     composerSaveDraft($this, $actor, $conversation, 'A reply in progress');
     composerDoorPost($this, $actor, $conversation, 'note', ['body' => 'An unrelated note', 'idempotency_key' => 'fixture-key-d4'])->assertStatus(201);
     expect(composerDraft($this, $actor, $conversation))->toBe('A reply in progress');
+});
+
+it('N-04/BR-02: a draft save that arrives after the internal NOTE with its words is no customer-reply draft', function (): void {
+    [, , $conversation, , $actor] = composerScene();
+    $door = 'https://localhost/inbox/thread/'.$conversation->identifier().'/draft';
+    $text = 'INTERNAL: ask the bank first.';
+
+    composerDoorPost($this, $actor, $conversation, 'note', ['body' => $text, 'idempotency_key' => 'fixture-key-late-note'])->assertStatus(201);
+    // The slow save of the same words lands now; the page then names the note it became.
+    foreach ([$text => null, 'INTERNAL: ask' => null, 'For the customer.' => 'For the customer.'] as $row => $left) {
+        $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $row])->assertOk();
+        $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $text, 'unless_sent' => 'fixture-key-late-note'])
+            ->assertOk()->assertJsonPath('sent', true);
+        expect(composerDraft($this, $actor, $conversation))->toBe($left);
+    }
+});
+
+it('Doc 04 FR-20: a page that only takes a sent text out of its draft stores nothing, also when the server does not know that text', function (): void {
+    [, , $conversation, , $actor] = composerScene();
+    $door = 'https://localhost/inbox/thread/'.$conversation->identifier().'/draft';
+
+    foreach ([null, 'Something else.'] as $row) {
+        $this->actingAs($actor, 'staff')->patchJson($door, ['body' => $row])->assertOk();
+        $this->actingAs($actor, 'staff')->patchJson($door, ['body' => 'Not known here.', 'unless_sent' => 'fixture-key-nowhere', 'only_clear' => true])->assertOk();
+        expect(composerDraft($this, $actor, $conversation))->toBe($row);
+    }
 });
 
 it('FR-29 ruling D: "the earlier text arrived" is said only for a reply that was SENT — one still in the queue is pushed again and reported as waiting, a failed one is not reported', function (): void {

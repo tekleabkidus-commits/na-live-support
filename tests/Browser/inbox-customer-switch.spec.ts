@@ -88,7 +88,10 @@ async function switchTo(page: Page, ticket: number): Promise<void> {
         .locator('[data-ticket]', { hasText: `#${ticket}` })
         .locator('[data-role="row-open"]')
         .click();
-    await expect(page.getByText(`fixture inbound for scene ${ticket}`)).toBeVisible();
+    // Only in the open chat: the list can show the same text as its preview.
+    await expect(
+        page.getByTestId('thread-scroll').getByText(`fixture inbound for scene ${ticket}`),
+    ).toBeVisible();
 }
 
 const panel = (page: Page) => page.getByTestId('customer-panel-fill');

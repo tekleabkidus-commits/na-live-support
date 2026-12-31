@@ -3908,6 +3908,47 @@ test('Doc 04 EC-06 / FR-20: another tab on the same conversation is not given th
     await expect(page.getByTestId('composer-input')).toHaveValue('');
 });
 
+test('Doc 04 FR-20: the chat is opened again while the server says that the reply kept for it has arrived - it does not come back into the box', async ({
+    page,
+}) => {
+    const conversation = await openThread(page, THREAD);
+    const reply = `arrived, says the save ${RUN}`;
+    const input = page.getByTestId('composer-input');
+    const lost = await firstAnswerLost(page, REPLY_DOOR, 'server saved it');
+    await input.fill(reply);
+    await page.getByTestId('composer-send').click();
+    await noticedTheLoss(page, lost, 1);
+    await expect(input).toHaveValue(reply);
+    expect(await savedDraft(page, conversation)).toBeNull();
+
+    // Leaving saves the text once more, and coming back asks for the draft: both answers wait.
+    const saves: Route[] = [];
+    const asked: Route[] = [];
+    const door = `**/inbox/thread/${conversation}/draft`;
+    await page.route(door, (route) => {
+        (route.request().method() === 'GET' ? asked : saves).push(route);
+    });
+    await leaveTo(page, OTHER_THREAD);
+    await expect.poll(() => saves.length).toBe(1);
+    await page
+        .locator('[data-ticket]', { hasText: THREAD })
+        .locator('[data-role="row-open"]')
+        .click();
+    await expect.poll(() => asked.length).toBe(1);
+
+    // First "that reply has arrived", then "there is no draft".
+    const said = await (saves[0] as Route).fetch();
+    expect(await said.json()).toMatchObject({ draft: null, sent: true });
+    await (saves[0] as Route).fulfill({ response: said });
+    await page.waitForTimeout(300);
+    await page.unroute(door);
+    await (asked[0] as Route).continue();
+    await page.waitForTimeout(1_500);
+    await expect(input).toHaveValue('');
+    await expect(page.locator('[data-message]', { hasText: reply })).toHaveCount(1);
+    await noDraftLeft(page, conversation);
+});
+
 test('Doc 07 BR-01: "Not sent" is said only when it is true - refused by our own server; a gateway\'s 502, 503, 504, 429 and a broken answer say the reply may have been sent; a note has words of its own', async ({
     page,
 }) => {
@@ -3981,6 +4022,9 @@ test('Doc 07 BR-01: a reply sent after the session has ended was not taken - the
     await synced;
     await page.getByTestId('composer-input').fill(`the session is over ${RUN}`);
     await syncHeld(page); // the page asks again some seconds later; that question waits too
+    // It may still be joining a live channel. Refused without the cookies, the page would be
+    // "reconnecting", and the reply would wait on the list, as it should.
+    await page.route('**/broadcasting/auth', () => undefined);
     const cookies = await page.context().cookies();
     for (const gone of ['all cookies', 'the session only'] as const) {
         await page.context().clearCookies();
@@ -4259,7 +4303,7 @@ test('Doc 04 T-03: after a reply went out through the waiting list while the age
     context,
 }) => {
     const sent = sendsOf(context);
-    await openThread(page, THREAD);
+    const conversation = await openThread(page, THREAD);
     await noRetryTimerFor(page);
     const reply = `ok ${RUN}`;
     const flying: Route[] = [];
@@ -4291,6 +4335,9 @@ test('Doc 04 T-03: after a reply went out through the waiting list while the age
     expect(of(sent, reply)[2]?.key).not.toBe(of(sent, reply)[0]?.key);
     expect(of(sent, reply)[2]?.supersedes).toBeUndefined();
     await expect(page.getByTestId('previous-sent-notice')).toHaveCount(0);
+    // (A page that closes with a reply on its way saves it: the next test would find it here.)
+    await expect(input).toHaveValue('');
+    await noDraftLeft(page, conversation);
 });
 
 // W-50b
