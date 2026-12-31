@@ -96,6 +96,8 @@ final class MessageRepository
      * agent's original beside the sent translation, for the hover). The absent-param
      * path is byte-identical to the prior behavior (proven by TranslateSendTest).
      *
+     * `$file` is a file that was scanned before it was stored (ADR 0083): its item is `clean` from the start.
+     *
      * @param  array<string, mixed>  $channelMeta
      */
     public function persistOutbound(
@@ -106,10 +108,28 @@ final class MessageRepository
         ?string $body,
         ?string $idempotencyKey = null,
         array $channelMeta = [],
+        ?\App\Models\MessageUpload $file = null,
     ): Message {
         // An empty $channelMeta leaves the column to its DB default ('{}') — the
         // absent-param row is byte-identical to the pre-edit row (json [] ≠ {}).
-        return Message::query()->create(($channelMeta === [] ? [] : ['channel_meta' => $channelMeta]) + [
+        $media = $file === null ? [] : ['media' => [[
+            'kind' => $file->kind,
+            'mime' => $file->mime,
+            'bytes' => $file->bytes,
+            'width' => $file->width,
+            'height' => $file->height,
+            'duration_seconds' => null,
+            'name' => $file->file_name,
+            'upload_id' => $file->identifier(),
+            'storage_key' => $file->storage_key,
+            'thumb_key' => null,
+            'transcript_ref' => null,
+            'ocr_ref' => null,
+            'alt_text' => null,
+            'scan_status' => 'clean',
+        ]]];
+
+        return Message::query()->create(($channelMeta === [] ? [] : ['channel_meta' => $channelMeta]) + $media + [
             'conversation_id' => $conversation->identifier(),
             'direction' => 'out',
             'author_type' => $authorType,
@@ -270,6 +290,28 @@ final class MessageRepository
             ->where('direction', 'out')
             ->where('channel_meta->split->id', $split['id'])
             ->orderByRaw("(channel_meta->'split'->>'index')::int")
+            ->get()
+            ->all());
+    }
+
+    /**
+     * The messages that one press of Send wrote, in order: the text (or its parts) and one for each file
+     * (`channel_meta.send`, ADR 0083). A send without files is its split text.
+     *
+     * @return list<Message>
+     */
+    public function sendParts(Message $part): array
+    {
+        $send = $part->channel_meta['send'] ?? null;
+        if (! is_array($send) || ! is_string($send['id'] ?? null)) {
+            return $this->splitParts($part);
+        }
+
+        return array_values(Message::query()
+            ->where('conversation_id', $part->conversation_id)
+            ->where('direction', 'out')
+            ->where('channel_meta->send->id', $send['id'])
+            ->orderByRaw("(channel_meta->'send'->>'index')::int")
             ->get()
             ->all());
     }

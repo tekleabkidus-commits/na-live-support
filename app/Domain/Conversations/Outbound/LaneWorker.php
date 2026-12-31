@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Domain\Conversations\Outbound;
 
+use App\Domain\Conversations\Adapters\AdapterError;
 use App\Domain\Conversations\Adapters\AdapterRegistry;
 use App\Domain\Conversations\Adapters\ChannelContext;
-use App\Domain\Conversations\Adapters\DeliverablePayload;
+use App\Domain\Conversations\Adapters\DeliveryFailureReason;
 use App\Domain\Conversations\Adapters\OutboundMessage;
+use App\Domain\Conversations\Adapters\SendResult;
 use App\Domain\Conversations\Adapters\SendState;
 use App\Domain\Conversations\Storage\MessageRepository;
 use App\Domain\Customers\Blocking\CustomerSendGuard;
@@ -50,9 +52,6 @@ use Illuminate\Support\Facades\DB;
  *
  * `$now` is always a parameter (§8 no-clock rule) — the lanes:work loop passes
  * wall time; every test passes a derived instant.
- *
- * Step-4 scope: text payloads. Outbound MEDIA payloads arrive with step 5's
- * media chain (OutboundMedia exists; nothing composes it yet).
  */
 final class LaneWorker
 {
@@ -253,12 +252,16 @@ final class LaneWorker
 
         $adapter = $this->registry->adapter($conversation->channel);
 
-        $result = $adapter->send(new OutboundMessage(
-            externalChatId: $conversation->external_chat_id,
-            payload: DeliverablePayload::text((string) $message->body),
-            channelMeta: ChannelContext::for($conversation, $now),
-            idempotencyKey: $message->client_idempotency_key,
-        ));
+        $payload = MessagePayload::of($message);
+
+        $result = $payload === null
+            ? SendResult::failed(new AdapterError(DeliveryFailureReason::InvalidContent))
+            : $adapter->send(new OutboundMessage(
+                externalChatId: $conversation->external_chat_id,
+                payload: $payload,
+                channelMeta: ChannelContext::for($conversation, $now),
+                idempotencyKey: $message->client_idempotency_key,
+            ));
 
         $answeredAt = $clock();
 
