@@ -19,6 +19,7 @@ use App\Domain\Sms\Cost\RateCard;
  *   send.auth.style             form_field | bearer | header | none
  *   send.auth.field / header    the field or header NAME the credential rides — NEVER a value
  *   send.response.id_path       dot path to the provider id in the send response (may be absent — §4)
+ *   send.response.error_path    dot path to a flag that means "refused" inside a 2xx answer (vendor notes §3.5, §13)
  *   dlr.status_path / id_path / code_path / mapping{raw → accepted|sent|delivered|undelivered}
  *   limits.max_chars            a rendered text at/over it is failed{vendor_length_cap} (§12)
  *   limits.refuse_marker        a rendered text containing it is failed{vendor_template_marker} (§7)
@@ -148,6 +149,14 @@ final readonly class GatewayConfig
         $response = is_array($this->send()['response'] ?? null) ? $this->send()['response'] : [];
 
         return is_string($response['id_path'] ?? null) ? $response['id_path'] : null;
+    }
+
+    /** Some aggregators answer 200 and say in the body that they did not take the message. */
+    public function responseErrorPath(): ?string
+    {
+        $response = is_array($this->send()['response'] ?? null) ? $this->send()['response'] : [];
+
+        return is_string($response['error_path'] ?? null) ? $response['error_path'] : null;
     }
 
     /** @return array<string, mixed> */

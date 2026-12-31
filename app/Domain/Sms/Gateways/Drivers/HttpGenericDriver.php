@@ -28,7 +28,8 @@ use Illuminate\Support\Facades\Log;
  * credential travels ONLY where the mapping's auth style says (a form field, a
  * bearer, a named header) — never a query string (R-D14-1.6). Classification
  * (FR-11): 2xx → accepted (+ the id at `send.response.id_path` when present —
- * §4: the platform's own id stays the correlation key); 429 / 5xx / transport →
+ * §4: the platform's own id stays the correlation key) unless the body itself
+ * says it refused (`send.response.error_path`); 429 / 5xx / transport →
  * failed retryable; 401/403 → failed non-retryable GATEWAY-LEVEL (FS-01: the
  * failover class); other 4xx → failed non-retryable per message. The vendor's
  * length cap and template marker are refused BEFORE a byte leaves (§7, §12).
@@ -154,6 +155,13 @@ final class HttpGenericDriver implements DriverContract
         if ($response->successful()) {
             $idPath = $config->responseIdPath();
             $json = $response->json();
+            $errorPath = $config->responseErrorPath();
+            $refused = $errorPath === null || ! is_array($json) ? null : self::path($json, $errorPath);
+            if (! in_array($refused, [null, false, 0, '0', '', 'false'], true)) {
+                $this->logAttempt($message, $status, 'refused_in_body', $config);
+
+                return SendResult::failed('refused_by_vendor', false, false, $status, $raw); // never `sent` against the vendor's own word (NFR-04)
+            }
             $id = $idPath === null || ! is_array($json) ? null : self::path($json, $idPath);
             $providerId = is_scalar($id) && (string) $id !== '' ? (string) $id : null;
             $this->logAttempt($message, $status, 'accepted', $config);
