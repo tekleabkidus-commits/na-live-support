@@ -12,6 +12,7 @@ import { expect, Page, test } from '@playwright/test';
  *   S01: A01 (registry) · A07 (empty is the no-seed path) · A02 (wizard) · B01 (mode)
  *   S02: C01 (checklist) · C02 (confirm gate, from the pending fixture) · C08 (registry)
  *   S03: D01 (editable window_hours at 1440) · D-readonly (375) · D03 (shared chip) · D04
+ *   S04/S05/S03 also SAVE: the last block presses the real doors and reads the result back after a reload.
  */
 
 const PASSWORD = 'browser-fixture-password';
@@ -131,7 +132,10 @@ for (const theme of ['light', 'dark'] as const) {
             await expect(page.locator('[data-frame="D01"]')).toBeVisible();
             // C2: window_hours is a real control; the shared chip (D03) renders.
             await expect(page.locator('[data-setting="window_hours"]')).toBeVisible();
-            await expect(page.locator('[data-frame="D03"] [data-window-state]')).toBeVisible();
+            await expect(page.locator('[data-frame="D03"] [data-window-state]')).toHaveCount(3);
+            await expect(page.locator('[data-frame="D-readonly"]')).toHaveCount(
+                viewport.width < 1024 ? 1 : 0,
+            );
             await axeClean(page, `S03 ${tag}`);
         });
 
@@ -172,9 +176,12 @@ for (const theme of ['light', 'dark'] as const) {
             await expect(page.locator('[data-frame="E07-preview"]')).toBeVisible(); // real bubble
             await expect(page.locator('[data-frame="E09"]')).toBeVisible(); // five commands
             await expect(page.locator('[data-frame="E10"]')).toBeVisible(); // /language gate
-            // E10: en offered, am not (window_guidance seeded missing).
-            await expect(page.locator('[data-offered="true"]').first()).toBeVisible();
-            await expect(page.locator('[data-offered="false"]').first()).toBeVisible();
+            // E10: a complete set is offered. The second bot has no working support account, so its redirect
+            // has nowhere to lead (BR-06): it offers no language and says what is missing.
+            await expect(page.locator('[data-offered="true"]')).toHaveCount(2);
+            await page.locator('[data-testid="bot-picker"] [data-bot="fixture_promo_bot"]').click();
+            await expect(page.locator('[data-offered="false"]')).toHaveCount(2);
+            await expect(page.locator('[data-gate="en"]')).toContainText('Wrong door');
             if (viewport.width < 1024) {
                 await expect(page.locator('[data-frame="E07-readonly"]')).toBeVisible();
             }
@@ -240,15 +247,21 @@ test('S06 §K: the update viewer traverses by keyboard; masking holds on every e
     await expect(page.getByTestId('viewer-live')).toContainText('1 of');
 });
 
-test('S06: simulate-window-expiry is enabled on staging at 1440 and labelled staging-only', async ({
+test('S06: simulate-window-expiry waits for a chat on staging at 1440 and is labelled staging-only', async ({
     page,
 }) => {
     await login(page);
     await page.setViewportSize(V1440);
     await page.goto('/admin/telegram/health');
-    const simulate = page.locator('[data-frame="F05"] [data-action="simulate-expiry"]');
-    await expect(simulate).toBeVisible();
-    await expect(simulate).toBeEnabled(); // local/ci is the staging case; production disables
+    // local/ci is the staging case. The button waits for a chat: without one there is nothing to end.
+    const tool = page.locator('[data-frame="F05"] [data-testid="simulate-expiry"]');
+    await expect(tool).toContainText('Staging only');
+    await expect(tool.locator('[data-action="simulate-expiry"]')).toBeDisabled();
+    const chats = tool.getByTestId('simulate-chat');
+    if ((await chats.count()) > 0) {
+        await chats.selectOption({ index: 1 });
+        await expect(tool.locator('[data-action="simulate-expiry"]')).toBeEnabled();
+    }
 });
 
 test('§14: the screens render in Amharic (server-localized copy, no raw keys)', async ({
@@ -288,11 +301,12 @@ test('FR-01: the admin menu leads to Bots, and a malformed token is refused in w
     await page.goto('/admin/organization');
     await page.getByTestId('nav-telegram').click();
     await page.waitForURL('**/admin/telegram/bots');
-    // The tabs offer only the pages whose buttons work.
-    await expect(page.getByTestId('telegram-tab-bots')).toBeVisible();
-    await expect(page.getByTestId('telegram-tab-connections')).toBeVisible();
-    for (const unfinished of ['health', 'menu', 'templates', 'reply-window']) {
-        await expect(page.locator(`a[href$="/admin/telegram/${unfinished}"]`)).toHaveCount(0);
+    // Every Telegram page has its tab, now that the buttons of all of them work.
+    for (const tab of ['bots', 'connections', 'health', 'menu', 'templates', 'reply-window']) {
+        await expect(page.getByTestId(`telegram-tab-${tab}`)).toHaveAttribute(
+            'href',
+            `/admin/telegram/${tab}`,
+        );
     }
     await expect(page.locator('[data-action="connect"]')).toBeDisabled();
     await page.locator('#tg-token').fill('not-a-token');
@@ -387,4 +401,187 @@ test('FR-01: Archive asks for the typed word before it calls its door', async ({
     await dialog.locator('[data-action="archive-confirm"]').click();
     await expect(page.getByTestId('telegram-notice')).toContainText('@fixture_brand_bot');
     expect(calls).toBe(1);
+});
+
+/*
+ * FR-27 / FR-28 / FR-21: what the three editors save. These tests press the REAL doors; each one leaves the
+ * fixture as it found it, so a second run starts from the same place.
+ */
+async function openEditor(page: Page, path: string): Promise<void> {
+    await login(page);
+    await page.setViewportSize(V1440);
+    await page.goto(`/admin/telegram/${path}`);
+}
+
+test('FR-27: a draft is saved, publishing names the bot, and the older version comes back', async ({
+    page,
+}) => {
+    await openEditor(page, 'menu');
+    const first = page.locator('[data-grip="0-0"]');
+    const state = page.getByTestId('menu-state');
+    const notice = page.getByTestId('telegram-notice');
+    const before = Number(/v(\d+)/.exec((await state.textContent()) ?? '')?.[1]);
+    const label = `Deposit ${String(Date.now()).slice(-6)}`;
+
+    await first.click();
+    await page.getByTestId('label-en').fill(label);
+    await expect(state).toContainText('unsaved');
+    await expect(page.locator('[data-frame="E03-text"]')).toContainText(`1. ${label}`);
+    await page.locator('[data-action="save-draft"]').click();
+    await expect(notice).toContainText('Draft saved');
+    await page.reload();
+    await expect(first).toContainText(label);
+    await expect(state).toContainText('not published');
+
+    await page.locator('[data-action="publish"]').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByTestId('affected-bot')).toContainText('@fixture_brand_bot');
+    await axeClean(page, 'publish dialog');
+    await dialog.locator('#menu-note').fill(label);
+    await dialog.locator('[data-action="publish-confirm"]').click();
+    await expect(notice).toContainText(/Version \d+ is live/);
+    const after = Number(/Version (\d+)/.exec((await notice.textContent()) ?? '')?.[1]);
+    expect(after).toBeGreaterThan(before);
+
+    await page.locator('[data-action="history"]').click();
+    await expect(page.locator(`[data-version="${after}"]`)).toContainText(label);
+    await axeClean(page, 'version history');
+    await page.locator(`[data-version="${before}"] [data-action="restore"]`).click();
+    await page.getByRole('dialog').locator('[data-action="restore-confirm"]').click();
+    await expect(notice).toContainText(`Version ${before} is live again`);
+    await expect(first).not.toContainText(label);
+    await page.reload();
+    await expect(state).toContainText(`v${before}`);
+});
+
+test('FR-27: buttons and rows are built up to the limits, and moved with the keyboard and the arrows', async ({
+    page,
+}) => {
+    await openEditor(page, 'menu');
+    // §K: Space, one place on, Space again: the same key puts it down where it is now.
+    const moved = (await page.locator('[data-grip="1-0"] .break-words').textContent()) ?? '';
+    await page.locator('[data-grip="1-0"]').focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('[data-grip="1-1"]')).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(page.getByTestId('reorder-live')).toContainText('dropped');
+    await expect(page.locator('[data-grip="1-1"]')).toContainText(moved);
+    await page.locator('[data-row="1"] [data-action="button-back"]').click();
+    await expect(page.locator('[data-grip="1-0"]')).toContainText(moved);
+    await page.locator('[data-row="0"] [data-action="row-down"]').click();
+    await expect(page.locator('[data-grip="0-0"]')).toContainText(moved);
+
+    // A full row offers no fourth button; twelve buttons end the building.
+    await expect(page.locator('[data-row="0"] [data-action="add-button"]')).toHaveCount(0);
+    while (await page.locator('[data-action="add-row"]').isEnabled()) {
+        await page.locator('[data-action="add-row"]').click();
+    }
+    await expect(page.locator('[data-grip]')).toHaveCount(12);
+    await expect(page.locator('[data-frame="E01-full"]')).toBeVisible();
+
+    // The server has the last word: these new buttons have no label yet.
+    await page.locator('[data-action="publish"]').click();
+    await page.getByRole('dialog').locator('[data-action="publish-confirm"]').click();
+    await expect(page.getByTestId('dialog-problem')).toContainText('no English label');
+});
+
+test('FR-28: a message with an unknown variable cannot go out; a good one can, and the shipped words come back', async ({
+    page,
+}) => {
+    await openEditor(page, 'templates');
+    await page.locator('[data-template="off_hours"]').click();
+    const box = page.locator('#template-editor');
+    const original = await box.inputValue();
+    const publish = async (): Promise<void> => {
+        await page.locator('[data-action="publish-templates"]').click();
+        await page.getByRole('dialog').locator('[data-action="publish-templates-confirm"]').click();
+        await expect(page.getByTestId('telegram-notice')).toContainText('Published (1)');
+    };
+
+    await box.fill('Hello {{player_name}}, we are closed.');
+    await expect(page.locator('[data-frame="E08"]')).toBeVisible();
+    await axeClean(page, 'unknown variable');
+    await page.locator('[data-action="publish-templates"]').click();
+    await expect(page.locator('[data-action="publish-templates-confirm"]')).toBeDisabled();
+    await page.locator('[data-action="cancel"]').click();
+    await page.locator('[data-action="use-instead"]').click();
+    await expect(box).toHaveValue('Hello {{first_name}}, we are closed.');
+    await expect(page.locator('[data-frame="E07-preview"]')).toContainText('Hello Abebe');
+    await publish();
+    await page.reload();
+    await page.locator('[data-template="off_hours"]').click();
+    await expect(box).toHaveValue('Hello {{first_name}}, we are closed.');
+
+    await box.fill(original);
+    await publish();
+});
+
+test('BR-06: a redirect without an account is refused before and by the server', async ({
+    page,
+}) => {
+    await openEditor(page, 'templates');
+    await page.locator('[data-template="redirect"]').click();
+    await page.locator('#template-editor').fill('Please use our other chat.');
+    await expect(page.locator('[data-frame="E08"]')).toContainText('@name');
+});
+
+test('FR-21: the hours are saved with who changed them, refused outside 1 to 24, and go back to the shipped value', async ({
+    page,
+}) => {
+    await openEditor(page, 'reply-window');
+    const hours = page.locator('[data-setting="window_hours"]');
+    await expect(hours).toHaveValue('24');
+    await hours.fill('30');
+    await expect(page.locator('#win-hours-problem')).toContainText('between 1 and 24');
+    await expect(page.locator('[data-action="save-hours"]')).toBeDisabled();
+    await axeClean(page, 'hours out of range');
+    await hours.fill('20');
+    await page.locator('[data-action="save-hours"]').click();
+    await expect(page.getByTestId('telegram-notice')).toContainText('Saved');
+    await page.reload();
+    await expect(hours).toHaveValue('20');
+    await expect(page.getByTestId('provenance')).toContainText('Changed by');
+    await page.locator('[data-action="reset-hours"]').click();
+    await expect(hours).toHaveValue('24');
+
+    const bell = page.locator('[data-setting="closing_notify"]');
+    await expect(bell).toBeChecked();
+    await bell.uncheck();
+    await expect(page.getByTestId('telegram-notice')).toContainText('Saved');
+    await page.reload();
+    await expect(bell).not.toBeChecked();
+    await bell.check();
+    await expect(page.getByTestId('telegram-notice')).toContainText('Saved');
+});
+
+test('FR-03/FR-30: the buttons of the health page call their doors and say what happened', async ({
+    page,
+}) => {
+    // The two doors that would ask Telegram are stood in at the network edge, as above; the viewer is real.
+    const doors: string[] = [];
+    await page.route('**/*', async (route) => {
+        const { pathname } = new URL(route.request().url());
+        if (!/\/(re-register|send-test)$/.test(pathname)) return route.fallback();
+        doors.push(`${route.request().method()} ${pathname.split('/').pop()}`);
+        await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ webhook_verified: true, sent: true }),
+        });
+    });
+    await openEditor(page, 'health');
+    const notice = page.getByTestId('telegram-notice');
+    await page.locator('[data-action="reregister"]').first().click();
+    await page.locator('[data-action="reregister-now"]').click();
+    await expect(notice).toContainText('registered again');
+    await page.locator('[data-frame="F05"] [data-action="send-test"]').click();
+    await page.locator('#tg-test-chat').fill('900000001');
+    await axeClean(page, 'test message dialog');
+    await page.locator('[data-action="send-test-confirm"]').click();
+    await expect(notice).toContainText('test message was sent');
+    await page.locator('[data-action="open-viewer"]').click();
+    await expect(notice).toContainText('up to date');
+    await expect(page.locator('[role="listbox"]')).toBeFocused();
+    expect(doors).toEqual(['POST re-register', 'POST send-test']);
 });

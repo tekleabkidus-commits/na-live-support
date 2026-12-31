@@ -104,7 +104,7 @@ final class TelegramBrowserSeeder extends Seeder
             DB::update('UPDATE telegram_business_connections SET sends_blocked_count = 6 WHERE connection_id = ?', ['fixture-conn-paused']);
         }
 
-        // The menu (E-frames): a published version + a draft, EN complete,
+        // The menu (E-frames): three published versions and no draft, EN complete,
         // AM missing two labels (the drawn 4/6 completeness state).
         $menuId = DB::table('telegram_menus')->where('bot_id', $bot->id)->where('language', 'en')->value('id');
         if (! is_string($menuId)) {
@@ -125,7 +125,7 @@ final class TelegramBrowserSeeder extends Seeder
             $menuId = (string) Str::uuid7();
             DB::table('telegram_menus')->insert([
                 'id' => $menuId, 'tenant_id' => $row->id, 'bot_id' => $bot->id,
-                'language' => 'en', 'draft' => json_encode($definition),
+                'language' => 'en',
             ]);
             // published_by must be a REAL user (FK to users) — a random uuid
             // here failed CI's fresh-DB seed on every FIRST attempt while the
@@ -146,8 +146,9 @@ final class TelegramBrowserSeeder extends Seeder
             DB::table('telegram_menus')->where('id', $menuId)->update(['active_version_id' => $liveId]);
 
             foreach ([
-                ['kb-deposit', 'kb_flow', 'KB-118'], ['form-withdrawal', 'form', 'withdrawal_check'],
-                ['kb-bonus', 'kb_flow', 'KB-121'], ['form-kyc', 'form', 'kyc_upload'],
+                // Targets that need nothing else in the fixture, so the menu can be published from the screen as it is.
+                ['kb-deposit', 'url', 'https://fixture.example/deposit'], ['form-withdrawal', 'ai_chat', null],
+                ['kb-bonus', 'url', 'https://fixture.example/bonus'], ['form-kyc', 'human_handoff', null],
                 ['link-rules', 'url', 'https://fixture.example/rules'], ['handoff', 'human_handoff', null],
             ] as [$key, $type, $ref]) {
                 DB::table('telegram_flow_targets')->insert([
@@ -157,8 +158,8 @@ final class TelegramBrowserSeeder extends Seeder
             }
         }
 
-        // Templates (E07–E11): EN complete with two customised; AM missing
-        // window_guidance (the drawn 5/6 + "ጎደለ" state).
+        // Templates (E07–E11): two customised in each language. The drawn "missing" state is the second bot's:
+        // no working support account, so nobody can say where its redirect leads (BR-06).
         if (! DB::table('telegram_templates')->where('bot_id', $bot->id)->exists()) {
             $bodies = [
                 'en' => [
@@ -175,7 +176,6 @@ final class TelegramBrowserSeeder extends Seeder
                     'handoff' => 'ከሰው ጋር እያገናኘንዎ ነው — ትኬትዎ እየተፈጠረ ነው።',
                     'resolved_csat' => 'መርዳት በመቻላችን ደስ ብሎናል! ዛሬ እንዴት ነበርን?',
                     'redirect' => 'ለመለያ እርዳታ እባክዎ @fixture_account ይላኩ — t.me/fixture_account ይክፈቱ።',
-                    // window_guidance deliberately ABSENT (the E11 missing case).
                 ],
             ];
             $editor = DB::table('users')->where('tenant_id', $row->id)->value('id');
