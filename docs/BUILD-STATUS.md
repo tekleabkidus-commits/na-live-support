@@ -752,8 +752,10 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
   flags, as Online does, and the tickets stay with the agent (Doc 07 FR-28).
 - **A loss goes on counting when a supervisor sets the lost agent to Away or Offline.** The timer keeps its deadline. When it is reached, and again
   while the ticket is held, the browser is asked: still silent, then the ticket is flagged, and with automatic return on it goes back to the queue; there
-  again, then the ticket stays and nothing is flagged. For an agent who was not lost, a supervisor's Away or Offline starts nothing. The event log and the
-  outbox tell that there was a loss; `routing:rebuild` asks them too.
+  again, then the ticket stays and nothing is flagged. For an agent who was not lost, a supervisor's Away or Offline starts nothing. The row keeps
+  the moment of the loss beside the supervisor's status (`agent_statuses.lost_since`, since 2026-12-31); `routing:rebuild` reads it too.
+  A browser that is silent and not yet written down as lost is written down first when a supervisor sets a status, also when the Online before it
+  was set by a supervisor (Doc 07 FR-28: a heartbeat lost for more than 90 seconds is Away by the system).
 - **A ticket that a lost agent gets** (given to them, also while the sweep is with this agent, or back after an undone merge or spam mark,
   also by "Open" or the reopen door) starts their
   rescue timer when none is running. The timer counts from the moment the agent was lost. An event that comes late, or
@@ -766,7 +768,11 @@ taken out alone turns its test red. The whole server suite (`pest --exclude-grou
 - The page sends its heartbeat only while it believes the agent is Online. So under a supervisor's Away or Offline a browser counts as "there again" for
   90 seconds after its last heartbeat. An agent who came back earlier than that, and chose no status, is treated like every other lost agent;
   "Go online" or a status of their own ends it.
-- A loss that is older than 31 days does not count any more once a supervisor has set a status.
+- An agent who is lost under a supervisor's status at the moment this column arrives counts as not lost.
+- Lost, set to Away or Offline by a supervisor, the browser there again exactly when the timer looks, and then silent again: nobody looks
+  until the agent gets a ticket or `routing:rebuild` runs.
+- If the program of before this column runs once more (a rollback of the code), a supervisor's status that it writes can carry an older loss along. The next
+  status that is written ends that.
 - A flag that was left over before this repair ends with the next of these events, not by itself.
 - An orphaned ticket that a rule or a restructuring puts into a live queue keeps its flag until somebody takes it (as before this repair).
 - An orphaned ticket whose merge or spam mark is undone comes back to Unassigned without its flag.

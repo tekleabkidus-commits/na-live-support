@@ -709,6 +709,71 @@ it('FR-16a: the browser is asked again while the ticket is held', function (stri
         ->and($ticket->fresh()->assignee_id)->toBe($agent->identifier());
 })->with(['before the flag' => ['FOR NO KEY UPDATE', 0], 'before the return' => ['insert into "rescue_flags"', 1]]);
 
+it('FR-16a: a supervisor\'s status over a browser that went silent, before anybody wrote that down, does not hide the loss', function (string $status, bool $onlineBySupervisor): void {
+    [$tenantId, $payments, , $admin, $agent] = rescueScene();
+    $ticket = rescueTicketHeldBy($payments, $agent, $admin);
+    app(AgentStatus::class)->set($agent, 'online');
+    if ($onlineBySupervisor) {
+        app(AgentStatus::class)->force($admin, $agent->identifier(), 'online');
+    }
+    DB::table('outbox')->update(['relayed_at' => DB::raw('now()')]);
+    Redis::connection('volatile')->del(sprintf('t:%s:agent_heartbeat:%s', $tenantId, $agent->identifier()));
+
+    app(AgentStatus::class)->force($admin, $agent->identifier(), $status);
+    foreach (DB::table('outbox')->where('name', 'agent.status_changed')->whereNull('relayed_at')->orderBy('id')->get() as $row) {
+        DB::table('events')->insert(['id' => $row->id, 'tenant_id' => $row->tenant_id, 'name' => $row->name, 'schema_version' => 1, 'payload' => $row->payload]);
+        statusEvent($row->id);
+    }
+
+    expect(app(RescueTimers::class)->score($tenantId, HeartbeatRescue::KIND, $agent->identifier()))->not->toBeNull()
+        ->and(app(HeartbeatRescue::class)->visit($agent->identifier())['outcome'])->toBe('flagged')
+        ->and(app(RescueFlags::class)->live($ticket->identifier()))->not->toBeNull();
+})->with(['away', 'offline'])->with(['Online by choice' => false, 'Online by a supervisor' => true]);
+
+it('FR-16a: the row alone tells of a loss under a supervisor\'s status, however old it is, until another status ends it', function (string $by): void {
+    [$tenantId, $payments, , $admin, $agent] = rescueScene();
+    rescueTicketHeldBy($payments, $agent, $admin);
+    heartbeatLost($tenantId, $agent);
+    $since = (int) app(AgentStatus::class)->lostSince($agent->identifier());
+    DB::table('outbox')->update(['relayed_at' => DB::raw('now()')]); // and the event log does not have it: no log tells of it
+    app(AgentStatus::class)->force($admin, $agent->identifier(), 'away');
+
+    expect(app(AgentStatus::class)->lostSince($agent->identifier()))->toBe($since)
+        ->and(app(RescueTimers::class)->rebuild($tenantId, 10))->toBe(1);
+
+    $by === 'the agent' ? app(AgentStatus::class)->set($agent, 'away') : app(AgentStatus::class)->force($admin, $agent->identifier(), 'online');
+    expect(DB::table('agent_statuses')->where('user_id', $agent->identifier())->value('lost_since'))->toBeNull();
+})->with(['the agent', 'a supervisor who sets Online']);
+
+it('FR-16a: an agent who goes Online in the very moment when a supervisor sets a status is not written down as lost', function (string $when): void {
+    [$tenantId, $payments, , $admin, $agent] = rescueScene();
+    rescueTicketHeldBy($payments, $agent, $admin);
+    $asked = 0;
+    if ($when === 'Online is written, the supervisor comes at once') {
+        app(AgentStatus::class)->set($agent, 'away');
+        DB::listen(function ($event) use (&$asked, $admin, $agent): void {
+            if (str_contains($event->sql, 'insert into "outbox"') && ++$asked === 1) {
+                app(AgentStatus::class)->force($admin, $agent->identifier(), 'away');
+            }
+        });
+        app(AgentStatus::class)->set($agent, 'online');
+    } else {
+        app(AgentStatus::class)->set($agent, 'online');
+        Redis::connection('volatile')->del(sprintf('t:%s:agent_heartbeat:%s', $tenantId, $agent->identifier()));
+        // The first question reads the row, the second one belongs to the write of the loss.
+        DB::connection()->beforeExecuting(function (string $query) use (&$asked, $agent): void {
+            if (str_contains($query, 'agent_statuses') && ++$asked === 2) {
+                app(AgentStatus::class)->set($agent, 'online');
+            }
+        });
+        app(AgentStatus::class)->force($admin, $agent->identifier(), 'away');
+    }
+
+    expect($asked)->toBeGreaterThan(1)
+        ->and(app(AgentStatus::class)->lostSince($agent->identifier()))->toBeNull()
+        ->and(DB::table('outbox')->where('name', 'agent.status_changed')->where('payload->reason', 'heartbeat_lost')->count())->toBe(0);
+})->with(['Online is written, the supervisor comes at once', 'the browser was silent, and Online comes before the loss is written']);
+
 it('FR-16a: a supervisor\'s Away or Offline starts nothing for an agent who was not lost', function (string $status, string $before): void {
     [$tenantId, $payments, , $admin, $agent] = rescueScene();
     rescueTicketHeldBy($payments, $agent, $admin);
@@ -720,6 +785,7 @@ it('FR-16a: a supervisor\'s Away or Offline starts nothing for an agent who was 
         ? app(AgentStatus::class)->force($admin, $agent->identifier(), 'online')
         : app(AgentStatus::class)->set($agent, $before === 'Away by choice' ? 'away' : 'online');
     statusEvent(relayOutboxRow('agent.status_changed'));
+    app(AgentStatus::class)->heartbeat($agent); // the browser is there
     app(AgentStatus::class)->force($admin, $agent->identifier(), $status);
     statusEvent(relayOutboxRow('agent.status_changed'));
     Redis::connection('volatile')->del(sprintf('t:%s:agent_heartbeat:%s', $tenantId, $agent->identifier())); // the browser is closed later
@@ -761,7 +827,7 @@ it('FR-16a / FS-01: the rebuild of the timers finds a loss under a supervisor\'s
 
     expect(app(RescueTimers::class)->rebuild($tenantId, 10))->toBe(1)
         ->and(app(RescueTimers::class)->score($tenantId, HeartbeatRescue::KIND, $agent->identifier()))->toBeBetween($since + 599, $since + 601);
-})->with(['away', 'offline'])->with(['the loss is in the event log' => true, 'the outbox is not cleared yet' => false]);
+})->with(['away', 'offline'])->with(['the outbox is relayed' => true, 'the outbox is not cleared yet' => false]);
 
 it('FR-16a: a ticket that a lost agent gets is asked for, also under a supervisor\'s status', function (): void {
     [$tenantId, $admin, $agent, $ticket] = forcedWhileLost('away');

@@ -56,15 +56,16 @@ final class AgentStatus
     /** The user's own transition (manual|auto_idle|logout reasons). */
     public function set(User $user, string $status, string $reason = 'manual'): void
     {
-        $this->write($user->identifier(), $status, $reason, null);
         if ($status === 'online') {
-            $this->heartbeat($user); // going online IS a heartbeat
+            $this->heartbeat($user); // going online IS a heartbeat; before the row, or who looks in between sees a silent browser
         }
+        $this->write($user->identifier(), $status, $reason, null);
     }
 
-    /** The supervisor door — attribution stored; the ROUTE audits. */
+    /** The supervisor door — attribution stored; the ROUTE audits. A browser that went silent is written down first. */
     public function force(User $supervisor, string $targetUserId, string $status): void
     {
+        $this->current($targetUserId);
         $this->write($targetUserId, $status, 'forced', $supervisor->identifier());
     }
 
@@ -86,7 +87,7 @@ final class AgentStatus
 
         if ($row->status === 'online') {
             if (! $this->browserIsThere($userId)) {
-                $this->write($userId, 'away', 'heartbeat_lost', null);
+                $this->write($userId, 'away', 'heartbeat_lost', null, onlyOver: $row->since);
 
                 return $this->current($userId);
             }
@@ -122,7 +123,7 @@ final class AgentStatus
 
     /**
      * Since when the loss counts, in epoch seconds of the database (C-11); null when there is none.
-     * "Away" or "Offline" set by a supervisor overwrites the row, but not the loss: then the event log tells.
+     * "Away" or "Offline" set by a supervisor overwrites the row, but not the loss: write() keeps it beside.
      */
     public function lostSince(string $userId): ?int
     {
@@ -136,40 +137,17 @@ final class AgentStatus
      */
     private function loss(string $userId): array
     {
-        /** @var object{status: string, reason: string|null, s: int|string}|null $row */
+        /** @var object{status: string, reason: string|null, s: int|string, lost: int|string|null}|null $row */
         $row = DB::table('agent_statuses')->where('user_id', $userId)
-            ->selectRaw('status, reason, EXTRACT(EPOCH FROM since)::bigint AS s')->first();
+            ->selectRaw('status, reason, EXTRACT(EPOCH FROM since)::bigint AS s, EXTRACT(EPOCH FROM lost_since)::bigint AS lost')->first();
         $forced = $row !== null && $row->status !== 'online' && $row->reason === 'forced';
         $since = match (true) {
-            $forced => $this->lossBeforeItWasForced($userId),
+            $forced => $row->lost,
             $row?->status === 'away' && $row->reason === 'heartbeat_lost' => $row->s,
             default => null,
         };
 
         return [is_numeric($since) ? (int) $since : null, $forced];
-    }
-
-    /**
-     * The newest change that was no forced Away or Offline: was it the loss? The event log knows it as soon as the
-     * relay was there; until then it waits in the outbox. A month back is enough, and keeps the look short.
-     */
-    private function lossBeforeItWasForced(string $userId): mixed
-    {
-        /** @var object{reason: string|null, s: int|string}|null $last */
-        $last = DB::selectOne(<<<'SQL'
-            SELECT c.payload->>'reason' AS reason, EXTRACT(EPOCH FROM c.occurred_at)::bigint AS s
-              FROM (SELECT id, payload, occurred_at FROM events
-                     WHERE name = 'agent.status_changed' AND occurred_at > now() - interval '31 days'
-                    UNION ALL
-                    SELECT event_id, payload, occurred_at FROM outbox
-                     WHERE name = 'agent.status_changed' AND relayed_at IS NULL) c
-             WHERE c.payload->>'user_id' = ?
-               AND (c.payload->>'status' = 'online' OR COALESCE(c.payload->>'reason', '') <> 'forced')
-             ORDER BY c.id DESC
-             LIMIT 1
-            SQL, [$userId]);
-
-        return $last?->reason === 'heartbeat_lost' ? $last->s : null;
     }
 
     /** The same row: Online, or a status that this person chose. "Away" or "Offline" set by a supervisor brings nobody back. */
@@ -179,13 +157,17 @@ final class AgentStatus
             ->whereRaw("(status = 'online' OR COALESCE(reason, '') NOT IN ('heartbeat_lost', 'forced'))")->exists();
     }
 
-    private function write(string $userId, string $status, string $reason, ?string $setByUserId): void
+    /** @param  string|null  $onlyOver  the start of the Online that was looked at: a newer status is not written over */
+    private function write(string $userId, string $status, string $reason, ?string $setByUserId, ?string $onlyOver = null): void
     {
         if (! in_array($status, self::STATUSES, true)) {
             throw new DomainException('unknown agent status');
         }
 
-        DB::transaction(function () use ($userId, $status, $reason, $setByUserId): void {
+        DB::transaction(function () use ($userId, $status, $reason, $setByUserId, $onlyOver): void {
+            if ($onlyOver !== null && ! DB::table('agent_statuses')->where('user_id', $userId)->where('status', 'online')->where('since', $onlyOver)->lockForUpdate()->exists()) {
+                return;
+            }
             DB::table('agent_statuses')->upsert(
                 [[
                     'id' => (string) Str::uuid7(),
@@ -198,7 +180,15 @@ final class AgentStatus
                     'updated_at' => DB::raw('clock_timestamp()'),
                 ]],
                 ['tenant_id', 'user_id'],
-                ['status', 'reason', 'set_by_user_id', 'since', 'updated_at'],
+                [
+                    'status', 'reason', 'set_by_user_id', 'since', 'updated_at',
+                    // The loss that a supervisor's Away or Offline covers, also when it is set twice. Every other status ends it.
+                    'lost_since' => DB::raw($reason !== 'forced' || $status === 'online' ? 'NULL' : <<<'SQL'
+                        CASE WHEN agent_statuses.status = 'online' THEN NULL
+                             WHEN agent_statuses.reason = 'heartbeat_lost' THEN agent_statuses.since
+                             WHEN agent_statuses.reason = 'forced' THEN agent_statuses.lost_since END
+                        SQL),
+                ],
             );
 
             // C-06: the transition rides the outbox inside this transaction.
