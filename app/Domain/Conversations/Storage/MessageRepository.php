@@ -279,21 +279,50 @@ final class MessageRepository
      * lifecycle: pending → scanning|clean|infected|failed|quarantined_pending|
      * rejected — the FR-06 trio plus EC-02's rejected and EC-11's held states).
      *
+     * The database changes only this item of the row as it is now, so two workers with two items
+     * of one message do not put back each other's old state.
+     *
      * @param  array<string, mixed>  $patch
+     * @param  string|null  $stampedAt  a field that gets the database's time (C-11)
+     * @param  int|null  $ofAttempt  write only while the item is not at its end and this is its newest attempt
+     * @return bool false when $ofAttempt was given and does not hold: nothing was written
      */
-    public function updateMediaItem(Message $message, int $index, array $patch): void
+    public function updateMediaItem(Message $message, int $index, array $patch, ?string $stampedAt = null, ?int $ofAttempt = null): bool
     {
-        $media = $message->media;
-
-        if (! array_key_exists($index, $media)) {
+        if (! array_key_exists($index, $message->media)) {
             throw new \DomainException(sprintf('message %s has no media item %d.', $message->identifier(), $index));
         }
 
-        $media[$index] = array_merge($media[$index], $patch);
-
-        Message::query()->whereKey($message->identifier())
-            ->update(['media' => json_encode($media, JSON_THROW_ON_ERROR)]);
+        $written = DB::update(<<<'SQL'
+            UPDATE messages
+               SET media = jsonb_set(media, ARRAY[CAST(:at AS text)],
+                                     (media->CAST(:item AS int)) || CAST(:patch AS jsonb)
+                                     || CASE WHEN CAST(:stamp AS text) IS NULL THEN '{}' ELSE jsonb_build_object(CAST(:stamp AS text), clock_timestamp()) END),
+                   updated_at = clock_timestamp()
+             WHERE id = :id AND tenant_id = :tenant
+               AND (CAST(:attempt AS int) IS NULL
+                    OR (coalesce(media->CAST(:item AS int)->>'scan_status', 'pending') IN ('pending', 'scanning')
+                        AND coalesce((media->CAST(:item AS int)->>'scan_attempts')::int, 0) = CAST(:attempt AS int)))
+            SQL, [
+            'at' => (string) $index,
+            'item' => $index,
+            'patch' => json_encode((object) $patch, JSON_THROW_ON_ERROR),
+            'stamp' => $stampedAt,
+            'id' => $message->identifier(),
+            'tenant' => $message->getAttribute('tenant_id'),
+            'attempt' => $ofAttempt,
+        ]);
         $message->refresh();
+
+        return $written === 1;
+    }
+
+    /** Did an attempt for this item start less than so many seconds ago (database time, C-11)? */
+    public function mediaAttemptWithin(Message $message, int $index, int $seconds): bool
+    {
+        return Message::query()->whereKey($message->identifier())
+            ->whereRaw("(media->CAST(? AS int)->>'attempt_at')::timestamptz > clock_timestamp() - make_interval(secs => ?)", [$index, $seconds])
+            ->exists();
     }
 
     /**

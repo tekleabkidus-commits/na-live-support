@@ -26,6 +26,35 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## REPAIR — BROWSER TESTS THAT LOOKED BEFORE THE PAGE WAS DRAWN, AND A SWIPE MADE WITH A MOUSE (2026-12-31; Doc 12 FR-20, Doc 07 §8; tests only, not a document close-out)
+
+```
+BUILT:        Tests only; no product code, setting, gate or dependency changed.
+              count(), isVisible() and evaluate() do not wait. On a page that is not drawn yet they say "nothing there".
+              f1-b12.spec.ts — the helpers that make a rule, policy, calendar, macro, field or form wait for the page before
+              they look whether it exists (gotoDrawn). Before, a late page got a second, empty form of the same name. The
+              execution page proof was left out when the page was late, and the check for overflow, for animations and for
+              the height of the buttons could pass without having seen anything.
+              f1-b8.spec.ts, f1-b9.spec.ts — the check for animations waits for the page; the cleaning of the category test too.
+              customers-honesty.spec.ts — H06 waits for one of the two states of the page before it asks which one it is.
+              inbox-mobile-interactions.spec.ts — swipe and long press are made with a real finger (touch events), not a
+              mouse; the first-run hints and the list are waited for with the shared helpers that the other files use.
+PROVEN:       Red first. Page code 1.5 seconds late: 5 of 5 tests of the form builder, 5 of 5 of the mobile file and H06 were
+              red, the execution page proof was left out; with the repair they are green and nothing is left out.
+              Swipe: with the page busy for 0.7 seconds, or moved down during the swipe, the old test gave the error seen on
+              GitHub ("mobile-actions-sheet" not found); the repaired one is green.
+              Without any delay, all five files on fresh data: 99 of 100 green. H04 (f1-b12) needs a department that an
+              earlier file brings; with that data the whole file is green (42 of 42).
+              Gates: 17 of 17. ESLint and Prettier: clean.
+              Not run here: the full browser battery (GitHub runs it) and the PHP suite (no PHP file changed).
+              No assertion was removed or made weaker; no retry and no longer time limit was added.
+NOT DONE:     The pull-to-refresh test still uses the mouse: pulling with a finger is reported to the owner separately.
+BLOCKERS:     none.
+RISKS:        The swipe test was red once on GitHub. The disturbances above give the same error; which one it was there is
+              not known.
+NEXT SESSION: decided by the lead session.
+```
+
 ## REPAIR — TESTS THAT WERE RED BY CHANCE: ONE ADDRESS PER SIGN-IN, A COUNT OF ITS OWN (2026-12-31; Doc 02 FR-03 / FR-16, Doc 12 FR-22; tests only, not a document close-out)
 
 ```
@@ -1558,6 +1587,31 @@ last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 sk
 browser `inbox-realtime.spec.ts` (live and opened again) and `inbox-thread.spec.ts`. Evidence: `docs/evidence/reply-memory/`.
 Whole server suite without soak, joined with `main` c1f61df0: 3708 listed and run, 3692 passed, 12 skipped, 4 failed because the machine
 has no PHP `zip`; gates 17 of 17. The two browser files: 25 passed, 1 failed on this machine only (the file download, `:249`).
+
+## LAUNCH PREP — A CUSTOMER'S FILE THAT WAITS IS FETCHED AGAIN (2026-12-31; Doc 04 FR-10, NFR-05, EC-02, EC-11, FS-02; Doc 05 EC-07; not a document close-out)
+
+- **The sweep.** `conversations:media-sweep` runs every minute, for every active company. A customer's file (photo,
+  voice, document) that is not at its end and with which nothing happened for 5 minutes is sent to the media queue
+  again: the oldest first, at most 50 per company in one run. A file whose job only waits in a long queue is asked for
+  again after 10, 20, 40, 80 and 160 minutes, not every minute.
+- **Three attempts (NFR-05), counted when they start.** An attempt that never ends counts too. After the third one the
+  file is `failed`, with the marker for staff. The 15 minutes of EC-11 are counted from the moment a file is on hold.
+- **One worker at a time has a file**, and two attempts stay a minute apart. What a worker writes at the end counts only
+  while its attempt is the newest one. So a file that is asked for twice is stored once and reported once.
+- **The scan is unchanged:** nothing is shown before it is `clean`, also when a file comes in late.
+- **"Your file is too large"** goes to the customer only for a message of the last 24 hours that is still there. The
+  marker for staff is always written.
+- **Two files of one message** are changed one by one in the database.
+- **Index.** `messages_media_open_index` holds only the files that are not at their end. It is built without stopping
+  the table, and the migration can be run again after a cut. Measured with 200,000 photos of one company, as the app's
+  login: 0.14 ms.
+- **Proven:** `tests/Feature/Conversations/PendingMediaSweepTest.php` (24), one of them with a real worker process that
+  is killed in the middle of its work. Whole suite on this branch: 4,217 listed = 4,205 passed + 12 skipped; gates 17
+  of 17.
+- **Known limits.** A file on hold for 15 minutes ends also when it had fewer than three attempts (EC-11). The files of
+  a company that is not active wait until it is active. The first run after a deploy also takes the older files that
+  are not at their end. A Telegram file reference that is no longer valid ends as `failed`. The small preview picture
+  has no such sweep; the picture itself is there.
 
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 

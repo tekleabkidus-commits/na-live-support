@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Conversations\Media;
 
+use App\Domain\Conversations\Inbound\MessageTurnLock;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
 use App\Domain\Conversations\Storage\MessageRepository;
 use App\Jobs\Conversations\GenerateThumbnails;
@@ -43,10 +44,25 @@ use RuntimeException;
  *
  * `$now` is a parameter (§8 no-clock rule); attempt bookkeeping lives IN the
  * media item so the EC-11 clock survives worker restarts.
+ *
+ * AN ATTEMPT IS COUNTED WHEN IT STARTS. One that never ends (the worker died, the database went
+ * away) counts too: PendingMediaSweep sends the item in again, and after the third attempt it is
+ * `failed` with the staff marker, without another fetch. One worker at a time has an item. A worker that
+ * lost its database session lost that lock too: what it writes at the end counts only while its attempt is
+ * still the newest one.
  */
 final class MediaPipeline
 {
     private const MAX_ATTEMPTS = 3;
+
+    /** Two attempts are a minute apart (FetchInboundMedia's delay). A copy that the sweep sent does not make it less. */
+    private const ATTEMPTS_APART_SECONDS = 50;
+
+    /** A customer hears "your file was too large" about a message of today, not about an old one. */
+    private const NOTICE_WITHIN_HOURS = 24;
+
+    /** Advisory-lock namespace: "mdia" in ASCII; the second key is the message and the item. */
+    public const LOCK_NAMESPACE = 0x6D646961;
 
     public function __construct(
         private readonly MediaFetcher $fetcher,
@@ -62,11 +78,27 @@ final class MediaPipeline
 
     public function process(Message $message, int $index, CarbonImmutable $now): MediaOutcome
     {
+        $outcome = MediaOutcome::Done; // another worker has the item right now: nothing to do for this one
+
+        MessageTurnLock::run($message->identifier().':'.$index, function () use ($message, $index, $now, &$outcome): void {
+            $message->refresh(); // it may have changed while this job waited
+            $outcome = $this->attempt($message, $index, $now);
+        }, self::LOCK_NAMESPACE);
+
+        return $outcome;
+    }
+
+    private function attempt(Message $message, int $index, CarbonImmutable $now): MediaOutcome
+    {
         $item = $this->item($message, $index);
         $status = is_string($item['scan_status'] ?? null) ? $item['scan_status'] : 'pending';
 
         if (! in_array($status, ['pending', 'scanning'], true)) {
             return MediaOutcome::Done; // idempotent on redelivery (C-09)
+        }
+
+        if (isset($item['asked_at']) && $this->messages->mediaAttemptWithin($message, $index, self::ATTEMPTS_APART_SECONDS)) {
+            return MediaOutcome::Done; // the held file's own next job is on its way, and the sweep looks again
         }
 
         $conversation = Conversation::query()->findOrFail($message->conversation_id);
@@ -75,6 +107,17 @@ final class MediaPipeline
         $firstAttemptAt = is_string($item['first_attempt_at'] ?? null)
             ? CarbonImmutable::parse($item['first_attempt_at'])
             : $now;
+
+        if ($attempts > self::MAX_ATTEMPTS) {
+            // Three attempts started and none of them came to an end.
+            $this->settle($message, $index, $conversation, 'failed', $attempts - 1);
+
+            return MediaOutcome::Done;
+        }
+
+        if (! $this->messages->updateMediaItem($message, $index, ['scan_attempts' => $attempts, 'asked' => 0], stampedAt: 'attempt_at', ofAttempt: $attempts - 1)) {
+            return MediaOutcome::Done; // another worker started one in this moment
+        }
 
         try {
             // A-26: opaque scheme-keyed references resolve PER FETCH ATTEMPT
@@ -88,7 +131,7 @@ final class MediaPipeline
                 $this->capBytes(),
             );
         } catch (MediaTooLarge) {
-            $this->reject($message, $index, $conversation);
+            $this->reject($message, $index, $conversation, $attempts, $now);
 
             return MediaOutcome::Done;
         } catch (RuntimeException) {
@@ -102,11 +145,13 @@ final class MediaPipeline
         }
 
         if ($scan['verdict'] === ScanVerdict::Infected) {
-            DB::transaction(function () use ($message, $index, $conversation, $scan): void {
-                $this->messages->updateMediaItem($message, $index, [
+            DB::transaction(function () use ($message, $index, $conversation, $scan, $attempts): void {
+                if (! $this->messages->updateMediaItem($message, $index, [
                     'scan_status' => 'infected',
                     'scan_signature' => $scan['signature'],
-                ]);
+                ], ofAttempt: $attempts)) {
+                    return;
+                }
 
                 $this->events->publish('media.infected', [
                     'tenant_id' => $message->getAttribute('tenant_id'),
@@ -148,11 +193,13 @@ final class MediaPipeline
             return $this->holdOrFail($message, $index, $conversation, $attempts, $firstAttemptAt, $now, 'failed');
         }
 
-        DB::transaction(function () use ($message, $index, $conversation, $storageKey, $kind): void {
-            $this->messages->updateMediaItem($message, $index, [
+        $brought = DB::transaction(function () use ($message, $index, $conversation, $storageKey, $kind, $attempts): bool {
+            if (! $this->messages->updateMediaItem($message, $index, [
                 'scan_status' => 'clean',
                 'storage_key' => $storageKey,
-            ]);
+            ], ofAttempt: $attempts)) {
+                return false;
+            }
 
             $base = [
                 'tenant_id' => $message->getAttribute('tenant_id'),
@@ -171,9 +218,11 @@ final class MediaPipeline
             if ($kind === 'photo') {
                 $this->events->publish('media.needs_ocr', $base + ['storage_key' => $storageKey]);
             }
+
+            return true;
         });
 
-        if (in_array($kind, ['photo', 'sticker'], true)) {
+        if ($brought && in_array($kind, ['photo', 'sticker'], true)) {
             GenerateThumbnails::dispatch($message->identifier(), $index)->onQueue('media');
         }
 
@@ -181,16 +230,13 @@ final class MediaPipeline
     }
 
     /** EC-02: terminal rejection + staff marker + adapter-delivered customer notice. */
-    private function reject(Message $message, int $index, Conversation $conversation): void
+    private function reject(Message $message, int $index, Conversation $conversation, int $attempts, CarbonImmutable $now): void
     {
-        DB::transaction(function () use ($message, $index, $conversation): void {
-            $this->messages->updateMediaItem($message, $index, ['scan_status' => 'rejected']);
+        $rejected = $this->settle($message, $index, $conversation, 'rejected', $attempts);
 
-            $this->messages->persistSystemMarker($conversation, 'media_rejected', [
-                'message_id' => $message->identifier(),
-                'index' => $index,
-            ]);
-        });
+        if (! $rejected || $message->deleted_at !== null || $message->created_at?->lt($now->subHours(self::NOTICE_WITHIN_HOURS))) {
+            return;
+        }
 
         // The customer's half rides the ordinary outbound path (fake adapter's
         // template this session; Docs 05/13 re-prove per channel — bucket).
@@ -217,29 +263,34 @@ final class MediaPipeline
         $heldMinutes = $firstAttemptAt->diffInMinutes($now, true);
 
         if ($attempts >= self::MAX_ATTEMPTS || $heldMinutes >= $this->scanHoldMinutes) {
-            DB::transaction(function () use ($message, $index, $conversation, $terminalStatus, $attempts): void {
-                $this->messages->updateMediaItem($message, $index, [
-                    'scan_status' => $terminalStatus,
-                    'scan_attempts' => $attempts,
-                ]);
-
-                // EC-11's staff notice: a system marker in the thread.
-                $this->messages->persistSystemMarker($conversation, 'media_'.$terminalStatus, [
-                    'message_id' => $message->identifier(),
-                    'index' => $index,
-                ]);
-            });
+            $this->settle($message, $index, $conversation, $terminalStatus, $attempts);
 
             return MediaOutcome::Done;
         }
 
-        $this->messages->updateMediaItem($message, $index, [
+        $held = $this->messages->updateMediaItem($message, $index, [
             'scan_status' => 'scanning',
-            'scan_attempts' => $attempts,
             'first_attempt_at' => $firstAttemptAt->toIso8601String(),
-        ]);
+        ], ofAttempt: $attempts);
 
-        return MediaOutcome::Held;
+        return $held ? MediaOutcome::Held : MediaOutcome::Done;
+    }
+
+    /** The honest end of an item that could not be brought in, with EC-11's staff notice in the thread. */
+    private function settle(Message $message, int $index, Conversation $conversation, string $terminalStatus, int $attempts): bool
+    {
+        return DB::transaction(function () use ($message, $index, $conversation, $terminalStatus, $attempts): bool {
+            if (! $this->messages->updateMediaItem($message, $index, ['scan_status' => $terminalStatus], ofAttempt: $attempts)) {
+                return false;
+            }
+
+            $this->messages->persistSystemMarker($conversation, 'media_'.$terminalStatus, [
+                'message_id' => $message->identifier(),
+                'index' => $index,
+            ]);
+
+            return true;
+        });
     }
 
     /**

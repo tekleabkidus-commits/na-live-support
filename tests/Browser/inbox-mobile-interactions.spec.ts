@@ -1,13 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { expect, Page, test } from '@playwright/test';
+import { dismissCoachMarks } from './support/coach';
 import { settleList } from './support/settle';
 
 /*
  * S07 step 13 — B2-S01's mobile interactions (Doc 07 §8, Doc 06 §9's 25
  * cap) + EC-03's dual-tab drafts.
  *
- * Swipes are POINTER drags — the same pointer-event code path a touch
- * device drives (`touch-action: pan-y` keeps vertical scrolling native).
+ * Swipes and the long press are made with a real finger (touch events);
+ * `touch-action: pan-y` keeps vertical scrolling native. The pull is made
+ * with the mouse.
  * The three drawn swipe-claim states execute in order: revealing (the 92 px
  * zone), committed ("Claimed by you" flash), the undo strip. The actions
  * sheet's rows are real doors. Pull-to-refresh triggers on RELEASE — never
@@ -69,20 +71,43 @@ async function openMobileUnassigned(page: Page): Promise<void> {
     await login(page);
     await page.setViewportSize(V375);
     await page.goto('/inbox');
-    if (
-        await page
-            .getByTestId('coach-card')
-            .isVisible()
-            .catch(() => false)
-    ) {
-        await page.getByTestId('coach-skip').click();
-    }
+    await dismissCoachMarks(page);
     await page.getByTestId('mobile-views-trigger').click();
     await page.locator('[data-view="unassigned"]').first().click();
-    await expect
-        .poll(async () => await page.evaluate(() => window.__inboxList.state().viewKey))
-        .toBe('unassigned');
-    await expect(page.locator('[data-ticket]').first()).toBeVisible();
+    await settleList(page, 'unassigned');
+}
+
+/**
+ * A real finger. The browser ties a finger to the row it was put on until it is lifted; a mouse
+ * works on whatever lies under it at each moment. So when the list moves or the page is slow
+ * during the swipe, the mouse loses it, and an agent's finger does not.
+ */
+async function finger(page: Page): Promise<{
+    press: (x: number, y: number) => Promise<void>;
+    slide: (toX: number, steps: number) => Promise<void>;
+    lift: () => Promise<void>;
+}> {
+    const cdp = await page.context().newCDPSession(page);
+    let at = { x: 0, y: 0 };
+    const touch = async (type: 'touchStart' | 'touchMove'): Promise<void> => {
+        await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [at] });
+    };
+    return {
+        press: async (x, y) => {
+            at = { x, y };
+            await touch('touchStart');
+        },
+        slide: async (toX, steps) => {
+            const from = at;
+            for (let step = 1; step <= steps; step++) {
+                at = { x: from.x + ((toX - from.x) * step) / steps, y: from.y };
+                await touch('touchMove');
+            }
+        },
+        lift: async () => {
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        },
+    };
 }
 
 async function dragRow(page: Page, ticketId: string, dx: number, holdMs = 0): Promise<void> {
@@ -91,16 +116,15 @@ async function dragRow(page: Page, ticketId: string, dx: number, holdMs = 0): Pr
     if (!box) throw new Error('row not visible');
     const startX = box.x + box.width / 2;
     const y = box.y + box.height / 2;
-    await page.mouse.move(startX, y);
-    await page.mouse.down();
+    const { press, slide, lift } = await finger(page);
+    await press(startX, y);
     if (holdMs > 0) {
         await page.waitForTimeout(holdMs);
     }
     if (dx !== 0) {
-        await page.mouse.move(startX + dx / 2, y, { steps: 4 });
-        await page.mouse.move(startX + dx, y, { steps: 4 });
+        await slide(startX + dx, 8);
     }
-    await page.mouse.up();
+    await lift();
 }
 
 test('B2-S01 SWIPE-RIGHT CLAIM, three drawn states: the zone reveals mid-drag, commit claims through the REAL door, the undo strip returns it to the queue', async ({
@@ -118,12 +142,12 @@ test('B2-S01 SWIPE-RIGHT CLAIM, three drawn states: the zone reveals mid-drag, c
     const row = page.locator(`[data-ticket="${ticketId}"]`);
     const box = await row.boundingBox();
     if (!box) throw new Error('row not visible');
-    await page.mouse.move(box.x + 30, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + 30 + 40, box.y + box.height / 2, { steps: 3 });
+    const { press, slide, lift } = await finger(page);
+    await press(box.x + 30, box.y + box.height / 2);
+    await slide(box.x + 30 + 40, 3);
     await expect(page.getByTestId('swipe-claim-zone')).toBeVisible();
     // Below the commit threshold: release snaps back silently.
-    await page.mouse.up();
+    await lift();
     await expect(page.getByTestId('claim-undo-strip')).toBeHidden();
 
     // Full swipe: committed — claim lands through the door, the undo strip
@@ -239,14 +263,7 @@ test('EC-03 DUAL-TAB DRAFTS: the later writer wins across tabs with the "another
     await login(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/inbox');
-    if (
-        await page
-            .getByTestId('coach-card')
-            .isVisible()
-            .catch(() => false)
-    ) {
-        await page.getByTestId('coach-skip').click();
-    }
+    await dismissCoachMarks(page);
     // Any open thread works — the FIRST my_open row, same one in both tabs
     // (fixture rows get consumed across local runs; the id pins the pair).
     // R-D11-1 (S11 step 0.3): the store's order is empty until the first

@@ -541,6 +541,8 @@ test.describe("B9-S04 — categories mode + the shell's one KB entry", () => {
         } finally {
             for (const slug of [`f1-d3-${run}`, `f1-d2-${run}`]) {
                 await page.goto('/admin/kb#categories');
+                // count() does not wait: on an empty page the category would never be taken away.
+                await expect(page.getByTestId('kb-pane-categories')).toBeVisible();
                 if ((await page.getByTestId('kb-category-' + slug).count()) === 0) continue;
                 await page.getByTestId('kb-category-' + slug).click();
                 await page.getByTestId('kb-cat-delete').click();
@@ -633,6 +635,8 @@ test.describe('B9 cross-cutting — the Amharic sweep, reduced motion, the absen
         await page.setViewportSize(V1440);
         for (const path of ['/admin/kb', '/admin/kb/variants/' + V1 + '/edit']) {
             await page.goto(path);
+            // The next line reads once and does not wait: the page must be drawn first.
+            await expect(page.getByTestId('backoffice-shell')).toBeVisible();
             const n = await page.evaluate(
                 () =>
                     Array.from(
