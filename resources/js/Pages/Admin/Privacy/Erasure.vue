@@ -20,6 +20,8 @@ type Hold = {
     conversations: number;
 };
 type Review = {
+    /** what the approver has before them; the server refuses an approval of anything else */
+    digest?: string;
     counts: Record<string, number>;
     kept: Kept[];
     open_tickets?: { id: string; number: number }[];
@@ -64,6 +66,8 @@ type Request = {
     backups: { days: number; by: string };
     review?: Review;
     report?: Report;
+    /** conversations that an earlier hold kept, and how many of them are still held */
+    rest?: { conversations: number; held: number } | null;
 };
 const props = defineProps<{
     t: Copy;
@@ -109,7 +113,12 @@ const holdStop = computed(
         request.value?.status === 'failed' &&
         request.value.stages.some((s) => s.reference === 'HOLD'),
 );
-const deciding = computed(() => waiting.value || holdStop.value);
+const ticketStop = computed(
+    () =>
+        request.value?.status === 'failed' &&
+        request.value.stages.some((s) => s.reference === 'TICKET'),
+);
+const deciding = computed(() => waiting.value || holdStop.value || ticketStop.value);
 const blocked = computed(
     () =>
         whole.value ||
@@ -179,9 +188,29 @@ function ask(which: 'approve' | 'reject' | 'cancel'): void {
 async function confirm(): Promise<void> {
     const body =
         dialog.value === 'approve'
-            ? { reference: typed.value.trim(), note: why.value || null }
+            ? {
+                  reference: typed.value.trim(),
+                  note: why.value || null,
+                  review: review.value?.digest ?? '',
+              }
             : { reason: why.value };
     if (await act('/' + dialog.value, body)) dialog.value = null;
+    else if (dialog.value === 'approve') await load(); // it may have been refused because the review changed
+}
+
+const restNotes = ref('');
+async function askForRest(): Promise<void> {
+    if (request.value === null) return;
+    busy.value = true;
+    const answer = await door('POST', '/admin/privacy/erasures', {
+        customer_id: request.value.customer.id,
+        source: request.value.source,
+        scope: 'full',
+        notes: restNotes.value,
+    });
+    busy.value = false;
+    if (answer.ok) window.location.href = '/admin/privacy/erasures/' + String(answer.json.id);
+    else error.value = Object.values(fieldErrors(answer))[0] ?? String(answer.json.detail ?? '');
 }
 const annex = ref(props.language !== 'en');
 const report = (format: string): string => `${url}/report?format=${format}&annex=${+annex.value}`;
@@ -272,7 +301,9 @@ const report = (format: string): string => `${url}/report?format=${format}&annex
                     {{
                         holdStop
                             ? p('failed_hold')
-                            : p('failed_body', { reference: stopped?.reference ?? '?' })
+                            : ticketStop
+                              ? p('failed_ticket')
+                              : p('failed_body', { reference: stopped?.reference ?? '?' })
                     }}
                 </p>
                 <button
@@ -320,6 +351,35 @@ const report = (format: string): string => `${url}/report?format=${format}&annex
                         <StatusChip :status="s.status" :t="t" group="erasure.stage_state" />
                     </li>
                 </ul>
+            </section>
+
+            <section v-if="request.rest" class="au-card au-pad au-form" data-testid="erasure-rest">
+                <h4 class="au-title">{{ p('rest_title') }}</h4>
+                <p v-if="request.rest.held > 0">
+                    {{ p('rest_held', { count: number(request.rest.held) }) }}
+                </p>
+                <form v-else class="au-form" @submit.prevent="askForRest">
+                    <p>{{ p('rest_free', { count: number(request.rest.conversations) }) }}</p>
+                    <label class="au-field">
+                        <span>{{ p('rest_notes') }}</span>
+                        <textarea
+                            v-model="restNotes"
+                            rows="2"
+                            required
+                            minlength="5"
+                            maxlength="2000"
+                            data-testid="rest-notes"
+                        ></textarea>
+                    </label>
+                    <button
+                        type="submit"
+                        class="bo-btn au-start"
+                        :disabled="busy"
+                        data-testid="rest-send"
+                    >
+                        {{ p('rest_send') }}
+                    </button>
+                </form>
             </section>
 
             <section
@@ -422,7 +482,7 @@ const report = (format: string): string => `${url}/report?format=${format}&annex
                     {{ p('open_tickets') }}
                     <ul class="au-inline">
                         <li v-for="ticket in review.open_tickets" :key="ticket.id">
-                            <a :href="'/tickets/' + ticket.id">{{
+                            <a :href="'/inbox?ticket=' + ticket.id">{{
                                 p('open_ticket', { number: ticket.number })
                             }}</a>
                         </li>

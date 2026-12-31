@@ -21,13 +21,15 @@ return [
         'conversations', 'messages', 'message_revisions', 'message_drafts', 'message_dead_letters', 'legal_hold_messages', 'form_flow_checkpoints', 'widget_visitor_contexts', 'telegram_acquisitions',
         'tickets', 'ticket_list_items', 'ticket_handoff_packets', 'ticket_merge_snapshots', 'ai_ticket_summaries', 'ai_decisions', 'sms_messages', 'surveys', 'survey_responses',
         'automation_rule_executions', 'inbox_notifications', 'kb_feedback', 'subject_exports',
+        // Only an address in them: of a chat in three events and in the last-seen mark of a suspended company, and a whole message in a job that failed for good.
+        'events', 'outbox', 'tenant_cold_summaries', 'failed_jobs',
     ],
 
     'kept' => [
         'sms_optouts' => 'The number of somebody who said no. Without it the next SMS could go to them (decision D-9).',
         'audit_log' => 'Nobody can change an entry (N-13). What it says about an erased customer is masked wherever it is shown (EntryPresenter).',
         'audit_exports' => 'Packages of the log, deleted after three days; what is in them was masked when they were made.',
-        'erasure_requests' => 'The proof of the erasure. The numbers and addresses it searched by go with its last stage; those of a chat under a legal hold stay until a later erasure finishes it.',
+        'erasure_requests' => 'The proof of the erasure. The numbers and addresses that it searched by go with its last stage; those of a chat under a legal hold stay until a later erasure finishes it.',
         'erasure_stages' => 'Counts only: how many rows of each kind went.',
         'audit_holds' => 'The reason of a hold is written by the company\'s own officers and says why data may not go.',
     ],
@@ -35,9 +37,7 @@ return [
     'none' => [
         // Facts about how the team worked: ids, times, categories.
         'ticket_followers', 'ticket_message_anchors', 'ticket_bulk_jobs', 'ticket_bulk_job_items', 'routing_decisions', 'rescue_flags', 'sla_instances', 'sla_instance_stages', 'agent_assignment_stats', 'agent_statuses',
-        'inbox_read_markers', 'inbox_selection_tokens', 'inbox_saved_views', 'inbox_user_prefs', 'automation_webhook_deliveries', 'tenant_cold_summaries',
-        // Events carry identifiers only (EventCatalog, SEC-07).
-        'events', 'outbox',
+        'inbox_read_markers', 'inbox_selection_tokens', 'inbox_saved_views', 'inbox_user_prefs', 'automation_webhook_deliveries',
         // The audit log's own machinery.
         'audit_access_counts', 'audit_anchors', 'audit_chain', 'audit_chain_pending', 'audit_day_seals', 'audit_investigation_views', 'audit_investigations', 'audit_verifications',
         // The company: its people, settings, texts and channels.
@@ -51,6 +51,6 @@ return [
         'telegram_bots', 'telegram_business_connections', 'telegram_owner_phone_identities', 'telegram_flow_targets', 'telegram_menus', 'telegram_menu_versions', 'telegram_templates',
         'widgets', 'widget_config_versions', 'widget_health_counters', 'widget_beacon_samples',
         // The framework and lists that are the same for everybody.
-        'migrations', 'jobs', 'job_batches', 'failed_jobs', 'cache', 'cache_locks', 'ref_countries', 'ref_currencies', 'ref_languages', 'ref_timezones', 'ref_widget_bundles',
+        'migrations', 'jobs', 'job_batches', 'cache', 'cache_locks', 'ref_countries', 'ref_currencies', 'ref_languages', 'ref_timezones', 'ref_widget_bundles',
     ],
 ];

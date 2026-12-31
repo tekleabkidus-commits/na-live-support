@@ -18,22 +18,26 @@ use Illuminate\Support\Facades\DB;
  * It is written to be handed to the customer or a regulator, so it names no member of staff.
  * The seals are looked up when it is opened: the day of an erasure is sealed after it.
  *
- * @phpstan-type Report array{reference: string, customer: string, source: string, scope: string, profiles: int, conversations: int, requested_at: string, approved_at: string, started_at: string, completed_at: string, classes: list<array{class: string, before: int, after: int}>, kept: list<array{key: string, kind: string, count: int|null, text: string}>, hold: array{decided: bool, note: string, at: string, holds: int}|null, backups_expired_by: string, backup_days: int, entries: list<array{id: string, action: string, at: string, day: string, stage: string|null, seal?: string}>}
+ * @phpstan-import-type Plan from ErasureScope
+ *
+ * @phpstan-type Report array{reference: string, customer: string, source: string, scope: string, merged_scope: string|null, profiles: int, conversations: int, requested_at: string, approved_at: string, started_at: string, completed_at: string, classes: list<array{class: string, before: int, after: int}>, kept: list<array{key: string, kind: string, count: int|null, text: string}>, hold: array{decided: bool, note: string, at: string, holds: int}|null, backups_expired_by: string, backup_days: int, entries: list<array{id: string, action: string, at: string, day: string, stage: string|null, seal?: string}>}
  */
 final class ErasureReport
 {
     private const TIME = "to_char(%s AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')";
 
-    public function __construct(private readonly BackupExpiry $backups, private readonly SealStates $seals, private readonly TenantContext $context) {}
+    public function __construct(private readonly BackupExpiry $backups, private readonly SealStates $seals, private readonly ErasurePlanner $planner, private readonly TenantContext $context) {}
 
-    /** @return Report */
-    public function assemble(string $requestId): array
+    /**
+     * @param  Plan  $plan  as it was carried out, which can differ from what was reviewed: a hold that
+     *                      was decided about later keeps more
+     * @return Report
+     */
+    public function assemble(string $requestId, array $plan): array
     {
-        /** @var object{reference: string, customer_id: string, source: string, scope: string, review: string, hold_decision: string|null, requested_at: string, approved_at: string, started_at: string, completed_at: string} $row */
-        $row = DB::table('erasure_requests')->where('id', $requestId)->first(['reference', 'customer_id', 'source', 'scope', 'review', 'hold_decision', ...array_map(
+        /** @var object{reference: string, customer_id: string, source: string, scope: string, merged_scope: string|null, retained: string|null, hold_decision: string|null, requested_at: string, approved_at: string, started_at: string, completed_at: string} $row */
+        $row = DB::table('erasure_requests')->where('id', $requestId)->first(['reference', 'customer_id', 'source', 'scope', 'merged_scope', 'retained', 'hold_decision', ...array_map(
             static fn (string $as, string $sql) => DB::raw(sprintf(self::TIME, $sql)." AS {$as}"), ['requested_at', 'approved_at', 'started_at', 'completed_at'], ['requested_at', 'decided_at', 'started_at', 'clock_timestamp()'])]);
-        /** @var array{kept: list<array{key: string, kind: string, count: int|null, text: string}>, profiles: int, conversations: int} $review */
-        $review = json_decode($row->review, true);
 
         $classes = [];
         /** @var list<object{before_counts: string|null, after_counts: string|null}> $stages */
@@ -52,9 +56,9 @@ final class ErasureReport
 
         return [
             'reference' => $row->reference, 'customer' => 'C-'.strtoupper(substr($row->customer_id, -8)), 'source' => $row->source, 'scope' => $row->scope,
-            'profiles' => $review['profiles'], 'conversations' => $review['conversations'],
+            'merged_scope' => count($plan['customers']) === 1 && $row->merged_scope === 'record_only' ? 'record_only' : null, 'profiles' => count($plan['customers']), 'conversations' => count($plan['conversations']),
             'requested_at' => $row->requested_at, 'approved_at' => $row->approved_at, 'started_at' => $row->started_at, 'completed_at' => $row->completed_at,
-            'classes' => array_values($classes), 'kept' => $review['kept'],
+            'classes' => array_values($classes), 'kept' => $this->planner->kept($plan, $row->retained),
             'hold' => $hold === null ? null : ['decided' => true, 'note' => $hold['note'] ?? '', 'at' => $hold['at'] ?? '', 'holds' => count($hold['holds'] ?? [])],
             'backups_expired_by' => $this->backups->fullyExpiredBy(CarbonImmutable::parse($row->completed_at))->toDateString(), 'backup_days' => $this->backups->days(),
             'entries' => [], // read when it is opened, with their seals
@@ -111,7 +115,7 @@ final class ErasureReport
         $phrases = (array) __('audit_actions');
         $facts = [
             [$t('company'), $company], [$t('customer'), $report['customer']], [$t('source'), (string) __('privacy.source.'.$report['source'])],
-            [$t('scope'), (string) __('privacy.scope.'.$report['scope'])], [$t('requested'), self::time($report['requested_at'])], [$t('approved'), self::time($report['approved_at']).' · '.$t('second_person')],
+            [$t('scope'), (string) __('privacy.scope.'.($report['merged_scope'] ?? $report['scope']))], [$t('requested'), self::time($report['requested_at'])], [$t('approved'), self::time($report['approved_at']).' · '.$t('second_person')],
             [$t('finished'), self::time($report['completed_at'])],
         ];
         $html = '<p>'.e($t('lead')).'</p>'.PdfDocument::table([$t('what'), $t('value')], $facts);

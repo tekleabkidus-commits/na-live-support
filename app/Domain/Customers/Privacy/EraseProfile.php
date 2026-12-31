@@ -29,7 +29,7 @@ final class EraseProfile extends TableErasure
             return [];
         }
         $of = $scope->customers('x.customer_id');
-        $visitors = array_map(static fn (array $chat): string => 'w:'.$chat['chat'], $scope->chatsOf(WebchatAdapter::CHANNEL));
+        $visitors = array_map(static fn (array $chat): string => 'w:'.$chat['chat'], ErasureScope::on(WebchatAdapter::CHANNEL, $scope->addresses()));
 
         return [
             new TableStep('notes', 'customer_notes', $of),

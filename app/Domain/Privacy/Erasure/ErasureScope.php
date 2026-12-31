@@ -14,7 +14,8 @@ use InvalidArgumentException;
  * Every condition it gives begins with the company: erasing runs on the connection that sees all
  * companies, because the application's own role may not delete.
  *
- * @phpstan-type Plan array{customers: list<string>, conversations: list<string>, held: list<string>, full: bool, before: string|null, label: string, phones?: list<string>, chats?: list<array{channel: string, ref: string, chat: string}>}
+ * @phpstan-type Chat array{channel: string, ref: string, chat: string, held: bool}
+ * @phpstan-type Plan array{customers: list<string>, conversations: list<string>, held: list<string>, full: bool, before: string|null, label: string, phones?: list<string>, chats?: list<Chat>}
  */
 final readonly class ErasureScope
 {
@@ -60,10 +61,23 @@ final readonly class ErasureScope
     {
         $of = $this->conversations('st.conversation_id');
         if ($this->full()) {
-            $of .= " OR ({$this->customers('st.customer_id')} AND NOT {$this->heldConversations('st.conversation_id')})";
+            $of .= " OR ({$this->customers('st.customer_id')} AND {$this->notHeld('st.conversation_id')})";
         }
 
-        return "{$column} IN (SELECT st.id FROM tickets st WHERE {$this->tenant('st')} AND ({$of}))";
+        return "{$column} IN (SELECT st.id FROM tickets st WHERE {$this->tenant('st')} AND ({$of}) AND {$this->until('st.created_at')})";
+    }
+
+    /**
+     * Not evidence of a legal hold. A row that carries the customer's id as well as its chat or
+     * ticket must be asked this before it goes with the customer.
+     */
+    public function notHeld(string $conversation, ?string $ticket = null): string
+    {
+        if ($this->plan['held'] === []) {
+            return 'TRUE';
+        }
+
+        return "({$this->heldConversations($conversation)}) IS NOT TRUE".($ticket === null ? '' : " AND NOT EXISTS (SELECT 1 FROM tickets ht WHERE ht.id = {$ticket} AND {$this->tenant('ht')} AND {$this->heldConversations('ht.conversation_id')})");
     }
 
     /** With some conversations of a customer who goes on writing, only what was there when it was approved. */
@@ -78,20 +92,27 @@ final readonly class ErasureScope
         return $this->plan['phones'] ?? [];
     }
 
-    /** @return list<array{channel: string, ref: string, chat: string}> */
-    public function chats(): array
+    /** @return list<Chat> every address the person wrote from */
+    public function addresses(): array
     {
         return $this->plan['chats'] ?? [];
     }
 
-    /**
-     * The chats on one family of channels ('telegram' also gives its variants).
-     *
-     * @return list<array{channel: string, ref: string, chat: string}>
-     */
-    public function chatsOf(string $channel): array
+    /** @return list<Chat> the chats whose contents go: not those under a legal hold */
+    public function chats(): array
     {
-        return array_values(array_filter($this->chats(), static fn (array $chat): bool => str_starts_with($chat['channel'], $channel)));
+        return array_values(array_filter($this->addresses(), static fn (array $chat): bool => ! $chat['held']));
+    }
+
+    /**
+     * Of these chats, the ones on one family of channels ('telegram' also gives its variants).
+     *
+     * @param  list<Chat>  $chats
+     * @return list<Chat>
+     */
+    public static function on(string $channel, array $chats): array
+    {
+        return array_values(array_filter($chats, static fn (array $chat): bool => str_starts_with($chat['channel'], $channel)));
     }
 
     public function text(string $value): string

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Customers\Merge;
 
+use App\Domain\Privacy\Erasure\ErasureRequests;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -59,6 +60,10 @@ final class MergePlan
 
         if (($survivor->erased_at ?? $merged->erased_at ?? null) !== null) {
             throw new InvalidArgumentException('an erased customer cannot take part in a merge (Doc 17 FR-15)');
+        }
+        // Asked under the merge's locks too: an approval waits for them, or is seen here (EC-10).
+        if (ErasureRequests::stateOf($survivorId) !== null || ErasureRequests::stateOf($mergedId) !== null) {
+            throw new InvalidArgumentException('the data of this customer is being erased, so it cannot be merged (Doc 17 EC-10)');
         }
 
         /** @var list<string> $conversations */

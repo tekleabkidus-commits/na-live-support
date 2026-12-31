@@ -12,6 +12,7 @@ use App\Support\Audit\AuditLogger;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -119,15 +120,20 @@ final class ErasureRequests
         });
     }
 
-    public function approve(User $by, string $id, ?string $note): void
+    /** @param  string  $seen  the digest of the review that this person had before them */
+    public function approve(User $by, string $id, ?string $note, string $seen): void
     {
-        DB::transaction(function () use ($by, $id, $note): void {
+        DB::transaction(function () use ($by, $id, $note, $seen): void {
             $row = $this->locked($id, ['requested']);
             if ($row->requested_by === $by->identifier()) {
                 throw ErasureRefused::because('own_request');
             }
-            DB::table('customers')->where('id', $row->customer_id)->lockForUpdate()->value('id');
+            // A merge or an export of any of these profiles waits, or has happened and is seen.
+            DB::table('customers')->whereIn('id', $this->planner->family($row->customer_id)['members'])->orderBy('id')->lockForUpdate()->pluck('id');
             $plan = $this->planner->plan($row);
+            if (! hash_equals($this->planner->digest($row, $plan), $seen)) {
+                throw ErasureRefused::because('changed_since');
+            }
             if ($this->needsMergedScope($row)) {
                 throw ErasureRefused::because('merged_scope_missing');
             }
@@ -183,12 +189,14 @@ final class ErasureRequests
             $row = $this->locked($id, ['failed']);
             /** @var Plan $plan */
             $plan = json_decode(is_string($stored = DB::table('erasure_requests')->where('id', $id)->value('plan')) ? $stored : '{}', true);
+            // What has come since the first try goes as well, and a hold that was decided about stays out.
+            $plan = $this->planner->refresh($row, $plan);
             if (ErasurePlanner::undecided($this->planner->holds($plan), $row->hold_decision) !== []) {
                 throw ErasureRefused::because('hold_undecided');
             }
-            // A hold that was decided about since the first try narrows what goes.
-            $now = $this->planner->plan($row);
-            $plan = ['conversations' => array_values(array_diff($plan['conversations'], $now['held'])), 'held' => array_values(array_unique([...$plan['held'], ...$now['held']]))] + $plan;
+            if ($this->planner->openTickets($plan) !== []) {
+                throw ErasureRefused::because('open_tickets');
+            }
             $stage = DB::table('erasure_stages')->where('erasure_request_id', $id)->where('status', 'failed')->value('stage');
             DB::table('erasure_stages')->where('erasure_request_id', $id)->where('status', 'failed')->update(['status' => 'waiting', 'attempts' => 0, 'error_reference' => null]);
             DB::table('erasure_requests')->where('id', $id)->update(['status' => 'running', 'progress_at' => DB::raw('now()'), 'plan' => json_encode($plan, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), 'hold_decision' => $this->withAddresses($row->hold_decision, $plan)]);
@@ -216,7 +224,13 @@ final class ErasureRequests
     /** @param Row|Request $row */
     public function needsMergedScope(object $row): bool
     {
-        return $row->scope === 'full' && $row->merged_scope === null && count($this->planner->family($row->customer_id)['members']) > 1;
+        if ($row->scope !== 'full' || $row->merged_scope !== null) {
+            return false;
+        }
+        // The profile that the others went into always means the whole person: there is nothing to choose.
+        $family = $this->planner->family($row->customer_id);
+
+        return count($family['members']) > 1 && $family['survivor'] !== $row->customer_id;
     }
 
     /** EC-10: an erasure that has been decided stands above everything else that is asked about the customer. */
@@ -226,7 +240,9 @@ final class ErasureRequests
             return 'erased';
         }
 
-        return DB::table('erasure_requests')->where('customer_id', $customerId)->whereIn('status', self::UNDER_WAY)->exists() ? 'running' : null;
+        // Also under the number of another profile of the same person.
+        return DB::table('erasure_requests')->whereIn('status', self::UNDER_WAY)
+            ->where(static fn (Builder $q): Builder => $q->where('customer_id', $customerId)->orWhereRaw("(scope = 'full' AND plan->'customers' @> ?::jsonb)", [json_encode([$customerId])]))->exists() ? 'running' : null;
     }
 
     /**

@@ -34,6 +34,16 @@ it('FR-04: a masked value is what is stored; an identity value is the change its
     expect(json_decode($linked->payload, true)['value'])->toBe('+251900001234')->and($linked->visibility)->toBe('high');
 });
 
+it('BR-07/FR-15: of an erased customer the log shows what was done, not one word about the person, whatever the company calls its fields', function (): void {
+    [$tenant, $reader] = auditReader(['audit.view']);
+    $customer = enforcedCustomer($tenant->identifier(), '2026-01-01T00:00:00Z');
+    auditEntry('customer.fields_changed', ['old' => ['player_id' => 'Zerubabel-77'], 'new' => ['player_id' => 'Zerubabel-78', 'birth_date' => '1990-02-03']], entityId: $customer, entity: 'customer');
+    $said = fn (): string => auditDoor($tenant, $reader, 'GET', 'audit/entries?object='.$customer)->getContent();
+    expect($said())->toContain('Zerubabel-77')->toContain('1990-02-03');
+    DB::table('customers')->where('id', $customer)->update(['erased_at' => now()]);
+    expect($said())->toContain('player_id')->not->toContain('Zerubabel')->not->toContain('1990-02-03');
+});
+
 it('FR-04: linking and unlinking an account say which one', function (): void {
     bindTenant($tenant = createTenant());
     $sara = User::factory()->create();

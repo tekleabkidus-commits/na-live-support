@@ -28,17 +28,19 @@ final class CollectProfile implements SubjectCollector
 
     public function rows(Subject $subject): iterable
     {
-        /** @var iterable<object{display_name: string|null, username: string|null, phone: string|null, language: string|null, language_source: string|null, country: string|null, country_source: string|null, tags: string, blocked: bool, blocked_reason: string|null, created_source: string, since: string|null}> $rows */
-        $rows = DB::table('customers')->whereIn('id', $subject->customers)->orderByRaw('id <> ?', [$subject->customerId])->get(['display_name', 'username', 'phone', 'language', 'language_source', 'country', 'country_source', 'tags', 'blocked', 'blocked_reason', 'created_source', DB::raw('created_at::text AS since')]);
+        /** @var iterable<object{display_name: string|null, username: string|null, phone: string|null, language: string|null, language_source: string|null, country: string|null, country_source: string|null, blocked: bool, created_source: string, since: string|null}> $rows */
+        $rows = DB::table('customers')->whereIn('id', $subject->customers)->orderByRaw('id <> ?', [$subject->customerId])->get(['display_name', 'username', 'phone', 'language', 'language_source', 'country', 'country_source', 'blocked', 'created_source', DB::raw('created_at::text AS since')]);
         foreach ($rows as $row) {
-            foreach (['display_name' => null, 'username' => null, 'phone' => null, 'language' => 'language_source', 'country' => 'country_source', 'tags' => null] as $field => $source) {
+            foreach (['display_name' => null, 'username' => null, 'phone' => null, 'language' => 'language_source', 'country' => 'country_source'] as $field => $source) {
                 $value = $row->{$field};
-                if ($value !== null && $value !== '{}') {
+                if ($value !== null) {
                     yield ['field' => $field, 'value' => $value, 'source' => $source === null ? $row->created_source : $row->{$source}, 'since' => $row->since];
                 }
             }
+            // That they are blocked, yes. The labels and the reason are words of the staff for each
+            // other, like the notes, and can tell of a responsible-gaming case.
             if ($row->blocked) {
-                yield ['field' => 'blocked', 'value' => $row->blocked_reason ?? '', 'source' => 'staff', 'since' => null];
+                yield ['field' => 'blocked', 'value' => (string) __('privacy.package.yes'), 'source' => 'staff', 'since' => null];
             }
         }
         /** @var iterable<object{type: string, value: string, source: string, metadata: string, since: string|null}> $rows */

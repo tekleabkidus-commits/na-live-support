@@ -27,6 +27,9 @@ final class EntryPresenter
     /** Fields of a payload that hold a person's own words or data. */
     private const PERSONAL = ['subject', 'display_name', 'username', 'phone', 'email', 'value', 'name', 'language', 'country', 'tags', 'note', 'comment', 'answer'];
 
+    /** Fields of an entry about a profile that say what was done and nothing about the person. */
+    private const HARMLESS = ['type', 'source', 'moved_conversations', 'moved_tickets', 'reference', 'scope'];
+
     /**
      * @param  list<Row>  $rows
      * @return list<Entry>
@@ -72,7 +75,9 @@ final class EntryPresenter
             $erased = $erased || isset($customers['erased'][$object['id']]);
         }
         $secret = $erased ? [...self::PERSONAL, ...AuditMatrix::identityFields($row->action_key)] : [];
-        $show = static function (string $field, mixed $value) use ($secret, $names): ?string {
+        // A company names its own profile fields, so in an entry about the profile nothing is known to be harmless but this.
+        $ownFields = $erased && AuditMatrix::module($row->action_key) === 'customer';
+        $show = static function (string $field, mixed $value) use ($secret, $names, $ownFields): ?string {
             if ($value === null) {
                 return null;
             }
@@ -82,7 +87,9 @@ final class EntryPresenter
                 default => (string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             };
 
-            return in_array(Str::afterLast($field, '.'), $secret, true) && $text !== '' ? PayloadMasker::MASK : $text;
+            $harmless = is_bool($value) || is_string($value) && Str::isUuid($value) || in_array($field, self::HARMLESS, true);
+
+            return $text !== '' && (in_array(Str::afterLast($field, '.'), $secret, true) || $ownFields && ! $harmless) ? PayloadMasker::MASK : $text;
         };
 
         $changes = [];

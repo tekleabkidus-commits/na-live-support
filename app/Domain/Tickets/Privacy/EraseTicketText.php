@@ -24,6 +24,9 @@ final class EraseTicketText extends TableErasure
     {
         $ticket = $scope->tickets('x.ticket_id');
         $name = $scope->text($scope->plan['label']);
+        // Tags are free text. One that also stands on somebody else's ticket is a category and stays for
+        // the statistics; one that only this customer's tickets have can be about the person.
+        $shared = static fn (string $tag): string => "EXISTS (SELECT 1 FROM tickets o WHERE {$scope->tenant('o')} AND o.tags @> ARRAY[{$tag}]::text[] AND NOT {$scope->tickets('o.id')})";
 
         return [
             new TableStep('ticket_summaries', 'ai_ticket_summaries', $ticket),
@@ -31,6 +34,9 @@ final class EraseTicketText extends TableErasure
             new TableStep('ticket_texts', 'ticket_merge_snapshots', $scope->tickets('x.source_ticket_id').' OR '.$scope->tickets('x.target_ticket_id')),
             new TableStep('ticket_texts', 'tickets', "{$scope->tickets('x.id')} AND (x.subject IS NOT NULL OR x.form_data IS NOT NULL OR jsonb_exists(x.escalation, 'reason'))",
                 "subject = NULL, subject_source = NULL, form_data = NULL, escalation = y.escalation - 'reason'"),
+            new TableStep('ticket_tags', 'tickets', "{$scope->tickets('x.id')} AND EXISTS (SELECT 1 FROM unnest(x.tags) g WHERE NOT {$shared('g')})", "tags = ARRAY(SELECT g FROM unnest(y.tags) g WHERE {$shared('g')})"),
+            new TableStep('ticket_tags', 'ticket_list_items', "{$ticket} AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(x.tags) g WHERE NOT {$shared('g')})",
+                "tags = (SELECT coalesce(jsonb_agg(g), '[]') FROM jsonb_array_elements_text(y.tags) g WHERE {$shared('g')})", 'ticket_id'),
             $scope->full()
                 ? new TableStep('ticket_texts', 'ticket_list_items', "{$ticket} AND (x.subject IS NOT NULL OR x.snippet IS NOT NULL OR x.customer_display_name IS DISTINCT FROM {$name})", "subject = NULL, snippet = NULL, customer_display_name = {$name}", 'ticket_id')
                 : new TableStep('ticket_texts', 'ticket_list_items', "{$ticket} AND (x.subject IS NOT NULL OR x.snippet IS NOT NULL)", 'subject = NULL, snippet = NULL', 'ticket_id'),

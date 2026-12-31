@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Privacy;
 
+use App\Domain\Audit\Holds\HoldMatcher;
 use App\Domain\Customers\Access\ScopedCustomer;
 use App\Domain\Privacy\Erasure\BackupExpiry;
 use App\Domain\Privacy\Erasure\ErasurePlanner;
@@ -86,6 +87,7 @@ final class ErasuresController
         } elseif ($row->review !== null) {
             $answer['review'] = json_decode($row->review, true);
         }
+        $answer['rest'] = $row->status === 'completed' ? $this->rest($id) : null;
         if ($row->report !== null) {
             /** @var Report $report */
             $report = json_decode($row->report, true);
@@ -123,9 +125,9 @@ final class ErasuresController
     public function approve(Request $request, string $id): JsonResponse
     {
         $this->visible($this->user($request), $id);
-        /** @var array{reference: string, note?: string|null} $input */
-        $input = $request->validate(['reference' => ['required', 'string', 'in:'.$this->requests->find($id)->reference], 'note' => ['nullable', 'string', 'max:2000']], ['reference.in' => __('privacy.error.reference')]);
-        $this->requests->approve($this->user($request), $id, $input['note'] ?? null);
+        /** @var array{reference: string, note?: string|null, review: string} $input */
+        $input = $request->validate(['reference' => ['required', 'string', 'in:'.$this->requests->find($id)->reference], 'note' => ['nullable', 'string', 'max:2000'], 'review' => ['required', 'string', 'size:64']], ['reference.in' => __('privacy.error.reference')]);
+        $this->requests->approve($this->user($request), $id, $input['note'] ?? null, $input['review']);
 
         return new JsonResponse(['status' => 'approved'], 202);
     }
@@ -180,6 +182,28 @@ final class ErasuresController
     }
 
     /**
+     * What an erasure left out for a legal hold, and whether it can go now (EC-05): the picker does
+     * not find an erased customer any more, so the finished request is where the rest is asked for.
+     *
+     * @return array{conversations: int, held: int}|null
+     */
+    private function rest(string $id): ?array
+    {
+        /** @var object{customer_id: string, held: string}|null $row */
+        $row = DB::table('erasure_requests')->where('id', $id)->where('scope', 'full')->first(['customer_id', DB::raw("coalesce(plan->'held', '[]')::text AS held")]);
+        /** @var list<string> $ids */
+        $ids = $row === null ? [] : json_decode($row->held, true);
+        if ($ids === [] || DB::table('erasure_requests')->where('customer_id', $row?->customer_id)->whereIn('status', ErasureRequests::OPEN)->exists()) {
+            return null;
+        }
+        /** @var object{conversations: int, held: int} $counts */
+        $counts = DB::selectOne('SELECT count(*) AS conversations, count(*) FILTER (WHERE '.HoldMatcher::conversation('c').') AS held FROM conversations c
+            WHERE c.id = ANY(?::uuid[]) AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id UNION ALL SELECT 1 FROM legal_hold_messages k WHERE k.conversation_id = c.id)', ['{'.implode(',', $ids).'}']);
+
+        return $counts->conversations === 0 ? null : ['conversations' => $counts->conversations, 'held' => $counts->held];
+    }
+
+    /**
      * @param  Row  $row
      * @return array<string, mixed>
      */
@@ -190,6 +214,7 @@ final class ErasuresController
         $holds = $this->planner->holds($plan);
 
         return [
+            'digest' => $this->planner->digest($row, $plan),
             'counts' => $this->planner->counts($plan), 'kept' => $this->planner->kept($plan, $row->retained), 'open_tickets' => $this->planner->openTickets($plan),
             'holds' => $holds, 'undecided' => count(ErasurePlanner::undecided($holds, $row->hold_decision)), 'profiles' => count($plan['customers']), 'conversations' => count($plan['conversations']),
             'needs_merged_scope' => $this->requests->needsMergedScope($row), 'can_choose_merged' => $row->scope === 'full' && $family['survivor'] !== $row->customer_id, 'family' => count($family['members']),

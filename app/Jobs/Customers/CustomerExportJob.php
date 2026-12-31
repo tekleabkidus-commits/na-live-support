@@ -108,7 +108,7 @@ final class CustomerExportJob implements ShouldQueue
             return; // no artifact, no URL — the refusal is the outcome
         }
         if (ErasureRequests::stateOf($this->customerId) !== null) {
-            $this->refuse('erased'); // EC-10
+            $this->withdraw(); // EC-10
 
             return;
         }
@@ -136,6 +136,8 @@ final class CustomerExportJob implements ShouldQueue
             if (config()->boolean('customers.export_chaos_kill', false)) {
                 throw new RuntimeException('export chaos kill (FS-05 drill)');
             }
+            // The row names the file before it exists: a run that dies in between leaves none that nobody finds.
+            $this->row(['storage_key' => self::storageKey($this->tenantId, $this->exportId)]);
             $file = fopen($built['path'], 'rb');
             if ($file === false || ! Storage::disk(config()->string('media.disk'))->put(self::storageKey($this->tenantId, $this->exportId), $file)) {
                 throw new RuntimeException('the package could not be stored');
@@ -151,7 +153,13 @@ final class CustomerExportJob implements ShouldQueue
         foreach (CollectFiles::all($subject) as $f) {
             $files[] = ['name' => $f['name'], 'key' => $f['key'], 'bytes' => $f['bytes']];
         }
-        DB::transaction(function () use ($built, $files): void {
+        $ready = DB::transaction(function () use ($subject, $built, $files): bool {
+            // Again, and with the profiles locked: an erasure that was approved during the build is seen
+            // here, and one that is being approved now waits and finds the finished package.
+            DB::table('customers')->whereIn('id', $subject->customers)->orderBy('id')->sharedLock()->pluck('id');
+            if (ErasureRequests::stateOf($this->customerId) !== null) {
+                return false;
+            }
             $this->row([
                 'status' => 'ready', 'stage' => null, 'storage_key' => self::storageKey($this->tenantId, $this->exportId), 'counts' => json_encode($built['counts'], JSON_THROW_ON_ERROR), 'media' => json_encode($files, JSON_THROW_ON_ERROR),
                 'manifest' => json_encode($built['manifest'] + ['sha256' => $built['manifest_sha256']], JSON_THROW_ON_ERROR), 'finished_at' => DB::raw('now()'), 'expires_at' => CarbonImmutable::now('UTC')->addHours(config()->integer('audit.exports.expire_hours')),
@@ -159,15 +167,38 @@ final class CustomerExportJob implements ShouldQueue
             $audit = app(AuditLogger::class);
             $audit->record('customer.exported', 'customer', $this->customerId, AuditActor::Staff, ['export_id' => $this->exportId], actorId: $this->requesterId);
             $audit->record('subject_export.generated', 'subject_export', $this->exportId, AuditActor::Staff, ['export_id' => $this->exportId, 'counts' => $built['counts'], 'manifest_sha256' => $built['manifest_sha256'], 'customer_id' => $this->customerId], actorId: $this->requesterId);
+
+            return true;
         });
+        if (! $ready) {
+            $this->withdraw();
+
+            return;
+        }
         app(RealtimePusher::class)->toUser($this->requesterId, 'customer.export.ready', ['export_id' => $this->exportId]);
     }
 
     public function failed(?Throwable $e): void
     {
         $reference = 'E-'.strtoupper(Str::random(8));
-        $this->withinTenant($this->tenantId, fn () => $this->refuse($reference));
+        $this->withinTenant($this->tenantId, function () use ($reference): void {
+            $this->removeFile();
+            $this->refuse($reference);
+        });
         logger()->error('a customer export failed', ['metric' => 'privacy.subject_export_failed', 'export_id' => $this->exportId, 'reference' => $reference, 'exception' => $e === null ? null : $e::class, 'error' => $e?->getMessage()]);
+    }
+
+    /** EC-10: what is being erased is not copied; a copy that is already there goes. */
+    private function withdraw(): void
+    {
+        $this->removeFile();
+        $this->refuse('erased');
+    }
+
+    private function removeFile(): void
+    {
+        Storage::disk(config()->string('media.disk'))->delete(self::storageKey($this->tenantId, $this->exportId));
+        $this->row(['storage_key' => null]);
     }
 
     private function refuse(string $reference): void

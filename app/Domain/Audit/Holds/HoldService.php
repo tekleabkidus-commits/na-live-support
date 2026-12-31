@@ -22,6 +22,9 @@ use Illuminate\Validation\ValidationException;
  */
 final class HoldService
 {
+    /** A new hold and a deletion of the same company never pass each other ('hold'). */
+    public const LOCKS = 0x686F6C64;
+
     /** A count above this comes from the planner's estimate first (Doc 17 section 12: at most 2 s). */
     private const EXACT_UP_TO = 200_000;
 
@@ -33,6 +36,7 @@ final class HoldService
         $id = (string) Str::uuid7();
 
         return DB::transaction(function () use ($by, $scope, $reason, $id): string {
+            DB::select('SELECT pg_advisory_xact_lock(?, hashtext(?))', [self::LOCKS, $this->context->tenantId()]);
             $label = ($scope['object_id'] ?? null) === null ? null : DB::scalar('SELECT object_label FROM audit_log WHERE entity = ? AND entity_id = ? AND object_label IS NOT NULL ORDER BY occurred_at DESC LIMIT 1', [$scope['object_type'] ?? null, $scope['object_id']]);
             DB::table('audit_holds')->insert([
                 'id' => $id, 'tenant_id' => $this->context->tenantId(), 'scope' => $scope['scope'],

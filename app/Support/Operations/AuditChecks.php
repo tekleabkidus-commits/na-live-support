@@ -8,7 +8,7 @@ use App\Support\Tenancy\PlatformActor;
 use App\Support\Tenancy\PlatformConnection;
 use Illuminate\Support\Facades\DB;
 
-/** Is the audit log whole, linked and sealed? (Doc 17 FS-01, FS-02, FS-04, NFR-02; Doc 18 FR-20.) Reads only. */
+/** Is the audit log whole, linked and sealed, and does no approved erasure stand still? (Doc 17 FS-01 to FS-04, NFR-02; Doc 18 FR-20.) Reads only. */
 final class AuditChecks
 {
     /** @return list<Check> */
@@ -17,6 +17,7 @@ final class AuditChecks
         return [
             new Check('audit log proof', $this->proof(...), 'Could not read the checks of the audit log.'),
             new Check('audit log seals', $this->seals(...), 'Could not read the seals of the audit log.'),
+            new Check('erasures', $this->erasures(...), 'Could not read the erasure requests.'),
         ];
     }
 
@@ -40,6 +41,26 @@ final class AuditChecks
         }
 
         return $row->checked === null ? 'not checked yet; the first check is tonight' : 'the last checks found no change';
+    }
+
+    /** FS-03: an erasure that stopped half way is a duty that nobody fulfils until a person goes on with it. */
+    private function erasures(): string
+    {
+        /** @var object{stopped: int, silent: int, latest: int|null} $row */
+        $row = $this->row("
+            SELECT count(*) FILTER (WHERE status = 'failed') AS stopped, count(*) FILTER (WHERE status IN ('approved', 'running') AND progress_at < now() - interval '1 hour') AS silent,
+                   extract(epoch FROM max(progress_at))::int AS latest
+              FROM erasure_requests WHERE status IN ('approved', 'running', 'failed')");
+        if ($row->stopped + $row->silent > 0) {
+            $all = $row->stopped + $row->silent;
+            throw Finding::problem(
+                "{$all} approved erasure(s) of customer data stopped before the end. Open Backoffice, Privacy requests: the page of the request says why and has the button to go on.",
+                $row->latest ?? 0,
+                "የጸደቀ {$all} የደንበኛ መረጃ ስረዛ ሳይጨርስ ቆሟል። በቢሮ ገጹ \"የግላዊነት ጥያቄዎች\" ይክፈቱ፦ የጥያቄው ገጽ ምክንያቱን ይናገራል፣ ለመቀጠልም ቁልፍ አለው።",
+            );
+        }
+
+        return 'none stands still';
     }
 
     private function seals(): string

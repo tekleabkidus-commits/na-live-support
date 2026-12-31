@@ -31,7 +31,7 @@ final class EraseSmsLog extends TableErasure
         }
 
         return [
-            new TableStep('sms', 'sms_messages', '('.implode(' OR ', $whose).") AND x.phone <> 'erased' AND {$scope->until('x.created_at')}", "phone = 'erased', rendered_body = NULL, raw_dlrs = '[]', guard_log = '[]', attempts = '[]', provider_id = NULL,
+            new TableStep('sms', 'sms_messages', '('.implode(' OR ', $whose).") AND {$scope->notHeld('x.conversation_id', 'x.ticket_id')} AND x.phone <> 'erased' AND {$scope->until('x.created_at')}", "phone = 'erased', rendered_body = NULL, raw_dlrs = '[]', guard_log = '[]', attempts = '[]', provider_id = NULL,
                 skip_reason = CASE WHEN y.state IN ('queued', 'held') THEN 'no_phone' ELSE y.skip_reason END, state = CASE WHEN y.state IN ('queued', 'held') THEN 'skipped' ELSE y.state END"),
         ];
     }

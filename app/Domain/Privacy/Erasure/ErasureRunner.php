@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Privacy\Erasure;
 
+use App\Domain\Audit\Holds\HoldMatcher;
+use App\Domain\Audit\Holds\HoldService;
 use App\Jobs\Inbox\IndexSearchDocuments;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -29,7 +31,7 @@ use Throwable;
  *
  * @phpstan-import-type Plan from ErasureScope
  *
- * @phpstan-type Run object{id: string, customer_id: string, reference: string, source: string, scope: string, status: string, hold_decision: string|null, plan: string, review: string}
+ * @phpstan-type Run object{id: string, customer_id: string, reference: string, source: string, scope: string, conversation_ids: string|null, merged_scope: string|null, retained: string|null, status: string, hold_decision: string|null}
  * @phpstan-type Stage object{id: string, stage: string, status: string, erased: int, attempts: int, before_counts: string|null}
  */
 final class ErasureRunner
@@ -79,11 +81,8 @@ final class ErasureRunner
         if ($run === null) {
             return null;
         }
-        /** @var Plan $plan */
-        $plan = json_decode($run->plan, true);
-
-        // EC-03, EC-05: a hold that was made after the approval stops it, however far it is.
-        $stopped = $this->withinTenant($tenantId, fn (): bool => ErasurePlanner::undecided($this->planner->holds($plan), $run->hold_decision) !== []);
+        // What has come since the last slice belongs to it: a chat that began a moment ago, for one.
+        [$plan, $obstacle] = $this->withinTenant($tenantId, fn (): array => $this->current($run));
         $hooks = $this->hooks->all();
         /** @var list<Stage> $stages */
         $stages = $this->withinTenant($tenantId, static fn (): array => DB::table('erasure_stages')->where('erasure_request_id', $requestId)->orderBy('position')->get(['id', 'stage', 'status', 'erased', 'attempts', 'before_counts'])->all());
@@ -92,8 +91,8 @@ final class ErasureRunner
                 continue;
             }
             try {
-                if ($stopped) {
-                    throw new HoldAppeared;
+                if ($obstacle !== null) {
+                    throw new ErasureStopped($obstacle);
                 }
                 $finished = $stage->stage === ErasureHooks::VERIFICATION
                     ? $this->verify($tenantId, $run, $stage, $plan, $hooks, $until)
@@ -105,9 +104,42 @@ final class ErasureRunner
                 return $this->failed($tenantId, $run, $stage, $e);
             }
         }
+        /** @var Plan $plan the last count may have brought it up to date */
+        $plan = json_decode($this->withinTenant($tenantId, fn (): string => $this->plan($run->id)), true);
         $this->withinTenant($tenantId, fn () => $this->finish($tenantId, $run, $plan));
 
         return null;
+    }
+
+    /**
+     * The plan as it is now, and what a person has to settle before it can go on: a hold that was
+     * made after the approval (EC-03, EC-05), or a ticket that was opened after it (FR-16).
+     *
+     * @param  Run  $run
+     * @return array{0: Plan, 1: string|null}
+     */
+    private function current(object $run): array
+    {
+        /** @var Plan $before */
+        $before = json_decode($this->plan($run->id), true);
+        $plan = $this->planner->refresh($run, $before);
+        if (ErasurePlanner::undecided($this->planner->holds($plan), $run->hold_decision) !== []) {
+            return [$before, ErasureStopped::HOLD];
+        }
+        ksort($plan);
+        ksort($before);
+        if ($plan !== $before) {
+            DB::table('erasure_requests')->where('id', $run->id)->update(['plan' => self::json($plan)]);
+        }
+
+        return [$plan, $this->planner->openTickets($plan) === [] ? null : ErasureStopped::TICKET];
+    }
+
+    private function plan(string $requestId): string
+    {
+        $plan = DB::table('erasure_requests')->where('id', $requestId)->value('plan');
+
+        return is_string($plan) ? $plan : throw new RuntimeException('an approved erasure has a plan.');
     }
 
     /** @return Run|null */
@@ -115,7 +147,7 @@ final class ErasureRunner
     {
         return DB::transaction(function () use ($tenantId, $requestId): ?object {
             /** @var Run|null $run */
-            $run = DB::table('erasure_requests')->where('id', $requestId)->whereIn('status', ['approved', 'running'])->lockForUpdate()->first(['id', 'customer_id', 'reference', 'source', 'scope', 'status', 'hold_decision', 'plan', 'review']);
+            $run = DB::table('erasure_requests')->where('id', $requestId)->whereIn('status', ['approved', 'running'])->lockForUpdate()->first(['id', 'customer_id', 'reference', 'source', 'scope', 'conversation_ids', 'merged_scope', 'retained', 'status', 'hold_decision']);
             if ($run !== null && $run->status === 'approved') {
                 foreach ([...array_keys($this->hooks->all()), ErasureHooks::VERIFICATION] as $position => $stage) {
                     DB::table('erasure_stages')->insertOrIgnore(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'erasure_request_id' => $requestId, 'stage' => $stage, 'position' => $position]);
@@ -168,6 +200,8 @@ final class ErasureRunner
      */
     private function verify(string $tenantId, object $run, object $stage, array $plan, array $hooks, float $until): bool
     {
+        // The profile is a tombstone by now, so no chat can join it any more. The last look for one.
+        [$plan] = $this->withinTenant($tenantId, fn (): array => $this->current($run));
         $left = [];
         foreach ($hooks as $hook) {
             if (array_sum($this->through($tenantId, $plan, $hook, $hook->count(...))) === 0) {
@@ -227,15 +261,15 @@ final class ErasureRunner
      */
     private function failed(string $tenantId, object $run, object $stage, Throwable $e): ?int
     {
-        $reference = 'E-'.strtoupper(Str::random(8));
-        $again = ! $e instanceof HoldAppeared && $stage->attempts + 1 < self::TRIES;
+        $reference = $e instanceof ErasureStopped ? $e->why : 'E-'.strtoupper(Str::random(8));
+        $again = ! $e instanceof ErasureStopped && $stage->attempts + 1 < self::TRIES;
         Log::error('an erasure stage failed', ['metric' => 'privacy.erasure_stage_failed', 'request_id' => $run->id, 'stage' => $stage->stage, 'attempt' => $stage->attempts + 1, 'reference' => $reference, 'exception' => $e::class, 'error' => $e->getMessage()]);
 
-        $this->withinTenant($tenantId, fn () => DB::transaction(function () use ($run, $stage, $reference, $again, $e): void {
-            DB::table('erasure_stages')->where('id', $stage->id)->update(['attempts' => $stage->attempts + 1, 'status' => $again ? 'running' : 'failed', 'error_reference' => $e instanceof HoldAppeared ? 'HOLD' : $reference]);
+        $this->withinTenant($tenantId, fn () => DB::transaction(function () use ($run, $stage, $reference, $again): void {
+            DB::table('erasure_stages')->where('id', $stage->id)->update(['attempts' => $stage->attempts + 1, 'status' => $again ? 'running' : 'failed', 'error_reference' => $reference]);
             if (! $again) {
                 DB::table('erasure_requests')->where('id', $run->id)->update(['status' => 'failed', 'progress_at' => DB::raw('now()')]);
-                $this->audit->record('erasure.stage_failed', 'erasure_request', $run->id, AuditActor::System, ['reference' => $run->reference, 'stage' => $stage->stage, 'error_reference' => $e instanceof HoldAppeared ? 'HOLD' : $reference]);
+                $this->audit->record('erasure.stage_failed', 'erasure_request', $run->id, AuditActor::System, ['reference' => $run->reference, 'stage' => $stage->stage, 'error_reference' => $reference]);
             }
         }));
 
@@ -251,7 +285,7 @@ final class ErasureRunner
         DB::transaction(function () use ($run, $plan): void {
             $total = DB::table('erasure_stages')->where('erasure_request_id', $run->id)->sum('erased');
             $this->audit->record('erasure.executed', 'erasure_request', $run->id, AuditActor::System, ['reference' => $run->reference, 'erased' => (int) $total, 'customer_id' => $run->customer_id]);
-            $report = $this->report->assemble($run->id);
+            $report = $this->report->assemble($run->id, $plan);
             $this->audit->record('erasure.verified', 'erasure_request', $run->id, AuditActor::System, [
                 'reference' => $run->reference, 'residuals' => array_column($report['kept'], 'count', 'key'), 'backups_expired_by' => $report['backups_expired_by'], 'customer_id' => $run->customer_id,
             ]);
@@ -288,10 +322,34 @@ final class ErasureRunner
     private function through(string $tenantId, array $plan, ErasureHook $hook, Closure $work): mixed
     {
         if ($hook instanceof TenantSideHook) {
+            $this->platform(fn () => DB::connection(PlatformConnection::NAME)->transaction(fn () => $this->assertNoHold($tenantId, $plan)));
+
             return $this->withinTenant($tenantId, static fn (): mixed => $work(new ErasureScope($tenantId, $plan, DB::connection())));
         }
 
-        return $this->platform(static fn (): mixed => DB::connection(PlatformConnection::NAME)->transaction(static fn (): mixed => $work(new ErasureScope($tenantId, $plan, DB::connection(PlatformConnection::NAME)))));
+        return $this->platform(fn (): mixed => DB::connection(PlatformConnection::NAME)->transaction(function () use ($tenantId, $plan, $work): mixed {
+            $this->assertNoHold($tenantId, $plan);
+
+            return $work(new ErasureScope($tenantId, $plan, DB::connection(PlatformConnection::NAME)));
+        }));
+    }
+
+    /**
+     * EC-03: asked in the same transaction as each deletion. A hold that is being made at this
+     * moment waits for it (HoldService::create), and one that was made is seen.
+     *
+     * @param  Plan  $plan  what is under a hold that somebody has decided about is not in its conversations
+     */
+    private function assertNoHold(string $tenantId, array $plan): void
+    {
+        $db = DB::connection(PlatformConnection::NAME);
+        $db->select('SELECT pg_advisory_xact_lock_shared(?, hashtext(?))', [HoldService::LOCKS, $tenantId]);
+        $held = $db->scalar("SELECT EXISTS (SELECT 1 FROM audit_holds h WHERE h.tenant_id = ? AND h.released_at IS NULL AND (h.scope = 'tenant' OR (h.scope = 'object' AND h.object_type = 'customer' AND h.object_id = ANY(?::uuid[]))))
+            OR EXISTS (SELECT 1 FROM conversations c WHERE c.tenant_id = ? AND c.id = ANY(?::uuid[]) AND ".HoldMatcher::conversation('c').')',
+            [$tenantId, '{'.implode(',', $plan['customers']).'}', $tenantId, '{'.implode(',', $plan['conversations']).'}']);
+        if ($held === true) {
+            throw new ErasureStopped(ErasureStopped::HOLD);
+        }
     }
 
     /**

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Console\Commands\Audit;
 
+use App\Domain\Audit\Exports\AuditExports;
+use App\Jobs\Customers\CustomerExportJob;
+use App\Support\Tenancy\TenantContext;
 use App\Support\Tenancy\VisitsActiveTenants;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +38,13 @@ final class TidyExportsCommand extends Command
             implode(' UNION ', array_map(static fn (string $table): string => "SELECT tenant_id FROM {$table} WHERE ({$over}) OR ({$dead})", self::TABLES)),
             static function () use (&$removed, $dead, $over): void {
                 foreach (self::TABLES as $table) {
-                    DB::table($table)->whereRaw($dead)->update(['status' => 'failed', 'finished_at' => DB::raw('now()'), 'error_reference' => 'E-'.strtoupper(Str::random(8))]);
+                    // A build that died may have stored its file and not said so.
+                    /** @var list<string> $died */
+                    $died = DB::table($table)->whereRaw($dead)->pluck('id')->all();
+                    foreach ($died as $id) {
+                        Storage::disk(config()->string('media.disk'))->delete($table === 'audit_exports' ? AuditExports::storageKey(app(TenantContext::class)->tenantId(), $id) : CustomerExportJob::storageKey(app(TenantContext::class)->tenantId(), $id));
+                    }
+                    DB::table($table)->whereIn('id', $died)->update(['storage_key' => null, 'status' => 'failed', 'finished_at' => DB::raw('now()'), 'error_reference' => 'E-'.strtoupper(Str::random(8))]);
                     /** @var list<object{id: string, storage_key: string}> $rows */
                     $rows = DB::table($table)->whereRaw($over)->get(['id', 'storage_key'])->all();
                     foreach ($rows as $row) {

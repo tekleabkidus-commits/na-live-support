@@ -31,7 +31,7 @@ final class EraseChatAddresses extends TableErasure
 
         return [
             $visitor,
-            new TableStep('identities', 'telegram_acquisitions', 'x.external_chat_id = ANY('.$scope->texts(array_column($scope->chats(), 'chat')).')'),
+            new TableStep('identities', 'telegram_acquisitions', 'x.external_chat_id = ANY('.$scope->texts(array_column($scope->addresses(), 'chat')).')'),
             new TableStep('identities', 'customer_identities', $scope->customers('x.customer_id')),
             new TableStep('chat_addresses', 'conversations', "({$scope->conversations('x.id')} OR {$scope->heldConversations('x.id')}) AND x.external_chat_id <> 'erased:' || x.id",
                 "external_chat_id = 'erased:' || y.id, business_connection_id = NULL, state = 'blocked', open_ticket_id = NULL, reply_window_state = NULL, reply_window_expires_at = NULL"),

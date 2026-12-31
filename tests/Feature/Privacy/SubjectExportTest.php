@@ -133,3 +133,42 @@ it('EC-10: a package that was waiting when the erasure was approved is not made,
     expect(DB::table('subject_exports')->where('id', $late)->value('error_reference'))->toBe('erased')
         ->and(Storage::disk(config()->string('media.disk'))->exists(CustomerExportJob::storageKey($this->tenant->identifier(), $late)))->toBeFalse();
 });
+
+it('EC-10: a package whose customer is being erased by the time it is built is thrown away, file and all', function (): void {
+    [$tenant, $asks, $decides] = erasureCompany();
+    try {
+        $subject = subjectWithEverything($tenant, $asks);
+        Queue::fake();
+        $export = app(App\Domain\Privacy\SubjectExport\SubjectExports::class)->request($asks, $subject['customer']);
+        $approved = false;
+        DB::listen(function (Illuminate\Database\Events\QueryExecuted $query) use (&$approved, $asks, $decides, $subject): void {
+            // While the last section is being written, somebody approves.
+            if (! $approved && str_contains($query->sql, 'storage_key')) {
+                $approved = true;
+                $requests = app(App\Domain\Privacy\Erasure\ErasureRequests::class);
+                $id = $requests->create($asks, $subject['customer'], ['source' => 'customer_request', 'scope' => 'full', 'notes' => 'asked in writing'])['id'];
+                $requests->approve($decides, $id, null, reviewDigest($id));
+            }
+        });
+        app()->call([new CustomerExportJob($tenant->identifier(), $export, $subject['customer'], $asks->identifier()), 'handle']);
+        bindTenant($tenant);
+        $row = DB::table('subject_exports')->where('id', $export)->sole();
+        expect($approved)->toBeTrue()->and($row->status)->toBe('failed')->and($row->error_reference)->toBe('erased')->and($row->storage_key)->toBeNull()
+            ->and(Storage::disk(config()->string('media.disk'))->exists(CustomerExportJob::storageKey($tenant->identifier(), $export)))->toBeFalse()
+            ->and(DB::table('audit_log')->where('action_key', 'customer.exported')->count())->toBe(0);
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+});
+
+it('FR-14: the words that staff write about a customer for each other are not in the package: notes, labels, the reason of a block', function (): void {
+    [$tenant, $asks] = erasureCompany();
+    try {
+        $subject = subjectWithEverything($tenant, $asks);
+        DB::table('customers')->where('id', $subject['customer'])->update(['blocked' => true, 'blocked_at' => now()]);
+        $rows = iterator_to_array((new App\Domain\Customers\Privacy\CollectProfile)->rows(new App\Domain\Privacy\SubjectExport\Subject($subject['customer'], [$subject['customer']], false)), false);
+        expect(json_encode($rows))->not->toContain('shouted')->not->toContain('-vip')->and(array_column($rows, 'value', 'field'))->toMatchArray(['blocked' => 'Yes', 'display_name' => 'Zerubabel Fixture']);
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+});

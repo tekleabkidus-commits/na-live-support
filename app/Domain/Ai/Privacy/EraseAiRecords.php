@@ -21,7 +21,7 @@ final class EraseAiRecords extends TableErasure
         $whose = implode(' OR ', array_filter([$scope->conversations('x.conversation_id'), $scope->tickets('x.ticket_id'), $scope->full() ? $scope->customers('x.customer_id') : null]));
 
         return [
-            new TableStep('ai_texts', 'ai_decisions', "({$whose}) AND (x.request_payload IS NOT NULL OR x.response_payload IS NOT NULL OR x.outcome_meta IS NOT NULL OR x.payload_hash IS NOT NULL) AND {$scope->until('x.created_at')}",
+            new TableStep('ai_texts', 'ai_decisions', "({$whose}) AND {$scope->notHeld('x.conversation_id', 'x.ticket_id')} AND (x.request_payload IS NOT NULL OR x.response_payload IS NOT NULL OR x.outcome_meta IS NOT NULL OR x.payload_hash IS NOT NULL) AND {$scope->until('x.created_at')}",
                 'request_payload = NULL, response_payload = NULL, outcome_meta = NULL, payload_hash = NULL, payloads_reduced_at = coalesce(y.payloads_reduced_at, now())'),
         ];
     }

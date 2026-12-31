@@ -312,7 +312,7 @@ function cleanupTenants(array $tenantIds): void
         'customer_block_cascade_items', 'customer_field_values', 'customer_identity_conflicts',
         'customer_marketing_suppressions', 'customer_merge_snapshots', 'customer_notes', 'rg_flag_history',
         'customer_identities', 'erasure_stages', 'subject_exports', 'erasure_requests', 'customers',
-        'events', 'outbox', 'tenant_settings', 'tenant_sequences',
+        'events', 'outbox', 'tenant_cold_summaries', 'tenant_settings', 'tenant_sequences',
         'tenant_provisioning_steps', 'tenant_quota_usage', 'widgets', 'webhook_credentials',
         'tenant_keys', 'devices', 'auth_action_tokens', 'user_recovery_codes',
         'user_password_history', 'personal_access_tokens',

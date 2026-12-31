@@ -18,11 +18,12 @@ final class EraseSurveyAnswers extends TableErasure
 
     protected function steps(ErasureScope $scope): array
     {
-        $whose = $scope->full() ? "({$scope->customers('s.customer_id')} OR {$scope->conversations('s.conversation_id')} OR {$scope->tickets('s.ticket_id')})" : "({$scope->conversations('s.conversation_id')} OR {$scope->tickets('s.ticket_id')})";
+        $whose = static fn (string $s): string => '('.implode(' OR ', array_filter([$scope->conversations($s.'.conversation_id'), $scope->tickets($s.'.ticket_id'), $scope->full() ? $scope->customers($s.'.customer_id') : null]))
+            .") AND {$scope->notHeld($s.'.conversation_id', $s.'.ticket_id')} AND {$scope->until($s.'.created_at')}";
 
         return [
-            new TableStep('survey_comments', 'survey_responses', "x.comment IS NOT NULL AND x.survey_id IN (SELECT s.id FROM surveys s WHERE {$scope->tenant('s')} AND {$whose})", 'comment = NULL'),
-            new TableStep('open_surveys', 'surveys', 'x.expired_at IS NULL AND '.str_replace('s.', 'x.', $whose), 'expired_at = now()'),
+            new TableStep('survey_comments', 'survey_responses', "x.comment IS NOT NULL AND x.survey_id IN (SELECT s.id FROM surveys s WHERE {$scope->tenant('s')} AND {$whose('s')})", 'comment = NULL'),
+            new TableStep('open_surveys', 'surveys', "x.expired_at IS NULL AND {$whose('x')}", 'expired_at = now()'),
         ];
     }
 }

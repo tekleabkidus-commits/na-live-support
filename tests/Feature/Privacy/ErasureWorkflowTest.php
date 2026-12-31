@@ -24,7 +24,7 @@ beforeEach(function (): void {
     $this->customer = enforcedCustomer($this->tenant->identifier(), '2026-06-01 10:00:00+00');
     $this->ask = fn (array $input = []): string => auditDoor($this->tenant, $this->asks, 'POST', 'privacy/erasures', $input + ['customer_id' => $this->customer, 'source' => 'customer_request', 'scope' => 'full', 'notes' => 'asked in writing'])->assertStatus(201)->json('id');
     $this->reference = fn (string $id): string => (string) DB::table('erasure_requests')->where('id', $id)->value('reference');
-    $this->approve = fn (User $by, string $id) => auditDoor($this->tenant, $by, 'POST', "privacy/erasures/{$id}/approve", ['reference' => ($this->reference)($id)]);
+    $this->approve = fn (User $by, string $id) => auditDoor($this->tenant, $by, 'POST', "privacy/erasures/{$id}/approve", ['reference' => ($this->reference)($id), 'review' => reviewDigest($id)]);
 });
 
 afterEach(function (): void {
@@ -106,6 +106,47 @@ it('FR-15: the review shows how much would go, what stays and why; the reason ca
         ->and(DB::table('audit_log')->where('action_key', 'erasure.review_updated')->count())->toBe(1);
 });
 
+it('FR-15/SEC-04: what is approved is what the second person had before them; a change since then needs another look', function (): void {
+    $old = enforcedCustomer($this->tenant->identifier(), '2026-05-01 10:00:00+00');
+    DB::table('customers')->where('id', $old)->update(['merged_into_id' => $this->customer]);
+    [$survivor, $this->customer] = [$this->customer, $old];
+    $id = ($this->ask)();
+    auditDoor($this->tenant, $this->asks, 'POST', "privacy/erasures/{$id}/review", ['merged_scope' => 'record_only'])->assertOk();
+    $seen = auditDoor($this->tenant, $this->decides, 'GET', "privacy/erasures/{$id}/state")->json('review.digest');
+    // Now the one who asked widens it to the whole person.
+    auditDoor($this->tenant, $this->asks, 'POST', "privacy/erasures/{$id}/review", ['merged_scope' => 'whole_family'])->assertOk();
+    $body = ['reference' => ($this->reference)($id), 'review' => $seen];
+    auditDoor($this->tenant, $this->decides, 'POST', "privacy/erasures/{$id}/approve", $body)->assertStatus(409)->assertJsonPath('reason', 'changed_since');
+    auditDoor($this->tenant, $this->decides, 'POST', "privacy/erasures/{$id}/approve", array_diff_key($body, ['review' => 1]))->assertStatus(422);
+    expect(DB::table('erasure_requests')->value('status'))->toBe('requested');
+    ($this->approve)($this->decides, $id)->assertStatus(202);
+    expect(ErasureRequests::stateOf($survivor))->toBe('running');
+});
+
+it('EC-04: a customer that others were merged into later is simply the whole person', function (): void {
+    $id = ($this->ask)();
+    $other = enforcedCustomer($this->tenant->identifier(), '2026-05-01 10:00:00+00');
+    DB::table('customers')->where('id', $other)->update(['merged_into_id' => $this->customer]);
+    expect(auditDoor($this->tenant, $this->asks, 'GET', "privacy/erasures/{$id}/state")->json('review'))->toMatchArray(['needs_merged_scope' => false, 'profiles' => 2]);
+    ($this->approve)($this->decides, $id)->assertStatus(202);
+});
+
+it('EC-10: a person who is being erased cannot be merged away or exported under another number', function (): void {
+    $old = enforcedCustomer($this->tenant->identifier(), '2026-05-01 10:00:00+00');
+    DB::table('customers')->where('id', $old)->update(['merged_into_id' => $this->customer]);
+    [$survivor, $this->customer] = [$this->customer, $old];
+    $id = ($this->ask)();
+    auditDoor($this->tenant, $this->asks, 'POST', "privacy/erasures/{$id}/review", ['merged_scope' => 'whole_family'])->assertOk();
+    ($this->approve)($this->decides, $id)->assertStatus(202);
+    grantAllPermissions($this->asks);
+    $third = enforcedCustomer($this->tenant->identifier(), '2026-05-01 10:00:00+00');
+    test()->actingAs($this->asks, 'staff')->postJson("https://localhost/api/staff/customers/{$third}/merge", ['merged_id' => $survivor, 'reason' => 'same person', 'confirm' => 'MERGE', 'fields' => []])->assertStatus(422);
+    bindTenant($this->tenant);
+    expect(DB::table('customers')->where('id', $survivor)->value('merged_into_id'))->toBeNull()
+        ->and(fn () => app(App\Domain\Customers\Merge\MergePlan::class)->build($third, $survivor))->toThrow(InvalidArgumentException::class, 'being erased');
+    auditDoor($this->tenant, $this->asks, 'POST', 'privacy/exports', ['customer_id' => $survivor])->assertStatus(409)->assertJsonPath('reason', 'export_running');
+});
+
 it('FR-16: open tickets come first', function (): void {
     $chat = anchoredConversation($this->tenant->identifier(), $this->customer, '900100200');
     $ticket = rollupTicket($this->tenant->identifier(), $chat, $this->customer, 'open');
@@ -157,6 +198,10 @@ it('EC-04: a profile that was merged away: a person says whether the whole perso
     expect($done->status)->toBe('completed')
         ->and(DB::table('customers')->whereNotNull('erased_at')->pluck('id')->all())->toBe([$old])
         ->and(DB::table('customers')->where('id', $survivor)->value('display_name'))->toStartWith('Fixture ');
+    // The document does not say more than was done.
+    $report = json_decode($done->report, true);
+    expect($report['merged_scope'])->toBe('record_only')->and(array_column($report['kept'], 'count', 'key'))->toMatchArray(['other_profiles' => 1])
+        ->and(auditDoor($this->tenant, $this->asks, 'GET', "privacy/erasures/{$id}/report?format=html")->getContent())->toContain('Only what was left in an old profile')->not->toContain('The whole customer');
 });
 
 it('EC-05: with a hold decided, the held chat stays whole and everything else goes; when the hold is over, a new request takes the rest', function (): void {
@@ -166,6 +211,15 @@ it('EC-05: with a hold decided, the held chat stays whole and everything else go
     DB::connection('pgsql_platform')->table('messages')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $this->tenant->identifier(), 'conversation_id' => $held, 'direction' => 'in', 'author_type' => 'customer', 'kind' => 'text', 'body' => 'evidence', 'created_at' => '2026-06-11 08:00:00+00']);
     $holds = app(App\Domain\Audit\Holds\HoldService::class);
     $hold = $holds->create($this->decides, ['scope' => 'object', 'object_type' => 'conversation', 'object_id' => $held], 'a court case about a payment');
+    // The rows of the held chat that carry the customer's number too: evidence as well (EC-05).
+    $row = ['tenant_id' => $this->tenant->identifier(), 'conversation_id' => $held, 'customer_id' => $subject['customer']];
+    $db = DB::connection('pgsql_platform');
+    $db->table('sms_messages')->insert($row + ['id' => (string) Str::uuid7(), 'state' => 'delivered', 'event' => 'ticket_created', 'language' => 'en', 'phone' => '+251900001717', 'rendered_body' => 'evidence sms', 'guard_log' => '[]', 'attempts' => '[]', 'raw_dlrs' => '[]', 'lane' => 'sms-transactional']);
+    $db->table('ai_decisions')->insert($row + ['id' => (string) Str::uuid7(), 'surface' => 'chatbot', 'task' => 'chatbot_turn', 'provider' => 'fake', 'model' => 'fake', 'layer_hashes' => '{}', 'tokens_in' => 1, 'tokens_out' => 1, 'latency_ms' => 1, 'request_payload' => json_encode(['text' => 'evidence ai'])]);
+    $db->table('surveys')->insert($row + ['id' => $survey = (string) Str::uuid7(), 'resolution_event_id' => (string) Str::uuid7(), 'resolver_type' => 'human', 'token_hash' => Str::random(40), 'channel' => 'telegram', 'sent_at' => now(), 'expires_at' => now()]);
+    $db->table('survey_responses')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $this->tenant->identifier(), 'survey_id' => $survey, 'score' => 1, 'comment' => 'evidence survey', 'responded_at' => now()]);
+    $db->table('message_dead_letters')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $this->tenant->identifier(), 'channel' => 'telegram', 'channel_ref_id' => 'second_bot', 'payload' => json_encode(['chat' => ['id' => 7788990011], 'text' => 'evidence raw']), 'error_class' => 'X', 'error_message' => 'x', 'attempts' => 1, 'status' => 'parked']);
+    $evidence = fn (): array => [DB::table('sms_messages')->where('rendered_body', 'evidence sms')->count(), DB::table('ai_decisions')->whereNotNull('request_payload')->count(), DB::table('survey_responses')->whereNotNull('comment')->count(), DB::table('message_dead_letters')->count()];
     $id = ($this->ask)();
     auditDoor($this->tenant, $this->decides, 'POST', "privacy/erasures/{$id}/review", ['hold_decision' => 'keep_held', 'hold_note' => 'The court needs this chat; the rest goes.'])->assertOk();
     ($this->approve)($this->decides, $id)->assertStatus(202);
@@ -176,12 +230,18 @@ it('EC-05: with a hold decided, the held chat stays whole and everything else go
         ->and(DB::table('conversations')->where('id', $held)->value('external_chat_id'))->toBe('erased:'.$held)
         ->and(json_decode($done->hold_decision, true)['addresses'][0]['external_chat_id'])->toBe('7788990011')
         ->and(json_encode(auditDoor($this->tenant, $this->asks, 'GET', "privacy/erasures/{$id}/state")->json()))->not->toContain('7788990011')
-        ->and(json_decode($done->report, true)['hold'])->toMatchArray(['decided' => true, 'holds' => 1]);
+        ->and(json_decode($done->report, true)['hold'])->toMatchArray(['decided' => true, 'holds' => 1])
+        ->and(array_column(json_decode($done->report, true)['kept'], 'count', 'key'))->toMatchArray(['held_records' => 1, 'held_addresses' => 1])
+        ->and($evidence())->toBe([1, 1, 1, 1]);
 
+    $rest = fn (): ?array => auditDoor($this->tenant, $this->asks, 'GET', "privacy/erasures/{$id}/state")->json('rest');
+    expect($rest())->toBe(['conversations' => 1, 'held' => 1]);
     $holds->release($this->decides, $hold, 'the case is over');
+    expect($rest())->toBe(['conversations' => 1, 'held' => 0]); // the page of the finished request offers the rest
     $second = ($this->ask)();
+    expect($rest())->toBeNull();
     ($this->approve)($this->decides, $second)->assertStatus(202);
-    expect(runErasure($this->tenant, $second)->status)->toBe('completed')->and(DB::table('messages')->count())->toBe(0)
+    expect(runErasure($this->tenant, $second)->status)->toBe('completed')->and(DB::table('messages')->count())->toBe(0)->and($evidence())->toBe([0, 0, 0, 0])->and($rest())->toBeNull()
         ->and(DB::table('erasure_requests')->pluck('hold_decision')->implode(''))->not->toContain('7788990011');
 });
 
@@ -198,7 +258,10 @@ it('EC-03/EC-05: a hold made after the approval stops the run before it touches 
     auditDoor($this->tenant, $this->asks, 'POST', "privacy/erasures/{$id}/retry")->assertStatus(409)->assertJsonPath('reason', 'hold_undecided');
     auditDoor($this->tenant, $this->asks, 'POST', "privacy/erasures/{$id}/review", ['hold_decision' => 'keep_held', 'hold_note' => 'Keep the chat, erase the profile.'])->assertOk();
     auditDoor($this->tenant, $this->asks, 'POST', "privacy/erasures/{$id}/retry")->assertStatus(202);
-    expect(runErasure($this->tenant, $id)->status)->toBe('completed')->and(DB::table('messages')->count())->toBe(5)->and(DB::table('customer_identities')->count())->toBe(0);
+    $done = runErasure($this->tenant, $id);
+    expect($done->status)->toBe('completed')->and(DB::table('messages')->count())->toBe(5)->and(DB::table('customer_identities')->count())->toBe(0)
+        // The report tells of what was kept in the end, not of what the reviewers saw at first.
+        ->and(array_column(json_decode($done->report, true)['kept'], 'count', 'key'))->toMatchArray(['held_records' => 1])->and(json_decode($done->report, true)['conversations'])->toBe(0);
 });
 
 it('EC-10/FR-15: once approved, nothing is written into the profile and no package is made; the report is the last document', function (): void {
@@ -249,6 +312,16 @@ it('FS-03: an approved erasure whose worker was lost is handed on after ten minu
     runScheduledCommand('erasures:resume');
     Queue::assertPushed(RunErasure::class, fn (RunErasure $job): bool => $job->requestId === $id);
     Queue::assertPushed(RunErasure::class, 1);
+});
+
+it('FS-03: an erasure that stopped half way shows up where the owner looks, until somebody goes on with it', function (): void {
+    $check = fn (): string => asPlatformWorker(fn (): string => (string) (collect(app(App\Support\Operations\AuditChecks::class)->all())->firstWhere('name', 'erasures')->probe)());
+    expect($check())->toBe('none stands still');
+    $id = ($this->ask)();
+    ($this->approve)($this->decides, $id)->assertStatus(202);
+    commitFixtures();
+    DB::connection('pgsql_platform')->table('erasure_requests')->where('id', $id)->update(['status' => 'failed']);
+    expect($check)->toThrow(App\Support\Operations\Finding::class, '1 approved erasure(s)');
 });
 
 it('FR-15: the profile and the panel of an erased customer say so and offer nothing to write', function (): void {

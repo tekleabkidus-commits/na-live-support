@@ -24,7 +24,7 @@ final class ErasurePlanner
     public const OPEN = ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'];
 
     /** Everything that stays, with a reason in writing (BR-03). `legal` = kept because a law or a duty asks for it. */
-    public const KEPT = ['held_records' => 'legal', 'opt_outs' => 'legal', 'audit_entries' => 'legal', 'ticket_shells' => 'record', 'reports' => 'record'];
+    public const KEPT = ['held_records' => 'legal', 'held_addresses' => 'legal', 'other_profiles' => 'record', 'opt_outs' => 'legal', 'audit_entries' => 'legal', 'ticket_shells' => 'record', 'reports' => 'record'];
 
     public function __construct(private readonly TenantContext $context, private readonly ErasureHooks $hooks) {}
 
@@ -57,13 +57,23 @@ final class ErasurePlanner
     {
         $family = $this->family($request->customer_id);
         $full = $request->scope === 'full';
-        $customers = $full && $request->merged_scope === 'record_only' ? [$request->customer_id] : $family['members'];
+        // Only a profile that was merged away can stand alone; the one it went into is the whole person.
+        $alone = $full && $request->merged_scope === 'record_only' && $family['survivor'] !== $request->customer_id;
+        $customers = $alone ? [$request->customer_id] : $family['members'];
         /** @var list<string> $chosen */
         $chosen = $full ? [] : json_decode((string) $request->conversation_ids, true);
         /** @var list<object{id: string, held: bool, channel: string, ref: string, chat: string}> $rows */
         $rows = DB::select('SELECT c.id, '.HoldMatcher::conversation('c').' AS held, c.channel, c.channel_ref_id AS ref, c.external_chat_id AS chat FROM conversations c
             WHERE c.customer_id = ANY(?::uuid[]) AND (? OR c.id = ANY(?::uuid[])) ORDER BY c.id', ['{'.implode(',', $customers).'}', $full, '{'.implode(',', $chosen).'}']);
-        $chats = array_values(array_filter($rows, static fn (object $c): bool => ! str_starts_with($c->chat, 'erased:')));
+        // A chat that was kept for a hold gave its address away then; the earlier request has it.
+        $earlier = $full ? $this->addressesKept($customers) : [];
+        $chats = [];
+        foreach ($full ? $rows : [] as $c) {
+            $address = str_starts_with($c->chat, 'erased:') ? $earlier[$c->id] ?? null : $c->chat;
+            if ($address !== null) {
+                $chats[] = ['channel' => $c->channel, 'ref' => $c->ref, 'chat' => $address, 'held' => $c->held];
+            }
+        }
         /** @var list<string> $phones */
         $phones = ! $full ? [] : DB::table('customer_identities')->whereIn('customer_id', $customers)->where('type', 'phone')->pluck('value')
             ->merge(DB::table('customers')->whereIn('id', $customers)->whereNotNull('phone')->pluck('phone'))->unique()->values()->all();
@@ -77,8 +87,68 @@ final class ErasurePlanner
             'before' => $full || ! is_string($before) ? null : $before,
             'label' => $this->label(),
             'phones' => $phones,
-            'chats' => $full ? array_map(static fn (object $c): array => ['channel' => $c->channel, 'ref' => $c->ref, 'chat' => $c->chat], $chats) : [],
+            'chats' => $chats,
         ];
+    }
+
+    /**
+     * The plan of a request that is being carried out, with what has come since: a chat that began
+     * after the approval, a number that was added, a hold. What the plan knew already stays in it,
+     * because the rows that said it may be gone.
+     *
+     * @param  Request  $request
+     * @param  Plan  $plan
+     * @return Plan
+     */
+    public function refresh(object $request, array $plan): array
+    {
+        $now = $this->plan($request);
+        $held = array_values(array_unique([...$plan['held'], ...$now['held']]));
+        $chats = [];
+        foreach ([...$plan['chats'] ?? [], ...$now['chats'] ?? []] as $chat) {
+            $key = $chat['channel'].'|'.$chat['ref'].'|'.$chat['chat'];
+            $chats[$key] = ['held' => $chat['held'] || ($chats[$key]['held'] ?? false)] + $chat;
+        }
+
+        return [
+            'customers' => array_values(array_unique([...$plan['customers'], ...$now['customers']])),
+            'conversations' => array_values(array_diff(array_unique([...$plan['conversations'], ...$now['conversations']]), $held)),
+            'held' => $held,
+            'phones' => array_values(array_unique([...$plan['phones'] ?? [], ...$now['phones'] ?? []])),
+            'chats' => array_values($chats),
+        ] + $plan;
+    }
+
+    /**
+     * What a person who looks at the review agrees to. When it changes, they have to look again:
+     * one person must not widen what the other one has approved (FR-15, SEC-04).
+     *
+     * @param  Request  $request
+     * @param  Plan  $plan
+     */
+    public function digest(object $request, array $plan): string
+    {
+        $sorted = static function (array $ids): array {
+            sort($ids);
+
+            return $ids;
+        };
+        $decision = $request->hold_decision === null ? null : array_diff_key((array) json_decode($request->hold_decision, true), ['addresses' => 1]);
+
+        return hash('sha256', json_encode([$request->scope, $sorted($plan['customers']), $sorted($plan['conversations']), $sorted($plan['held']), $request->retained, $decision], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @param  list<string>  $customers
+     * @return array<string, string> conversation => the address it had
+     */
+    private function addressesKept(array $customers): array
+    {
+        /** @var list<object{id: string, chat: string}> $rows */
+        $rows = DB::select("SELECT a->>'id' AS id, a->>'external_chat_id' AS chat FROM erasure_requests r CROSS JOIN LATERAL jsonb_array_elements(r.hold_decision->'addresses') a
+            WHERE r.customer_id = ANY(?::uuid[]) AND jsonb_typeof(r.hold_decision->'addresses') = 'array'", ['{'.implode(',', $customers).'}']);
+
+        return array_column($rows, 'chat', 'id');
     }
 
     /** @param Plan $plan */
@@ -112,6 +182,7 @@ final class ErasurePlanner
     {
         /** @var list<array{id: string, number: int, status: string}> */
         return DB::table('tickets')->whereIn('status', self::OPEN)
+            ->when($plan['before'] !== null, static fn (Builder $q): Builder => $q->where('created_at', '<=', $plan['before']))
             ->where(static fn (Builder $q): Builder => $q->whereIn('conversation_id', [...$plan['conversations'], ...$plan['held']])->when($plan['full'], static fn (Builder $w): Builder => $w->orWhereIn('customer_id', $plan['customers'])))
             ->orderBy('number')->limit(100)->get(['id', 'number', 'status'])->map(static fn (object $t): array => (array) $t)->all();
     }
@@ -176,6 +247,8 @@ final class ErasurePlanner
         $scope = $this->scope($plan);
         $counts = [
             'held_records' => count($plan['held']),
+            'held_addresses' => $plan['full'] ? count(array_filter($plan['chats'] ?? [], static fn (array $c): bool => $c['held'])) : 0,
+            'other_profiles' => $plan['full'] ? count(array_diff($this->family($plan['customers'][0])['members'], $plan['customers'])) : 0,
             'opt_outs' => $plan['phones'] ?? [] ? DB::table('sms_optouts')->whereIn('phone', $plan['phones'])->count() : 0,
             'audit_entries' => DB::table('audit_log')->where('entity', 'customer')->whereIn('entity_id', $plan['customers'])->count(),
             'ticket_shells' => self::number(DB::scalar("SELECT count(*) FROM tickets t WHERE {$scope->tickets('t.id')}")),

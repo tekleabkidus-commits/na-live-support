@@ -180,7 +180,7 @@ final class WidgetIntake
     {
         return array_map(
             static fn (array $chat): string => "t/{$scope->tenantId}/widget-intake/{$chat['ref']}/{$chat['chat']}",
-            $scope->chatsOf(WebchatAdapter::CHANNEL),
+            ErasureScope::on(WebchatAdapter::CHANNEL, $scope->chats()),
         );
     }
 

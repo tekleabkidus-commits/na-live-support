@@ -27,7 +27,7 @@ it('T-05: every table of the database is classified exactly once', function (): 
 });
 
 it('T-05: what is called "erased" is in a stage, and what a stage touches is called "erased"', function (): void {
-    $scope = new ErasureScope((string) Str::uuid7(), ['customers' => [], 'conversations' => [], 'held' => [], 'full' => true, 'before' => null, 'label' => 'x', 'phones' => ['1'], 'chats' => [['channel' => 'webchat', 'ref' => 'r', 'chat' => 'visitor-1']]], DB::connection());
+    $scope = new ErasureScope((string) Str::uuid7(), ['customers' => [], 'conversations' => [], 'held' => [], 'full' => true, 'before' => null, 'label' => 'x', 'phones' => ['1'], 'chats' => [['channel' => 'webchat', 'ref' => 'r', 'chat' => 'visitor-1', 'held' => false]]], DB::connection());
     $touched = [];
     foreach (app(ErasureHooks::class)->all() as $hook) {
         if ($hook instanceof TableErasure) {
@@ -36,7 +36,7 @@ it('T-05: what is called "erased" is in a stage, and what a stage touches is cal
         }
     }
     $places = (new ReflectionClassConstant(EraseFiles::class, 'PLACES'))->getValue();
-    array_push($touched, 'subject_exports', ...array_column($places, 0)); // the last one: EraseCopies
+    array_push($touched, 'subject_exports', 'failed_jobs', ...array_column($places, 0)); // EraseCopies, and the queue's own list in EraseMessages
 
     expect(array_values(array_unique($touched)))->toEqualCanonicalizing((require base_path('registries/personal-data.php'))['erased']);
 });
@@ -56,14 +56,14 @@ it('FR-15: every stage, kind of data, kept record and refusal has its words in b
         $t = require base_path("lang/{$language}/privacy.php");
         foreach (app(ErasureHooks::class)->all() as $stage => $hook) {
             expect($t['stage'])->toHaveKey($stage);
-            $scope = new ErasureScope((string) Str::uuid7(), ['customers' => [], 'conversations' => [], 'held' => [], 'full' => true, 'before' => null, 'label' => 'x', 'phones' => ['1'], 'chats' => [['channel' => 'webchat', 'ref' => 'r', 'chat' => 'visitor-1']]], DB::connection());
+            $scope = new ErasureScope((string) Str::uuid7(), ['customers' => [], 'conversations' => [], 'held' => [], 'full' => true, 'before' => null, 'label' => 'x', 'phones' => ['1'], 'chats' => [['channel' => 'webchat', 'ref' => 'r', 'chat' => 'visitor-1', 'held' => false]]], DB::connection());
             if ($hook instanceof TableErasure) {
                 foreach ((fn (): array => $this->steps($scope))->call($hook) as $step) {
                     expect($t['class'])->toHaveKey($step->class);
                 }
             }
         }
-        expect($t['class'])->toHaveKeys(['files', 'search_entries', 'packages'])->and(array_keys($t['kept']))->toBe(array_keys(App\Domain\Privacy\Erasure\ErasurePlanner::KEPT));
+        expect($t['class'])->toHaveKeys(['files', 'failed_jobs', 'search_entries', 'packages'])->and(array_keys($t['kept']))->toBe(array_keys(App\Domain\Privacy\Erasure\ErasurePlanner::KEPT));
         $refusals = [];
         foreach ((new Symfony\Component\Finder\Finder)->files()->in(app_path())->name('*.php')->contains('ErasureRefused::because') as $file) {
             preg_match_all("/ErasureRefused::because\\('([a-z_]+)'/", $file->getContents(), $m);

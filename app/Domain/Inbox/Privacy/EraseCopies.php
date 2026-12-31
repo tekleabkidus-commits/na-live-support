@@ -69,6 +69,7 @@ final class EraseCopies implements TenantSideHook
 
         foreach ($scope->full() ? $this->packages($scope) : [] as $key => $id) {
             Storage::disk(config()->string('media.disk'))->delete($key);
+            // A build that is still at work sees the erasure before it says "ready" (CustomerExportJob).
             DB::table('subject_exports')->where('id', $id)->update(['status' => 'expired', 'storage_key' => null, 'media' => null]);
             $gone++;
         }
@@ -145,7 +146,8 @@ final class EraseCopies implements TenantSideHook
                 $this->cache->forget('ai:copilot:panel:'.$conversation.':'.(is_string($user) ? $user : ''));
             }
         }
-        $this->raw->forget(array_values(array_unique(array_column($scope->chatsOf('telegram'), 'chat'))));
+        $kept = array_column(array_filter($scope->addresses(), static fn (array $chat): bool => $chat['held']), 'chat');
+        $this->raw->forget(array_values(array_diff(array_unique(array_column(ErasureScope::on('telegram', $scope->chats()), 'chat')), $kept)));
     }
 
     /** @return array<string, string> storage key => export id */

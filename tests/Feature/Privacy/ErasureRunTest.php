@@ -43,6 +43,13 @@ it('FR-15/AC-05: after an erasure no table of the company holds the person any m
     $disk = Storage::disk(config()->string('media.disk'));
     expect($disk->allFiles("t/{$this->tenant->identifier()}/conversations/{$subject['conversation']}"))->toBe([])
         ->and($disk->exists($neighbour['key']))->toBeTrue();
+    // The queue's own list knows no company, so the look into every table above does not see it.
+    $failed = DB::connection('pgsql_platform')->table('failed_jobs')->where('payload', 'like', "%{$this->tenant->identifier()}%")->pluck('payload')->implode('');
+    expect($failed)->toContain('Neighbour')->not->toContain('Zerubabel')->not->toContain('7788990011')
+        // A tag that others use too is a category; one of this person only is not.
+        ->and(DB::table('tickets')->where('id', $subject['ticket'])->value('tags'))->toBe('{refund}')
+        ->and(json_decode((string) DB::table('ticket_list_items')->where('ticket_id', $subject['ticket'])->value('tags'), true))->toBe(['refund'])
+        ->and(DB::table('tickets')->where('id', $neighbour['ticket'])->value('tags'))->toBe('{refund,Neighbour-0911}');
 });
 
 it('FR-15/D-10: the profile is a tombstone, the ticket an empty shell, the chat cannot be written to, and a waiting SMS is not sent', function (): void {
@@ -86,6 +93,91 @@ it('BR-03/FR-15: the report counts each kind before and after, says what stays a
     $steps = DB::table('audit_log')->where('entity', 'erasure_request')->where('entity_id', $request->id)->orderBy('id')->pluck('action_key')->all();
     expect($steps)->toBe(['erasure.requested', 'erasure.approved', ...array_fill(0, 12, 'erasure.stage_completed'), 'erasure.executed', 'erasure.verified'])
         ->and(DB::table('audit_log')->where('action_key', 'erasure.rg_history_erased')->where('entity_id', $subject['customer'])->count())->toBe(1);
+});
+
+it('FR-15: a chat that begins after the approval goes too, and whoever writes when the profile is gone is a new person', function (): void {
+    $subject = subjectWithEverything($this->tenant, $this->asks);
+    Queue::fake([App\Jobs\Privacy\RunErasure::class]);
+    $requests = app(App\Domain\Privacy\Erasure\ErasureRequests::class);
+    $id = $requests->create($this->asks, $subject['customer'], ['source' => 'customer_request', 'scope' => 'full', 'notes' => 'asked in writing'])['id'];
+    $requests->approve($this->decides, $id, null, reviewDigest($id));
+    commitFixtures();
+    // Another bot of the company: the identity row was still there when this message came.
+    $late = anchoredConversation($this->tenant->identifier(), $subject['customer'], '7788990011', 'second_bot');
+    DB::connection('pgsql_platform')->table('messages')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $this->tenant->identifier(), 'conversation_id' => $late, 'direction' => 'in', 'author_type' => 'customer', 'kind' => 'text', 'body' => 'Zerubabel at the other bot', 'created_at' => now()]);
+
+    $done = runErasure($this->tenant, $id);
+    expect($done->status)->toBe('completed')->and(DB::table('messages')->count())->toBe(0)
+        ->and(DB::table('conversations')->where('id', $late)->value('external_chat_id'))->toBe('erased:'.$late)
+        ->and(json_decode($done->report, true)['conversations'])->toBe(2);
+
+    // A message whose job had looked up the profile just before it went.
+    $persister = app(App\Domain\Conversations\Inbound\InboundPersister::class);
+    $live = (new ReflectionMethod($persister, 'liveProfile'))->invoke($persister, $subject['customer'], 'telegram', new App\Domain\Conversations\Adapters\NormalizedInbound('7788990011', 'ext-1', new App\Domain\Conversations\Adapters\InboundSender('7788990011', 'Zerubabel'), App\Domain\Conversations\Messages\MessageKind::Text, 'hello again', [], null, [], Carbon\CarbonImmutable::now('UTC'), 'dedupe-1'));
+    expect($live)->not->toBe($subject['customer'])->and(DB::table('customers')->where('id', $live)->value('erased_at'))->toBeNull();
+});
+
+it('FR-16: a ticket that is opened after the approval stops the run until it is finished', function (): void {
+    $subject = subjectWithEverything($this->tenant, $this->asks);
+    Queue::fake([App\Jobs\Privacy\RunErasure::class]);
+    $requests = app(App\Domain\Privacy\Erasure\ErasureRequests::class);
+    $id = $requests->create($this->asks, $subject['customer'], ['source' => 'customer_request', 'scope' => 'full', 'notes' => 'asked in writing'])['id'];
+    $requests->approve($this->decides, $id, null, reviewDigest($id));
+    commitFixtures();
+    $ticket = rollupTicket($this->tenant->identifier(), $subject['conversation'], $subject['customer'], 'open');
+    expect(runErasure($this->tenant, $id)->status)->toBe('failed')->and(DB::table('erasure_stages')->where('status', 'failed')->value('error_reference'))->toBe('TICKET')
+        ->and(DB::table('messages')->count())->toBe(5)
+        ->and(fn () => $requests->retry($this->asks, $id))->toThrow(App\Domain\Privacy\Erasure\ErasureRefused::class);
+    DB::table('tickets')->where('id', $ticket)->update(['status' => 'closed']);
+    $requests->retry($this->asks, $id);
+    expect(runErasure($this->tenant, $id)->status)->toBe('completed');
+});
+
+it('FR-15: some conversations only: what comes after the approval stays whole, also a new ticket and the draft for it', function (): void {
+    $subject = subjectWithEverything($this->tenant, $this->asks);
+    Queue::fake([App\Jobs\Privacy\RunErasure::class]);
+    $requests = app(App\Domain\Privacy\Erasure\ErasureRequests::class);
+    $id = $requests->create($this->asks, $subject['customer'], ['source' => 'customer_request', 'scope' => 'conversations', 'notes' => 'asked in writing', 'conversations' => [$subject['conversation']]])['id'];
+    $requests->approve($this->decides, $id, null, reviewDigest($id));
+    commitFixtures();
+    $db = DB::connection('pgsql_platform');
+    $ticket = rollupTicket($this->tenant->identifier(), $subject['conversation'], $subject['customer'], 'open');
+    $db->table('tickets')->where('id', $ticket)->update(['subject' => 'A new matter', 'created_at' => DB::raw("clock_timestamp() + interval '1 second'")]);
+    $db->table('message_drafts')->where('conversation_id', $subject['conversation'])->update(['body' => 'About the new matter', 'updated_at' => DB::raw("clock_timestamp() + interval '1 second'")]);
+    expect(runErasure($this->tenant, $id)->status)->toBe('completed')
+        ->and(DB::table('tickets')->where('id', $ticket)->value('subject'))->toBe('A new matter')->and(DB::table('message_drafts')->value('body'))->toBe('About the new matter')
+        ->and(DB::table('tickets')->where('id', $subject['ticket'])->value('subject'))->toBeNull();
+});
+
+it('EC-03: a hold that is made while a slice is running stops the very next deletion', function (): void {
+    $subject = subjectWithEverything($this->tenant, $this->asks);
+    $tenant = $this->tenant;
+    $by = $this->decides;
+    app()->bind(App\Domain\Conversations\Privacy\EraseFiles::class, static fn () => new class($tenant, $by, $subject['conversation']) implements ErasureHook
+    {
+        public function __construct(private App\Models\Tenant $tenant, private App\Models\User $by, private string $conversation) {}
+
+        public function stage(): string
+        {
+            return 'files';
+        }
+
+        public function count(ErasureScope $scope): array
+        {
+            return ['files' => 0];
+        }
+
+        public function erase(ErasureScope $scope, int $limit): int
+        {
+            // The same people, one connection further: this is another request of the web at this moment.
+            $scope->db->table('audit_holds')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $this->tenant->identifier(), 'scope' => 'object', 'object_type' => 'conversation', 'object_id' => $this->conversation, 'reason' => 'made in the middle', 'created_by' => $this->by->identifier(), 'created_by_label' => 'x']);
+
+            return 0;
+        }
+    });
+    $request = eraseNow($this->tenant, $this->asks, $this->decides, $subject['customer']);
+    expect($request->status)->toBe('failed')->and(DB::table('messages')->count())->toBe(5)
+        ->and(DB::table('erasure_stages')->where('status', 'failed')->value('error_reference'))->toBe('HOLD');
 });
 
 it('FR-15: some conversations only: they are emptied, and the profile, the other chat and what is written later stay', function (): void {
@@ -175,7 +267,7 @@ it('T-05: the work is done in short slices, goes on where the last one ended, an
     Queue::fake([App\Jobs\Privacy\RunErasure::class]);
     $requests = app(App\Domain\Privacy\Erasure\ErasureRequests::class);
     $id = $requests->create($this->asks, $subject['customer'], ['source' => 'customer_request', 'scope' => 'full', 'notes' => 'asked in writing'])['id'];
-    $requests->approve($this->decides, $id, null);
+    $requests->approve($this->decides, $id, null, reviewDigest($id));
     commitFixtures();
 
     // Somebody else holds the request: nothing happens, and nothing is said.

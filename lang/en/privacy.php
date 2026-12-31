@@ -15,7 +15,7 @@ return [
     'common' => ['customer' => 'Customer', 'none_yet' => 'Nothing yet', 'back' => 'Back to all requests', 'unknown' => 'No name', 'offline' => 'This could not be sent. Try again.'],
 
     'source' => ['customer_request' => 'The customer asked', 'regulator' => 'A regulator asked', 'operator_policy' => 'Company policy'],
-    'scope' => ['full' => 'The whole customer', 'conversations' => 'Some conversations only'],
+    'scope' => ['full' => 'The whole customer', 'conversations' => 'Some conversations only', 'record_only' => 'Only what was left in an old profile. The person\'s other profile was not part of it'],
     'status' => ['requested' => 'Waiting for a second person', 'approved' => 'Approved', 'running' => 'Being erased', 'failed' => 'Stopped', 'completed' => 'Erased and checked', 'rejected' => 'Refused', 'canceled' => 'Taken back'],
 
     'stage' => [
@@ -24,15 +24,17 @@ return [
     ],
     'class' => [
         'visitor_details' => 'Web visit details', 'identities' => 'Accounts and contact details', 'chat_addresses' => 'Chat addresses', 'files' => 'Files', 'message_versions' => 'Earlier versions of messages', 'messages' => 'Messages and notes',
-        'drafts' => 'Unsent drafts', 'form_answers' => 'Form answers', 'ticket_summaries' => 'Ticket summaries', 'ticket_texts' => 'Texts in tickets', 'ai_texts' => 'Texts given to the AI', 'sms' => 'SMS texts and numbers',
+        'drafts' => 'Unsent drafts', 'form_answers' => 'Form answers', 'ticket_summaries' => 'Ticket summaries', 'ticket_texts' => 'Texts in tickets', 'ticket_tags' => 'Tags that only this customer\'s tickets had', 'failed_jobs' => 'Messages in the list of failed work', 'ai_texts' => 'Texts given to the AI', 'sms' => 'SMS texts and numbers',
         'survey_comments' => 'Survey comments', 'open_surveys' => 'Open surveys', 'rule_traces' => 'Values compared by rules', 'notifications' => 'Notifications to staff', 'notes' => 'Notes about the customer', 'profile' => 'Profile data',
         'merge_records' => 'Merge records', 'article_comments' => 'Comments on articles', 'search_entries' => 'Search entries', 'packages' => 'Data packages made earlier',
     ],
     'kept' => [
         'held_records' => ['title' => 'Conversations under a legal hold', 'reason' => 'A legal hold forbids deleting them. They can be erased when the hold is over.'],
+        'held_addresses' => ['title' => 'Addresses of the chats under the hold', 'reason' => 'They belong to what the hold keeps. They stand apart from the chat, so that a new message does not land in it.'],
+        'other_profiles' => ['title' => 'Other profiles of the same person', 'reason' => 'This request was only about the old profile. The other profile keeps its data and the conversations that moved there.'],
         'opt_outs' => ['title' => 'Numbers on the opt-out list', 'reason' => 'Without the number, the next SMS could go to somebody who said no.'],
         'audit_entries' => ['title' => 'Audit entries', 'reason' => 'The record of who did what cannot be changed. Personal details in it are hidden from now on.'],
-        'ticket_shells' => ['title' => 'Empty tickets', 'reason' => 'Number, dates, status and team stay for the statistics. No text and no name is left in them.'],
+        'ticket_shells' => ['title' => 'Empty tickets', 'reason' => 'Number, dates, status, team and tags that other tickets have too stay for the statistics. No text and no name is left in them.'],
         'reports' => ['title' => 'Figures in reports', 'reason' => 'Reports hold totals only. Nobody can be recognised in them.'],
     ],
 
@@ -70,7 +72,8 @@ return [
         'reject_title' => 'Refuse this request?', 'reject_body' => 'Nothing is erased. The reason stays in the record.', 'cancel_title' => 'Take the request back?', 'cancel_body' => 'Nothing is erased. The request stays in the list as taken back.', 'why' => 'Reason',
         'progress' => 'Erasure', 'progress_of' => ':done of :all steps done', 'stage_state' => ['waiting' => 'Waiting', 'running' => 'Working', 'done' => 'Done', 'failed' => 'Stopped'], 'erased_count' => ':count erased', 'found_count' => ':count found',
         'keep_open' => 'You can leave this page. It goes on by itself.',
-        'failed_title' => 'The erasure stopped at ":stage"', 'failed_body' => 'What is erased is gone. The rest is still there. Try again; if it stops at the same place, give this reference to whoever looks after the system: :reference.', 'failed_hold' => 'A legal hold was made after the approval. Decide about it below, or wait until it is released, then go on.', 'retry' => 'Go on',
+        'failed_title' => 'The erasure stopped at ":stage"', 'failed_body' => 'What is erased is gone. The rest is still there. Try again; if it stops at the same place, give this reference to whoever looks after the system: :reference.', 'failed_hold' => 'A legal hold was made after the approval. Decide about it below, or wait until it is released, then go on.', 'failed_ticket' => 'A ticket of this customer was opened after the approval. Finish it, then go on.', 'retry' => 'Go on',
+        'rest_title' => 'Conversations that were kept for the hold', 'rest_held' => ':count conversations are still under a legal hold. When it is released, the rest can be erased from here.', 'rest_free' => 'The hold is over. :count conversations are still here and can be erased now. That is a new request, and a second person decides on it.', 'rest_notes' => 'Why now?', 'rest_send' => 'Request the erasure of the rest',
         'report' => 'Report', 'report_lead' => 'You can give this to the customer or the regulator. It names no member of staff.', 'before' => 'Before', 'after' => 'After', 'why_kept' => 'Why it stays',
         'pdf' => 'Download as PDF', 'html' => 'Download as web page', 'annex' => 'With an English copy for a regulator', 'proof' => 'Proof', 'proof_lead' => 'Each step is an entry in the audit log. The day of an entry is sealed after midnight UTC.', 'seal' => ['sealed' => 'Sealed', 'pending' => 'Not sealed yet', 'mismatch' => 'Does not match its seal'],
         'nothing_left' => 'Everything was counted again at the end. Nothing was left.', 'profile_link' => 'Open the profile', 'entries_link' => 'Show in the audit log',
@@ -78,7 +81,7 @@ return [
 
     'exports' => [
         'title' => 'Data packages', 'sub' => 'Everything a customer is entitled to see about themselves, as one download.',
-        'new' => 'Make a package', 'form_title' => 'Make a data package', 'form_lead' => 'It is built in the background. Internal notes and names of staff are never in it.', 'start' => 'Make the package', 'started' => 'The package is being made.',
+        'new' => 'Make a package', 'form_title' => 'Make a data package', 'form_lead' => 'It is built in the background. Internal notes, labels and names of staff are never in it.', 'start' => 'Make the package', 'started' => 'The package is being made.',
         'table' => 'Data packages', 'asked' => 'Asked', 'state' => 'State', 'contents' => 'Contents', 'status' => ['queued' => 'Waiting', 'running' => 'Being made', 'ready' => 'Ready', 'failed' => 'Failed', 'expired' => 'Removed'],
         'part' => ['profile' => 'Profile', 'tickets' => 'Tickets', 'messages' => 'Messages', 'files' => 'Files', 'ratings' => 'Ratings', 'sms' => 'SMS', 'choices' => 'Choices about messages', 'history' => 'What was done with the data'],
         'collecting' => 'Collecting: :what', 'document' => 'Writing the document', 'until' => 'Until :time', 'download' => 'Download', 'files' => 'Files (:count)', 'yours_only' => 'Only :name can download it.', 'again' => 'Make it again',
@@ -89,8 +92,8 @@ return [
     ],
 
     'package' => [
-        'title' => 'Your data', 'lead' => 'This is what this company\'s support system holds about you.', 'left_out' => 'Notes that staff write for each other are not included, and staff are named by their role. Links to your files are given separately, because they work for a short time only.',
-        'nothing' => 'Nothing.', 'cut' => 'The latest :shown of :count. All of them are in :file and in report.html.',
+        'title' => 'Your data', 'lead' => 'This is what this company\'s support system holds about you.', 'left_out' => 'Notes, labels and reasons that staff write for each other are not included, and staff are named by their role. Links to your files are given separately, because they work for a short time only.',
+        'nothing' => 'Nothing.', 'yes' => 'Yes', 'cut' => 'The latest :shown of :count. All of them are in :file and in report.html.',
         'section' => ['profile' => 'Profile', 'tickets' => 'Tickets', 'messages' => 'Messages', 'files' => 'Files', 'ratings' => 'Ratings', 'sms' => 'SMS sent to you', 'choices' => 'Your choices about messages', 'history' => 'What was done with your data'],
         'field' => ['field' => 'What', 'value' => 'Value', 'source' => 'Where from', 'since' => 'Since', 'number' => 'Ticket', 'subject' => 'Subject', 'status' => 'Status', 'created_at' => 'Opened', 'closed_at' => 'Closed', 'at' => 'Time (UTC)', 'conversation' => 'Conversation', 'from' => 'From', 'text' => 'Text', 'files' => 'Files',
             'name' => 'File', 'kind' => 'Kind', 'bytes' => 'Bytes', 'score' => 'Rating (1 to 5)', 'comment' => 'Comment', 'to' => 'Number', 'choice' => 'Choice', 'ended_at' => 'Ended', 'action' => 'What', 'by' => 'By'],
@@ -111,7 +114,7 @@ return [
     'error' => [
         'already_open' => 'There is already an open request for this customer: :reference.', 'no_conversations' => 'Choose at least one conversation of this customer.', 'own_request' => 'You asked for this erasure. A second person has to decide.', 'not_yours' => 'Only the person who asked can take a request back.',
         'wrong_state' => 'This request has moved on. Load the page again.', 'merged_scope_missing' => 'Say first which of the merged profiles is meant.', 'open_tickets' => 'There are open tickets. Finish them first.', 'hold_whole' => 'A legal hold covers this customer. Nothing can be erased until it is released.', 'hold_undecided' => 'A legal hold covers part of this data. Record a decision about it first.',
-        'nothing_to_change' => 'There is nothing to change.', 'reference' => 'This is not the reference of the request.', 'export_erased' => 'The data of this customer was erased. The erasure report is the last document about it.', 'export_running' => 'The data of this customer is being erased, so no package can be made. The erasure report will be the last document about it.',
+        'changed_since' => 'Something in this request has changed since you opened it. Look at the review again, then decide.', 'nothing_to_change' => 'There is nothing to change.', 'reference' => 'This is not the reference of the request.', 'export_erased' => 'The data of this customer was erased. The erasure report is the last document about it.', 'export_running' => 'The data of this customer is being erased, so no package can be made. The erasure report will be the last document about it.',
         'customer_erased' => 'The data of this customer was erased. Nothing can be written into the profile.', 'customer_running' => 'The data of this customer is being erased. Nothing can be written into the profile.',
     ],
 ];

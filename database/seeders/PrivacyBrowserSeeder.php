@@ -6,6 +6,7 @@ namespace Database\Seeders;
 
 use App\Domain\Audit\Holds\HoldService;
 use App\Domain\Customers\Search\CustomerSearchDocuments;
+use App\Domain\Privacy\Erasure\ErasurePlanner;
 use App\Domain\Privacy\Erasure\ErasureRequests;
 use App\Domain\Privacy\Erasure\ErasureRunner;
 use App\Domain\Privacy\SubjectExport\SubjectExports;
@@ -52,13 +53,15 @@ final class PrivacyBrowserSeeder extends Seeder
         $finished = $this->customer($tenantId, self::FINISHED, '7700001003', 1, 'closed');
 
         $requests = app(ErasureRequests::class);
+        $planner = app(ErasurePlanner::class);
         $ask = static fn (User $by, string $customer, string $source, string $notes): string => $requests->create($by, $customer, ['source' => $source, 'scope' => 'full', 'notes' => $notes])['id'];
         app(SubjectExports::class)->request($officer, $clear['customer']);
         $ask($second, $clear['customer'], 'customer_request', '[FIXTURE] Asked in the chat; checked by calling the number we had on file.');
         app(HoldService::class)->create($officer, ['scope' => 'object', 'object_type' => 'conversation', 'object_id' => $stopped['conversations'][0]], '[FIXTURE] A court asked for this chat.');
         $ask($second, $stopped['customer'], 'regulator', '[FIXTURE] Letter of the regulator, 14 November.');
         $done = $ask($second, $finished['customer'], 'customer_request', '[FIXTURE] Closed the account and asked for erasure.');
-        $requests->approve($officer, $done, '[FIXTURE] Checked with the payments team.');
+        $row = $requests->find($done);
+        $requests->approve($officer, $done, '[FIXTURE] Checked with the payments team.', $planner->digest($row, $planner->plan($row)));
 
         app(TenantContext::class)->clear();
         app(RlsSession::class)->clear();

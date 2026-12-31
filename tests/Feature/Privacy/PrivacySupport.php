@@ -90,6 +90,13 @@ function subjectWithEverything(Tenant $tenant, User $staff, string $mark = 'Zeru
     $add('automation_rule_executions', ['rule_id' => $rule, 'revision_id' => $revision, 'event_id' => (string) Str::uuid7(), 'context_ref' => ['ticket_id' => $ticket], 'condition_results' => [['value' => $mark]], 'matched' => true]);
     $add('inbox_notifications', ['user_id' => $staff->identifier(), 'category' => 'notify.inbox.mention', 'ticket_id' => $ticket, 'conversation_id' => $conversation, 'payload' => ['excerpt' => "about {$mark}"]]);
 
+    // An address in the bus, the last-seen mark of a suspended company, and a job that failed for good.
+    $db->table('events')->insert(['id' => $id(), 'tenant_id' => $t, 'name' => 'telegram.bot_blocked', 'schema_version' => 1, 'payload' => json_encode(['tenant_id' => $t, 'bot_id' => 'x', 'external_chat_id' => $chat]), 'occurred_at' => now()]);
+    $db->table('tenant_cold_summaries')->insert(['id' => $id(), 'tenant_id' => $t, 'channel' => 'fixture-'.Str::random(6), 'message_count' => 1, 'last_message_pointer' => "telegram:{$chat}:17", 'last_message_at' => $now]);
+    $db->table('failed_jobs')->insert(['uuid' => $id(), 'connection' => 'redis', 'queue' => 'inbound', 'payload' => json_encode(['data' => ['command' => serialize(['tenantId' => $t, 'update' => ['chat' => ['id' => (int) $chat], 'text' => "{$mark} in the queue"]])]]), 'exception' => 'x', 'failed_at' => $now]);
+    $db->table('tickets')->where('id', $ticket)->update(['tags' => '{refund,'.$mark.'-0911}']);
+    $db->table('ticket_list_items')->where('ticket_id', $ticket)->update(['tags' => json_encode(['refund', $mark.'-0911'])]);
+
     return ['customer' => $customer, 'conversation' => $conversation, 'ticket' => $ticket, 'key' => $key];
 }
 
@@ -127,9 +134,18 @@ function eraseNow(Tenant $tenant, User $asks, User $decides, string $customer, a
 {
     Queue::fake([RunErasure::class]);
     $created = app(ErasureRequests::class)->create($asks, $customer, $input + ['source' => 'customer_request', 'scope' => 'full', 'notes' => 'asked in writing']);
-    app(ErasureRequests::class)->approve($decides, $created['id'], null);
+    app(ErasureRequests::class)->approve($decides, $created['id'], null, reviewDigest($created['id']));
 
     return runErasure($tenant, $created['id']);
+}
+
+/** The mark of the review as it stands now, which the approver's page sends along. */
+function reviewDigest(string $request): string
+{
+    $row = app(ErasureRequests::class)->find($request);
+    $planner = app(App\Domain\Privacy\Erasure\ErasurePlanner::class);
+
+    return $planner->digest($row, $planner->plan($row));
 }
 
 function runErasure(Tenant $tenant, string $request, int $slices = 50): object
