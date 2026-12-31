@@ -19,6 +19,7 @@ use App\Models\Ticket;
 use App\Models\User;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
+use App\Support\Problem\RefusalText;
 use DateTimeImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -102,7 +103,7 @@ final class SupervisorOpsController extends Controller
             return $this->refused($e);
         } catch (RuntimeException $e) {
             // Doc 03's own refusals from OverrideAdministration (SEC-04 reason, closed catalog …)
-            return ProblemDetails::response(ErrorCode::RoutingRefused, 422, $e->getMessage(), extra: ['refusal_code' => 'grant_refused']);
+            return ProblemDetails::response(ErrorCode::RoutingRefused, 422, RefusalText::of($e), extra: ['refusal_code' => 'grant_refused']);
         }
 
         return new JsonResponse(['ok' => true, ...$result], 201);
@@ -117,7 +118,7 @@ final class SupervisorOpsController extends Controller
         } catch (RoutingRefused $e) {
             return $this->refused($e);
         } catch (RuntimeException $e) {
-            return ProblemDetails::response(ErrorCode::RoutingRefused, 422, $e->getMessage(), extra: ['refusal_code' => 'grant_refused']);
+            return ProblemDetails::response(ErrorCode::RoutingRefused, 422, RefusalText::of($e), extra: ['refusal_code' => 'grant_refused']);
         }
 
         return new JsonResponse(['ok' => true]);

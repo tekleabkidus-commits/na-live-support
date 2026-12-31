@@ -143,6 +143,8 @@ final class PreChatConsumer extends OutboxConsumer
         }
         try {
             $submissions->record($ticketId, $form['version_id'], $form['answers'], 'webchat', complete: false);
+        } catch (\PDOException $e) {
+            throw $e; // not saved, so not done: the queue tries again (C-09)
         } catch (\Throwable) {
             // A version no longer readable or a refused answer set: the message's meta keeps the answers for staff.
         }
