@@ -93,8 +93,14 @@ test('NFR-05: below the support matrix (no BroadcastChannel) the loader does not
     await page.addInitScript(() => {
         delete (window as unknown as { BroadcastChannel?: unknown }).BroadcastChannel;
     });
+    // The loader says to the platform that it does not mount: from then on nothing more comes.
+    const declined = page.waitForRequest(
+        (request) =>
+            request.url().endsWith('/api/widget/v1/beacon') &&
+            (request.postData() ?? '').includes('below_matrix'),
+    );
     await page.goto(`${CUSTOMER}/host.html?key=${encodeURIComponent(key)}`);
-    await page.waitForTimeout(800);
+    await declined;
     expect(await page.locator('iframe').count()).toBe(0);
     expect(await page.locator('#host-input').inputValue()).toBe('FIXTURE host value');
 });
@@ -104,8 +110,14 @@ test('NFR-06: an unknown key (a dead widget) leaves the host page intact — no 
 }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    // The platform's "not found" has come (the browser refuses it as a script), and the page has
+    // done all its loading.
+    const refused = page.waitForEvent('requestfailed', (request) =>
+        request.url().endsWith('/w/fixture.nosuchkey.js'),
+    );
     await page.goto(`${CUSTOMER}/host.html?key=fixture.nosuchkey`);
-    await page.waitForTimeout(800);
+    await refused;
+    await page.waitForLoadState('networkidle');
     expect(await page.locator('iframe').count()).toBe(0);
     expect(errors).toEqual([]);
     expect(await page.locator('#host-input').inputValue()).toBe('FIXTURE host value');
