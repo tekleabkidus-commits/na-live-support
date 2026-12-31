@@ -18,5 +18,6 @@ final class OutboundMedia
         public readonly ?int $width = null,
         public readonly ?int $height = null,
         public readonly ?int $durationSeconds = null,
+        public readonly ?string $fileName = null,
     ) {}
 }
