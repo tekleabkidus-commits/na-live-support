@@ -463,6 +463,64 @@ it('a job of the sweep that runs when the file is on hold again leaves it alone 
         ->and(fileItem($message)['scan_attempts'])->toBe(2);
 })->with(['a minute later' => 1, 'four minutes later, in a long queue' => 4]);
 
+it('EC-11: a scanner that refuses at once: the file stays on hold for fifteen minutes, then staff are told; it is stored nowhere', function (): void {
+    mediaCompany();
+    $message = waitingFile([storedFixture()]);
+    $refuses = new App\Domain\Conversations\Media\ClamdClient('clamav', 9999, 1); // a real closed port
+    app()->instance(MediaScanner::class, $refuses);
+    $start = CarbonImmutable::parse('2026-08-01T10:00:00+00:00');
+    $job = new FetchInboundMedia($message->identifier(), 0);
+
+    try {
+        foreach (range(0, 14) as $minute) {
+            CarbonImmutable::setTestNow($start->addMinutes($minute));
+            app()->call([$job, 'handle']);
+            expect(fileItem($message)['scan_status'])->toBe('scanning', "minute {$minute}")
+                ->and(staffMarkers($message))->toBe([]);
+        }
+        expect(Queue::pushed(FetchInboundMedia::class))->toHaveCount(15); // each attempt sent the next one
+
+        CarbonImmutable::setTestNow($start->addMinutes(15));
+        app()->call([$job, 'handle']);
+    } finally {
+        CarbonImmutable::setTestNow();
+    }
+
+    expect(fileItem($message)['scan_status'])->toBe('quarantined_pending')
+        ->and(fileItem($message)['storage_key'])->toBeNull()
+        ->and(staffMarkers($message))->toBe(['media_quarantined_pending'])
+        ->and(Queue::pushed(FetchInboundMedia::class))->toHaveCount(15);
+});
+
+it('EC-11: a scanner that comes back within the fifteen minutes: the file is brought in, and it still has its three tries', function (): void {
+    mediaCompany();
+    $message = waitingFile([storedFixture()]);
+    $source = $message->media[0]['source_url'];
+    $start = CarbonImmutable::parse('2026-08-01T10:00:00+00:00');
+    $at = static function (int $minute) use ($start, $message): void {
+        CarbonImmutable::setTestNow($start->addMinutes($minute));
+        app()->call([new FetchInboundMedia($message->identifier(), 0), 'handle']);
+    };
+
+    try {
+        scannerThat(static fn (): array => ['verdict' => ScanVerdict::Unavailable, 'signature' => null]);
+        array_map($at, range(0, 5));
+        app()->forgetInstance(MediaScanner::class);
+
+        // It is back, and now the file does not come, twice.
+        app(MessageRepository::class)->updateMediaItem($message, 0, ['source_url' => $source.'-gone']);
+        array_map($at, [6, 7]);
+        expect(fileItem($message)['scan_status'])->toBe('scanning');
+        app(MessageRepository::class)->updateMediaItem($message, 0, ['source_url' => $source]);
+        $at(8);
+    } finally {
+        CarbonImmutable::setTestNow();
+    }
+
+    expect(fileItem($message)['scan_status'])->toBe('clean')
+        ->and(staffMarkers($message))->toBe([]);
+});
+
 it('a job that was in the queue before this version still runs', function (): void {
     mediaCompany();
     $message = waitingFile([storedFixture()]);
