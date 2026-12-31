@@ -1244,7 +1244,7 @@ for (const slow of [false, true]) {
     });
 }
 
-test('Doc 07 EC-03: the save of a chat that was left arrives after newer words were saved in the other tab - the newer ones are the saved draft again', async ({
+test('Doc 07 EC-03: the save of a chat that was left arrives after newer words were saved in the other tab - both are there, the older ones above', async ({
     page,
 }) => {
     await openInbox(page);
@@ -1266,8 +1266,8 @@ test('Doc 07 EC-03: the save of a chat that was left arrives after newer words w
     const answered = page.waitForResponse((one) => one.request().method() === 'PATCH');
     store();
     await answered;
-    await expect.poll(() => savedDraft(other, conversation)).toBe(newer);
-    await expect(input(other)).toHaveValue(newer);
+    await expect(input(other)).toHaveValue(`${older}\n\n${newer}`);
+    await expect.poll(() => savedDraft(other, conversation)).toBe(`${older}\n\n${newer}`);
     await page.close();
     await clean(other, conversation);
 });

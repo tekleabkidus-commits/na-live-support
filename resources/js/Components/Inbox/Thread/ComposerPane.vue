@@ -847,8 +847,10 @@ function heard(data: DraftNews): void {
         // From a box that has gone, or was emptied: not when this one has saved, or heard, another text since.
         const over = serverForm(data.over);
         if (serverForm(draftStored ?? '') !== over || serverForm(draftOnServer ?? '') !== over) {
-            // That save arrived last, so the server has the older words now: these are saved again.
+            // That save may have arrived last. The server is asked what it holds: words that this box
+            // has not shown come above these, and these are saved again.
             if (mode.value === 'reply' && turned === null && !sending.value && body.value !== '') {
+                draftRead = false;
                 saveSoon(body.value);
             }
             return;
