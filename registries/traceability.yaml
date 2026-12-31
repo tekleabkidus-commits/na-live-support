@@ -2411,7 +2411,9 @@ entries:
       generation ONLY (never a mix); the re-driven consumer completes the ONE-
       statement swap; a second delivery is a no-op (idempotent on event_id);
       FS-01 (embeddings down → no swap, index pending, previous generation
-      serves, retry swaps on recovery); EC-04 independent variants.
+      serves, retry swaps on recovery); EC-04 independent variants. Without any
+      embeddings service the swap happens by words only, and an hourly job drains
+      what waits (ADR 0087): tests/Feature/Kb/IndexWithoutEmbeddingsTest.php (2027-01-01).
     gap: >-
       PARTIAL: NFR-06's "consistency probe green for a week in staging" is the
       [D19] staging half — the probe's assertion is the same test's, run on the
