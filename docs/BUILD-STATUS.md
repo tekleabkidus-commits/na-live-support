@@ -954,6 +954,45 @@ were red on the old code, and each part of the check that is taken out turns its
 
 **For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.
 
+## REPAIR — NEW TICKET, TRANSFER AND READY ANSWERS DO WHAT THEY PROMISE (2027-01-01; Doc 06 FR-12/FR-22/FR-23/SEC-01, Doc 07 FR-03/FR-19/FR-23, Doc 11 FR-08, Doc 12 FR-14..FR-16/BR-04/EC-09; frames B1-S04, B2-S01, B2-S03, B12-S03; ADR 0085; not a document close-out)
+
+**Before.** "+ New ticket" had no action behind it. The transfer door was never called by the page, and the panel said "The department is not
+shown here yet". The palette behind "/" always said "No macros yet". Only ⌘K led to other pages, to two of them, one of them also for people who may not open it.
+
+**Now**
+- **New ticket** (`NewTicketDialog.vue`, `NewTicketController`, `CreateByHand`). About the open chat, or about a customer found with the scoped
+  search and one of their chats. Subject, department and queue, priority, tags and a first internal note, each with the permission it has on a ticket that exists.
+  One dialog is one ticket, however often the button is pressed. A chat with an open ticket says so and leads there (B1-S04); a person who may not see that ticket
+  hears only that there is one. The ticket is made by `CreateTicket`, so number, event, audit entry and routing are those of every ticket.
+- **Transfer** (`TransferDialog.vue`, `TransferTicket::destinations`). The list holds only departments the person's scope reaches. It says before the press whether the
+  assignee keeps the ticket, asked of the rule that then acts. A queue and a note are optional. A second press changes nothing and writes nothing. A ticket that is not moved is refused
+  in the one sentence of N-11. The panel names the department and the queue.
+- **A queue a person chose stays.** Routing used to put the department's own queue in its place (`TicketCreatedRouter`, `TicketTransferredRouter`).
+- **Escalation** can name a department (FR-23) and any active person, not the first eight. The banner names the department. The ticket stays where it is.
+- **Ready answers** (`MacroPalette.vue`, `MacroStrip.vue`, `useMacros.ts`, `MacroPaletteController`). "/" on an empty line opens them: personal first, letters in any place,
+  a preview for this ticket, all of it from the keyboard, a sheet on a phone. An insertion never sends. An open placeholder is selected, holds the send, and is refused by the server
+  before anything changes. What a macro does beside its words is shown, can be taken out, and is done after the reply; what was not done is said (ADR 0085).
+- **Links to the other staff pages** in the profile menu and in ⌘K, only those the person may open (`WorkspaceLinks`).
+
+**Choices the documents leave open**
+- A ticket is made only in a conversation (Doc 06 FR-12, Doc 05 BR-02). A customer who has never written has none, and the dialog says it. A chat without any ticket is offered only to scope All.
+- A person who sees only their own tickets chooses no department; routing does.
+- The group bar has no transfer: B1-S02 draws none. Doc 07 FR-31 names no key for it.
+- For a customer of the special team the ticket is made, and a queue chosen by hand is not taken (N-11).
+
+**Known limits**
+- Nobody is told of an escalation to a department yet: notifications are Doc 16.
+- "Used … times" counts all uses, not those of the month as in the frame: no table keeps the month.
+- The steps of a macro that wait in the reply box do not survive a reload of the page; its words do.
+- The office pages have no link back to the inbox.
+
+**Proven.** `NewTicketDoorTest` (9), `TransferDialogDoorsTest` (9), `MacroPaletteDoorsTest` (7), `WorkspaceLinksTest` (3). Each of 22 rules was taken out alone and turned its test red.
+The suites Inbox, Tickets, Routing, Org, Workflow, Macros, Rbac, Foundation, Security, Contract and Isolation: 2141 run, 2122 passed, 9 skipped by their own rules, 10 failed. All ten pass on
+their own files: other test runs on the same machine empty the shared Redis while a test looks at it (the same failures on the code before this change), and two need a helper of a file outside the chosen folders.
+Gates: 14 of 17 pass in the last joined run. The two bundle gates pass on their own (no node or python in that container). The isolation gate had one or two red tests, other ones
+each time, while other test runs used the same Redis and processor; run alone, the same suite once gave 326 passed, 1 skipped, and once one red. The first page load of the inbox is 159.0 of 350 KB, and the three new windows are loaded when they are first opened.
+Browser specs written and not run here: `inbox-new-ticket.spec.ts` (5), `inbox-transfer.spec.ts` (4), `inbox-macros.spec.ts` (8).
+
 ## LAUNCH PREP — THE INBOX ACTS ON THE OPEN CHAT (2026-12-29; Doc 07 US-01, FR-23, FR-31; Doc 08 FR-21; Doc 09 FR-14)
 
 - Every way of opening a chat (a row, J/K with O, the bell, a search hit, the banner of a merged ticket) goes through
