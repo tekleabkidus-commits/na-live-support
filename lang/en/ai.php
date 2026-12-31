@@ -527,6 +527,8 @@ return [
         'tier_strong' => 'Strong tier — drafting',
         'tier_strong_desc' => 'chatbot_turn, draft_reply, summarize, translate · streamed',
         'tier_embeddings' => 'Embeddings — retrieval',
+        'cannot_read_photos' => 'The AI cannot read photos and receipts: no provider for them is set up. It says so, or hands over to a person.',
+        'cannot_read_voice' => 'The AI cannot hear voice messages: no provider for them is set up. It says so, or hands over to a person.',
         'tier_embeddings_desc' => 'KB chunks, similar-ticket index (pgvector)',
         'node_serving' => 'Serving',
         'node_standby' => 'Standby',

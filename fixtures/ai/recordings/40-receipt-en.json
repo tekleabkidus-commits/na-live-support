@@ -1,0 +1,11 @@
+{
+  "name": "40-receipt-en",
+  "match": {
+    "contains": "when will this arrive in my account"
+  },
+  "response": {
+    "content": "{\"action\": \"answer\", \"text\": \"Thanks, your receipt shows a 2,500 ETB telebirr payment with the reference TB-88412. Such deposits usually settle within 30 minutes.\", \"citations\": [\"kb-dep-001\"]}",
+    "tokens_in": 460,
+    "tokens_out": 44
+  }
+}

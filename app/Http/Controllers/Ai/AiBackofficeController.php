@@ -8,6 +8,7 @@ use App\Domain\Ai\Config\ConfigVersions;
 use App\Domain\Ai\DecisionLog\DecisionLogScope;
 use App\Domain\Ai\Honesty\Disclosure;
 use App\Domain\Ai\KillSwitch\KillSwitches;
+use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Simulation\SimulationEngine;
 use App\Domain\Ai\Simulation\ThresholdPublisher;
 use App\Http\Controllers\Controller;
@@ -80,6 +81,7 @@ final class AiBackofficeController extends Controller
             'breakers' => $this->breakerStates($json['providers']),
             'credentials' => $this->credentialRefs($json['providers']),
             'versions' => $this->configVersionsOverview(),
+            'reads' => ['photos' => app(AiOrchestrator::class)->serves('image'), 'voice' => app(AiOrchestrator::class)->serves('audio')],
             'honesty_hash' => \App\Domain\Ai\Prompt\ImmutableLayer::hash(),
             'quota' => $this->quotaState(),
             'setup' => $this->setupState(),
@@ -140,7 +142,7 @@ final class AiBackofficeController extends Controller
     /** @return array<string, list<array{provider: string, model: string}>> */
     private function routingMap(): array
     {
-        $orchestrator = app(\App\Domain\Ai\Orchestrator\AiOrchestrator::class);
+        $orchestrator = app(AiOrchestrator::class);
         $map = [];
         foreach (['fast', 'strong', 'embeddings'] as $tier) {
             $map[$tier] = $orchestrator->chainFor($tier);

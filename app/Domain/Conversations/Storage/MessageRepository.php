@@ -317,6 +317,14 @@ final class MessageRepository
         return $written === 1;
     }
 
+    /** FR-06 / §14 for a message without words of its own: its language is known when the voice is written down. */
+    public function setLanguageIfUnknown(Message $message, ?string $language): void
+    {
+        if ($language !== null && Message::query()->whereKey($message->identifier())->whereNull('language')->update(['language' => $language]) === 1) {
+            $message->refresh();
+        }
+    }
+
     /** Did an attempt for this item start less than so many seconds ago (database time, C-11)? */
     public function mediaAttemptWithin(Message $message, int $index, int $seconds): bool
     {

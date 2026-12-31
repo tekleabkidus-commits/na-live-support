@@ -8,6 +8,7 @@ use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
+use RuntimeException;
 
 /**
  * T-04/SEC-02's object-store door: tenant-prefixed keys on the cookie-less
@@ -65,6 +66,31 @@ final class MediaStore
      */
     public function signedUrl(string $storageKey, string $scanStatus, ?string $downloadName = null): string
     {
+        $this->assertServable($storageKey, $scanStatus);
+
+        return $this->filesystems->disk($this->disk)->temporaryUrl(
+            $storageKey,
+            CarbonImmutable::now('UTC')->addSeconds($this->signedUrlTtlSeconds),
+            $downloadName === null ? [] : [
+                'ResponseContentDisposition' => sprintf('attachment; filename="%s"', preg_replace('/[^A-Za-z0-9._-]/', '_', $downloadName)),
+            ],
+        );
+    }
+
+    /**
+     * The bytes themselves, for a reader inside the platform (Doc 09 FR-05): the same two rules as a link.
+     *
+     * @throws RuntimeException when the store does not answer
+     */
+    public function contents(string $storageKey, string $scanStatus): string
+    {
+        $this->assertServable($storageKey, $scanStatus);
+
+        return $this->filesystems->disk($this->disk)->get($storageKey) ?? throw new RuntimeException('the file could not be read from the store.');
+    }
+
+    private function assertServable(string $storageKey, string $scanStatus): void
+    {
         if ($scanStatus !== 'clean') {
             throw new DomainException(sprintf(
                 'no download path exists for media with scan_status "%s" (SEC-04) — clean items only, no role exception.',
@@ -79,13 +105,5 @@ final class MediaStore
             // namespace is indistinguishable from a missing one (C-10 spirit).
             throw new DomainException('storage key is outside this tenant\'s namespace.');
         }
-
-        return $this->filesystems->disk($this->disk)->temporaryUrl(
-            $storageKey,
-            CarbonImmutable::now('UTC')->addSeconds($this->signedUrlTtlSeconds),
-            $downloadName === null ? [] : [
-                'ResponseContentDisposition' => sprintf('attachment; filename="%s"', preg_replace('/[^A-Za-z0-9._-]/', '_', $downloadName)),
-            ],
-        );
     }
 }

@@ -515,6 +515,8 @@ return [
         'tier_strong' => 'ጠንካራ ደረጃ — ማርቀቅ',
         'tier_strong_desc' => 'chatbot_turn፣ draft_reply፣ summarize፣ translate · ዥረት',
         'tier_embeddings' => 'ኢምቤዲንግ — ማግኛ',
+        'cannot_read_photos' => 'AI ፎቶዎችንና ደረሰኞችን ማንበብ አይችልም፦ ለዚህ የተዘጋጀ አገልግሎት አቅራቢ የለም። ይህንኑ ይናገራል ወይም ወደ ሰው ያስተላልፋል።',
+        'cannot_read_voice' => 'AI የድምጽ መልእክቶችን መስማት አይችልም፦ ለዚህ የተዘጋጀ አገልግሎት አቅራቢ የለም። ይህንኑ ይናገራል ወይም ወደ ሰው ያስተላልፋል።',
         'tier_embeddings_desc' => 'የእውቀት ማዕከል ቁርጥራጮች፣ የተመሳሳይ-ቲኬት ማውጫ (pgvector)',
         'node_serving' => 'በማገልገል ላይ',
         'node_standby' => 'ተጠባባቂ',

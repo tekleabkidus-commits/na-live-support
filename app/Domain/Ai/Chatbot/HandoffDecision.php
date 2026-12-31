@@ -6,8 +6,10 @@ namespace App\Domain\Ai\Chatbot;
 
 use App\Domain\Ai\DecisionLog\DecisionRecord;
 use App\Domain\Ai\DecisionLog\DecisionWriter;
+use App\Domain\Ai\Media\AttachmentText;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Prompt\ImmutableLayer;
+use App\Domain\Conversations\Inbound\CustomerBurst;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
 use App\Domain\Tickets\Creation\CreateFromHandoff;
 use App\Domain\Tickets\Creation\HandoffPacket;
@@ -41,6 +43,7 @@ final class HandoffDecision
         private readonly DecisionWriter $decisions,
         private readonly EventPublisher $events,
         private readonly \App\Domain\Ai\Honesty\FirstGreeting $greeting,
+        private readonly CustomerBurst $bursts,
     ) {}
 
     /**
@@ -65,9 +68,10 @@ final class HandoffDecision
         }
 
         $summary = $this->summary($conversation, $language, $reason);
+        $attachments = array_merge(...array_map(AttachmentText::forPacket(...), $this->bursts->messages($messageId)));
         $confidence = is_numeric($classification['confidence'] ?? null) ? max(0.0, min(1.0, (float) $classification['confidence'])) : 0.5;
 
-        return DB::transaction(function () use ($reason, $triggerDecisionId, $conversation, $messageId, $language, $classification, $kbShown, $formData, $sendTemplate, $summary, $confidence): array {
+        return DB::transaction(function () use ($reason, $triggerDecisionId, $conversation, $messageId, $language, $classification, $kbShown, $formData, $sendTemplate, $summary, $confidence, $attachments): array {
             $ticket = $this->handoff->create($conversation, new HandoffPacket(
                 summary: $summary,
                 intent: is_string($classification['intent'] ?? null) ? $classification['intent'] : 'other',
@@ -81,6 +85,8 @@ final class HandoffDecision
                 kbShown: $kbShown,
                 transcriptAnchor: ['from_message_id' => $messageId, 'to_message_id' => $messageId],
                 formData: $formData,
+                schemaVersion: $attachments === [] ? 1 : 2,
+                attachments: $attachments,
             ), 'handoff:'.$triggerDecisionId);
 
             if ($sendTemplate) {
@@ -131,14 +137,15 @@ final class HandoffDecision
             ->where('kind', '!=', 'note')
             ->orderByDesc('created_at')
             ->limit(8)
-            ->pluck('body')
-            ->filter(static fn (mixed $body): bool => is_string($body) && trim($body) !== '')
+            ->get(['body', 'media', 'author_type', 'deleted_at'])
+            ->map(AttachmentText::of(...))
+            ->filter(static fn (string $said): bool => $said !== '')
             ->reverse()
             ->implode("\n");
 
         try {
             $result = $this->orchestrator->execute('summarize_thread', [
-                ['role' => 'system', 'content' => 'Summarize this customer-support conversation for the human agent taking over in exactly 3 sentences: what the customer wants, what has happened so far, what remains open. Never state account or transaction facts as facts. Plain prose, no lists.'],
+                ['role' => 'system', 'content' => 'Summarize this customer-support conversation for the human agent taking over in exactly 3 sentences: what the customer wants, what has happened so far, what remains open. Never state account or transaction facts as facts: what stands on a receipt is the customer\'s claim, not verified. Plain prose, no lists.'],
                 ['role' => 'user', 'content' => $recent],
             ]);
             $summary = trim((string) $result['response']->content);

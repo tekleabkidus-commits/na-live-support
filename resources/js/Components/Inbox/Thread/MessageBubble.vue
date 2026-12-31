@@ -15,7 +15,11 @@ type Media = {
     kind?: string;
     alt_text?: string | null;
     scan_status?: string;
-    transcript_ref?: string | null;
+    transcript_ref?: { text?: string } | null;
+    ocr_ref?: {
+        receipt?: boolean;
+        fields?: Record<string, { value: string; confidence: number }>;
+    } | null;
 };
 
 const props = defineProps<{
@@ -108,8 +112,22 @@ const mediaItems = computed(() =>
 const transcriptUnavailable = computed(() => {
     const voice = str('kind') === 'voice' || mediaItems.value.some((m) => m.kind === 'voice');
     if (!voice || str('transcript') !== '') return false;
-    return !mediaItems.value.some((m) => m.kind === 'voice' && !!m.transcript_ref);
+    return !mediaItems.value.some((m) => m.kind === 'voice' && !!m.transcript_ref?.text);
 });
+// Doc 09 EC-03 / FR-19c (ADR 0088): the fields a machine read on a receipt, in one order, for the agent's own check.
+const CLEAR_FROM = 0.6;
+function receiptLine(item: Media): string {
+    const fields = item.ocr_ref?.fields ?? {};
+    return ['amount', 'currency', 'reference', 'timestamp', 'method']
+        .map((name) => fields[name])
+        .filter((field) => field !== undefined)
+        .map((field) =>
+            field.confidence < CLEAR_FROM
+                ? `${field.value} (${props.t.receipt_unclear ?? ''})`
+                : field.value,
+        )
+        .join(' · ');
+}
 
 const time = computed(() => {
     const stamp = str('created_at');
@@ -263,6 +281,19 @@ const time = computed(() => {
                     >
                         {{ t.media_pending }}
                     </span>
+                    <p
+                        v-if="item.transcript_ref?.text || receiptLine(item)"
+                        :data-role="item.transcript_ref?.text ? 'transcript' : 'receipt-reading'"
+                        class="mt-1 whitespace-pre-wrap break-words text-xs"
+                    >
+                        <span class="block font-semibold" :style="{ color: 'var(--ds-ai-fg)' }"
+                            >✦
+                            {{
+                                item.transcript_ref?.text ? t.transcript_by_ai : t.receipt_by_ai
+                            }}</span
+                        >
+                        {{ item.transcript_ref?.text ?? receiptLine(item) }}
+                    </p>
                 </div>
 
                 <p
