@@ -3,16 +3,19 @@
 declare(strict_types=1);
 
 use Illuminate\Database\Connection;
+use Illuminate\Database\DeadlockException;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 /*
 |--------------------------------------------------------------------------
-| A transaction inside a transaction, and the database session is lost in the inner one (ADR 0052, Doc 01 T-01, C-06)
+| All that a transaction wrote is saved, or its caller hears that it was not (ADR 0052, Doc 01 T-01, C-06)
 |--------------------------------------------------------------------------
 |
-| Some code lets inner work fail and goes on. That is right for an error of the work; when the SESSION is gone, all
-| that the outer transaction wrote is gone too, and the outer one has to fail, whatever the code inside it catches.
+| Some code lets a part of its work fail and goes on. When the SESSION is gone, or the server has refused a question and
+| nobody went back to a savepoint, all that the transaction wrote is gone too: then it has to fail, whatever the code
+| inside it catches. Without that the caller is told "done", and the work that waits for the commit runs.
 | The connection here is the application's own one under another name, so that a cut does not touch the test's own one.
 */
 
@@ -149,3 +152,104 @@ it('an error of the inner work, with the session alive, takes back the inner wor
     'the database refuses the row' => [static fn () => cutWrites('first')],
     'the work gives up' => [static fn () => throw new DomainException('fixture')],
 ]);
+
+it('a transaction in which the server refused a question fails at its COMMIT, also when the error was caught and nothing is asked after it', function (Closure $work, bool $byHand): void {
+    $db = DB::connection('pgsql_cut');
+    $late = 0;
+    $whole = static function () use ($db, $work, &$late): void {
+        $db->afterCommit(static function () use (&$late): void {
+            $late++;
+        });
+        cutWrites('first');
+        $work($db);
+    };
+
+    expect(static function () use ($db, $whole, $byHand): void {
+        if (! $byHand) {
+            $db->transaction($whole);
+
+            return;
+        }
+        $db->beginTransaction();
+        try {
+            $whole();
+            $db->commit();
+        } catch (Throwable $e) {
+            $db->rollBack();
+            throw $e;
+        }
+    })->toThrow(PDOException::class, 'current transaction is aborted');
+    expect(cutSaved())->toBe([])->and($late)->toBe(0)->and($db->transactionLevel())->toBe(0);
+
+    $db->transaction(static fn () => cutWrites('next work'));
+    expect(cutSaved())->toBe(['next work'])->and($late)->toBe(0);
+})->with([
+    'a row that is there already' => [static function (): void {
+        try {
+            cutWrites('first');
+        } catch (UniqueConstraintViolationException) {
+        }
+    }],
+    'a deadlock in the inner transaction' => [static function (Connection $db): void {
+        try {
+            $db->transaction(static fn () => $db->statement("DO $$ BEGIN RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01'; END $$"));
+        } catch (DeadlockException) {
+        }
+    }],
+    'caught inside the inner transaction' => [static fn (Connection $db) => $db->transaction(static function (): void {
+        try {
+            cutWrites('first');
+        } catch (UniqueConstraintViolationException) {
+        }
+    })],
+])->with(['a closure' => false, 'by hand' => true]);
+
+it('an error that never reached the server does not end the transaction', function (): void {
+    $db = DB::connection('pgsql_cut');
+
+    $db->transaction(static function () use ($db): void {
+        cutWrites('first');
+        try {
+            $db->select('SELECT :name, ?', ['PHP refuses the mixture']);
+        } catch (QueryException) {
+        }
+    });
+
+    expect(cutSaved())->toBe(['first']);
+});
+
+it('the server is asked only after a failed question: a healthy transaction costs nothing more, also right after a broken one', function (): void {
+    $db = DB::connection('pgsql_cut');
+    /** @var array{host: string, port: int|string, database: string, username: string, password: string} $c */
+    $c = config('database.connections.pgsql_cut');
+    $db->setPdo($session = new class("pgsql:host={$c['host']};port={$c['port']};dbname={$c['database']}", $c['username'], $c['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]) extends PDO
+    {
+        public int $asked = 0;
+
+        public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement|false
+        {
+            $this->asked++;
+
+            return parent::query($query);
+        }
+    });
+
+    $healthy = static fn () => $db->transaction(static fn () => $db->transaction(static fn () => $db->select('SELECT 1')));
+    $healthy();
+    expect($session->asked)->toBe(0);
+
+    try {
+        $db->transaction(static fn () => $db->statement('SELECT 1/0'));
+    } catch (QueryException) {
+    }
+    $healthy();
+    expect($session->asked)->toBe(0);
+
+    $db->transaction(static function () use ($db): void {
+        try {
+            $db->transaction(static fn () => $db->statement('SELECT 1/0'));
+        } catch (QueryException) {
+        }
+    });
+    expect($session->asked)->toBe(1);
+});

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Support\Database;
 
+use Closure;
 use Illuminate\Database\PostgresConnection;
+use Illuminate\Database\QueryException;
 use PDO;
 use Throwable;
 
@@ -25,12 +27,66 @@ final class RenewingPostgresConnection extends PostgresConnection
     /** PDO's word for the client library's CONNECTION_BAD. */
     private const DEAD = 'Bad connection.';
 
+    /** A question failed since the transaction began. It says nothing yet: a savepoint may have made it good. */
+    private bool $failedInside = false;
+
+    /**
+     * After a failed question PostgreSQL answers COMMIT with a silent ROLLBACK, and PDO tells nobody. When the code
+     * inside caught the error and asked nothing more, the caller was told "done", nothing was saved, and what waited
+     * for the commit ran (ADR 0055). So after a failure the server is asked once at the end of the transaction,
+     * an inner one too: there the error goes back to the savepoint and is heard where it belongs.
+     *
+     * @template TReturn
+     *
+     * @param  Closure(static): TReturn  $callback
+     * @param  int<1, max>  $attempts
+     * @return TReturn
+     */
+    public function transaction(Closure $callback, $attempts = 1): mixed
+    {
+        return parent::transaction(function () use ($callback): mixed {
+            $result = $callback($this);
+            $this->mustStillLive();
+
+            return $result;
+        }, $attempts);
+    }
+
+    public function commit(): void
+    {
+        $this->mustStillLive();
+
+        parent::commit();
+    }
+
+    /** Asked on the session itself: no listener and no second try comes in between. */
+    private function mustStillLive(): void
+    {
+        if ($this->failedInside && $this->transactions > 0) {
+            $this->getPdo()->query('SELECT 1');
+        }
+    }
+
+    /**
+     * @param  string  $query
+     * @param  array<array-key, mixed>  $bindings
+     */
+    protected function handleQueryException(QueryException $e, $query, $bindings, Closure $callback): mixed
+    {
+        $this->failedInside = $this->transactions > 0;
+
+        return parent::handleQueryException($e, $query, $bindings, $callback);
+    }
+
     protected function createTransaction(): void
     {
         $session = $this->getRawPdo();
 
-        if ($this->transactions === 0 && self::isDead($session)) {
-            $this->disconnect();
+        if ($this->transactions === 0) {
+            $this->failedInside = false;
+            if (self::isDead($session)) {
+                $this->disconnect();
+            }
         }
 
         parent::createTransaction();

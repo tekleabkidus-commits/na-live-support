@@ -1972,7 +1972,11 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
   held its lock was replaced; the row in hand stays in the backlog.
 - **A transaction fails as a whole with its session** (2026-12-31), also when the session is lost in a transaction inside it and that error
   is caught: the next write and the COMMIT of the outer one fail, and nothing goes to a new session before. Proven in
-  `InnerTransactionIsCutTest`: five ways to lose the session, four ways to go on, and two errors on a living session.
+  `TransactionFailsAsAWholeTest`: five ways to lose the session, four ways to go on, and two errors on a living session.
+- **A COMMIT that saved nothing is an error** (2026-12-31, ADR 0055, C-06): when a question failed inside a transaction, the connection asks the
+  server once at its end whether it still takes anything. If not, the transaction fails, and nothing that waited for the commit
+  runs. Code that wants to go on after such an error puts the question under its own `DB::transaction()`, as `RoleSeeder`
+  and `OrganizationSeeder` do now.
 - **New service `dead-line` in the local/CI stack**, for tests only: a line whose packets are really thrown away.
 
 **Proven:** `DatabaseLineDiesTest`, and one or two tests each in `OctaneWorkerTenantTest`, `OutboxQueueRefusalTest` and
