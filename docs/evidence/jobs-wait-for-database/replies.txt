@@ -1,0 +1,64 @@
+=== REPLIES worker database refuse 3.0 s x 3 · one chat 40 replies every 1000 ms
+  16.4 s WORKER: DATABASE AWAY refuse
+  19.4 s WORKER: DATABASE BACK
+  25.4 s WORKER: DATABASE AWAY refuse
+  28.4 s WORKER: DATABASE BACK
+  34.4 s WORKER: DATABASE AWAY refuse
+  37.5 s WORKER: DATABASE BACK
+  52.6 s composed 40
+  61.1 s SENT 40 of 40 | missing [] | twice [] | out of order []
+  61.2 s states sent 40
+
+=== REPLIES worker database refuse 5.0 s x 2 · one chat 40 replies every 1000 ms
+  21.4 s WORKER: DATABASE AWAY refuse
+  26.4 s WORKER: DATABASE BACK
+  32.4 s WORKER: DATABASE AWAY refuse
+  37.5 s WORKER: DATABASE BACK
+  57.6 s composed 40
+  68.3 s SENT 40 of 40 | missing [] | twice [] | out of order []
+  68.4 s states sent 40
+
+=== REPLIES worker database refuse 12.0 s x 1 · one chat 40 replies every 1000 ms
+  21.4 s WORKER: DATABASE AWAY refuse
+  33.4 s WORKER: DATABASE BACK
+  57.6 s composed 40
+  74.8 s SENT 40 of 40 | missing [] | twice [] | out of order []
+  74.9 s states sent 40
+
+=== REPLIES worker database silent 5.0 s x 2 · one chat 40 replies every 1000 ms
+  21.4 s WORKER: DATABASE AWAY silent
+  26.4 s WORKER: DATABASE BACK
+  32.4 s WORKER: DATABASE AWAY silent
+  37.4 s WORKER: DATABASE BACK
+  57.6 s composed 40
+  68.3 s SENT 40 of 40 | missing [] | twice [] | out of order []
+  68.4 s states sent 40
+
+=== REPLIES worker database silent 12.0 s x 1 · one chat 40 replies every 1000 ms
+  21.4 s WORKER: DATABASE AWAY silent
+  33.4 s WORKER: DATABASE BACK
+  57.6 s composed 40
+  72.6 s SENT 40 of 40 | missing [] | twice [] | out of order []
+  72.6 s states sent 40
+
+=== REPLIES worker database silent 30.0 s x 1 · one chat 40 replies every 1000 ms
+  16.4 s WORKER: DATABASE AWAY silent
+  46.4 s WORKER: DATABASE BACK
+  52.6 s composed 40
+  87.0 s SENT 40 of 40 | missing [] | twice [] | out of order []
+  87.1 s states sent 40
+
+=== REPLIES worker database refuse 12.0 s x 1 · one chat 80 replies every 300 ms
+  21.4 s WORKER: DATABASE AWAY refuse
+  33.4 s WORKER: DATABASE BACK
+  41.6 s composed 80
+ 108.4 s SENT 80 of 80 | missing [] | twice [] | out of order []
+ 108.5 s states sent 80
+
+=== REPLIES worker database refuse 60.0 s x 1 · one chat 80 replies every 1000 ms
+  21.4 s WORKER: DATABASE AWAY refuse
+  81.4 s WORKER: DATABASE BACK
+  97.6 s composed 80
+ 162.3 s SENT 80 of 80 | missing [] | twice [] | out of order []
+ 162.4 s states sent 80
+

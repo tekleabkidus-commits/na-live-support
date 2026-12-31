@@ -446,6 +446,15 @@ pg_dump --format=custom --no-owner --file=na-live-support.dump "host=… dbname=
 
 This weekly copy is not automatic. It is not built.
 
+### A planned restart of the database
+
+Before you restart or resize the database: open **Commands > Open console** and choose the **Worker cluster**. Run
+`php artisan horizon:pause`; it answers `Sending USR2 signal to processes`. (`No processes to pause` means: this is not
+the Worker cluster.) Wait 5 minutes, the longest job may run that long. Restart, and run `php artisan horizon:continue` in the
+same place when the database answers again. The jobs wait in their queues
+meanwhile. A message that comes in during the restart is refused, and Telegram sends it again. Without the pause the
+queue workers wait by themselves (ADR 0054); the pause only spares the jobs that run at that moment.
+
 ### Restore the database
 
 1. **Write down the minute** you want to go back to. Everything written after it will be lost.

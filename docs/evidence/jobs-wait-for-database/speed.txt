@@ -1,0 +1,4 @@
+new BACKLOG 600: 600 stored, 8.2 s from the first to the last = 71 messages (2 jobs each) a second; new connections 67 all queues empty after 224 s 
+old BACKLOG 600: 600 stored, 6.9 s from the first to the last = 82 messages (2 jobs each) a second; new connections 59 all queues empty after 214 s 
+new BACKLOG 600: 600 stored, 7.3 s from the first to the last = 78 messages (2 jobs each) a second; new connections 61 all queues empty after 212 s 
+old BACKLOG 600: 600 stored, 7.6 s from the first to the last = 75 messages (2 jobs each) a second; new connections 80 all queues empty after 221 s 
