@@ -368,6 +368,26 @@
         "tenant_id",
         "conversation_id"
       ]
+    },
+    {
+      "event": "message.edited",
+      "consumer": "Doc07/ListProjector",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "conversation_id",
+        "message_id"
+      ]
+    },
+    {
+      "event": "message.deleted",
+      "consumer": "Doc07/ListProjector",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "conversation_id",
+        "message_id"
+      ]
     }
   ]
 }

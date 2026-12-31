@@ -66,7 +66,7 @@ final class ReadMarkers
      * counts + boundaries + the viewer's live drafts for a page of
      * conversations, in TWO grouped queries — never per-row N+1.
      *
-     * Unread = non-internal, non-deleted messages stamped AFTER the marker
+     * Unread = non-internal, non-deleted, not held-back messages (what the thread shows) stamped AFTER the marker
      * (all of them when no marker exists), excluding the viewer's own.
      *
      * @param  list<string>  $conversationIds
@@ -90,6 +90,7 @@ final class ReadMarkers
             WHERE m.conversation_id IN ({$placeholders})
               AND m.is_internal = false
               AND m.deleted_at IS NULL
+              AND m.quarantined = false
               AND NOT (m.author_type = 'agent' AND m.author_id = ?)
               AND (r.last_read_at IS NULL OR m.created_at > r.last_read_at)
             GROUP BY m.conversation_id

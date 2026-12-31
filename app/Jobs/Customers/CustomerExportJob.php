@@ -92,7 +92,7 @@ final class CustomerExportJob implements ShouldQueue
             ->orderByDesc('created_at')
             ->get(['id', 'number', 'subject', 'status', DB::raw('created_at::text AS created_at')])->all();
 
-        $files = app(FilesGallery::class)->listFor($this->customerId, limit: 100, withDeleted: true);
+        $files = app(FilesGallery::class)->listFor($this->customerId, limit: 100, withHidden: true);
 
         $watermark = __('customers.export.watermark', [
             'requester' => $this->requesterId,

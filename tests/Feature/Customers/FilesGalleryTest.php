@@ -138,7 +138,31 @@ it('BR-03 (Doc 04): a file of a deleted message is not in the list and has no li
         ->and($link($deleted))->toBe(404);
 
     bindTenant($tenant);
-    $manifest = app(App\Domain\Customers\Panel\FilesGallery::class)->listFor($customerId, withDeleted: true)['items'];
+    $manifest = app(App\Domain\Customers\Panel\FilesGallery::class)->listFor($customerId, withHidden: true)['items'];
     expect(array_column($manifest, 'message_id'))->toEqualCanonicalizing([$kept, $deleted])
         ->and(json_encode($manifest))->not->toContain('.jpg');   // a name of neither file
+});
+
+it('Doc 04 FR-11: a file of a held-back message is not in the list and has no link, as in the open conversation; a customer export names that it was there', function (): void {
+    $tenant = createTenant();
+    $tenantId = $tenant->identifier();
+    activateTenant($tenant);
+    $customerId = enforcedCustomer($tenantId, '2026-06-01 10:00:00+00');
+    $viewer = customersScopedActor('All', 'Fixture Gallery Reader');
+    $conv = anchoredConversation($tenantId, $customerId, 'tg-gal-held');
+    $held = galleryMessage($tenantId, $conv, [['kind' => 'photo', 'storage_key' => 't/'.$tenantId.'/gal/held.jpg', 'scan_status' => 'clean']]);
+    $door = "https://localhost/api/staff/customers/{$customerId}/panel/files";
+    $answers = static fn (): array => [
+        array_column((array) test()->actingAs($viewer, 'staff')->getJson($door)->assertOk()->json('items'), 'message_id'),
+        test()->actingAs($viewer, 'staff')->getJson("{$door}/{$held}/url?index=0")->status(),
+    ];
+    expect($answers())->toBe([[$held], 200]);
+
+    bindTenant($tenant);
+    DB::table('messages')->where('id', $held)->update(['quarantined' => true]);
+    expect($answers())->toBe([[], 404]);
+
+    bindTenant($tenant);
+    $manifest = app(App\Domain\Customers\Panel\FilesGallery::class)->listFor($customerId, withHidden: true)['items'];
+    expect(array_column($manifest, 'message_id'))->toBe([$held]);
 });

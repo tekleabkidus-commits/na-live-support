@@ -255,6 +255,36 @@ test('BR-03: the transcript of a conversation and of a ticket has no link to the
         ->and(DB::table('audit_log')->where('action_key', 'conversation.history_viewed')->count())->toBe(1);
 });
 
+test('FR-11: a held-back message is in no transcript, of the conversation, of a ticket, or of a ticket with its own messages', function () {
+    [$conversation, $granted, , , $customer] = revisionsFixture();
+    $tenantId = (string) $conversation->getAttribute('tenant_id');
+    [$ticket] = inboxTicketRow($tenantId, $conversation, 'open');
+    $first = inboundRow($conversation, $customer, 'fixture first words', 'held-1');
+    $held = inboundRow($conversation, $customer, 'fixture held words', 'held-2');
+    $last = inboundRow($conversation, $customer, 'fixture last words', 'held-3');
+    $exporter = app(TranscriptExporter::class);
+    $texts = static fn (): array => [
+        $exporter->export($conversation, $granted, 'text', true, true)['content'],
+        $exporter->exportTicketRange($ticket, $granted, 'text', true, true)['content'],
+    ];
+    $before = $texts();
+    DB::table('messages')->where('id', $held->identifier())->update(['quarantined' => true]);
+    $after = $texts();
+    DB::table('ticket_message_anchors')->insert([
+        'id' => (string) Illuminate\Support\Str::uuid7(), 'tenant_id' => $tenantId, 'ticket_id' => $ticket->identifier(),
+        'conversation_id' => $conversation->identifier(), 'from_message_id' => $first->identifier(), 'to_message_id' => $last->identifier(),
+        'kind' => 'transcript_anchor',
+    ]);
+    $after[] = $texts()[1];
+
+    foreach ($before as $text) {
+        expect($text)->toContain('fixture held words');
+    }
+    foreach ($after as $text) {
+        expect($text)->toContain('fixture first words')->toContain('fixture last words')->not->toContain('held words');
+    }
+});
+
 test('FR-24: including notes takes BOTH flags — the double-confirm is structural', function () {
     [$conversation, $granted, , , $customer] = revisionsFixture();
 

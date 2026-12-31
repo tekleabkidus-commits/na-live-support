@@ -488,14 +488,14 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'message_id', 'conversation_id'],
             'producers' => ['Doc04/MessageEditing'],
-            'consumers' => ['Doc07/Realtime', 'Doc17/Audit'],
+            'consumers' => ['Doc07/Realtime', 'Doc17/Audit', 'Doc07/ListProjector'],
             'description' => 'A message body was revised — the prior content moved into message_revisions, never overwritten (FR-21/FR-22, BR-03).',
         ],
         'message.deleted' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'message_id', 'conversation_id'],
             'producers' => ['Doc04/MessageEditing'],
-            'consumers' => ['Doc07/Realtime', 'Doc17/Audit'],
+            'consumers' => ['Doc07/Realtime', 'Doc17/Audit', 'Doc07/ListProjector'],
             'description' => 'A message was tombstoned (deleted_at) — staff still see the tombstone, content survives per retention (FR-21/FR-22, US-02).',
         ],
         'transcript.exported' => [

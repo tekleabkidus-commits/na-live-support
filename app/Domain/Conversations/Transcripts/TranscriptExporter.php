@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\DB;
  * leak internal chatter); including them takes BOTH flags — the second is the
  * §8 double-confirm made structural. The watermark names the exporting user
  * and the DB-time instant (SEC-05); the export is audited and events out.
+ * A held-back message (FR-11) is in no transcript, as it is not in the thread.
  *
  * PDF: dompdf with the embedded Noto Sans Ethiopic (ADR 0009) — remote loading
  * OFF (an exporter that fetches URLs is an SSRF surface), chroot pinned to the
@@ -63,6 +64,7 @@ final class TranscriptExporter
 
         $messages = Message::query()
             ->where('conversation_id', $conversation->identifier())
+            ->where('quarantined', false)
             ->when(! $includeNotes, fn ($q) => $q->where('is_internal', false))
             ->orderBy('created_at')
             ->orderBy('id')
@@ -112,6 +114,7 @@ final class TranscriptExporter
 
             $messages = Message::query()
                 ->whereIn('id', array_map(static fn (object $row): string => $row->id, $ids))
+                ->where('quarantined', false)
                 ->when(! $includeNotes, fn ($q) => $q->where('is_internal', false))
                 ->orderBy('created_at')
                 ->orderBy('id')
@@ -122,6 +125,7 @@ final class TranscriptExporter
                 ->where('conversation_id', $conversation->identifier())
                 ->where('created_at', '>=', $ticket->created_at)
                 ->when($ticket->closed_at !== null, fn ($q) => $q->where('created_at', '<=', $ticket->closed_at))
+                ->where('quarantined', false)
                 ->when(! $includeNotes, fn ($q) => $q->where('is_internal', false))
                 ->orderBy('created_at')
                 ->orderBy('id')
