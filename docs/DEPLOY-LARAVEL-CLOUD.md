@@ -105,6 +105,11 @@ without you.
 
 Do **not** make a "managed queue". Horizon does that work.
 
+**Files that agents send (Doc 07 FR-18).** PHP takes uploads of 2 MB unless it is told otherwise, and Laravel Cloud runs its own PHP, not
+our `docker/app/uploads.ini`. After the deploy, open a chat and press the paper clip: the menu names the largest file. It should say
+10 MB (the virus scanner's limit). If it says 2 MB, larger photos are refused in words; `upload_max_filesize` and `post_max_size` have
+to be raised to 20 MB for this environment.
+
 Laravel Cloud attaches only one cache to an environment. Attach neither or one, it does not matter:
 we name both caches in full below. Their addresses are at **Organization > Resources > Caches >
 (the cache) > View credentials**.

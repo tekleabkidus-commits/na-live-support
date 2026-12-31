@@ -1158,6 +1158,8 @@ entries:
       green and the suite is the adapter-conformance CI gate. "Every shipped adapter"
       is satisfied for every adapter that exists; re-proof subclasses attach when
       Doc 05 (Telegram) and Doc 13 (widget) ship theirs (pre-agreed bucket).
+      A file with and without a caption, the longest caption, and the reason `file_unavailable`
+      are part of the suite (2027-01-01, ADR 0083).
   - ac_ref: "Doc04 AC-02"
     suite_path: tests/Feature/Conversations/DeliveryStateMachineTest.php
     type: automated
@@ -1253,6 +1255,8 @@ entries:
       a dead clamd port holds in scanning then goes quarantined_pending (EC-11). SEC-04
       is asserted as an ABSENCE: no signed-URL path exists for anything but a clean
       verdict. The egress-proxy bypass sabotage was pasted red->green (SEC-03).
+      A file of an AGENT (2027-01-01, ADR 0083): too large, infected and an unanswered scan are refused at
+      the door with their reason and nothing is stored (tests/Feature/Inbox/ReplyFilesTest.php).
   - ac_ref: "Doc04 AC-06"
     suite_path: tests/Feature/Conversations/EditDeleteTranscriptTest.php
     type: automated
@@ -1269,6 +1273,8 @@ entries:
       depends on: an identical redelivery is NOT an edit, so replays cannot manufacture
       revision history — with a positive control proving genuine edits still write
       theirs (tests/Feature/Conversations/NodeKillReplayDrillTest.php).
+      STAFF edit and delete of a sent reply through their doors (2027-01-01, FR-22/FR-23, ADR 0084):
+      tests/Feature/Inbox/SentMessageTest.php; on the screen tests/Browser/inbox-edit-delete.spec.ts.
   - ac_ref: "Doc04 AC-07"
     suite_path: tests/Feature/Conversations/RealtimeBlockingTest.php
     type: automated
@@ -1890,6 +1896,9 @@ entries:
       docs/evidence/reply-faults-waiting-sends/).
       Server halves: tests/Feature/Inbox/ComposerEndpointTest.php (replay, key reuse, owner check),
       tests/Isolation/IdempotencyKeyRaceTest.php (two database sessions, one row).
+      FILES ON A REPLY (2027-01-01, FR-18, ADR 0083): tests/Browser/inbox-files.spec.ts — a file that could not
+      be uploaded says so, holds the reply back and goes on when the connection is back; one that waits on the
+      server is there after a reload and goes with a reply that waits. Server half: tests/Feature/Inbox/ReplyFilesTest.php.
   - ac_ref: "Doc07 AC-08"
     suite_path: tests/Browser/inbox-shortcuts.spec.ts
     type: automated
