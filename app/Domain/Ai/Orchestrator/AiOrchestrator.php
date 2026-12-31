@@ -10,11 +10,14 @@ use App\Domain\Ai\KillSwitch\KillSwitches;
 use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Providers\AllProvidersExhausted;
 use App\Domain\Ai\Providers\CircuitBreaker;
+use App\Domain\Ai\Providers\ProviderDriver;
 use App\Domain\Ai\Providers\ProviderHealth;
 use App\Domain\Ai\Providers\ProviderRegistry;
 use App\Domain\Ai\Providers\ProviderResponse;
+use App\Domain\Ai\Providers\TranscribesAudio;
 use App\Domain\Ai\Quota\AiQuotaExhausted;
 use App\Domain\Ai\Quota\AiQuotaGate;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -89,11 +92,77 @@ final class AiOrchestrator
     }
 
     /**
+     * ADR 0088: a task that looks at ONE picture. The picture travels as a data address in the request itself, so no
+     * provider ever gets a link into our storage.
+     *
+     * @return array{response: ProviderResponse, provider: string, model: string, latency_ms: int}
+     */
+    public function executeImage(string $task, string $instruction, string $jpeg, string $label): array
+    {
+        return $this->ask($task, static fn (ProviderDriver $driver, string $model, array $definition): ProviderResponse => $driver->complete([
+            'model' => $model,
+            'messages' => [
+                ['role' => 'system', 'content' => $instruction],
+                ['role' => 'user', 'content' => [
+                    ['type' => 'text', 'text' => trim('The photo from the customer. '.$label)],
+                    ['type' => 'image_url', 'image_url' => ['url' => 'data:image/jpeg;base64,'.base64_encode($jpeg)]],
+                ]],
+            ],
+            'max_tokens' => $definition['max_tokens'],
+            'temperature' => 0,
+        ]));
+    }
+
+    /**
+     * ADR 0088: a task that listens to ONE voice message. A provider that names no tokens is counted by the length of
+     * the sound, so the daily budget holds here too (NFR-06).
+     *
+     * @return array{response: ProviderResponse, provider: string, model: string, latency_ms: int}
+     */
+    public function executeAudio(string $task, string $bytes, string $name, int $seconds, string $label): array
+    {
+        return $this->ask($task, static function (ProviderDriver $driver, string $model) use ($bytes, $name, $seconds, $label): ProviderResponse {
+            if (! $driver instanceof TranscribesAudio) {
+                throw new RuntimeException('this provider cannot write down sound');
+            }
+            $heard = $driver->transcribe(['model' => $model, 'file' => ['name' => $name, 'label' => $label, 'bytes' => $bytes]]);
+
+            return $heard->tokensIn + $heard->tokensOut > 0 ? $heard : new ProviderResponse(
+                $heard->content, $seconds * config()->integer('ai.media.tokens_per_audio_second'), 0, ['usage_missing' => true] + $heard->raw,
+            );
+        });
+    }
+
+    /** Is there a provider for this tier that may be asked at all? False is a state of the installation, not an outage. */
+    public function serves(string $tier): bool
+    {
+        return array_filter($this->routingFor($tier), fn (array $hop): bool => ! $this->providers->switchedOff($hop['provider'])) !== [];
+    }
+
+    /**
      * @param  list<array{role: string, content: string}>  $messages
      * @param  callable(string): void|null  $onDelta
      * @return array{response: ProviderResponse, provider: string, model: string, latency_ms: int}
      */
     private function call(string $task, array $messages, ?callable $onDelta): array
+    {
+        return $this->ask($task, static function (ProviderDriver $driver, string $model, array $definition) use ($messages, $onDelta): ProviderResponse {
+            $request = [
+                'model' => $model,
+                'messages' => $messages,
+                'max_tokens' => $definition['max_tokens'],
+                'temperature' => $definition['tier'] === 'fast' ? 0 : 0.3,
+            ];
+
+            return $onDelta === null ? $driver->complete($request) : $driver->stream($request, $onDelta);
+        });
+    }
+
+    /**
+     * @param  callable(ProviderDriver, string, array{tier: string, max_tokens: int, timeout_s: int, retries: int, customer_visible: bool}): ProviderResponse  $request
+     * @return array{response: ProviderResponse, provider: string, model: string, latency_ms: int}
+     */
+    private function ask(string $task, callable $request): array
     {
         $definition = TaskCatalog::definition($task);
 
@@ -117,14 +186,7 @@ final class AiOrchestrator
             $started = microtime(true);
 
             try {
-                $request = [
-                    'model' => $model,
-                    'messages' => $messages,
-                    'max_tokens' => $definition['max_tokens'],
-                    'temperature' => $definition['tier'] === 'fast' ? 0 : 0.3,
-                ];
-                $driver = $this->providers->driver($provider, $definition['timeout_s']);
-                $response = $onDelta === null ? $driver->complete($request) : $driver->stream($request, $onDelta);
+                $response = $request($this->providers->driver($provider, $definition['timeout_s']), $model, $definition);
 
                 $this->breaker->recordSuccess($provider);
                 $this->health->observe($provider, 'healthy');

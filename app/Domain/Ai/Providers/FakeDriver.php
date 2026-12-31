@@ -13,7 +13,7 @@ use RuntimeException;
  * would prove pipelines safe that are not (the no-second-implementation
  * law applied to safety checks).
  */
-final class FakeDriver implements ProviderDriver
+final class FakeDriver implements ProviderDriver, TranscribesAudio
 {
     /** @var list<ProviderResponse|\Throwable> */
     private array $script = [];
@@ -34,6 +34,11 @@ final class FakeDriver implements ProviderDriver
     }
 
     public function embeddings(array $payload): ProviderResponse
+    {
+        return $this->next($payload);
+    }
+
+    public function transcribe(array $payload): ProviderResponse
     {
         return $this->next($payload);
     }
