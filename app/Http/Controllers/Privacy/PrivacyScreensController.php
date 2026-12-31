@@ -47,12 +47,15 @@ final class PrivacyScreensController
     private function page(Request $request, string $component, array $props): Response
     {
         $user = $this->user($request);
+        /** @var object{timezone_name: string, default_language_code: string}|null $tenant */
+        $tenant = DB::table('tenants')->where('id', $this->context->tenantId())->first(['timezone_name', 'default_language_code']);
 
         return Inertia::render($component, $props + [
             't' => ['shell' => array_merge((array) __('audit.shell'), (array) __('privacy.shell')), 'common' => array_merge((array) __('audit.common'), (array) __('privacy.common'))] + (array) __('privacy'),
             'can' => $this->can->for($user, $component),
             'actions' => (array) __('audit_actions'),
-            'language' => DB::table('tenants')->where('id', $this->context->tenantId())->value('default_language_code'),
+            'timezone' => $tenant->timezone_name ?? 'UTC',
+            'language' => $tenant->default_language_code ?? 'en',
         ]);
     }
 

@@ -93,11 +93,12 @@ export interface PageProps {
 }
 
 /** `copy(t, 'log')('empty')`: one group of strings as a function; a dot goes one level deeper. */
-export function copy(t: Copy, group?: string): (key: string, vars?: Vars) => string {
-    const root = group === undefined ? t : (t[group] as Copy | undefined);
+const group = (t: unknown, path: string): unknown =>
+    path.split('.').reduce<unknown>((at, part) => (at as Copy | undefined)?.[part], t);
+export function copy(t: Copy, name?: string): (key: string, vars?: Vars) => string {
+    const root = name === undefined ? t : group(t, name);
     return (key, vars = {}) => {
-        let at: unknown = root;
-        for (const part of key.split('.')) at = (at as Copy | undefined)?.[part];
+        const at = group(root, key);
         return tr(typeof at === 'string' ? at : undefined, vars);
     };
 }

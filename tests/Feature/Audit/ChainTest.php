@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Audit\Chain\AuditChain;
 use App\Domain\Audit\Chain\Canonicalizer;
 use App\Jobs\Audit\AdvanceAuditChain;
 use Illuminate\Support\Facades\DB;
@@ -184,6 +185,21 @@ it('T-04: the canonical form is stable: key order and spacing of the stored JSON
     // Pinned: a change here changes the meaning of every stored hash. Add a new version instead.
     expect(Canonicalizer::text($row('{"b":"ሰላም/x","a":1}'), 1))->toBe('{"id":"x","tenant_id":null,"occurred":null,"action_key":null,"module":null,"visibility":null,"entity":null,"entity_id":null,"object_label":null,"secondary_objects":null,"actor_type":null,"actor_id":null,"actor_label":null,"on_behalf_of_type":null,"on_behalf_of_id":null,"on_behalf_of_label":null,"payload":{"a":1,"b":"ሰላም/x"},"old":null,"new":null,"reason":null,"ip":null,"user_agent":null,"correlation_id":null,"corrects":null,"schema_violation":false}')
         ->and(Canonicalizer::text($row('{"a":1}'), 2))->toBe("v2\n".'{"id":"x","payload":{"a":1},"schema_violation":false}');
+});
+
+it('T-04: the example in docs/AUDIT-CANONICAL-FORM.md is what this system computes', function (): void {
+    $doc = (string) file_get_contents(base_path('docs/AUDIT-CANONICAL-FORM.md'));
+    preg_match('/```\n(\{"id".+\})\n```/', $doc, $text);
+    preg_match_all('/\| `([0-9a-f]{64})` \|/', $doc, $hashes);
+    $entry = json_decode($text[1]);
+    foreach (['payload'] as $json) {
+        $entry->$json = json_encode($entry->$json, JSON_UNESCAPED_UNICODE);
+    }
+    $start = Canonicalizer::dayStart($entry->tenant_id, '2027-01-01', 1);
+    $link = Canonicalizer::link($start, Canonicalizer::entryHash($entry, 1));
+    expect(Canonicalizer::text($entry, 1))->toBe($text[1])->and([$start, Canonicalizer::entryHash($entry, 1), $link, AuditChain::sealHash([
+        'tenant_id' => $entry->tenant_id, 'day' => '2027-01-01', 'entry_count' => 1, 'final_hash' => $link, 'canon_version' => 1, 'next_version' => null, 'next_final_hash' => null, 'prev_seal_hash' => null,
+    ])])->toBe($hashes[1]);
 });
 
 it('D-4: entries from before the chain are linked by the first run, and their seals say "afterwards"', function (): void {

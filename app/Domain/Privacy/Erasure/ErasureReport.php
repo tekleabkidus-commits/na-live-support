@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\DB;
  * It is written to be handed to the customer or a regulator, so it names no member of staff.
  * The seals are looked up when it is opened: the day of an erasure is sealed after it.
  *
- * @phpstan-type Report array{reference: string, customer: string, source: string, scope: string, profiles: int, conversations: int, requested_at: string, approved_at: string, started_at: string, completed_at: string, classes: list<array{class: string, before: int, after: int}>, kept: list<array{key: string, kind: string, count: int|null, text: string}>, hold: array{decided: bool, note: string, at: string, holds: int}|null, backups_expired_by: string, backup_days: int, entries: list<array{id: string, action: string, at: string, day: string, seal?: string}>}
+ * @phpstan-type Report array{reference: string, customer: string, source: string, scope: string, profiles: int, conversations: int, requested_at: string, approved_at: string, started_at: string, completed_at: string, classes: list<array{class: string, before: int, after: int}>, kept: list<array{key: string, kind: string, count: int|null, text: string}>, hold: array{decided: bool, note: string, at: string, holds: int}|null, backups_expired_by: string, backup_days: int, entries: list<array{id: string, action: string, at: string, day: string, stage: string|null, seal?: string}>}
  */
 final class ErasureReport
 {
@@ -67,12 +67,12 @@ final class ErasureReport
      */
     public function withEntries(string $requestId, array $report): array
     {
-        /** @var list<object{id: string, action: string, at: string, day: string}> $rows */
+        /** @var list<object{id: string, action: string, at: string, day: string, stage: string|null}> $rows */
         $rows = DB::table('audit_log')->where('entity', 'erasure_request')->where('entity_id', $requestId)->where('action_key', '<>', 'erasure.report_downloaded')->orderBy('occurred_at')->orderBy('id')->limit(200)
-            ->get(['id', 'action_key AS action', DB::raw(sprintf(self::TIME, 'occurred_at').' AS at'), DB::raw("(occurred_at AT TIME ZONE 'UTC')::date::text AS day")])->all();
+            ->get(['id', 'action_key AS action', DB::raw(sprintf(self::TIME, 'occurred_at').' AS at'), DB::raw("(occurred_at AT TIME ZONE 'UTC')::date::text AS day"), DB::raw("payload->>'stage' AS stage")])->all();
         $states = $this->seals->of(array_values(array_unique(array_column($rows, 'day'))));
 
-        return ['entries' => array_map(static fn (object $r): array => ['id' => $r->id, 'action' => $r->action, 'at' => $r->at, 'day' => $r->day, 'seal' => $states[$r->day]['state'] ?? 'pending'], $rows)] + $report;
+        return ['entries' => array_map(static fn (object $r): array => ['id' => $r->id, 'action' => $r->action, 'at' => $r->at, 'day' => $r->day, 'stage' => $r->stage, 'seal' => $states[$r->day]['state'] ?? 'pending'], $rows)] + $report;
     }
 
     /**
@@ -116,15 +116,27 @@ final class ErasureReport
         ];
         $html = '<p>'.e($t('lead')).'</p>'.PdfDocument::table([$t('what'), $t('value')], $facts);
         $html .= '<h2>'.e($t('erased')).'</h2><p>'.e($t('erased_lead')).'</p>'.PdfDocument::table([$t('class'), $t('before'), $t('after')], array_map(static fn (array $c): array => [(string) __('privacy.class.'.$c['class']), $c['before'], $c['after']], $report['classes']));
-        $html .= '<h2>'.e($t('kept')).'</h2><p>'.e($t('kept_lead')).'</p>'.PdfDocument::table([$t('class'), $t('count'), $t('why')], array_map(static fn (array $k): array => [(string) __('privacy.kept.'.$k['key'].'.title'), $k['count'] ?? '–', $k['text']], $report['kept']));
+        $html .= '<h2>'.e($t('kept')).'</h2><p>'.e($t('kept_lead')).'</p>'.PdfDocument::table([$t('class'), $t('count'), $t('why')], array_map(static fn (array $k): array => [(string) __('privacy.kept.'.$k['key'].'.title'), $k['count'] ?? '–', self::reason($k)], $report['kept']));
         if ($report['hold'] !== null) {
             $html .= '<h2>'.e($t('hold')).'</h2><p>'.e($t('hold_body', ['count' => $report['hold']['holds'], 'at' => self::time($report['hold']['at'])])).'</p><p>'.e($report['hold']['note']).'</p>';
         }
         $html .= '<h2>'.e($t('backups')).'</h2><p>'.e($t('backups_body', ['day' => $report['backups_expired_by'], 'days' => $report['backup_days']])).'</p>';
         $html .= '<h2>'.e($t('proof')).'</h2><p>'.e($t('proof_lead')).'</p>'.PdfDocument::table([$t('time'), $t('step'), $t('entry'), $t('seal')],
-            array_map(static fn (array $e): array => [self::time($e['at']), $phrases[$e['action']] ?? $e['action'], $e['id'], $t('seal_'.($e['seal'] ?? 'pending'))], $report['entries']));
+            array_map(static fn (array $e): array => [self::time($e['at']), ($phrases[$e['action']] ?? $e['action']).($e['stage'] === null ? '' : ': '.__('privacy.stage.'.$e['stage'])), $e['id'], $t('seal_'.($e['seal'] ?? 'pending'))], $report['entries']));
 
         return $html;
+    }
+
+    /**
+     * A reason nobody changed is said in the language of the page; one in somebody's words stays.
+     *
+     * @param  array{key: string, text: string}  $kept
+     */
+    private static function reason(array $kept): string
+    {
+        $key = 'privacy.kept.'.$kept['key'].'.reason';
+
+        return in_array($kept['text'], [__($key, [], 'en'), __($key, [], 'am')], true) ? (string) __($key) : $kept['text'];
     }
 
     /** @param array<string, string|int> $values */

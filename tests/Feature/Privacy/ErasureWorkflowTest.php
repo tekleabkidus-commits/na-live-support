@@ -250,3 +250,13 @@ it('FS-03: an approved erasure whose worker was lost is handed on after ten minu
     Queue::assertPushed(RunErasure::class, fn (RunErasure $job): bool => $job->requestId === $id);
     Queue::assertPushed(RunErasure::class, 1);
 });
+
+it('FR-15: the profile and the panel of an erased customer say so and offer nothing to write', function (): void {
+    commitFixtures();
+    $customer = enforcedCustomer($this->tenant->identifier(), '2026-06-01 10:00:00+00');
+    $request = eraseNow($this->tenant, $this->asks, $this->decides, $customer);
+    $page = test()->actingAs($this->asks, 'staff')->get("https://localhost/customers/{$customer}")->assertOk()->viewData('page')['props'];
+    bindTenant($this->tenant);
+    expect($page['can'])->toBe([])->and($page['erasure'])->toMatchArray(['reference' => $request->reference, 'status' => 'completed', 'href' => '/admin/privacy/erasures/'.$request->id]);
+    expect(test()->actingAs($this->asks, 'staff')->getJson("https://localhost/api/staff/customers/{$customer}/panel")->assertOk()->json('can'))->toBe([]);
+});

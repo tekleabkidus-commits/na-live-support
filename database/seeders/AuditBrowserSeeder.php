@@ -50,6 +50,7 @@ final class AuditBrowserSeeder extends Seeder
             app(HoldService::class)->create($officer, ['scope' => 'object', 'object_type' => 'customer', 'object_id' => $abebe], '[FIXTURE] A payment dispute is open; the lawyer asked us to keep everything.');
         }
 
+        $this->callWith(PrivacyBrowserSeeder::class, ['officer' => $officer, 'second' => $second]);
         app(TenantContext::class)->clear();
         app(RlsSession::class)->clear();
         app(AuditChain::class)->advance($tenantId);

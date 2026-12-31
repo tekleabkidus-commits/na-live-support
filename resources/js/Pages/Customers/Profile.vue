@@ -27,6 +27,9 @@ type ErasureStatus = {
     requested_by: string | null;
     requested_at: string | null;
     reference: string;
+    status: string;
+    status_label: string;
+    href: string | null;
 };
 
 const props = defineProps<{
@@ -808,7 +811,24 @@ const tab = ref<'profile' | 'audit'>('profile');
                 </div>
 
                 <!-- ── Export + erasure (B4-S07 H05/H06) ─────────────── -->
-                <div v-if="can.export || can.delete" data-testid="honesty-section">
+                <div
+                    v-if="erasureState?.status === 'completed'"
+                    class="rounded border px-3 py-2"
+                    :style="{ borderColor: 'var(--ds-border-strong)' }"
+                    data-testid="erasure-done"
+                >
+                    <p class="text-sm font-medium">{{ t.erasure_done }}</p>
+                    <p class="mt-1 text-xs" :style="{ color: 'var(--ds-text-muted)' }">
+                        {{ t.erasure_done_body }}
+                    </p>
+                    <p class="mt-1 text-xs">
+                        <a v-if="erasureState.href" class="underline" :href="erasureState.href">{{
+                            erasureState.reference
+                        }}</a>
+                        <span v-else>{{ erasureState.reference }}</span>
+                    </p>
+                </div>
+                <div v-else-if="can.export || can.delete" data-testid="honesty-section">
                     <div class="flex flex-wrap gap-2">
                         <button
                             v-if="can.export"
@@ -845,7 +865,11 @@ const tab = ref<'profile' | 'audit'>('profile');
                             <span
                                 class="ms-1 text-xs font-normal"
                                 :style="{ color: 'var(--ds-text-muted)' }"
-                                >{{ t.erasure_awaiting }}</span
+                                >{{
+                                    erasureState.status === 'requested'
+                                        ? t.erasure_awaiting
+                                        : erasureState.status_label
+                                }}</span
                             >
                         </p>
                         <p class="mt-1 text-xs" :style="{ color: 'var(--ds-text-muted)' }">
@@ -861,6 +885,12 @@ const tab = ref<'profile' | 'audit'>('profile');
                             <span data-testid="erasure-reference">{{
                                 erasureState.reference
                             }}</span>
+                            <a
+                                v-if="erasureState.href"
+                                class="ms-2 underline"
+                                :href="erasureState.href"
+                                >{{ t.erasure_show }}</a
+                            >
                         </p>
                     </div>
                 </div>

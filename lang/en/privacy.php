@@ -80,6 +80,7 @@ return [
         'title' => 'Data packages', 'sub' => 'Everything a customer is entitled to see about themselves, as one download.',
         'new' => 'Make a package', 'form_title' => 'Make a data package', 'form_lead' => 'It is built in the background. Internal notes and names of staff are never in it.', 'start' => 'Make the package', 'started' => 'The package is being made.',
         'table' => 'Data packages', 'asked' => 'Asked', 'state' => 'State', 'contents' => 'Contents', 'status' => ['queued' => 'Waiting', 'running' => 'Being made', 'ready' => 'Ready', 'failed' => 'Failed', 'expired' => 'Removed'],
+        'part' => ['profile' => 'Profile', 'tickets' => 'Tickets', 'messages' => 'Messages', 'files' => 'Files', 'ratings' => 'Ratings', 'sms' => 'SMS', 'choices' => 'Choices about messages', 'history' => 'What was done with the data'],
         'collecting' => 'Collecting: :what', 'document' => 'Writing the document', 'until' => 'Until :time', 'download' => 'Download', 'files' => 'Files (:count)', 'yours_only' => 'Only :name can download it.', 'again' => 'Make it again',
         'failed' => ['erased' => 'The data of this customer is being erased.', 'no_permission' => 'The permission was missing when it was built.', 'other' => 'Something went wrong. Reference: :reference'],
         'files_title' => 'Files of this customer', 'files_lead' => 'The package lists the files by these names. The links work for :minutes minutes and are made new each time you open this.', 'file_blocked' => 'Stopped by the virus check', 'files_empty' => 'No files.',

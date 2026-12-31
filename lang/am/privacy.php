@@ -80,6 +80,7 @@ return [
         'title' => 'የመረጃ ጥቅሎች', 'sub' => 'ደንበኛ ስለራሱ ሊያየው የሚገባው ሁሉ በአንድ ማውረጃ።',
         'new' => 'ጥቅል አዘጋጅ', 'form_title' => 'የመረጃ ጥቅል አዘጋጅ', 'form_lead' => 'ከበስተጀርባ ይዘጋጃል። የውስጥ ማስታወሻዎች እና የሠራተኞች ስም በፍጹም አይገቡበትም።', 'start' => 'ጥቅሉን አዘጋጅ', 'started' => 'ጥቅሉ እየተዘጋጀ ነው።',
         'table' => 'የመረጃ ጥቅሎች', 'asked' => 'የተጠየቀው', 'state' => 'ሁኔታ', 'contents' => 'ይዘት', 'status' => ['queued' => 'በመጠበቅ ላይ', 'running' => 'በመዘጋጀት ላይ', 'ready' => 'ዝግጁ', 'failed' => 'አልተሳካም', 'expired' => 'ተወግዷል'],
+        'part' => ['profile' => 'መገለጫ', 'tickets' => 'ትኬቶች', 'messages' => 'መልዕክቶች', 'files' => 'ፋይሎች', 'ratings' => 'ነጥቦች', 'sms' => 'ኤስኤምኤስ', 'choices' => 'ስለ መልዕክቶች ምርጫዎች', 'history' => 'በመረጃው ላይ የተደረገው'],
         'collecting' => 'በመሰብሰብ ላይ፦ :what', 'document' => 'ሰነዱን በመጻፍ ላይ', 'until' => 'እስከ :time', 'download' => 'አውርድ', 'files' => 'ፋይሎች (:count)', 'yours_only' => ':name ብቻ ማውረድ ይችላል።', 'again' => 'እንደገና አዘጋጅ',
         'failed' => ['erased' => 'የዚህ ደንበኛ መረጃ እየተሰረዘ ነው።', 'no_permission' => 'ሲዘጋጅ ፈቃዱ አልነበረም።', 'other' => 'ችግር ተፈጥሯል። መለያ፦ :reference'],
         'files_title' => 'የዚህ ደንበኛ ፋይሎች', 'files_lead' => 'ጥቅሉ ፋይሎቹን በእነዚህ ስሞች ይዘረዝራል። አገናኞቹ ለ:minutes ደቂቃዎች ይሠራሉ፣ ይህን በከፈቱ ቁጥርም አዲስ ይዘጋጃሉ።', 'file_blocked' => 'በቫይረስ ምርመራ የታገደ', 'files_empty' => 'ፋይል የለም።',

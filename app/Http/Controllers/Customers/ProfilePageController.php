@@ -81,7 +81,7 @@ final class ProfilePageController
                 'status_label' => __('privacy.status.'.$erasure->status),
                 'href' => $map->allows('customers.delete') ? '/admin/privacy/erasures/'.$erasure->id : null,
             ],
-            'can' => [
+            'can' => $customer->getAttribute('erased_at') !== null ? [] : [
                 'edit' => $map->allows('customers.edit'),
                 'notes_view' => $map->allows('customers.notes.view'),
                 'notes_add' => $map->allows('customers.notes.add'),

@@ -281,6 +281,7 @@ const nav = computed(() => props.t.shell as Record<string, string>);
     color: var(--ds-text-label);
 }
 .au-scroll {
+    position: relative; /* or a hidden label in a wide table widens the page */
     overflow-x: auto;
 }
 .au-table {

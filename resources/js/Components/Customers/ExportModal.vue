@@ -118,6 +118,8 @@ function close(): void {
                     <li>{{ t.export_profile_line }}</li>
                     <li>{{ fill(t.export_tickets_line, { count: String(ticketsCount ?? 0) }) }}</li>
                     <li>{{ fill(t.export_files_line, { count: String(filesCount ?? 0) }) }}</li>
+                    <li>{{ t.export_more_line }}</li>
+                    <li>{{ t.export_not_line }}</li>
                 </ul>
                 <p class="mt-3 text-xs" :style="{ color: 'var(--ds-text-muted)' }">
                     {{ t.export_watermark_note }}
@@ -178,6 +180,9 @@ function close(): void {
                     data-testid="export-download"
                     >{{ t.download }}</a
                 >
+                <a class="ms-3 text-xs underline" href="/admin/privacy/exports">{{
+                    t.export_all
+                }}</a>
             </template>
         </div>
     </div>
