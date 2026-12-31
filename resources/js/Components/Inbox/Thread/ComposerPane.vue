@@ -304,8 +304,10 @@ let reopenStale: string | null = null;
 // that text comes BACK and keeps its key. Everything else that fills an empty box is the
 // agent beginning a text — typing, a paste, a macro, a Copilot insert.
 let comingBack = false;
+let cameBack: string | null = null; // what the page put there last: not typed in this box
 function putBack(text: string): void {
     comingBack = true;
+    cameBack = text;
     try {
         body.value = text;
     } finally {
@@ -409,6 +411,7 @@ function saveBehind(text: string, newer: boolean): void {
 /** It is only looked at in Note, and not saved: a note that is typed over it, or the next chat, saves it. */
 function stillToSave(text: string): void {
     if (pendingDraft !== null || text === '') return;
+    if (serverForm(text) === serverForm(draftStored ?? '')) return; // it is saved
     pendingDraft = text;
     pendingNewer = replyKeyEnded(props.conversationId);
 }
@@ -745,7 +748,8 @@ async function putOnServer(text: string, newer: boolean): Promise<void> {
             const landed = above !== null && typeof now === 'string' && now !== serverForm(text);
             const rest = gone || landed ? without(text, above.text) || asked : asked;
             if (draftOnServer === asked) draftOnServer = rest;
-            if (rest !== null) mine.add(serverForm(rest));
+            // (Only when this box still shows it: a note may stand there by now.)
+            if (rest !== null && own(asked)) mine.add(serverForm(rest));
             draftStored = rest;
             lastOwn = rest;
             forgetReply(props.conversationId, rest ?? '');
@@ -757,7 +761,8 @@ async function putOnServer(text: string, newer: boolean): Promise<void> {
         if (response.status === 409) return;
         // EC-03: the OTHER TAB hears about the write (last-writer wins —
         // this write IS the latest by construction).
-        if (response.ok) tellOtherTabs(props.conversationId, { body: draftStored ?? '' });
+        // (Not after the chat was left: the other tab may have newer words by then.)
+        if (response.ok && alive) tellOtherTabs(props.conversationId, { body: draftStored ?? '' });
     } catch {
         /* offline: FR-29's machinery owns queued mutations (step 13) */
         notStored();
@@ -787,8 +792,9 @@ function heard(data: DraftNews): void {
     if (data.sent !== undefined) {
         // The box shows just what was saved of it before the whole was typed there.
         const half =
-            data.stale === body.value ||
-            (draftStored === body.value && data.sent.startsWith(body.value));
+            cameBack === body.value &&
+            (data.stale === body.value ||
+                (draftStored === body.value && data.sent.startsWith(body.value)));
         const due = pendingDraft === null ? null : without(pendingDraft, data.sent);
         if (due === '') dropPendingSave();
         else if (due !== null) pendingDraft = due;
@@ -1371,9 +1377,10 @@ async function send(
         const open = connection.openBox[props.conversationId];
         if (
             open !== undefined &&
-            // (Also a reply that is looked at in Note.)
-            (open.mode === sendMode || sendMode === 'reply') &&
-            serverForm(open.text).startsWith(serverForm(text))
+            (open.mode === sendMode
+                ? serverForm(open.text).startsWith(serverForm(text))
+                : // (Also a reply that is looked at in Note - not a note that begins like it.)
+                  sendMode === 'reply' && without(open.text, text) !== null)
         ) {
             connection.failedAway[props.conversationId] = { ...failed, text, then, ticketId };
             return;

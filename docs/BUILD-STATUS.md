@@ -956,15 +956,24 @@ red on the code before, green now.
 - Back online, the page saves only what the server has not confirmed (EC-06). A save that arrives after its reply leaves no draft.
 - **The same words begun again after a reply went out are the next reply**: they stay, also when the page learns late
   what the server holds, or when the agent leaves the chat at once and comes back.
-- **Keys**: after a window (priority, help) is closed, the keyboard goes back to where it was without lighting a row the agent
-  has left (with no row lit, to where the window was opened from); in the list the keyboard follows the light; in the search the
+- **A sent reply leaves every place that held it**: the box, also while a word is being composed (Amharic keyboards) and
+  when the agent only looks at it in Note; the saved draft; this tab's memory; the other tab. What was written on a new
+  line below it stays, as the reply or the note it was. A note on its way is no part of a reply draft (N-04).
+- **The saved draft knows which save it is and which reply stands above it** (ADR 0053, three nullable columns on
+  `message_drafts`): of two saves of one page the later one stays, whichever arrives last; when the reply lands, the
+  server takes its words out of the draft that names it. A page without these numbers saves as before.
+- A deleted reply is deleted at once when the agent presses Note. The chat opens in the mode it was last shown in.
+- A reply that fails while a note stands in the box goes on the waiting list.
+- **Keys**: after the priority window or the help is closed, the keyboard goes back to where it was without lighting a row the
+  agent has left (with no row lit, to where the window was opened from); in the list the keyboard follows the light; in the search the
   chosen line stays chosen when lines come in above it.
 
-**Proven** — `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, five in
-`inbox-waiting-sends.spec.ts`, one in `ComposerEndpointTest`.
+**Proven** — `tests/Browser/inbox-sent-text-leaves.spec.ts` (59), `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, five in
+`inbox-waiting-sends.spec.ts`, six in `ComposerEndpointTest`.
 
 **Open** — the browser's question stays for a long note of a chat that the agent can no longer open; it ends with "Leave". The
-search (Ctrl+K) still opens behind some windows (merge, split, confirm). After a reload a half-written note is gone (the
+search (Ctrl+K) still opens behind some windows (merge, split, confirm), and when it is closed with Escape the keyboard does not
+go back to where it was. After a reload a half-written note is gone (the
 browser asks first).
 
 ## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)
