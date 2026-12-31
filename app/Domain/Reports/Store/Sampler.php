@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Reports\Store;
 
 use App\Domain\Reports\Registry\MetricRegistry;
+use App\Domain\Reports\Sources\EventTime;
 use App\Domain\Reports\Sources\FactSources;
 use App\Domain\Reports\Support\Cast;
 use App\Support\Tenancy\TenantContext;
@@ -21,10 +22,10 @@ use Illuminate\Support\Str;
  */
 final class Sampler
 {
-    /** How many objects of each kind, how many hours, days and months. */
+    /** How many objects of each kind; how many hours, half as many days, a fifth as many months. */
     private const OBJECTS = 60;
 
-    private const BUCKETS = ['hour' => 300, 'day' => 150, 'month' => 60];
+    private const BUCKETS = 300;
 
     private const DETAILS = 50;
 
@@ -40,9 +41,9 @@ final class Sampler
     ) {}
 
     /** @return array{checked: int, drifted: int, families: list<string>} */
-    public function check(int $objects = self::OBJECTS): array
+    public function check(int $objects = self::OBJECTS, int $buckets = self::BUCKETS): array
     {
-        return DB::transaction(function () use ($objects): array {
+        return DB::transaction(function () use ($objects, $buckets): array {
             $this->turn->wait(); // nobody writes while we compare
             $this->sources->forget();
             $checked = 0;
@@ -58,13 +59,13 @@ final class Sampler
                     }
                 }
             }
-            foreach (self::BUCKETS as $grain => $many) {
+            foreach (['hour' => $buckets, 'day' => intdiv($buckets, 2), 'month' => intdiv($buckets, 5)] as $grain => $many) {
                 [$looked, $bad] = $this->buckets($grain, $many, $begins);
                 $checked += $looked;
                 foreach ($bad as $bucket) {
                     $wrong[] = ['what' => $grain, 'id' => $bucket['bucket'], 'facts' => [$bucket['fact']]];
+                    $this->aggregator->anew($bucket['fact'], $bucket['bucket'], $bucket['ends']); // from the facts, never from the step below, which may be the wrong one
                 }
-                $this->aggregator->refresh($bad);
             }
 
             $facts = array_values(array_unique(array_merge([], ...array_column($wrong, 'facts'))));
@@ -83,7 +84,8 @@ final class Sampler
 
     /**
      * Some objects of the last weeks by chance, half from the truth (something may be missing in the store) and half from
-     * the store (something may be there that should not). What still waits to be counted is not wrong yet.
+     * the store (something may be there that should not). What still waits to be counted is not wrong yet, and a day that is
+     * still running — a widget's, a line's, the platform's — grows while we look.
      *
      * @return list<string>
      */
@@ -96,8 +98,9 @@ final class Sampler
         $rows = DB::select("WITH truth AS (SELECT q.i AS id FROM ({$source->allIdsSql()}{$source->within()}) AS q(i)),
                      picked AS ((SELECT id FROM truth ORDER BY random() LIMIT {$half})
                           UNION (SELECT id FROM (SELECT DISTINCT source_id AS id FROM report_facts WHERE tenant_id = ? AND source_type = ? AND occurred_at >= 'epoch'::timestamptz + ? * interval '1 microsecond') s ORDER BY random() LIMIT {$half}))
-              SELECT p.id FROM picked p WHERE NOT EXISTS (SELECT 1 FROM report_touches t WHERE t.tenant_id = ? AND t.source_type = ? AND t.source_id = p.id)",
-            [$tenantId, 'infinity', gmdate('Y-m-d H:i:sP', max(intdiv($begins, 1_000_000), time() - 35 * 86_400)), $tenantId, $type, $begins, $tenantId, $type]);
+              SELECT p.id FROM picked p WHERE NOT EXISTS (SELECT 1 FROM report_touches t WHERE t.tenant_id = ? AND t.source_type = ? AND t.source_id = p.id)
+                 AND right(p.id, 10) NOT IN ((clock_timestamp() AT TIME ZONE 'UTC')::date::text, (clock_timestamp() AT TIME ZONE ?)::date::text)",
+            [$tenantId, 'infinity', gmdate('Y-m-d H:i:sP', max(intdiv($begins, 1_000_000), time() - 35 * 86_400)), $tenantId, $type, $begins, $tenantId, $type, $this->clock->timezone()]);
 
         return array_map(static fn (object $row): string => $row->id, $rows);
     }
@@ -113,11 +116,20 @@ final class Sampler
                 $count[$key] = ($count[$key] ?? 0) + 1;
             }
         }
-        /** @var object{fact: string, row_hash: string, n: int|string} $row */
-        foreach (DB::select("SELECT fact, row_hash, count(*) AS n FROM report_facts WHERE tenant_id = ? AND source_type = ? AND source_id = ? AND occurred_at >= 'epoch'::timestamptz + ? * interval '1 microsecond' GROUP BY 1, 2",
+        $spoiled = [];
+        $columns = 'id, fact, value, department_id, queue_id, team_ids, agent_id, channel, language, priority, tags, rg, dims, ticket_id, conversation_id, ref_type, ref_id, row_hash';
+        /** @var object{id: string, fact: string, at_us: int|string, value: string, department_id: ?string, queue_id: ?string, team_ids: string, agent_id: ?string, channel: ?string, language: ?string, priority: ?string, tags: string, rg: bool, dims: string, ticket_id: ?string, conversation_id: ?string, ref_type: ?string, ref_id: ?string, row_hash: string} $row */
+        foreach (DB::select("SELECT {$columns}, ".EventTime::us('occurred_at')." AS at_us FROM report_facts WHERE tenant_id = ? AND source_type = ? AND source_id = ? AND occurred_at >= 'epoch'::timestamptz + ? * interval '1 microsecond'",
             [$this->context->tenantId(), $type, $id, $begins]) as $row) {
-            $key = $row->fact.'|'.$row->row_hash;
-            $count[$key] = ($count[$key] ?? 0) - (int) $row->n;
+            $hash = Cast::str(Fact::stored($row)->row()['row_hash']); // from what stands there, not from what the row says of itself
+            $key = $row->fact.'|'.$hash;
+            $count[$key] = ($count[$key] ?? 0) - 1;
+            if ($hash !== $row->row_hash) {
+                $spoiled[] = $row->id;
+            }
+        }
+        if ($spoiled !== []) {
+            DB::table('report_facts')->whereIn('id', $spoiled)->update(['row_hash' => '']); // so that the next count replaces it
         }
 
         return array_values(array_unique(array_map(static fn (string $key): string => explode('|', $key)[0], array_keys(array_filter($count, static fn (int $n): bool => $n !== 0)))));
@@ -127,7 +139,7 @@ final class Sampler
      * Some buckets by chance, each added up again from the step below: the hour from its facts, the day from its hours, the
      * month from its days.
      *
-     * @return array{0: int, 1: list<array{fact: string, bucket: string}>} how many were looked at, and the wrong ones
+     * @return array{0: int, 1: list<array{fact: string, bucket: string, ends: string}>} how many were looked at, and the wrong ones
      */
     private function buckets(string $grain, int $many, int $begins): array
     {
@@ -141,8 +153,8 @@ final class Sampler
         $first = "date_trunc('month', 'epoch'::timestamptz + ? * interval '1 microsecond' + interval '32 days', ?)";
         $below = match ($grain) {
             'hour' => "SELECT DISTINCT fact, bucket AS at FROM report_facts WHERE tenant_id = ? AND bucket >= {$first}",
-            'day' => "SELECT DISTINCT metric, date_trunc('day', bucket, '{$zone}') FROM reports_aggregates WHERE tenant_id = ? AND grain = 'hour' AND bucket >= {$first}",
-            default => "SELECT DISTINCT metric, date_trunc('month', bucket, '{$zone}') FROM reports_aggregates WHERE tenant_id = ? AND grain = 'day' AND bucket >= {$first} AND bucket < '{$until}'::timestamptz",
+            'day' => "SELECT DISTINCT metric AS fact, date_trunc('day', bucket, '{$zone}') AS at FROM reports_aggregates WHERE tenant_id = ? AND grain = 'hour' AND bucket >= {$first}",
+            default => "SELECT DISTINCT metric AS fact, date_trunc('month', bucket, '{$zone}') AS at FROM reports_aggregates WHERE tenant_id = ? AND grain = 'day' AND bucket >= {$first} AND bucket < '{$until}'::timestamptz",
         };
         /** @var list<object{fact: string, bucket: string, ends: string}> $picked */
         $picked = DB::select("SELECT p.fact, p.at::text AS bucket, ((p.at AT TIME ZONE ? + interval '1 {$grain}') AT TIME ZONE ?)::text AS ends FROM (
@@ -162,7 +174,7 @@ final class Sampler
                   SELECT NOT EXISTS (SELECT 1 FROM again a FULL JOIN kept k ON k.h = a.h WHERE (a.n, a.total, a.lowest, a.highest) IS DISTINCT FROM (k.n, k.total, k.lowest, k.highest)) AS same",
                 [...$parts[5], $tenantId, $bucket->fact, $grain, $bucket->bucket]);
             if (! $row->same || ! $this->spreadFits($grain, $bucket)) {
-                $bad[] = ['fact' => $bucket->fact, 'bucket' => $bucket->bucket];
+                $bad[] = ['fact' => $bucket->fact, 'bucket' => $bucket->bucket, 'ends' => $bucket->ends];
             }
         }
 

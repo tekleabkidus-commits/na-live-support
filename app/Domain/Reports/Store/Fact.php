@@ -37,6 +37,22 @@ final readonly class Fact
         public ?string $refId = null,
     ) {}
 
+    /**
+     * The fact a stored row stands for, so that its hash can be worked out again from what really stands there.
+     *
+     * @param  object{fact: string, at_us: int|string, value: string|float|int, department_id: ?string, queue_id: ?string, team_ids: string, agent_id: ?string, channel: ?string, language: ?string, priority: ?string, tags: string, rg: bool, dims: string, ticket_id: ?string, conversation_id: ?string, ref_type: ?string, ref_id: ?string}  $row
+     */
+    public static function stored(object $row): self
+    {
+        $dims = [];
+        foreach (Cast::map($row->dims) as $name => $value) {
+            $dims[$name] = is_float($value) ? (string) $value : (is_scalar($value) ? $value : null);
+        }
+
+        return new self($row->fact, (int) $row->at_us, (float) $row->value, $row->department_id, $row->queue_id, Cast::pgArray($row->team_ids), $row->agent_id, $row->channel, $row->language, $row->priority,
+            Cast::pgArray($row->tags), $row->rg, $dims, $row->ticket_id, $row->conversation_id, $row->ref_type, $row->ref_id);
+    }
+
     /** @return array<string, mixed> the row as the writer hands it to Postgres */
     public function row(): array
     {

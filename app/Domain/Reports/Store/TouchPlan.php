@@ -165,6 +165,9 @@ final class TouchPlan
         $this->touches->addWhere(ChatDayFacts::TYPE, "SELECT DISTINCT conversation_id::text || '@' || (created_at AT TIME ZONE ?)::date::text FROM messages WHERE tenant_id = ? AND conversation_id = {$chat}", [$this->clock->timezone(), $tenantId, $ticketId]);
         $this->touches->addWhere(AiDecisionFacts::TYPE, "SELECT id::text FROM ai_decisions WHERE tenant_id = ? AND conversation_id = {$chat}", [$tenantId, $ticketId]);
         $this->touches->addWhere(AiContactFacts::TYPE, 'SELECT conversation_id::text FROM tickets WHERE tenant_id = ? AND id = ?', [$tenantId, $ticketId]);
+        $this->touches->addWhere(ActivityFacts::TYPE, "SELECT DISTINCT author_id::text || '@' || (extract(epoch from date_trunc('hour', created_at)))::bigint FROM messages WHERE tenant_id = ? AND author_type = 'agent' AND author_id IS NOT NULL AND conversation_id = {$chat}
+                UNION SELECT DISTINCT payload->>'actor_id' || '@' || (extract(epoch from date_trunc('hour', occurred_at)))::bigint FROM events WHERE tenant_id = ? AND name LIKE 'ticket.%' AND payload->>'ticket_id' = ? AND payload->>'actor_type' = 'staff' AND payload->>'actor_id' IS NOT NULL",
+            [$tenantId, $ticketId, $tenantId, $ticketId]);
         $this->touches->addWhere(SurveyFacts::TYPE, "SELECT id::text FROM surveys WHERE tenant_id = ? AND (ticket_id = ? OR conversation_id = {$chat})", [$tenantId, $ticketId, $ticketId]);
         $this->touches->addWhere(EventFacts::TYPE, "SELECT id::text FROM events WHERE tenant_id = ? AND name IN ('".implode("', '", array_keys(EventFacts::MAP))."') AND payload->>'conversation_id' = {$chat}::text", [$tenantId, $ticketId]);
     }

@@ -116,7 +116,10 @@ final class Filler
             $count += $this->touches->addWhere($type, 'SELECT DISTINCT source_id AS id FROM report_facts WHERE tenant_id = ? AND source_type = ? AND occurred_at < ?::timestamptz AND occurred_at >= ?::timestamptz', [$this->context->tenantId(), $type, ...$bounds]);
         }
 
-        $this->buckets($metric === null ? $this->catalog->all() : $this->registry->get($metric)->facts(), ...$bounds);
+        // Every stored row of the range is taken for wrong until it has been derived again, whatever it says of itself.
+        $facts = $metric === null ? $this->catalog->all() : $this->registry->get($metric)->facts();
+        DB::update("UPDATE report_facts SET row_hash = '' WHERE tenant_id = ? AND fact = ANY(?::text[]) AND occurred_at < ?::timestamptz AND occurred_at >= ?::timestamptz", [$this->context->tenantId(), '{'.implode(',', $facts).'}', ...$bounds]);
+        $this->buckets($facts, ...$bounds);
         $this->underWay($count);
 
         return $count;
@@ -132,11 +135,7 @@ final class Filler
         foreach ($facts as $fact) {
             DB::transaction(function () use ($fact, $until, $from): void {
                 $this->turn->wait();
-                /** @var list<object{bucket: string}> $hours */
-                $hours = DB::select("SELECT bucket::text AS bucket FROM report_facts WHERE tenant_id = ? AND fact = ? AND occurred_at < ?::timestamptz AND occurred_at >= ?::timestamptz
-                         UNION SELECT bucket::text FROM reports_aggregates WHERE tenant_id = ? AND metric = ? AND grain IN ('hour', 'day') AND bucket < ?::timestamptz AND bucket >= ?::timestamptz",
-                    [$this->context->tenantId(), $fact, $until, $from, $this->context->tenantId(), $fact, $until, $from]);
-                $this->aggregator->refresh(array_map(static fn (object $row): array => ['fact' => $fact, 'bucket' => $row->bucket], $hours));
+                $this->aggregator->anew($fact, $from, $until);
             });
         }
     }

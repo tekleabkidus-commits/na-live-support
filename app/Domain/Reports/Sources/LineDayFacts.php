@@ -48,7 +48,7 @@ final class LineDayFacts implements FactSource
         }
         [, $kind, $ref, $day] = $m;
         $start = (int) strtotime($day.' 00:00:00 UTC') * 1_000_000;
-        $end = min($start + 86_400_000_000, $this->clock->nowUs());
+        $end = min($start + 86_400_000_000, intdiv($this->clock->nowUs(), 3_600_000_000) * 3_600_000_000); // whole hours only: the running one is counted when it is over
         [$names, $key] = $kind === 'account'
             ? ["('telegram.connection.active', 'telegram.connection.paused', 'telegram.connection.revoked')", 'connection_id']
             : ["('channel.health.changed')", 'channel_ref_id'];

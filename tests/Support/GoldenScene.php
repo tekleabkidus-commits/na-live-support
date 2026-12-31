@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use App\Domain\Reports\Exports\ExportMaker;
+use App\Domain\Reports\Exports\ExportStore;
+use App\Domain\Reports\Exports\ExportTarget;
 use App\Domain\Reports\Query\MetricQuery;
+use App\Domain\Reports\Query\ReportAsk;
 use App\Domain\Reports\Query\ReportRange;
 use App\Domain\Reports\Query\ReportViewer;
 use App\Domain\Reports\Store\Filler;
@@ -17,6 +21,8 @@ use Closure;
 use Database\Seeders\Support\GoldenWeek;
 use Database\Seeders\Support\ReportWorld;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 
 /** Doc 15 AC-01, T-08: the golden week in a company of its own, counted and ready to be asked. */
 final class GoldenScene
@@ -48,6 +54,48 @@ final class GoldenScene
         } finally {
             cleanupTenants([$tenant->identifier()]);
         }
+    }
+
+    /** An API key of the boss that may read reports, as the settings page makes one. */
+    public function apiKey(?User $user = null): string
+    {
+        $key = test()->actingAs($user ?? $this->boss, 'staff')->postJson('https://localhost/api/staff/security/tokens', ['name' => 'Golden key', 'abilities' => ['reports.view'], 'expiry' => '90'])->assertCreated()->json('plaintext');
+
+        return is_string($key) ? $key : '';
+    }
+
+    /** @param array<string, mixed> $ask */
+    public function api(string $apiKey, string $metric, array $ask): TestResponse
+    {
+        app('auth')->forgetGuards(); // the real server begins each request afresh
+
+        return test()->getJson('https://localhost/api/v1/reports/'.$metric.'?'.http_build_query($ask), ['Authorization' => 'Bearer '.$apiKey]);
+    }
+
+    /**
+     * The numbers of an exported file, by key: the CSV carries the keys beside the words (R-05).
+     *
+     * @param  array{kind: string, key: string}  $target
+     * @param  array<string, mixed>  $ask
+     * @return array<string, string>
+     */
+    public function fileOf(array $target, array $ask): array
+    {
+        bindTenant($this->tenant);
+        $store = app(ExportStore::class);
+        $id = $store->request($this->boss, ExportTarget::from($target), 'csv', ReportAsk::from($ask), $this->viewer(), 'en');
+        app(ExportMaker::class)->run($id);
+        $row = $store->find($id);
+        expect($row?->state)->toBe('done');
+        $out = [];
+        $lines = array_map(static fn (string $line): array => array_map(strval(...), str_getcsv($line, ',', '"', '')), explode("\r\n", substr((string) Storage::disk('media')->get((string) $row?->path), 3)));
+        foreach ($lines as $i => $line) {
+            if ($line[0] === 'period') { // keys, words, numbers
+                $out = array_combine($line, $lines[$i + 2]) + $out;
+            }
+        }
+
+        return $out;
     }
 
     public function count(): void

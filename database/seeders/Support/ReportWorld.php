@@ -63,6 +63,14 @@ final class ReportWorld
         return $this->insert('events', ['name' => $name, 'payload' => ['tenant_id' => $this->tenantId] + $payload, 'occurred_at' => $this->at($local, $n)]);
     }
 
+    /** When a ticket's event of this name happened, to the microsecond. */
+    public function when(string $ticketId, string $name): string
+    {
+        $at = DB::connection('pgsql_platform')->table('events')->where('tenant_id', $this->tenantId)->where('name', $name)->where('payload->ticket_id', $ticketId)->value('occurred_at');
+
+        return is_string($at) ? $at : '';
+    }
+
     /** @return array{0: string, 1: string} department id, queue id */
     public function department(string $name, ?int $capacity = null, bool $rg = false): array
     {
@@ -109,6 +117,12 @@ final class ReportWorld
             'media' => in_array($kind, ['photo', 'video', 'voice', 'document'], true) ? [['kind' => $kind]] : [],
             'delivery_state' => $in ? null : ($state ?? 'delivered'), 'created_at' => $this->at($local),
         ]);
+        $this->event($local, match (true) {
+            $in => 'message.received',
+            $state === 'failed_final' => 'message.failed',
+            $state === 'queued' => 'message.queued',
+            default => 'message.sent',
+        }, ['message_id' => $id, 'conversation_id' => $chat]);
 
         return $id;
     }
@@ -156,6 +170,7 @@ final class ReportWorld
             $owner->table('sms_messages')->insert($row);
             $owner->statement('ALTER TABLE sms_messages ENABLE TRIGGER sms_messages_states');
         });
+        $this->event($local, 'sms.'.$state, ['sms_message_id' => $row['id'], 'event' => $row['event']]);
 
         return is_string($row['id']) ? $row['id'] : '';
     }
@@ -164,8 +179,10 @@ final class ReportWorld
     public function rating(string $sentAt, string $customerId, ?string $ticketId, ?string $chat, string $by, ?int $score, ?string $answeredAt = null): string
     {
         $survey = $this->insert('surveys', ['ticket_id' => $ticketId, 'customer_id' => $customerId, 'conversation_id' => $chat, 'resolution_event_id' => (string) Str::uuid7(), 'resolver_type' => $by, 'token_hash' => hash('sha256', Str::random(20)), 'channel' => 'telegram', 'sent_at' => $this->at($sentAt), 'expires_at' => $this->at($sentAt.' +7 days'), 'created_at' => $this->at($sentAt)]);
+        $this->event($sentAt, 'csat.sent', ['survey_id' => $survey, 'ticket_id' => $ticketId, 'customer_id' => $customerId, 'resolver_type' => $by]);
         if ($score !== null) {
             $this->insert('survey_responses', ['survey_id' => $survey, 'score' => $score, 'responded_at' => $this->at($answeredAt ?? $sentAt), 'created_at' => $this->at($answeredAt ?? $sentAt)]);
+            $this->event($answeredAt ?? $sentAt, 'csat.received', ['survey_id' => $survey, 'ticket_id' => $ticketId, 'customer_id' => $customerId, 'score' => $score, 'resolver_type' => $by]);
         }
 
         return $survey;

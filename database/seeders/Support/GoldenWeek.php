@@ -90,7 +90,7 @@ final class GoldenWeek
             ->escalated($on(1, '10:10:00'), 'supervisor_review')->resolved($on(1, '10:31:00'), $biruk)
             ->sla($this->policy, 'Golden', 'first_response', $on(1, '10:01:00'), 600, met: $on(1, '10:06:00'))
             ->save();
-        $w->insert('report_wait_estimates', ['ticket_id' => $three->id, 'queue_id' => $this->supportQueue, 'band' => 'short', 'shown_at' => $w->at($on(1, '10:01:00'))]);
+        $w->insert('report_wait_estimates', ['ticket_id' => $three->id, 'queue_id' => $this->supportQueue, 'band' => 'short', 'shown_at' => $w->when($three->id, 'ticket.waiting')]);
         $w->decision($on(1, '10:01:00'), $chat3, 'chatbot', 'chatbot_turn', 'handoff', ['ticket_id' => $three->id, 'confidence' => 0.30, 'latency_ms' => 2000, 'outcome' => null, 'response_payload' => ['handoff_reason' => 'customer_request']]);
         $w->rating($on(1, '10:32:00'), $c3, $three->id, $chat3, 'human', null); // asked, never answered
 
@@ -104,7 +104,7 @@ final class GoldenWeek
             ->transferred($on(2, '10:20:00'), $this->payments, $biruk)
             ->tell($on(2, '12:00:00'), 'rescue.flagged', ['reason' => 'heartbeat_lost', 'user_id' => $biruk])
             ->save();
-        $w->insert('report_wait_estimates', ['ticket_id' => $four->id, 'queue_id' => $this->supportQueue, 'band' => 'medium', 'shown_at' => $w->at($on(2, '09:00:00'))]);
+        $w->insert('report_wait_estimates', ['ticket_id' => $four->id, 'queue_id' => $this->supportQueue, 'band' => 'medium', 'shown_at' => $w->when($four->id, 'ticket.waiting')]);
 
         // ── 5 · spam: no number may know it ──
         $chat5 = $this->chats['spam'] = $w->chat($w->customer('Spam'), 'telegram', $this->bot);
@@ -189,7 +189,11 @@ final class GoldenWeek
     {
         $w = $this->world;
         $gateway = $w->insert('sms_gateways', ['name' => 'Golden gateway', 'driver' => 'http_generic']);
-        $send = fn (string $at, string $state, array $row): string => $w->sms($at, $state, $row + ['gateway_id' => $gateway]);
+        /** @param array<string, mixed> $row */
+        $send = function (string $at, string $state, array $row) use ($w, $gateway): void {
+            /** @var array<string, mixed> $row */
+            $w->sms($at, $state, $row + ['gateway_id' => $gateway]);
+        };
         $sent = fn (string $at): array => ['sent_at' => $w->at($at), 'cost_currency' => 'ETB'];
         $send($on(1, '12:00:00'), 'delivered', $sent($on(1, '12:00:00')) + ['delivered_at' => $w->at($on(1, '12:00:10')), 'segments' => 1, 'cost_amount' => 0.5, 'raw_dlrs' => [['status' => 'delivered']]]);
         $send($on(4, '20:00:00'), 'delivered', $sent($on(4, '20:00:00')) + ['delivered_at' => $w->at($on(4, '20:00:30')), 'segments' => 2, 'cost_amount' => 1, 'raw_dlrs' => [['status' => 'delivered']],
@@ -232,7 +236,8 @@ final class GoldenWeek
         }
         $variant = $w->insert('kb_article_variants', ['article_id' => $this->article, 'language' => 'en', 'title' => 'Golden article', 'slug' => 'golden-'.Str::lower(Str::random(6))]);
         foreach ([1, 1, -1] as $score) {
-            $w->insert('kb_feedback', ['article_id' => $this->article, 'variant_id' => $variant, 'source' => 'widget', 'visitor_hash' => Str::random(16), 'score' => $score, 'created_at' => $w->at($on(4, '10:00:00')), 'updated_at' => $w->at($on(4, '10:00:00'))]);
+            $vote = $w->insert('kb_feedback', ['article_id' => $this->article, 'variant_id' => $variant, 'source' => 'widget', 'visitor_hash' => Str::random(16), 'score' => $score, 'created_at' => $w->at($on(4, '10:00:00')), 'updated_at' => $w->at($on(4, '10:00:00'))]);
+            $w->event($on(4, '10:00:00'), 'kb.feedback.received', ['article_id' => $this->article, 'variant_id' => $variant, 'feedback_id' => $vote, 'source' => 'widget', 'score' => $score]);
         }
         $w->insert('kb_feedback', ['article_id' => $this->article, 'variant_id' => $variant, 'source' => 'staff', 'staff_id' => $this->abeba, 'score' => 1, 'created_at' => $w->at($on(4, '10:00:00')), 'updated_at' => $w->at($on(4, '10:00:00'))]); // our own people's votes are not the readers'
         $w->event($on(4, '11:00:00'), 'kb.feedback.anomaly', ['article_id' => $this->article]);

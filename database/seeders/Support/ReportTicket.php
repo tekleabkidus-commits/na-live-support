@@ -20,11 +20,8 @@ final class ReportTicket
     /** @var list<array{0: string, 1: string, 2: array<string, mixed>}> */
     private array $events = [];
 
-    /** @var list<array<string, mixed>> */
+    /** @var list<array{policy: string, name: string, row: array<string, mixed>}> */
     private array $stages = [];
-
-    /** @var array<string, string> */
-    private const NONE = [];
 
     /** @param array<string, mixed> $row */
     public function __construct(private readonly ReportWorld $world, private readonly string $chat, string $created, array $row)
@@ -151,8 +148,12 @@ final class ReportTicket
         return $this;
     }
 
-    /** One stage of a service level: when its clock began, how long it allowed, how it ended. */
-    public function sla(string $policyId, string $policyName, string $stage, string $start, int $seconds, ?string $met = null, ?string $breached = null, ?string $warned = null, array $pauses = self::NONE): self
+    /**
+     * One stage of a service level: when its clock began, how long it allowed, how it ended.
+     *
+     * @param  list<array{0: string, 1: string, 2: string}>  $pauses  from, until, why
+     */
+    public function sla(string $policyId, string $policyName, string $stage, string $start, int $seconds, ?string $met = null, ?string $breached = null, ?string $warned = null, array $pauses = []): self
     {
         $at = fn (?string $local): ?string => $local === null ? null : $this->world->at($local);
         $this->stages[] = ['policy' => $policyId, 'name' => $policyName, 'row' => [
@@ -172,7 +173,7 @@ final class ReportTicket
     public function save(): self
     {
         if (is_array($this->row['tags'] ?? null)) {
-            $this->row['tags'] = '{'.implode(',', $this->row['tags']).'}';
+            $this->row['tags'] = '{'.implode(',', array_filter($this->row['tags'], is_string(...))).'}';
         }
         $this->world->insert('tickets', $this->row);
         usort($this->events, static fn (array $a, array $b): int => $a[0] <=> $b[0]);

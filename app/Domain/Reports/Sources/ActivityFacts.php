@@ -20,7 +20,7 @@ final class ActivityFacts implements FactSource
 
     public const SLOT_SECONDS = 300;
 
-    public function __construct(private readonly EventTime $time, private readonly TenantContext $context) {}
+    public function __construct(private readonly EventTime $time, private readonly TenantContext $context, private readonly Countable $countable) {}
 
     public function type(): string
     {
@@ -34,12 +34,16 @@ final class ActivityFacts implements FactSource
 
     public function allIdsSql(): string
     {
-        return "SELECT DISTINCT author_id::text || '@' || (extract(epoch from date_trunc('hour', created_at)))::bigint FROM messages WHERE tenant_id = ? AND author_type = 'agent' AND author_id IS NOT NULL";
+        // A message, a note or a change on a ticket: the same three that facts() reads.
+        return "SELECT DISTINCT who || '@' || (extract(epoch from date_trunc('hour', at)))::bigint FROM (
+                    SELECT tenant_id, author_id::text AS who, created_at AS at FROM messages WHERE author_type = 'agent' AND author_id IS NOT NULL
+                    UNION ALL SELECT tenant_id, coalesce(payload->>'actor_id', payload->>'by'), occurred_at FROM events WHERE name LIKE 'ticket.%' AND coalesce(payload->>'actor_id', nullif(payload->>'by', 'system')) IS NOT NULL
+                       AND coalesce(payload->>'actor_type', 'staff') = 'staff') acts WHERE tenant_id = ?";
     }
 
     public function within(): string
     {
-        return ' AND created_at < ?::timestamptz AND created_at >= ?::timestamptz';
+        return " AND at < ?::timestamptz AND at >= ?::timestamptz - interval '1 hour'";
     }
 
     public function facts(string $sourceId): array
@@ -51,9 +55,10 @@ final class ActivityFacts implements FactSource
         }
         /** @var list<object{slot: int|string}> $slots */
         $slots = DB::select("SELECT DISTINCT floor(extract(epoch from acted_at) / ?)::bigint AS slot FROM (
-                SELECT m.created_at AS acted_at FROM messages m WHERE m.tenant_id = ? AND m.author_type = 'agent' AND m.author_id = ? AND m.created_at >= to_timestamp(?) AND m.created_at < to_timestamp(?)
+                SELECT m.created_at AS acted_at FROM messages m WHERE m.tenant_id = ? AND m.author_type = 'agent' AND m.author_id = ? AND m.created_at >= to_timestamp(?) AND m.created_at < to_timestamp(?) AND {$this->countable->chatSql('m.conversation_id')}
                 UNION ALL
-                SELECT e.occurred_at FROM events e WHERE e.tenant_id = ? AND e.occurred_at >= to_timestamp(?) AND e.occurred_at < to_timestamp(?) AND e.name LIKE 'ticket.%'
+                SELECT e.occurred_at FROM events e WHERE e.tenant_id = ? AND e.occurred_at >= to_timestamp(?) AND e.occurred_at < to_timestamp(?) AND e.name LIKE 'ticket.%' AND coalesce(e.payload->>'actor_type', 'staff') = 'staff'
+                   AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.id::text = e.payload->>'ticket_id' AND NOT ({$this->countable->chatSql('t.conversation_id')}))
                    AND coalesce(e.payload->>'actor_id', e.payload->>'by') = ?) acts ORDER BY 1",
             [self::SLOT_SECONDS, $this->context->tenantId(), $userId, $from, $from + 3600, $this->context->tenantId(), $from, $from + 3600, $userId]);
 

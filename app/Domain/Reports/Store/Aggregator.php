@@ -35,6 +35,17 @@ final class Aggregator
         }
     }
 
+    /** Every bucket of one fact that begins in the stretch, built again from the facts: the hours, and the days and months over them. */
+    public function anew(string $fact, string $from, string $until): void
+    {
+        $tenantId = $this->context->tenantId();
+        /** @var list<object{bucket: string}> $hours */
+        $hours = DB::select("SELECT bucket::text AS bucket FROM report_facts WHERE tenant_id = ? AND fact = ? AND bucket < ?::timestamptz AND bucket >= date_trunc('hour', ?::timestamptz)
+                 UNION SELECT bucket::text FROM reports_aggregates WHERE tenant_id = ? AND metric = ? AND grain IN ('hour', 'day') AND bucket < ?::timestamptz AND bucket >= date_trunc('hour', ?::timestamptz)",
+            [$tenantId, $fact, $until, $from, $tenantId, $fact, $until, $from]);
+        $this->refresh(array_map(static fn (object $row): array => ['fact' => $fact, 'bucket' => $row->bucket], $hours));
+    }
+
     /** @param list<array{fact: string, bucket: string}> $hours */
     private function hours(array $hours): void
     {
