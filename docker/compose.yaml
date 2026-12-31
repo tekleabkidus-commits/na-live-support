@@ -297,6 +297,23 @@ services:
       timeout: 3s
       retries: 6
 
+  # ADR 0052: a way to the database whose line can die without a word. Only tests go through it. NET_ADMIN lets it
+  # throw away its own connections' packets; no other service has that right, and it publishes no port.
+  dead-line:
+    image: pgvector/pgvector:pg17
+    entrypoint: ["perl", "/dead-line.pl"]
+    environment: { TARGET_HOST: postgres }
+    init: true
+    cap_add: [NET_ADMIN]
+    volumes:
+      - ./mocks/dead-line/dead-line.pl:/dead-line.pl:ro
+    networks: [na-net]
+    healthcheck: # not through the line: the tests count its packets
+      test: ["CMD", "perl", "-MIO::Socket::INET", "-e", "exit !IO::Socket::INET->new('localhost:5433')"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
   # Doc 14 T-03 / FR-10 / AC-08 (S14 step 4): the SMPP sidecar's CONTRACT half as a FIXTURE — private
   # HTTPS + mTLS (certs minted into the shared volume at start), POST /send, GET /health, signed DLRs
   # back, POST /_restart for the restart-transparency leg. The real bind + packaging are [D18].
