@@ -21,4 +21,18 @@ final class CustomerInbound
     {
         return is_string($messageId) && DB::table('messages')->where('id', $messageId)->value('author_type') === 'customer';
     }
+
+    /**
+     * Does this message want something from the support team? Not when staff wrote it, and not when
+     * the channel's self-service took it — unless the customer asked there for a person.
+     */
+    public static function asksSupport(mixed $messageId): bool
+    {
+        if (! self::wrote($messageId)) {
+            return false;
+        }
+        $mark = SelfService::markOf($messageId);
+
+        return $mark === null || ($mark['for_staff'] ?? false) === true;
+    }
 }

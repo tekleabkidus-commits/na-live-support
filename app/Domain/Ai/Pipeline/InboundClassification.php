@@ -11,6 +11,7 @@ use App\Domain\Ai\Providers\AllProvidersExhausted;
 use App\Domain\Ai\Quota\AiQuotaExhausted;
 use App\Domain\Ai\Rg\RgClassifier;
 use App\Domain\Conversations\Inbound\CustomerBurst;
+use App\Domain\Conversations\Inbound\SelfService;
 use App\Domain\Conversations\Messages\LanguageDetector;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Uid\UuidV7;
@@ -100,6 +101,10 @@ final class InboundClassification
             return null;
         }
 
+        // The answer to a form question or a comment on a survey: the channel's self-service has it,
+        // so nobody else answers. Only a gambling-harm override goes on (FR-13, "even mid-form").
+        $answeredElsewhere = SelfService::markOf($messageId) !== null;
+
         $burst = $this->bursts->text($messageId);
         $language = $message->language !== null && $message->language !== ''
             ? $message->language
@@ -124,7 +129,7 @@ final class InboundClassification
             // ticket means a human owns this conversation, so there is nobody to hand it to
             // (BR-05). Without it every further message died on OpenTicketExists — each
             // message, all day, while AI is off (ADR 0026).
-            $humanOwnsIt = $this->decide->decide($message->conversation_id, $conversation->channel, $conversation->channel_ref_id, 0.0) === 'copilot_context';
+            $humanOwnsIt = $answeredElsewhere || $this->decide->decide($message->conversation_id, $conversation->channel, $conversation->channel_ref_id, 0.0) === 'copilot_context';
             $fallbackId = (string) new UuidV7;
             $this->decisions->record(new DecisionRecord(
                 id: $fallbackId, surface: 'chatbot', task: 'classify_message', provider: 'none', model: 'none',
@@ -155,6 +160,9 @@ final class InboundClassification
             $conversation->channel_ref_id,
             $classification['rg_risk'],
         );
+        if ($answeredElsewhere && $route !== 'rg_override') {
+            $route = 'copilot_context';
+        }
 
         $decisionId = (string) new UuidV7;
         $this->decisions->record(new DecisionRecord(
