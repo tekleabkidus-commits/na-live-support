@@ -56,6 +56,7 @@ export async function writeCache(visitorId: string, messages: Message[]): Promis
             bytes: a.bytes,
             scan: a.scan,
             url: null,
+            name: a.name ?? null,
         })),
         delivery_state: m.delivery_state,
         external_message_id: m.external_message_id,

@@ -13,6 +13,7 @@ use App\Support\Problem\ProblemDetails;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -58,6 +59,9 @@ final class WidgetMediaController extends Controller
             throw new NotFoundHttpException;
         }
         $stream = $opened['stream'];
+        // Doc 04 SEC-01: a picture, a video and a sound are shown; every other file is saved, under its own name.
+        $shown = preg_match('#^(image/(?!svg)|video/|audio/)#', $opened['mime']) === 1;
+        $name = $opened['name'] ?? 'file';
 
         return new StreamedResponse(function () use ($stream): void {
             fpassthru($stream);
@@ -67,6 +71,7 @@ final class WidgetMediaController extends Controller
             'Content-Length' => $opened['bytes'] !== null ? (string) $opened['bytes'] : null,
             'Cache-Control' => 'private, max-age=300',
             'X-Content-Type-Options' => 'nosniff',
+            'Content-Disposition' => $shown ? null : HeaderUtils::makeDisposition('attachment', $name, (string) preg_replace('/[^A-Za-z0-9._-]/', '_', $name)),
         ]));
     }
 

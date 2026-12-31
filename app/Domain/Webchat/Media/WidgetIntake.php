@@ -136,7 +136,7 @@ final class WidgetIntake
     /**
      * The same-origin read door: the visitor's OWN message, a CLEAN item, streamed.
      *
-     * @return array{stream: resource, mime: string, bytes: ?int}|null
+     * @return array{stream: resource, mime: string, bytes: ?int, name: ?string}|null
      */
     public function open(Widget $widget, WidgetVisitor $visitor, string $messageId, int $index): ?array
     {
@@ -156,7 +156,7 @@ final class WidgetIntake
             return null;
         }
 
-        return ['stream' => $stream, 'mime' => is_string($item['mime'] ?? null) ? $item['mime'] : 'application/octet-stream', 'bytes' => is_int($item['bytes'] ?? null) ? $item['bytes'] : null];
+        return ['stream' => $stream, 'mime' => is_string($item['mime'] ?? null) ? $item['mime'] : 'application/octet-stream', 'bytes' => is_int($item['bytes'] ?? null) ? $item['bytes'] : null, 'name' => is_string($item['name'] ?? null) ? $item['name'] : null];
     }
 
     public static function kindFor(string $mime): string
