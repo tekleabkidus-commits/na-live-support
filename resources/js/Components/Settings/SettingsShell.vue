@@ -570,6 +570,27 @@ textarea.set-in {
 .set-in[aria-invalid='true'] {
     border-color: var(--ds-danger-text);
 }
+.tabs {
+    display: flex;
+    gap: 4px;
+    border-block-end: 1px solid var(--ds-border);
+}
+.tabs a,
+.tabs button {
+    padding: 8px 12px;
+    border: 0;
+    border-block-end: 2px solid transparent;
+    background: none;
+    font: inherit;
+    font-weight: 600;
+    color: var(--ds-text-muted);
+    text-decoration: none;
+    cursor: pointer;
+}
+.tabs .on {
+    color: var(--ds-text-primary);
+    border-color: var(--ds-accent);
+}
 @media (max-width: 767px) {
     .set-burger {
         display: block;

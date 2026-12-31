@@ -20,27 +20,3 @@ defineProps<{ copy: Texts; active: 'texts' | 'languages' }>();
         >
     </nav>
 </template>
-
-<style>
-.tabs {
-    display: flex;
-    gap: 4px;
-    border-block-end: 1px solid var(--ds-border);
-}
-.tabs a,
-.tabs button {
-    padding: 8px 12px;
-    border: 0;
-    border-block-end: 2px solid transparent;
-    background: none;
-    font: inherit;
-    font-weight: 600;
-    color: var(--ds-text-muted);
-    text-decoration: none;
-    cursor: pointer;
-}
-.tabs .on {
-    color: var(--ds-text-primary);
-    border-color: var(--ds-accent);
-}
-</style>
