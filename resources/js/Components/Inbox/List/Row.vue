@@ -76,6 +76,10 @@ function onPointerMove(event: PointerEvent): void {
         cancelSwipe();
         return;
     }
+    if (Math.abs(dy) > 8 && longPressTimer !== null) {
+        clearTimeout(longPressTimer); // a finger on its way (a slow pull) is not held still
+        longPressTimer = null;
+    }
     swipeX.value = dx;
 }
 function onPointerUp(): void {
