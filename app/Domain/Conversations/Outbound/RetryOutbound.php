@@ -52,7 +52,8 @@ final class RetryOutbound
             throw new MessageNotFailed;
         }
 
-        DB::transaction(function () use ($message, $actor): void {
+        /** @var list<string> $later the parts behind it that wait */
+        $later = DB::transaction(function () use ($message, $actor): array {
             $reason = $message->delivery_error['reason'] ?? null;
 
             try {
@@ -70,15 +71,19 @@ final class RetryOutbound
                 actorId: $actor->identifier(),
                 payload: ['conversation_id' => $message->conversation_id, 'message_id' => $message->identifier(), 'failed_reason' => $reason],
             );
-        });
 
-        $position = $message->splitPosition()['index'] ?? 0;
-        $later = [];
-        foreach ($this->messages->splitParts($message) as $part) {
-            if (($part->splitPosition()['index'] ?? 0) > $position && $part->delivery_state === DeliveryState::Queued->value) {
-                $later[] = $part->identifier();
+            $position = $message->splitPosition()['index'] ?? 0;
+            $later = [];
+            foreach ($this->messages->splitParts($message) as $part) {
+                if (($part->splitPosition()['index'] ?? 0) > $position && $part->delivery_state === DeliveryState::Queued->value) {
+                    // The empty error is the mark of a manual retry (LaneRepair), and the later parts belong to it.
+                    $this->messages->moveDeliveryState($part, DeliveryState::Queued->value, DeliveryState::Queued->value, []);
+                    $later[] = $part->identifier();
+                }
             }
-        }
+
+            return $later;
+        });
 
         EnqueueOutboundLane::dispatch($conversation->identifier(), $message->identifier(), $later)
             ->onQueue($this->registry->outboundFamily($conversation->channel));

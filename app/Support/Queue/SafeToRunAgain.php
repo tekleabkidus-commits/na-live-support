@@ -59,7 +59,7 @@ final class SafeToRunAgain
 {
     /** @var array<class-string, string> */
     public const WHY = [
-        RouteTelegramUpdate::class => 'It hands a message on, and the update has one place in the dedupe store: a second hand-over is dropped. A deletion skips what is deleted, a deep link is stored once, a block or unblock is told once for each update. A change of an account connection is one transaction and finds itself done; only the number behind the "many changes" notice can count it again.',
+        RouteTelegramUpdate::class => 'It hands a message on, and the update has one place in the dedupe store: a second hand-over is dropped. A deletion skips what is deleted, a deep link is stored once, a block or unblock is told once for each update. A change of an account connection is one transaction and finds itself done; only the number behind the "many changes" notice can count it again. A pressed button counts once: when we send the first button, look here again.',
         NormalizeInbound::class => 'The dedupe place belongs to this job and lets it pass again. Row and events are one transaction, found again by the number of the message; what follows the save is made up for (fanOut again). For a company that is suspended for long only a number is kept, and that can count a message again.',
         CsatArmConsumer::class => 'Survey, message and events are one transaction with one key for each resolution.',
         OcrReceiptConsumer::class => 'The text and the mark "read" are the same single write. A second run asks the AI provider again, and pays for it again.',
