@@ -255,7 +255,7 @@ final class LaneWorker
 
         $result = $adapter->send(new OutboundMessage(
             externalChatId: $conversation->external_chat_id,
-            payload: DeliverablePayload::text((string) $message->body),
+            payload: DeliverablePayload::textWithMeta((string) $message->body, $message->channel_meta ?? []),
             channelMeta: ChannelContext::for($conversation, $now),
             idempotencyKey: $message->client_idempotency_key,
         ));
