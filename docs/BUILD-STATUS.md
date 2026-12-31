@@ -2160,6 +2160,44 @@ PHP 8.4.29, phpredis 6.4.0): full suite again (same command, alone): 2961 run ag
 - `pipeline()` and `transaction()` without a callback, `subscribe()` and `psubscribe()` hand out or use the raw
   client; the application calls none of them (a test holds the blocking and listening calls).
 
+## REPAIR — THE TELEGRAM BOT ANSWERS ITS COMMANDS, ITS MENU, ITS BUTTONS AND ITS SURVEY (2027-01-01; Doc 05 FR-05, FR-14, FR-25, FR-27, FR-28, SEC-05, SEC-06, BR-06; Doc 12 FR-21, FR-24, FR-25; Doc 10 FR-19; Doc 09 FR-12, FR-13; ADR 0081, ADR 0082; not a document close-out)
+
+The parts existed and nobody called them: `CommandHandler`, `MenuDesigner::activeDefinition`, `KbFlowRenderer`, `TelegramFlowEngine`, most of
+`ModePolicy` and of the templates. A valid button press was only logged. `/status` opened a ticket, or opened a solved one again.
+
+**Now**
+- **The five commands in the bot's own chat.** `/start` greets with the operator's text and the menu. `/menu` shows the published keyboard. `/status` lists
+  the customer's own requests in plain words. `/human` makes one ticket, or opens the ended one again, and answers with the handoff text; with an open ticket the
+  customer hears its number. `/language` offers only complete languages and keeps the choice on the profile (`language_source = customer`).
+- **A command opens no ticket and starts no reply clock.** The message stays in the thread. The mark is `channel_meta.self_service`.
+- **Menu buttons go to their target**: a category or article of the knowledge base, a form, the assistant, a person, a link (https only). A press on an old keyboard
+  still works. A gone article, an unbound button and a wrong link are answered with words.
+- **A business account shows no buttons**: the menu comes when the customer writes `/menu` and a menu is published, as numbered text. A number is a choice only while
+  the bot's message is the newest one. Nothing is sent there unasked.
+- **Forms run in the chat**, one question for each message, and end in one ticket with department, priority, tags and answers. `/human` in the middle keeps
+  what was filled in. Three faults of the engine that nobody could meet before are repaired: a choice that may be left out could not be left out, a tick was a free text, and
+  a custom field asked with its raw key.
+- **Buttons** are acknowledged first, work once and for 15 minutes, and only for a key this bot has. Everything else gets the neutral toast and a log line.
+- **The operator's texts at their moment**: greeting, handoff, off-hours (instead of the handoff text, never both), survey, redirect; `window_guidance` is
+  read by the agent in the closed composer. Missing language: customer, company, English.
+- **The survey on Telegram**: five buttons in the bot's own chat, a number to type on a business account. The text `resolved_csat` is the switch: a bot without
+  it asks nobody. Not asked: blocked customer, closed 24-hour window, an account that may not send, gambling-help mark, spam.
+- **A support account that sends through a direct-only bot** (FR-05): the admins get a bell, once a day.
+- **A company that set up no menu and no texts sees no change** in ordinary messages, in every mode of a bot.
+- The inbox no longer receives the bot's own notes on a message; the thread door leaves them out.
+
+**Proven.** 78 new tests in `BotCommandsTest`, `BotMenuTest`, `BotFormsTest`, `BotSurveyTest`, `BotTextsTest` (from the webhook to the sent message,
+through the real consumers and lane, with mock-telegram) and `OutboundButtonsTest`. On the old code 50 of the 71 written first are red; the "nothing new"
+tests are green on both. 25 rules taken out one by one: each turns a test red (the survey's chat has two guards; both must go).
+Telegram, survey, sweep and reopen suites on the last state: 478 passed, 0 failed.
+
+**Known limits**
+- An article is title and summary. "Read more" is left out: no page answers a customer at that address yet (Doc 10 FR-16, FR-18). An article without a summary shows its title and asks for the question.
+- A pressed inline button leaves no line in the thread; the bot's answer does.
+- The deep-link context of `/start` (FR-26) is stored, and not given to the assistant's first answer.
+- The actions `run_form` and `continue_flow` of the assistant do not start these forms (Doc 09 FR-08). "Was this helpful?" after an article (Doc 10 FR-11) is not asked on Telegram.
+- Not tried against real Telegram. The browser test of the closed composer is written, not run here.
+
 ## FIRST LIVE DAY — A CUSTOMER'S TELEGRAM MESSAGE IS NOT LOST ON THE WAY IN (2026-12-29; Doc 05 FR-07…FR-12, EC-03, SEC-04, FS-04; Doc 04 FR-08, FR-21, FS-05; not a document close-out)
 
 **Now**
