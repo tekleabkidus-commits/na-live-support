@@ -82,6 +82,8 @@ return [
         'transition_not_applied' => 'The status change was not applied',
         'already_claimed' => 'Someone claimed this ticket first',
         'operation_refused' => 'This action is not available for this ticket.',
+        'open_ticket_exists' => 'This conversation already has an open ticket',
+        'blank_variable' => 'A placeholder in the reply is not filled in — nothing was sent',
     ],
 
     'provisioning' => [

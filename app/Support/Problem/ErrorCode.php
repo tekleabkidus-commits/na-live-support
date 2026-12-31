@@ -170,6 +170,12 @@ enum ErrorCode: string
     // DECIDES on this code (renders "claimed by {name}"), so it is enum-stable.
     case AlreadyClaimed = 'already_claimed';
 
+    /** Doc 06 FR-10/FR-12: the conversation has an open ticket; the answer names it when the person may open it. */
+    case OpenTicketExists = 'open_ticket_exists';
+
+    /** Doc 12 FR-15/BR-04: a reply still holds a {{variable}} nobody filled in. Nothing was sent. */
+    case BlankVariable = 'blank_variable';
+
     // The ticket is in the actor's scope, but this action is not available for it. ONE calm answer with no
     // reason in it (Doc 08 BR-03) — not the 404 pattern: the agent has the ticket open on the screen.
     case OperationRefused = 'operation_refused';

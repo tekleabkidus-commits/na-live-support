@@ -597,6 +597,13 @@ Route::middleware([
     Route::get('t/{ticketId}/followers', [App\Http\Controllers\Inbox\TicketActionsController::class, 'followers'])
         ->middleware('permission:tickets.view')->name('inbox.ticket.followers');
     Route::post('t/{ticketId}/follow', [App\Http\Controllers\Inbox\TicketActionsController::class, 'follow'])
+    // Doc 06 FR-12 / Doc 07 FR-03: "+ New ticket", from a conversation.
+    Route::get('new-ticket/options', [App\Http\Controllers\Inbox\NewTicketController::class, 'options'])
+        ->middleware('permission:tickets.create')->name('inbox.new_ticket.options');
+    Route::get('new-ticket/conversations', [App\Http\Controllers\Inbox\NewTicketController::class, 'conversations'])
+        ->middleware('permission:tickets.create')->name('inbox.new_ticket.conversations');
+    Route::post('new-ticket', [App\Http\Controllers\Inbox\NewTicketController::class, 'store'])
+        ->middleware(['permission:tickets.create', 'audit:ticket.created'])->name('inbox.new_ticket.store');
         ->middleware(['permission:tickets.follow', 'audit:ticket.follower_added'])->name('inbox.ticket.follow');
     Route::post('t/{ticketId}/unfollow', [App\Http\Controllers\Inbox\TicketActionsController::class, 'unfollow'])
         ->middleware(['permission:tickets.follow', 'audit:ticket.follower_removed'])->name('inbox.ticket.unfollow');
