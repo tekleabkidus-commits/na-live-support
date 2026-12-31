@@ -33,7 +33,8 @@ it('SEC-03 structural: the compiled audience SQL carries the rg_flag wall; an RG
 
     $ids = $audience->query([], $scene['user'])->pluck('customers.id')->all();
     expect($ids)->toContain($scene['ticket']->customer_id)
-        ->and($ids)->not->toContain($flagged->identifier(), 'an RG-flagged customer is never in ANY audience');
+        // If red: an RG-flagged customer is never in ANY audience
+        ->and($ids)->not->toContain($flagged->identifier());
 
     // however the filters slice: match the flagged customer's own attributes exactly — still excluded
     DB::table('customers')->where('id', $flagged->identifier())->update(['language' => 'am', 'tags' => '{vip}']);
@@ -52,7 +53,8 @@ it('the audience requires a phone identity and excludes suppressed recipients at
 
     $audience = app(AudienceQuery::class);
     $ids = $audience->query([], $scene['user'])->pluck('customers.id')->all();
-    expect($ids)->not->toContain($phoneless->identifier(), 'no phone identity → not an SMS audience member');
+    // If red: no phone identity → not an SMS audience member
+    expect($ids)->not->toContain($phoneless->identifier());
 
     // suppression is PER RECIPIENT through the guard — the recipient stays in the
     // audience and lands as a VISIBLE skipped row (AC-06's arithmetic needs it on the books)

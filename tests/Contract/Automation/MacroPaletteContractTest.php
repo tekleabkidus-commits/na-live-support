@@ -24,7 +24,8 @@ it('B12-S03: personal lists FIRST, fuzzy matches letters anywhere, one list carr
     $reader = app(PaletteReader::class);
     $rows = $reader->search($agent);
     expect($rows[0]['scope'])->toBe('personal', 'personal macros must list FIRST (the drawn law)')
-        ->and(array_column($rows, 'id'))->not->toContain($foreign, 'another agent\'s personal macro leaked')
+        // If red: another agent's personal macro leaked
+        ->and(array_column($rows, 'id'))->not->toContain($foreign)
         ->and(collect($rows)->firstWhere('id', $shared)['kind'])->toBe('saved_reply');
 
     // "wd" fuzzy-matches Withdrawal (letters anywhere) — the drawn search frame.

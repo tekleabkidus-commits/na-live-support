@@ -25,7 +25,8 @@ require_once __DIR__.'/SmsSupport.php';
 it('AC-08: no code names the vendor — the mapping is the whole onboarding', function (): void {
     $dir = base_path('app/Domain/Sms/Gateways/Drivers');
     foreach (glob($dir.'/*.php') ?: [] as $file) {
-        expect(strtolower((string) file_get_contents($file)))->not->toContain('geezsms', basename($file).' must not know the vendor');
+        // If red: a driver must not know the vendor
+        expect(strtolower((string) file_get_contents($file)))->not->toContain('geezsms');
     }
     expect(strtolower((string) file_get_contents(base_path('app/Domain/Sms/Gateways/GatewayConfig.php'))))->not->toContain('geezsms');
 });

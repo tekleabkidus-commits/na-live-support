@@ -81,8 +81,8 @@ for (const theme of ['light', 'dark'] as const) {
     }) => {
         await login(page);
         await page.setViewportSize(V1440);
-        await setTheme(page, theme);
         await page.goto('/inbox');
+        await setTheme(page, theme);
         await dismissCoachMarks(page);
 
         // The four regions (FR-01 at ≥1280).
@@ -129,6 +129,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(page.getByTestId('views-rail')).toContainText('Fixture urgent open');
         await expect(page.getByTestId('views-rail')).toContainText('Fixture VIP pending');
 
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         await axeClean(page, `shell 1440 ${theme}`);
     });
 }

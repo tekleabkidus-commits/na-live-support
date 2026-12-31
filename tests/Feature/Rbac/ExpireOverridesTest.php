@@ -111,7 +111,8 @@ it('Doc 11 T-07/EC-07 / A-50 obligation 4 (S11 step 3): the temporary queue + de
     try {
         // SWEEP DISABLED (it has not run): the resolver\'s DB-time check already refuses the access.
         asTenant($tenant, function () use ($user, $department): void {
-            expect(app(App\Domain\Org\Membership\OrgMembership::class)->departmentIdsFor($user))->not->toContain($department, 'an expired temporary access resolved before the sweep — the assignment-time check is gone');
+            // If red: an expired temporary access resolved before the sweep — the assignment-time check is gone
+            expect(app(App\Domain\Org\Membership\OrgMembership::class)->departmentIdsFor($user))->not->toContain($department);
         });
 
         app(App\Support\Tenancy\TenantContext::class)->clear();

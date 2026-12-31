@@ -156,7 +156,8 @@ test('FACT 1 (INVERTED at R-19): created_at is DB time at full precision, not th
     // the app clock truncated to a whole second. Now PostgreSQL's clock_timestamp()
     // supplies it, so the stored stamp ignores the pinned app clock entirely AND
     // carries sub-second precision.
-    expect($rows[0]['ts'])->not->toContain('2026-01-01', 'created_at still follows the app clock — R-19/ADR 0010 is broken')
+    // If red: created_at still follows the app clock — R-19/ADR 0010 is broken
+    expect($rows[0]['ts'])->not->toContain('2026-01-01')
         ->and($rows[0]['ts'])->toMatch('/\d{2}:\d{2}:\d{2}\.\d+/', 'created_at lost its sub-second precision; the whole-second truncation is back');
 });
 

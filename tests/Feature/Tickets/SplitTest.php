@@ -65,7 +65,8 @@ test('AC-05: the split target carries linked_work + origin_ticket_id, takes no F
     $expected = $selection;
     sort($expected);
     expect($resolved)->toBe($expected, 'the anchors must resolve to the exact selection — no more, no fewer')
-        ->and($resolved)->not->toContain($messages[1], 'the unselected message between the selected two must NOT be swept in');
+        // If red: the unselected message between the selected two must NOT be swept in
+        ->and($resolved)->not->toContain($messages[1]);
 
     // "origin gets a system note + link": the platform's own voice, in the thread.
     $note = DB::table('messages')

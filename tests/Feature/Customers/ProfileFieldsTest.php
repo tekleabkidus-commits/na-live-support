@@ -64,7 +64,8 @@ it('FR-01: a staff write to language/country is STICKY — sources stamp \'staff
     /** @var array{changed: list<string>} $payload */
     $payload = json_decode($event->payload, true);
     expect($payload['changed'])->toEqualCanonicalizing(['language', 'country', 'tags'])
-        ->and(json_encode($payload))->not->toContain('am"', 'the event carries VALUES — Q7 says names only');
+        // If red: the event carries VALUES — Q7 says names only
+        ->and(json_encode($payload))->not->toContain('am"');
 
     /** @var object{payload: string} $audit */
     $audit = DB::table('audit_log')->where('action_key', 'customer.updated')->latest('occurred_at')->first(['payload']);

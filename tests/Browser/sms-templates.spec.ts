@@ -31,8 +31,8 @@ for (const theme of ['light', 'dark'] as const) {
     }) => {
         await login(page);
         await page.setViewportSize(V1440);
-        await setTheme(page, theme);
         await page.goto('/admin/sms/templates');
+        await setTheme(page, theme);
 
         // the grouped list with a dot per language
         await expect(page.getByTestId('sms-templates-list')).toBeVisible();
@@ -67,6 +67,7 @@ for (const theme of ['light', 'dark'] as const) {
         // the history pane renders versions
         await expect(page.getByTestId('editor-history')).toBeVisible();
 
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         await axeClean(page, `templates ${theme}`);
     });
 }

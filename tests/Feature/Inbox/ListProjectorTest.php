@@ -141,7 +141,8 @@ it('FR-05 my_open: assignment adds to the assignee\'s set; REASSIGNMENT removes 
 
     DB::table('tickets')->where('id', $ticket->identifier())->update(['assignee_id' => $u2->identifier()]);
     runListProjector($assignEvent($u1->identifier(), $u2->identifier()));
-    expect($zsets->allIds(SystemViews::userView('my_open', $u1->identifier())))->not->toContain($ticket->identifier(), 'the OLD assignee kept the ticket — reassignment must remove')
+    // If red: the OLD assignee kept the ticket — reassignment must remove
+    expect($zsets->allIds(SystemViews::userView('my_open', $u1->identifier())))->not->toContain($ticket->identifier())
         ->and($zsets->allIds(SystemViews::userView('my_open', $u2->identifier())))->toContain($ticket->identifier());
 
     // Leaving the open family leaves the view. The status write is a direct

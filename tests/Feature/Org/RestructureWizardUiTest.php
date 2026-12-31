@@ -42,7 +42,8 @@ it('FR-18: the wizard pages render with target identity + move targets, gated by
     expect($page->viewData('page')['component'])->toBe('Admin/Org/RestructureWizard')
         ->and($props['kind'])->toBe('queue')
         ->and($props['target']['id'])->toBe($queue)
-        ->and(collect($props['targets'])->pluck('id'))->not->toContain($queue, 'the target itself is never a move candidate');
+        // If red: the target itself is never a move candidate
+        ->and(collect($props['targets'])->pluck('id'))->not->toContain($queue);
 
     $dept = $this->actingAs($admin, 'staff')->get("https://localhost/admin/organization/departments/{$payments}/delete-wizard");
     $dept->assertStatus(200);

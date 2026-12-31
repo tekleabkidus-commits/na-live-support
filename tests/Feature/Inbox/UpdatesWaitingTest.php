@@ -274,7 +274,7 @@ it('FS-01: every kind that counts by the list row really stamps it — a new kin
     bindTenant($tenantId);
     app(ListProjector::class)->recomputeTicket($ticket->identifier());
     $kinds = ProjectorStatus::stampingEvents();
-    expect($kinds)->toContain('ticket.created', 'ticket.status_changed', 'ticket.assigned')->not->toContain('ticket.merged', 'ticket.split', 'ticket.routed');
+    expect($kinds)->toContain('ticket.created', 'ticket.status_changed', 'ticket.assigned')->not->toContain('ticket.merged')->not->toContain('ticket.split')->not->toContain('ticket.routed');
 
     foreach ($kinds as $kind) {
         $payload = array_fill_keys(EventCatalog::definition($kind)['payload'], null);

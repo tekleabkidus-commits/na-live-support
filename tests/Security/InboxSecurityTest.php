@@ -66,8 +66,8 @@ it('BR-03/scoped-list: an Own-scoped viewer hydrates ONLY their rows — absence
     $zsets->add($ownView, $tOther->identifier(), 1_000_000);
     $page = $reader->page($ownView, 'my_open', $own);
     expect(array_column($page, 'ticket_id'))->toContain($tOwn->identifier())
-        ->and(array_column($page, 'ticket_id'))->not->toContain($tOther->identifier(),
-            'a poisoned membership hydrated OUT OF SCOPE — the hydration scope filter (sabotage #1\'s target) is gone');
+        // If red: a poisoned membership hydrated OUT OF SCOPE — the hydration scope filter (sabotage #1's target) is gone
+        ->and(array_column($page, 'ticket_id'))->not->toContain($tOther->identifier());
 
     // BR-03: absence, never a placeholder — the page is exactly the in-scope rows.
     expect($page)->toHaveCount(1);

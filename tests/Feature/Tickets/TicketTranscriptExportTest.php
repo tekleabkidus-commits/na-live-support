@@ -132,9 +132,12 @@ test('A-18 lifetime basis: an unanchored ticket exports its tenure — pre-ticke
         $result = app(TranscriptExporter::class)->exportTicketRange($ticket, $exporter, 'text');
 
         expect($result['content'])->toContain('inside the tenure')
-            ->and($result['content'])->not->toContain('after the close', 'the lifetime window ends at closed_at')
-            ->and($result['content'])->not->toContain('pre-ticket chatter', 'another conversation, another tenure — never in this export')
-            ->and($result['content'])->not->toContain('internal-only observation', 'US-04: notes stay out without the double-confirm');
+            // If red: the lifetime window ends at closed_at
+            ->and($result['content'])->not->toContain('after the close')
+            // If red: another conversation, another tenure — never in this export
+            ->and($result['content'])->not->toContain('pre-ticket chatter')
+            // If red: US-04: notes stay out without the double-confirm
+            ->and($result['content'])->not->toContain('internal-only observation');
 
         $audit = DB::table('audit_log')->where('action_key', 'conversation.transcript_exported')->orderByDesc('id')->first();
         expect(json_decode((string) $audit->payload, true)['range_basis'])->toBe('lifetime');

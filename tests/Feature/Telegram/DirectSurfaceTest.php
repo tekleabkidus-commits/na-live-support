@@ -108,7 +108,8 @@ it('FR-28: a template renders variables; {{queue_wait}} is Doc 11\'s live band p
     expect($phrase)->toBe(__('routing.estimate.band.long', [], 'en'))   // no ticket, nobody assigned in the window: the honest band
         ->and($rendered)->toBe('Hi Sam, a human joins in '.$phrase.'.')
         ->and($rendered)->not->toContain('{{queue_wait}}')
-        ->and($rendered)->not->toContain('a few minutes', 'the retired seam fixture still renders');
+        // If red: the retired seam fixture still renders
+        ->and($rendered)->not->toContain('a few minutes');
 });
 
 it('FR-05 business mode: a direct message gets the redirect reply, which MUST carry a tappable link (BR-06)', function (): void {

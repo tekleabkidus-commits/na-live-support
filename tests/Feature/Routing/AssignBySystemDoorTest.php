@@ -49,8 +49,8 @@ it('is UNREACHABLE from HTTP: no route action names assignBySystem, and no contr
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(base_path('app/Http'), FilesystemIterator::SKIP_DOTS));
     foreach ($it as $file) {
         if ($file->getExtension() === 'php') {
-            expect((string) file_get_contents($file->getPathname()))->not->toContain('assignBySystem',
-                'a controller references the system door — server-internal means no HTTP path');
+            // If red: a controller references the system door — server-internal means no HTTP path
+            expect((string) file_get_contents($file->getPathname()))->not->toContain('assignBySystem');
         }
     }
 });

@@ -105,8 +105,8 @@ for (const theme of ['light', 'dark'] as const) {
     }) => {
         await login(page);
         await page.setViewportSize({ width: 375, height: 812 });
-        await setTheme(page, theme);
         await page.goto('/inbox');
+        await setTheme(page, theme);
         await dismissCoachMarks(page);
 
         // Level 1: the list screen; no thread on screen.
@@ -131,6 +131,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(page.getByTestId('mobile-context-sheet')).toBeVisible();
         await expect(page.getByRole('tab')).toHaveText(['Ticket', 'Customer', 'Copilot']);
 
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         await axeClean(page, `mobile 375 ${theme}`);
 
         // Back to level 1.

@@ -33,8 +33,8 @@ for (const theme of ['light', 'dark'] as const) {
         }) => {
             await login(page);
             await page.setViewportSize(viewport);
-            await setTheme(page, theme);
             await page.goto('/admin/sms/optouts');
+            await setTheme(page, theme);
 
             await expect(page.getByTestId('optouts-list')).toBeVisible();
             const text = (await page.getByTestId('optouts-list').textContent()) ?? '';
@@ -42,6 +42,7 @@ for (const theme of ['light', 'dark'] as const) {
             expect(text).not.toContain('+251900007900');
             await expect(page.getByTestId('optouts-export')).toBeVisible();
 
+            await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
             await axeClean(page, `optouts ${tag}`);
         });
     }

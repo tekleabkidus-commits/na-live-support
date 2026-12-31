@@ -119,7 +119,8 @@ it('SEC-02: the read door ELIDES per-agent facts for a viewer without reports.ag
     $elided = $reader->forViewer($plain, $ticket->identifier(), $result['record_id']);
     expect($elided)->not->toBeNull()
         ->and(array_key_exists('assigned_to', $elided))->toBeFalse('assigned_to is present (even as null) for a non-supervision viewer — that is redaction, not absence')
-        ->and(json_encode($elided))->not->toContain($agent->identifier(), 'an agent id leaked into the elided record');
+        // If red: an agent id leaked into the elided record
+        ->and(json_encode($elided))->not->toContain($agent->identifier());
     foreach ($elided['steps'] as $s) {
         expect(array_keys($s['input']))->not->toContain('candidate')->not->toContain('routable')->not->toContain('candidates');
     }

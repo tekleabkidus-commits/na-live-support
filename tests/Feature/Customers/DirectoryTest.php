@@ -197,7 +197,8 @@ it('C-05: cursor pages walk the whole set exactly once — dated rows, then the 
         $page = test()->actingAs($viewer, 'staff')->getJson($url);
         $page->assertOk();
         foreach (array_column($page->json('items'), 'id') as $id) {
-            expect($seen)->not->toContain($id, 'a row appeared on two pages — the cursor overlapped');
+            // If red: a row appeared on two pages — the cursor overlapped
+            expect($seen)->not->toContain($id);
             $seen[] = $id;
         }
         $cursor = $page->json('next_cursor');

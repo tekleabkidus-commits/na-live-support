@@ -60,7 +60,8 @@ it('STOP-H: the workspace payload carries REAL queue views per effective members
     expect(array_column($views, 'id'))->toContain($queue)
         ->and(collect($views)->firstWhere('id', $queue)['count'])->toBe(1)
         ->and(array_column(app(QueueViews::class)->forViewer($temp), 'id'))->toContain($queue)
-        ->and(array_column(app(QueueViews::class)->forViewer($expired), 'id'))->not->toContain($queue, 'an EXPIRED temporary member still sees the queue view (EC-07/EC-09)')
+        // If red: an EXPIRED temporary member still sees the queue view (EC-07/EC-09)
+        ->and(array_column(app(QueueViews::class)->forViewer($expired), 'id'))->not->toContain($queue)
         ->and(app(QueueViews::class)->forViewer(qvActor(['tickets.view', 'views.manage', 'conversations.view'], 'S11 QV Nobody')))->toBe([]);
 
     // The seam is GONE: no fixture file, no ?seam_queues reference anywhere under app/.

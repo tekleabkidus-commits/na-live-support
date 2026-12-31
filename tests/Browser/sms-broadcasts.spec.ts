@@ -30,8 +30,8 @@ for (const theme of ['light', 'dark'] as const) {
     }) => {
         await login(page);
         await page.setViewportSize(V1440);
-        await setTheme(page, theme);
         await page.goto('/admin/sms/broadcasts');
+        await setTheme(page, theme);
 
         await expect(page.getByTestId('broadcast-list')).toBeVisible();
         await page.getByTestId('broadcast-new').click();
@@ -50,6 +50,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(page.getByTestId('builder-cost')).toBeVisible();
         await expect(page.getByTestId('builder-guards')).toBeVisible();
 
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         await axeClean(page, `broadcasts builder ${theme}`);
     });
 }

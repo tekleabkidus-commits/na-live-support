@@ -163,7 +163,8 @@ it('obligation 6 — the production WIRING binds OrgMembership, and EmptyMembers
         $code .= is_array($token) ? $token[1] : $token;
     }
     expect($code)->toContain('OrgMembership::class')
-        ->and($code)->not->toContain('EmptyMembership::class', 'the fail-closed seam is wired back into production');
+        // If red: the fail-closed seam is wired back into production
+        ->and($code)->not->toContain('EmptyMembership::class');
     app()->forgetInstance(MembershipSource::class);
     expect(app(MembershipSource::class))->toBeInstanceOf(OrgMembership::class);
 });

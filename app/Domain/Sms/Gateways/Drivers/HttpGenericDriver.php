@@ -20,9 +20,9 @@ use Illuminate\Support\Facades\Log;
 /**
  * Doc 14 T-02 / FR-10 / AC-08 / §21 — the `http_generic` driver: CONFIG-MAPPED
  * (GatewayConfig), so an unlisted aggregator onboards without code. The seeded
- * GeezSMS mapping (vendor notes §3.4/§9/§16) rides this class with ZERO
- * GeezSMS-specific code — HttpGenericOnboardingTest asserts no file under
- * Drivers/ names the vendor.
+ * vendor mapping (vendor notes §3.4/§9/§16) rides this class with ZERO
+ * vendor-specific code — HttpGenericOnboardingTest asserts no file under
+ * Drivers/ names the vendor, comments included.
  *
  * Every call rides the egress proxy (ADR 0008; an empty proxy refuses). The
  * credential travels ONLY where the mapping's auth style says (a form field, a

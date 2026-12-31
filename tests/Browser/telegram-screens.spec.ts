@@ -92,8 +92,8 @@ for (const theme of ['light', 'dark'] as const) {
         test(`S01 bots screen renders in ${tag}, tokens + a11y clean`, async ({ page }) => {
             await login(page);
             await page.setViewportSize(viewport);
-            await setTheme(page, theme);
             await page.goto('/admin/telegram/bots');
+            await setTheme(page, theme);
             // The registry (A01) with the seeded bot, or the empty state (A07).
             await expect(
                 page.locator('[data-frame="A01"], [data-frame="A07"]').first(),
@@ -101,6 +101,7 @@ for (const theme of ['light', 'dark'] as const) {
             await expect(page.locator('[data-frame="A02"]')).toBeVisible(); // wizard
             await expect(page.locator('[data-frame="B01"]')).toBeVisible(); // mode selector
             await expect(page.locator('[data-mode-option="business"]')).toBeVisible();
+            await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
             await axeClean(page, `S01 ${tag}`);
         });
 
@@ -109,8 +110,8 @@ for (const theme of ['light', 'dark'] as const) {
         }) => {
             await login(page);
             await page.setViewportSize(viewport);
-            await setTheme(page, theme);
             await page.goto('/admin/telegram/connections');
+            await setTheme(page, theme);
             await expect(page.locator('[data-frame="C01"]')).toBeVisible(); // checklist
             await expect(page.locator('[data-frame="C02"]')).toBeVisible(); // pending confirm gate (fixture)
             await expect(page.locator('[data-connection]').first()).toBeVisible();
@@ -118,6 +119,7 @@ for (const theme of ['light', 'dark'] as const) {
             await expect(
                 page.locator('[data-state="active"], [data-state="pending"]').first(),
             ).toBeVisible();
+            await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
             await axeClean(page, `S02 ${tag}`);
         });
 
@@ -126,12 +128,13 @@ for (const theme of ['light', 'dark'] as const) {
         }) => {
             await login(page);
             await page.setViewportSize(viewport);
-            await setTheme(page, theme);
             await page.goto('/admin/telegram/reply-window');
+            await setTheme(page, theme);
             await expect(page.locator('[data-frame="D01"]')).toBeVisible();
             // C2: window_hours is a real control; the shared chip (D03) renders.
             await expect(page.locator('[data-setting="window_hours"]')).toBeVisible();
             await expect(page.locator('[data-frame="D03"] [data-window-state]')).toBeVisible();
+            await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
             await axeClean(page, `S03 ${tag}`);
         });
 
@@ -140,8 +143,8 @@ for (const theme of ['light', 'dark'] as const) {
         }) => {
             await login(page);
             await page.setViewportSize(viewport);
-            await setTheme(page, theme);
             await page.goto('/admin/telegram/menu');
+            await setTheme(page, theme);
             // E01 (builder, seeded) or E06 (empty is the no-seed path).
             await expect(
                 page.locator('[data-frame="E01"], [data-frame="E06"]').first(),
@@ -158,6 +161,7 @@ for (const theme of ['light', 'dark'] as const) {
             } else {
                 await expect(page.locator('[data-action="publish"]')).toBeVisible();
             }
+            await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
             await axeClean(page, `S04 ${tag}`);
         });
 
@@ -166,8 +170,8 @@ for (const theme of ['light', 'dark'] as const) {
         }) => {
             await login(page);
             await page.setViewportSize(viewport);
-            await setTheme(page, theme);
             await page.goto('/admin/telegram/templates');
+            await setTheme(page, theme);
             await expect(page.locator('[data-frame="E07"]')).toBeVisible();
             await expect(page.locator('[data-frame="E07-preview"]')).toBeVisible(); // real bubble
             await expect(page.locator('[data-frame="E09"]')).toBeVisible(); // five commands
@@ -178,6 +182,7 @@ for (const theme of ['light', 'dark'] as const) {
             if (viewport.width < 1024) {
                 await expect(page.locator('[data-frame="E07-readonly"]')).toBeVisible();
             }
+            await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
             await axeClean(page, `S05 ${tag}`);
         });
 
@@ -200,6 +205,7 @@ for (const theme of ['light', 'dark'] as const) {
             await expect(page.locator('[data-frame="F06"]')).toContainText('[masked]');
             // Re-register stays OPERABLE at every width (owner ruling).
             await expect(page.locator('[data-action="reregister"]').first()).toBeVisible();
+            await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
             await axeClean(page, `S06 ${tag}`);
         });
     }

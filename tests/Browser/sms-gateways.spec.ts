@@ -29,8 +29,8 @@ for (const theme of ['light', 'dark'] as const) {
     }) => {
         await login(page);
         await page.setViewportSize(V1440);
-        await setTheme(page, theme);
         await page.goto('/admin/sms/gateways');
+        await setTheme(page, theme);
 
         // the cards with health pills
         await expect(page.getByTestId('gateway-cards')).toBeVisible();
@@ -56,6 +56,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(page.getByTestId('resolver-result')).toBeVisible();
         await expect(page.getByTestId('resolver-result')).toContainText('+251900001234');
 
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         await axeClean(page, `gateways ${theme}`);
     });
 }

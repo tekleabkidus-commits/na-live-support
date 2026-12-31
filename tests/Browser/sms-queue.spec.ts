@@ -30,8 +30,8 @@ for (const theme of ['light', 'dark'] as const) {
         test(`the log rows, masking and the held view — ${tag}, axe-clean`, async ({ page }) => {
             await login(page);
             await page.setViewportSize(viewport);
-            await setTheme(page, theme);
             await page.goto('/admin/sms/queue');
+            await setTheme(page, theme);
 
             await expect(page.getByTestId('queue-log')).toBeVisible();
             await expect(page.locator('[data-sms-row]').first()).toBeVisible();
@@ -44,6 +44,7 @@ for (const theme of ['light', 'dark'] as const) {
             // the held view exists (empty is a drawn state)
             await expect(page.getByTestId('held-view')).toBeVisible();
 
+            await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
             await axeClean(page, `queue ${tag}`);
         });
     }

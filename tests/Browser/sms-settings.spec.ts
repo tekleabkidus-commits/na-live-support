@@ -36,8 +36,8 @@ for (const theme of ['light', 'dark'] as const) {
         }) => {
             await login(page);
             await page.setViewportSize(viewport);
-            await setTheme(page, theme);
             await page.goto('/admin/sms/settings');
+            await setTheme(page, theme);
 
             // F-C3 / P-NAV-SMS: the two drawn slots are REAL rows with accessible
             // names (the shell nav collapses at 375 — the rows are 1440's to prove)
@@ -62,6 +62,7 @@ for (const theme of ['light', 'dark'] as const) {
             // quotas are stated and platform-set
             await expect(page.getByTestId('quota-segments')).toBeVisible();
 
+            await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
             await axeClean(page, `settings ${tag} (the F-C3 shell sweep rides this page)`);
         });
     }

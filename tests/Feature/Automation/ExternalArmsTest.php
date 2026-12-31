@@ -72,7 +72,8 @@ it('webhook_out: names a destination BY ID from the allowlist, queues a signed d
         ->and($delivery->execution_id)->toBe($executionId)
         ->and($payload['ticket']['id'])->toBe($ticket->identifier())
         ->and($payload['ticket']['ticket_status'])->toBe('open')
-        ->and(json_encode($payload))->not->toContain('body', 'a webhook payload carries identifiers and state, never message text');
+        // If red: a webhook payload carries identifiers and state, never message text
+        ->and(json_encode($payload))->not->toContain('body');
 
     // The card grammar: a URL typed into a rule is not a thing that exists.
     $writer = app(RuleWriter::class);

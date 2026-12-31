@@ -91,5 +91,6 @@ it('FR-02: keyword sets are managed lists — created, updated, retired by flag;
 
     /** @var object{payload: string} $audit */
     $audit = DB::table('audit_log')->where('action_key', 'automation.keyword_set.changed')->orderByDesc('id')->first();
-    expect($audit->payload)->not->toContain('deposit', 'the keyword list leaked into the audit (SEC-03)');
+    // If red: the keyword list leaked into the audit (SEC-03)
+    expect($audit->payload)->not->toContain('deposit');
 });
