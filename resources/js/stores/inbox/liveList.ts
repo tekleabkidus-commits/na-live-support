@@ -68,6 +68,8 @@ export const useLiveList = defineStore('inbox-live-list', {
         // The same for each field a live change named. What it never names is this reader's own
         // (unread, draft): only an answer knows that.
         toldAt: {} as Record<string, Record<string, number>>,
+        // The age of the row in the answer that gave each row what only an answer knows.
+        filledAt: {} as Record<string, string>,
         // The place where the loaded part ends, when there is more after it.
         end: null as number | null,
         // Several questions can be under way at once, and their answers arrive in any order:
@@ -144,6 +146,11 @@ export const useLiveList = defineStore('inbox-live-list', {
             return typeof age === 'string' && known !== undefined && age < known;
         },
 
+        isYounger(id: string, age: unknown): boolean {
+            const known = this.ages[id];
+            return typeof age === 'string' && known !== undefined && age > known;
+        },
+
         remember(id: string, age: unknown): void {
             if (typeof age === 'string' && !this.isOlder(id, age)) {
                 this.ages[id] = age;
@@ -161,16 +168,21 @@ export const useLiveList = defineStore('inbox-live-list', {
 
         /**
          * The row of an answer, with what this page knows better: the fields that a live change
-         * named after the question left. An answer that is older as a whole only fills gaps.
+         * named after the question left. An answer older than what the question already knew, or than
+         * the last one gave, only fills gaps; a younger row is right as it stands.
          */
         newest(row: ListRow, question: Question): ListRow {
             const id = row.ticket_id;
             const mine = this.rows[id];
-            if (mine === undefined) {
+            const filled = this.filledAt[id] ?? '';
+            const age = typeof row.updated_at === 'string' ? row.updated_at : filled;
+            if (age > filled) this.filledAt[id] = age;
+            if (mine === undefined || this.isYounger(id, age)) {
                 return row;
             }
-            if ((this.changedAt[id] ?? 0) <= question.changes) {
-                return this.isOlder(id, row.updated_at) ? { ...row, ...mine } : row;
+            const heard = (this.changedAt[id] ?? 0) > question.changes;
+            if (age < filled || (!heard && this.isOlder(id, age))) {
+                return { ...row, ...mine };
             }
             const told = this.toldAt[id] ?? {};
             const better = Object.entries(mine).filter(
@@ -200,6 +212,7 @@ export const useLiveList = defineStore('inbox-live-list', {
                     .map((row) => this.newest(row, from));
             } else {
                 this.ages = {};
+                this.filledAt = {};
             }
             for (const row of rows) this.remember(row.ticket_id, row.updated_at);
             this.viewKey = viewKey;
@@ -247,7 +260,9 @@ export const useLiveList = defineStore('inbox-live-list', {
                 }
                 const newest = this.newest(row, question);
                 this.remember(id, row.updated_at);
-                delete this.leaving[id]; // it left the loaded part, and here it is again
+                // It left the loaded part, and here it is again.
+                delete this.leaving[id];
+                delete this.absent[id];
                 if (!(row.ticket_id in this.rows)) {
                     this.order.push(row.ticket_id);
                 }
@@ -278,10 +293,14 @@ export const useLiveList = defineStore('inbox-live-list', {
                 const activity = delta.patch?.last_activity_at;
                 const news = activity !== undefined && activity !== existing.last_activity_at;
                 const beyond = delta.sort_key !== undefined && !this.reaches(delta.sort_key);
+                // Back before the batch: what happened to it meanwhile, only the server can say.
+                const back = delta.id in this.leaving || delta.id in this.absent;
                 // Outside the loaded part it does not come back into it; it is on a later page.
                 if (!beyond) delete this.leaving[delta.id];
                 this.applyDelta({ ...delta, op: 'patch' });
-                return news || beyond || existing.unread === undefined ? 'refetch' : 'applied';
+                return news || beyond || back || existing.unread === undefined
+                    ? 'refetch'
+                    : 'applied';
             }
             if (typeof delta.patch?.conversation_id !== 'string') {
                 return 'refetch'; // not enough to draw a row that opens
@@ -360,7 +379,16 @@ export const useLiveList = defineStore('inbox-live-list', {
                 this.rows[id] = newest;
             }
             for (const id of Object.keys(this.rows)) {
-                if (ids.includes(id) || newer(id)) {
+                if (ids.includes(id)) {
+                    continue;
+                }
+                if (newer(id)) {
+                    // It stays for now. At the end of the loaded part a new question decides.
+                    const place = Number(this.rows[id]?.sort_key ?? 0);
+                    if (place === this.end || !this.reaches(place)) {
+                        this.doubted = true;
+                        this.queueResort();
+                    }
                     continue;
                 }
                 if (this.waiting[id]) {

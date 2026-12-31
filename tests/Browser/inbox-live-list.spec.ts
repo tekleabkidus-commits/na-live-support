@@ -1038,3 +1038,60 @@ test('FR-11 / FR-12: a changed ticket that the server no longer has in the loade
     await more();
     await expect.poll(order).toEqual(server.ids);
 });
+
+test('N-01 / FR-12: a changed ticket at the end of the loaded part stays in the list when "load more" brings it before the batch', async ({
+    page,
+}) => {
+    const { server, news, order, more } = await manyTickets(page);
+    const row = (id: string) => page.evaluate((t) => window.__inboxList.row(t), id);
+    await change(page, 't049', 49, 1);
+    server.ages = { t049: age(1) };
+    server.ids.unshift('t-new'); // one came in above: the server's first fifty end before t049
+    await news();
+    await expect.poll(async () => Boolean(await row('t-new'))).toBe(true);
+    await more();
+    await expect.poll(async () => Boolean(await row('t098'))).toBe(true);
+    expect(await order()).toEqual(server.ids.slice(0, 100));
+});
+
+test('T-02 / FR-09: a ticket that comes back before the batch is asked for again — nobody said here what happened to it meanwhile', async ({
+    page,
+}) => {
+    const { server, news } = await manyTickets(page);
+    // Taken and given back.
+    await change(page, 't010', 10, 1);
+    await page.evaluate(() => window.__inboxList.applyLive({ op: 'remove', id: 't010' }));
+    expect(await change(page, 't010', 10, 2, 'add')).toBe('refetch');
+    // Out of the loaded part by the server's answer, and changed once more.
+    await change(page, 't049', 49, 3);
+    server.ids.unshift('t-new');
+    await news();
+    await expect
+        .poll(async () => Boolean(await page.evaluate(() => window.__inboxList.row('t-new'))))
+        .toBe(true);
+    expect(await change(page, 't049', 49, 4)).toBe('refetch');
+});
+
+test('T-02 / FR-09: an older page that arrives after a newer answer does not take the unread number back', async ({
+    page,
+}) => {
+    const { server, news, order, more } = await manyTickets(page);
+    const row = (id: string) => page.evaluate((t) => window.__inboxList.row(t), id);
+    await more();
+    await expect.poll(async () => (await order()).length).toBe(100);
+    server.hold = true;
+    await more();
+    const page3 = await server.next(isMore);
+    // Meanwhile one ticket leaves, and a message moves one of that page up into the loaded part.
+    server.ids = server.ids.filter((id) => id !== 't005' && id !== 't110');
+    server.ids.splice(5, 0, 't110');
+    server.ages = { t110: age(1) };
+    server.own = { unread: 1, has_draft: true };
+    await news();
+    (await server.next(isQuiet)).go();
+    await expect.poll(() => row('t110')).toMatchObject({ unread: 1, has_draft: true });
+    page3.go();
+    await expect.poll(async () => Boolean(await row('t119'))).toBe(true);
+    expect(await row('t110')).toMatchObject({ unread: 1, has_draft: true });
+    server.letGo();
+});
