@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Conversations\Retention;
 
+use App\Domain\Audit\Holds\HoldMatcher;
 use App\Domain\Conversations\Storage\MessagePartitions;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -105,6 +106,30 @@ final class MessagesRetention
     }
 
     /**
+     * What run() would remove, without removing it (Doc 17: the owner sees this before switching
+     * the schedule on).
+     *
+     * @return list<array{partition: string, held: int, removed: int}>
+     */
+    public function preview(CarbonImmutable $now): array
+    {
+        $months = $this->registry->definition('retention.messages.months')['default'];
+        $cutoff = $now->startOfMonth()->subMonths(is_int($months) ? $months : throw new RuntimeException('retention.messages.months platform value must be an int.'));
+        $old = array_values(array_filter($this->partitions->existing(), fn (string $partition): bool => $this->monthOf($partition)->lessThan($cutoff)));
+
+        return PlatformConnection::run(PlatformActor::RetentionJob, 'count old message months', static function () use ($old): array {
+            $held = HoldMatcher::conversation('c');
+
+            return array_map(static function (string $partition) use ($held): array {
+                /** @var object{held: int, removed: int} $row */
+                $row = DB::connection(PlatformConnection::NAME)->selectOne("SELECT count(*) FILTER (WHERE {$held}) AS held, count(*) FILTER (WHERE NOT {$held}) AS removed FROM {$partition} m JOIN conversations c ON c.id = m.conversation_id");
+
+                return ['partition' => $partition, 'held' => $row->held, 'removed' => $row->removed];
+            }, $old);
+        });
+    }
+
+    /**
      * @return array{0: int, 1: int, 2: array<string, array{held: int, removed: int}>}
      */
     private function copyOutAndClean(string $partition): array
@@ -114,6 +139,9 @@ final class MessagesRetention
             'Doc 04 T-08/EC-09 retention copy-out for '.$partition,
             function () use ($partition): array {
                 $platform = DB::connection(PlatformConnection::NAME);
+                // The conversation's own mark, or a legal hold on it, its customer, its ticket or
+                // the whole company (Doc 17 FR-10).
+                $held = HoldMatcher::conversation('c');
 
                 // EC-09: held rows move to hold storage WITH their revision
                 // history; held media objects stay (keys ride the hold row).
@@ -133,7 +161,7 @@ final class MessagesRetention
                            now()
                     FROM {$partition} m
                     JOIN conversations c ON c.id = m.conversation_id
-                    WHERE c.legal_hold
+                    WHERE {$held}
                     ON CONFLICT (id) DO NOTHING
                     SQL);
 
@@ -143,7 +171,7 @@ final class MessagesRetention
                     SELECT m.media::text AS media
                     FROM {$partition} m
                     JOIN conversations c ON c.id = m.conversation_id
-                    WHERE NOT c.legal_hold AND m.media::text <> '[]'
+                    WHERE NOT {$held} AND m.media::text <> '[]'
                     SQL);
 
                 $this->deleteMediaObjects($unheldMedia);
@@ -151,20 +179,20 @@ final class MessagesRetention
                 /** @var list<object{tenant_id: string, held: int|string, removed: int|string}> $counts */
                 $counts = $platform->select(<<<SQL
                     SELECT m.tenant_id,
-                           count(*) FILTER (WHERE c.legal_hold) AS held,
-                           count(*) FILTER (WHERE NOT c.legal_hold) AS removed
+                           count(*) FILTER (WHERE {$held}) AS held,
+                           count(*) FILTER (WHERE NOT {$held}) AS removed
                     FROM {$partition} m
                     JOIN conversations c ON c.id = m.conversation_id
                     GROUP BY m.tenant_id
                     SQL);
 
-                $held = 0;
+                $heldRows = 0;
                 $removed = 0;
                 $perTenant = [];
 
                 foreach ($counts as $row) {
                     $perTenant[$row->tenant_id] = ['held' => (int) $row->held, 'removed' => (int) $row->removed];
-                    $held += (int) $row->held;
+                    $heldRows += (int) $row->held;
                     $removed += (int) $row->removed;
                 }
 
@@ -177,7 +205,7 @@ final class MessagesRetention
                     WHERE r.message_id = m.id
                     SQL);
 
-                return [$held, $removed, $perTenant];
+                return [$heldRows, $removed, $perTenant];
             },
         );
     }

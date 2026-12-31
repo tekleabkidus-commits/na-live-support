@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Domain\Audit\Retention\AuditPartitions;
 use App\Domain\Conversations\Storage\MessagePartitions;
 use App\Support\Events\EventPartitions;
 use Carbon\CarbonImmutable;
@@ -28,7 +29,7 @@ final class PartitionsMaintain extends Command
 
     protected $description = 'Create future monthly events + messages partitions; drop events beyond NFR-07 retention (Doc 01 EC-10, Doc 04 T-01)';
 
-    public function handle(EventPartitions $partitions, MessagePartitions $messagePartitions): int
+    public function handle(EventPartitions $partitions, MessagePartitions $messagePartitions, AuditPartitions $auditPartitions): int
     {
         $today = CarbonImmutable::now('UTC');
 
@@ -40,8 +41,12 @@ final class PartitionsMaintain extends Command
         // retention job, never in this blind monthly pass.
         $messagesCreated = $messagePartitions->ensureFutureMonths($today);
 
+        // Doc 17 FS-05: the audit log and its chain, six months ahead. Their retention is
+        // audit:retention, which is off by default.
+        $auditCreated = $auditPartitions->ensureFutureMonths($today);
+
         $this->info(sprintf(
-            'partitions:maintain: events %d created (%s), %d dropped (%s), %d future month(s) covered; messages %d created (%s), %d covered.',
+            'partitions:maintain: events %d created (%s), %d dropped (%s), %d future month(s) covered; messages %d created (%s), %d covered; audit %d created (%s), %d covered.',
             count($created),
             $created === [] ? 'none' : implode(', ', $created),
             count($dropped),
@@ -50,6 +55,9 @@ final class PartitionsMaintain extends Command
             count($messagesCreated),
             $messagesCreated === [] ? 'none' : implode(', ', $messagesCreated),
             $messagePartitions->futureMonthsCovered($today),
+            count($auditCreated),
+            $auditCreated === [] ? 'none' : implode(', ', $auditCreated),
+            $auditPartitions->futureMonthsCovered($today),
         ));
 
         return self::SUCCESS;

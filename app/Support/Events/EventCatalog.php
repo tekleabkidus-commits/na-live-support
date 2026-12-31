@@ -470,6 +470,13 @@ final class EventCatalog
             'consumers' => ['Doc15/Reporting', 'Doc17/Audit', 'Doc18/Alerting'],
             'description' => 'A retention run finished (T-08/AC-09): counts per tenant; held rows moved to hold storage before their partition dropped (EC-09).',
         ],
+        'audit.high_visibility_recorded' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'audit_id', 'action_key'],
+            'producers' => ['Doc17/AuditChain'],
+            'consumers' => ['Doc18/SecurityMonitoring'],
+            'description' => 'A high-visibility audit entry was linked into the chain (Doc 17 FR-05): the security feed. Ids only; the reader opens the entry under its own rights.',
+        ],
         'conversation.blocked' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'conversation_id'],

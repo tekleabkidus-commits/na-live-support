@@ -1,0 +1,49 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Audit\Anchors;
+
+use App\Support\Egress\EgressGuard;
+use Aws\Handler\Guzzle\GuzzleHandler;
+use Aws\S3\S3Client;
+use Carbon\CarbonImmutable;
+use RuntimeException;
+
+/**
+ * Writes the seal as an object that nobody can change or delete until its lock ends (S3 Object
+ * Lock, compliance mode). The key needs s3:PutObject and s3:PutObjectRetention and nothing else:
+ * whoever holds it can add seals, not remove one (SEC-05).
+ */
+final class S3ObjectLockAnchor implements AnchorDriver
+{
+    public function __construct(private readonly EgressGuard $egress) {}
+
+    public function write(array $seal): string
+    {
+        $bucket = config('audit.anchor.s3.bucket');
+        if (! is_string($bucket) || $bucket === '') {
+            throw new RuntimeException('AUDIT_ANCHOR_BUCKET is not set.');
+        }
+        $key = sprintf('audit-seals/%s/%s.json', $seal['tenant'], $seal['day']);
+        $this->client()->putObject([
+            'Bucket' => $bucket, 'Key' => $key, 'Body' => json_encode($seal, JSON_THROW_ON_ERROR), 'ContentType' => 'application/json',
+            'ObjectLockMode' => 'COMPLIANCE',
+            'ObjectLockRetainUntilDate' => CarbonImmutable::parse($seal['day'], 'UTC')->addYears(config()->integer('audit.anchor.s3.lock_years'))->toIso8601String(),
+            'ChecksumAlgorithm' => 'SHA256',
+        ]);
+
+        return $bucket.'/'.$key;
+    }
+
+    private function client(): S3Client
+    {
+        $config = config()->array('audit.anchor.s3');
+
+        return new S3Client(array_filter([
+            'version' => 'latest', 'region' => $config['region'], 'endpoint' => $config['endpoint'], 'use_path_style_endpoint' => $config['endpoint'] !== null,
+            'credentials' => ['key' => (string) $config['key'], 'secret' => (string) $config['secret']],
+            'http_handler' => $this->egress->enforced() ? new GuzzleHandler($this->egress->client([], 'anchor')) : null,
+        ], static fn (mixed $v): bool => $v !== null));
+    }
+}

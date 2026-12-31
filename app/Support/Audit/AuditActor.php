@@ -9,7 +9,7 @@ namespace App\Support\Audit;
  *
  * Mirrors the `audit_log_actor_type_check` CHECK constraint and the
  * `actor_types` field in registries/audit-coverage.php. Three spellings of the
- * same four values, because the database must be able to reject a bad actor type
+ * same six values, because the database must be able to reject a bad actor type
  * without asking PHP, and the registry must be readable by CI without booting the
  * application.
  *
@@ -23,4 +23,10 @@ enum AuditActor: string
     case Customer = 'customer';
     case System = 'system';
     case PlatformAdmin = 'platform_admin';
+
+    /** The AI acted by itself (Doc 17 BR-05). */
+    case Ai = 'ai';
+
+    /** A machine token; the entry names its service account (Doc 02 BR-03, Doc 17 BR-05). */
+    case ApiKey = 'api_key';
 }

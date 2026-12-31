@@ -15,6 +15,8 @@ declare(strict_types=1);
 |   action_key      string  dot-namespaced, e.g. "ticket.status_changed"
 |   entity          string  the audited aggregate, e.g. "ticket"
 |   actor_types     list<string>  non-empty subset of: "staff" | "customer" | "system" | "platform_admin"
+|                             (Doc 17 adds "ai" and "api_key"; a service account's own actions are
+|                             recorded as staff by the caller and stored as api_key)
 |   required_fields list<string>  payload fields the audit entry must carry,
 |                                 e.g. ["old_status", "new_status"]
 |   owning_doc      string  "DocNN"
@@ -2108,5 +2110,203 @@ return [
         'actor_types' => ['staff'],
         'required_fields' => ['hold_all_sends'],
         'owning_doc' => 'Doc14',
+    ],
+
+    // ── Doc 17 (Audit Logging & Compliance): the log records itself (BR-02, FR-18).
+    [
+        // FR-17: asking for an export is itself on the record, with its parameters.
+        'action_key' => 'audit.export_requested',
+        'entity' => 'audit_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['export_id', 'source', 'formats'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-17/SEC-03: the entry names the manifest, so a changed package is detectable.
+        'action_key' => 'audit.exported',
+        'entity' => 'audit_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['export_id', 'source', 'params', 'entry_count', 'manifest_sha256'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'audit.export_downloaded',
+        'entity' => 'audit_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['export_id'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-06: one entry per reader and day, in place of one per row read.
+        'action_key' => 'audit.access_summary',
+        'entity' => 'user',
+        'actor_types' => ['system'],
+        'required_fields' => ['day', 'high_entries', 'requests'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-10.
+        'action_key' => 'audit.hold.created',
+        'entity' => 'audit_hold',
+        'actor_types' => ['staff'],
+        'required_fields' => ['scope', 'reason'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'audit.hold.released',
+        'entity' => 'audit_hold',
+        'actor_types' => ['staff'],
+        'required_fields' => ['scope', 'reason'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-13: a check that somebody asked for.
+        'action_key' => 'audit.verified',
+        'entity' => 'audit_verification',
+        'actor_types' => ['staff', 'platform_admin', 'system'],
+        'required_fields' => ['day_from', 'day_to', 'status'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-18: the top alert this document owns.
+        'action_key' => 'audit.verify.mismatch',
+        'entity' => 'audit_verification',
+        'actor_types' => ['system'],
+        'required_fields' => ['day', 'position', 'kind'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-10/FR-11: what the retention run removed, per company.
+        'action_key' => 'audit.retention.executed',
+        'entity' => 'partition',
+        'actor_types' => ['system'],
+        'required_fields' => ['before', 'entries_removed', 'entries_held'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // BR-01: an entry is corrected by a later one that points to it.
+        'action_key' => 'audit.corrected',
+        'entity' => 'audit_entry',
+        'actor_types' => ['staff', 'system', 'platform_admin'],
+        'required_fields' => ['corrects', 'reason'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-09.
+        'action_key' => 'audit.investigation.saved',
+        'entity' => 'audit_investigation',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'audit.investigation.shared',
+        'entity' => 'audit_investigation',
+        'actor_types' => ['staff'],
+        'required_fields' => ['shared'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'audit.investigation.deleted',
+        'entity' => 'audit_investigation',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-15: every step of an erasure has its own entry; the log records its own surgery.
+        'action_key' => 'erasure.requested',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference', 'source', 'scope'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.review_updated',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // SEC-04: a second person, always.
+        'action_key' => 'erasure.approved',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference', 'requested_by'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.rejected',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference', 'reason'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.canceled',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference', 'reason'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.stage_completed',
+        'entity' => 'erasure_request',
+        'actor_types' => ['system'],
+        'required_fields' => ['reference', 'stage', 'erased'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FS-03.
+        'action_key' => 'erasure.stage_failed',
+        'entity' => 'erasure_request',
+        'actor_types' => ['system'],
+        'required_fields' => ['reference', 'stage', 'error_reference'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.retried',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference', 'stage'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.executed',
+        'entity' => 'erasure_request',
+        'actor_types' => ['system'],
+        'required_fields' => ['reference', 'erased'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // BR-03: residuals and backup delay are part of the record.
+        'action_key' => 'erasure.verified',
+        'entity' => 'erasure_request',
+        'actor_types' => ['system'],
+        'required_fields' => ['reference', 'residuals', 'backups_expired_by'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.report_downloaded',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-14.
+        'action_key' => 'subject_export.generated',
+        'entity' => 'subject_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['export_id', 'counts', 'manifest_sha256'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'subject_export.downloaded',
+        'entity' => 'subject_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['export_id'],
+        'owning_doc' => 'Doc17',
     ],
 ];

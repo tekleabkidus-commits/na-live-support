@@ -309,18 +309,42 @@ function cleanupTenants(array $tenantIds): void
         // Doc 08 (same harness fix): every customer child before customers.
         'customer_block_cascade_items', 'customer_field_values', 'customer_identity_conflicts',
         'customer_marketing_suppressions', 'customer_merge_snapshots', 'customer_notes', 'rg_flag_history',
-        'customer_identities', 'customers',
-        'events', 'outbox', 'audit_log', 'tenant_settings', 'tenant_sequences',
+        'customer_identities', 'erasure_stages', 'subject_exports', 'erasure_requests', 'customers',
+        'events', 'outbox', 'tenant_settings', 'tenant_sequences',
         'tenant_provisioning_steps', 'tenant_quota_usage', 'widgets', 'webhook_credentials',
         'tenant_keys', 'devices', 'auth_action_tokens', 'user_recovery_codes',
         'user_password_history', 'personal_access_tokens',
         // Doc 03: grant rows reference users AND roles, users.role_id
         // references roles — so overrides/pending first, roles after users.
-        'pending_grants', 'user_permission_overrides', 'users', 'roles'] as $table) {
+        'pending_grants', 'user_permission_overrides',
+        // Doc 17: what readers of the audit log leave behind references users.
+        'audit_access_counts', 'audit_investigation_views', 'audit_investigations', 'audit_holds', 'audit_exports',
+        'users', 'roles'] as $table) {
         $platform->table($table)->whereIn('tenant_id', $tenantIds)->delete();
     }
 
+    removeAuditTrail($tenantIds);
     $platform->table('tenants')->whereIn('id', $tenantIds)->delete();
+}
+
+/**
+ * The audit trail of committed fixtures. No role of the application can delete from these tables
+ * (Doc 17 FR-11), so the owner of the tables does it, company by company, because FORCE row-level
+ * security holds the owner too.
+ *
+ * @param  list<string>  $tenantIds
+ */
+function removeAuditTrail(array $tenantIds): void
+{
+    $owner = DB::connection('pgsql_migrator');
+    foreach ($tenantIds as $tenantId) {
+        $owner->transaction(function () use ($owner, $tenantId): void {
+            $owner->statement("SELECT set_config('app.tenant_id', ?, true)", [$tenantId]);
+            foreach (['audit_anchors', 'audit_verifications', 'audit_day_seals', 'audit_chain', 'audit_chain_pending', 'audit_log'] as $table) {
+                $owner->table($table)->where('tenant_id', $tenantId)->delete();
+            }
+        });
+    }
 }
 
 /**

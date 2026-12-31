@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Events;
 
 use App\Support\Tenancy\TenantContext;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use LogicException;
@@ -63,16 +64,43 @@ final class EventPublisher
             ));
         }
 
+        return $this->insert(DB::connection(), $this->context->tenantId(), $name, $definition['schema_version'], $payload, $this->context->correlationId(), $causationId, $metadata);
+    }
+
+    /**
+     * For the platform's own jobs (Doc 17's chain writer), which run with no tenant bound on the
+     * platform connection. The same law holds: inside that connection's transaction or not at all.
+     *
+     * @param  array<string, mixed>  $payload  must match the catalog entry exactly
+     */
+    public function publishOn(ConnectionInterface $connection, string $tenantId, string $name, array $payload, ?string $correlationId = null): string
+    {
+        $definition = EventCatalog::definition($name);
+        EventCatalog::assertPayloadMatches($name, $payload);
+
+        if ($connection->transactionLevel() === 0) {
+            throw new LogicException(sprintf('Event "%s" was published outside a transaction (Doc 01 T-03).', $name));
+        }
+
+        return $this->insert($connection, $tenantId, $name, $definition['schema_version'], $payload, $correlationId ?? $this->context->correlationId());
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @param  array<string, mixed>|null  $metadata
+     */
+    private function insert(ConnectionInterface $connection, string $tenantId, string $name, int $schemaVersion, array $payload, string $correlationId, ?string $causationId = null, ?array $metadata = null): string
+    {
         $eventId = (string) Str::uuid7();
 
-        DB::table('outbox')->insert([
+        $connection->table('outbox')->insert([
             'id' => (string) Str::uuid7(),          // the outbox ROW; the relay cursor
-            'tenant_id' => $this->context->tenantId(),
+            'tenant_id' => $tenantId,
             'event_id' => $eventId,                 // the EVENT; stable across replays
             'name' => $name,
-            'schema_version' => $definition['schema_version'],
+            'schema_version' => $schemaVersion,
             'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
-            'correlation_id' => $this->context->correlationId(),
+            'correlation_id' => $correlationId,
             'causation_id' => $causationId,
             'metadata' => $metadata === null ? null : json_encode($metadata, JSON_THROW_ON_ERROR),
             // occurred_at defaults to now() in the database (EC-08/C-11).

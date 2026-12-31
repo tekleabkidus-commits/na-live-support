@@ -17,12 +17,22 @@ use Illuminate\Console\Command;
  */
 final class MessagesRetention extends Command
 {
-    protected $signature = 'messages:retention';
+    protected $signature = 'messages:retention {--dry-run : count what would go and delete nothing}';
 
     protected $description = 'Run the settings-driven message retention: copy out legal holds, drop expired partitions (Doc 04 T-08/EC-09/AC-09)';
 
     public function handle(RetentionService $retention): int
     {
+        if ($this->option('dry-run')) {
+            $months = $retention->preview(CarbonImmutable::now('UTC'));
+            foreach ($months as $month) {
+                $this->line(sprintf('  %s: %d row(s) would go, %d held', $month['partition'], $month['removed'], $month['held']));
+            }
+            $this->info(sprintf('messages:retention: %d partition(s) would be dropped, nothing deleted.', count($months)));
+
+            return self::SUCCESS;
+        }
+
         $result = $retention->run(CarbonImmutable::now('UTC'));
 
         $this->info(sprintf(

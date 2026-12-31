@@ -35,6 +35,9 @@ final class ConsumerRegistry
 {
     /** @var array<string, list<class-string<OutboxConsumer>>> */
     private const MAP = [
+        // Doc 17 FR-05: high-visibility audit entries reach the security feed (Doc 18's reader).
+        'audit.high_visibility_recorded' => [\App\Jobs\Audit\SecurityFeed::class],
+
         // Doc 06 FR-08 / EC-01 / ADR 0011's first entry: a customer message may
         // reopen its ticket, cancel an auto-close, or open a windowed successor.
         // Doc 07 T-01 (S07 step 2): the same event also feeds the list projector
