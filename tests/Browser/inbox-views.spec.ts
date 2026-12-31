@@ -135,16 +135,51 @@ test('FR-06: a SHARED view is read-only — duplicate-to-edit mints an owned cop
 }) => {
     await openInbox(page);
 
-    const sharedRow = page.locator('[data-saved-view]').first();
+    // A colleague's view (InboxBrowserSeeder). Without it there is nothing to prove, and the test is red.
+    const name = 'Fixture shared by a colleague';
+    const sharedRow = page.locator('[data-saved-view]', { hasText: name }).filter({
+        has: page.locator('[data-duplicate-view]'),
+    });
+    await expect(sharedRow).toHaveCount(1);
+    const sharedId = await sharedRow.getAttribute('data-saved-view');
+
+    // Read-only on the page: no pencil. And at the door: a change is refused, the view stays.
     await sharedRow.hover();
-    const duplicate = sharedRow.locator('[data-duplicate-view]');
-    if ((await duplicate.count()) > 0) {
-        await duplicate.click();
-        const editor = page.getByTestId('saved-view-editor');
-        await expect(editor).toBeVisible();
-        await expect(page.getByTestId('view-editor-name')).toHaveValue(/copy/);
-        await page.getByTestId('view-editor-cancel').click();
-    }
+    await expect(sharedRow.locator('[data-edit-view]')).toHaveCount(0);
+    const door = (method: string, viewId: string | null) =>
+        page.evaluate(
+            async ([verb, id]) => {
+                const token = document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? '';
+                const response = await fetch(`/inbox/views/${id}`, {
+                    method: verb as string,
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-XSRF-TOKEN': decodeURIComponent(token),
+                    },
+                    body: JSON.stringify({ name: 'taken over', filters: { status: ['new'] } }),
+                });
+                return [response.status, ((await response.json()) as { code?: string }).code];
+            },
+            [method, viewId],
+        );
+    expect(await door('PATCH', sharedId)).toEqual([403, 'read_only_view']);
+    expect(await door('DELETE', sharedId)).toEqual([403, 'read_only_view']);
+
+    // Duplicate-to-edit: the editor opens on a copy, and the copy is the agent's own.
+    const answer = page.waitForResponse((r) => r.url().endsWith(`/${sharedId}/duplicate`));
+    await sharedRow.locator('[data-duplicate-view]').click();
+    const copyId = ((await (await answer).json()) as { id: string }).id;
+    await expect(page.getByTestId('saved-view-editor')).toBeVisible();
+    await expect(page.getByTestId('view-editor-name')).toHaveValue(`${name} (copy)`);
+    await page.getByTestId('view-editor-cancel').click();
+    const copy = page.locator(`[data-saved-view="${copyId}"]`);
+    await expect(copy.locator('[data-edit-view]')).toHaveCount(1);
+
+    expect((await door('DELETE', copyId))[0]).toBe(200);
+    await page.reload();
+    await expect(sharedRow).toHaveCount(1); // the colleague's view is as it was
+    await expect(copy).toHaveCount(0);
 });
 
 test("Doc 07 FR-05 REAL (S11 step 11a, STOP-H — the seam and its door are DELETED): the Queues section renders the agent's effective-member queue with the waiting depth; clicking it serves the waiting list in the dispatcher's order", async ({

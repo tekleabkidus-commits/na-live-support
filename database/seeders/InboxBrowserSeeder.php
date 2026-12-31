@@ -111,6 +111,14 @@ final class InboxBrowserSeeder extends Seeder
             ]);
         }
 
+        // "Shared": a view that a COLLEAGUE owns and shares (FR-06: read-only for the agent).
+        // The agent's own shared view stays under "Mine" and cannot show that.
+        $colleague = User::query()->where('email', 'ownscope-fixture@fixture.example')->firstOrFail();
+        if (DB::table('inbox_saved_views')->where('owner_user_id', $colleague->identifier())->where('name', 'Fixture shared by a colleague')->doesntExist()) {
+            $viewId = $savedViews->create($colleague, 'Fixture shared by a colleague', ['status' => ['open']]);
+            $savedViews->share($colleague, $viewId, 'department', '0198f000-0000-7000-8000-000000000d08');
+        }
+
         // FR-03: one degraded endpoint so the dot + banner-on-open render
         // from real rollup state (worst = degraded).
         app(ChannelHealthState::class)->set('telegram', 'fixture_brand_bot', 'degraded');
