@@ -2,13 +2,11 @@
 
 declare(strict_types=1);
 
-use App\Domain\Sms\Rendering\LinkTarget;
 use App\Domain\Sms\Rendering\RenderContext;
 use App\Domain\Sms\Rendering\TemplateRenderer;
 use App\Domain\Sms\Templates\TemplateReader;
 use App\Domain\Sms\Templates\TemplateWriter;
 use App\Models\SmsTemplateVersion;
-use App\Support\Settings\SettingsRepository;
 
 /*
 | Doc 14 FR-06 / §14 / SEC-05 — the server-side resolver: Doc 12's ONE
@@ -67,24 +65,6 @@ it('FR-06: an unresolved variable → skip_send by default (nothing leaves, the 
     $template = $writer->update($template, ['fallback_text' => 'Ticket {{ticket.number}} — see {{brand.name}}'], $actor);
     $hole = $renderer->render($version, $template, new RenderContext(language: 'en'));
     expect($hole->outcome)->toBe('skip_send')->and($hole->text)->toBeNull();
-});
-
-it('SEC-05: {{link}} resolves ONLY to a signed platform short URL on sms.link.domain; the not-yet-built ticket status page resolves to nothing (never a fabricated URL)', function (): void {
-    [, , $actor, $writer] = smsRenderScene();
-    app(SettingsRepository::class)->set('sms.link.domain', 's.nabet.example');
-    $template = $writer->create('security_notification', 'en', 'Security', 'Review: {{link}}', $actor);
-    /** @var SmsTemplateVersion $version */
-    $version = SmsTemplateVersion::query()->findOrFail($template->live_version_id);
-    $renderer = app(TemplateRenderer::class);
-
-    $kb = $renderer->render($version, $template, new RenderContext(language: 'en', link: new LinkTarget('kb_article', '0192a3b4-0000-7000-8000-00000000abcd')));
-    expect($kb->outcome)->toBe('rendered')
-        ->and($kb->text)->toMatch('~^Review: https://s\.nabet\.example/s/kb_article\.0192a3b4-0000-7000-8000-00000000abcd\.[0-9a-f]{12}$~');
-
-    $status = $renderer->render($version, $template, new RenderContext(language: 'en', link: new LinkTarget('ticket_status', 'x')));
-    expect($status->outcome)->toBe('skip_send')->and($status->unresolved)->toBe(['link']);
-
-    expect(fn () => new LinkTarget('external', 'https://evil.example'))->toThrow(InvalidArgumentException::class);
 });
 
 it('§14 / C-08: resolveForSend walks customer language → tenant default → English and names the fallback', function (): void {

@@ -21,7 +21,13 @@ return [
 
     // The origin an aggregator's DLR callback reaches: the dev stack addresses the app as
     // https://app inside the network; production is the public origin (row 0b, [OA]).
-    'dlr_callback_base' => env('SMS_DLR_CALLBACK_BASE', 'https://app'),
+    // On the managed host it is the platform's own address (ADR 0026): a report sent to `https://app` would never arrive.
+    'dlr_callback_base' => env('SMS_DLR_CALLBACK_BASE', laravel_cloud() ? env('APP_URL', '') : 'https://app'),
+    'links' => [
+        // Names besides APP_URL's that are connected to this installation, for `sms.link.domain` (comma separated).
+        // Doc 14 SEC-05, ADR 0086: no SMS carries a link to a name that is not one of ours.
+        'hosts' => array_values(array_filter(array_map(trim(...), explode(',', (string) env('SMS_LINK_HOSTS', ''))))),
+    ],
 
     'sidecar' => [
         // T-03: the sidecar's mTLS material — CA to verify the sidecar, the client cert/key it requires of us.

@@ -2468,6 +2468,8 @@ entries:
       for internal articles. Sabotage #8 (slug history ignored) executed. The
       customer-facing RENDERING of the tombstone is Doc 13's ([D13]) over these
       resolvers.
+      2027-01-01 (ADR 0086): until then only a signed-in member of staff could open such a URL; the customer's own page is
+      proven in tests/Feature/CustomerPages/CustomerPageTest.php.
   - ac_ref: "Doc10 AC-07"
     suite_path: tests/Feature/Kb/VersioningTest.php
     type: automated
@@ -2924,6 +2926,7 @@ entries:
     status: covered
     justification: >-
       S14 close (step 10): preview = executed +/- live skips on the SAME query, the pinned version with the EC-06 republish notice, cancel stops the remainder cold, the >= 1,000 typed confirm, the monthly cap, A-64's key split (BroadcastLifecycleTest); the RG wall structural in the compiled SQL (SmsBroadcastRgExclusionTest, RED first); paused_quota -> resume (BroadcastQuotaPauseTest, re-proven on the REAL meter at step 11). The builder's browser leg is tests/Browser/sms-broadcasts.spec.ts (step 13).
+      2027-01-01: a cancel also stops the rows that already wait in the lane (tests/Feature/Sms/SendPathTest.php, FR-17).
   - ac_ref: "Doc14 AC-07"
     suite_path: tests/Performance/SmsLaneIsolationDrillTest.php
     type: drill
@@ -2964,3 +2967,5 @@ entries:
     status: covered
     justification: >-
       S14 close (steps 3/4/5): the credential write-only round-trip (stored as a vault://sms/ ref only — never on the row, in the audit, the mapping or any response; replace = a new ref with the predecessor retired; the write-only line proven in-browser at step 13), phone masking across the pipeline's logs and events (SmsPhoneMaskingTest — the B4-S08 drawn form byte-exact; OutboxPayloadMinimizationTest) and the {{link}} restriction (TemplateValidationTest: an arbitrary URL never publishes, SEC-05 — the sabotage k control, RED capture on file).
+      2027-01-01 (ADR 0086): the other half of SEC-05 — the link opens a page of ours: tests/Feature/Sms/LinkInSmsTest.php
+      (from the template to the text the gateway got to the page) and tests/Feature/CustomerPages/CustomerPageTest.php.

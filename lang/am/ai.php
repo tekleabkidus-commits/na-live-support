@@ -105,6 +105,7 @@ return [
         'dismiss' => 'ዝጋ',
         'insert_forbidden' => 'ሚናዎ የAI ረቂቆችን ማስገባት አይችልም',
         'insert_failed' => 'ማስገባት አልተሳካም — እንደገና ይሞክሩ',
+        'kb_staff_only' => 'ውስጣዊ · ለደንበኞች አይደለም',
         'insert_link' => 'አገናኝ አስገባ',
         'needs_text' => 'መጀመሪያ በአቀናባሪው ውስጥ ይጻፉ',
         'confidence_high' => ':pct% · ከፍተኛ',

@@ -230,6 +230,11 @@ written here. In `ops:doctor`, the line `log cleaner` shows which one is in use.
 
 Leave out every line you do not need. The words on the right are explanations; do not type them.
 
+**Only when SMS is switched on later:** links in SMS use a name that leads to this platform. The platform's own address works without a
+setting. For a shorter name (for example `s.yourcompany.com`): connect it first at **Domains**, like the main one, then add
+`SMS_LINK_HOSTS=s.yourcompany.com` and deploy. After that it can be chosen in the SMS settings. A name that is not in this list is refused,
+so that no customer gets a link that opens nothing. Delivery reports of the SMS gateway come to `APP_URL` by themselves.
+
 **Do not set:** `DB_URL`, `EGRESS_MODE`, `TRUSTED_PROXIES`, `MEDIA_SSE`, `AWS_TEMPORARY_URL`. Laravel
 Cloud needs none of them, and some would break a protection.
 

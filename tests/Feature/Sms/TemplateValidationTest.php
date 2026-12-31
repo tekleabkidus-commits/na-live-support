@@ -44,9 +44,21 @@ it('AC-10 / SEC-05: an arbitrary URL in a template fails publish — http, https
     smsApi($user, 'POST', '/templates/'.$t.'/publish', ['template_body' => 'Status: {{link}}'])
         ->assertStatus(422)->assertJsonPath('errors.refusal.0', 'link_domain_unset');
 
-    // with the domain configured: publishes
+    // a domain that does not lead to this installation: refused (ADR 0086)
     app(SettingsRepository::class)->set('sms.link.domain', 's.nabet.example');
-    smsApi($user, 'POST', '/templates/'.$t.'/publish', ['template_body' => 'Status: {{link}}'])->assertStatus(201)->assertJsonPath('version', 2);
+    smsApi($user, 'POST', '/templates/'.$t.'/publish', ['template_body' => 'Status: {{link}}'])
+        ->assertStatus(422)->assertJsonPath('errors.refusal.0', 'link_domain_not_connected');
+
+    // connected, but nothing to open: refused
+    config(['sms.links.hosts' => ['s.nabet.example']]);
+    foreach ([[], ['link_article_id' => '018f6b2e-0000-7000-8000-00000000dead']] as $link) {
+        smsApi($user, 'POST', '/templates/'.$t.'/publish', ['template_body' => 'Status: {{link}}'] + $link)
+            ->assertStatus(422)->assertJsonPath('errors.refusal.0', 'link_article_missing');
+    }
+
+    // the fallback text is sent as it stands, so the same wall holds for it
+    smsApi($user, 'PATCH', '/templates/'.$t, ['fallback_text' => 'See https://evil.example/login'])
+        ->assertStatus(422)->assertJsonPath('errors.refusal.0', 'arbitrary_url');
 });
 
 it('an unknown event, an empty body and an over-long body are refused; optout_confirmation is a valid TEMPLATE event with brand.name only', function (): void {

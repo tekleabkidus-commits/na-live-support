@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Sms\OptOut;
 
+use App\Domain\Sms\Pipeline\EnqueueSms;
 use App\Domain\Sms\Support\PhoneMask;
-use App\Jobs\Sms\SendSmsJob;
 use App\Models\SmsMessage;
 use App\Models\SmsOptOut;
 use App\Support\Audit\AuditActor;
@@ -168,6 +168,6 @@ final class OptOutRegistry
             $row->save();
             app(\App\Domain\Sms\Pipeline\SmsLifecycle::class)->publish('sms.queued', $row);
         });
-        SendSmsJob::dispatch($row->identifier(), 'sms-transactional');
+        app(EnqueueSms::class)->handToLane($row);
     }
 }

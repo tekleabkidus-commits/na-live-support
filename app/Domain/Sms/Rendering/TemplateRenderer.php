@@ -85,7 +85,7 @@ final class TemplateRenderer
             $values[$name] = match ($name) {
                 'brand.name' => $this->brandName($context),
                 'code' => $context->samples['code'] ?? $context->code,
-                'link' => $context->samples['link'] ?? $this->links->resolve($context->link),
+                'link' => $this->links->resolve($context->link),
                 default => $context->samples[$name] ?? null,
             };
         }

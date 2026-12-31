@@ -16,11 +16,16 @@ use Illuminate\Support\Facades\DB;
  */
 final class CitationLinks
 {
-    /** @return array{url: string, version_id: string, title: string, language: string}|null */
+    /**
+     * `url` is the path our own pages use; `customer_url` is the whole address that goes to a customer (ADR 0086),
+     * null when customers may not read the article (Doc 10 FR-10: internal articles are never cited to them).
+     *
+     * @return array{url: string, customer_url: string|null, version_id: string, title: string, language: string}|null
+     */
     public function forArticle(string $articleRef, ?string $language = null): ?array
     {
-        /** @var object{source_language: string}|null $article */
-        $article = DB::table('kb_articles')->where('id', $articleRef)->whereNull('deleted_at')->first(['source_language']);
+        /** @var object{source_language: string, audience: string}|null $article */
+        $article = DB::table('kb_articles')->where('id', $articleRef)->whereNull('deleted_at')->first(['source_language', 'audience']);
         if ($article === null) {
             return null;
         }
@@ -38,6 +43,8 @@ final class CitationLinks
         });
         $pick = $variants[0];
 
-        return ['url' => CitationUrls::citation($articleRef, (string) $pick->current_version_id), 'version_id' => (string) $pick->current_version_id, 'title' => $pick->title, 'language' => $pick->language];
+        $version = (string) $pick->current_version_id;
+
+        return ['url' => CitationUrls::citation($articleRef, $version), 'customer_url' => $article->audience === 'public' ? CitationUrls::forCustomer($articleRef, $version) : null, 'version_id' => $version, 'title' => $pick->title, 'language' => $pick->language];
     }
 }

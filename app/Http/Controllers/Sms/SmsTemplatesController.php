@@ -67,11 +67,12 @@ final class SmsTemplatesController extends Controller
             'quiet_hours_policy' => ['sometimes', 'in:exempt,hold,skip'],
             'on_missing' => ['sometimes', 'in:skip_send,fallback_text'],
             'fallback_text' => ['sometimes', 'nullable', 'string', 'max:'.TemplatePublisher::MAX_BODY_CHARS],
+            'link_article_id' => ['sometimes', 'nullable', 'uuid'],
         ]);
         if ($input instanceof JsonResponse) {
             return $input;
         }
-        /** @var array{event: string, language: string, name: string, template_body: string, quiet_hours_policy?: string, on_missing?: string, fallback_text?: ?string} $input */
+        /** @var array{event: string, language: string, name: string, template_body: string, quiet_hours_policy?: string, on_missing?: string, fallback_text?: ?string, link_article_id?: ?string} $input */
         try {
             $template = $this->writer->create($input['event'], $input['language'], $input['name'], $input['template_body'], $this->actor($request), $input);
         } catch (TemplateRefused $e) {
@@ -95,21 +96,24 @@ final class SmsTemplatesController extends Controller
             return $input;
         }
         /** @var array{name?: string, active?: bool, quiet_hours_policy?: string, on_missing?: string, fallback_text?: ?string} $input */
-
-        return new JsonResponse($this->summary($this->writer->update($template, $input, $this->actor($request))));
+        try {
+            return new JsonResponse($this->summary($this->writer->update($template, $input, $this->actor($request))));
+        } catch (TemplateRefused $e) {
+            return $this->refused($e);
+        }
     }
 
     /** FR-05: the editor's live validation — the same code publish runs (no audit: nothing changes). */
     public function validateDraft(Request $request, string $templateId): JsonResponse
     {
         $template = $this->template($templateId);
-        $input = $this->input($request, ['template_body' => ['required', 'string', 'max:'.TemplatePublisher::MAX_BODY_CHARS]]);
+        $input = $this->input($request, ['template_body' => ['required', 'string', 'max:'.TemplatePublisher::MAX_BODY_CHARS], 'link_article_id' => ['sometimes', 'nullable', 'uuid']]);
         if ($input instanceof JsonResponse) {
             return $input;
         }
-        /** @var array{template_body: string} $input */
+        /** @var array{template_body: string, link_article_id?: ?string} $input */
         try {
-            return new JsonResponse(['ok' => true] + $this->publisher->validate($template->event, $input['template_body']));
+            return new JsonResponse(['ok' => true] + $this->publisher->validate($template->event, $input['template_body'], $input['link_article_id'] ?? null));
         } catch (TemplateRefused $e) {
             return $this->refused($e);
         }
@@ -118,13 +122,13 @@ final class SmsTemplatesController extends Controller
     public function publish(Request $request, string $templateId): JsonResponse
     {
         $template = $this->template($templateId);
-        $input = $this->input($request, ['template_body' => ['required', 'string', 'max:'.TemplatePublisher::MAX_BODY_CHARS], 'note' => ['sometimes', 'nullable', 'string', 'max:200']]);
+        $input = $this->input($request, ['template_body' => ['required', 'string', 'max:'.TemplatePublisher::MAX_BODY_CHARS], 'note' => ['sometimes', 'nullable', 'string', 'max:200'], 'link_article_id' => ['sometimes', 'nullable', 'uuid']]);
         if ($input instanceof JsonResponse) {
             return $input;
         }
-        /** @var array{template_body: string, note?: ?string} $input */
+        /** @var array{template_body: string, note?: ?string, link_article_id?: ?string} $input */
         try {
-            $version = $this->writer->publish($template, $input['template_body'], $this->actor($request), $input['note'] ?? null);
+            $version = $this->writer->publish($template, $input['template_body'], $this->actor($request), $input['note'] ?? null, $input['link_article_id'] ?? null);
         } catch (TemplateRefused $e) {
             return $this->refused($e);
         }
@@ -206,6 +210,7 @@ final class SmsTemplatesController extends Controller
             'fallback_text' => $template->fallback_text,
             'live_version' => $live?->version !== null ? (int) $live->version : null,
             'template_body' => $live?->body,
+            'link_article_id' => $live?->link_article_id,
             'encoding' => $live?->encoding,
             'segments_estimate' => $live?->segments_estimate !== null ? (int) $live->segments_estimate : null,
         ];

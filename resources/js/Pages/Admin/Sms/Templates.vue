@@ -45,6 +45,7 @@ type Detail = {
     fallback_text: string | null;
     live_version: number | null;
     template_body: string | null;
+    link_article_id: string | null;
     history?: HistoryRow[];
 };
 
@@ -54,6 +55,7 @@ const props = defineProps<{
     doors: { events: EventRow[]; languages: string[]; incomplete: string[] };
     cost_cards: { gateway: string; per_segment: string; currency: string }[];
     variables: Record<string, string[]>;
+    link_articles: { id: string; title: string }[];
 }>();
 
 const t = section(props.copy, 'templates');
@@ -65,6 +67,8 @@ const canCreate = computed(() => props.can['sms.templates.create'] === true);
 const events = ref<EventRow[]>(props.doors.events);
 const open = ref<Detail | null>(null);
 const body = ref('');
+const linkArticle = ref('');
+const usesLink = computed(() => /\{\{\s*link\s*\}\}/i.test(body.value));
 const error = ref<string | null>(null);
 const notice = ref<string | null>(null);
 const testPhone = ref('');
@@ -94,12 +98,14 @@ async function openTemplate(id: string): Promise<void> {
     }
     open.value = r.json as unknown as Detail;
     body.value = open.value.template_body ?? '';
+    linkArticle.value = open.value.link_article_id ?? '';
 }
 function startCreate(event: string, language: string): void {
     open.value = null;
     error.value = notice.value = null;
     newName.value = '';
     body.value = '';
+    linkArticle.value = '';
     creating.value = { event, language };
 }
 async function create(): Promise<void> {
@@ -110,6 +116,7 @@ async function create(): Promise<void> {
         language: creating.value.language,
         name: newName.value,
         template_body: body.value,
+        link_article_id: linkArticle.value || null,
     });
     if (!r.ok) {
         error.value = String(r.json.detail ?? r.status);
@@ -132,6 +139,7 @@ async function check(): Promise<void> {
     error.value = notice.value = null;
     const r = await door('POST', '/admin/sms/api/templates/' + open.value.id + '/validate', {
         template_body: body.value,
+        link_article_id: linkArticle.value || null,
     });
     if (!r.ok) {
         error.value = String(r.json.detail ?? r.status);
@@ -144,6 +152,7 @@ async function publish(): Promise<void> {
     error.value = notice.value = null;
     const r = await door('POST', '/admin/sms/api/templates/' + open.value.id + '/publish', {
         template_body: body.value,
+        link_article_id: linkArticle.value || null,
     });
     if (!r.ok) {
         error.value = String(r.json.detail ?? r.status);
@@ -307,6 +316,19 @@ const paletteFor = computed<string[]>(() => {
                     <span>{{ s('body') }}</span>
                     <textarea v-model="body" rows="4" required data-testid="create-body"></textarea>
                 </label>
+                <!-- FR-04 / SEC-05: {{link}} opens one published public article, chosen here -->
+                <label v-if="usesLink" class="sms-field">
+                    <span>{{ s('link_article') }}</span>
+                    <select v-model="linkArticle" data-testid="create-link-article">
+                        <option value="">{{ s('link_article_choose') }}</option>
+                        <option v-for="a in link_articles" :key="a.id" :value="a.id">
+                            {{ a.title }}
+                        </option>
+                    </select>
+                    <small class="sms-muted">{{
+                        link_articles.length ? s('link_article_note') : s('link_article_none')
+                    }}</small>
+                </label>
                 <div class="sms-row">
                     <button type="submit" class="sms-btn sms-btn-primary" data-testid="create-save">
                         {{ s('publish') }}
@@ -366,6 +388,24 @@ const paletteFor = computed<string[]>(() => {
                         {{ braced(name) }}
                     </button>
                 </div>
+
+                <!-- FR-04 / SEC-05: {{link}} opens one published public article, chosen here -->
+                <label v-if="usesLink" class="sms-field">
+                    <span>{{ s('link_article') }}</span>
+                    <select
+                        v-model="linkArticle"
+                        :disabled="!canEdit"
+                        data-testid="editor-link-article"
+                    >
+                        <option value="">{{ s('link_article_choose') }}</option>
+                        <option v-for="a in link_articles" :key="a.id" :value="a.id">
+                            {{ a.title }}
+                        </option>
+                    </select>
+                    <small class="sms-muted">{{
+                        link_articles.length ? s('link_article_note') : s('link_article_none')
+                    }}</small>
+                </label>
 
                 <p v-if="cost_cards.length" class="sms-muted" data-testid="editor-cost">
                     <template v-for="(card, i) in cost_cards" :key="card.gateway">

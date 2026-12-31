@@ -38,7 +38,7 @@ it('FR-19/BR-04: a category renders numbered public-published options (one per a
     // BR-04: summary + link; the block text is structurally absent from the contract.
     $article = $renderer->forArticle($a['article_id'], ['am', 'en']); // BR-05: am missing → en serves
     expect($article['language'])->toBe('en')
-        ->and($article['link'])->toBe(CitationUrls::article('en', (string) Illuminate\Support\Facades\DB::table('kb_article_variants')->where('id', $a['variant_id'])->value('slug')))
+        ->and($article['link'])->toBe(CitationUrls::forCustomer($a['article_id'], (string) Illuminate\Support\Facades\DB::table('kb_article_variants')->where('id', $a['variant_id'])->value('current_version_id')))
         ->and($article['summary'])->not->toBeNull()->and($article)->not->toHaveKey('blocks')
         ->and(json_encode($article))->not->toContain('telebirr settle within 30 minutes'); // the full text never rides the chat
 

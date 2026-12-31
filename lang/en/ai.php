@@ -116,6 +116,7 @@ return [
         'dismiss' => 'Dismiss',
         'insert_forbidden' => 'Your role cannot insert AI drafts',
         'insert_failed' => 'Insert failed — try again',
+        'kb_staff_only' => 'INTERNAL · not for customers',
         'insert_link' => 'Insert link',
         'needs_text' => 'Type something in the composer first',
         'confidence_high' => ':pct% · High',
