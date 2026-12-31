@@ -565,6 +565,7 @@ function openChat(
     }
     // US-01/D1: the keys act on the lit row. An older light would keep them on another chat.
     list.activeId = ticketId !== null && ticketId in list.rows ? ticketId : null;
+    list.lightLost = null; // this chat was chosen: the keys are for it
     mobileScreen.value = 'thread';
 }
 
@@ -949,7 +950,23 @@ function currentConversationId(): string | null {
 }
 // BR-01: an action with no target anywhere (no lit row, no open thread)
 // says so instead of doing nothing.
+// The row that was lit has left the list a moment ago: the key was meant for it, not for the
+// ticket of the open chat (US-01). Said, and nothing is done; the next key is for the open chat.
+const LIGHT_LOST_MS = 3_000;
+function meantForAnother(): boolean {
+    const lost = list.lightLost;
+    return (
+        lost !== null &&
+        list.activeId === null &&
+        lost.id !== activeTicketId.value &&
+        Date.now() - lost.at < LIGHT_LOST_MS
+    );
+}
 function requireTarget(id: string | null): boolean {
+    if (meantForAnother()) {
+        toast(props.t.shortcuts.target_left ?? '');
+        return false;
+    }
     if (id !== null) return true;
     toast(props.t.shortcuts.no_target ?? '');
     return false;
@@ -1040,16 +1057,31 @@ function openPriorityPalette(): void {
     };
 }
 
+// A tag that was added or removed here is in the list only some moments later: until then the
+// window shows it from what was done here (T-06). Per ticket: the tag, and whether it is on.
+const tagEdits = new Map<string, Map<string, boolean>>();
+const TAG_EDIT_MS = 30_000;
+function tagEdited(ticketId: string, tag: string, on: boolean): void {
+    const edits = tagEdits.get(ticketId) ?? new Map<string, boolean>();
+    edits.set(tag, on);
+    tagEdits.set(ticketId, edits);
+    setTimeout(() => {
+        if (tagEdits.get(ticketId) === edits && edits.get(tag) === on) edits.delete(tag);
+    }, TAG_EDIT_MS);
+}
+function tagsNow(ticketId: string | null): string[] {
+    const row = ticketId ? list.rows[ticketId] : null;
+    const tags = new Set(Array.isArray(row?.tags) ? (row?.tags as string[]) : []);
+    for (const [tag, on] of (ticketId && tagEdits.get(ticketId)) || []) {
+        if (on) tags.add(tag);
+        else tags.delete(tag);
+    }
+    return [...tags];
+}
 async function openTagPalette(): Promise<void> {
     if (!props.can.tickets_tags_manage || !requireTarget(currentTicketId())) return;
     actionTarget = targetNow();
-    const id = actionTarget.ticketId;
-    const row = id ? list.rows[id] : null;
-    palette.value = {
-        kind: 'tags',
-        items: [],
-        currentTags: Array.isArray(row?.tags) ? (row?.tags as string[]) : [],
-    };
+    palette.value = { kind: 'tags', items: [], currentTags: tagsNow(actionTarget.ticketId) };
     await searchTags('');
 }
 function searchTags(q: string): Promise<void> {
@@ -1126,14 +1158,14 @@ async function onPalettePick(id: string): Promise<void> {
     }
     if (kind === 'tags' && ticketId) {
         const result = await runCommand({
-            optimistic: () => null,
+            optimistic: () => tagEdited(ticketId, id, true),
             execute: () =>
                 fetch(`/inbox/t/${ticketId}/tags/add`, {
                     method: 'POST',
                     headers: actionHeaders(),
                     body: JSON.stringify({ tags: [id] }),
                 }),
-            rollback: () => undefined,
+            rollback: () => tagEdits.get(ticketId)?.delete(id),
         });
         finishRowAction(result.ok, ticketId, result.code);
         return;
@@ -1158,14 +1190,14 @@ async function onPaletteRemoveTag(tag: string): Promise<void> {
     if (!ticketId) return;
     palette.value.currentTags = palette.value.currentTags.filter((current) => current !== tag);
     const result = await runCommand({
-        optimistic: () => null,
+        optimistic: () => tagEdited(ticketId, tag, false),
         execute: () =>
             fetch(`/inbox/t/${ticketId}/tags/remove`, {
                 method: 'POST',
                 headers: actionHeaders(),
                 body: JSON.stringify({ tags: [tag] }),
             }),
-        rollback: () => undefined,
+        rollback: () => tagEdits.get(ticketId)?.delete(tag),
     });
     finishRowAction(result.ok, ticketId, result.code);
 }

@@ -574,6 +574,7 @@ return [
         // D1 (2026-08-13): a ticket action with nothing to act on says so —
         // BR-01, the inbox never lies by silence.
         'no_target' => 'No ticket is selected or open to act on.',
+        'target_left' => 'The ticket you had marked has just left the list. Nothing was changed.',
     ],
     // B2-S03 (step 14): the R4 Ticket tab's property panel — B9's status
     // control + two-level pending selector on the countersigned door.

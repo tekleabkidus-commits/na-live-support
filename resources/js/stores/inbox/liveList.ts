@@ -74,6 +74,8 @@ export const useLiveList = defineStore('inbox-live-list', {
         // J/K and the arrows move it; Enter/O open it; X selects it. It is
         // presentation state, not selection (aria-selected is `selected`).
         activeId: null as string | null,
+        // The row that was lit until it left the list by itself, and when that was.
+        lightLost: null as { id: string; at: number } | null,
         // EC-09
         removedViewToast: false,
         _timer: null as ReturnType<typeof setTimeout> | null,
@@ -102,6 +104,7 @@ export const useLiveList = defineStore('inbox-live-list', {
             nextCursor: string | null,
             plain = false,
         ): void {
+            const sameView = this.viewKey === viewKey;
             this.viewKey = viewKey;
             this.plain = plain;
             this.serverOrder = null;
@@ -123,9 +126,14 @@ export const useLiveList = defineStore('inbox-live-list', {
             // not "lit" in any sense a user can see, and holding it made
             // every ticket action a silent no-op (D1, advisor ruling
             // 2026-08-13 — the dispatcher falls back to the open thread).
-            if (this.activeId !== null && !(this.activeId in this.rows)) {
-                this.activeId = null;
-            }
+            this.dropLight(sameView);
+        },
+
+        /** A lit row that is not in the list any more is not lit. */
+        dropLight(byItself: boolean): void {
+            if (this.activeId === null || this.activeId in this.rows) return;
+            this.lightLost = byItself ? { id: this.activeId, at: Date.now() } : null;
+            this.activeId = null;
         },
 
         appendPage(rows: ListRow[], nextCursor: string | null): void {
@@ -329,9 +337,7 @@ export const useLiveList = defineStore('inbox-live-list', {
             // Same D1 repair as hydrate: a leaving row takes its lit state
             // with it, so the next action targets the open thread instead of
             // silently dereferencing a ghost.
-            if (this.activeId !== null && !(this.activeId in this.rows)) {
-                this.activeId = null;
-            }
+            this.dropLight(true);
             // entering highlights clear on the next frame cycle
             setTimeout(() => {
                 this.entering = {};

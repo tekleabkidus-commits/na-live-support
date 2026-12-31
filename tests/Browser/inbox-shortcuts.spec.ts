@@ -352,6 +352,99 @@ test('P sets priority through the door with the OPTIMISTIC patch (T-06); T adds 
         .toBe('pending_customer');
 });
 
+// US-01: a key acts on the lit ticket. When its row has left the list a moment before the press,
+// the ticket of the open chat is not the one that was meant.
+test('a key pressed just after the lit ticket left the list does nothing to the ticket of the open chat, and says so', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const doors: string[] = [];
+    page.on('request', (request) => {
+        const path = new URL(request.url()).pathname;
+        if (request.method() === 'POST' && /(claim|priority|assign|transition|add)$/.test(path)) {
+            doors.push(path);
+        }
+    });
+    await page.locator('[data-ticket]').first().locator('[data-role="row-open"]').click();
+    await expect(page.getByTestId('composer-input')).toBeVisible();
+    const active = () => page.evaluate(() => window.__inboxList.state().activeId);
+    const opened = await active();
+    const leaves = async (): Promise<void> => {
+        await page.keyboard.press('j');
+        const lit = await active();
+        expect(lit).not.toBeNull();
+        expect(lit).not.toBe(opened);
+        await page.evaluate((id) => {
+            window.__inboxList.applyDelta({ op: 'remove', id: id as string });
+            window.__inboxList.flush();
+        }, lit);
+        await expect.poll(active).toBeNull();
+    };
+    // No answer of the server brings a row back while the test looks.
+    await page.route('**/inbox/list?**', () => undefined);
+
+    for (const key of ['p', 't', 's', 'a', 'i', 'e']) {
+        await leaves();
+        await page.keyboard.press(key);
+        await expect(page.getByTestId('action-toast')).toHaveText(
+            'The ticket you had marked has just left the list. Nothing was changed.',
+        );
+        await expect(page.getByTestId('action-palette')).toBeHidden();
+        // Marked from the top again: that is the open one.
+        await page.keyboard.press('j');
+        expect(await active()).toBe(opened);
+    }
+    expect(doors).toEqual([]);
+
+    // Some seconds later the keys are for the open chat, as before (D1).
+    await leaves();
+    await page.waitForTimeout(3_200);
+    await page.keyboard.press('p');
+    await expect(page.getByTestId('action-palette')).toHaveAttribute('data-kind', 'priority');
+});
+
+test('the T window shows a tag that was added or removed here a moment ago, also while the list still has the old state', async ({
+    page,
+}) => {
+    await openInbox(page);
+    await page.keyboard.press('j');
+    const [tag, refused] = [`sc-soon-${RUN}`, `sc-refused-${RUN}`];
+    await page.route('**/inbox/tags/suggest?**', (route) => route.fulfill({ json: { tags: [] } }));
+    // The doors answer, and the list does not know it yet: nothing is stored here.
+    await page.route('**/inbox/t/*/tags/*', (route) => {
+        const asked = route.request().postDataJSON() as { tags: string[] };
+        return asked.tags.includes(refused)
+            ? route.fulfill({ status: 422, json: { code: 'fixture' } })
+            : route.fulfill({ json: {} });
+    });
+    const tagWindow = page.getByTestId('action-palette');
+    const shown = (name: string) =>
+        page.getByTestId('palette-current-tag').filter({ hasText: name });
+    const add = async (name: string): Promise<void> => {
+        await page.keyboard.press('t');
+        await page.getByTestId('action-palette-input').fill(name);
+        await expect(page.getByTestId('action-palette-empty')).toBeVisible();
+        await page.keyboard.press('Enter');
+        await expect(tagWindow).toBeHidden();
+    };
+    await add(tag);
+    await page.keyboard.press('t');
+    await expect(shown(tag)).toHaveCount(1);
+    await shown(tag).getByTestId('palette-remove-tag').click();
+    await page.keyboard.press('Escape');
+    await expect(tagWindow).toBeHidden();
+    await page.keyboard.press('t');
+    await expect(tagWindow).toBeVisible();
+    await expect(shown(tag)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    // What the server refuses is not shown as added.
+    await add(refused);
+    await expect(page.getByTestId('action-toast')).toBeVisible();
+    await page.keyboard.press('t');
+    await expect(tagWindow).toBeVisible();
+    await expect(shown(refused)).toHaveCount(0);
+});
+
 // The tag picker under a slow server, one row and bulk (the same picker, two doors). Every
 // suggestion answer is held here and released by hand, so the order is chosen, never raced.
 // The add/bulk doors are answered here too: what matters is the tag that LEAVES the screen.

@@ -548,6 +548,7 @@ return [
         // D1 (2026-08-13): a ticket action with nothing to act on says so —
         // BR-01, the inbox never lies by silence.
         'no_target' => 'እርምጃ የሚወሰድበት የተመረጠ ወይም የተከፈተ ቲኬት የለም።',
+        'target_left' => 'ምልክት ያደረጉበት ቲኬት አሁን ከዝርዝሩ ወጥቷል። ምንም አልተቀየረም።',
     ],
     // B2-S03 (step 14): the R4 Ticket tab's property panel — B9's status
     // control + two-level pending selector on the countersigned door.
