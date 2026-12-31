@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Files dragged from the computer onto the conversation (Doc 07 FR-18). The whole conversation takes them,
 // and says so while they hang over it. Text or a row that is dragged inside the page is none of its business.
-import { ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 
 const props = defineProps<{ takes: boolean; words: string }>();
 const emit = defineEmits<{ (e: 'files', files: File[]): void }>();
@@ -17,10 +17,6 @@ function enter(event: DragEvent): void {
 function leave(event: DragEvent): void {
     if (hasFiles(event)) depth.value = Math.max(0, depth.value - 1);
 }
-/** Without this the browser opens the file and the page is gone, with everything in it. */
-function over(event: DragEvent): void {
-    if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
-}
 function drop(event: DragEvent): void {
     depth.value = 0;
     if (!event.dataTransfer?.types.includes('Files')) return;
@@ -28,6 +24,19 @@ function drop(event: DragEvent): void {
     const files = [...event.dataTransfer.files];
     if (props.takes && files.length > 0) emit('files', files);
 }
+
+/** Anywhere on the page: without this the browser opens the file, and the page is gone with all that is in it. */
+function keepPage(event: DragEvent): void {
+    if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+}
+onMounted(() => {
+    window.addEventListener('dragover', keepPage);
+    window.addEventListener('drop', keepPage);
+});
+onBeforeUnmount(() => {
+    window.removeEventListener('dragover', keepPage);
+    window.removeEventListener('drop', keepPage);
+});
 </script>
 
 <template>
@@ -35,7 +44,6 @@ function drop(event: DragEvent): void {
         class="relative flex min-h-0 flex-1 flex-col"
         @dragenter="enter"
         @dragleave="leave"
-        @dragover="over"
         @drop="drop"
     >
         <slot />
