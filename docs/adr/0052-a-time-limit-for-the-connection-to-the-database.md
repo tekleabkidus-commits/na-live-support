@@ -53,6 +53,12 @@ healthy query.)
    workers ask the server for short keep-alives (10, 5, 3). New is the server's own limit for what is not confirmed
    (25 seconds): while an answer is on its way, the server asks no keep-alive question.
 
+8. **A transaction fails as a whole with its session**, also when the session is lost in a transaction inside it
+   (a savepoint) and the code around catches that error. `RenewingPostgresConnection` ends only the level that is rolled
+   back; the outer one keeps its count and its dead session, so its next question and its COMMIT fail. No write goes to a
+   new session before the outer code has seen the failure. What waited for the commit is forgotten at once. An error of the
+   inner work on a living session takes back the inner work only, as before.
+
 ## What was measured
 In `tests/Integration/DatabaseLineDiesTest.php`, `OctaneWorkerTenantTest`, `OutboxQueueRefusalTest` and
 `LaneLockAskedAgainTest`, with real processes and a line whose packets are really thrown away:
