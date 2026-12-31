@@ -9,6 +9,7 @@ use App\Domain\Auth\Password\InvitationIssuer;
 use App\Domain\Auth\Password\PasswordChangeOrigin;
 use App\Domain\Auth\Password\PasswordChanger;
 use App\Domain\Auth\Password\TokenPurpose;
+use App\Domain\Branding\GuestBrand;
 use App\Domain\Translations\Languages;
 use App\Http\Controllers\Controller;
 use App\Models\User;
@@ -74,6 +75,8 @@ final class InvitationController extends Controller
                 ],
             ]);
         }
+
+        GuestBrand::name($request, $redemption->tenantId);
 
         // §8 (step 13): the screen doubles as profile completion, so the form
         // prefills what the admin already entered — completion, not a blank

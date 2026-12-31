@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Settings;
 
+use App\Domain\Branding\ThemeStore;
 use App\Domain\Modules\ModuleGate;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +15,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class StartList
 {
-    public function __construct(private readonly SettingsPage $page, private readonly ModuleGate $modules) {}
+    public function __construct(private readonly SettingsPage $page, private readonly ModuleGate $modules, private readonly ThemeStore $themes) {}
 
     /** @return list<array{key: string, label: string, done: bool, href: ?string}>|null null when nothing is left to do */
     public function for(User $user): ?array
@@ -26,7 +27,7 @@ final class StartList
             $steps['bot'] = [DB::table('telegram_bots')->where('status', 'active')->exists(), $this->page->way('telegram.screens.bots', $user)];
         }
         $steps['team'] = [DB::table('users')->whereNotNull('role_id')->whereNull('disabled_at')->count() > 1, $this->page->way('staff.screens.index', $user)];
-        $steps['look'] = [DB::table('theme_versions')->where('kind', '<>', 'seed')->exists(), $this->page->way('branding.page', $user)];
+        $steps['look'] = [$this->themes->live()['version'] > 1, $this->page->way('branding.page', $user)];
 
         $list = [];
         foreach ($steps as $key => [$done, $href]) {

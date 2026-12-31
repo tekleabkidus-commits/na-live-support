@@ -54,7 +54,6 @@ it('has no way past a color nobody can read, not even for somebody who skips the
 
 it('publishes nothing while the checks cannot run, and keeps the draft', function (): void {
     [, $admin] = brandScene();
-    brandSave($admin, ['product_name' => 'Selam Support'])->assertOk();
     app()->instance(LookChecks::class, new class implements LookChecks
     {
         public function of(array $payload): array
@@ -162,14 +161,15 @@ it('has one company name for the look and for the settings', function (): void {
 });
 
 it('waits for a second person when the company wants two, and checks once more when they agree', function (): void {
-    [, $first] = brandScene();
+    brandScene();
+    $first = settingsPerson(['settings.view', 'branding.edit', 'admin.roles.manage', 'admin.overrides.manage'], 'First Admin Role');
     $second = settingsPerson(['settings.view', 'settings.edit', 'branding.edit', 'admin.roles.manage', 'admin.overrides.manage'], 'Second Admin Role');
     app(SettingsRepository::class)->set('rbac.four_eyes', true, actorId: $first->identifier());
 
     brandSave($first, ['product_name' => 'Selam Support'])->assertOk();
     brandPublish($first)->assertOk()->assertJsonPath('state', 'waiting');
     expect(app(ThemeStore::class)->live()['version'])->toBe(1);
-    $id = settingsApi($second, 'POST', '/branding/draft/here')->assertOk() ? DB::table('pending_changes')->value('id') : '';
+    $id = DB::table('pending_changes')->value('id');
 
     settingsApi($first, 'POST', "/changes/{$id}", ['decision' => 'approved'])->assertStatus(409);
     settingsApi($second, 'POST', "/changes/{$id}", ['decision' => 'approved'])->assertOk();

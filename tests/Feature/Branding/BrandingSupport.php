@@ -20,11 +20,18 @@ require_once __DIR__.'/../Settings/SettingsSupport.php';
  */
 function brandScene(): array
 {
-    Storage::fake('brand-test');
-    config(['media.disk' => 'brand-test', 'media.sse' => false]);
+    // Its own folder: test runs beside each other would empty one another's.
+    $disk = brandDisk();
+    Storage::fake($disk);
+    config(['media.disk' => $disk, 'media.sse' => false]);
     brandScanner(ScanVerdict::Clean);
 
     return settingsScene(['settings.view', 'settings.edit', 'branding.edit']);
+}
+
+function brandDisk(): string
+{
+    return 'brand-test-'.config()->string('database.connections.pgsql.database');
 }
 
 function brandScanner(ScanVerdict $verdict): void

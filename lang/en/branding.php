@@ -98,7 +98,7 @@ return [
         'no_version' => 'This version is not there.',
         'already_live' => 'This version is live now.',
         'checks_away' => 'The checks cannot run right now, so nothing is published. Your draft is safe. Try again in a moment.',
-        'checks' => 'Not published: :count things have to be repaired first.',
+        'checks' => 'Not published. Still to repair: :count',
         'slow_down' => 'That was a lot in one minute. Wait a moment and try again.',
         'asset_lost' => 'The file did not arrive. Try again. A file over 2 MB is not taken.',
         'asset_size' => ':file is :size. The limit is :limit. Save it again in a smaller size, or send a drawing (SVG).',

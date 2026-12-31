@@ -37,6 +37,9 @@ final class SvgCleaner
      */
     public function clean(string $source): ?array
     {
+        if (trim($source) === '') {
+            return null;
+        }
         $stripped = [];
         // A document type can define entities, and an entity can read a file or grow without end.
         if (preg_match('/<!(DOCTYPE|ENTITY)/i', $source) === 1) {
@@ -87,6 +90,14 @@ final class SvgCleaner
                 $element->removeAttributeNode($attribute);
             }
         }
+        // A link leads somewhere, and what it wraps is still a part of the drawing.
+        while (($link = $this->link($element)) !== null) {
+            $stripped['<a>'] = true;
+            while ($link->firstChild !== null) {
+                $element->insertBefore($link->firstChild, $link);
+            }
+            $element->removeChild($link);
+        }
         foreach (iterator_to_array($element->childNodes) as $child) {
             if (! $child instanceof DOMElement) {
                 continue;
@@ -98,11 +109,22 @@ final class SvgCleaner
                 continue;
             }
             // Editors leave their own notes in a drawing (metadata, namedview): gone without a word about them.
-            if (in_array($name, ['script', 'foreignobject', 'style', 'image', 'a', 'animate', 'set', 'animatetransform', 'animatemotion', 'iframe', 'video', 'audio', 'handler', 'feimage'], true)) {
+            if (in_array($name, ['script', 'foreignobject', 'style', 'image', 'animate', 'set', 'animatetransform', 'animatemotion', 'iframe', 'video', 'audio', 'handler', 'feimage'], true)) {
                 $stripped['<'.$child->localName.'>'] = true;
             }
             $element->removeChild($child);
         }
+    }
+
+    private function link(DOMElement $element): ?DOMElement
+    {
+        foreach ($element->childNodes as $child) {
+            if ($child instanceof DOMElement && strtolower($child->localName ?? '') === 'a') {
+                return $child;
+            }
+        }
+
+        return null;
     }
 
     private static function reachesOut(string $value): bool
