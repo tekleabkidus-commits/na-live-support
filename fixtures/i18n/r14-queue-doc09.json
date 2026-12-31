@@ -1,7 +1,7 @@
 {
   "doc": "Doc09",
   "spec": "R-14 native-review queue — Doc 09's machine-authored Amharic (S09 step 13 join). Destructive tier: kill-switch confirm, guardrail deletion (remove), RG template edit, config rollback — reviewed first and unsoftened. SESSION-F1 [B8] appended the fidelity screens' keys (Persona / Thresholds / Guardrails / Kill switches / Providers / Decisions / Supervisor + Copilot / composer) - machine-authored, flagged.",
-  "count": 623,
+  "count": 624,
   "destructive_count": 26,
   "entries": [
     {
@@ -4362,6 +4362,13 @@
       "key": "ai.unsupported_language.template",
       "am": "ይቅርታ፣ አሁን በእንግሊዝኛ ወይም በአማርኛ ብቻ ልረዳ እችላለሁ። ከቡድናችን አባል ጋር እያገናኘሁዎት ነው።",
       "en": "Sorry, I can only help in English or Amharic right now. I'm connecting you with a member of our team.",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
+    },
+    {
+      "key": "ai.ui.kb_staff_only",
+      "am": "ውስጣዊ · ለደንበኞች አይደለም",
+      "en": "INTERNAL · not for customers",
       "tier": "standard",
       "status": "machine-authored, awaiting native review"
     }
