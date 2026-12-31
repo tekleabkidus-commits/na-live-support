@@ -67,7 +67,7 @@ final class ObjectTimeline
     /**
      * What else the request behind an entry of this object did, as far as this person may see it.
      *
-     * @return array{entries: list<Entry>, hidden: int}
+     * @return array{entries: list<Entry>, hidden: int, more: int}
      */
     public function trace(Reader $reader, string $type, string $id, string $entryId): array
     {
@@ -81,13 +81,14 @@ final class ObjectTimeline
         if ($reader->all) {
             $all = $this->entries->trace($reader, $trace);
 
-            return ['entries' => $this->withoutTechnical($this->presenter->present($all['rows'], $reader), $reader), 'hidden' => $all['hidden']];
+            return ['entries' => $this->withoutTechnical($this->presenter->present($all['rows'], $reader), $reader), 'hidden' => $all['hidden'], 'more' => $all['more']];
         }
+        $where = "{$known} AND {$about} AND a.visibility = 'standard' AND a.correlation_id = ?::uuid";
+        $whereBindings = [...$bindings, ...$aboutBindings, $trace];
         /** @var list<Row> $rows */
-        $rows = DB::select('SELECT '.EntryQuery::columns()." FROM audit_log a WHERE {$known} AND {$about} AND a.visibility = 'standard' AND a.correlation_id = ?::uuid ORDER BY a.occurred_at, a.id LIMIT 100", [...$bindings, ...$aboutBindings, $trace]);
-        $count = DB::scalar("SELECT count(*) FROM audit_log a WHERE {$known} AND a.correlation_id = ?::uuid", [...$bindings, $trace]);
+        $rows = DB::select('SELECT '.EntryQuery::columns()." FROM audit_log a WHERE {$where} ORDER BY a.occurred_at, a.id LIMIT 100", $whereBindings);
 
-        return ['entries' => $this->withoutTechnical($this->presenter->present($rows, $reader), $reader), 'hidden' => max(0, (is_numeric($count) ? (int) $count : 0) - count($rows))];
+        return ['entries' => $this->withoutTechnical($this->presenter->present($rows, $reader), $reader)] + $this->entries->beyond($reader, $trace, $where, $whereBindings, count($rows));
     }
 
     /**

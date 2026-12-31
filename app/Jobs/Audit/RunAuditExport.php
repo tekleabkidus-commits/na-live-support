@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs\Audit;
 
 use App\Domain\Audit\Chain\ChainVerifier;
+use App\Domain\Audit\Chain\MismatchAlarm;
 use App\Domain\Audit\Exports\AuditExportBuilder;
 use App\Domain\Audit\Exports\AuditExports;
 use App\Domain\Audit\Reading\AccessCounter;
@@ -49,17 +50,17 @@ final class RunAuditExport implements ShouldQueue
         $this->onQueue('reports');
     }
 
-    public function handle(ChainVerifier $verifier, AuditExportBuilder $builder, AuditLogger $audit, AccessCounter $counter): void
+    public function handle(ChainVerifier $verifier, AuditExportBuilder $builder, AuditLogger $audit, AccessCounter $counter, MismatchAlarm $alarm): void
     {
         try {
-            $this->build($verifier, $builder, $audit, $counter);
+            $this->build($verifier, $builder, $audit, $counter, $alarm);
         } catch (Throwable $e) {
             $this->withinTenant($this->tenantId, fn () => DB::table('audit_exports')->where('id', $this->exportId)->where('status', 'running')->update(['status' => 'queued']));
             throw $e; // the queue tries again
         }
     }
 
-    private function build(ChainVerifier $verifier, AuditExportBuilder $builder, AuditLogger $audit, AccessCounter $counter): void
+    private function build(ChainVerifier $verifier, AuditExportBuilder $builder, AuditLogger $audit, AccessCounter $counter, MismatchAlarm $alarm): void
     {
         /** @var object{requested_by: string, requested_by_label: string, source: string, formats: string, params: string, with_verification: bool, first_day: string|null, last_day: string|null, language: string, stamp: string}|null $export */
         $export = $this->withinTenant($this->tenantId, function (): ?object {
@@ -84,14 +85,19 @@ final class RunAuditExport implements ShouldQueue
         $filters = $params['filters'];
 
         // The check reads as the platform and must therefore run before a company is bound.
-        $verification = null;
+        $verification = $unchecked = null;
         if ($export->with_verification) {
             $to = min($filters['to'] ?? '9999', (string) $export->last_day);
-            $from = max($filters['from'] ?? '', (string) $export->first_day, CarbonImmutable::parse($to, 'UTC')->subDays(self::MAX_DAYS - 1)->toDateString());
+            $asked = max($filters['from'] ?? '', (string) $export->first_day);
+            $from = max($asked, CarbonImmutable::parse($to, 'UTC')->subDays(self::MAX_DAYS - 1)->toDateString());
             $verification = $from <= $to ? $verifier->verify($this->tenantId, $from, $to, 'export') : null;
+            if ($verification !== null) {
+                $alarm->raiseIfBroken($verification);
+                $unchecked = $from > $asked ? ['from' => $asked, 'before' => $from] : null;
+            }
         }
 
-        $this->withinTenant($this->tenantId, function () use ($export, $params, $filters, $verification, $builder, $audit, $counter): void {
+        $this->withinTenant($this->tenantId, function () use ($export, $params, $filters, $verification, $unchecked, $builder, $audit, $counter): void {
             $user = User::query()->find($export->requested_by);
             $reader = $user instanceof User ? Reader::of($user) : null;
             if ($user === null || $reader === null || ! $reader->export || ! $reader->all || $user->getAttribute('disabled_at') !== null) {
@@ -105,7 +111,8 @@ final class RunAuditExport implements ShouldQueue
                 $watermark = (string) __('audit.export.watermark', ['name' => $export->requested_by_label, 'at' => $export->stamp, 'id' => $this->exportId]);
                 $about = ['export_id' => $this->exportId, 'source' => $export->source, 'requested_by' => $export->requested_by_label, 'made_at' => $export->stamp]
                     + (isset($params['investigation']) ? ['investigation' => $params['investigation']['name']] : [])
-                    + ($verification === null ? [] : ['chain' => $verification['status']]);
+                    + ($verification === null ? [] : ['chain' => $verification['status']])
+                    + ($unchecked === null ? [] : ['days_not_checked' => $unchecked]);
                 /** @var list<string> $formats */
                 $formats = json_decode($export->formats, true);
                 $built = $builder->build($reader, $filters, $formats, $verification, $about, $watermark, App::getLocale(), $export->source !== 'verification');
@@ -123,7 +130,7 @@ final class RunAuditExport implements ShouldQueue
                 $audit->record('audit.exported', 'audit_export', $this->exportId, AuditActor::Staff, [
                     'export_id' => $this->exportId, 'source' => $export->source, 'params' => $params, 'entry_count' => $built['entries'], 'manifest_sha256' => $built['manifest_sha256'],
                 ], actorId: $export->requested_by);
-                $counter->count($export->requested_by, $built['entries'], null);
+                $counter->count($export->requested_by, $built['high'], null);
             });
         });
     }

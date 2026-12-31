@@ -68,15 +68,21 @@ final class AuditOrigin
         }
     }
 
-    /** @return array{0: string|null, 1: string|null} IP and browser of the request, both null outside one */
+    /**
+     * IP and browser of a member of staff. Both are null outside a request, and in one that a
+     * customer or a channel made: an entry can never be changed, so a customer's address must not
+     * get into it, whoever is named as the actor.
+     *
+     * @return array{0: string|null, 1: string|null}
+     */
     public static function client(): array
     {
         $request = request();
-        if (self::inJob() || $request->route() === null) {
+        if (self::inJob() || $request->route() === null || $request->is('api/widget/*', 'api/webhooks/*', 'w/*')) {
             return [null, null];
         }
         $agent = $request->userAgent();
 
-        return [$request->ip(), $agent === null ? null : Str::limit($agent, 500, '')];
+        return [$request->ip(), $agent === null ? null : Str::limit(mb_scrub($agent, 'UTF-8'), 500, '')];
     }
 }

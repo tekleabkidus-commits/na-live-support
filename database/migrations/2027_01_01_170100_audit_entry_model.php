@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Domain\Audit\Registry\AuditMatrix;
+use App\Support\Tenancy\PlatformActor;
+use App\Support\Tenancy\PlatformConnection;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
@@ -11,10 +14,13 @@ use Illuminate\Support\Facades\DB;
  *
  * The audit entry as Doc 17 FR-01 describes it, in monthly partitions (T-01).
  *
- * NO ROW IS COPIED OR REWRITTEN. The table that exists becomes the first partition ("everything
+ * NO ENTRY IS COPIED, AND NOTHING THAT AN ENTRY SAYS IS CHANGED. The table that exists becomes the first partition ("everything
  * until the end of this month") under a new parent with the same name, so every reader and writer
  * of `audit_log` goes on as before. The new columns are nullable or have a constant default, which
- * Postgres adds without touching the rows.
+ * Postgres adds without touching the rows. Two of them are then filled for the entries that exist,
+ * before the chain begins: the class of the action, or an old high-visibility entry would be open
+ * to everybody, and the related objects, or a legal hold on a customer would not cover what
+ * happened to that customer before today.
  *
  * WHO MAY DO WHAT. The application role inserts and reads, and it cannot name the two time columns:
  * the time of an entry is the database's. UPDATE, DELETE and TRUNCATE are gone for the platform
@@ -30,6 +36,9 @@ return new class extends Migration
 
     public function up(): void
     {
+        // Read before the table is locked by this transaction: the platform's connection is another one.
+        /** @var list<string> $tenants */
+        $tenants = PlatformConnection::run(PlatformActor::AuditChain, 'Doc 17: classify the audit entries that exist', static fn (): array => DB::connection(PlatformConnection::NAME)->table('tenants')->pluck('id')->all());
         DB::statement(<<<'SQL'
             ALTER TABLE audit_log
                 ADD COLUMN module varchar(48),
@@ -47,6 +56,10 @@ return new class extends Migration
                 ADD COLUMN corrects uuid,
                 ADD COLUMN schema_violation boolean NOT NULL DEFAULT false
             SQL);
+        foreach ($tenants as $tenantId) {
+            $this->classify($tenantId);
+        }
+
         // Whole seconds were rounded, also up: an entry could stand in the future, or in tomorrow's
         // seal. More precision does not rewrite the table.
         DB::statement('ALTER TABLE audit_log ALTER COLUMN occurred_at TYPE timestamptz, ALTER COLUMN created_at TYPE timestamptz');
@@ -113,6 +126,38 @@ return new class extends Migration
         DB::statement('GRANT SELECT, INSERT ON audit_log TO platform_admin');
     }
 
+    /** The class and the related objects of the entries that exist, from the same registry as for new ones. */
+    private function classify(string $tenantId): void
+    {
+        DB::statement("SELECT set_config('app.tenant_id', ?, true)", [$tenantId]);
+        /** @var list<object{action_key: string, setting: string|null, from_rg: bool}> $kinds */
+        $kinds = DB::select("
+            SELECT DISTINCT action_key, CASE WHEN action_key = 'tenant.setting_changed' THEN payload->>'key' END AS setting, coalesce(payload->>'from_queue_is_rg' = 'true', false) AS from_rg
+            FROM audit_log WHERE tenant_id = ?", [$tenantId]);
+        foreach ($kinds as $kind) {
+            if (AuditMatrix::visibility($kind->action_key, ['key' => $kind->setting, 'from_queue_is_rg' => $kind->from_rg]) === AuditMatrix::HIGH) {
+                DB::update("
+                    UPDATE audit_log SET visibility = 'high'
+                    WHERE tenant_id = ? AND action_key = ? AND (?::text IS NULL OR payload->>'key' = ?) AND coalesce(payload->>'from_queue_is_rg' = 'true', false) = ?::boolean",
+                    [$tenantId, $kind->action_key, $kind->setting, $kind->setting, $kind->from_rg ? 'true' : 'false']);
+            }
+        }
+
+        $fields = AuditMatrix::objectFields();
+        $rows = implode(',', array_fill(0, count($fields), '(?::text, ?::text)'));
+        $pairs = [];
+        foreach ($fields as $field => $type) {
+            array_push($pairs, $field, $type);
+        }
+        DB::update("
+            UPDATE audit_log a SET secondary_objects = named.objects
+            FROM (SELECT e.id, jsonb_agg(DISTINCT jsonb_build_object('type', f.type, 'id', p.value)) AS objects
+                  FROM audit_log e CROSS JOIN LATERAL jsonb_each_text(e.payload) p JOIN (VALUES {$rows}) AS f (field, type) ON f.field = p.key
+                  WHERE e.tenant_id = ? AND p.value ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' AND NOT (f.type = e.entity AND p.value = coalesce(e.entity_id::text, ''))
+                  GROUP BY e.id) named
+            WHERE a.id = named.id", [...$pairs, $tenantId]);
+    }
+
     private function protect(string $table): void
     {
         DB::statement("ALTER TABLE {$table} ENABLE ROW LEVEL SECURITY");
@@ -129,7 +174,6 @@ return new class extends Migration
         DB::statement("GRANT SELECT ON {$partition} TO app, platform_admin");
     }
 
-    /** Nothing: a schema of the audit log is only ever rolled forward (FR-11). */
     /** Forward only: this moved the log into partitions and gave it a chain; undoing that would lose entries. */
     public function down(): void {}
 };

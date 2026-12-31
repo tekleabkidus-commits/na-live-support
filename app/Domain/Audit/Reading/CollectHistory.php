@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Domain\Audit\Reading;
 
-use App\Domain\Audit\Registry\AuditMatrix;
 use App\Domain\Privacy\SubjectExport\Subject;
 use App\Domain\Privacy\SubjectExport\SubjectCollector;
 use Illuminate\Database\Query\Builder;
@@ -35,6 +34,8 @@ final class CollectHistory implements SubjectCollector
     {
         /** @var array<string, string> $phrases */
         $phrases = (array) __('audit_actions');
+        [$absence, $absent] = Absence::sql();
+        /** @var literal-string $absence its parts are constants; what varies is bound */
         /** @var iterable<object{action_key: string, actor_type: string, supervisor: bool|null, at: string}> $rows */
         $rows = DB::table('audit_log AS a')->leftJoin('users AS u', 'u.id', '=', 'a.actor_id')->leftJoin('roles AS r', 'r.id', '=', 'u.role_id')
             ->where(static function (Builder $q) use ($subject): void {
@@ -43,7 +44,7 @@ final class CollectHistory implements SubjectCollector
                     $q->orWhereRaw('a.secondary_objects @> ?::jsonb', [json_encode([['type' => 'customer', 'id' => $id]], JSON_THROW_ON_ERROR)]);
                 }
             })
-            ->when(! $subject->rg, static fn (Builder $q) => $q->whereNotIn('a.action_key', AuditMatrix::absentKeys()))
+            ->when(! $subject->rg, static fn (Builder $q) => $q->whereRaw($absence, $absent))
             ->orderBy('a.occurred_at')->orderBy('a.id')->select(['a.action_key', 'a.actor_type', DB::raw('(r.is_system AND r.name IN ('.implode(',', array_fill(0, count(self::SUPERVISORS), '?')).')) AS supervisor'), DB::raw('a.occurred_at::text AS at')])
             ->addBinding(self::SUPERVISORS, 'select')->cursor();
         foreach ($rows as $row) {

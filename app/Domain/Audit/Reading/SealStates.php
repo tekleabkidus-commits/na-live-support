@@ -54,11 +54,11 @@ final class SealStates
     {
         /** @var list<object{day: string, position: int|null, kind: string, found_at: string}> $rows */
         $rows = DB::select("
-            SELECT DISTINCT ON (v.break_day) v.break_day::text AS day, v.break_position AS position, v.break_kind AS kind, to_char(v.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS found_at
-            FROM audit_verifications v
+            SELECT DISTINCT ON (b.day) b.day, (b.break->>'position')::int AS position, b.break->>'kind' AS kind, to_char(v.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS found_at
+            FROM audit_verifications v CROSS JOIN LATERAL jsonb_each(v.report->'breaks') AS b (day, break)
             WHERE v.status = 'mismatch' AND NOT EXISTS (
-                SELECT 1 FROM audit_verifications later WHERE later.tenant_id = v.tenant_id AND later.checked_at > v.checked_at AND later.report->'days'->>(v.break_day::text) = 'ok')
-            ORDER BY v.break_day DESC, v.checked_at DESC LIMIT 50");
+                SELECT 1 FROM audit_verifications later WHERE later.tenant_id = v.tenant_id AND later.checked_at > v.checked_at AND later.report->'days'->>b.day = 'ok')
+            ORDER BY b.day DESC, v.checked_at DESC LIMIT 50");
 
         return array_map(static fn (object $r): array => ['day' => $r->day, 'position' => $r->position, 'kind' => $r->kind, 'found_at' => $r->found_at], $rows);
     }

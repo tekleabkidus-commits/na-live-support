@@ -41,6 +41,11 @@ use RuntimeException;
  *     be trusted to see another tenant's referencing rows. We never rely on
  *     it: by the time we detach, the truth is already clean.
  *  4. set_config → DETACH → DROP on the migrator connection.
+ *     Steps 1 to 4 stand under a lock on the legal holds (Doc 17 EC-03): a hold that was made a
+ *     moment before is seen, and one that is being made waits until the month is done. A mark that
+ *     was set on a conversation meanwhile is asked for once more right before the drop.
+ *  4b. The files go LAST, after the drop has committed: a file cannot be brought back when a
+ *     later step fails.
  *  5. Per affected tenant: `retention.completed` with counts + audit entry.
  *
  * The 13-month boundary rule matches events (NFR-07): STRICTLY older than the
@@ -48,6 +53,8 @@ use RuntimeException;
  */
 final class MessagesRetention
 {
+    private const OWNER = 'pgsql_migrator';
+
     public function __construct(
         private readonly MessagePartitions $partitions,
         private readonly SettingsRegistry $registry,
@@ -84,7 +91,14 @@ final class MessagesRetention
                 continue; // strictly older drops; the boundary month survives
             }
 
-            [$held, $removed, $tenantCounts] = $this->copyOutAndClean($partition);
+            [$held, $removed, $tenantCounts, $files] = DB::connection(self::OWNER)->transaction(function () use ($partition): array {
+                DB::connection(self::OWNER)->statement('LOCK TABLE audit_holds IN SHARE MODE');
+                $done = $this->copyOutAndClean($partition);
+                $this->dropPartition($partition);
+
+                return $done;
+            });
+            $this->deleteMediaObjects($files);
 
             $totalHeld += $held;
             $totalRemoved += $removed;
@@ -94,7 +108,6 @@ final class MessagesRetention
                 $perTenant[$tenantId]['removed'] = ($perTenant[$tenantId]['removed'] ?? 0) + $counts['removed'];
             }
 
-            $this->dropPartition($partition, $month);
             $dropped[] = $partition;
         }
 
@@ -130,7 +143,7 @@ final class MessagesRetention
     }
 
     /**
-     * @return array{0: int, 1: int, 2: array<string, array{held: int, removed: int}>}
+     * @return array{0: int, 1: int, 2: array<string, array{held: int, removed: int}>, 3: list<object{media: string}>}
      */
     private function copyOutAndClean(string $partition): array
     {
@@ -165,7 +178,7 @@ final class MessagesRetention
                     ON CONFLICT (id) DO NOTHING
                     SQL);
 
-                // Unheld rows' media objects leave the store.
+                // Unheld rows' media objects leave the store, once the month is gone.
                 /** @var list<object{media: string}> $unheldMedia */
                 $unheldMedia = $platform->select(<<<SQL
                     SELECT m.media::text AS media
@@ -173,8 +186,6 @@ final class MessagesRetention
                     JOIN conversations c ON c.id = m.conversation_id
                     WHERE NOT {$held} AND m.media::text <> '[]'
                     SQL);
-
-                $this->deleteMediaObjects($unheldMedia);
 
                 /** @var list<object{tenant_id: string, held: int|string, removed: int|string}> $counts */
                 $counts = $platform->select(<<<SQL
@@ -205,7 +216,13 @@ final class MessagesRetention
                     WHERE r.message_id = m.id
                     SQL);
 
-                return [$heldRows, $removed, $perTenant];
+                // Marked as held since the copy? Then this month waits for the next run.
+                $late = $platform->scalar("SELECT count(*) FROM {$partition} m JOIN conversations c ON c.id = m.conversation_id WHERE {$held} AND NOT EXISTS (SELECT 1 FROM legal_hold_messages k WHERE k.id = m.id)");
+                if ($late !== 0) {
+                    throw new RuntimeException('a legal hold was set while '.$partition.' was being cleaned; nothing was dropped.');
+                }
+
+                return [$heldRows, $removed, $perTenant, $unheldMedia];
             },
         );
     }
@@ -239,11 +256,11 @@ final class MessagesRetention
         }
     }
 
-    private function dropPartition(string $partition, CarbonImmutable $month): void
+    private function dropPartition(string $partition): void
     {
-        $migrator = DB::connection('pgsql_migrator');
+        $migrator = DB::connection(self::OWNER);
 
-        $migrator->statement("SELECT set_config('app.tenant_id', '00000000-0000-0000-0000-000000000000', false)");
+        $migrator->statement("SELECT set_config('app.tenant_id', '00000000-0000-0000-0000-000000000000', true)");
         $migrator->statement(sprintf('ALTER TABLE messages DETACH PARTITION %s', $partition));
         $migrator->statement(sprintf('DROP TABLE %s', $partition));
     }

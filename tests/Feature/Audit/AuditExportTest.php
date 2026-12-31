@@ -149,6 +149,38 @@ it('SS-01/FR-13: an export with the integrity report carries a signature that an
     }
 });
 
+it('FR-12/FR-06: an export that finds a broken day raises the alarm, says which days it did not check, and counts only the sensitive entries as read', function (): void {
+    $tenant = auditCompany('2025-01-10');
+    try {
+        auditDays($tenant, ['2025-01-10' => 2, '2026-11-18' => 3]);
+        auditDays($tenant, ['2026-11-19' => 1], 'rbac.role.updated', 'high');
+        advanceChain($tenant);
+        tamper($tenant, "UPDATE audit_log SET entity = 'nobody' WHERE occurred_at < '2025-02-01'");
+        $export = static function (array $filters) use ($tenant): string {
+            $id = asTenant($tenant, function () use ($tenant, $filters): string {
+                Queue::fake();
+                activateTenant($tenant);
+                [, $officer] = auditReader(['audit.view', 'audit.export'], 'Hana '.Illuminate\Support\Str::random(5), $tenant);
+                $id = auditDoor($tenant, $officer, 'POST', 'audit/exports', ['source' => 'filters', 'formats' => ['pdf'], 'filters' => $filters, 'with_verification' => true])->assertStatus(202)->json('id');
+                commitFixtures();
+
+                return $id;
+            });
+            asPlatformWorker(static fn () => app()->call([new RunAuditExport($tenant->identifier(), $id), 'handle']));
+
+            return $id;
+        };
+        $files = exportFiles($tenant, $export(['from' => '2025-01-10', 'to' => '2026-11-19', 'actor_type' => 'system']));
+        expect(json_decode($files['parameters.json'], true)['days_not_checked'])->toBe(['from' => '2025-01-10', 'before' => '2025-10-16'])->and($files['report.html'])->toContain('Not checked in this report')
+            ->and(auditRows($tenant, 'audit_access_counts')->pluck('high_entries')->all())->toBe([1])
+            ->and(auditRows($tenant, 'audit_log')->where('action_key', 'audit.verify.mismatch')->count())->toBe(0);
+        $export(['from' => '2025-01-10', 'to' => '2025-01-11']);
+        expect(auditRows($tenant, 'audit_log')->where('action_key', 'audit.verify.mismatch')->count())->toBe(1);
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+});
+
 it('FS: a build that breaks tries again and ends with a reference, never with half a package; a second worker stays out', function (): void {
     [$tenant, $officer] = auditReader(['audit.view', 'audit.export']);
     Queue::fake();

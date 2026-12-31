@@ -124,7 +124,8 @@ it('FR-10: each kind of hold covers what it says, a period narrows it, and the p
     App\Support\Audit\AuditOrigin::actingFor($sara->identifier(), null, fn () => auditEntry());
     $today = now('UTC')->toDateString();
     $service = app(HoldService::class);
-    $count = fn (array $scope): int => $service->preview($scope, exact: true)['count'];
+    $reader = App\Domain\Audit\Reading\Reader::of($sara);
+    $count = fn (array $scope): int => $service->preview($reader, $scope, exact: true)['count'];
 
     expect($count(['scope' => 'tenant']))->toBe(4)->and($count(['scope' => 'actor', 'actor_id' => $sara->identifier()]))->toBe(2)
         ->and($count(['scope' => 'object', 'object_type' => 'ticket', 'object_id' => $ticket]))->toBe(2)
@@ -166,13 +167,13 @@ it('Doc 04 EC-09: a hold on a customer, a ticket or the company also keeps their
     }
 });
 
-it('D-11: both deletions are off; by hand audit:retention only counts, and the message run can be looked at first', function (): void {
+it('D-11: both deletions are off, and by hand they only count, unless somebody says --force', function (): void {
     foreach (['audit:retention', 'messages:retention'] as $command) {
         $event = collect(app(Illuminate\Console\Scheduling\Schedule::class)->events())->first(fn ($e): bool => str_contains((string) $e->command, $command));
         expect($event)->not->toBeNull()->and($event->filtersPass(app()))->toBeFalse("{$command} must not run before the owner says so");
     }
     expect(runScheduledCommand('audit:retention'))->toBe(0)->and(Artisan::output())->toContain('switched off')->toContain('nothing deleted')
-        ->and(runScheduledCommand('messages:retention', ['--dry-run' => true]))->toBe(0)->and(Artisan::output())->toContain('nothing deleted')
+        ->and(runScheduledCommand('messages:retention'))->toBe(0)->and(Artisan::output())->toContain('switched off')->toContain('nothing deleted')
         ->and(app(MessagesRetention::class)->preview(CarbonImmutable::now('UTC')))->toBe([]);
 });
 

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Audit\Holds;
 
+use App\Domain\Audit\Reading\EntryQuery;
+use App\Domain\Audit\Reading\Reader;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -23,7 +25,7 @@ final class HoldService
     /** A count above this comes from the planner's estimate first (Doc 17 section 12: at most 2 s). */
     private const EXACT_UP_TO = 200_000;
 
-    public function __construct(private readonly TenantContext $context, private readonly AuditLogger $audit) {}
+    public function __construct(private readonly TenantContext $context, private readonly AuditLogger $audit, private readonly EntryQuery $entries) {}
 
     /** @param Scope $scope */
     public function create(User $by, array $scope, string $reason): string
@@ -61,15 +63,19 @@ final class HoldService
     }
 
     /**
-     * How many entries a hold covers. A very wide one gets the planner's estimate, marked as one;
+     * How many entries a hold covers, of those that this person may know of: a number that counts
+     * the others would give them away. A very wide one gets the planner's estimate, marked as one;
      * the exact number is counted when the hold is confirmed (`$exact`).
      *
      * @param  Scope  $scope
      * @return array{count: int, exact: bool}
      */
-    public function preview(array $scope, bool $exact = false): array
+    public function preview(Reader $reader, array $scope, bool $exact = false): array
     {
-        [$where, $bindings] = $this->where($scope);
+        [$known, $bindings] = $this->entries->known($reader);
+        [$where, $more] = $this->where($scope);
+        $where = "{$known} AND {$where}";
+        array_push($bindings, ...$more);
         if (! $exact) {
             $plan = DB::scalar("EXPLAIN (FORMAT JSON) SELECT 1 FROM audit_log a WHERE {$where}", $bindings);
             $rows = is_string($plan) ? data_get(json_decode($plan, true), '0.Plan.Plan Rows', 0) : 0;
@@ -88,8 +94,8 @@ final class HoldService
      */
     private function where(array $scope): array
     {
-        $where = ['a.tenant_id = ?'];
-        $bindings = [$this->context->tenantId()];
+        $where = ['TRUE'];
+        $bindings = [];
         if (is_string($scope['starts_on'] ?? null)) {
             $where[] = "a.occurred_at >= ?::date::timestamp AT TIME ZONE 'UTC'";
             $bindings[] = $scope['starts_on'];

@@ -36,18 +36,19 @@ final class AuditExportBuilder
      * @param  list<string>  $formats
      * @param  Report|null  $verification
      * @param  array<string, mixed>  $about
-     * @return array{path: string, manifest: array<string, mixed>, manifest_sha256: string, entries: int}
+     * @return array{path: string, manifest: array<string, mixed>, manifest_sha256: string, entries: int, high: int}
      */
     public function build(Reader $reader, array $filters, array $formats, ?array $verification, array $about, string $watermark, string $language, bool $entries = true): array
     {
         $package = new SealedPackage($watermark);
-        $total = 0;
+        $total = $high = 0;
         $first = [];
-        $walk = function () use ($entries, $reader, $filters, &$total, &$first): Generator {
+        $walk = function () use ($entries, $reader, $filters, &$total, &$high, &$first): Generator {
             foreach ($entries ? $this->entries($reader, $filters) : [] as $entry) {
                 if ($total++ < self::PDF_ENTRIES) {
                     $first[] = $entry;
                 }
+                $high += $entry['high'] ? 1 : 0;
                 yield $entry;
             }
         };
@@ -81,7 +82,7 @@ final class AuditExportBuilder
             $package->addJson('verification.json', ReportSigner::sign($verification));
         }
 
-        return $package->build($about) + ['entries' => $total];
+        return $package->build($about) + ['entries' => $total, 'high' => $high];
     }
 
     /**
@@ -116,6 +117,11 @@ final class AuditExportBuilder
 
         if ($verification !== null) {
             $html .= '<h2>'.e((string) __('audit.export.verification')).'</h2>'.self::verification($verification);
+            /** @var array{from: string, before: string}|null $unchecked */
+            $unchecked = $about['days_not_checked'] ?? null;
+            if ($unchecked !== null) {
+                $html .= '<p><strong>'.e((string) __('audit.verification.not_checked', $unchecked)).'</strong></p>';
+            }
         }
         if ($withEntries) {
             $html .= '<h2>'.e((string) __('audit.export.entries', ['count' => $total])).'</h2>';

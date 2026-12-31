@@ -61,7 +61,7 @@ final class ChainVerifier
                     'days_checked' => count($results), 'entries_checked' => $report['entries_checked'],
                     'break_day' => $first['day'] ?? null, 'break_position' => $first['break']['position'] ?? null,
                     'break_audit_id' => $first['break']['audit_id'] ?? null, 'break_kind' => $first['break']['kind'] ?? null,
-                    'report' => json_encode(['days' => array_column($results, 'status', 'day')], JSON_THROW_ON_ERROR),
+                    'report' => json_encode(['days' => array_column($results, 'status', 'day'), 'breaks' => (object) array_column($broken, 'break', 'day')], JSON_THROW_ON_ERROR),
                 ]);
 
                 return $report;

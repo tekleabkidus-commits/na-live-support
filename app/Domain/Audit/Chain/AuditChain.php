@@ -10,7 +10,6 @@ use App\Support\Tenancy\PlatformConnection;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -29,7 +28,7 @@ final class AuditChain
 {
     private const LOCKS = 0x61756463; // "audc"
 
-    public function __construct(private readonly EventPublisher $events) {}
+    public function __construct(private readonly EventPublisher $events, private readonly MismatchAlarm $alarm) {}
 
     /**
      * Link everything that waits, then seal every closed day.
@@ -40,10 +39,13 @@ final class AuditChain
     {
         $today = ($now ?? CarbonImmutable::now('UTC'))->utc()->startOfDay();
 
-        return PlatformConnection::run(PlatformActor::AuditChain, 'link and seal the audit log', function () use ($tenantId, $today): array {
+        $lost = [];
+        $done = PlatformConnection::run(PlatformActor::AuditChain, 'link and seal the audit log', function () use ($tenantId, $today, &$lost): array {
             $linked = 0;
+            $first = true;
             do {
-                $step = $this->step($tenantId);
+                $step = $this->step($tenantId, $first, $lost);
+                $first = false;
                 if ($step === null) {
                     return ['linked' => $linked, 'sealed' => 0, 'busy' => true];
                 }
@@ -54,14 +56,21 @@ final class AuditChain
 
             return ['linked' => $linked, 'sealed' => $sealed ?? 0, 'busy' => $sealed === null];
         });
+        $this->alarm->raiseForLost($tenantId, $lost);
+
+        return $done;
     }
 
-    /** Link one batch; null when another run has the lane. */
-    private function step(string $tenantId): ?int
+    /**
+     * Link one batch; null when another run has the lane.
+     *
+     * @param  list<array{day: string, audit_id: string}>  $lost
+     */
+    private function step(string $tenantId, bool $first, array &$lost): ?int
     {
-        return $this->alone($tenantId, function (Connection $db) use ($tenantId): int {
+        return $this->alone($tenantId, function (Connection $db) use ($tenantId, $first, &$lost): int {
             $lastSealed = $db->scalar('SELECT max(day)::text FROM audit_day_seals WHERE tenant_id = ?', [$tenantId]);
-            if ($lastSealed === null) {
+            if ($lastSealed === null && $first) { // it compares the whole log, so once a run
                 $this->adopt($db, $tenantId);
             }
 
@@ -79,23 +88,22 @@ final class AuditChain
             $links = [];
             $days = [];
             foreach ($waiting as $entry) {
-                if ($entry->id === null) {
-                    // Only the owner of the tables can remove an entry before it was linked.
-                    Log::critical('an audit entry disappeared before it was linked', ['metric' => 'audit.entry_lost', 'tenant_id' => $tenantId, 'audit_id' => $entry->audit_id]);
-
-                    continue;
-                }
                 $day = is_string($lastSealed) && $entry->utc_day <= $lastSealed
                     ? CarbonImmutable::parse($lastSealed, 'UTC')->addDay()->toDateString()
                     : $entry->utc_day;
                 $days[$day] ??= $this->dayState($db, $tenantId, $day);
                 $state = &$days[$day];
 
-                $entryHash = Canonicalizer::entryHash($entry, $state['version']);
+                if ($entry->id === null) {
+                    // Gone before it was linked. Its place in the chain stays, with nothing behind
+                    // it: from now on every check of this day says that an entry is missing.
+                    $lost[] = ['day' => $day, 'audit_id' => $entry->audit_id];
+                }
+                $entryHash = $entry->id === null ? hash('sha256', 'lost|'.$entry->audit_id) : Canonicalizer::entryHash($entry, $state['version']);
                 $state['hash'] = Canonicalizer::link($state['hash'], $entryHash);
                 $nextEntryHash = null;
                 if ($state['next'] !== null) {
-                    $nextEntryHash = Canonicalizer::entryHash($entry, $state['next']);
+                    $nextEntryHash = $entry->id === null ? $entryHash : Canonicalizer::entryHash($entry, $state['next']);
                     $state['next_hash'] = Canonicalizer::link((string) $state['next_hash'], $nextEntryHash);
                 }
                 $state['position']++;

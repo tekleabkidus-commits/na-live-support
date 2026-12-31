@@ -152,6 +152,55 @@ it('FR-06/BR-03 (Doc 08): an entry about responsible gaming is not there at all 
         ->and(json_encode(auditPage($tenant, $both, 'audit/log')['modules']))->toContain('rg_flag');
 });
 
+it('BR-03 (Doc 08): an ordinary action whose entry says "responsible gaming" is absent too, in the log, in counts, in a history, in holds and in exports', function (): void {
+    [$tenant, $reader] = auditReader(['audit.view', 'audit.export', 'tickets.view']);
+    [, $both] = auditReader(['audit.view', 'audit.export', 'customers.rg_flag.view'], 'Compliance', $tenant);
+    $ticket = (string) Str::uuid7();
+    departmentFixture('Fixture Care');
+    $queue = (string) DB::table('queues')->value('id');
+    DB::table('queues')->where('id', $queue)->update(['is_rg' => true]);
+    auditEntry('routing.engine_error_parked', ['ticket_id' => $ticket, 'rg_held' => true, 'rg_check_failed' => false], entityId: $ticket);
+    auditEntry('routing.engine_error_parked', ['ticket_id' => $ticket, 'rg_held' => false, 'rg_check_failed' => false], entityId: $ticket);
+    auditEntry('routing.manual_reassign', ['ticket_id' => $ticket, 'from_queue_is_rg' => true], entityId: $ticket);
+    auditEntry('routing.starvation_boosted', ['ticket_id' => $ticket, 'queue_id' => $queue], entityId: $ticket);
+
+    expect(auditKeys($tenant, $reader, 'object='.$ticket))->toBe(['routing.engine_error_parked'])->and(auditKeys($tenant, $both, 'object='.$ticket))->toHaveCount(4)
+        ->and(auditDoor($tenant, $reader, 'GET', 'audit/entries?object='.$ticket)->getContent())->not->toContain('rg_')
+        ->and(auditDoor($tenant, $both, 'GET', 'audit/entries?object='.$ticket)->getContent())->toContain('rg_held');
+    // The number that a hold covers does not tell of the others either.
+    $covers = static fn (User $who): int => auditDoor($tenant, $who, 'GET', "audit/holds/preview?scope=object&object_type=ticket&object_id={$ticket}")->assertOk()->json('count');
+    expect($covers($reader))->toBe(1)->and($covers($both))->toBe(4);
+    // Nor does what a colleague asked: a shared question, an export, and the entry of that export.
+    $filters = ['actions' => ['customer.rg_flag.set'], 'object' => $ticket];
+    $question = app(App\Domain\Audit\Investigations\Investigations::class)->save(App\Domain\Audit\Reading\Reader::of($both), 'Flags fixture', $filters, true);
+    auditDoor($tenant, $both, 'POST', 'audit/exports', ['source' => 'filters', 'formats' => ['csv'], 'filters' => $filters])->assertStatus(202);
+    expect(auditDoor($tenant, $reader, 'GET', 'audit/investigations')->getContent())->not->toContain('Flags fixture')
+        ->and(auditDoor($tenant, $both, 'GET', 'audit/investigations')->getContent())->toContain('Flags fixture');
+    expect(fn () => app(App\Domain\Audit\Investigations\Investigations::class)->open(App\Domain\Audit\Reading\Reader::of($reader), $question))->toThrow(Illuminate\Database\Eloquent\ModelNotFoundException::class);
+    $export = auditDoor($tenant, $reader, 'GET', 'audit/exports/list')->assertOk()->json('items.0');
+    expect($export['params'])->toBeNull()->and($export['entry_count'])->toBeNull()
+        ->and(auditDoor($tenant, $both, 'GET', 'audit/exports/list')->json('items.0.params.filters.actions'))->toBe(['customer.rg_flag.set'])
+        ->and(auditDoor($tenant, $reader, 'GET', 'audit/entries?actions[]=audit.exported&actions[]=audit.export_requested')->getContent())->toContain('audit.exported')->not->toContain('rg_flag')->not->toContain('entry_count');
+});
+
+it('SEC-06: a long trace says what is hidden and what is only cut off', function (): void {
+    [$tenant, $reader] = auditReader();
+    bindTenant($tenant);
+    $trace = auditEntry()->correlation_id;
+    DB::connection()->insert('INSERT INTO audit_log (id, tenant_id, action_key, entity, actor_type, payload, correlation_id) SELECT gen_random_uuid(), tenant_id, action_key, entity, actor_type, payload, correlation_id FROM audit_log CROSS JOIN generate_series(1, 520) WHERE correlation_id = ?', [$trace]);
+    $answer = auditDoor($tenant, $reader, 'GET', 'audit/traces/'.$trace);
+    expect($answer->json('entries'))->toHaveCount(500)->and($answer->json('hidden'))->toBe(0)->and($answer->json('more'))->toBe(21);
+});
+
+it('FR-07: the mark for the next page does not tell when a hidden entry was made', function (): void {
+    [$tenant, $reader] = auditReader();
+    auditEntry();
+    auditEntry();
+    $next = auditDoor($tenant, $reader, 'GET', 'audit/entries?limit=1')->json('next') ?? App\Domain\Audit\Reading\EntryQuery::encode('2026-01-02T03:04:05.000001Z', (string) Str::uuid7());
+    expect((string) base64_decode(strtr($next, '-_', '+/')))->not->toMatch('/20\d\d-\d\d-\d\dT/');
+    auditDoor($tenant, $reader, 'GET', 'audit/entries?cursor='.rtrim(base64_encode('2026-01-02T03:04:05.000001Z|'.Str::uuid7()), '='))->assertStatus(422);
+});
+
 it('US-02/SS-02: a trace brings together what one request did across modules, oldest first', function (): void {
     [$tenant, $reader] = auditReader();
     bindTenant($tenant); // one binding is one request

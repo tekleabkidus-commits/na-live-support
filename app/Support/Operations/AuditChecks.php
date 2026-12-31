@@ -25,9 +25,9 @@ final class AuditChecks
     {
         /** @var object{broken: int, newest: int|null, checked: string|null} $row */
         $row = $this->row("
-            SELECT count(DISTINCT v.tenant_id) FILTER (WHERE v.status = 'mismatch' AND NOT EXISTS (
-                       SELECT 1 FROM audit_verifications later WHERE later.tenant_id = v.tenant_id AND later.checked_at > v.checked_at
-                          AND later.report->'days'->>(v.break_day::text) = 'ok')) AS broken,
+            SELECT count(DISTINCT v.tenant_id) FILTER (WHERE v.status = 'mismatch' AND EXISTS (
+                       SELECT 1 FROM jsonb_object_keys(v.report->'breaks') AS b (day) WHERE NOT EXISTS (
+                           SELECT 1 FROM audit_verifications later WHERE later.tenant_id = v.tenant_id AND later.checked_at > v.checked_at AND later.report->'days'->>b.day = 'ok'))) AS broken,
                    extract(epoch FROM max(v.checked_at) FILTER (WHERE v.status = 'mismatch'))::int AS newest,
                    max(v.checked_at)::text AS checked
               FROM audit_verifications v");

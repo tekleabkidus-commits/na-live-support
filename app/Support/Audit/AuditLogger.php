@@ -143,7 +143,17 @@ final class AuditLogger
      */
     public function correct(string $entryId, string $reason, array $right, AuditActor $actorType, ?string $actorId = null): string
     {
-        return $this->record('audit.corrected', 'audit_entry', $entryId, $actorType, ['corrects' => $entryId, 'reason' => $reason, 'new' => $right], actorId: $actorId, corrects: $entryId);
+        // As closed as the entry it is about, and as absent for whoever may not know of that one.
+        /** @var object{action_key: string, visibility: string}|null $wrong */
+        $wrong = DB::table('audit_log')->where('id', $entryId)->first(['action_key', 'visibility']);
+        if ($wrong === null) {
+            throw new InvalidArgumentException('There is no such audit entry to correct.');
+        }
+        if (in_array($wrong->action_key, AuditMatrix::absentKeys(), true)) {
+            throw new InvalidArgumentException('An entry about responsible gaming is corrected by a new entry of its own kind.');
+        }
+
+        return $this->record('audit.corrected', 'audit_entry', $entryId, $actorType, ['corrects' => $entryId, 'reason' => $reason, 'new' => $right], actorId: $actorId, high: $wrong->visibility === AuditMatrix::HIGH, corrects: $entryId);
     }
 
     /** @param array<string, mixed>|null $value */

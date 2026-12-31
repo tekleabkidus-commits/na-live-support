@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Domain\Audit\Masking\PayloadMasker;
 use App\Domain\Audit\Registry\PayloadDiff;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 require_once __DIR__.'/AuditSupport.php';
@@ -30,6 +32,14 @@ it('FR-04: a masked value is what is stored; an identity value is the change its
 
     $linked = auditEntry('customer.identity.linked', ['type' => 'phone', 'value' => '+251900001234'], entity: 'customer');
     expect(json_decode($linked->payload, true)['value'])->toBe('+251900001234')->and($linked->visibility)->toBe('high');
+});
+
+it('FR-04: linking and unlinking an account say which one', function (): void {
+    bindTenant($tenant = createTenant());
+    $sara = User::factory()->create();
+    $customer = enforcedCustomer($tenant->identifier(), '2026-01-01T00:00:00Z');
+    $identity = app(App\Domain\Customers\Identity\LinkIdentity::class)->link($customer, 'phone', '+251900001755', $sara->identifier());
+    expect($identity)->not->toBeNull()->and(json_decode((string) DB::table('audit_log')->where('action_key', 'customer.identity.linked')->value('payload'), true)['value'])->toBe('+251900001755');
 });
 
 it('FR-04: the text of a message never enters the log', function (): void {

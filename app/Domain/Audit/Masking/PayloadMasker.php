@@ -28,8 +28,8 @@ final class PayloadMasker
 
     private const EMAIL = '/([A-Za-z0-9])[A-Za-z0-9._%+-]*@([A-Za-z0-9])[A-Za-z0-9.-]*(\.[A-Za-z]{2,})/';
 
-    /** As in ScrubSecrets: international, then the local Ethiopian form. */
-    private const PHONES = ['/\+\d{1,3}(?:[\s-]?\d){6,12}(?!\d)/', '/(?<!\d)0[79](?:[\s-]?\d){8}(?!\d)/'];
+    /** As in ScrubSecrets: international, then the local Ethiopian form; and the country code without its plus. */
+    private const PHONES = ['/\+\d{1,3}(?:[\s-]?\d){6,12}(?!\d)/', '/(?<!\d)0[79](?:[\s-]?\d){8}(?!\d)/', '/(?<![\w-])251[79]\d{8}(?![\w-])/'];
 
     /**
      * @param  array<string, mixed>  $payload

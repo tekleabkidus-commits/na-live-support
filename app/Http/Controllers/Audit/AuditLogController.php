@@ -55,14 +55,14 @@ final class AuditLogController
     public function trace(Request $request, string $traceId): JsonResponse
     {
         $reader = $this->reader($request);
-        $trace = Str::isUuid($traceId) ? $this->query->trace($reader, $traceId) : ['rows' => [], 'hidden' => 0];
+        $trace = Str::isUuid($traceId) ? $this->query->trace($reader, $traceId) : ['rows' => [], 'hidden' => 0, 'more' => 0];
         if ($trace['rows'] === [] && $trace['hidden'] === 0) {
             throw new ModelNotFoundException;
         }
         $entries = $this->presenter->present($trace['rows'], $reader);
         $this->seen($reader, $entries);
 
-        return $this->fresh(['entries' => $entries, 'hidden' => $trace['hidden']]);
+        return $this->fresh(['entries' => $entries, 'hidden' => $trace['hidden'], 'more' => $trace['more']]);
     }
 
     /** People for the filter "who": staff and service accounts, by name. */

@@ -53,17 +53,22 @@ final class AuditExports
     /**
      * @return array{items: list<array<string, mixed>>, next: string|null} everybody's, newest first: who took what out is itself a question
      */
-    public function list(?string $cursor): array
+    public function list(Reader $reader, ?string $cursor): array
     {
         /** @var list<object{id: string}> $rows */
         $rows = DB::table('audit_exports')->when($cursor !== null, fn ($q) => $q->where('id', '<', $cursor))->orderByDesc('id')->limit(26)
             ->get(['id', 'requested_by', 'requested_by_label', 'source', 'formats', 'params', 'with_verification', 'status', 'entry_count', 'manifest', 'error_reference',
                 DB::raw("to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at"), DB::raw("to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at")])->all();
-        $items = array_map(static function (object $row): array {
+        $items = array_map(static function (object $row) use ($reader): array {
             /** @var array<string, mixed> $item */
             $item = (array) $row;
             foreach (['formats', 'params', 'manifest'] as $json) {
                 $item[$json] = is_string($item[$json]) ? json_decode($item[$json], true) : null;
+            }
+            if (! $reader->rg && $item['requested_by'] !== $reader->user->identifier()) {
+                // Somebody else's number may count entries that this person may not know of.
+                $item['entry_count'] = null;
+                $item['params'] = $reader->mayKnow((array) data_get($item, 'params.filters')) ? $item['params'] : null;
             }
 
             return $item;

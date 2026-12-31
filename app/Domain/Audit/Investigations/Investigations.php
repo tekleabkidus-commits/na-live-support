@@ -39,6 +39,9 @@ final class Investigations
             LEFT JOIN audit_investigation_views v ON v.investigation_id = i.id AND v.user_id = ?
             WHERE i.deleted_at IS NULL AND (i.owner_id = ? OR (i.shared AND ?)) ORDER BY i.created_at DESC, i.id LIMIT 100", [$reader->user->identifier(), $reader->user->identifier(), $reader->all]);
 
+        // A shared question about responsible gaming is not there for somebody who may not know of it.
+        $rows = array_values(array_filter($rows, static fn (object $row): bool => $row->owner_id === $reader->user->identifier() || $reader->mayKnow((array) json_decode($row->filters, true))));
+
         return array_map(function (object $row) use ($reader): array {
             /** @var Filters $filters */
             $filters = json_decode($row->filters, true);
@@ -97,10 +100,10 @@ final class Investigations
      */
     public function open(Reader $reader, string $id): array
     {
-        /** @var object{id: string, name: string, filters: string}|null $row */
+        /** @var object{id: string, name: string, filters: string, owner_id: string}|null $row */
         $row = Str::isUuid($id) ? DB::table('audit_investigations')->where('id', $id)->whereNull('deleted_at')
-            ->where(static fn (Builder $q) => $q->where('owner_id', $reader->user->identifier())->orWhere('shared', true))->first(['id', 'name', 'filters']) : null;
-        if ($row === null) {
+            ->where(static fn (Builder $q) => $q->where('owner_id', $reader->user->identifier())->orWhere('shared', true))->first(['id', 'name', 'filters', 'owner_id']) : null;
+        if ($row === null || ($row->owner_id !== $reader->user->identifier() && ! $reader->mayKnow((array) json_decode($row->filters, true)))) {
             throw new ModelNotFoundException;
         }
         $this->seen($reader, $id);

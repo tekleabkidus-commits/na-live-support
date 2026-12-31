@@ -122,11 +122,15 @@ return [
         'customer.rg_flag.set', 'customer.rg_flag.cleared', 'routing.rg_routed', 'routing.rg_queue_missing', 'erasure.rg_history_erased',
     ],
 
+    // The same for one entry of a key whose other entries are ordinary: this field with this value says "responsible gaming".
+    'absent_when' => [
+        'routing.engine_error_parked' => ['rg_held' => true, 'rg_check_failed' => true],
+        'routing.manual_reassign' => ['from_queue_is_rg' => true, 'held' => true],
+    ],
+
     'identity' => [
         'customer.identity.linked' => ['value'],
         'customer.identity.unlinked' => ['value'],
-        'customer.updated' => ['phone', 'email'],
-        'widget.identity.switched' => ['value'],
     ],
 
     'raise' => [

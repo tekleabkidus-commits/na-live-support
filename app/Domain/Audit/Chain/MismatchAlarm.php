@@ -23,9 +23,34 @@ final class MismatchAlarm
 
     public function __construct(private readonly AuditLogger $audit) {}
 
-    /** @param Report $report */
+    /**
+     * Entries that were gone before they were linked: nothing but the owner of the tables can do
+     * that. The day they stood in is broken from now on (AuditChain), and this tells of it at once.
+     *
+     * @param  list<array{day: string, audit_id: string}>  $lost
+     */
+    public function raiseForLost(string $tenantId, array $lost): void
+    {
+        foreach ($lost as $entry) {
+            Log::critical('AUDIT CHAIN MISMATCH', [
+                'metric' => 'audit.verify_mismatch', 'severity' => 'sev1', 'runbook' => self::RUNBOOK, 'tenant_id' => $tenantId,
+                'day' => $entry['day'], 'position' => null, 'kind' => 'entry_missing', 'audit_id' => $entry['audit_id'],
+            ]);
+            $this->withinTenant($tenantId, fn () => $this->audit->record(
+                'audit.verify.mismatch', 'audit_verification', null, AuditActor::System,
+                ['day' => $entry['day'], 'position' => null, 'kind' => 'entry_missing', 'entry_id' => $entry['audit_id']],
+            ));
+        }
+    }
+
+    /**
+     * One alarm and one entry for each day that is broken.
+     *
+     * @param  Report  $report
+     */
     public function raiseIfBroken(array $report): bool
     {
+        $broken = false;
         foreach ($report['days'] as $day) {
             if ($day['break'] === null) {
                 continue;
@@ -39,10 +64,9 @@ final class MismatchAlarm
                 'audit.verify.mismatch', 'audit_verification', $report['id'], AuditActor::System,
                 ['day' => $day['day'], 'position' => $break['position'], 'kind' => $break['kind'], 'entry_id' => $break['audit_id']],
             ));
-
-            return true;
+            $broken = true;
         }
 
-        return false;
+        return $broken;
     }
 }

@@ -36,4 +36,17 @@ final readonly class Reader
     {
         return $this->rg ? [] : AuditMatrix::absentKeys();
     }
+
+    /**
+     * May this person know of a question that somebody else asked? One that names an action about
+     * responsible gaming tells about it, also without the answer.
+     *
+     * @param  array<array-key, mixed>  $filters
+     */
+    public function mayKnow(array $filters): bool
+    {
+        $actions = is_array($filters['actions'] ?? null) ? $filters['actions'] : [];
+
+        return $this->rg || array_filter($actions, static fn (mixed $key): bool => in_array($key, AuditMatrix::absentKeys(), true)) === [];
+    }
 }

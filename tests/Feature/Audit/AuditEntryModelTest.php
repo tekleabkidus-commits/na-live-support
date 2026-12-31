@@ -53,6 +53,23 @@ it('FR-01: a staff request leaves its IP and browser, a customer\'s does not', f
         ->and(DB::table('audit_log')->where('actor_type', 'customer')->first(['ip', 'user_agent']))->toMatchObject(['ip' => null, 'user_agent' => null]);
 });
 
+it('FR-02: a browser name that is not valid text cannot stop the action or its entry', function (): void {
+    bindTenant(createTenant());
+    Route::get('/audit-fixture', static fn (): string => app(AuditLogger::class)->record('auth.logout', 'user', null, AuditActor::Staff, array_fill_keys(auditCoverage('auth.logout')['required_fields'], 'x')));
+    $id = $this->withHeader('User-Agent', "Broken\xC3\x28 Browser")->get('/audit-fixture')->assertOk()->getContent();
+    expect(DB::table('audit_log')->where('id', $id)->value('user_agent'))->toContain('Broken')->toContain('Browser');
+});
+
+it('FR-15: nothing that a customer\'s own request causes keeps their address, also when the system is the actor', function (): void {
+    bindTenant(createTenant());
+    $door = static fn (): string => app(AuditLogger::class)->record('conversation.message_parked', 'message', null, AuditActor::System, array_fill_keys(auditCoverage('conversation.message_parked')['required_fields'], 'x'));
+    foreach (['api/widget/audit-fixture', 'api/webhooks/audit-fixture', 'audit-fixture'] as $uri) {
+        Route::get($uri, $door);
+        $ips[$uri] = DB::table('audit_log')->where('id', $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->get('/'.$uri)->assertOk()->getContent())->value('ip');
+    }
+    expect($ips)->toBe(['api/widget/audit-fixture' => null, 'api/webhooks/audit-fixture' => null, 'audit-fixture' => '203.0.113.9']);
+});
+
 it('BR-07: a later rename does not change what the entry says', function (): void {
     bindTenant(createTenant());
     $sara = User('Sara Before');

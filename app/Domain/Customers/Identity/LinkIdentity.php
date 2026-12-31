@@ -105,7 +105,7 @@ final class LinkIdentity
                     'source' => 'staff',
                 ]);
 
-                $this->audit->record('customer.identity.linked', 'customer', $customerId, AuditActor::Staff, ['type' => $type], actorId: $actorId);
+                $this->audit->record('customer.identity.linked', 'customer', $customerId, AuditActor::Staff, ['type' => $type, 'value' => $value], actorId: $actorId);
 
                 return $identityId;
             });

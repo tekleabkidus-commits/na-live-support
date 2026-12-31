@@ -17,6 +17,7 @@ const kind = (type: string): string => copy(props.t, 'object')(type) || type;
 
 const entries = ref<Entry[]>([]);
 const hidden = ref(0);
+const more = ref(0);
 const state = ref<'loading' | 'ready' | 'error'>('loading');
 
 async function load(): Promise<void> {
@@ -24,6 +25,7 @@ async function load(): Promise<void> {
     const answer = await door('GET', props.url);
     entries.value = (answer.json.entries as Entry[] | undefined) ?? [];
     hidden.value = Number(answer.json.hidden ?? 0);
+    more.value = Number(answer.json.more ?? 0);
     state.value = answer.ok ? 'ready' : 'error';
 }
 onMounted(load);
@@ -53,6 +55,7 @@ onMounted(load);
                     <EntryDetails :entry="entry" :t="t" />
                 </li>
             </ol>
+            <p v-if="more > 0" class="au-muted">{{ s('more', { count: more }) }}</p>
             <p v-if="hidden > 0" class="au-absent" data-testid="trace-hidden">
                 {{ hidden === 1 ? s('hidden_one') : s('hidden', { count: hidden }) }}
             </p>

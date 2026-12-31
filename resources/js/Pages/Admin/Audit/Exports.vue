@@ -23,7 +23,8 @@ type Export = {
     requested_by_label: string;
     source: string;
     formats: string[];
-    params: { filters: Filters; investigation?: { id: string; name: string } };
+    /** null: somebody else's question, about what this reader may not know of */
+    params: { filters: Filters; investigation?: { id: string; name: string } } | null;
     with_verification: boolean;
     status: 'queued' | 'running' | 'ready' | 'failed' | 'expired';
     entry_count: number | null;
@@ -105,8 +106,8 @@ function again(item: Export): void {
     void ask({
         source: item.source,
         formats: item.formats,
-        filters: item.params.filters,
-        investigation: item.params.investigation?.id,
+        filters: item.params?.filters ?? {},
+        investigation: item.params?.investigation?.id,
         with_verification: item.with_verification,
     });
 }
@@ -172,7 +173,7 @@ const LOOKS: Record<string, string> = {
                 <tbody>
                     <tr v-for="item in items" :key="item.id" :data-export="item.status">
                         <th scope="row">
-                            {{ item.params.investigation?.name ?? x(item.source) }}
+                            {{ item.params?.investigation?.name ?? x(item.source) }}
                             <p class="au-muted au-plain">
                                 {{ item.formats.join(', ').toUpperCase() }}
                                 <template

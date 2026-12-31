@@ -20,7 +20,7 @@ final class AuditExportsController
         /** @var array{cursor?: string} $input */
         $input = $request->validate(['cursor' => ['uuid']]);
 
-        return new JsonResponse($this->exports->list($input['cursor'] ?? null));
+        return new JsonResponse($this->exports->list($this->reader($request), $input['cursor'] ?? null));
     }
 
     public function store(Request $request): JsonResponse

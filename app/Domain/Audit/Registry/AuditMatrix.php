@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
  * An unknown key is `high`: a class nobody chose must not become the open one. The gate
  * `audit-matrix` keeps that case out of a release.
  *
- * @phpstan-type Matrix array{high: list<string>, standard: list<string>, absent: list<string>, identity: array<string, list<string>>, raise: array<string, array<string, list<string|bool>>>, exempt: array<string, string>}
+ * @phpstan-type Matrix array{high: list<string>, standard: list<string>, absent: list<string>, absent_when: array<string, array<string, bool>>, identity: array<string, list<string>>, raise: array<string, array<string, list<string|bool>>>, exempt: array<string, string>}
  */
 final class AuditMatrix
 {
@@ -40,7 +40,7 @@ final class AuditMatrix
         'requested_by' => 'user', 'from_target_user_id' => 'user', 'new_holder_id' => 'user', 'previous_holder_id' => 'user',
         'role_id' => 'role', 'old_role_id' => 'role', 'new_role_id' => 'role',
         'department_id' => 'department', 'old_department_id' => 'department', 'new_department_id' => 'department',
-        'queue_id' => 'queue', 'rg_queue_id' => 'queue', 'placed_queue_id' => 'queue', 'moved_to_queue_id' => 'queue', 'default_queue_id' => 'queue',
+        'queue_id' => 'queue', 'rg_queue_id' => 'queue', 'placed_queue_id' => 'queue', 'moved_to_queue_id' => 'queue', 'parked_queue_id' => 'queue', 'target_queue_id' => 'queue', 'default_queue_id' => 'queue',
         'team_id' => 'team', 'article_id' => 'kb_article', 'variant_id' => 'kb_article_variant', 'template_id' => 'sms_template',
         'gateway_id' => 'sms_gateway', 'broadcast_id' => 'sms_broadcast', 'widget_id' => 'widget', 'rule_id' => 'automation_rule',
         'policy_id' => 'sla_policy', 'form_id' => 'form', 'field_id' => 'field_definition', 'macro_id' => 'macro',
@@ -75,6 +75,18 @@ final class AuditMatrix
     public static function absentKeys(): array
     {
         return self::matrix()['absent'];
+    }
+
+    /** @return array<string, array<string, bool>> key => the payload fields that make one of its entries absent as well */
+    public static function absentWhen(): array
+    {
+        return self::matrix()['absent_when'];
+    }
+
+    /** @return list<string> payload fields that only a reader with customers.rg_flag.view is shown */
+    public static function absentFields(): array
+    {
+        return array_values(array_unique(array_merge(...array_map(array_keys(...), array_values(self::matrix()['absent_when'])))));
     }
 
     /** @return list<string> payload fields that hold an identity value, stored in full (FR-04) */
@@ -118,6 +130,12 @@ final class AuditMatrix
         }
 
         return array_values($objects);
+    }
+
+    /** @return array<string, string> payload field => the kind of object it names */
+    public static function objectFields(): array
+    {
+        return self::OBJECT_FIELDS;
     }
 
     /** @return array<string, string> key => reason */

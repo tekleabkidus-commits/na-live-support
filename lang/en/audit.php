@@ -87,7 +87,7 @@ return [
 
     'trace' => [
         'title' => 'Everything from one request', 'sub' => 'Oldest first. One request can touch several objects.',
-        'hidden' => ':count entries of this request are not visible to you.', 'hidden_one' => '1 entry of this request is not visible to you.', 'empty' => 'Nothing from this request is visible to you.',
+        'hidden' => ':count entries of this request are not visible to you.', 'more' => ':count more entries of this request are not on this page. Use the filters to see them.', 'hidden_one' => '1 entry of this request is not visible to you.', 'empty' => 'Nothing from this request is visible to you.',
     ],
 
     'investigations' => [
@@ -132,6 +132,7 @@ return [
             'pending' => ':days days were looked at and :entries entries were checked. Some days are not sealed yet; the others match their seals.',
             'mismatch' => 'At least one of :days days does not match its seal. :entries entries were checked.',
         ],
+        'not_checked' => 'Not checked in this report: the days from :from up to, but not including, :before. One report covers 400 days; ask for the older days in a report of their own.',
         'anchors_waiting' => ':count seals have not reached the outside anchor yet.',
         'columns' => ['day' => 'Day (UTC)', 'state' => 'Result', 'entries' => 'Entries', 'removed' => 'Removed by retention', 'seal' => 'Seal'],
         'state' => ['ok' => 'Matches', 'pending' => 'Not sealed yet', 'mismatch' => 'Does not match'],

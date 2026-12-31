@@ -57,6 +57,9 @@ final class EntryPresenter
     {
         /** @var array<string, mixed> $payload */
         $payload = json_decode($row->payload, true) ?: [];
+        if (! $reader->rg) {
+            $payload = self::withoutGaming($payload, $reader);
+        }
         $diff = ['old' => self::map($row->old), 'new' => self::map($row->new)];
         if ($diff['old'] === [] && $diff['new'] === []) {
             $derived = PayloadDiff::of($payload);        // an entry from before Doc 17
@@ -181,6 +184,21 @@ final class EntryPresenter
             'kb_article_variant' => '/admin/kb/variants/'.$id.'/edit',
             default => null,
         };
+    }
+
+    /**
+     * For a reader without customers.rg_flag.view. An export that somebody else made of such entries
+     * is itself an entry: its filters and its number would tell what this reader may not know.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private static function withoutGaming(array $payload, Reader $reader): array
+    {
+        $payload = array_diff_key($payload, array_flip(AuditMatrix::absentFields()));
+        $filters = $payload['filters'] ?? data_get($payload, 'params.filters');
+
+        return is_array($filters) ? array_diff_key($payload, ['entry_count' => 1] + ($reader->mayKnow($filters) ? [] : ['params' => 1, 'filters' => 1])) : $payload;
     }
 
     /** @return list<array{type: string, id: string}> */

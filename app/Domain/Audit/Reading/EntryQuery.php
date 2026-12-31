@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Domain\Audit\Reading;
 
 use App\Support\Tenancy\TenantContext;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -25,6 +27,9 @@ final class EntryQuery
 
     /** Counting stops here; the page says "1,000+". */
     public const COUNT_CAP = 1000;
+
+    /** One page of a trace. */
+    public const TRACE_CAP = 500;
 
     public function __construct(private readonly TenantContext $context) {}
 
@@ -77,21 +82,34 @@ final class EntryQuery
     }
 
     /**
-     * Everything one request touched, oldest first, and how many entries of it this person may not
-     * see. Entries that are absent for them are not in that number either (D-6).
+     * Everything one request touched, oldest first, how many entries of it this person may not
+     * see, and how many more they could see than are shown. Entries that are absent for them are
+     * in neither number (D-6).
      *
-     * @return array{rows: list<Row>, hidden: int}
+     * @return array{rows: list<Row>, hidden: int, more: int}
      */
     public function trace(Reader $reader, string $traceId): array
     {
         [$where, $bindings] = $this->visible($reader, ['trace' => $traceId]);
         /** @var list<Row> $rows */
-        $rows = DB::select('SELECT '.self::COLUMNS." FROM audit_log a WHERE {$where} ORDER BY a.occurred_at, a.id LIMIT 500", $bindings);
+        $rows = DB::select('SELECT '.self::COLUMNS." FROM audit_log a WHERE {$where} ORDER BY a.occurred_at, a.id LIMIT ".self::TRACE_CAP, $bindings);
 
+        return ['rows' => $rows] + $this->beyond($reader, $traceId, $where, $bindings, count($rows));
+    }
+
+    /**
+     * What of a trace is not shown: hidden from this person, or only cut off.
+     *
+     * @param  list<mixed>  $bindings
+     * @return array{hidden: int, more: int}
+     */
+    public function beyond(Reader $reader, string $traceId, string $visible, array $bindings, int $shown): array
+    {
         [$known, $knownBindings] = $this->known($reader);
-        $all = DB::scalar("SELECT count(*) FROM audit_log a WHERE {$known} AND a.correlation_id = ?::uuid", [...$knownBindings, $traceId]);
+        /** @var object{known: int, visible: int} $counts */
+        $counts = DB::selectOne("SELECT (SELECT count(*) FROM audit_log a WHERE {$known} AND a.correlation_id = ?::uuid) AS known, (SELECT count(*) FROM audit_log a WHERE {$visible}) AS visible", [...$knownBindings, $traceId, ...$bindings]);
 
-        return ['rows' => $rows, 'hidden' => max(0, (is_numeric($all) ? (int) $all : 0) - count($rows))];
+        return ['hidden' => max(0, $counts->known - $counts->visible), 'more' => max(0, $counts->visible - $shown)];
     }
 
     /**
@@ -115,12 +133,9 @@ final class EntryQuery
      */
     public function known(Reader $reader): array
     {
-        $absent = $reader->absent();
+        [$present, $bindings] = $reader->rg ? ['TRUE', []] : Absence::sql();
 
-        return [
-            'a.tenant_id = ?::uuid'.($absent === [] ? '' : ' AND a.action_key NOT IN ('.implode(',', array_fill(0, count($absent), '?')).')'),
-            [$this->context->tenantId(), ...$absent],
-        ];
+        return ["a.tenant_id = ?::uuid AND {$present}", [$this->context->tenantId(), ...$bindings]];
     }
 
     /** @return non-empty-string */
@@ -129,15 +144,20 @@ final class EntryQuery
         return self::COLUMNS;
     }
 
+    /** Where the next page begins, unreadable: the last line may be one whose exact time stays hidden. */
     public static function encode(string $at, string $id): string
     {
-        return rtrim(strtr(base64_encode($at.'|'.$id), '+/', '-_'), '=');
+        return Crypt::encryptString($at.'|'.$id);
     }
 
     /** @return array{0: string, 1: string} */
     public static function decode(string $cursor): array
     {
-        $plain = (string) base64_decode(strtr($cursor, '-_', '+/'), true);
+        try {
+            $plain = Crypt::decryptString($cursor);
+        } catch (DecryptException) {
+            abort(422);
+        }
         abort_unless(preg_match('/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z)\|([0-9a-f-]{36})$/', $plain, $m) === 1, 422);
 
         return [$m[1], $m[2]];

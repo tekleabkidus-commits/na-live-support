@@ -26,14 +26,18 @@ final class ObjectTimelineController
         $cursor = $request->query('cursor');
         $reader = $this->reader($request, $id);
         $page = $this->timeline->page($reader, $type, $id, is_string($cursor) && $cursor !== '' ? $cursor : null);
-        $this->counter->count($reader->user->identifier(), count(array_filter($page['entries'], static fn (array $e): bool => ($e['high'] ?? false) === true)), null);
+        $this->seen($reader, $page['entries']);
 
         return $this->fresh($page);
     }
 
     public function trace(Request $request, string $id, string $entryId, string $type): JsonResponse
     {
-        return $this->fresh($this->timeline->trace($this->reader($request, $id, $entryId), $type, $id, $entryId));
+        $reader = $this->reader($request, $id, $entryId);
+        $trace = $this->timeline->trace($reader, $type, $id, $entryId);
+        $this->seen($reader, $trace['entries']);
+
+        return $this->fresh($trace);
     }
 
     public function settings(Request $request): JsonResponse
@@ -44,6 +48,12 @@ final class ObjectTimelineController
         $user = $request->user();
 
         return $this->fresh(['settings' => (object) $this->timeline->settings(Reader::of($user), $input['keys'])]);
+    }
+
+    /** @param list<array<string, mixed>> $entries */
+    private function seen(Reader $reader, array $entries): void
+    {
+        $this->counter->count($reader->user->identifier(), count(array_filter($entries, static fn (array $e): bool => ($e['high'] ?? false) === true)), null);
     }
 
     private function reader(Request $request, string ...$ids): Reader

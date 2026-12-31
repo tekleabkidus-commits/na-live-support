@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Audit;
 
 use App\Domain\Audit\Holds\HoldService;
+use App\Domain\Audit\Reading\Reader;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,7 +33,8 @@ final class HoldsController
             ->orderByDesc('audit_holds.id')->limit(26)
             ->get(['audit_holds.id', 'scope', 'actor_id', 'users.name AS actor_label', 'object_type', 'object_id', 'object_label', DB::raw('starts_on::text AS starts_on'), DB::raw('ends_on::text AS ends_on'), 'reason', 'created_by_label', 'released_by_label', 'release_reason',
                 DB::raw(sprintf(self::TIME, 'audit_holds.created_at', 'created_at')), DB::raw(sprintf(self::TIME, 'released_at', 'released_at'))])->all();
-        $items = array_map(fn (object $hold): array => (array) $hold + ['covers' => $this->holds->preview([
+        $reader = Reader::of($this->user($request));
+        $items = array_map(fn (object $hold): array => (array) $hold + ['covers' => $this->holds->preview($reader, [
             'scope' => $hold->scope, 'actor_id' => $hold->actor_id, 'object_type' => $hold->object_type, 'object_id' => $hold->object_id, 'starts_on' => $hold->starts_on, 'ends_on' => $hold->ends_on,
         ])], array_slice($rows, 0, 25));
 
@@ -41,7 +43,7 @@ final class HoldsController
 
     public function preview(Request $request): JsonResponse
     {
-        return new JsonResponse($this->holds->preview($this->scope($request), $request->boolean('exact')));
+        return new JsonResponse($this->holds->preview(Reader::of($this->user($request)), $this->scope($request), $request->boolean('exact')));
     }
 
     public function store(Request $request): JsonResponse
