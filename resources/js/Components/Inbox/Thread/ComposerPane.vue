@@ -42,6 +42,7 @@ import {
 import {
     forgetNote,
     forgetReply,
+    keptIsOut,
     leaveNote,
     leaveReply,
     leftNote,
@@ -806,6 +807,7 @@ async function putOnServer(text: string, newer: boolean): Promise<boolean> {
             late?: boolean;
             draft?: { body?: string | null } | null;
         } | null;
+        if (saved?.sent === true) keptIsOut(props.conversationId, text);
         if (response.ok) forgetReply(props.conversationId, text); // this one or a later one is saved
         // A later save of this page has its answer already, or was there first: that one counts.
         if (saved?.late === true) return true;
@@ -820,7 +822,6 @@ async function putOnServer(text: string, newer: boolean): Promise<boolean> {
                 draftStored = null;
                 lastOwn = null;
             }
-            forgetReply(props.conversationId, text);
             tellOtherTabs(props.conversationId, { body: '', sent: text });
             return true;
         }
@@ -1169,7 +1170,9 @@ async function showReply(): Promise<void> {
     // (A text that was a note until the switch is not joined to a reply by the page.)
     if (!alive || mode.value !== 'reply' || turned !== null) return;
     // (Two of these may have waited for one answer: what the first has put back is in the box.)
-    const left = leftReply(props.conversationId) ?? (shows === turn ? before : null);
+    // (Not a kept one that was sent since: the server has said so to the box before this one.)
+    const looked = shows === turn && before?.out !== true ? before : null;
+    const left = leftReply(props.conversationId) ?? looked;
     if (left !== null) {
         forgetReply(props.conversationId); // the box has it now, or a later text has won
         for (const one of left.known) mine.add(serverForm(one ?? ''));

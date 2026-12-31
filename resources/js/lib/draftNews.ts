@@ -1,4 +1,4 @@
-import { leftReply, forgetReply } from './leftTexts';
+import { keptIsOut, leftReply } from './leftTexts';
 import { currentUserId } from './offline';
 import { mintIdempotencyKey } from './sendQueue';
 import { serverForm } from './sendSeries';
@@ -88,7 +88,7 @@ export function keptWithout(conversationId: string, text: string): void {
     const left = leftReply(conversationId);
     const rest = left === null ? null : without(left.text, text);
     if (left === null || rest === null) return;
-    if (rest === '') return forgetReply(conversationId);
+    if (rest === '') return keptIsOut(conversationId, left.text);
     left.text = rest;
     left.known.push(rest);
 }

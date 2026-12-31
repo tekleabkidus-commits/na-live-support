@@ -17,6 +17,8 @@ export interface LeftReply {
     early?: boolean;
     /** It was sent without a clear answer and may have arrived: nothing is joined to it. */
     maySent?: boolean;
+    /** It is out by now: a box that has looked at it before does not take it any more. */
+    out?: boolean;
 }
 
 export interface LeftTexts {
@@ -69,6 +71,14 @@ export function forgetReply(conversationId: string, text?: string): void {
     if (left?.reply !== undefined && (text === undefined || left.reply.text === text)) {
         delete left.reply;
     }
+}
+
+/** The kept reply with this text is sent, or it is a note now: it goes, also for who holds it. */
+export function keptIsOut(conversationId: string, text: string): void {
+    const left = mine(conversationId)?.reply;
+    if (left === undefined || left.text !== text) return;
+    left.out = true;
+    forgetReply(conversationId);
 }
 
 /** The conversation is on the screen without a reply box: gone for this person, or only closed. */
