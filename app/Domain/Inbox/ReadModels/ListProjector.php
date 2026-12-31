@@ -652,6 +652,7 @@ final class ListProjector
         $category = match (true) {
             self::strOr($payload, 'delivery') === 'digest' => 'notify.telegram.connection_flap_digest',
             $state === 'pending' => 'notify.telegram.connection_pending',
+            $state === 'unconfigured_source' => 'notify.telegram.misconfigured_source', // Doc 05 FR-05
             default => 'notify.telegram.connection_state',
         };
 
