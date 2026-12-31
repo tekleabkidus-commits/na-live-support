@@ -273,6 +273,62 @@ it('does not run a job again whose work was finished when the database went, wha
         ->and((new ReflectionProperty(DatabaseGate::class, 'goodAt'))->getValue(app(DatabaseGate::class)))->toBeNull();
 })->with([SlaLifecycleConsumer::class, SuppressionSetSms::class]);
 
+it('starts the whole job again, never goes on inside it, when the session ends in the middle of a transaction', function (bool $atTheCommit): void {
+    config(['database.connections.cut' => config('database.connections.pgsql')]);
+    $line = DB::connection('cut');
+    $key = $this->queue.'-cut';
+    putInLine($this->queue, ['a']);
+    $job = (new ReflectionClass(SuppressionSetSms::class))->newInstanceWithoutConstructor();
+    $job->job = takeOne($this->queue);
+    $waits = new WaitsForDatabase;
+    $did = new ArrayObject;
+
+    $waits->handle($job, fn (object $j) => $waits->begins()($j, function () use ($line, $key, $atTheCommit, $did): void {
+        $line->transaction(function () use ($line, $key, $atTheCommit, $did): void {
+            $line->table('cache')->insert(['key' => $key, 'value' => 'x', 'expiration' => 0]);
+            $did[] = 'written';
+            DB::connection('pgsql')->select('SELECT pg_terminate_backend(?, 5000)', [$line->scalar('SELECT pg_backend_pid()')]);
+            if (! $atTheCommit) {
+                $line->select('SELECT 1');
+                $did[] = 'went on';
+            }
+        }, attempts: 3);
+        $did[] = 'done';
+    }));
+
+    expect($did->getArrayCopy())->toBe(['written'])
+        ->and($job->job->isReleased())->toBeTrue()
+        ->and(waiting($this->queue))->toBe(['a'])
+        ->and(DB::table('cache')->where('key', $key)->exists())->toBeFalse();
+    DB::purge('cut');
+})->with(['before the next question' => false, 'before the COMMIT' => true]);
+
+it('does not take a transaction that an error has ended (25P02) for a database that is away', function (): void {
+    putInLine($this->queue, ['a']);
+    config(['database.connections.cut' => config('database.connections.pgsql')]);
+    $line = DB::connection('cut');
+    $aborted = null;
+    $line->beginTransaction();
+    try {
+        $line->select('SELECT 1 / 0');
+    } catch (QueryException) {
+        try {
+            $line->select('SELECT 1');
+        } catch (QueryException $e) {
+            $aborted = $e;
+        }
+    }
+    DB::purge('cut');
+    $gate = app(DatabaseGate::class);
+    expect($aborted?->getCode())->toBe('25P02')->and($gate->open())->toBeTrue();
+
+    expect(fn () => metBy(SuppressionSetSms::class, $aborted, $this->queue, true))->toThrow(QueryException::class);
+    event(new JobAttempted('redis', takeOne(tap($this->queue, static fn (string $queue) => putInLine($queue, ['b']))), $aborted));
+
+    expect(waiting($this->queue))->toBe([])
+        ->and((new ReflectionProperty($gate, 'goodAt'))->getValue($gate))->not->toBeNull();
+});
+
 it('leaves a job to its ordinary tries when its cut work is not safe to run again, or the fault is its own', function (string $class, string $fault, bool $begun): void {
     putInLine($this->queue, ['a']);
     $missing = new PDOException('SQLSTATE[42P01]: Undefined table');
