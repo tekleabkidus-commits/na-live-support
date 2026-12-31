@@ -963,6 +963,9 @@ red on the code before, green now.
   starts without its words, and a note that fails waits on the list as a note. When a text that was saved as a reply draft is
   added as a note, its words leave the reply draft, a save that is still on its way and the reply box of the other tab
   **from the press on**, whenever the answer comes. Without an answer it is a note again, never a reply.
+- A reply that is only looked at in Note when the agent leaves the chat stays a reply.
+- When a saved reply has come into the box above words that are being typed, Send sends nothing for one second: the agent
+  sees first what will go out.
 - **The saved draft knows which save it is and which reply stands above it** (ADR 0053, three nullable columns on
   `message_drafts`): of two saves of one page the later one stays, whichever arrives last; when the reply lands, the
   server takes its words out of the draft that names it. A page without these numbers saves as before.
@@ -972,7 +975,7 @@ red on the code before, green now.
   agent has left (with no row lit, to where the window was opened from); in the list the keyboard follows the light; in the search the
   chosen line stays chosen when lines come in above it.
 
-**Proven** — `tests/Browser/inbox-sent-text-leaves.spec.ts` (94), `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, five in
+**Proven** — `tests/Browser/inbox-sent-text-leaves.spec.ts` (101), `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, five in
 `inbox-waiting-sends.spec.ts`, seven in `ComposerEndpointTest`.
 
 **Open** — the browser's question stays for a long note of a chat that the agent can no longer open; it ends with "Leave". The

@@ -596,8 +596,11 @@ onBeforeUnmount(() => {
     settleSent();
     // The end of a send that is on its way is the send's business: what stays here is the rest.
     const sent = inFlight?.away === true ? null : inFlight;
-    const itsText = sent === null || turned !== null ? null : sent.text;
-    const here = sent?.kind === 'reply' && mode.value === 'reply' ? sent.reply : sent?.intact;
+    // A reply that is only looked at in Note is a reply.
+    const looked = mode.value === 'note' && writtenAs === 'reply';
+    const asReply = mode.value === 'reply' || looked;
+    const itsText = sent === null || (turned !== null && sent.kind === 'note') ? null : sent.text;
+    const here = sent?.kind === 'reply' && asReply ? sent.reply : sent?.intact;
     const below = itsText !== null && here === true ? without(body.value, itsText) || null : null;
     const due =
         itsText !== null && sent?.kind === 'reply' && sent.reply && pendingDraft !== null
@@ -608,14 +611,18 @@ onBeforeUnmount(() => {
     const again =
         below !== null &&
         sent?.kind === 'reply' &&
-        mode.value === 'reply' &&
+        asReply &&
+        turned === null &&
         !unseen() &&
         serverForm(sent.text).startsWith(serverForm(below));
     const pending = again ? null : (due ?? pendingDraft);
     const newer = pendingNewer;
     dropPendingSave();
     if (again) void saveDraft(body.value, newer);
-    const text = below ?? body.value;
+    // (Another tab has gone on with it, or sent it, while this box was in Note: becomeReply.)
+    const goneOn =
+        looked && pending === null && body.value === lastOwn && draftOnServer !== body.value;
+    const text = goneOn ? '' : (below ?? body.value);
     const onItsWay = below === null ? flying : null;
     if (sent !== null && sent.kind === 'reply' && sent.reply) {
         keptWithout(props.conversationId, sent.text);
@@ -626,7 +633,7 @@ onBeforeUnmount(() => {
         sent.reply = false;
     }
     const waiting = leftReply(props.conversationId);
-    const note = mode.value === 'note' || (turned !== null && turned.sent !== true);
+    const note = !asReply || (turned !== null && turned.sent !== true);
     // Over a saved reply that was not shown nothing is saved: the two are joined below.
     const early = unseen();
     if (!early && pending !== null && (due !== null || pending !== flying))
@@ -642,8 +649,6 @@ onBeforeUnmount(() => {
             // (The box may not have got the kept note yet: then both stay.)
             leaveNote(props.conversationId, joined(leftNote(props.conversationId), text));
         }
-        // A reply that was only looked at in Note. (Typed on there, its words are the note's.)
-        if (early && pending !== null && writtenAs === 'reply') keepEarly(pending, newer);
     } else if (waiting !== null) {
         // The box did not get the kept reply yet (the conversation was still loading): it
         // stays, with what was typed meanwhile.
@@ -1031,8 +1036,14 @@ function joined(kept: string | null, typed: string): string {
     if (kept === null || typed.startsWith(kept)) return typed;
     return typed === '' ? kept : `${kept}\n\n${typed}`;
 }
+// Text came above what the agent is typing: for a moment Send sends nothing, or it would send
+// words the agent has not seen yet.
+let landedAt = -Infinity;
+const justLanded = (): boolean => performance.now() - landedAt < 1_000;
 function putAbove(kept: string): void {
-    putBack(joined(kept, body.value));
+    const both = joined(kept, body.value);
+    if (body.value !== '' && both !== body.value) landedAt = performance.now();
+    putBack(both);
 }
 // While a letter is being composed (a phone, an input method for Amharic) the box takes no
 // text from the page, and its own text replaces what the page has set.
@@ -1432,6 +1443,7 @@ async function send(
     if (sending.value) return;
     settleSent();
     if ((fixed ?? body.value).trim() === '') return;
+    if (fixed === null && justLanded()) return;
 
     // FR-16: a colleague replied since typing began → non-blocking confirm. Asked BEFORE the
     // queue below: a queued reply goes out by itself, so later there is nobody left to ask.
@@ -1656,7 +1668,7 @@ async function send(
         }
         if (response.status === 201 && typeof payload?.message_id === 'string') {
             emit('sent', payload.message_id);
-            const overtaken = openSaves > 0 || (sendMode === 'note' && flight.late === true);
+            const overtaken = openSaves > 0 || flight.late === true;
             if (overtaken && (sendMode === 'reply' || flight.draft === true)) {
                 void dropSentDraft(text, series.key, staleDraft, sendMode === 'note');
             }
