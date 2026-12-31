@@ -19,6 +19,10 @@ use Illuminate\Support\Facades\DB;
  * The ticket filter resolves to the ticket's CONVERSATION (v1 — the honest
  * granularity: message-anchor precision joins when a consumer needs it).
  *
+ * A deleted message ships presence, never content (Doc 04 BR-03, as in the
+ * inbox's media door): its files are not listed and get no link. Only the
+ * customer's data export asks `withDeleted`: it names that a file was there.
+ *
  * C-05: cursor pagination over (created_at, id) of the carrying message;
  * items flatten per media index.
  */
@@ -30,7 +34,7 @@ final class FilesGallery
      * @param  array{kind?: string, from?: string, to?: string, ticket_id?: string}  $filters
      * @return array{items: list<array<string, mixed>>, next_cursor: ?string}
      */
-    public function listFor(string $customerId, array $filters = [], ?string $cursor = null, int $limit = 50): array
+    public function listFor(string $customerId, array $filters = [], ?string $cursor = null, int $limit = 50, bool $withDeleted = false): array
     {
         $limit = min(max($limit, 1), 100);
 
@@ -38,6 +42,7 @@ final class FilesGallery
             ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
             ->where('conversations.customer_id', $customerId)
             ->where('messages.direction', 'in')
+            ->when(! $withDeleted, static fn ($q) => $q->whereNull('messages.deleted_at'))
             ->whereRaw('jsonb_array_length(messages.media) > 0');
 
         if (isset($filters['ticket_id'])) {
@@ -110,6 +115,7 @@ final class FilesGallery
             ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
             ->where('conversations.customer_id', $customerId)
             ->where('messages.id', $messageId)
+            ->whereNull('messages.deleted_at')
             ->first(['messages.media']);
 
         if ($row === null) {

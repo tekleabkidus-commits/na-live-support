@@ -178,7 +178,7 @@ final class TranscriptExporter
                 : ($message->body ?? '');
 
             $mediaLinks = [];
-            foreach ($message->media as $item) {
+            foreach ($message->deleted_at === null ? $message->media : [] as $item) {   // BR-03: a tombstone has no file
                 $key = ($item['scan_status'] ?? null) === 'clean' ? ($item['storage_key'] ?? null) : null;
                 if (is_string($key)) {
                     $mediaLinks[] = $this->media->signedUrl($key, 'clean');

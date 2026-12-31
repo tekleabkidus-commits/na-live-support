@@ -113,3 +113,32 @@ it('FR-19 / closing row 4a: a CLEAN item signs through Doc 04\'s own MediaStore 
         ->getJson("https://localhost/api/staff/customers/{$other}/panel/files/{$messageId}/url?index=0")
         ->assertStatus(404);
 });
+
+it('BR-03 (Doc 04): a file of a deleted message is not in the list and has no link, for nobody; a customer export goes on naming that it was there', function (): void {
+    $tenant = createTenant();
+    $tenantId = $tenant->identifier();
+    activateTenant($tenant);
+    $customerId = enforcedCustomer($tenantId, '2026-06-01 10:00:00+00');
+    $viewer = grantAllPermissions(customersScopedActor('All', 'Fixture Gallery Reader'));   // conversations.history.full too
+
+    $conv = anchoredConversation($tenantId, $customerId, 'tg-gal-deleted');
+    $file = static fn (string $name): array => [['kind' => 'photo', 'storage_key' => 't/'.$tenantId.'/gal/'.$name.'.jpg', 'scan_status' => 'clean']];
+    $kept = galleryMessage($tenantId, $conv, $file('kept'));
+    $deleted = galleryMessage($tenantId, $conv, $file('deleted'));
+    $door = "https://localhost/api/staff/customers/{$customerId}/panel/files";
+    $link = static fn (string $id): int => test()->actingAs($viewer, 'staff')->getJson("{$door}/{$id}/url?index=0")->status();
+    expect($link($deleted))->toBe(200);
+
+    bindTenant($tenant);
+    app(App\Domain\Conversations\Revisions\MessageEditing::class)->customerDeleted(App\Models\Message::query()->findOrFail($deleted));
+
+    $listed = test()->actingAs($viewer, 'staff')->getJson($door)->assertOk()->json('items');
+    expect(array_column($listed, 'message_id'))->toBe([$kept])
+        ->and($link($kept))->toBe(200)
+        ->and($link($deleted))->toBe(404);
+
+    bindTenant($tenant);
+    $manifest = app(App\Domain\Customers\Panel\FilesGallery::class)->listFor($customerId, withDeleted: true)['items'];
+    expect(array_column($manifest, 'message_id'))->toEqualCanonicalizing([$kept, $deleted])
+        ->and(json_encode($manifest))->not->toContain('.jpg');   // a name of neither file
+});

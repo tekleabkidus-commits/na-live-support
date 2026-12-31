@@ -221,6 +221,40 @@ test('FR-24/US-04: the transcript excludes notes by default, carries the waterma
         ->and(DB::table('audit_log')->where('action_key', 'conversation.transcript_exported')->count())->toBe(1);
 });
 
+test('BR-03: the transcript of a conversation and of a ticket has no link to the file of a deleted message', function () {
+    [$conversation, $granted, , , $customer] = revisionsFixture();
+    $withFile = static function (string $external) use ($conversation, $customer): Message {
+        $message = inboundRow($conversation, $customer, 'fixture words '.$external, $external);
+        DB::table('messages')->where('id', $message->identifier())->update(['media' => json_encode([[
+            'kind' => 'photo', 'scan_status' => 'clean', 'mime' => 'image/jpeg',
+            'storage_key' => 't/'.$conversation->getAttribute('tenant_id').'/conversations/'.$external.'.jpg',
+        ]], JSON_THROW_ON_ERROR)]);
+
+        return $message->refresh();
+    };
+    [$ticket] = inboxTicketRow((string) $conversation->getAttribute('tenant_id'), $conversation, 'open');
+    $withFile('kept-file');
+    $deleted = $withFile('deleted-file');
+    $texts = static fn (): array => [
+        app(TranscriptExporter::class)->export($conversation, $granted, 'text')['content'],
+        app(TranscriptExporter::class)->exportTicketRange($ticket, $granted, 'text')['content'],
+    ];
+    foreach ($texts() as $before) {
+        expect($before)->toContain('kept-file.jpg')->toContain('deleted-file.jpg');
+    }
+
+    app(MessageEditing::class)->customerDeleted($deleted);
+
+    foreach ($texts() as $after) {
+        expect($after)->toContain('kept-file.jpg')
+            ->toContain(__('messaging.transcript.deleted_tombstone'))
+            ->not->toContain('deleted-file');
+    }
+    // The original stays where Doc 04 keeps it: behind conversations.history.full, with an audit entry.
+    expect(app(HistoryReader::class)->revisionsFor($deleted, $granted))->toHaveCount(1)
+        ->and(DB::table('audit_log')->where('action_key', 'conversation.history_viewed')->count())->toBe(1);
+});
+
 test('FR-24: including notes takes BOTH flags — the double-confirm is structural', function () {
     [$conversation, $granted, , , $customer] = revisionsFixture();
 
