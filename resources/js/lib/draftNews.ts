@@ -15,6 +15,8 @@ export type DraftNews = {
     sent?: string;
     /** The earlier state of the sent reply that was saved as the draft. */
     stale?: string;
+    /** The box that saved it has gone: the saved text that this one took the place of. */
+    over?: string;
     from?: string;
 };
 
@@ -40,7 +42,7 @@ export function isNewest(conversationId: string, number: number): boolean {
 let channel: BroadcastChannel | null = null;
 export function tellOtherTabs(
     conversationId: string,
-    news: { body: string; sent?: string; stale?: string },
+    news: { body: string; sent?: string; stale?: string; over?: string },
 ): void {
     if (typeof BroadcastChannel === 'undefined') return;
     channel ??= new BroadcastChannel(NAME);

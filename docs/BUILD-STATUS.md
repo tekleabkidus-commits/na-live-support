@@ -968,7 +968,7 @@ red on the code before, green now.
   agent has left (with no row lit, to where the window was opened from); in the list the keyboard follows the light; in the search the
   chosen line stays chosen when lines come in above it.
 
-**Proven** — `tests/Browser/inbox-sent-text-leaves.spec.ts` (65), `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, five in
+**Proven** — `tests/Browser/inbox-sent-text-leaves.spec.ts` (71), `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, five in
 `inbox-waiting-sends.spec.ts`, six in `ComposerEndpointTest`.
 
 **Open** — the browser's question stays for a long note of a chat that the agent can no longer open; it ends with "Leave". The

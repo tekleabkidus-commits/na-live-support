@@ -411,7 +411,8 @@ function saveBehind(text: string, newer: boolean): void {
 /** It is only looked at in Note, and not saved: a note that is typed over it, or the next chat, saves it. */
 function stillToSave(text: string): void {
     if (pendingDraft !== null || text === '') return;
-    if (serverForm(text) === serverForm(draftStored ?? '')) return; // it is saved
+    // It is saved, and no save of other words is on its way.
+    if (draftOnServer === draftStored && serverForm(text) === serverForm(draftStored ?? '')) return;
     pendingDraft = text;
     pendingNewer = replyKeyEnded(props.conversationId);
 }
@@ -689,6 +690,7 @@ async function putOnServer(text: string, newer: boolean): Promise<void> {
         const looked = alive && mode.value === 'note' && writtenAs === 'reply';
         if (looked && body.value === text && text !== flying) stillToSave(text);
     };
+    let over: string | null = null; // the saved draft that this save replaced
     const number = saveNumber();
     // Typed on below a reply that is on its way: the save says which one, and when that reply
     // lands the server takes its words out of the draft.
@@ -750,6 +752,7 @@ async function putOnServer(text: string, newer: boolean): Promise<void> {
             if (draftOnServer === asked) draftOnServer = rest;
             // (Only when this box still shows it: a note may stand there by now.)
             if (rest !== null && own(asked)) mine.add(serverForm(rest));
+            over = draftStored;
             draftStored = rest;
             lastOwn = rest;
             forgetReply(props.conversationId, rest ?? '');
@@ -761,8 +764,14 @@ async function putOnServer(text: string, newer: boolean): Promise<void> {
         if (response.status === 409) return;
         // EC-03: the OTHER TAB hears about the write (last-writer wins —
         // this write IS the latest by construction).
-        // (Not after the chat was left: the other tab may have newer words by then.)
-        if (response.ok && alive) tellOtherTabs(props.conversationId, { body: draftStored ?? '' });
+        // (After the chat was left the other tab may have newer words: it is told what this
+        // save replaced, and takes it only in place of that.)
+        if (response.ok) {
+            tellOtherTabs(props.conversationId, {
+                body: draftStored ?? '',
+                ...(alive ? {} : { over: over ?? '' }),
+            });
+        }
     } catch {
         /* offline: FR-29's machinery owns queued mutations (step 13) */
         notStored();
@@ -791,10 +800,12 @@ function otherTabWrote(draft: string | null): void {
 function heard(data: DraftNews): void {
     if (data.sent !== undefined) {
         // The box shows just what was saved of it before the whole was typed there.
+        // (Words that merely begin like the reply are the next one when they were typed here.)
         const half =
-            cameBack === body.value &&
-            (data.stale === body.value ||
-                (draftStored === body.value && data.sent.startsWith(body.value)));
+            data.stale === body.value ||
+            (cameBack === body.value &&
+                draftStored === body.value &&
+                data.sent.startsWith(body.value));
         const due = pendingDraft === null ? null : without(pendingDraft, data.sent);
         if (due === '') dropPendingSave();
         else if (due !== null) pendingDraft = due;
@@ -814,6 +825,18 @@ function heard(data: DraftNews): void {
             setTimeout(() => (applyingSync = false), 0);
         }
         return;
+    }
+    if (data.over !== undefined) {
+        // From a box that has gone: not when this one has saved, or heard, another text since.
+        const over = serverForm(data.over);
+        if (serverForm(draftStored ?? '') !== over) return;
+        if (serverForm(draftOnServer ?? '') !== over) return;
+        if (serverForm(body.value) !== over && serverForm(body.value) !== serverForm(data.body)) {
+            // Something is begun here: the save that follows shows that text above it first.
+            draftOnServer = data.body === '' ? null : data.body;
+            draftStored = draftOnServer;
+            return;
+        }
     }
     draftOnServer = data.body === '' ? null : data.body;
     draftStored = draftOnServer;
@@ -1268,7 +1291,12 @@ const boxId = mintIdempotencyKey();
 watch(
     [mode, body],
     ([boxMode, text]) => {
-        connection.openBox[props.conversationId] = { mode: boxMode, text, box: boxId };
+        connection.openBox[props.conversationId] = {
+            mode: boxMode,
+            text,
+            box: boxId,
+            kind: () => writtenAs,
+        };
     },
     { immediate: true, flush: 'sync' },
 );
@@ -1377,10 +1405,9 @@ async function send(
         const open = connection.openBox[props.conversationId];
         if (
             open !== undefined &&
-            (open.mode === sendMode
-                ? serverForm(open.text).startsWith(serverForm(text))
-                : // (Also a reply that is looked at in Note - not a note that begins like it.)
-                  sendMode === 'reply' && without(open.text, text) !== null)
+            // (Also a reply that is looked at in Note - not a note that begins like it.)
+            (open.mode === sendMode || (sendMode === 'reply' && open.kind() === 'reply')) &&
+            serverForm(open.text).startsWith(serverForm(text))
         ) {
             connection.failedAway[props.conversationId] = { ...failed, text, then, ticketId };
             return;

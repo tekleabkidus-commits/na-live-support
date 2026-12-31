@@ -68,8 +68,17 @@ export const useInboxConnection = defineStore('inbox-connection', {
                 stale?: string;
             }
         >,
-        // The reply box that is on the page now, per conversation: its mode and its text.
-        openBox: {} as Record<string, { mode: 'reply' | 'note'; text: string; box: string }>,
+        // The reply box that is on the page now, per conversation: its mode, its text, and what
+        // that text was written as (a reply may be looked at in Note).
+        openBox: {} as Record<
+            string,
+            {
+                mode: 'reply' | 'note';
+                text: string;
+                box: string;
+                kind: () => 'reply' | 'note';
+            }
+        >,
         // A send failed after its box had gone, and the conversation's new box shows that
         // text: nothing was put on the waiting list — the box says so (and asks Doc 06
         // EC-08's question itself, when that was the answer).
