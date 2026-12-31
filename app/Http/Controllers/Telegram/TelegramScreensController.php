@@ -4,11 +4,22 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Telegram;
 
+use App\Domain\Telegram\Direct\MenuDesigner;
+use App\Domain\Telegram\Direct\MenuEditor;
+use App\Domain\Telegram\Direct\MenuTargets;
+use App\Domain\Telegram\Direct\TemplateEditor;
+use App\Domain\Telegram\Direct\TemplateResolver;
+use App\Domain\Telegram\Window\WindowObservations;
 use App\Models\TelegramBot;
 use App\Models\User;
+use App\Support\Audit\AuditActor;
+use App\Support\Audit\AuditLogger;
 use App\Support\Rbac\PageCapabilities;
+use App\Support\Rbac\TelegramNav;
+use App\Support\Settings\SettingsRepository;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -21,7 +32,10 @@ use Inertia\Response;
  */
 final class TelegramScreensController
 {
-    public function __construct(private readonly PageCapabilities $capabilities) {}
+    public function __construct(
+        private readonly PageCapabilities $capabilities,
+        private readonly TelegramNav $nav,
+    ) {}
 
     public function bots(Request $request): Response
     {
@@ -45,7 +59,7 @@ final class TelegramScreensController
 
         return Inertia::render('Admin/Telegram/Bots', [
             't' => __('telegram.ui.bots'),
-            'nav' => $this->shellWords(),
+            ...$this->frame($request, 'bots'),
             'can' => $can,
             'bots' => $bots,
             'connectionAlerts' => app(\App\Domain\Telegram\Connections\ConnectionAlerts::class)->forBotsPage($can['telegram.bots.manage'] ?? false),
@@ -92,7 +106,7 @@ final class TelegramScreensController
 
         return Inertia::render('Admin/Telegram/Connections', [
             't' => __('telegram.ui.connections'),
-            'nav' => $this->shellWords(),
+            ...$this->frame($request, 'connections'),
             'can' => $this->can($request, 'Admin/Telegram/Connections'),
             'connections' => $raw,
             'pending' => $pending,
@@ -129,114 +143,166 @@ final class TelegramScreensController
         return $user instanceof User ? $this->capabilities->for($user, $page) : [];
     }
 
-    public function window(Request $request): Response
+    /** B6-S03 (D01–D04): the reply window, a company setting with what Telegram has shown about it. */
+    public function window(Request $request, SettingsRepository $settings, WindowObservations $observations): Response
     {
+        $bots = $this->activeBots();
+        $staging = ! app()->environment('production');
+
         return Inertia::render('Admin/Telegram/WindowSettings', [
             't' => __('telegram.ui.window'),
-            'windowHours' => 24,
-            'closingHours' => 2,
-            'closingNotify' => true,
-            'calibration' => null,
-            'readonly' => false,
-            'staging' => ! app()->environment('production'),
-            'sampleExpiry' => now()->addHour()->toIso8601String(),
+            ...$this->frame($request, 'reply-window'),
+            'can' => $this->can($request, 'Admin/Telegram/WindowSettings'),
+            'hours' => $this->setting($settings, 'telegram.business.window_hours'),
+            'notify' => $this->setting($settings, 'telegram.window.closing_notify'),
+            // FR-22 fixes this number for everybody (settings registry: tenant_editable false), so it is shown and not asked.
+            'closingHours' => $settings->get('telegram.window.closing_hours'),
+            'mostHours' => $observations->mostHours(),
+            'record' => $observations->latest(),
+            'bots' => array_map(static fn (TelegramBot $bot): array => ['username' => $bot->username, 'mode' => $bot->mode], $bots),
+            'samples' => [
+                'open' => now()->addMinutes(192)->toIso8601String(),
+                'closing' => now()->addSeconds(521)->toIso8601String(),
+            ],
+            'staging' => $staging,
+            'windows' => $staging ? $this->openWindows() : [],
         ]);
     }
 
     /** B6-S04 (E01–E06, E12–E13): the menu designer. */
-    public function menu(Request $request): Response
+    public function menu(Request $request, MenuEditor $menus, MenuTargets $targets, ?string $botId = null): Response
     {
-        $bot = TelegramBot::query()->where('status', 'active')->orderBy('created_at')->firstOrFail();
-
-        $menu = DB::table('telegram_menus')->where('bot_id', $bot->id)->orderBy('language')->first();
-        /** @var list<array{row: int, buttons: list<array{label: string, label_am: string|null, target_key: string}>}> $definition */
-        $definition = [];
-        if ($menu !== null && is_string($menu->draft ?? null)) {
-            /** @var list<array{row: int, buttons: list<array{label: string, label_am: string|null, target_key: string}>}> $decoded */
-            $decoded = json_decode($menu->draft, true) ?: [];
-            $definition = $decoded;
-        }
-
-        $versions = $menu === null ? [] : DB::table('telegram_menu_versions')
-            ->where('menu_id', $menu->id)->orderByDesc('version')
-            ->get(['id', 'version', 'created_at'])
-            ->map(static fn (object $v): array => [
-                'version' => is_numeric($v->version) ? (int) $v->version : 0,
-                'live' => is_string($menu->active_version_id ?? null) && $v->id === $menu->active_version_id,
-                'at' => is_scalar($v->created_at) ? (string) $v->created_at : '',
-            ])->all();
-
-        $targets = DB::table('telegram_flow_targets')->where('bot_id', $bot->id)
-            ->get(['key', 'target_type', 'target_ref'])
-            ->map(static fn (object $t): array => [
-                'key' => is_scalar($t->key) ? (string) $t->key : '',
-                'type' => is_scalar($t->target_type) ? (string) $t->target_type : '',
-                'ref' => is_scalar($t->target_ref) ? (string) $t->target_ref : null,
-            ])->all();
-
-        $total = 0;
-        $missingAm = 0;
-        foreach ($definition as $row) {
-            foreach ($row['buttons'] as $button) {
-                $total++;
-                if (($button['label_am'] ?? null) === null) {
-                    $missingAm++;
-                }
-            }
-        }
+        [$bot, $bots] = $this->chosenBot($botId);
+        $options = $targets->options();
 
         return Inertia::render('Admin/Telegram/MenuDesigner', [
             't' => __('telegram.ui.menu'),
-            'bot' => ['username' => $bot->username],
-            'definition' => $definition,
-            'versions' => $versions,
-            'targets' => $targets,
-            'buttonsUsed' => $total,
-            'amComplete' => $total - $missingAm,
-            'amTotal' => $total,
-            'readonly' => false, // E13: the CLIENT decides by viewport (≥1024 rule); server ships data either way
+            ...$this->frame($request, 'menu'),
+            'bot' => $bot,
+            'bots' => $bots,
+            'menu' => $bot === null ? null : $menus->state($bot['id']),
+            'options' => $options,
+            'suggestions' => $menus->suggestions($options),
+            'limits' => ['buttons' => MenuDesigner::MAX_BUTTONS, 'row' => MenuDesigner::MAX_ROW, 'label' => MenuEditor::MAX_LABEL, 'note' => MenuEditor::MAX_NOTE],
         ]);
     }
 
     /** B6-S05 (E07–E11): templates, variables, commands, the /language gate. */
-    public function templates(Request $request): Response
+    public function templates(Request $request, TemplateEditor $templates, TemplateResolver $resolver, MenuEditor $menus, ?string $botId = null): Response
     {
-        $bot = TelegramBot::query()->where('status', 'active')->orderBy('created_at')->firstOrFail();
-
-        /** @var array<string, array<string, array{body: string, edited: bool}>> $byLanguage */
-        $byLanguage = [];
-        foreach (DB::table('telegram_templates')->where('bot_id', $bot->id)->get(['language', 'template_key', 'body', 'updated_by']) as $t) {
-            if (! is_scalar($t->language) || ! is_scalar($t->template_key)) {
-                continue;
-            }
-            $byLanguage[(string) $t->language][(string) $t->template_key] = [
-                'body' => is_scalar($t->body) ? (string) $t->body : '',
-                'edited' => $t->updated_by !== null,
-            ];
-        }
-
-        $required = \App\Domain\Telegram\Direct\TemplateResolver::REQUIRED_KEYS;
-        $offered = app(\App\Domain\Telegram\Direct\CommandHandler::class)->availableLanguages($bot->id);
+        [$bot, $bots] = $this->chosenBot($botId);
+        $model = $bot === null ? null : TelegramBot::query()->find($bot['id']);
 
         return Inertia::render('Admin/Telegram/Templates', [
             't' => __('telegram.ui.templates'),
-            'bot' => ['username' => $bot->username],
-            'requiredKeys' => $required,
-            'templates' => $byLanguage,
-            'offeredLanguages' => $offered,
+            ...$this->frame($request, 'templates'),
+            'bot' => $bot,
+            'bots' => $bots,
+            'requiredKeys' => TemplateResolver::REQUIRED_KEYS,
+            'templates' => $model === null ? [] : $templates->state($model),
+            // §14: what keeps a language out of /language. The same rule the bot itself asks (CommandHandler).
+            'missing' => $model === null ? [] : array_combine(
+                TemplateEditor::LANGUAGES,
+                array_map(static fn (string $language): array => $resolver->missing($model->id, $language), TemplateEditor::LANGUAGES),
+            ),
+            'menuInEnglish' => $model === null ? 0 : MenuEditor::untranslated($menus->state($model->id)['live']),
             'commands' => ['start', 'menu', 'status', 'human', 'language'],
-            'variables' => ['first_name', 'queue_wait'],
+            'variables' => TemplateEditor::VARIABLES,
+            // The preview fills the braces in the language of the message, not of the reader.
+            'samples' => array_combine(TemplateEditor::LANGUAGES, array_map(static fn (string $language): array => [
+                'first_name' => trans('telegram.ui.templates.sample_first_name', [], $language),
+                'queue_wait' => trans('telegram.ui.templates.sample_queue_wait', [], $language),
+            ], TemplateEditor::LANGUAGES)),
+            'maxLength' => TemplateEditor::MAX_LENGTH,
         ]);
+    }
+
+    /** @return list<TelegramBot> */
+    private function activeBots(): array
+    {
+        return array_values(TelegramBot::query()->where('status', 'active')->orderBy('created_at')->orderBy('id')->get()->all());
+    }
+
+    /**
+     * The bot in the address, or the first one. A company without a bot gets the page's empty state (§8), and an
+     * id that is not one of its live bots is not found (C-10).
+     *
+     * @return array{0: array{id: string, username: string, mode: string}|null, 1: list<array{id: string, username: string, mode: string}>}
+     */
+    private function chosenBot(?string $botId): array
+    {
+        $bots = array_map(static fn (TelegramBot $bot): array => ['id' => $bot->id, 'username' => $bot->username, 'mode' => $bot->mode], $this->activeBots());
+        if ($botId === null) {
+            return [$bots[0] ?? null, $bots];
+        }
+        $at = array_search($botId, array_column($bots, 'id'), true);
+        abort_if($at === false, 404);
+
+        return [$bots[$at], $bots];
+    }
+
+    /**
+     * What every Telegram page carries: the shell's words, the shared ones, and the tabs this person may open.
+     *
+     * @return array{nav: array<string, string>, shared: mixed, tabs: list<array{key: string, href: string, label: string, active: bool}>}
+     */
+    private function frame(Request $request, string $page): array
+    {
+        $user = $request->user();
+
+        return ['nav' => $this->shellWords(), 'shared' => __('telegram.ui.shared'), 'tabs' => $user instanceof User ? $this->nav->tabs($user, $page) : []];
+    }
+
+    /**
+     * One setting with its provenance line (Doc 01 §8): the value, who changed it and when, and the version that a
+     * save has to name (EC-06).
+     *
+     * @return array{value: mixed, version: int|null, changed: bool, by: string|null, at: string|null}
+     */
+    private function setting(SettingsRepository $settings, string $key): array
+    {
+        $row = DB::table('tenant_settings as s')->leftJoin('users as u', 'u.id', '=', 's.updated_by')
+            ->where('s.key', $key)->first(['s.updated_at', 'u.name']);
+
+        return [
+            'value' => $settings->get($key),
+            'version' => $settings->version($key),
+            'changed' => $row !== null,
+            'by' => $row !== null && is_string($row->name) ? $row->name : null,
+            'at' => $row === null ? null : $this->iso($row->updated_at),
+        ];
+    }
+
+    /**
+     * D04, staging only: chats whose window can be ended by hand. By ticket number, never by the customer's name.
+     *
+     * @return list<array{id: string, ticket: int|null, closes: string|null}>
+     */
+    private function openWindows(): array
+    {
+        return array_values(DB::table('conversations as c')->leftJoin('tickets as t', 't.id', '=', 'c.open_ticket_id')
+            ->where('c.channel', 'telegram')->whereIn('c.reply_window_state', ['open', 'closing'])->whereNotNull('c.reply_window_expires_at')
+            ->orderBy('c.reply_window_expires_at')->limit(20)->get(['c.id', 't.number', 'c.reply_window_expires_at'])
+            ->map(fn (object $c): array => [
+                'id' => is_string($c->id) ? $c->id : '',
+                'ticket' => is_numeric($c->number) ? (int) $c->number : null,
+                'closes' => $this->iso($c->reply_window_expires_at),
+            ])->all());
     }
 
     /** B6-S06 (F01–F12): the health panel for one bot (default: worst first). */
     public function health(Request $request, ?string $botId = null): Response
     {
+        abort_unless($botId === null || Str::isUuid($botId), 404);
         $bot = $botId !== null
             ? TelegramBot::query()->findOrFail($botId)
             : TelegramBot::query()->where('status', 'active')
                 ->orderByRaw("CASE health_status WHEN 'down' THEN 0 WHEN 'degraded' THEN 1 ELSE 2 END")
-                ->orderBy('created_at')->firstOrFail();
+                ->orderBy('created_at')->first();
+        $words = ['t' => __('telegram.ui.health'), ...$this->frame($request, 'health'), 'can' => $this->can($request, 'Admin/Telegram/Health')];
+        if ($bot === null) {
+            return Inertia::render('Admin/Telegram/Health', $words + ['bot' => null, 'bots' => []]);
+        }
         /** @var \App\Domain\Telegram\Health\HealthRollup $rollup */
         $rollup = app(\App\Domain\Telegram\Health\HealthRollup::class);
 
@@ -250,11 +316,25 @@ final class TelegramScreensController
                 'sends_blocked' => is_numeric($c->sends_blocked_count) ? (int) $c->sends_blocked_count : 0,
             ])->all();
 
-        /** @var \App\Support\Settings\SettingsRepository $settings */
-        $settings = app(\App\Support\Settings\SettingsRepository::class);
+        /** @var SettingsRepository $settings */
+        $settings = app(SettingsRepository::class);
 
-        return Inertia::render('Admin/Telegram/Health', [
-            't' => __('telegram.ui.health'),
+        // SEC-03: whoever opens this page reads the last updates of customers, masked. That is written down,
+        // as it is behind the viewer's own door (HealthAdminController::rawUpdates).
+        $updates = app(\App\Domain\Telegram\Health\RawUpdateLog::class)->read($bot->id);
+        if ($updates !== []) {
+            app(AuditLogger::class)->record(
+                actionKey: 'telegram.raw_updates_viewed',
+                entity: 'telegram_bot',
+                entityId: $bot->id,
+                actorType: AuditActor::Staff,
+                payload: ['route' => 'telegram.screens.health'],
+                actorId: is_string(auth()->id()) ? auth()->id() : null,
+            );
+        }
+
+        return Inertia::render('Admin/Telegram/Health', $words + [
+            'bots' => array_map(static fn (TelegramBot $b): array => ['id' => $b->id, 'username' => $b->username, 'mode' => $b->mode], $this->activeBots()),
             'bot' => [
                 'id' => $bot->id,
                 'username' => $bot->username,
@@ -282,7 +362,8 @@ final class TelegramScreensController
                 'silent_minutes' => $settings->get('telegram.health.silent_inbound_minutes'),
             ],
             'staging' => ! app()->environment('production'),
-            'updates' => app(\App\Domain\Telegram\Health\RawUpdateLog::class)->read($bot->id),
+            'windows' => app()->environment('production') ? [] : $this->openWindows(),
+            'updates' => $updates,
         ]);
     }
 

@@ -29,6 +29,7 @@ const props = defineProps<{
     pending: Connection | null; // C02 confirm gate
     t: Record<string, string>;
     nav: Record<string, string>;
+    tabs: { key: string; href: string; label: string; active: boolean }[];
     can: Record<string, boolean>;
     checklist: Array<{ label: string; status: 'done' | 'active' | 'pending'; hint?: string }>;
 }>();
@@ -52,25 +53,6 @@ const facts = computed(() => {
         [text('label_connection'), account.connection_id],
     ];
 });
-const tabs = computed(() => [
-    ...(props.can['telegram.bots.view']
-        ? [
-              {
-                  key: 'bots',
-                  href: '/admin/telegram/bots',
-                  label: text('open_bots'),
-                  active: false,
-              },
-          ]
-        : []),
-    {
-        key: 'connections',
-        href: '/admin/telegram/connections',
-        label: text('tab'),
-        active: true,
-    },
-]);
-
 function text(key: string, name = ''): string {
     return (props.t[key] ?? '').replaceAll(':name', name);
 }

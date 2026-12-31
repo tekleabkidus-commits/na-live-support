@@ -7,73 +7,105 @@
 // confirmation (owner ruling, 3 Aug); everything configuration is read-only
 // there. The viewer is masked for everyone — §K: keyboard traversal never
 // enters a masked value.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
+import { router } from '@inertiajs/vue3';
+import BotPicker from '../../../Components/Telegram/BotPicker.vue';
 import HealthRollupPill from '../../../Components/Telegram/HealthRollupPill.vue';
+import SendTestDialog from '../../../Components/Telegram/SendTestDialog.vue';
+import SimulateExpiry from '../../../Components/Telegram/SimulateExpiry.vue';
+import TelegramScreen from '../../../Components/Telegram/TelegramScreen.vue';
+import { fill, useWide, when, type BotChoice } from '../../../Components/Telegram/designer';
+import { useTelegramAdmin } from '../../../Components/Telegram/telegramAdmin';
 
 type RawUpdate = { received_at: string; update: Record<string, unknown> };
 
-const props = defineProps<{
-    bot: {
-        id: string;
-        username: string;
-        health_status: string;
-        health_changed_at: string | null;
-        pending_updates: number;
-        last_error: string | null;
-        last_inbound_at: string | null;
-        last_polled_at: string | null;
-        has_token: boolean;
-        webhook_path: string | null;
-    };
-    metrics: {
-        in_per_hour: number;
-        out_per_hour: number;
-        failure_rate_pct: number;
-        failures_by_kind: Record<string, number>;
-        retry_queue_depth: number;
-    };
-    hourly: { hour: string; in: number; out: number }[];
-    connections: {
-        account_name: string;
-        state: string;
-        can_reply: boolean;
-        last_inbound: string | null;
-        sends_blocked: number;
-    }[];
-    rate: { bot_per_second: unknown; chat_per_second: unknown; bot_max: number; chat_max: number };
-    thresholds: { degraded_pct: unknown; down_pct: unknown; silent_minutes: unknown };
-    staging: boolean;
-    updates: RawUpdate[];
-    t: Record<string, string>;
-}>();
+const props = withDefaults(
+    defineProps<{
+        bots: BotChoice[];
+        bot: {
+            id: string;
+            username: string;
+            health_status: string;
+            health_changed_at: string | null;
+            pending_updates: number;
+            last_error: string | null;
+            last_inbound_at: string | null;
+            last_polled_at: string | null;
+            has_token: boolean;
+            webhook_path: string | null;
+        } | null; // null: no bot yet, and then the figures are not sent either
+        metrics?: {
+            in_per_hour: number;
+            out_per_hour: number;
+            failure_rate_pct: number;
+            failures_by_kind: Record<string, number>;
+            retry_queue_depth: number;
+        };
+        hourly?: { hour: string; in: number; out: number }[];
+        connections?: {
+            account_name: string;
+            state: string;
+            can_reply: boolean;
+            last_inbound: string | null;
+            sends_blocked: number;
+        }[];
+        rate?: {
+            bot_per_second: unknown;
+            chat_per_second: unknown;
+            bot_max: number;
+            chat_max: number;
+        };
+        thresholds?: { degraded_pct: unknown; down_pct: unknown; silent_minutes: unknown };
+        staging?: boolean;
+        windows?: { id: string; ticket: number | null; closes: string | null }[];
+        updates?: RawUpdate[];
+        can: Record<string, boolean>;
+        t: Record<string, string>;
+        nav: Record<string, string>;
+        shared: Record<string, string>;
+        tabs: { key: string; href: string; label: string; active: boolean }[];
+    }>(),
+    {
+        metrics: () => ({
+            in_per_hour: 0,
+            out_per_hour: 0,
+            failure_rate_pct: 0,
+            failures_by_kind: {},
+            retry_queue_depth: 0,
+        }),
+        hourly: () => [],
+        connections: () => [],
+        rate: () => ({ bot_per_second: 0, chat_per_second: 0, bot_max: 0, chat_max: 0 }),
+        thresholds: () => ({ degraded_pct: 0, down_pct: 0, silent_minutes: 0 }),
+        staging: false,
+        windows: () => [],
+        updates: () => [],
+    },
+);
 
-const wide = ref(true);
-let mq: MediaQueryList | null = null;
-const onMq = (e: MediaQueryListEvent | MediaQueryList): void => {
-    wide.value = e.matches;
-};
-onMounted(() => {
-    mq = window.matchMedia('(min-width: 1024px)');
-    onMq(mq);
-    mq.addEventListener('change', onMq);
-});
-onBeforeUnmount(() => mq?.removeEventListener('change', onMq));
+const wide = useWide();
 const readonly = computed(() => !wide.value); // configuration only — re-register stays live
 
-const down = computed(() => props.bot.health_status === 'down');
+const down = computed(() => props.bot?.health_status === 'down');
 const rollupStatus = computed<'healthy' | 'degraded' | 'down'>(() =>
-    props.bot.health_status === 'down' || props.bot.health_status === 'degraded'
+    props.bot?.health_status === 'down' || props.bot?.health_status === 'degraded'
         ? props.bot.health_status
         : 'healthy',
 );
 const confirmOpen = ref(false);
 const viewerAnnouncement = ref('');
 
-const fill = (template: string, values: Record<string, string | number>): string =>
-    Object.entries(values).reduce((s, [k, v]) => s.replaceAll(`:${k}`, String(v)), template);
-
 const minutesSince = (iso: string | null): number =>
-    iso ? Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)) : 0;
+    iso
+        ? Math.max(
+              0,
+              Math.round(
+                  (Date.now() -
+                      new Date(iso.replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')).getTime()) /
+                      60000,
+              ),
+          )
+        : 0;
 
 const maxHourly = computed(() => Math.max(1, ...props.hourly.map((h) => h.in + h.out)));
 
@@ -90,6 +122,51 @@ const kindLabel = (kind: string): string => props.t[`kind_${kind}`] ?? props.t.k
 const failureEntries = computed(() => Object.entries(props.metrics.failures_by_kind));
 const maxKind = computed(() => Math.max(1, ...failureEntries.value.map(([, n]) => n)));
 
+// ── FR-03/FR-30: what the buttons do ─────────────────────────────────────
+const canManage = computed(() => props.can['telegram.bots.manage'] ?? false);
+const { busy, notice, problem, send } = useTelegramAdmin(() => props.shared.failed ?? '');
+const testing = ref(false);
+const fresh = ref<RawUpdate[] | null>(null);
+const shown = computed(() => fresh.value ?? props.updates);
+const viewer = ref<HTMLElement | null>(null);
+
+async function reRegister(): Promise<void> {
+    const answer = await send('reregister', 'POST', `bots/${props.bot?.id}/re-register`);
+    if (!answer) return;
+    confirmOpen.value = false;
+    notice.value =
+        props.t[answer.webhook_verified ? 'reregistered' : 'reregistered_unverified'] ?? '';
+    router.reload();
+}
+function tested(sent: boolean): void {
+    testing.value = false;
+    notice.value = sent ? (props.shared.test_sent ?? '') : '';
+}
+/** The viewer's own door: the newest updates, masked, and the look is written down (SEC-03). */
+async function openViewer(): Promise<void> {
+    const answer = await send('viewer', 'GET', `/admin/telegram/bots/${props.bot?.id}/raw-updates`);
+    if (!answer) return;
+    fresh.value = answer.updates ?? [];
+    expanded.value = null;
+    focused.value = 0;
+    notice.value = fill(props.t.viewer_fresh, { count: shown.value.length });
+    await nextTick();
+    viewer.value?.scrollIntoView({ block: 'start' });
+    (viewer.value?.querySelector<HTMLElement>('[role="listbox"]') ?? viewer.value)?.focus({
+        preventScroll: true,
+    });
+}
+/** The open entry, or all of them: exactly what the page shows, so the masks go along. */
+async function copyUpdates(): Promise<void> {
+    const entry = expanded.value === null ? null : shown.value[expanded.value];
+    try {
+        await navigator.clipboard.writeText(JSON.stringify(entry ?? shown.value, null, 2));
+        notice.value = props.t.viewer_copied ?? '';
+    } catch {
+        problem.value = props.t.viewer_copy_failed ?? '';
+    }
+}
+
 // ── §K — viewer traversal (rows F06/F07) ─────────────────────────────────
 const expanded = ref<number | null>(null);
 const focused = ref(0);
@@ -98,12 +175,12 @@ function announceViewer(i: number): void {
     const key = expanded.value === i ? 'viewer_expanded' : 'viewer_position';
     viewerAnnouncement.value = fill(props.t[key] ?? '', {
         position: i + 1,
-        count: props.updates.length,
+        count: shown.value.length,
     });
 }
 
 function onViewerKey(e: KeyboardEvent): void {
-    const last = props.updates.length - 1;
+    const last = shown.value.length - 1;
     if (last < 0) return;
     if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -136,35 +213,25 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
 </script>
 
 <template>
-    <div
-        class="min-h-screen"
-        :style="{ background: 'var(--ds-page-bg)', color: 'var(--ds-text-primary)' }"
+    <TelegramScreen
+        :nav="nav"
+        :title="t.title ?? ''"
+        :subtitle="bot ? `@${bot.username}` : ''"
+        :tabs="tabs"
+        :notice="notice"
+        :problem="problem"
     >
-        <div class="mx-auto max-w-[1180px] px-4 py-6 sm:px-6">
-            <div aria-live="polite" class="sr-only" data-testid="viewer-live">
-                {{ viewerAnnouncement }}
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <p class="text-xs" :style="{ color: 'var(--ds-text-muted)' }">
-                        @{{ bot.username }}
-                    </p>
-                    <h1 class="text-lg font-semibold">{{ t.title }}</h1>
-                </div>
-                <div class="flex items-center gap-3">
-                    <span
-                        class="rounded border px-2 py-1 font-mono text-[10px]"
-                        :style="{ borderColor: 'var(--ds-border)', color: 'var(--ds-text-muted)' }"
-                        >telegram.health.view</span
-                    >
-                    <HealthRollupPill
-                        :status="rollupStatus"
-                        :label="t[`state_${rollupStatus}`] ?? rollupStatus"
-                    />
-                </div>
-            </div>
-
+        <template v-if="bot" #actions>
+            <HealthRollupPill
+                :status="rollupStatus"
+                :label="t[`state_${rollupStatus}`] ?? rollupStatus"
+            />
+        </template>
+        <div aria-live="polite" class="sr-only" data-testid="viewer-live">
+            {{ viewerAnnouncement }}
+        </div>
+        <BotPicker page="health" :bots="bots" :current="bot?.id ?? null" :words="shared" />
+        <template v-if="bot">
             <!-- F01/F10 — the down banner with the inline re-register confirmation -->
             <section
                 v-if="down"
@@ -185,6 +252,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                         }}
                     </p>
                     <button
+                        v-if="canManage"
                         type="button"
                         data-action="reregister"
                         class="min-h-[44px] rounded-lg px-4 text-sm font-semibold"
@@ -200,66 +268,64 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                 <p class="mt-1 text-xs" :style="{ color: 'var(--ds-danger-text)' }">
                     {{ t.down_sub }}
                 </p>
-
-                <!-- the confirmation naming its idempotent effect FIRST (v2 ruling) -->
-                <div
-                    v-if="confirmOpen"
-                    data-frame="F10-confirm"
-                    class="mt-3 rounded-lg border p-3"
-                    :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
-                >
-                    <h2 class="text-sm font-semibold">{{ t.reregister_title }}</h2>
-                    <ul
-                        class="mt-2 space-y-1.5 text-xs"
-                        :style="{ color: 'var(--ds-text-secondary)' }"
-                    >
-                        <li class="flex gap-2">
-                            <span aria-hidden="true" :style="{ color: 'var(--ds-success-text)' }"
-                                >✓</span
-                            >
-                            <span
-                                ><strong :style="{ color: 'var(--ds-text-primary)' }">{{
-                                    t.reregister_safe
-                                }}</strong></span
-                            >
-                        </li>
-                        <li class="flex gap-2">
-                            <span aria-hidden="true" :style="{ color: 'var(--ds-success-text)' }"
-                                >✓</span
-                            >
-                            <span>{{
-                                fill(t.reregister_redeliver ?? '', { count: bot.pending_updates })
-                            }}</span>
-                        </li>
-                        <li class="flex gap-2">
-                            <span aria-hidden="true" :style="{ color: 'var(--ds-text-muted)' }"
-                                >↻</span
-                            >
-                            <span>{{ t.reregister_rotate }}</span>
-                        </li>
-                    </ul>
-                    <div class="mt-3 flex gap-2">
-                        <button
-                            type="button"
-                            class="min-h-[44px] rounded-lg px-4 text-sm font-semibold"
-                            :style="{
-                                background: 'var(--ds-accent)',
-                                color: 'var(--ds-accent-contrast)',
-                            }"
-                        >
-                            {{ t.reregister_now }}
-                        </button>
-                        <button
-                            type="button"
-                            class="min-h-[44px] rounded-lg px-4 text-sm"
-                            :style="{ color: 'var(--ds-text-secondary)' }"
-                            @click="confirmOpen = false"
-                        >
-                            {{ t.not_yet }}
-                        </button>
-                    </div>
-                </div>
             </section>
+
+            <!-- the confirmation naming its idempotent effect FIRST (v2 ruling) -->
+            <div
+                v-if="confirmOpen"
+                data-frame="F10-confirm"
+                class="mt-3 rounded-lg border p-3"
+                :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
+            >
+                <h2 class="text-sm font-semibold">{{ t.reregister_title }}</h2>
+                <ul class="mt-2 space-y-1.5 text-xs" :style="{ color: 'var(--ds-text-secondary)' }">
+                    <li class="flex gap-2">
+                        <span aria-hidden="true" :style="{ color: 'var(--ds-success-text)' }"
+                            >✓</span
+                        >
+                        <span
+                            ><strong :style="{ color: 'var(--ds-text-primary)' }">{{
+                                t.reregister_safe
+                            }}</strong></span
+                        >
+                    </li>
+                    <li class="flex gap-2">
+                        <span aria-hidden="true" :style="{ color: 'var(--ds-success-text)' }"
+                            >✓</span
+                        >
+                        <span>{{
+                            fill(t.reregister_redeliver ?? '', { count: bot.pending_updates })
+                        }}</span>
+                    </li>
+                    <li class="flex gap-2">
+                        <span aria-hidden="true" :style="{ color: 'var(--ds-text-muted)' }">↻</span>
+                        <span>{{ t.reregister_rotate }}</span>
+                    </li>
+                </ul>
+                <div class="mt-3 flex gap-2">
+                    <button
+                        type="button"
+                        data-action="reregister-now"
+                        :disabled="busy !== ''"
+                        class="min-h-[44px] rounded-lg px-4 text-sm font-semibold"
+                        :style="{
+                            background: 'var(--ds-accent)',
+                            color: 'var(--ds-accent-contrast)',
+                        }"
+                        @click="reRegister"
+                    >
+                        {{ busy === 'reregister' ? t.working : t.reregister_now }}
+                    </button>
+                    <button
+                        type="button"
+                        class="min-h-[44px] rounded-lg px-4 text-sm"
+                        :style="{ color: 'var(--ds-text-secondary)' }"
+                        @click="confirmOpen = false"
+                    >
+                        {{ t.not_yet }}
+                    </button>
+                </div>
+            </div>
 
             <!-- F09 — outage note: windows are frozen (FS-01, stated honestly) -->
             <section
@@ -418,7 +484,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                                 >
                                     {{
                                         down
-                                            ? `! ${fill(t.webhook_no_traffic ?? '', { time: bot.last_inbound_at ?? '—' })}`
+                                            ? `! ${fill(t.webhook_no_traffic ?? '', { time: when(bot.last_inbound_at) || '—' })}`
                                             : `✓ ${t.webhook_ok}`
                                     }}
                                 </dd>
@@ -453,11 +519,16 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                                 color: 'var(--ds-text-faint)',
                             }"
                         >
-                            degraded ≥ {{ thresholds.degraded_pct }}% · down ≥
-                            {{ thresholds.down_pct }}% · silent ≥ {{ thresholds.silent_minutes }}m
+                            {{
+                                fill(t.thresholds, {
+                                    degraded: String(thresholds.degraded_pct),
+                                    down: String(thresholds.down_pct),
+                                    silent: String(thresholds.silent_minutes),
+                                })
+                            }}
                         </p>
                         <button
-                            v-if="!down"
+                            v-if="!down && canManage"
                             type="button"
                             data-action="reregister"
                             class="mt-2 min-h-[44px] w-full rounded-lg border px-3 text-xs font-medium"
@@ -587,7 +658,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                                         }}
                                     </td>
                                     <td class="py-2" :style="{ color: 'var(--ds-text-muted)' }">
-                                        {{ c.last_inbound ?? '—' }}
+                                        {{ when(c.last_inbound) || '—' }}
                                     </td>
                                     <td
                                         class="py-2"
@@ -616,6 +687,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                     <h2 class="text-sm font-semibold">{{ t.tools_title }}</h2>
                     <div class="mt-2 space-y-2">
                         <button
+                            v-if="canManage"
                             type="button"
                             data-action="send-test"
                             class="min-h-[44px] w-full rounded-lg border px-3 text-start text-xs font-medium"
@@ -623,6 +695,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                                 borderColor: 'var(--ds-border-strong)',
                                 color: 'var(--ds-text-secondary)',
                             }"
+                            @click="testing = true"
                         >
                             {{ t.tool_send_test }}
                         </button>
@@ -634,22 +707,23 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                                 borderColor: 'var(--ds-border-strong)',
                                 color: 'var(--ds-text-secondary)',
                             }"
+                            :disabled="busy !== ''"
+                            @click="openViewer"
                         >
                             {{ t.tool_viewer }}
                         </button>
-                        <!-- staging-only: disabled OUTSIDE staging, enabled on it (FR-30) -->
-                        <button
-                            type="button"
-                            data-action="simulate-expiry"
-                            :disabled="!staging || readonly"
-                            class="min-h-[44px] w-full rounded-lg border px-3 text-start text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
-                            :style="{
-                                borderColor: 'var(--ds-border-strong)',
-                                color: 'var(--ds-text-secondary)',
-                            }"
-                        >
-                            {{ t.tool_simulate }}
-                        </button>
+                    </div>
+                    <div
+                        v-if="canManage"
+                        class="mt-3 border-t pt-3"
+                        :style="{ borderColor: 'var(--ds-border)' }"
+                    >
+                        <SimulateExpiry
+                            :staging="staging"
+                            :readonly="readonly"
+                            :windows="windows"
+                            :words="shared"
+                        />
                     </div>
                 </section>
 
@@ -698,6 +772,8 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
 
             <!-- F06/F07 — the raw-update viewer (masked; §K list traversal) -->
             <section
+                ref="viewer"
+                tabindex="-1"
                 data-frame="F06"
                 class="mt-5 rounded-xl border p-4"
                 :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
@@ -706,7 +782,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                     <div>
                         <h2 class="text-sm font-semibold">{{ t.viewer_title }}</h2>
                         <p class="text-[11px]" :style="{ color: 'var(--ds-text-muted)' }">
-                            {{ fill(t.viewer_entries ?? '', { count: updates.length }) }}
+                            {{ fill(t.viewer_entries ?? '', { count: shown.length }) }}
                         </p>
                     </div>
                     <div class="flex items-center gap-2">
@@ -725,6 +801,9 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                                 borderColor: 'var(--ds-border-strong)',
                                 color: 'var(--ds-text-secondary)',
                             }"
+                            :disabled="!shown.length"
+                            data-action="copy-updates"
+                            @click="copyUpdates"
                         >
                             {{ t.viewer_copy }}
                         </button>
@@ -733,7 +812,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
 
                 <!-- F12 — the empty state with the test shortcut inside it -->
                 <div
-                    v-if="!updates.length"
+                    v-if="!shown.length"
                     data-frame="F12"
                     class="mt-3 rounded-lg border p-6 text-center"
                     :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-inset-bg)' }"
@@ -743,6 +822,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                         {{ t.empty_body }}
                     </p>
                     <button
+                        v-if="canManage"
                         type="button"
                         data-action="send-test"
                         class="mt-3 min-h-[44px] rounded-lg px-4 text-sm font-semibold"
@@ -750,6 +830,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                             background: 'var(--ds-accent)',
                             color: 'var(--ds-accent-contrast)',
                         }"
+                        @click="testing = true"
                     >
                         {{ t.empty_cta }}
                     </button>
@@ -765,7 +846,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                     @keydown="onViewerKey"
                 >
                     <li
-                        v-for="(u, i) in updates"
+                        v-for="(u, i) in shown"
                         :key="`u-${i}`"
                         role="option"
                         :aria-selected="focused === i"
@@ -800,7 +881,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                                 >{{
                                     fill(t.viewer_expanded ?? '', {
                                         position: i + 1,
-                                        count: updates.length,
+                                        count: shown.length,
                                     })
                                 }}</span
                             >
@@ -829,7 +910,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                     <dt class="font-mono">Enter</dt>
                     <dd>{{ t.viewer_key_expand }}</dd>
                     <dt class="font-mono">Home / End</dt>
-                    <dd>{{ t.viewer_key_ends }}</dd>
+                    <dd>{{ fill(t.viewer_key_ends, { count: shown.length }) }}</dd>
                 </dl>
 
                 <!-- F07 — what is hidden, and why -->
@@ -844,6 +925,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
                     </p>
                 </div>
             </section>
-        </div>
-    </div>
+            <SendTestDialog v-if="testing" :bot="bot" :words="shared" @done="tested" />
+        </template>
+    </TelegramScreen>
 </template>
