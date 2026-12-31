@@ -63,7 +63,6 @@ import {
     initOfflineMachine,
     recoverStore,
     refreshQueueMirror,
-    removeKept,
     setAutoRetry,
     setJitterMax,
     setRetrySteps,
@@ -72,7 +71,8 @@ import {
     signalDrop,
     signalUp,
 } from '../../lib/offline';
-import { storedIds, type QueuedSend } from '../../lib/sendQueue';
+import { discardKept } from '../../lib/replyFiles';
+import { keptWords, storedIds, type QueuedSend } from '../../lib/sendQueue';
 import {
     anchorServerNow,
     serverClockOffsetMs,
@@ -279,7 +279,8 @@ watch(
 const deleteAsk = ref<string | null>(null);
 async function deleteKept(id: string): Promise<void> {
     deleteAsk.value = null;
-    await removeKept(id);
+    const send = connection.kept.find((row) => row.id === id);
+    if (send) await discardKept(send);
 }
 /** The two translated sentences of the sign-out warning (lib/offline.ts signOutWarning). */
 function signOutSentences(): { signout_warning: string; signout_warning_one: string } {
@@ -1841,7 +1842,7 @@ function dismissCoach(): void {
                 class="mt-1 max-h-24 overflow-auto whitespace-pre-wrap rounded border p-2"
                 :style="{ borderColor: 'var(--ds-border)' }"
             >
-                {{ aside.body }}
+                {{ keptWords(aside) }}
             </p>
             <KeptDeleteAsk
                 v-if="deleteAsk === aside.id"
@@ -1888,7 +1889,7 @@ function dismissCoach(): void {
                 class="mt-1 max-h-24 overflow-auto whitespace-pre-wrap rounded border p-2"
                 :style="{ borderColor: 'var(--ds-border)' }"
             >
-                {{ lone.body }}
+                {{ keptWords(lone) }}
             </p>
             <KeptDeleteAsk
                 v-if="deleteAsk === 'stranded:' + lone.id"

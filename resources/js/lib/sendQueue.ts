@@ -57,13 +57,22 @@ export type QueuedSend = {
     staleDraft?: string | null;
     customer?: string; // the customer's name as the agent saw it — for a notice about this send
     said?: string | null; // refused: the server's own words (its translated title)
+    // The files of the reply (ADR 0083). They are on the server already: only their ids wait here.
+    files?: { id: string; name: string }[];
 };
+
+/** A kept text as the agent is shown it, with the names of its files. */
+export function keptWords(send: QueuedSend): string {
+    const names = (send.files ?? []).map((file) => '📎 ' + file.name);
+    return [...(send.body === '' ? [] : [send.body]), ...names].join('\n');
+}
 
 const DB_NAME = 'inbox-send-queue-2';
 const LEGACY_DB_NAME = 'inbox-send-queue';
 const STORE = 'sends';
 // FS-05's tripwire: bump on any record-shape change.
-export const SEND_QUEUE_SCHEMA_VERSION = 2;
+// 3: `files`. A page of the build before cannot open it then, and so never sends a reply without its files.
+export const SEND_QUEUE_SCHEMA_VERSION = 3;
 
 const STATES: readonly string[] = ['waiting', 'set_aside', 'refused', 'needs_decision'];
 
@@ -107,7 +116,12 @@ function isQueuedSend(row: unknown): row is QueuedSend {
         (r.notBefore === null || typeof r.notBefore === 'number') &&
         (r.staleDraft === undefined || r.staleDraft === null || typeof r.staleDraft === 'string') &&
         (r.customer === undefined || typeof r.customer === 'string') &&
-        (r.said === undefined || r.said === null || typeof r.said === 'string')
+        (r.said === undefined || r.said === null || typeof r.said === 'string') &&
+        (r.files === undefined ||
+            (Array.isArray(r.files) &&
+                r.files.every(
+                    (file) => typeof file?.id === 'string' && typeof file?.name === 'string',
+                )))
     );
 }
 
@@ -123,6 +137,7 @@ function done(tx: IDBTransaction): Promise<void> {
 const plain = (send: QueuedSend): QueuedSend => ({
     ...send,
     previousKeys: [...send.previousKeys],
+    ...(send.files === undefined ? {} : { files: send.files.map((file) => ({ ...file })) }),
 });
 
 /** Writes a row. The same id overwrites: one key is one row, however often it is queued. */

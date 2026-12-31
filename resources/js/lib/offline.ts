@@ -499,6 +499,7 @@ export async function queueSend(input: {
     previousKeys: string[];
     staleDraft: string | null;
     customer: string;
+    files?: { id: string; name: string }[];
 }): Promise<QueuedSend | null> {
     if (options === null || options.userId === '') {
         return null;
@@ -673,6 +674,7 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
             },
             body: JSON.stringify({
                 body: send.body,
+                ...(send.files?.length ? { files: send.files.map((file) => file.id) } : {}),
                 idempotency_key: send.id,
                 queued_by: send.ownerUserId,
                 // Doc 04 FR-20: the server clears this draft or the sent text's, no other.
