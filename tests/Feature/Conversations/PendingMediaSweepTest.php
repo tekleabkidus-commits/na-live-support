@@ -439,6 +439,41 @@ it('copies that waited together do not use up the three tries when the scanner i
     expect(fileItem($message)['scan_status'])->toBe('clean');
 });
 
+it('a job of the sweep that runs when the file is on hold again leaves it alone and uses up no try', function (int $minutesLater): void {
+    $tenant = mediaCompany();
+    $message = waitingFile([storedFixture()]);
+    minutesPass($message, 6);
+    expect(mediaSweep($tenant))->toBe(1);
+    $copy = Queue::pushed(FetchInboundMedia::class)->last();
+
+    // The first job was only late. The scanner is away in that moment: the file is on hold, its next job is on its way.
+    scannerThat(static fn (): array => ['verdict' => ScanVerdict::Unavailable, 'signature' => null]);
+    app()->call([new FetchInboundMedia($message->identifier(), 0), 'handle']);
+    $next = Queue::pushed(FetchInboundMedia::class)->last();
+    $jobs = Queue::pushed(FetchInboundMedia::class)->count();
+    minutesPass($message, $minutesLater);
+
+    app()->call([unserialize(serialize($copy)), 'handle']);
+    expect(fileItem($message)['scan_attempts'])->toBe(1)
+        ->and(Queue::pushed(FetchInboundMedia::class))->toHaveCount($jobs);
+
+    app()->forgetInstance(MediaScanner::class);
+    app()->call([$next, 'handle']);
+    expect(fileItem($message)['scan_status'])->toBe('clean')
+        ->and(fileItem($message)['scan_attempts'])->toBe(2);
+})->with(['a minute later' => 1, 'four minutes later, in a long queue' => 4]);
+
+it('a job that was in the queue before this version still runs', function (): void {
+    mediaCompany();
+    $message = waitingFile([storedFixture()]);
+    $old = preg_replace('/s:9:"sentAgain";b:0;/', '', serialize(new FetchInboundMedia($message->identifier(), 0)), count: $removed);
+    expect($removed)->toBe(1);
+    $old = preg_replace_callback('/^(O:\d+:"[^"]+":)(\d+)/', static fn (array $head): string => $head[1].((int) $head[2] - 1), (string) $old);
+
+    app()->call([unserialize((string) $old), 'handle']);
+    expect(fileItem($message)['scan_status'])->toBe('clean');
+});
+
 it('an attempt that died does not start the fifteen minutes of a file on hold', function (): void {
     $tenant = mediaCompany();
     $message = waitingFile([storedFixture()]);

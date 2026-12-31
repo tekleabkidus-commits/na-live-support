@@ -76,25 +76,29 @@ final class MediaPipeline
         private readonly int $scanHoldMinutes,
     ) {}
 
-    public function process(Message $message, int $index, CarbonImmutable $now): MediaOutcome
+    public function process(Message $message, int $index, CarbonImmutable $now, bool $sentAgain = false): MediaOutcome
     {
         $outcome = MediaOutcome::Done; // another worker has the item right now: nothing to do for this one
 
-        MessageTurnLock::run($message->identifier().':'.$index, function () use ($message, $index, $now, &$outcome): void {
+        MessageTurnLock::run($message->identifier().':'.$index, function () use ($message, $index, $now, $sentAgain, &$outcome): void {
             $message->refresh(); // it may have changed while this job waited
-            $outcome = $this->attempt($message, $index, $now);
+            $outcome = $this->attempt($message, $index, $now, $sentAgain);
         }, self::LOCK_NAMESPACE);
 
         return $outcome;
     }
 
-    private function attempt(Message $message, int $index, CarbonImmutable $now): MediaOutcome
+    private function attempt(Message $message, int $index, CarbonImmutable $now, bool $sentAgain): MediaOutcome
     {
         $item = $this->item($message, $index);
         $status = is_string($item['scan_status'] ?? null) ? $item['scan_status'] : 'pending';
 
         if (! in_array($status, ['pending', 'scanning'], true)) {
             return MediaOutcome::Done; // idempotent on redelivery (C-09)
+        }
+
+        if ($sentAgain && $this->messages->mediaAttemptWithin($message, $index, PendingMediaSweep::WAIT_MINUTES * 60)) {
+            return MediaOutcome::Done; // it was sent for a file that gave no sign, and this one gave one meanwhile
         }
 
         if (isset($item['asked_at']) && $this->messages->mediaAttemptWithin($message, $index, self::ATTEMPTS_APART_SECONDS)) {

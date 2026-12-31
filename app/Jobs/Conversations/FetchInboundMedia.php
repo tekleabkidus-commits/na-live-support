@@ -30,6 +30,9 @@ final class FetchInboundMedia implements ShouldQueue
 
     private const RETRY_DELAY_SECONDS = 60;
 
+    /** Sent by the sweep, for a file that gave no sign. Not in the constructor: a job queued before this existed has none. */
+    public bool $sentAgain = false;
+
     public function __construct(
         public readonly string $messageId,
         public readonly int $index,
@@ -45,7 +48,7 @@ final class FetchInboundMedia implements ShouldQueue
             return; // row gone from this tenant's view — nothing to scan
         }
 
-        $outcome = $pipeline->process($message, $this->index, CarbonImmutable::now('UTC'));
+        $outcome = $pipeline->process($message, $this->index, CarbonImmutable::now('UTC'), $this->sentAgain);
 
         if ($outcome === MediaOutcome::Held) {
             self::dispatch($this->messageId, $this->index)
