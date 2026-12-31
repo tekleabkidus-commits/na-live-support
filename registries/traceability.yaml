@@ -1650,7 +1650,10 @@ entries:
     gap: >-
       EXECUTED (S23 step 8): open→closing→expired (WindowSweepTest), calibration
       tightening EC-14 (WindowCalibrationTest), reopen-on-inbound (WindowReopenConsumerTest),
-      SMS gating on phone presence (seam). REMAINING (pre-agreed buckets): composer-state
+      SMS gating on phone presence (seam). 2027-01-01: the hours an admin saves are the window
+      the tracker uses, a real early refusal reaches the calibration and wins over the setting,
+      and simulate-expiry ends a chosen chat outside production (ReplyWindowSettingsTest).
+      REMAINING (pre-agreed buckets): composer-state
       RENDERING → Doc 07; window automations → Doc 12; the SMS send → Doc 14.
   - ac_ref: "Doc05 AC-05"
     suite_path: tests/Feature/Telegram/ErrorClassificationTest.php
@@ -1703,7 +1706,9 @@ entries:
       previews compared against actual staging-bot renders via owner-supplied
       screenshots. The automated halves are EXECUTED: publish/rollback + ≤10 s
       propagation MEASURED (DirectSurfaceTest FR-27/T-06/NFR-05, step 9); the dual
-      previews render (telegram-screens.spec.ts S04, step 11).
+      previews render (telegram-screens.spec.ts S04, step 11). 2027-01-01: the screen's own
+      doors save, publish, restore and refuse (DesignerDoorsTest; the round trip in the
+      browser in telegram-screens.spec.ts).
     gap: >-
       The LIVE render comparison is owner-assisted-BLOCKED on the same unblocker as
       AC-03 (a dedicated staging Business account, Doc 05 §21 / S23 step-6 ruling).
