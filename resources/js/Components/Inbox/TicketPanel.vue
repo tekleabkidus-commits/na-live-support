@@ -10,6 +10,7 @@
 // never a toast that outlives the context.
 import { computed, ref, watch } from 'vue';
 import TicketTimeline from './TicketTimeline.vue';
+import StaffFace from '../Branding/StaffFace.vue';
 
 type PanelTicket = {
     id: string;
@@ -348,31 +349,12 @@ async function toggleFollow(): Promise<void> {
     const ok = await doorPost(`/inbox/t/${props.ticket.id}/${path}`, null);
     if (ok) void loadFollowers();
 }
-function nameInitials(name: string): string {
-    return name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part[0] ?? '')
-        .join('');
-}
-
 function timeShort(iso: string | null | undefined): string {
     if (!iso) return '';
     return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(
         new Date(iso),
     );
 }
-
-const initials = computed(() => {
-    const name = props.ticket?.assignee_name ?? '';
-    return name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part[0] ?? '')
-        .join('');
-});
 </script>
 
 <template>
@@ -755,12 +737,11 @@ const initials = computed(() => {
                 class="flex items-center gap-2"
                 data-testid="panel-assignee"
             >
-                <span
-                    aria-hidden="true"
-                    class="inline-flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold"
-                    :style="{ background: 'var(--ds-row-hover)' }"
-                    >{{ initials }}</span
-                >
+                <StaffFace
+                    :user="ticket.assignee_id ?? null"
+                    :name="ticket.assignee_name"
+                    :size="24"
+                />
                 <span class="text-xs">{{ ticket.assignee_name }}</span>
                 <button
                     v-if="can.tickets_assign"
@@ -929,15 +910,15 @@ const initials = computed(() => {
                 {{ t.followers_label }}
             </p>
             <div class="flex items-center gap-1">
-                <span
+                <StaffFace
                     v-for="follower in followers"
                     :key="follower.id"
+                    :user="follower.id"
+                    :name="follower.name"
                     :title="follower.name"
                     :data-follower="follower.name"
-                    class="inline-flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-semibold"
-                    :style="{ background: 'var(--ds-row-hover)' }"
-                    >{{ nameInitials(follower.name) }}</span
-                >
+                    :size="20"
+                />
                 <button
                     type="button"
                     data-testid="panel-follow-toggle"

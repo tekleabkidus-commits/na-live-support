@@ -2256,6 +2256,14 @@ return [
         'owning_doc' => 'Doc16',
     ],
     [
+        // R-D10-2: a person took their own picture down. Putting one up is branding.asset_uploaded with its kind.
+        'action_key' => 'staff.picture_removed',
+        'entity' => 'user',
+        'actor_types' => ['staff'],
+        'required_fields' => ['asset_id'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
         // FR-13, BR-07: one field of the look came into the draft from a file. A picture is named by its number.
         'action_key' => 'branding.draft_imported',
         'entity' => 'theme',

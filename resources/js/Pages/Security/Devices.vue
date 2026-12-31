@@ -20,6 +20,8 @@
 // shown-once set is a shown-once set however it was minted (SEC-03).
 import { onMounted, ref } from 'vue';
 import SegmentedCodeInput from '../../Components/Auth/SegmentedCodeInput.vue';
+import MyPicture from '../../Components/Branding/MyPicture.vue';
+import type { Texts } from '../../Components/Settings/screens';
 import SessionTimeoutSentinel from '../../Components/Auth/SessionTimeoutSentinel.vue';
 
 interface SessionRow {
@@ -97,7 +99,12 @@ interface SentinelProps {
     };
 }
 
-const props = defineProps<{ copy: Copy; twoFactorEnabled: boolean; sentinel: SentinelProps }>();
+const props = defineProps<{
+    copy: Copy;
+    picture: Texts;
+    twoFactorEnabled: boolean;
+    sentinel: SentinelProps;
+}>();
 
 const sessions = ref<SessionRow[]>([]);
 const loading = ref(true);
@@ -363,6 +370,8 @@ onMounted(() => {
 
         <h1 class="text-2xl font-semibold">{{ props.copy.title }}</h1>
         <p class="mt-1 text-sm text-(--ds-text-muted)">{{ props.copy.subtitle }}</p>
+
+        <MyPicture :copy="picture" />
 
         <p
             v-if="loadFailed"

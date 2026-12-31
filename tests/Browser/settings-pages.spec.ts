@@ -166,3 +166,60 @@ for (const [name, path] of [
         if (path === '/transfer') await expect(page.getByTestId('transfer-take')).toHaveCount(0);
     });
 }
+
+test('a person puts up their own picture, colleagues see it in the inbox, and it goes again', async ({
+    page,
+}) => {
+    // A real picture, drawn by the browser itself.
+    await page.goto('/security');
+    await expect(page.getByTestId('my-picture')).toBeVisible();
+    const drawn = await page.evaluate(() => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 300;
+        const g = c.getContext('2d')!;
+        g.fillStyle = '#0a7a5a';
+        g.fillRect(0, 0, 300, 300);
+        g.fillStyle = '#f5d9b8';
+        g.beginPath();
+        g.arc(150, 130, 70, 0, 7);
+        g.fill();
+        return c.toDataURL('image/png').split(',')[1] ?? '';
+    });
+    await page
+        .getByTestId('my-picture-file')
+        .setInputFiles({
+            name: 'me.png',
+            mimeType: 'image/png',
+            buffer: Buffer.from(drawn, 'base64'),
+        });
+    const mine = page.getByTestId('my-picture').locator('img');
+    await expect(mine).toBeVisible();
+    expect(await mine.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+
+    const inbox = await page.request.get('/inbox', { headers: { Accept: 'text/html' } });
+    expect(await inbox.text()).toContain('/picture?v=');
+
+    await page.getByTestId('my-picture-remove').click();
+    await expect(mine).toHaveCount(0);
+});
+
+test('the two review lists are edited like any other setting', async ({ page }) => {
+    await page.goto(BASE + '/ai');
+    const row = page.getByTestId('setting-ai.qa.rubric');
+    await expect(row.getByTestId('criteria').locator('textarea')).toHaveCount(5);
+    await row.getByTestId('criterion-add').click();
+    await row
+        .getByTestId('criteria')
+        .locator('textarea')
+        .last()
+        .fill('Said when the money arrives');
+    await page.getByTestId('save').click();
+    await expect(row.getByTestId('modified')).toBeVisible();
+    await page.reload();
+    await expect(row.getByTestId('criteria').locator('textarea')).toHaveCount(6);
+    await row.getByTestId('reset').click();
+    await expect(row.getByTestId('modified')).toHaveCount(0);
+    await expect(
+        page.getByTestId('setting-kb.review.checklist').locator('textarea').first(),
+    ).toHaveValue(/Accuracy/);
+});

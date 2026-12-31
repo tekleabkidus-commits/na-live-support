@@ -120,7 +120,7 @@ it('FR-17 sentiment watch: a conversation whose latest classification is very ne
     }
 });
 
-it('FR-17 qa_prescore: samples yesterday\'s resolved tickets once each, scores against the FIXTURE rubric, writes an ADVISORY row (score, per-criterion, flags as categories) and touches NOTHING else — no agent score, no ticket field; a second run re-scores nothing', function (): void {
+it('FR-17 qa_prescore: samples yesterday\'s resolved tickets once each, scores against the company\'s own rubric, writes an ADVISORY row (score, per-criterion, flags as categories) and touches NOTHING else — no agent score, no ticket field; a second run re-scores nothing', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = supervisorScene();
     try {
         $c = anotherConversation($tenantId, 'qa');
@@ -140,7 +140,7 @@ it('FR-17 qa_prescore: samples yesterday\'s resolved tickets once each, scores a
         $payload = json_decode((string) $row->response_payload, true);
         expect($row->surface)->toBe('supervisor')->and((float) $row->confidence)->toBe(0.72)
             ->and($payload['score'])->toBe(72)->and($payload['criteria']['accuracy'])->toBe(9)->and($payload['flags'])->toBe(['no_greeting'])
-            ->and($payload['advisory'])->toBeTrue()->and($payload['rubric_version'])->toBe('fixture-1');
+            ->and($payload['advisory'])->toBeTrue()->and($payload['rubric_version'])->toMatch('/^r-[0-9a-f]{10}$/');
         expect($driver->seen[0]['messages'][0]['content'])->toContain('accuracy (weight 3)');
         // Advisory: the ticket row is untouched and no score table exists to publish to.
         expect(DB::table('tickets')->where('id', $ticketId)->first())->toEqual($before);

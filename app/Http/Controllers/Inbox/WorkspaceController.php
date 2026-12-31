@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Inbox;
 
+use App\Domain\Branding\Assets\StaffPictures;
 use App\Domain\Inbox\Health\ChannelHealthState;
 use App\Domain\Inbox\ReadModels\ProjectorStatus;
 use App\Domain\Inbox\Sync\SyncReader;
@@ -89,6 +90,7 @@ final class WorkspaceController extends Controller
                 'own' => $row->owner_user_id === $user->identifier(),
                 'shared' => $row->shared_to_type !== null,
             ], $saved),
+            'faces' => (object) app(StaffPictures::class)->all(), // R-D10-2: a picture beside a colleague's name
             'mutedUntil' => app(Choices::class)->profile($user->identifier())['muted_until']?->toIso8601ZuluString(), // Doc 16 FR-09
             'prefs' => $prefs !== null ? json_decode($prefs, true, 16, JSON_THROW_ON_ERROR) : (object) [],
             'health' => [

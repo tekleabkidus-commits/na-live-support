@@ -6,6 +6,7 @@ use App\Http\Controllers\Settings\BrandingController;
 use App\Http\Controllers\Settings\BrandPartsController;
 use App\Http\Controllers\Settings\NotificationsController;
 use App\Http\Controllers\Settings\SettingsController;
+use App\Http\Controllers\Settings\StaffPictureController;
 use App\Http\Controllers\Settings\SwitchesController;
 use App\Http\Controllers\Settings\TextsController;
 use App\Http\Controllers\Settings\TransferController;
@@ -85,6 +86,12 @@ Route::middleware([
         Route::post('roles/{role}/mandate', [NotificationsController::class, 'mandate'])->whereUuid('role')
             ->middleware(['permission:settings.edit', 'audit:notification.mandate_changed'])->name('roles.mandate');
     });
+
+    // R-D10-2: a person's own picture, seen by colleagues only.
+    Route::get('picture', [StaffPictureController::class, 'mine'])->name('picture.mine');
+    Route::post('picture', [StaffPictureController::class, 'put'])->middleware(['throttle:20,1', 'audit:branding.asset_uploaded'])->name('picture.put');
+    Route::delete('picture', [StaffPictureController::class, 'remove'])->middleware('audit:staff.picture_removed')->name('picture.remove');
+    Route::get('people/{id}/picture', [StaffPictureController::class, 'show'])->whereUuid('id')->name('picture.show');
 
     // FR-13, B6-S15: the configuration as a file, and the list of what a file would change.
     Route::prefix('transfer')->name('transfer.')->group(function (): void {

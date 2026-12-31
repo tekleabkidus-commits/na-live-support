@@ -13,6 +13,7 @@ use App\Domain\Branding\Senders\SystemDns;
 use App\Domain\Branding\ThemePublisher;
 use App\Domain\Modules\ModuleCatalog;
 use App\Domain\Notifications\RoleDefaults;
+use App\Domain\Settings\ListShape;
 use App\Domain\Settings\PendingChanges;
 use App\Domain\Settings\SettingsWriter;
 use App\Domain\Settings\Transfer\TransferRefused;
@@ -54,6 +55,9 @@ final class ModulesServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        SettingsRepository::registerWriteGuard('ai.qa.rubric', ListShape::criteria(...));
+        SettingsRepository::registerWriteGuard('kb.review.checklist', ListShape::lines(...));
+        SettingsRepository::registerWriteGuard('sms.stop_words', ListShape::words(...));
         SettingsRepository::registerWriteEffect('tenant.display_timezone', static function (mixed $old, mixed $new, ?string $actorId): void {
             if (is_string($old) && is_string($new)) {
                 app(WorkspacePlace::class)->zoneMoved($old, $new, $actorId);

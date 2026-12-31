@@ -514,4 +514,14 @@ return [
             'nobody' => 'the platform',
         ],
     ],
+    'my_picture' => [
+        'title' => 'Your picture',
+        'body' => 'Colleagues see it beside your name in the inbox. Customers never do. PNG, JPG or WebP, up to 2 MB.',
+        'alt' => 'Your picture',
+        'choose' => 'Choose a picture',
+        'change' => 'Change',
+        'remove' => 'Remove',
+        'failed' => 'That did not work. Nothing was changed.',
+        'offline' => 'No connection. Nothing was changed.',
+    ],
 ];

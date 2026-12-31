@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Settings;
 
+use App\Support\Values\Scalar;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
 
@@ -99,12 +100,15 @@ final class SettingValue
         if ($row['control'] === 'money') {
             return implode(' ', array_map(static fn (mixed $v): string => is_scalar($v) ? (string) $v : '', [$value['amount'] ?? '', $value['currency'] ?? '']));
         }
+        if ($row['control'] === 'criteria') {
+            return implode(' · ', array_map(static fn (mixed $c): string => is_array($c) ? Scalar::text($c['label'] ?? '').' ('.Scalar::text($c['weight'] ?? '').')' : '', $value));
+        }
         if (array_is_list($value) && array_filter($value, 'is_scalar') === $value) {
             return implode(', ', array_map(strval(...), $value));
         }
 
         return implode(' · ', array_map(
-            static fn (int|string $name, mixed $part): string => $name.': '.(is_array($part) ? implode(', ', array_filter($part, 'is_scalar')) : (is_scalar($part) ? (string) $part : '')),
+            static fn (int|string $name, mixed $part): string => (str_ends_with($row['control'], '_per_language') ? __('ref.language.'.$name) : $name).': '.(is_array($part) ? implode(', ', array_filter($part, 'is_scalar')) : (is_scalar($part) ? (string) $part : '')),
             array_keys($value), $value,
         ));
     }

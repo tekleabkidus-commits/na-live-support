@@ -85,6 +85,26 @@ const words = (code: string): string => {
     const own = map.value[code];
     return Array.isArray(own) ? own.join(', ') : '';
 };
+const lines = (code: string): string => {
+    const own = map.value[code];
+    return Array.isArray(own) ? own.join('\n') : '';
+};
+interface Criterion {
+    id: string;
+    label: string;
+    weight: unknown;
+}
+const criteria = computed(() =>
+    Array.isArray(props.modelValue) ? (props.modelValue as Criterion[]) : [],
+);
+const criterion = (at: number, change: Partial<Criterion>): void =>
+    set(criteria.value.map((c, i) => (i === at ? { ...c, ...change } : c)));
+// The id never changes with the words, so a score of last month still belongs to its point.
+const addCriterion = (): void =>
+    set([
+        ...criteria.value,
+        { id: 'c_' + Math.random().toString(36).slice(2, 10), label: '', weight: 1 },
+    ]);
 const chosen = computed(
     () =>
         ['select', 'calendar', 'gateway'].includes(props.row.control) ||
@@ -288,6 +308,71 @@ const chosen = computed(
                 <span class="set-muted">{{ t('words_hint') }}</span>
             </span>
 
+            <span v-else-if="row.control === 'lines_per_language'" class="row-words">
+                <label v-for="c in row.choices" :key="c.value"
+                    >{{ c.label }}
+                    <textarea
+                        class="set-in"
+                        rows="4"
+                        :lang="c.value"
+                        :value="lines(c.value)"
+                        :aria-describedby="described"
+                        @change="
+                            part(
+                                c.value,
+                                ($event.target as HTMLTextAreaElement).value
+                                    .split('\n')
+                                    .map((w) => w.trim())
+                                    .filter(Boolean),
+                            )
+                        "
+                    ></textarea>
+                </label>
+                <span class="set-muted">{{ t('lines_hint') }}</span>
+            </span>
+
+            <span v-else-if="row.control === 'criteria'" class="row-words" data-testid="criteria">
+                <span v-for="(c, i) in criteria" :key="c.id" class="crit">
+                    <textarea
+                        class="set-in"
+                        rows="2"
+                        maxlength="160"
+                        :aria-label="t('criterion')"
+                        :value="c.label"
+                        @input="
+                            criterion(i, { label: ($event.target as HTMLTextAreaElement).value })
+                        "
+                    ></textarea>
+                    <input
+                        class="set-in num"
+                        inputmode="numeric"
+                        :aria-label="t('weight')"
+                        :value="c.weight"
+                        @input="
+                            criterion(i, {
+                                weight: number(($event.target as HTMLInputElement).value),
+                            })
+                        "
+                    />
+                    <button
+                        type="button"
+                        class="set-link"
+                        :aria-label="t('criterion_remove', { name: c.label })"
+                        @click="set(criteria.filter((_, at) => at !== i))"
+                    >
+                        ✕
+                    </button>
+                </span>
+                <button
+                    type="button"
+                    class="set-link"
+                    data-testid="criterion-add"
+                    @click="addCriterion"
+                >
+                    + {{ t('criterion_add') }}
+                </button>
+            </span>
+
             <span v-else-if="flat" class="row-words">
                 <label v-for="(v, k) in map" :key="k"
                     >{{ k }}
@@ -411,6 +496,21 @@ const chosen = computed(
     display: grid;
     gap: 3px;
     font-size: 12px;
+}
+.row-words > .set-link {
+    justify-self: start;
+}
+.crit {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 48px 32px;
+    gap: 6px;
+    align-items: start;
+}
+.crit .set-in.num {
+    width: 48px;
+}
+.crit .set-link {
+    min-height: 32px;
 }
 .row-w {
     grid-column: 1 / -1;

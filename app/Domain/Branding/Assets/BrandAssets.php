@@ -189,6 +189,19 @@ final class BrandAssets
         return $bytes === null ? null : ['bytes' => $bytes, 'mime' => $size === '' || $path === $row->storage_path ? $row->mime : 'image/png'];
     }
 
+    /**
+     * A picture of this company that is not for everybody, small: a colleague's face.
+     *
+     * @return array{bytes: string, mime: string}|null
+     */
+    public function readOwn(string $id): ?array
+    {
+        $path = DB::table('brand_assets')->where('id', $id)->whereNull('removed_at')->value(DB::raw('derivatives->>\''.self::STAFF_SIZE.'\''));
+        $bytes = is_string($path) ? $this->disk()->get($path) : null;
+
+        return $bytes === null ? null : ['bytes' => $bytes, 'mime' => 'image/png'];
+    }
+
     /** Has this picture pixels that a mail program can show? */
     public function hasPixels(string $id): bool
     {

@@ -802,6 +802,22 @@ return [
         'tenant_editable' => false,
         'owning_doc' => 'Doc09',
     ],
+    [
+        // Doc 09 FR-17 [D16]: what a finished conversation is read for. An id stays with its criterion, so scores of two weeks can be compared.
+        'key' => 'ai.qa.rubric',
+        'type' => 'json',
+        'default' => [
+            ['id' => 'greeting', 'label' => "Greeted and acknowledged the customer's issue", 'weight' => 1],
+            ['id' => 'accuracy', 'label' => 'Stated only verifiable facts; no invented amounts or timings', 'weight' => 3],
+            ['id' => 'resolution', 'label' => 'Resolved or clearly handed off with next steps', 'weight' => 3],
+            ['id' => 'tone', 'label' => 'Calm, respectful tone throughout', 'weight' => 2],
+            ['id' => 'closing', 'label' => 'Confirmed resolution and closed politely', 'weight' => 1],
+        ],
+        'validation' => 'required|array',
+        'tenant_editable' => true,
+        'owning_doc' => 'Doc16',
+        'ui' => ['control' => 'criteria', 'order' => 60],
+    ],
     // ── Doc 10 (SCHEMA AMENDMENT 4, S10 step 2b; A-5 naming; platform-maximum validation) ──
     [
         // Doc 10 §13/AC-10: the alt-text gate — blocks PUBLIC publish with missing alts.
@@ -867,6 +883,19 @@ return [
         'validation' => 'required|integer|min:100|max:1000',
         'tenant_editable' => false,
         'owning_doc' => 'Doc10',
+    ],
+    [
+        // Doc 10 [D16]: what a reviewer ticks off before an article goes out, in each language the team works in.
+        'key' => 'kb.review.checklist',
+        'type' => 'json',
+        'default' => [
+            'en' => ['Accuracy: every time, amount and rule matches the policy', 'Tone: plain, no blame, no promises', 'Links: every link opens the right page'],
+            'am' => ['ትክክለኛነት፦ እያንዳንዱ ጊዜ፣ መጠንና ደንብ ከፖሊሲው ጋር ይዛመዳል', 'ቃና፦ ግልጽ፣ ያለ ወቀሳ፣ ያለ ተስፋ', 'አገናኞች፦ እያንዳንዱ አገናኝ ትክክለኛውን ገጽ ይከፍታል'],
+        ],
+        'validation' => 'required|array',
+        'tenant_editable' => true,
+        'owning_doc' => 'Doc16',
+        'ui' => ['control' => 'lines_per_language', 'order' => 70],
     ],
 
     /*

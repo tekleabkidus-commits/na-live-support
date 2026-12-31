@@ -14,6 +14,8 @@
 // initials (or the "unassigned" ring), tag overflow (+N), draft pencil,
 // unread bold + count. §13: every dot and glyph carries a text label.
 import { computed, ref } from 'vue';
+import StaffFace from '../../Branding/StaffFace.vue';
+import { faceOf } from '../../Branding/faces';
 import WindowChip from '../../Telegram/WindowChip.vue';
 import { customerLabel } from '../../../lib/customerLabel';
 import type { ListRow } from '../../../stores/inbox/liveList';
@@ -419,8 +421,14 @@ const SENTIMENT_HUES: Record<string, string> = {
                         :style="{ color: `var(--ds-priority-${str('priority') || 'normal'})` }"
                         >●</span
                     >
+                    <StaffFace
+                        v-if="row.assignee_id && faceOf(String(row.assignee_id))"
+                        data-role="assignee-avatar"
+                        :user="String(row.assignee_id)"
+                        :size="16"
+                    />
                     <span
-                        v-if="row.assignee_id"
+                        v-else-if="row.assignee_id"
                         data-role="assignee-avatar"
                         class="rounded-full border px-1 text-[9px] font-bold"
                         :style="{

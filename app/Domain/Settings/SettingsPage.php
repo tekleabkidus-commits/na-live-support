@@ -258,6 +258,7 @@ final class SettingsPage
             $row['control'] === 'calendar' => [['value' => '', 'label' => (string) __('settings.screen.none')], ...$named('business_calendars')],
             $row['control'] === 'gateway' => [['value' => '', 'label' => (string) __('settings.screen.none')], ...$named('sms_gateways')],
             $row['control'] === 'money' => $this->references('ref_currencies'),
+            $row['control'] === 'lines_per_language' => array_map(static fn (string $code): array => ['value' => $code, 'label' => (string) __('ref.language.'.$code)], app(\App\Domain\Translations\Languages::class)->enabled()),
             $row['control'] === 'words_per_language' => array_map(static fn (string $code): array => ['value' => $code, 'label' => (string) __('ref.language.'.$code)], app(\App\Domain\Translations\Languages::class)->forCustomers()),
             default => null,
         };
