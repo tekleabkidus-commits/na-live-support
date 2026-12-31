@@ -204,6 +204,31 @@ it('a transaction in which the server refused a question fails at its COMMIT, al
     })],
 ])->with(['a closure' => false, 'by hand' => true]);
 
+it('a commit() by hand that fails has ended its transaction, also when the caller rolls nothing back', function (): void {
+    $db = DB::connection('pgsql_cut');
+    $broken = static function () use ($db): void {
+        $db->beginTransaction();
+        try {
+            $db->statement('SELECT 1/0');
+        } catch (QueryException) {
+        }
+        expect(static fn () => $db->commit())->toThrow(PDOException::class, 'current transaction is aborted');
+    };
+
+    $broken();
+    expect($db->transactionLevel())->toBe(0);
+    cutWrites('next work');
+    expect(cutSaved())->toBe(['next work']);
+
+    // The inner one goes back to its savepoint; the outer one lives and is saved.
+    $db->beginTransaction();
+    cutWrites('outer work');
+    $broken();
+    expect($db->transactionLevel())->toBe(1);
+    $db->commit();
+    expect(cutSaved())->toBe(['next work', 'outer work']);
+});
+
 it('an error that never reached the server does not end the transaction', function (): void {
     $db = DB::connection('pgsql_cut');
 

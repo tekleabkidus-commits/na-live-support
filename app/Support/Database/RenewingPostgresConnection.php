@@ -8,17 +8,19 @@ use Closure;
 use Illuminate\Database\PostgresConnection;
 use Illuminate\Database\QueryException;
 use PDO;
+use PDOException;
 use Throwable;
 
 /**
- * A transaction never starts on a session that is known to be dead (ADR 0052).
+ * A transaction never starts on a session that is known to be dead, it ends as a whole with its session (ADR 0052),
+ * and it is told as done only when the server took it (ADR 0055).
  *
  * The framework takes a new session when a QUERY says "no connection". BEGIN does not get that far: for a dead
  * session PDO answers "There is already an active transaction", which the framework does not take for a lost
  * connection. A program that asks nothing outside a transaction then stayed broken until it was started again.
  *
- * And a transaction ends with its session: when the ROLLBACK is the first to meet the dead line, the framework kept
- * its count, and every later call failed because it seemed to be inside a transaction still.
+ * When the ROLLBACK is the first to meet the dead line, the framework kept its count, and every later call failed
+ * because it seemed to be inside a transaction still.
  *
  * Asking PDO for the state sends nothing to the server. Nothing is repeated here.
  */
@@ -52,9 +54,16 @@ final class RenewingPostgresConnection extends PostgresConnection
         }, $attempts);
     }
 
+    /** A commit that fails has ended its level, as with the framework: the caller need not roll back. */
     public function commit(): void
     {
-        $this->mustStillLive();
+        try {
+            $this->mustStillLive();
+        } catch (PDOException $e) {
+            $this->rollBack();
+
+            throw $e;
+        }
 
         parent::commit();
     }

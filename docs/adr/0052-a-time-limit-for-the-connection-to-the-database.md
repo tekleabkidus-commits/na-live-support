@@ -57,7 +57,8 @@ healthy query.)
    (a savepoint) and the code around catches that error. `RenewingPostgresConnection` ends only the level that is rolled
    back; the outer one keeps its count and its dead session, so its next question and its COMMIT fail. No write goes to a
    new session before the outer code has seen the failure. What waited for the commit is forgotten at once. On a
-   living session an error of the inner work takes back the inner work only, as before; a deadlock ends the whole one (ADR 0055).
+   living session an error of the inner work takes back the inner work only, as before; a deadlock that leaves the inner one
+   breaks the one around it too (ADR 0055).
 
 ## What was measured
 In `tests/Integration/DatabaseLineDiesTest.php`, `OctaneWorkerTenantTest`, `OutboxQueueRefusalTest` and

@@ -270,6 +270,7 @@ query is not cut, also when the line is disturbed for some seconds. Only if a ho
 (seconds, the last one a number) to the plain settings. A value that cannot be used is ignored, and the log names it (ADR 0052).
 These are the limits of OUR side. The database host needs its own ones: keep-alive questions, and an end for a session that
 sits idle inside a transaction (`idle_in_transaction_session_timeout`); otherwise a session that nobody owns any more keeps its locks.
+So a reply that is sent again right after such an error waits until the server has given the old session up.
 
 ---
 

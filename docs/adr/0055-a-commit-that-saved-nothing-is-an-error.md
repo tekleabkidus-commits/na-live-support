@@ -18,7 +18,8 @@ the framework does not go back to the savepoint for it.
    `DB::transaction()`, or in `commit()`. An inner transaction asks too, so the error is heard where it belongs, and the
    framework goes back to that savepoint.
 3. If the server takes nothing more, that question fails ("current transaction is aborted"). The transaction ends with
-   this error like with any other: nothing is saved, and what waited for the commit is forgotten.
+   this error like with any other: nothing is saved, and what waited for the commit is forgotten. A `commit()` by hand has then
+   ended its level, as with every failed COMMIT of the framework.
 
 **What does not change:** a transaction in which no question failed (no extra question, no extra time); one whose failed part
 stood under its own savepoint (`DB::transaction()` inside) and was taken back; an error that PHP finds before the server is
@@ -32,8 +33,8 @@ quiet answer there.
 - Code that caught such an error and ended the transaction was told "done" before. It gets an error now.
 - A deadlock that is caught in the outer transaction ends the outer one with "current transaction is aborted"; it is not tried again
   by itself. Let the deadlock go through when the whole work may be repeated.
-- A question sent past the framework (straight on the PDO object) is not noticed. The application does that only outside
-  transactions.
+- A question sent past the framework (straight on the PDO object) is not noticed. The application has one transaction of that kind,
+  `RoleProvisioner` (`db:provision-roles`); it catches errors only around the whole and rolls back.
 - The transaction of a lost session is ADR 0052, point 8.
 
 ## Alternatives rejected
