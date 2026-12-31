@@ -953,7 +953,11 @@ const initials = computed(() => {
         <!-- B1-S04 (step 14): the operation entries — render-gated by the
              viewer's own keys (BR-01/N-19), the dialogs at the root. -->
         <div
-            v-if="(can.tickets_escalate || can.tickets_spam_mark) && ticket.status !== 'spam' && ticket.status !== 'closed'"
+            v-if="
+                (can.tickets_escalate || can.tickets_spam_mark) &&
+                ticket.status !== 'spam' &&
+                ticket.status !== 'closed'
+            "
             data-testid="panel-operations"
             class="flex flex-wrap gap-2"
         >
@@ -982,7 +986,10 @@ const initials = computed(() => {
                 type="button"
                 data-testid="op-spam"
                 class="min-h-[32px] rounded-md border px-2.5 text-xs"
-                :style="{ borderColor: 'var(--ds-border-strong)', color: 'var(--ds-danger-strong)' }"
+                :style="{
+                    borderColor: 'var(--ds-border-strong)',
+                    color: 'var(--ds-danger-strong)',
+                }"
                 @click="emit('open-operation', { kind: 'spam', ticketId: ticket.id })"
             >
                 {{ t.spam_action }}

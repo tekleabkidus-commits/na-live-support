@@ -7,6 +7,7 @@
 // confirmation (owner ruling, 3 Aug); everything configuration is read-only
 // there. The viewer is masked for everyone — §K: keyboard traversal never
 // enters a masked value.
+import StopButton from '@/Components/Backoffice/StopButton.vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import HealthRollupPill from '../../../Components/Telegram/HealthRollupPill.vue';
 
@@ -140,6 +141,7 @@ const updateId = (u: RawUpdate): string => String(u.update.update_id ?? '');
         class="min-h-screen"
         :style="{ background: 'var(--ds-page-bg)', color: 'var(--ds-text-primary)' }"
     >
+        <StopButton strip />
         <div class="mx-auto max-w-[1180px] px-4 py-6 sm:px-6">
             <div aria-live="polite" class="sr-only" data-testid="viewer-live">
                 {{ viewerAnnouncement }}

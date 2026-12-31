@@ -7,6 +7,7 @@ namespace App\Console\Commands\Settings;
 use App\Domain\Modules\ModuleSwitches;
 use App\Domain\Modules\ParkedWork;
 use App\Jobs\Modules\ReleaseParkedWork;
+use App\Support\Tenancy\VisitsActiveTenants;
 use Illuminate\Console\Command;
 
 /**
@@ -16,7 +17,7 @@ use Illuminate\Console\Command;
  */
 final class ReleaseParkedModuleWork extends Command
 {
-    use EachCompany;
+    use VisitsActiveTenants;
 
     protected $signature = 'modules:release-parked';
 
@@ -24,12 +25,18 @@ final class ReleaseParkedModuleWork extends Command
 
     public function handle(ParkedWork $parked, ModuleSwitches $switches): int
     {
-        return $this->eachCompany(function () use ($parked, $switches): void {
-            foreach (array_keys($parked->counts()) as $key) {
-                if ($switches->letsThrough($key)) {
-                    ReleaseParkedWork::dispatch($key);
+        $failed = $this->visitActiveTenants(
+            'Doc 16 FR-12: companies with work that waited behind a switch',
+            'SELECT tenant_id FROM parked_module_work WHERE handed_out_at IS NULL',
+            function () use ($parked, $switches): void {
+                foreach (array_keys($parked->counts()) as $key) {
+                    if ($switches->letsThrough($key)) {
+                        ReleaseParkedWork::dispatch($key);
+                    }
                 }
-            }
-        });
+            },
+        );
+
+        return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }
 }

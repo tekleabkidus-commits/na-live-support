@@ -3,6 +3,10 @@
 // so it works when a script of the page does not. With something stopped it says how many.
 import { useBackofficeNav } from './backofficeNav';
 
+defineProps<{
+    /** For a page without a top bar of its own: the button in a line at the end of the page's top. */
+    strip?: boolean;
+}>();
 const { nav } = useBackofficeNav();
 </script>
 
@@ -11,7 +15,7 @@ const { nav } = useBackofficeNav();
         v-if="nav.stops"
         :href="nav.stops.href"
         class="stop-btn"
-        :class="{ on: nav.stops.active > 0 }"
+        :class="{ on: nav.stops.active > 0, strip }"
         :aria-label="nav.stops.active_label ?? nav.stops.label"
         data-testid="stop-controls"
     >
@@ -35,6 +39,12 @@ const { nav } = useBackofficeNav();
     font-weight: 600;
     white-space: nowrap;
     text-decoration: none;
+}
+.stop-btn.strip {
+    display: flex;
+    width: fit-content;
+    margin-block-start: 10px;
+    margin-inline: auto 16px;
 }
 .stop-btn.on {
     background: var(--ds-danger-bg);

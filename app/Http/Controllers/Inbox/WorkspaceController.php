@@ -8,6 +8,7 @@ use App\Domain\Inbox\Health\ChannelHealthState;
 use App\Domain\Inbox\ReadModels\ProjectorStatus;
 use App\Domain\Inbox\Sync\SyncReader;
 use App\Domain\Inbox\Views\SystemViewRail;
+use App\Domain\Settings\CompanyName;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\BuildId;
@@ -62,8 +63,7 @@ final class WorkspaceController extends Controller
 
         $states = $health->all();
 
-        $tenantName = DB::table('tenants')->where('id', $context->tenantId())->value('name');
-        $tenantName = is_string($tenantName) ? $tenantName : '';
+        $tenantName = app(CompanyName::class)->now();
 
         return Inertia::render('Inbox/Workspace', [
             // C-08: every visible string is an i18n key resolved server-side

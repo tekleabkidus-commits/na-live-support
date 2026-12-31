@@ -9,14 +9,11 @@ use App\Domain\Modules\ModuleSwitches;
 use App\Domain\Modules\StopControls;
 use App\Domain\Modules\SwitchBoard;
 use App\Domain\Modules\SwitchRefused;
-use App\Models\Tenant;
+use App\Domain\Settings\CompanyName;
 use App\Support\Flags\FeatureRegistry;
 use App\Support\Flags\FlagStoreUnavailable;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
-use App\Support\Settings\SettingsRepository;
-use App\Support\Tenancy\TenantContext;
-use App\Support\Values\Scalar;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -36,16 +33,11 @@ final class SwitchesController extends SettingsScreens
         private readonly FeatureRegistry $flags,
     ) {}
 
-    public function flags(Request $request, SettingsRepository $settings): InertiaResponse
+    public function flags(Request $request, CompanyName $company): InertiaResponse
     {
-        $company = $settings->get('tenant.company_name');
-        if (! is_string($company) || $company === '') {
-            $company = Scalar::text(Tenant::query()->whereKey(app(TenantContext::class)->tenantId())->value('name'));
-        }
-
         return Inertia::render('Admin/Settings/Flags', $this->base($request, 'Admin/Settings/Flags', 'flags.screen') + [
             'confirmCopy' => __('flags.confirm'),
-            'company' => $company,
+            'company' => $company->now(),
             'board' => fn (): array => $this->board->page(),
         ]);
     }

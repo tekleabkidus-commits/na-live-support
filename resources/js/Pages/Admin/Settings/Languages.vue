@@ -208,7 +208,7 @@ async function change(l: Language, on: boolean, customers: boolean): Promise<voi
     </SettingsShell>
 </template>
 
-<style>
+<style scoped>
 .lang {
     display: grid;
     gap: 10px;

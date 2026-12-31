@@ -4,6 +4,7 @@
 // the preview is a real message bubble; the five commands are FIXED in v1 and
 // the screen says so; /language offers only complete languages, shown as a
 // readiness checklist (E10). <1024px is read-only behind the explicit notice.
+import StopButton from '@/Components/Backoffice/StopButton.vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useLanguageName } from '../../../Components/Backoffice/backofficeNav';
 
@@ -97,6 +98,7 @@ const editedCount = computed(
         class="min-h-screen"
         :style="{ background: 'var(--ds-page-bg)', color: 'var(--ds-text-primary)' }"
     >
+        <StopButton strip />
         <div class="mx-auto max-w-[1180px] px-4 py-6 sm:px-6">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>

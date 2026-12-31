@@ -46,7 +46,9 @@ watch(
                 headers: { Accept: 'application/json' },
             }).catch(() => null);
             if (response?.ok) {
-                const body = (await response.json()) as { assignees: { id: string; name: string }[] };
+                const body = (await response.json()) as {
+                    assignees: { id: string; name: string }[];
+                };
                 directory.value = body.assignees ?? [];
             }
         }
@@ -122,7 +124,12 @@ async function execute(): Promise<void> {
                 <fieldset class="mt-3">
                     <legend class="text-xs font-medium">{{ t.escalate_path_label }}</legend>
                     <label class="mt-1.5 flex items-center gap-2 text-sm">
-                        <input v-model="path" type="radio" value="supervisor_review" data-testid="path-supervisor" />
+                        <input
+                            v-model="path"
+                            type="radio"
+                            value="supervisor_review"
+                            data-testid="path-supervisor"
+                        />
                         {{ t.path_supervisor }}
                     </label>
                     <label class="mt-1 flex items-center gap-2 text-sm">
@@ -220,7 +227,8 @@ async function execute(): Promise<void> {
                     data-testid="operation-confirm"
                     class="min-h-[44px] rounded-md px-3 text-xs font-semibold"
                     :style="{
-                        background: kind === 'spam' ? 'var(--ds-danger-strong)' : 'var(--ds-text-ink)',
+                        background:
+                            kind === 'spam' ? 'var(--ds-danger-strong)' : 'var(--ds-text-ink)',
                         color: 'var(--ds-page-bg)',
                         opacity: confirmBlocked || busy ? 0.4 : 1,
                     }"

@@ -32,6 +32,7 @@ const props = defineProps<{
             state: string;
         }[];
     } | null;
+    company: string;
     start: { key: string; label: string; done: boolean; href: string | null }[] | null;
 }>();
 
@@ -214,11 +215,7 @@ const say = (row: Row): string => {
             <h2>{{ w('start.title') }}</h2>
             <p class="set-help">
                 {{
-                    w('start.body', {
-                        company: String(
-                            page.rows.find((r) => r.key === 'tenant.company_name')?.said ?? '',
-                        ),
-                    })
+                    w('start.body', { company })
                 }}
             </p>
             <ul>
@@ -352,7 +349,7 @@ const say = (row: Row): string => {
     </SettingsShell>
 </template>
 
-<style>
+<style scoped>
 .cross {
     display: flex;
     justify-content: space-between;
@@ -399,7 +396,7 @@ const say = (row: Row): string => {
     align-items: center;
     min-height: 30px;
 }
-.start li > :last-child {
+.start li > :nth-child(3) {
     margin-inline-start: auto;
 }
 .start li.done {

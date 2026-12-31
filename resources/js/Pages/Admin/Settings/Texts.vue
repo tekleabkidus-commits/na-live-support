@@ -641,7 +641,7 @@ const english = computed(() => props.language.code === 'en');
     </SettingsShell>
 </template>
 
-<style>
+<style scoped>
 .tx-bar {
     display: flex;
     gap: 12px;

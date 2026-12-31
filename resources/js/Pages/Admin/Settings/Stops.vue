@@ -355,7 +355,7 @@ function resume(x: Channel): void {
     </SettingsShell>
 </template>
 
-<style>
+<style scoped>
 .now {
     display: grid;
     gap: 10px;
@@ -445,5 +445,8 @@ function resume(x: Channel): void {
         min-height: 56px;
         min-width: 92px;
     }
+}
+.chan .set-chip {
+    margin-inline-start: 6px;
 }
 </style>

@@ -5,6 +5,7 @@
 // notice (row J19, Doc 16 §9). D04 is the calibration record + the staging-
 // only simulator. Tokens only; both colourways; the WindowChip is the SHARED
 // component Doc 07 consumes.
+import StopButton from '@/Components/Backoffice/StopButton.vue';
 import { ref } from 'vue';
 import WindowChip from '../../../Components/Telegram/WindowChip.vue';
 
@@ -27,6 +28,7 @@ const hours = ref(props.windowHours);
         class="min-h-screen"
         :style="{ background: 'var(--ds-page-bg)', color: 'var(--ds-text-primary)' }"
     >
+        <StopButton strip />
         <div class="mx-auto max-w-[760px] px-4 py-6 sm:px-6">
             <h1 class="text-lg font-semibold">{{ t.title }}</h1>
 

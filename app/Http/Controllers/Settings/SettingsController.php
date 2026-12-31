@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Settings;
 
 use App\Domain\Settings\ChangeRefused;
+use App\Domain\Settings\CompanyName;
 use App\Domain\Settings\Consequences;
 use App\Domain\Settings\PendingChanges;
 use App\Domain\Settings\QuotaBars;
@@ -38,7 +39,7 @@ final class SettingsController extends SettingsScreens
         return redirect('/admin/settings/general');
     }
 
-    public function group(Request $request, string $group, QuotaBars $quotas, StartList $start): InertiaResponse
+    public function group(Request $request, string $group, QuotaBars $quotas, StartList $start, CompanyName $company): InertiaResponse
     {
         if (! in_array($group, SettingsCatalog::REGISTRY_GROUPS, true)) {
             throw new NotFoundHttpException;
@@ -47,6 +48,7 @@ final class SettingsController extends SettingsScreens
 
         return Inertia::render('Admin/Settings/Group', $this->base($request, 'Admin/Settings/Group', 'settings.screen') + [
             'group' => $group,
+            'company' => $company->now(),
             'title' => (string) __('settings.group.'.$group),
             'help' => (string) __('settings.group_help.'.$group),
             'words' => ['confirm' => __('settings.confirm'), 'pending' => __('settings.pending'), 'quota' => __('settings.quota'), 'start' => __('settings.start'), 'anatomy' => __('settings.anatomy')],

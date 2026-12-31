@@ -436,51 +436,6 @@ const chosen = computed(
     overflow: hidden;
     clip-path: inset(50%);
 }
-.sw {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 30px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
-}
-.sw-k {
-    position: relative;
-    width: 40px;
-    height: 23px;
-    border-radius: 999px;
-    border: 1px solid var(--ds-text-muted);
-    background: var(--ds-inset-bg);
-    flex: none;
-}
-.sw-k::after {
-    content: '';
-    position: absolute;
-    inset-block-start: 2px;
-    inset-inline-start: 2px;
-    width: 17px;
-    height: 17px;
-    border-radius: 50%;
-    background: var(--ds-text-muted);
-}
-.sw[aria-checked='true'] .sw-k {
-    background: var(--ds-accent);
-    border-color: var(--ds-accent);
-}
-.sw[aria-checked='true'] .sw-k::after {
-    inset-inline-start: auto;
-    inset-inline-end: 2px;
-    background: var(--ds-accent-contrast);
-}
-.sw:disabled {
-    cursor: default;
-    color: var(--ds-text-muted);
-}
 .seg {
     display: inline-flex;
     border: 1px solid var(--ds-border-strong);

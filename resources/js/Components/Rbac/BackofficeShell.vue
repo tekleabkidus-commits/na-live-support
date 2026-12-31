@@ -6,9 +6,12 @@
 // screens — structure and tokens verbatim, content localized.
 // Strings arrive server-localized (the house pattern: Laravel's i18n chain
 // resolves them; the client never holds raw keys).
+import { useBackofficeNav } from '../Backoffice/backofficeNav';
+import StopButton from '../Backoffice/StopButton.vue';
 import { useTelegramNav } from '../Backoffice/telegramNav';
 
 const telegram = useTelegramNav();
+const { nav } = useBackofficeNav();
 withDefaults(
     defineProps<{
         title: string;
@@ -69,9 +72,10 @@ const activeRow = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-prim
                     >⌘K</span
                 >
             </label>
+            <StopButton class="ms-auto" />
             <button
                 type="button"
-                class="relative ms-auto text-sm"
+                class="relative text-sm"
                 :style="{ color: 'var(--ds-text-muted)' }"
                 :aria-label="chrome.notifications"
             >
@@ -161,6 +165,13 @@ const activeRow = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-prim
                         class="rounded-md px-2.5 py-1.5"
                         data-testid="nav-telegram"
                         >{{ telegram.label }}</a
+                    >
+                    <a
+                        v-if="nav.settings"
+                        :href="nav.settings.href"
+                        class="rounded-md px-2.5 py-1.5"
+                        data-testid="nav-settings"
+                        >{{ nav.settings.label }}</a
                     >
                 </div>
             </nav>

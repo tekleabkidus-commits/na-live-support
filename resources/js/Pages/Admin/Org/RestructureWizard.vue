@@ -6,6 +6,7 @@
 // focused on every change and the progress list is a polite live region. 375: steps 1 and 3
 // are executable per the ALREADY-FILED v3 deviation (B5-S00-checklist-v3 66-72/253/258,
 // B5-S11-closing-audit-v2 L10 — cited, not re-filed); steps 2/4 reuse the same step chrome.
+import StopButton from '@/Components/Backoffice/StopButton.vue';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 type MoveTarget = { id: string; name: string; department_id: string; department: string };
@@ -205,6 +206,7 @@ onUnmounted(() => {
             color: 'var(--ds-text-primary)',
         }"
     >
+        <StopButton strip />
         <!-- J16: the 760px step card (max-w keeps 375 executable — the v3 deviation, cited) -->
         <div
             class="mx-auto w-full max-w-[760px] overflow-hidden rounded-[10px] border shadow-lg"

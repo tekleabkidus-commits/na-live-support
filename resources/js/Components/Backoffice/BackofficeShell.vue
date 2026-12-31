@@ -6,9 +6,12 @@
 // Doc 12's hub) — the WorkflowShell idiom generalised for a second document. Tokens only;
 // logical properties (RTL-safe); no animation. Under 640 px the nav folds away and the
 // page states its READ posture (Doc 10 §9): nothing greyed, nothing blank.
+import { useBackofficeNav } from './backofficeNav';
+import StopButton from './StopButton.vue';
 import { useTelegramNav } from './telegramNav';
 
 const telegram = useTelegramNav();
+const { nav, shows } = useBackofficeNav();
 defineProps<{
     t: Record<string, string>;
     active: 'telegram' | 'kb' | 'workflow' | 'organization' | 'widgets' | 'sms' | 'sms-settings';
@@ -24,6 +27,7 @@ defineProps<{
         <header class="bo-top">
             <span class="bo-logo">{{ t.nav_backoffice }}</span>
             <h1 class="bo-top-title">{{ title }}</h1>
+            <StopButton class="bo-stop" />
         </header>
         <div class="bo-body">
             <nav :aria-label="t.nav_backoffice" class="bo-nav">
@@ -48,6 +52,7 @@ defineProps<{
                     >{{ telegram.label }}</a
                 >
                 <a
+                    v-if="shows('kb')"
                     href="/admin/kb"
                     class="bo-nav-a"
                     :class="{ on: active === 'kb' }"
@@ -65,6 +70,7 @@ defineProps<{
                 >
                 <!-- Doc 13 §4.4 (S13 step 11): the Widget Designer — a real row ("an unlinked screen is a worse deviation") -->
                 <a
+                    v-if="shows('widgets')"
                     href="/admin/widgets"
                     class="bo-nav-a"
                     :class="{ on: active === 'widgets' }"
@@ -74,6 +80,7 @@ defineProps<{
                 >
                 <!-- Doc 14 (S14 step 13, P-NAV-SMS): the two frozen slots B6-S01/B6-S06 draw — "Channels · ✉ SMS" and "Settings · SMS" ("an unlinked screen is the worse deviation") -->
                 <a
+                    v-if="shows('sms')"
                     href="/admin/sms"
                     class="bo-nav-a"
                     :class="{ on: active === 'sms' }"
@@ -82,6 +89,7 @@ defineProps<{
                     >{{ t.nav_sms_channel }}</a
                 >
                 <a
+                    v-if="shows('sms-settings')"
                     href="/admin/sms/settings"
                     class="bo-nav-a"
                     :class="{ on: active === 'sms-settings' }"
@@ -91,6 +99,13 @@ defineProps<{
                 >
                 <!-- the Workflow group's sub-rows (Doc 12's pages render them; B9-S05 §E chrome) -->
                 <div v-if="$slots['nav-sub']" class="bo-nav-sub"><slot name="nav-sub" /></div>
+                <a
+                    v-if="nav.settings"
+                    :href="nav.settings.href"
+                    class="bo-nav-a"
+                    data-testid="nav-settings"
+                    >{{ nav.settings.label }}</a
+                >
             </nav>
             <main class="bo-main" :class="{ full: width === 'full' }">
                 <p v-if="readNote" class="bo-readnote" data-testid="bo-readnote">{{ readNote }}</p>
@@ -147,6 +162,9 @@ defineProps<{
     font-size: 13px;
     font-weight: 600;
     margin: 0;
+}
+.bo-stop {
+    margin-inline-start: auto;
 }
 .bo-body {
     display: flex;

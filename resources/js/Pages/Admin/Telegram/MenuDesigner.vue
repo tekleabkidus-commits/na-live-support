@@ -6,6 +6,7 @@
 // notice (owner ruling, Doc 05 §9 holds). §K: every drag has a keyboard
 // equivalent — Space picks up, arrows move, Esc restores, live region
 // announces position. Tokens only, both colourways.
+import StopButton from '@/Components/Backoffice/StopButton.vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 type MenuButton = { label: string; label_am: string | null; target_key: string };
@@ -186,6 +187,7 @@ function moveRow(index: number, delta: number): void {
         class="min-h-screen"
         :style="{ background: 'var(--ds-page-bg)', color: 'var(--ds-text-primary)' }"
     >
+        <StopButton strip />
         <div class="mx-auto max-w-[1180px] px-4 py-6 sm:px-6">
             <!-- §13: reorder announcements -->
             <div aria-live="polite" class="sr-only" data-testid="reorder-live">

@@ -5,12 +5,15 @@
 // §13: fully keyboard operable — reorder is MOVE BUTTONS, badges are icon+text, the
 // locked starvation row's caption is programmatically associated, countdown chips follow
 // the platform SR cadence (CountdownChip).
+import { useBackofficeNav } from '@/Components/Backoffice/backofficeNav';
+import StopButton from '@/Components/Backoffice/StopButton.vue';
 import { computed, ref } from 'vue';
 import AddPerson from '../../../Components/Org/AddPerson.vue';
 import { useTelegramNav } from '../../../Components/Backoffice/telegramNav';
 import CountdownChip from '../../../Components/Rbac/CountdownChip.vue';
 
 const telegram = useTelegramNav();
+const { nav, shows } = useBackofficeNav();
 
 type Dept = {
     id: string;
@@ -282,6 +285,7 @@ function strategyLabel(strategy: string): string {
                 >{{ t.nav.backoffice }}</span
             >
             <h1 class="text-sm font-semibold">{{ t.title }}</h1>
+            <StopButton class="ms-auto" />
         </header>
         <div class="flex min-h-0 flex-1">
             <!-- J01: the 200px Backoffice nav — Organization active; siblings drawn, not linked (their docs own them). -->
@@ -333,12 +337,21 @@ function strategyLabel(strategy: string): string {
                             ['automation', '/admin/workflow/rules'],
                             ['hours', '/admin/workflow/hours'],
                         ]"
+                        v-show="shows(key === 'automation' ? 'rules' : String(key))"
                         :key="key"
                         :href="href"
                         :data-testid="`org-nav-${key}`"
                         class="rounded-md px-2 py-1.5"
                         :style="{ color: 'var(--ds-text-primary)' }"
                         >{{ t.nav[key] }}</a
+                    >
+                    <a
+                        v-if="nav.settings"
+                        :href="nav.settings.href"
+                        data-testid="nav-settings"
+                        class="rounded-md px-2 py-1.5"
+                        :style="{ color: 'var(--ds-text-primary)' }"
+                        >{{ nav.settings.label }}</a
                     >
                 </div>
             </nav>
