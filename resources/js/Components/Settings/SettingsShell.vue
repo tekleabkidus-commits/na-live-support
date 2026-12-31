@@ -4,6 +4,7 @@
 // with the rows this person may open. Under 768 px the page reads and does not edit (Doc 16 §9),
 // unless the page says it is one that works on a phone.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import HouseMark from '../Branding/HouseMark.vue';
 import StopButton from '../Backoffice/StopButton.vue';
 import { ask, choice, text, useWide, type Texts } from './screens';
 
@@ -45,6 +46,9 @@ const s = (path: string, vars: Record<string, string | number> = {}): string =>
     text(props.shell, path, vars);
 const wide = useWide();
 const open = ref(false);
+
+/** Somebody who may open only their own page has nothing to look for. */
+const searchable = computed(() => props.menu.length > 1);
 
 const query = ref('');
 const field = ref<HTMLInputElement | null>(null);
@@ -115,7 +119,8 @@ const summary = computed(() =>
                 ☰
             </button>
             <a href="/" class="set-back">{{ s('backoffice') }}</a>
-            <div class="set-search" role="search">
+            <HouseMark class="set-mark" :fallback="s('title')" />
+            <div v-if="searchable" class="set-search" role="search">
                 <span aria-hidden="true">⌕</span>
                 <input
                     ref="field"
@@ -568,6 +573,9 @@ textarea.set-in {
 @media (max-width: 767px) {
     .set-burger {
         display: block;
+    }
+    .set-mark {
+        display: none;
     }
     .set-back {
         display: none;

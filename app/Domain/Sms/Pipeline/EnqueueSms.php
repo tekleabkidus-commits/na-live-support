@@ -59,7 +59,7 @@ final class EnqueueSms
         }
 
         $decision = $this->guard->evaluate($this->facts->input($request, $phone));
-        $language = $this->facts->customerLanguage($request->customerId) ?? 'en';
+        $language = $request->language ?? $this->facts->customerLanguage($request->customerId) ?? 'en';
 
         $row = new SmsMessage;
         $row->fill([

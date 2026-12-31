@@ -206,7 +206,10 @@ it('FR-15 broadcast ([D16], P-C5): the door returns EXACTLY the delivery contrac
     $audit = DB::table('audit_log')->where('action_key', 'routing.broadcast_sent')->orderByDesc('id')->first(['payload']);
     $payload = json_decode((string) $audit->payload, true);
     expect($payload['recipient_count'])->toBe(2)->and($audit->payload)->not->toContain('Deposits are delayed');
-    expect(DB::table('inbox_notifications')->count())->toBe($bellRows, 'Doc 11 wrote bell rows — delivery is Doc 16\'s ([D16])');
+    // Doc 16 FR-09 delivers it ([D16]): one line in the bell of each member, and nobody else's.
+    $heard = DB::table('inbox_notifications')->where('category', Broadcast::CATEGORY)->pluck('user_id')->all();
+    sort($heard);
+    expect($heard)->toBe($expected)->and(DB::table('inbox_notifications')->count())->toBe($bellRows + 2);
 
     supRebind($tenant);
     $deptSupervisor = supActor(SUPERVISOR_PERMS, 'Dept', 'S7 Broadcast Dept Supervisor');

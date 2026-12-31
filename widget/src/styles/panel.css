@@ -857,3 +857,9 @@ body {
 .nlw-list-2col {
     grid-template-columns: 1fr 1fr;
 }
+
+/* The chat by email (Doc 16 T-02): under the header, over the thread, so what is sent can still be seen. */
+.nlw-mail {
+    border-block-end: 1px solid var(--ds-border);
+    background: var(--ds-panel-bg);
+}

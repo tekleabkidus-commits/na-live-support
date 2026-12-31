@@ -122,6 +122,7 @@ const props = defineProps<{
     views: ViewRow[];
     savedViews: { id: string; name: string; own: boolean; shared: boolean }[];
     prefs: Record<string, unknown>;
+    mutedUntil?: string | null;
     health: { states: Record<string, string>; worst: 'healthy' | 'degraded' | 'down' | 'unknown' };
     projectorStaleSeconds: number | null;
     tenantId: string;
@@ -212,7 +213,10 @@ function aiBannerText(): string {
     for (const [k, v] of Object.entries(vars)) out = out.replaceAll(':' + k, v);
     return out;
 }
-prefsStore.hydrate(props.prefs as Parameters<typeof prefsStore.hydrate>[0]);
+prefsStore.hydrate(
+    props.prefs as Parameters<typeof prefsStore.hydrate>[0],
+    props.mutedUntil ?? null,
+);
 const connection = useInboxConnection();
 // The server's answer of this page load; from here on the live feed and the catch-ups keep it.
 connection.$patch({
@@ -1631,7 +1635,7 @@ function dismissCoach(): void {
             @connection-alerts="(alerts) => (liveConnectionAlerts = alerts)"
             @set-density="setDensity"
             @open-thread="onBellThread"
-            @mute="(until) => prefsStore.setMutedUntil(until)"
+            @mute="(during) => void prefsStore.mute(during)"
             @open-palette="paletteOpen = true"
         />
         <!-- Doc 05 FR-09/SEC-04: support accounts that do not work. -->

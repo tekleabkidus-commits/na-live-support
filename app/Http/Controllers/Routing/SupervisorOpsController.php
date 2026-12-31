@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Routing;
 
 use App\Domain\Inbox\ReadModels\ListProjector;
+use App\Domain\Notifications\NotificationGate;
 use App\Domain\Routing\Manual\Broadcast;
 use App\Domain\Routing\Manual\Reassign;
 use App\Domain\Routing\RoutingRefused;
@@ -23,6 +24,7 @@ use DateTimeImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
@@ -40,6 +42,7 @@ final class SupervisorOpsController extends Controller
         private readonly Broadcast $broadcast,
         private readonly TicketScope $scope,
         private readonly ListProjector $projector,
+        private readonly NotificationGate $notices,
     ) {}
 
     public function reassign(Request $request, string $ticketId): JsonResponse
@@ -142,7 +145,12 @@ final class SupervisorOpsController extends Controller
             return $this->refused($e);
         }
 
-        // [D16]: the contract is returned for Doc 16's delivery; nothing else is written here.
+        // Doc 16 T-05: the note reaches each of them the way they and their role decided.
+        $id = (string) Str::uuid7();
+        foreach (array_diff($contract['recipients'], [$supervisor->identifier()]) as $member) {
+            $this->notices->tell($contract['category'], $member, $id, ['queue_id' => $contract['queue_id'], 'person_id' => $supervisor->identifier(), 'note' => $contract['note']]);
+        }
+
         return new JsonResponse(['ok' => true, 'delivery' => $contract]);
     }
 

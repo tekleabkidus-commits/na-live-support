@@ -169,6 +169,9 @@ return [
      | Doc 16 FR-03: a draft is nothing yet. Nobody but its author sees it, and the publish writes down
      | the old and the new value of every field (SEC-01).
      */
+    'settings.notifications.choose' => 'A person\'s own comfort setting, like the other inbox preferences: the row is the record. What a role decides for others is audited (notification.role_default_changed, notification.mandate_changed).',
+    'settings.notifications.zone' => 'A person\'s own time zone for their quick mute: the row is the record.',
+    'settings.notifications.mute' => 'The quick mute ends by itself within a day; the row is the record.',
     'settings.consequence' => 'Counts what a change of a setting would do (B6-S11 J09) and answers with sentences; POST because the value stands in the body. Changes no data.',
     'settings.branding.save' => 'Saves a field of the unpublished look (Doc 16 FR-03); `branding.published` carries old and new values when it becomes real.',
     'settings.branding.here' => 'Says that the page with the draft is still open (Doc 16 EC-07): moves the time of the soft hold and nothing else.',

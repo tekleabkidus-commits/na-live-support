@@ -10,6 +10,7 @@ import { ref } from 'vue';
 import NotificationBell from './NotificationBell.vue';
 import HealthIndicator from './HealthIndicator.vue';
 import StatusControl from './StatusControl.vue';
+import HouseMark from '../Branding/HouseMark.vue';
 import type { ConnectionAlert } from '../Telegram/ConnectionAlerts.vue';
 
 defineProps<{
@@ -35,7 +36,7 @@ const emit = defineEmits<{
     (e: 'connection-alerts', alerts: ConnectionAlert[]): void;
     (e: 'set-density', value: 'comfortable' | 'compact'): void;
     (e: 'open-thread', payload: { ticketId: string; conversationId: string | null }): void;
-    (e: 'mute', until: string | null): void;
+    (e: 'mute', during: '1h' | '2h' | 'today' | null): void;
     (e: 'open-palette'): void;
 }>();
 
@@ -57,7 +58,7 @@ function toggleDensity(value: 'comfortable' | 'compact'): void {
             :style="{ color: 'var(--ds-text-primary)' }"
             data-testid="tenant-name"
         >
-            {{ tenantName }}
+            <HouseMark :fallback="tenantName" />
         </span>
 
         <button

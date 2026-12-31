@@ -106,6 +106,9 @@ export interface ConfigEnvelope {
     hours: { open: boolean; opens_at: string | null; timezone: string };
     language: string;
     languages: string[];
+    language_names?: Record<string, string>;
+    /** Doc 16 FR-01: the company's footer links, in this language. */
+    links?: { label: string; url: string }[];
     strings: Record<string, unknown>;
     settings: {
         agent_identity: string;

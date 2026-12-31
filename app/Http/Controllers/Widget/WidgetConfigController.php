@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Widget;
 
 use App\Domain\Auth\Widget\WidgetVisitor;
+use App\Domain\Branding\WidgetLook;
 use App\Domain\Conversations\Adapters\AdapterRegistry;
 use App\Domain\Routing\Estimator\Estimator;
 use App\Domain\Routing\Hours\HoursContract;
@@ -48,6 +49,7 @@ final class WidgetConfigController
         private readonly \App\Domain\Ai\Pipeline\ChatbotEnablement $enablement,
         private readonly TenantContext $context,
         private readonly FeatureRegistry $features,
+        private readonly WidgetLook $look,
     ) {}
 
     public function show(Request $request): JsonResponse
@@ -56,7 +58,7 @@ final class WidgetConfigController
         $live = $this->reader->live($widget);
         $capabilities = $this->adapters->adapter(WebchatAdapter::CHANNEL)->capabilities();
         $now = $this->hours->now();
-        $config = $live['config'];
+        $config = $this->look->on($live['config']);
         $behavior = is_array($config['behavior'] ?? null) ? $config['behavior'] : [];
         $department = $this->departmentFrom($config);
         $language = $this->resolveLanguage($request, $config);
@@ -114,6 +116,8 @@ final class WidgetConfigController
             ],
             'language' => $language,
             'languages' => app(Languages::class)->forCustomers(),
+            'language_names' => $this->names(),
+            'links' => $this->look->links($language),
             'strings' => $this->strings($language),
             'settings' => [
                 'agent_identity' => $this->settings->get('widget.agent_identity'),
@@ -125,6 +129,17 @@ final class WidgetConfigController
         ];
 
         return (new JsonResponse($payload))->setCache(['private' => true, 'max_age' => 60]);
+    }
+
+    /** @return array<string, string> language => what its own readers call it */
+    private function names(): array
+    {
+        $names = [];
+        foreach (app(Languages::class)->forCustomers() as $code) {
+            $names[$code] = (string) __('ref.language_own.'.$code);
+        }
+
+        return $names;
     }
 
     private function resolvedWidget(Request $request): Widget

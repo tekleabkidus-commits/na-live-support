@@ -152,6 +152,12 @@ return [
      | Doc 16: what belongs to every page and shows only what everybody sees anyway.
      */
     'branding.picture' => 'A logo, a favicon or the picture of the sign-in page (Doc 16 FR-01): asked for by mail programs, websites and the sign-in page. Published by its nature; the address holds the random id of one unchanging file.',
+    'settings.notifications.page' => 'Doc 16 FR-09: which notices I get myself. It shows and changes nothing of anybody else, so everybody who can sign in has it.',
+    'settings.notifications.choose' => 'My own choice about my own notices (Doc 16 FR-09).',
+    'settings.notifications.phone' => 'My own phone number for notices, with my consent (Doc 16 FR-09).',
+    'settings.notifications.zone' => 'My own time zone for the quick mute (Doc 16 EC-12).',
+    'settings.notifications.mute' => 'The quick mute of my own bell (Doc 07 FR-26, Doc 16 FR-09).',
+    'widget.transcript.email' => 'Visitor surface (Doc 13 SEC-06, Doc 16 T-02): the visitor\'s OWN chat by email; visitor-token + cookie authenticated (widget guard), no staff principal exists; limited per visitor and per address.',
     'branding.now' => 'The colors, logo and name of the page the person already looks at (Doc 16 NFR-01): every staff page asks whether they changed.',
     'settings.branding.preview.exit' => 'Ends the caller\'s own look at a draft (Doc 16 FR-03, B7-S18): always possible, also when the right was taken away in between.',
 ];

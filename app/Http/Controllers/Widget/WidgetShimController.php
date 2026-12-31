@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Widget;
 
+use App\Domain\Branding\WidgetLook;
 use App\Domain\Translations\Languages;
 use App\Domain\Webchat\Bundle\WidgetBundleResolver;
 use App\Domain\Webchat\Config\WidgetConfigReader;
@@ -53,7 +54,7 @@ final class WidgetShimController
         if ($loader === false) {
             return $this->silent404();
         }
-        $live = $this->config->live($widget)['config'];
+        $live = app(WidgetLook::class)->on($this->config->live($widget)['config']);
         /** @var array{position?: string, offset?: array{side?: int, bottom?: int}} $appearance */
         $appearance = is_array($live['appearance'] ?? null) ? $live['appearance'] : [];
         /** @var array{proactive?: list<array<string, mixed>>} $behavior */
@@ -127,7 +128,7 @@ final class WidgetShimController
      */
     private function launcherDocument(Widget $widget, array $bundle, string $nonce): Response
     {
-        $live = $this->config->live($widget)['config'];
+        $live = app(WidgetLook::class)->on($this->config->live($widget)['config']);
         /** @var array<string, mixed> $appearance */
         $appearance = is_array($live['appearance'] ?? null) ? $live['appearance'] : [];
         /** @var array<string, mixed> $content */

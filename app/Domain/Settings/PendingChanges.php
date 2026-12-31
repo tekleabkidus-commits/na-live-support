@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Settings;
 
+use App\Domain\Notifications\NotificationGate;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -37,6 +38,12 @@ final class PendingChanges
         'config.import' => 'settings.edit',
     ];
 
+    /** Where a waiting change stands to be read. */
+    private const PAGES = [
+        'setting.change' => '/admin/settings', 'branding.publish' => '/admin/settings/branding', 'branding.rollback' => '/admin/settings/branding',
+        'notification.mandate' => '/admin/settings/notifications/roles', 'config.import' => '/admin/settings/transfer',
+    ];
+
     /** @var array<string, callable(array<string, mixed>, User): array<string, mixed>> */
     private static array $appliers = [];
 
@@ -46,6 +53,7 @@ final class PendingChanges
         private readonly AuditLogger $audit,
         private readonly TenantContext $context,
         private readonly LocalTime $time,
+        private readonly NotificationGate $notices,
     ) {}
 
     /** The owner of an action says how it is made once somebody agreed. @param callable(array<string, mixed>, User): array<string, mixed> $apply */
@@ -79,6 +87,8 @@ final class PendingChanges
             ]);
             $this->audit->record('change.requested', 'pending_change', $id, AuditActor::Staff, ['action' => $action, 'summary' => $summary], actorId: $by->identifier());
         });
+
+        $this->notices->tellHolders(self::ACTIONS[$action], 'notify.workspace.approval', $id, ['person_id' => $by->identifier(), 'href' => self::PAGES[$action]], [$by->identifier()]);
 
         return $id;
     }

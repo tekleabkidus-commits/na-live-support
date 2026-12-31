@@ -65,6 +65,15 @@ final class PageLook
         ];
     }
 
+    /** @return array{product: string, logo: ?string}|null the mark alone, for a page that has nothing else */
+    public function mark(Request $request): ?array
+    {
+        $look = $this->of($request);
+        $logo = $look === null ? null : ($look['payload']['logo_light'] ?? $look['payload']['logo_dark']);
+
+        return $look === null ? null : ['product' => $look['payload']['product_name'], 'logo' => $logo === null ? null : BrandAssets::address($logo)];
+    }
+
     /** @return array<string, mixed>|null what the parts of a page draw the company with */
     public function shared(Request $request): ?array
     {
@@ -120,8 +129,8 @@ final class PageLook
             /** @var Look|null */
             return $request->attributes->get(self::HELD);
         }
-        $user = $request->user('staff');
         try {
+            $user = $request->user('staff');
             $tenant = $this->context->tenantIdOrNull() ?? ($user instanceof User ? $user->tenantId() : $this->guests->tenant($request));
             $look = $tenant === null ? null : $this->withinTenant($tenant, fn (): array => $this->find($request, $user instanceof User ? $user : null), $this->context);
         } catch (Throwable $e) {

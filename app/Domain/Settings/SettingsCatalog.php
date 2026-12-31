@@ -25,7 +25,7 @@ final class SettingsCatalog
     ];
 
     /** The groups that are drawn from the registry. */
-    public const REGISTRY_GROUPS = ['general', 'security', 'files', 'tickets', 'routing', 'channels', 'ai', 'sms', 'notifications', 'quotas'];
+    public const REGISTRY_GROUPS = ['general', 'security', 'files', 'tickets', 'routing', 'channels', 'ai', 'sms', 'quotas'];
 
     /** First match wins: the start of a key's name => its group. */
     private const PLACES = [
@@ -36,7 +36,6 @@ final class SettingsCatalog
         'telegram.' => 'channels', 'widget.' => 'channels', 'messaging.' => 'channels', 'conversations.' => 'channels',
         'ai.' => 'ai', 'kb.' => 'ai',
         'sms.' => 'sms',
-        'notifications.' => 'notifications', 'notify.' => 'notifications',
         'quota.' => 'quotas', 'reports.' => 'quotas',
     ];
 

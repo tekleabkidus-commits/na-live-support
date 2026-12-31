@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Telegram;
 
+use App\Domain\Notifications\NotificationGate;
 use App\Domain\Telegram\Direct\TemplateResolver;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +25,7 @@ use Illuminate\Support\Facades\Log;
  */
 final class ModePolicy
 {
-    public function __construct(private readonly TemplateResolver $templates) {}
+    public function __construct(private readonly TemplateResolver $templates, private readonly NotificationGate $notices) {}
 
     /** Whether an update of the given line (business|direct) is CONFIGURED for this mode. */
     public function classifyInbound(string $mode, string $line): string
@@ -44,8 +45,7 @@ final class ModePolicy
             'bot_id' => $botId,
             'connection_id' => $connectionId,
         ]);
-        // The admin notification rides notify.telegram.misconfigured_source
-        // (registered step 1); its producer is this signal.
+        $this->notices->tellHoldersOnceADay('telegram.bots.manage', 'notify.telegram.misconfigured_source', $botId, ['bot_id' => $botId]);
     }
 
     /**

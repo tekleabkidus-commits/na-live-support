@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Domain\Branding;
 
+use Illuminate\Cookie\CookieValuePrefix;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -29,6 +31,9 @@ final class GuestBrand
             return $named;
         }
         $cookie = $request->cookie(self::COOKIE);
+        if (is_string($cookie) && ! Str::isUuid($cookie)) {
+            $cookie = self::opened($cookie);
+        }
         if (is_string($cookie) && Str::isUuid($cookie)) {
             return $cookie;
         }
@@ -39,6 +44,18 @@ final class GuestBrand
         }
 
         return is_string($only) ? $only : null;
+    }
+
+    /** An address that leads nowhere passes no middleware, so the cookie is still closed there. Opened only when it is one of ours. */
+    private static function opened(string $cookie): ?string
+    {
+        try {
+            $value = Crypt::decryptString($cookie);
+        } catch (Throwable) {
+            return null;
+        }
+
+        return CookieValuePrefix::validate(self::COOKIE, $value, [Crypt::getKey()]);
     }
 
     /** The page's own link said whose it is (an invitation, a new password). */

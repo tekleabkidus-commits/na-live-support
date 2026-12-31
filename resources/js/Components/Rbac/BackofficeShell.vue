@@ -7,6 +7,7 @@
 // Strings arrive server-localized (the house pattern: Laravel's i18n chain
 // resolves them; the client never holds raw keys).
 import { useBackofficeNav } from '../Backoffice/backofficeNav';
+import HouseMark from '../Branding/HouseMark.vue';
 import StopButton from '../Backoffice/StopButton.vue';
 import { useTelegramNav } from '../Backoffice/telegramNav';
 
@@ -46,11 +47,7 @@ const activeRow = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-prim
             class="flex h-[52px] flex-none items-center gap-3.5 border-b px-4"
             :style="{ background: 'var(--ds-panel-bg)', borderColor: 'var(--ds-border)' }"
         >
-            <span
-                class="rounded-[5px] border border-dashed px-2 py-1 text-xs font-semibold"
-                :style="{ color: 'var(--ds-text-muted)', borderColor: 'var(--ds-border-strong)' }"
-                >{{ chrome.tenantLogo }}</span
-            >
+            <HouseMark :fallback="chrome.tenantLogo" />
             <label
                 class="flex max-w-[380px] flex-1 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs"
                 :style="{

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Settings\BrandingController;
 use App\Http\Controllers\Settings\BrandPartsController;
+use App\Http\Controllers\Settings\NotificationsController;
 use App\Http\Controllers\Settings\SettingsController;
 use App\Http\Controllers\Settings\SwitchesController;
 use App\Http\Controllers\Settings\TextsController;
@@ -69,6 +70,20 @@ Route::middleware([
     Route::post('branding/preview/exit', [BrandingController::class, 'exitPreview'])->name('branding.preview.exit');
     Route::get('branding/versions/{version}', [BrandingController::class, 'version'])->whereNumber('version')->middleware('permission:settings.view')->name('branding.version');
     Route::get('branding/emails/{template}', [BrandPartsController::class, 'email'])->middleware('permission:settings.view')->name('branding.email');
+
+    // FR-09, B6-S12: who hears about what. The first page is everybody's own; the second is the role's.
+    Route::prefix('notifications')->name('notifications.')->group(function (): void {
+        Route::get('/', [NotificationsController::class, 'mine'])->name('page');
+        Route::put('mine', [NotificationsController::class, 'choose'])->name('choose');
+        Route::put('phone', [NotificationsController::class, 'phone'])->middleware('audit:notification.sms_consent_changed')->name('phone');
+        Route::put('zone', [NotificationsController::class, 'zone'])->name('zone');
+        Route::post('mute', [NotificationsController::class, 'mute'])->name('mute');
+        Route::get('roles/{role?}', [NotificationsController::class, 'roles'])->whereUuid('role')->middleware('permission:settings.view')->name('roles');
+        Route::put('roles/{role}', [NotificationsController::class, 'setDefault'])->whereUuid('role')
+            ->middleware(['permission:settings.edit', 'audit:notification.role_default_changed'])->name('roles.default');
+        Route::post('roles/{role}/mandate', [NotificationsController::class, 'mandate'])->whereUuid('role')
+            ->middleware(['permission:settings.edit', 'audit:notification.mandate_changed'])->name('roles.mandate');
+    });
 
     // FR-08 to FR-10, B6-S11: the groups of settings. Last, because a group is one word after the prefix.
     Route::get('/', [SettingsController::class, 'home'])->middleware('permission:settings.view')->name('screens.home');

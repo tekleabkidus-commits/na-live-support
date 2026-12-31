@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Conversations\Transcripts;
 
+use App\Domain\Branding\PaperLook;
 use App\Domain\Conversations\Media\MediaStore;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -47,6 +48,7 @@ final class TranscriptExporter
         private readonly EventPublisher $events,
         private readonly AuditLogger $audit,
         private readonly MediaStore $media,
+        private readonly PaperLook $paper,
     ) {}
 
     /**
@@ -234,7 +236,7 @@ final class TranscriptExporter
     private function asText(string $watermark, array $lines): array
     {
         return [
-            'content' => $watermark."\n\n".implode("\n", $lines)."\n",
+            'content' => ltrim($this->paper->now()['product']."\n").$watermark."\n\n".implode("\n", $lines)."\n",
             'mime' => 'text/plain',
             'filename' => 'transcript.txt',
         ];
@@ -257,6 +259,11 @@ final class TranscriptExporter
             $lines,
         ));
 
+        $look = $this->paper->now();
+        // Printed into the file: nothing is fetched while it is made, and nothing when it is read.
+        $head = $look['logo'] === null ? e($look['product']) : '<img src="'.$look['logo'].'" alt="'.e($look['product']).'">';
+        $watermark = e($watermark);
+
         $html = <<<HTML
             <style>
                 @font-face {
@@ -266,7 +273,10 @@ final class TranscriptExporter
                 body { font-family: 'NotoSansEthiopic', sans-serif; font-size: 11px; }
                 .watermark { color: #888; font-size: 9px; margin-bottom: 12px; }
                 .line { margin-bottom: 4px; }
+                .head { font-size: 14px; font-weight: bold; margin-bottom: 6px; }
+                .head img { height: 28px; }
             </style>
+            <div class="head">{$head}</div>
             <div class="watermark">{$watermark}</div>
             {$body}
             HTML;

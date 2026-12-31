@@ -5,95 +5,62 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Widget;
 
 use App\Domain\Auth\Widget\WidgetVisitor;
+use App\Domain\Branding\Emails\Emails;
 use App\Domain\Translations\Languages;
+use App\Domain\Webchat\Transcript\VisitorTranscript;
 use App\Domain\Webchat\Visitor\VisitorConversation;
 use App\Http\Controllers\Controller;
+use App\Mail\WrittenMail;
+use App\Models\Conversation;
+use App\Support\Audit\AuditActor;
+use App\Support\Audit\AuditLogger;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
 use App\Support\Settings\SettingsRepository;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiter;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * Doc 13 SEC-06 (S13 step 12): the visitor's OWN transcript as a text download — the same rows
- * the thread door serves (customer-visible messages only: `is_internal = false`, not quarantined,
- * not deleted), so internal notes are ABSENT by construction (Doc 04 BR-01: a note is a different
- * type that never reaches the adapter — it cannot appear here). Frame text is localized through
- * `widget.transcript.*`; the content is verbatim. Rate-limited per visitor by
- * `widget.transcript.rate_per_hour`; `widget.transcript.mode = off` closes the door (404, C-10).
- * Email delivery is Doc 16's template family — not built here ([D16], stated).
+ * Doc 13 SEC-06: the visitor's own chat, as a file or by email. `widget.transcript.mode` says which
+ * of the two doors this company has; the other one is not there (404, C-10). What a line may hold is
+ * VisitorTranscript's; how the email looks is Doc 16's template.
  */
 final class WidgetTranscriptController extends Controller
 {
+    /** Anybody can type somebody else's address here, so an address gets few of these, whoever asks. */
+    private const PER_ADDRESS_A_DAY = 3;
+
+    /** An email is no archive: the last lines, and the first line of the email says so. */
+    private const LINES = 200;
+
     public function __construct(
         private readonly VisitorConversation $conversations,
+        private readonly VisitorTranscript $transcript,
         private readonly SettingsRepository $settings,
         private readonly RateLimiter $limiter,
+        private readonly Languages $languages,
     ) {}
 
     public function show(Request $request): Response
     {
-        $mode = $this->settings->get('widget.transcript.mode');
-        if ($mode !== 'download') {
-            throw new NotFoundHttpException; // `email` is Doc 16's delivery ([D16]): no download door for this operator
+        [$conversation, $visitor] = $this->own($request, 'download');
+        if (($wait = $this->tooOften('widget-transcript:'.$visitor->visitorId)) !== null) {
+            return $this->later($wait);
         }
-        $visitor = $request->user('widget');
-        if (! $visitor instanceof WidgetVisitor) {
-            throw new NotFoundHttpException;
-        }
-        $widget = $this->conversations->widgetFor($request);
-        $conversation = $this->conversations->find($widget, $visitor);
-        if ($conversation === null) {
-            throw new NotFoundHttpException;
-        }
-        $perHour = $this->settings->get('widget.transcript.rate_per_hour');
-        $perHour = is_numeric($perHour) ? max(1, (int) $perHour) : 3;
-        $key = 'widget-transcript:'.$visitor->visitorId;
-        if ($this->limiter->tooManyAttempts($key, $perHour)) {
-            return ProblemDetails::response(ErrorCode::RateLimited, 429, 'widget.transcript.rate_limited', extra: ['retry_after_seconds' => $this->limiter->availableIn($key)]);
-        }
-        $this->limiter->hit($key, 3600);
 
-        $language = in_array($request->query('language'), app(Languages::class)->forCustomers(), true) ? (string) $request->query('language') : 'en';
-        $t = function (string $k, array $vars = []) use ($language): string {
-            return $this->frame($language, $k, $vars);
-        };
-        $tz = $this->settings->get('tenant.display_timezone');
-        $tz = is_string($tz) && $tz !== '' ? $tz : 'UTC';
-        $identityMode = $this->settings->get('widget.agent_identity');
-
-        $rows = DB::table('messages')
-            ->where('tenant_id', $conversation->getAttribute('tenant_id'))
-            ->where('conversation_id', $conversation->identifier())
-            ->where('is_internal', false)
-            ->where('quarantined', false)
-            ->whereNull('deleted_at')
-            ->orderBy('created_at')->orderBy('id')
-            ->get(['created_at', 'author_type', 'author_id', 'kind', 'body', 'media']);
-
-        $str = static fn (mixed $v): string => is_scalar($v) ? (string) $v : '';
-        $lines = [$t('title'), $t('exported', ['at' => CarbonImmutable::now('UTC')->setTimezone($tz)->format('Y-m-d H:i')]), $t('note'), ''];
-        $staffNames = [];
-        foreach ($rows as $row) {
-            $who = match ($row->author_type) {
-                'customer' => $t('you'),
-                'ai' => $t('assistant'),
-                'agent' => $this->staffDisplay($row->author_id, $identityMode, $staffNames) ?? $t('team'),
-                default => $t('system'),
-            };
-            $at = CarbonImmutable::parse($str($row->created_at), 'UTC')->setTimezone($tz)->format('H:i');
-            $body = is_string($row->body) ? $row->body : '';
-            $media = is_string($row->media) ? json_decode($row->media, true) : [];
-            $attachments = is_array($media) && $media !== [] ? ' '.$t('attachment', ['count' => count($media)]) : '';
-            $lines[] = sprintf('%s · %s · %s%s', $at, $who, $body, $attachments);
+        $language = $this->language($request->query('language'));
+        $lines = [VisitorTranscript::say($language, 'title'), VisitorTranscript::say($language, 'exported', ['at' => $this->transcript->now()]), VisitorTranscript::say($language, 'note'), ''];
+        foreach ($this->transcript->lines($conversation, $language) as $line) {
+            $lines[] = rtrim(sprintf('%s · %s · %s%s', $line['at'], $line['name'], $line['text'], $line['files'] === '' ? '' : ' '.$line['files']), ' ');
         }
-        $text = implode("\n", $lines)."\n";
 
-        return new Response($text, 200, [
+        return new Response(implode("\n", $lines)."\n", 200, [
             'Content-Type' => 'text/plain; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="transcript-'.CarbonImmutable::now('UTC')->format('Ymd-Hi').'.txt"',
             'Cache-Control' => 'no-store',
@@ -101,46 +68,68 @@ final class WidgetTranscriptController extends Controller
         ]);
     }
 
-    /**
-     * The transcript's frame text in the visitor's language (content is never translated).
-     *
-     * @param  array<mixed>  $vars
-     */
-    private function frame(string $language, string $key, array $vars): string
+    public function email(Request $request, Emails $emails, AuditLogger $audit): JsonResponse
     {
-        $safe = [];
-        foreach ($vars as $name => $value) {
-            if (is_string($name)) {
-                $safe[$name] = is_scalar($value) ? (string) $value : '';
-            }
+        [$conversation, $visitor] = $this->own($request, 'email');
+        $address = is_string($request->input('email')) ? trim($request->input('email')) : '';
+        if (Validator::make(['email' => $address], ['email' => ['required', 'email:rfc', 'max:254']])->fails()) {
+            return ProblemDetails::response(ErrorCode::ValidationFailed, 422, 'widget.transcript.address_wrong');
         }
-        $line = trans('widget.transcript.'.$key, $safe, $language);
+        $day = 'widget-transcript-to:'.hash('sha256', $visitor->tenantId.'|'.mb_strtolower($address));
+        if (($wait = $this->tooOften('widget-transcript:'.$visitor->visitorId, $day)) !== null) {
+            return $this->later($wait);
+        }
 
-        return is_string($line) ? $line : '';
+        $language = $this->language($request->input('language'));
+        $chat = [];
+        foreach (array_slice($this->transcript->lines($conversation, $language), -self::LINES) as $line) {
+            $chat[] = ['who' => $line['side'], 'name' => $line['name'], 'text' => trim($line['text'].' '.$line['files']), 'at' => $line['at']];
+        }
+        Mail::to($address)->queue(new WrittenMail($emails->make('transcript', $language, ['chat' => $chat])));
+        // Where it went is not written down: the address was typed by a visitor and belongs to nobody we know.
+        $audit->record('conversation.transcript_emailed', 'conversation', $conversation->identifier(), AuditActor::System, ['conversation_id' => $conversation->identifier(), 'lines' => count($chat), 'language' => $language]);
+
+        return new JsonResponse(['sent' => true]);
     }
 
-    /**
-     * The staff line follows `widget.agent_identity` exactly as the thread does (first name / team name); never an email.
-     *
-     * @param  array<string, string|null>  $cache
-     */
-    private function staffDisplay(mixed $authorId, mixed $mode, array &$cache): ?string
+    /** @return array{0: Conversation, 1: WidgetVisitor} */
+    private function own(Request $request, string $mode): array
     {
-        if (! is_string($authorId)) {
-            return null;
-        }
-        if (array_key_exists($authorId, $cache)) {
-            return $cache[$authorId];
-        }
-        $display = null;
-        if ($mode === 'team_name') {
-            $team = DB::table('team_members as tm')->join('teams as tt', 'tt.id', '=', 'tm.team_id')->where('tm.user_id', $authorId)->value('tt.name');
-            $display = is_string($team) ? $team : null;
-        } else {
-            $name = DB::table('users')->where('id', $authorId)->value('name');
-            $display = is_string($name) && trim($name) !== '' ? explode(' ', trim($name))[0] : null;
+        $visitor = $request->user('widget');
+        if ($this->settings->get('widget.transcript.mode') !== $mode || ! $visitor instanceof WidgetVisitor) {
+            throw new NotFoundHttpException;
         }
 
-        return $cache[$authorId] = $display;
+        return [$this->conversations->find($this->conversations->widgetFor($request), $visitor) ?? throw new NotFoundHttpException, $visitor];
+    }
+
+    /** @return int|null seconds until it may be asked again */
+    private function tooOften(string $visitor, ?string $address = null): ?int
+    {
+        $most = $this->settings->get('widget.transcript.rate_per_hour');
+        $doors = [[$visitor, is_numeric($most) ? max(1, (int) $most) : 3, 3600]];
+        if ($address !== null) {
+            $doors[] = [$address, self::PER_ADDRESS_A_DAY, 86400];
+        }
+        foreach ($doors as [$key, $limit]) {
+            if ($this->limiter->tooManyAttempts($key, $limit)) {
+                return $this->limiter->availableIn($key);
+            }
+        }
+        foreach ($doors as [$key, , $seconds]) {
+            $this->limiter->hit($key, $seconds);
+        }
+
+        return null;
+    }
+
+    private function later(int $seconds): JsonResponse
+    {
+        return ProblemDetails::response(ErrorCode::RateLimited, 429, 'widget.transcript.rate_limited', extra: ['retry_after_seconds' => $seconds]);
+    }
+
+    private function language(mixed $asked): string
+    {
+        return is_string($asked) && in_array($asked, $this->languages->forCustomers(), true) ? $asked : 'en';
     }
 }

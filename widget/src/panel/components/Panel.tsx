@@ -23,6 +23,7 @@ import type { WidgetApi } from '../api';
 import { Composer } from './Composer';
 import { Home } from './Home';
 import { lightbox, Thread } from './Thread';
+import { TranscriptMail } from './TranscriptMail';
 
 interface Props {
     onClose: () => void;
@@ -51,7 +52,9 @@ const FormRenderer = lazy(() => import('../forms/FormRenderer')); // a LAZY chun
 export const Panel: FunctionComponent<Props> = (p) => {
     const root = useRef<HTMLDivElement>(null);
     const [menu, setMenu] = useState(false);
+    const [mailing, setMailing] = useState(false);
     const c = config.value;
+    const byEmail = c?.settings.transcript_mode === 'email';
     const tabs = c?.config.content.tabs ?? { home: true, help: true };
     const connecting = envelope.value.queue !== null;
     const [receipt, setReceipt] = useState<{
@@ -260,7 +263,7 @@ export const Panel: FunctionComponent<Props> = (p) => {
                                 p.onLanguage(code);
                             }}
                         >
-                            🌐 {t('overflow.language')} · {code === 'am' ? 'አማርኛ' : 'English'}
+                            🌐 {t('overflow.language')} · {c?.language_names?.[code] ?? code}
                         </button>
                     ))}
                     <button
@@ -277,15 +280,34 @@ export const Panel: FunctionComponent<Props> = (p) => {
                         data-role="transcript"
                         onClick={() => {
                             setMenu(false);
-                            p.onTranscript();
+                            if (byEmail) setMailing(true);
+                            else p.onTranscript();
                         }}
                     >
-                        ⤓ {t('overflow.transcript')}
+                        {byEmail
+                            ? `✉ ${t('overflow.transcript_email')}`
+                            : `⤓ ${t('overflow.transcript')}`}
                     </button>
-                    <button type="button" role="menuitem" onClick={() => setMenu(false)}>
-                        {t('overflow.privacy')}
-                    </button>
+                    {(c?.links ?? []).map((l) => (
+                        <a
+                            key={l.url}
+                            role="menuitem"
+                            href={l.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-role="footer-link"
+                            onClick={() => setMenu(false)}
+                        >
+                            {l.label}
+                        </a>
+                    ))}
                 </div>
+            ) : null}
+            {mailing ? (
+                <TranscriptMail
+                    onSend={(email) => p.api.transcriptEmail(email, language.value)}
+                    onClose={() => setMailing(false)}
+                />
             ) : null}
             <div class="nlw-body" role="tabpanel" aria-labelledby={'nlw-tab-' + tab.value}>
                 {gate === 'prechat' && c?.forms.pre_chat.version_id ? (

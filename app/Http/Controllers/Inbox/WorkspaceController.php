@@ -8,6 +8,7 @@ use App\Domain\Inbox\Health\ChannelHealthState;
 use App\Domain\Inbox\ReadModels\ProjectorStatus;
 use App\Domain\Inbox\Sync\SyncReader;
 use App\Domain\Inbox\Views\SystemViewRail;
+use App\Domain\Notifications\Choices;
 use App\Domain\Settings\CompanyName;
 use App\Http\Controllers\Controller;
 use App\Models\User;
@@ -88,6 +89,7 @@ final class WorkspaceController extends Controller
                 'own' => $row->owner_user_id === $user->identifier(),
                 'shared' => $row->shared_to_type !== null,
             ], $saved),
+            'mutedUntil' => app(Choices::class)->profile($user->identifier())['muted_until']?->toIso8601ZuluString(), // Doc 16 FR-09
             'prefs' => $prefs !== null ? json_decode($prefs, true, 16, JSON_THROW_ON_ERROR) : (object) [],
             'health' => [
                 'states' => (object) $states,
@@ -179,7 +181,7 @@ final class WorkspaceController extends Controller
             // a server count, never a client derivation).
             'agentStatus' => $this->statusWithAttribution($user),
             'awayIdleMinutes' => is_numeric($idle = app(\App\Support\Settings\SettingsRepository::class)->get('inbox.away.idle_minutes')) ? (int) $idle : 10,
-            'bellUnread' => DB::table('inbox_notifications')->where('user_id', $user->identifier())->whereNull('read_at')->count(),
+            'bellUnread' => DB::table('inbox_notifications')->where('user_id', $user->identifier())->whereNull('read_at')->whereRaw("NOT jsonb_exists(payload, 'quiet')")->count(),
             'initialThread' => $initialThread,
             // N-19: the flag hides the RENDER only (FR-18's voice button).
             'features' => [

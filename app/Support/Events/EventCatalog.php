@@ -75,14 +75,14 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'quota', 'threshold_percent', 'window'],
             'producers' => ['Doc16/QuotaThresholds'],
-            'consumers' => ['Doc16/Backoffice', 'Doc18/Alerting'],
+            'consumers' => ['Doc16/Backoffice', 'Doc18/Alerting', 'Doc16/Notifications'],
             'description' => 'A tenant crossed a quota warning threshold (NFR-06: alert at 80%).',
         ],
         'tenant.quota_exceeded' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'quota'],
             'producers' => ['Doc01/QuotaManager'],
-            'consumers' => ['Doc16/Backoffice', 'Doc18/Alerting'],
+            'consumers' => ['Doc16/Backoffice', 'Doc18/Alerting', 'Doc16/Notifications'],
             'description' => 'A tenant hit a quota ceiling and a request was refused with 429.',
         ],
 
@@ -1225,14 +1225,14 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'ticket_id', 'instance_id', 'stage', 'due_at', 'late_fired'],
             'producers' => ['Doc12/Sla'],
-            'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc12/Automation', 'Doc15/Reporting'],
+            'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc12/Automation', 'Doc15/Reporting', 'Doc16/Notifications'],
             'description' => 'Doc 12 FR-10: a stage crossed its warning threshold. due_at is the COMPUTED instant (RIDER 1: events carry the true timeline; the row carries detection time); late_fired flags a recovery fire (FS-02).',
         ],
         'sla.breached' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'ticket_id', 'instance_id', 'stage', 'due_at', 'late_fired'],
             'producers' => ['Doc12/Sla'],
-            'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc12/Automation', 'Doc15/Reporting'],
+            'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc12/Automation', 'Doc15/Reporting', 'Doc16/Notifications'],
             'description' => 'Doc 12 FR-10: a stage reached 100% of its target. Same honesty shape as sla.warned; the FR-08 breach-escalation hook consumes it.',
         ],
         'field.changed' => [
@@ -1302,7 +1302,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'ticket_id', 'conversation_id', 'queue_id', 'previous_assignee_id'],
             'producers' => ['Doc11/Rescue'],
-            'consumers' => ['Doc07/Inbox', 'Doc15/Reporting', 'Doc17/Audit'],
+            'consumers' => ['Doc07/Inbox', 'Doc15/Reporting', 'Doc17/Audit', 'Doc16/Notifications'],
             'description' => "Doc 11 FR-16a: routing.rescue.auto returned a heartbeat-lost agent's ticket to its queue with a system note.",
         ],
 

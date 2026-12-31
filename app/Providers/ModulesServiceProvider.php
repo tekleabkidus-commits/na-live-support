@@ -12,6 +12,7 @@ use App\Domain\Branding\Senders\DnsRecords;
 use App\Domain\Branding\Senders\SystemDns;
 use App\Domain\Branding\ThemePublisher;
 use App\Domain\Modules\ModuleCatalog;
+use App\Domain\Notifications\RoleDefaults;
 use App\Domain\Settings\PendingChanges;
 use App\Domain\Settings\SettingsWriter;
 use App\Domain\Settings\WorkspacePlace;
@@ -20,6 +21,7 @@ use App\Models\User;
 use App\Support\Flags\TenantFlagDriver;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
+use App\Support\Values\Scalar;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Pennant\FeatureManager;
 use RuntimeException;
@@ -63,6 +65,12 @@ final class ModulesServiceProvider extends ServiceProvider
         PendingChanges::applyWith('setting.change', static function (array $payload, User $by): array {
             /** @var array<string, mixed> $payload */
             return app(SettingsWriter::class)->applyApproved($payload, $by); // asked for here, so it belongs to the request that agrees
+        });
+        PendingChanges::applyWith('notification.mandate', static function (array $payload, User $by): array {
+            $text = static fn (string $key): string => Scalar::text($payload[$key] ?? '');
+            app(RoleDefaults::class)->mandate($text('role'), $text('family'), $text('channel'), ($payload['mandated'] ?? false) === true, $text('reason'), $by);
+
+            return [];
         });
         foreach (['branding.publish', 'branding.rollback'] as $action) {
             PendingChanges::applyWith($action, static function (array $payload, User $by) use ($action): array {

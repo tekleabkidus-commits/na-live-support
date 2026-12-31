@@ -7,6 +7,7 @@
 // logical properties (RTL-safe); no animation. Under 640 px the nav folds away and the
 // page states its READ posture (Doc 10 §9): nothing greyed, nothing blank.
 import { useBackofficeNav } from './backofficeNav';
+import HouseMark from '../Branding/HouseMark.vue';
 import StopButton from './StopButton.vue';
 import { useTelegramNav } from './telegramNav';
 
@@ -25,7 +26,7 @@ defineProps<{
 <template>
     <div class="bo-shell" data-testid="backoffice-shell">
         <header class="bo-top">
-            <span class="bo-logo">{{ t.nav_backoffice }}</span>
+            <HouseMark :fallback="t.nav_backoffice ?? ''" />
             <h1 class="bo-top-title">{{ title }}</h1>
             <StopButton class="bo-stop" />
         </header>
@@ -149,14 +150,6 @@ defineProps<{
     padding: 0 16px;
     background: var(--ds-panel-bg);
     border-block-end: 1px solid var(--ds-border);
-}
-.bo-logo {
-    border: 1px dashed var(--ds-border-strong);
-    color: var(--ds-text-muted);
-    border-radius: 6px;
-    padding: 4px 10px;
-    font-size: 11.5px;
-    font-weight: 600;
 }
 .bo-top-title {
     font-size: 13px;

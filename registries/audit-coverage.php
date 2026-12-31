@@ -663,6 +663,14 @@ return [
         'owning_doc' => 'Doc04',
     ],
     [
+        // Doc 13 SEC-06, Doc 16 T-02: a visitor had their own chat sent to an address they typed. The address is not kept.
+        'action_key' => 'conversation.transcript_emailed',
+        'entity' => 'conversation',
+        'actor_types' => ['system'],
+        'required_fields' => ['conversation_id', 'lines'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
         // FR-03: blocking changes what every pipeline does with this thread —
         // the reason is required, the actor may be staff or an automation.
         'action_key' => 'conversation.blocked',
@@ -2221,6 +2229,14 @@ return [
         'entity' => 'translation_override',
         'actor_types' => ['staff'],
         'required_fields' => ['language', 'rows'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-09: a colleague gave or took back their consent to SMS. Two digits, so that a wrong number can be recognised and not read.
+        'action_key' => 'notification.sms_consent_changed',
+        'entity' => 'user',
+        'actor_types' => ['staff'],
+        'required_fields' => ['consent', 'number_ends_with'],
         'owning_doc' => 'Doc16',
     ],
     [

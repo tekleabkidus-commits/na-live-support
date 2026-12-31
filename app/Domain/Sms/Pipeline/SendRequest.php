@@ -32,7 +32,11 @@ final readonly class SendRequest
         public ?string $phoneE164Override = null,
         public ?string $code = null,
         public ?string $broadcastId = null,
+        public ?string $language = null,
     ) {
+        if ($language !== null && ($customerId !== null || preg_match('/^[a-z]{2,3}$/', $language) !== 1)) {
+            throw new \InvalidArgumentException('a language is named only for somebody who is no customer, and it is a code');
+        }
         if ($code !== null && preg_match('/^\d{4,10}$/', $code) !== 1) {
             throw new \InvalidArgumentException('a verification code is 4–10 digits minted by the platform (BR-06) — nothing else rides this field');
         }

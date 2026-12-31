@@ -62,9 +62,10 @@ final class SettingsPage
     public function menu(User $user): array
     {
         $rows = [];
+        $reads = $this->maps->mapFor($user)->allows('settings.view');
         foreach (SettingsCatalog::GROUPS as $group) {
             $route = self::PLACES[$group] ?? null;
-            $href = $route === null ? '/admin/settings/'.$group : $this->way($route, $user);
+            $href = $route === null ? ($reads ? '/admin/settings/'.$group : null) : $this->way($route, $user);
             if ($href !== null) {
                 $rows[] = ['group' => $group, 'label' => (string) __('settings.group.'.$group), 'href' => $href, 'away' => $group === 'hours'];
             }
@@ -211,7 +212,7 @@ final class SettingsPage
             $places[] = ['group' => 'flags', 'key' => $module, 'label' => (string) __($label), 'help' => '', 'href' => $flags.'#'.$module, 'hay' => mb_strtolower($module.' '.__($label).' '.__($label, [], 'en'))];
         }
         foreach ($this->menu($user) as $row) {
-            if (! in_array($row['group'], SettingsCatalog::REGISTRY_GROUPS, true) || $row['group'] === 'notifications') {
+            if (! in_array($row['group'], SettingsCatalog::REGISTRY_GROUPS, true)) {
                 $places[] = ['group' => $row['group'], 'key' => $row['group'], 'label' => $row['label'], 'help' => '', 'href' => $row['href'], 'hay' => mb_strtolower($row['label'].' '.__('settings.group.'.$row['group'], [], 'en'))];
             }
         }

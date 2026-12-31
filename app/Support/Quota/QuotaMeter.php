@@ -33,9 +33,9 @@ use Throwable;
  * budget to defend against nothing.
  *
  * The 80% alert (NFR-06) is a structured log carrying `metric: quota.warning_80`, fired
- * exactly once per window by an atomic first-crosser check. It becomes a domain event when
- * an alerting consumer exists (Doc 18); logging it now keeps the threshold proven while
- * event schemas stay owned by the documents that consume them.
+ * exactly once per window by an atomic first-crosser check. The people hear of it from the
+ * scheduled quota:thresholds, which looks at every quota at the company's own mark (Doc 16 FR-08);
+ * a quota that is used up is told at once, through QuotaAlarm.
  */
 final class QuotaMeter
 {
@@ -45,6 +45,7 @@ final class QuotaMeter
         private readonly TenantContext $context,
         private readonly TenantCache $cache,
         private readonly SettingsRepository $settings,
+        private readonly QuotaAlarm $alarm,
     ) {}
 
     /**
@@ -76,6 +77,7 @@ final class QuotaMeter
 
             if ($counted > $limit) {
                 $this->cache->decrement($suffix, $amount);
+                $this->alarm->full($quota);
 
                 throw QuotaExceeded::forQuota($quota, $limit);
             }
@@ -141,6 +143,8 @@ final class QuotaMeter
         $limitInUsageUnits = $limit * $quota->limitUnitMultiplier();
 
         if ($used + $amount > $limitInUsageUnits) {
+            $this->alarm->full($quota);
+
             throw QuotaExceeded::forQuota($quota, $limit);
         }
     }

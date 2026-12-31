@@ -9,10 +9,10 @@ use App\Domain\Inbox\Realtime\ViewDeltaPusher;
 use App\Domain\Inbox\Views\SavedViewFilters;
 use App\Domain\Inbox\Views\SavedViews;
 use App\Domain\Inbox\Views\ViewVariants;
+use App\Domain\Notifications\NotificationGate;
 use App\Domain\Routing\Rescue\RescueFlags;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * The list-projector (Doc 07 T-01, R-01's "hardest engineering in the
@@ -59,6 +59,7 @@ final class ListProjector
         private readonly \App\Support\Rbac\CapabilityMapProvider $verdicts,
         private readonly FailedReplies $failedReplies,
         private readonly RescueFlags $rescueFlags,
+        private readonly NotificationGate $gate,
     ) {}
 
     /**
@@ -509,15 +510,8 @@ final class ListProjector
         };
 
         foreach ($rows as [$userId, $category, $ticketId, $extra]) {
-            DB::table('inbox_notifications')->insertOrIgnore([
-                'id' => (string) Str::uuid7(),
-                'tenant_id' => self::str($payload, 'tenant_id'),
-                'user_id' => $userId,
-                'category' => $category,
-                'ticket_id' => $ticketId !== null && $ticketId !== '' ? $ticketId : null,
-                'conversation_id' => ($c = self::strOr($payload, 'conversation_id')) !== '' ? $c : null,
-                'payload' => json_encode(['event_id' => $eventId] + $extra, JSON_THROW_ON_ERROR),
-            ]);
+            // Doc 16 T-05: what the person, their role and the company decided is asked in one place.
+            $this->gate->tell($category, $userId, $eventId, $extra, $ticketId !== null && $ticketId !== '' ? $ticketId : null, ($c = self::strOr($payload, 'conversation_id')) !== '' ? $c : null);
         }
     }
 
@@ -677,16 +671,9 @@ final class ListProjector
             return; // a mention in a conversation with no ticket has no list row to join
         }
 
-        // C-09 as physics: the event-dedupe index makes the second delivery a no-op.
-        DB::table('inbox_notifications')->insertOrIgnore([
-            'id' => (string) Str::uuid7(),
-            'tenant_id' => self::str($payload, 'tenant_id'),
-            'user_id' => self::str($payload, 'mentioned_user_id'),
-            'category' => 'notify.inbox.mention',
-            'ticket_id' => $ticketId,
-            'conversation_id' => self::str($payload, 'conversation_id'),
-            'payload' => json_encode(['event_id' => $eventId], JSON_THROW_ON_ERROR),
-        ]);
+        // C-09 as physics: the event-dedupe index makes the second delivery a no-op. The gate always stores this row,
+        // because the view "mentions" is made of it; whether the bell shows it is the person's choice (Doc 16 FR-09).
+        $this->gate->tell('notify.inbox.mention', self::str($payload, 'mentioned_user_id'), $eventId, [], $ticketId, self::str($payload, 'conversation_id'));
 
         /** @var object{created_at: string}|null $rowStamp */
         $rowStamp = DB::table('inbox_notifications')
