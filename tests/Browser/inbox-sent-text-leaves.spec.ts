@@ -617,8 +617,8 @@ for (const how of ['arrives', 'fails first'] as const) {
 }
 
 for (const then of ['presses Note', 'leaves the chat'] as const) {
-    for (const goesOn of [false, true]) {
-        test(`Doc 07 EC-03: the other tab lets go of a sent reply also when the agent ${then} before the answer${goesOn ? ', and keeps the line below it' : ''}`, async ({
+    for (const goesOn of ['', 'the server has the reply', 'the reply is still on its way']) {
+        test(`Doc 07 EC-03: the other tab lets go of a sent reply also when the agent ${then} before the answer${goesOn === '' ? '' : `, and keeps the line below it (${goesOn})`}`, async ({
             page,
         }) => {
             await openInbox(page);
@@ -630,19 +630,31 @@ for (const then of ['presses Note', 'leaves the chat'] as const) {
             const [reply, below] = [`in both tabs ${then} ${RUN}`, `goes on ${then} ${RUN}`];
             await input(page).fill(reply);
             await expect(input(other)).toHaveValue(reply);
-            const { sent, answer } = await answersHeld(page);
-            await press(page, sent);
-            if (goesOn) {
+            let answer: () => unknown;
+            if (goesOn === 'the reply is still on its way') {
+                const way = await onItsWay(page, 'reply');
+                await page.getByTestId('composer-send').click();
+                await expect.poll(() => way.bodies.length).toBe(1);
+                answer = () => way.answer();
+            } else {
+                const held = await answersHeld(page);
+                await press(page, held.sent);
+                answer = held.answer;
+            }
+            if (goesOn !== '') {
                 await input(page).fill(`${reply}\n${below}`);
-                await expect(input(other)).toHaveValue(`${reply}\n${below}`);
+                // What the server has already, the other tab lets go of at once.
+                await expect(input(other)).toHaveValue(
+                    goesOn === 'the server has the reply' ? below : `${reply}\n${below}`,
+                );
             }
             if (then === 'presses Note') await mode(page, 'note');
             else await openRow(page, OTHER_THREAD);
             await answer();
-            await expect(input(other)).toHaveValue(goesOn ? below : '');
+            await expect(input(other)).toHaveValue(goesOn !== '' ? below : '');
             await other.waitForTimeout(1_200);
-            await expect(input(other)).toHaveValue(goesOn ? below : '');
-            expect(await savedDraft(other, conversation)).toBe(goesOn ? below : null);
+            await expect(input(other)).toHaveValue(goesOn !== '' ? below : '');
+            expect(await savedDraft(other, conversation)).toBe(goesOn !== '' ? below : null);
             await page.close();
             await clean(other, conversation);
         });
@@ -1373,4 +1385,36 @@ test('Doc 04 FR-20: a corrected reply fails while the save of its older words is
     await mode(page, 'reply');
     await expect(input(page)).toHaveValue(right);
     await clean(page, conversation);
+});
+
+test('Doc 07 BR-01: a reply waits on the list after the chat was left, and the save of its words is answered then - the other tab does not get it', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const conversation = await openRow(page, THREAD);
+    const other = await secondPage(page);
+    const reply = `Your refund ${RUN}`;
+    let store = (): void => undefined;
+    const stored = new Promise<void>((resolve) => (store = resolve));
+    let arrived = 0;
+    await page.route('**/inbox/thread/*/draft', async (route) => {
+        if (route.request().method() !== 'PATCH') return route.fallback();
+        const response = await route.fetch();
+        arrived += 1;
+        await stored;
+        await route.fulfill({ response });
+    });
+    const { bodies, answer } = await onItsWay(page, 'reply');
+    await input(page).fill(reply);
+    await expect.poll(() => arrived).toBe(1);
+    await page.getByTestId('composer-send').click();
+    await expect.poll(() => bodies.length).toBe(1);
+    await openRow(page, OTHER_THREAD);
+    answer('fails');
+    await expect.poll(() => bodies.length, { timeout: 20_000 }).toBeGreaterThan(1);
+    store();
+    await other.waitForTimeout(1_500);
+    await expect(input(other)).toHaveValue('');
+    await page.close();
+    await clean(other, conversation);
 });

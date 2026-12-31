@@ -254,6 +254,8 @@ type Flight = {
     below?: string; // left behind without it when the chat was left
 };
 let inFlight: Flight | null = null;
+// The replies this box has tried to send, as the server stores them.
+const tried: string[] = [];
 // It is sent, and a letter is being composed: its text leaves the box a moment later.
 let leaving: Flight | null = null;
 const beginsWith = (value: string, text: string): boolean =>
@@ -475,8 +477,12 @@ watch([mode, body], ([now, text], [was, before]) => {
         }
         // A reply whose save has failed is only in the box: it stays to be saved.
         if (bySend || text === flying) return;
-        // (While it is still being saved, the answer decides: putOnServer.)
-        if (writtenAs === 'reply' && serverForm(text) !== serverForm(draftOnServer ?? '')) {
+        // (While it is still being saved, the answer decides: putOnServer. And the server may
+        // have the reply above it already: then only what stands below that is the draft.)
+        const below = inFlight?.kind === 'reply' ? without(text, inFlight.text) : null;
+        const saved = serverForm(draftOnServer ?? '');
+        const isSaved = serverForm(text) === saved || (below ? serverForm(below) === saved : false);
+        if (writtenAs === 'reply' && !isSaved) {
             stillToSave(text);
         }
         if (text === '') void bringNoteBack();
@@ -765,8 +771,11 @@ async function putOnServer(text: string, newer: boolean): Promise<void> {
         // EC-03: the OTHER TAB hears about the write (last-writer wins —
         // this write IS the latest by construction).
         // (After the chat was left the other tab may have newer words: it is told what this
-        // save replaced, and takes it only in place of that.)
-        if (response.ok) {
+        // save replaced, and takes it only in place of that. Words of a reply that was tried are
+        // the send's or the waiting list's: shown there, they would be sent a second time.)
+        const words = serverForm(draftStored ?? '');
+        const sentWords = tried.some((one) => one.startsWith(words) || words.startsWith(one));
+        if (response.ok && (alive || !sentWords)) {
             tellOtherTabs(props.conversationId, {
                 body: draftStored ?? '',
                 ...(alive ? {} : { over: over ?? '' }),
@@ -1366,6 +1375,7 @@ async function send(
     const begun = body.value.startsWith(text);
     const flight: Flight = { text, kind: sendMode, intact: begun, reply: begun };
     inFlight = flight;
+    if (sendMode === 'reply') tried.push(serverForm(text));
     if (sendMode === 'reply') {
         flying = text;
         if (turned !== null) turned.sent = true;
