@@ -99,8 +99,9 @@ without; 67 and 61 new connections against 59 and 80 (`speed.txt`). A process op
   loses its line without a word, the message in its hand comes after those that the others took in these 20 seconds. That needs a rule of its own for each chat.
 - **A cut line and the server.** The server notices a cut line later than we do. Until then a transaction that was cut keeps its locks, and the next
   jobs of that chat wait for them; nothing is lost. The 43 seconds in the table fit this. The session also counts among the free connections until then.
-- **The download of a photo or voice message** waits like every other job; one that is cut in the middle of its work ends, as after every error of its single try. The same holds for every
-  job with one try that is not in `SafeToRunAgain::WHY`, `WebhookDeliveryJob` for example.
+- **The download of a photo or voice message** waits like every other job. It has a single try: one that is cut in the middle of its
+  work ends, and `conversations:media-sweep` sends the file in again. Another job with one try that is not in
+  `SafeToRunAgain::WHY` ends as after every error, `WebhookDeliveryJob` for example.
 - **Not covered:** what does not use `TenantAware` keeps its tries as they are when it is in hand at the moment of the cut: mails,
   pushes to the browser, the jobs of the platform, and `IndexSearchDocuments`, `PersistAiDecisions`, `CustomerExportJob` and `RestructureJob`. Like all others they
   are not taken afterwards.
