@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace App\Domain\Reports\Store;
 
 use App\Domain\Reports\Sources\FactSources;
-use App\Support\Events\EventPartitions;
-use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -21,13 +19,13 @@ final class Projector
     private const BATCH = 200;
 
     public function __construct(
-        private readonly TenantContext $context,
         private readonly Touches $touches,
         private readonly FactSources $sources,
         private readonly FactWriter $writer,
         private readonly Aggregator $aggregator,
         private readonly ReportClock $clock,
         private readonly ReportState $state,
+        private readonly Turn $turn,
     ) {}
 
     /** @return int how many objects were derived */
@@ -46,9 +44,7 @@ final class Projector
     /** Null when another run holds the company. */
     private function batch(): ?int
     {
-        /** @var object{mine: bool} $lock */
-        $lock = DB::selectOne("SELECT pg_try_advisory_xact_lock(hashtextextended('reports:' || ?, 0)) AS mine", [$this->context->tenantId()]);
-        if (! $lock->mine) {
+        if (! $this->turn->taken()) {
             return null;
         }
         $taken = $this->touches->take(self::BATCH);
@@ -62,7 +58,7 @@ final class Projector
         }
 
         $this->sources->forget();
-        $horizon = $this->historyBegins();
+        $horizon = $this->clock->historyBeginsUs();
         $changed = $finished = [];
         foreach ($taken as $touch) {
             try {
@@ -82,14 +78,5 @@ final class Projector
         $this->state->put('projected', ['at_us' => $this->clock->nowUs()]);
 
         return count($taken);
-    }
-
-    /** Events are kept 13 months (Doc 01 NFR-07): facts from before that stay as they were once derived. */
-    private function historyBegins(): int
-    {
-        /** @var object{us: int|string} $row */
-        $row = DB::selectOne("SELECT (extract(epoch from date_trunc('month', clock_timestamp() - make_interval(months => ?), 'UTC')) * 1000000)::bigint AS us", [EventPartitions::RETENTION_MONTHS - 1]);
-
-        return (int) $row->us;
     }
 }

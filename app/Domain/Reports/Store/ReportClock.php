@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Reports\Store;
 
+use App\Support\Events\EventPartitions;
 use App\Support\Settings\SettingsRepository;
 use DateTimeZone;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,18 @@ final class ReportClock
         } catch (Throwable) {
             return 'UTC';
         }
+    }
+
+    /**
+     * Events are kept 13 months (Doc 01 NFR-07). What was counted before that month can never be derived again, so nothing
+     * older is ever thrown away or built anew.
+     */
+    public function historyBeginsUs(): int
+    {
+        /** @var object{us: int|string} $row */
+        $row = DB::selectOne("SELECT (extract(epoch from date_trunc('month', clock_timestamp() - make_interval(months => ?), 'UTC')) * 1000000)::bigint AS us", [EventPartitions::RETENTION_MONTHS - 1]);
+
+        return (int) $row->us;
     }
 
     public function nowUs(): int

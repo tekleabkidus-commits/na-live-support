@@ -195,14 +195,14 @@ return [
         ],
         'customers_repeat_rate' => [
             'label' => 'Came back',
-            'formula' => 'New tickets and reopenings within 7 days of a resolution, divided by the resolutions.',
+            'formula' => 'New tickets and reopenings within 30 days of a resolution, divided by the resolutions.',
             'counts' => 'A customer who had to come again was not really helped the first time.',
-            'of' => 'Came back within 7 days',
+            'of' => 'Came back within 30 days',
             'per' => 'Resolved',
         ],
         'customers_repeats' => [
             'label' => 'Customers who came back',
-            'formula' => 'New tickets and reopenings within 7 days of the resolution of a customer’s earlier ticket.',
+            'formula' => 'New tickets and reopenings within 30 days of the resolution of a customer’s earlier ticket.',
             'counts' => 'On the day the customer came back.',
         ],
         'customers_intents' => [

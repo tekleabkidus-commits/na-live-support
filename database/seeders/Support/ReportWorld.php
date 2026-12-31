@@ -95,7 +95,7 @@ final class ReportWorld
         return $id;
     }
 
-    public function chat(string $customerId, string $channel = 'telegram_direct', string $endpoint = 'bot-1', ?string $connection = null): string
+    public function chat(string $customerId, string $channel = 'telegram', string $endpoint = 'bot-1', ?string $connection = null): string
     {
         return $this->insert('conversations', ['customer_id' => $customerId, 'channel' => $channel, 'channel_ref_id' => $endpoint, 'business_connection_id' => $connection, 'external_chat_id' => 'fixture-'.Str::random(12), 'state' => 'active']);
     }
@@ -137,10 +137,33 @@ final class ReportWorld
         return $id;
     }
 
+    /**
+     * One SMS as it ended up. The table writes its times itself (Doc 14, a trigger), which is right for the living system
+     * and wrong for an invented past, so the trigger rests for this one row, inside this one transaction.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    public function sms(string $local, string $state, array $row): string
+    {
+        $row += ['id' => (string) Str::uuid7(), 'tenant_id' => $this->tenantId, 'event' => 'ticket_created', 'language' => 'en', 'phone' => '+251900000000', 'lane' => 'sms-transactional', 'state' => $state, 'queued_at' => $this->at($local), 'created_at' => $this->at($local)];
+        foreach ($row as $key => $value) {
+            $row[$key] = is_array($value) ? json_encode($value, JSON_THROW_ON_ERROR) : $value;
+        }
+        $owner = DB::connection('pgsql_migrator');
+        $owner->transaction(function () use ($owner, $row): void {
+            $owner->select("SELECT set_config('app.tenant_id', ?, true)", [$this->tenantId]);
+            $owner->statement('ALTER TABLE sms_messages DISABLE TRIGGER sms_messages_states');
+            $owner->table('sms_messages')->insert($row);
+            $owner->statement('ALTER TABLE sms_messages ENABLE TRIGGER sms_messages_states');
+        });
+
+        return is_string($row['id']) ? $row['id'] : '';
+    }
+
     /** A rating of a resolution by the AI or a person. */
     public function rating(string $sentAt, string $customerId, ?string $ticketId, ?string $chat, string $by, ?int $score, ?string $answeredAt = null): string
     {
-        $survey = $this->insert('surveys', ['ticket_id' => $ticketId, 'customer_id' => $customerId, 'conversation_id' => $chat, 'resolution_event_id' => (string) Str::uuid7(), 'resolver_type' => $by, 'token_hash' => hash('sha256', Str::random(20)), 'channel' => 'telegram_direct', 'sent_at' => $this->at($sentAt), 'expires_at' => $this->at($sentAt.' +7 days'), 'created_at' => $this->at($sentAt)]);
+        $survey = $this->insert('surveys', ['ticket_id' => $ticketId, 'customer_id' => $customerId, 'conversation_id' => $chat, 'resolution_event_id' => (string) Str::uuid7(), 'resolver_type' => $by, 'token_hash' => hash('sha256', Str::random(20)), 'channel' => 'telegram', 'sent_at' => $this->at($sentAt), 'expires_at' => $this->at($sentAt.' +7 days'), 'created_at' => $this->at($sentAt)]);
         if ($score !== null) {
             $this->insert('survey_responses', ['survey_id' => $survey, 'score' => $score, 'responded_at' => $this->at($answeredAt ?? $sentAt), 'created_at' => $this->at($answeredAt ?? $sentAt)]);
         }

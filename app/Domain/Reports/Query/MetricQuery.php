@@ -40,7 +40,9 @@ final class MetricQuery
     /** One number for the whole range. */
     public function total(string $key, ReportRange $range, ReportFilters $filters, ReportViewer $viewer): MetricRow
     {
-        return $this->rows($key, $range, null, [], $filters, $viewer)[0] ?? new MetricRow([], null, 0);
+        $row = $this->rows($key, $range, null, [], $filters, $viewer)[0] ?? new MetricRow([], null, 0);
+
+        return $row->value === null && $row->of === null && $this->zeroIsTrue($this->registry->get($key)) ? new MetricRow([], 0.0, 0) : $row; // "none" is an answer
     }
 
     /**

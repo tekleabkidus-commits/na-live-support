@@ -30,6 +30,7 @@ final class Filler
         private readonly ReportClock $clock,
         private readonly Witness $witness,
         private readonly Aggregator $aggregator,
+        private readonly Turn $turn,
     ) {}
 
     public function filled(): bool
@@ -62,7 +63,8 @@ final class Filler
 
     /**
      * Throws the buckets away and builds them again from the facts, in the time zone of today; what is counted per local
-     * day is derived again too. Until it is done the pages say that the numbers are being renewed.
+     * day is derived again too. Until it is done the pages say that the numbers are being renewed. Buckets from before the
+     * event history have no facts behind them any more and stay as they were built.
      */
     public function renew(): void
     {
@@ -71,11 +73,16 @@ final class Filler
         }
         $tenantId = $this->context->tenantId();
         DB::transaction(function () use ($tenantId): void {
+            $this->turn->wait();
+            $zone = $this->clock->timezone();
+            // The first whole month, in the new zone, whose facts are all there. The months themselves are summed again from the days.
+            /** @var object{at: string} $first */
+            $first = DB::selectOne("SELECT date_trunc('month', 'epoch'::timestamptz + ? * interval '1 microsecond' + interval '32 days', ?)::text AS at", [$this->clock->historyBeginsUs(), $zone]);
             $this->state->forget('months');
-            DB::table('reports_aggregates')->where('tenant_id', $tenantId)->delete();
-            DB::update("UPDATE report_facts SET bucket = date_trunc('hour', occurred_at, ?) WHERE tenant_id = ? AND bucket <> date_trunc('hour', occurred_at, ?)", [$this->clock->timezone(), $tenantId, $this->clock->timezone()]);
+            DB::delete("DELETE FROM reports_aggregates WHERE tenant_id = ? AND (grain = 'month' OR bucket >= ?::timestamptz)", [$tenantId, $first->at]);
+            DB::update("UPDATE report_facts SET bucket = date_trunc('hour', occurred_at, ?) WHERE tenant_id = ? AND occurred_at >= ?::timestamptz AND bucket <> date_trunc('hour', occurred_at, ?)", [$zone, $tenantId, $first->at, $zone]);
             /** @var list<object{fact: string, bucket: string}> $hours */
-            $hours = DB::select('SELECT DISTINCT fact, bucket::text AS bucket FROM report_facts WHERE tenant_id = ?', [$tenantId]);
+            $hours = DB::select('SELECT DISTINCT fact, bucket::text AS bucket FROM report_facts WHERE tenant_id = ? AND occurred_at >= ?::timestamptz', [$tenantId, $first->at]);
             $this->aggregator->refresh(array_map(static fn (object $row): array => ['fact' => $row->fact, 'bucket' => $row->bucket], $hours));
             foreach ([ChatDayFacts::TYPE, WidgetDayFacts::TYPE] as $type) {
                 $this->touches->addWhere($type, 'SELECT q.i AS id FROM ('.$this->sources->get($type)->allIdsSql().') AS q(i)', [$tenantId]);
@@ -86,12 +93,17 @@ final class Filler
     }
 
     /**
-     * FR-04: derive one number (or all) again over a range, from the events and the rows behind them.
+     * FR-04, AC-10: derive one number (or all) again over a range, from the events and the rows behind them, and build
+     * its buckets anew whether or not a fact changed. A range that begins before the event history begins with it.
      *
      * @return int how many objects wait to be derived
      */
     public function rebuild(?string $metric, DateTimeImmutable $from, DateTimeImmutable $until): int
     {
+        $from = max($from, new DateTimeImmutable('@'.intdiv($this->clock->historyBeginsUs(), 1_000_000)));
+        if ($from >= $until) {
+            return 0;
+        }
         $types = $metric === null
             ? array_keys(FactSources::MAP)
             : array_values(array_unique(array_map(fn (string $fact): string => $this->catalog->sourceOf($fact), $this->registry->get($metric)->facts())));
@@ -104,9 +116,29 @@ final class Filler
             $count += $this->touches->addWhere($type, 'SELECT DISTINCT source_id AS id FROM report_facts WHERE tenant_id = ? AND source_type = ? AND occurred_at < ?::timestamptz AND occurred_at >= ?::timestamptz', [$this->context->tenantId(), $type, ...$bounds]);
         }
 
+        $this->buckets($metric === null ? $this->catalog->all() : $this->registry->get($metric)->facts(), ...$bounds);
         $this->underWay($count);
 
         return $count;
+    }
+
+    /**
+     * Every bucket of these facts in the range, built again from the facts that are stored.
+     *
+     * @param  list<string>  $facts
+     */
+    private function buckets(array $facts, string $until, string $from): void
+    {
+        foreach ($facts as $fact) {
+            DB::transaction(function () use ($fact, $until, $from): void {
+                $this->turn->wait();
+                /** @var list<object{bucket: string}> $hours */
+                $hours = DB::select("SELECT bucket::text AS bucket FROM report_facts WHERE tenant_id = ? AND fact = ? AND occurred_at < ?::timestamptz AND occurred_at >= ?::timestamptz
+                         UNION SELECT bucket::text FROM reports_aggregates WHERE tenant_id = ? AND metric = ? AND grain IN ('hour', 'day') AND bucket < ?::timestamptz AND bucket >= ?::timestamptz",
+                    [$this->context->tenantId(), $fact, $until, $from, $this->context->tenantId(), $fact, $until, $from]);
+                $this->aggregator->refresh(array_map(static fn (object $row): array => ['fact' => $fact, 'bucket' => $row->bucket], $hours));
+            });
+        }
     }
 
     /** Until the projector is through, the pages say that the numbers are being built (E05). */
