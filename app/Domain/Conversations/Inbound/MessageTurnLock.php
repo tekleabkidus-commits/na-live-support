@@ -25,11 +25,14 @@ final class MessageTurnLock
     /** Advisory-lock namespace: "clfy" in ASCII; the second key is the message. */
     public const NAMESPACE = 0x636C6679;
 
-    /** @return bool false = another worker is deciding this message right now; nothing was run */
-    public static function run(string $messageId, Closure $work): bool
+    /**
+     * @param  string  $messageId  what is locked: a message, or with a $namespace of its own a part of it
+     * @return bool false = another worker is at it right now; nothing was run
+     */
+    public static function run(string $messageId, Closure $work, int $namespace = self::NAMESPACE): bool
     {
         /** @var object{locked: bool} $row */
-        $row = DB::selectOne('SELECT pg_try_advisory_lock(?, hashtext(?)) AS locked', [self::NAMESPACE, $messageId]);
+        $row = DB::selectOne('SELECT pg_try_advisory_lock(?, hashtext(?)) AS locked', [$namespace, $messageId]);
 
         if (! $row->locked) {
             return false;
@@ -39,7 +42,7 @@ final class MessageTurnLock
             $work();
         } finally {
             try {
-                DB::selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [self::NAMESPACE, $messageId]);
+                DB::selectOne('SELECT pg_advisory_unlock(?, hashtext(?))', [$namespace, $messageId]);
             } catch (QueryException) {
                 // The work left its transaction broken; its own error is the one to show.
                 // The lock then ends with this worker's connection.
