@@ -34,6 +34,8 @@ export type SendSeries = {
     // box's. It is kept only for the earlier text itself, should that come back by itself
     // from the draft the server still holds (endSeries, reviveSeries, settleEnded).
     ended?: boolean;
+    /** A try got no clear answer: the server may have the text. */
+    unanswered?: boolean;
 };
 
 const slot = (conversationId: string, mode: 'reply' | 'note'): string =>
@@ -100,7 +102,8 @@ function isSeries(value: unknown): value is SendSeries {
         Array.isArray(v.previousKeys) &&
         v.previousKeys.every((key) => typeof key === 'string') &&
         typeof v.attempted === 'boolean' &&
-        (v.ended === undefined || typeof v.ended === 'boolean')
+        (v.ended === undefined || typeof v.ended === 'boolean') &&
+        (v.unanswered === undefined || typeof v.unanswered === 'boolean')
     );
 }
 
@@ -174,6 +177,21 @@ export function markAttempted(owner: string, conversationId: string, mode: 'repl
     if (series !== undefined) {
         series.attempted = true;
         persist(owner);
+    }
+}
+
+/**
+ * A try under this key got no clear answer: the server may have the text, whatever a later
+ * try is told. Kept with the key — a send of the other kind or a reload does not change it.
+ */
+export function markUnanswered(owner: string, conversationId: string, key: string): void {
+    const series = useInboxConnection().sendSeries;
+    for (const mode of ['reply', 'note'] as const) {
+        const known = series[slot(conversationId, mode)];
+        if (known?.key === key) {
+            known.unanswered = true;
+            persist(owner);
+        }
     }
 }
 

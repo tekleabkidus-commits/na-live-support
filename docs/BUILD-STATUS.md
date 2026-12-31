@@ -990,6 +990,55 @@ A chat holds two live tickets after a split.
 **Proven by** `tests/Browser/inbox-two-live-tickets.spec.ts` (11) and twelve tests in `tests/Feature/Inbox/ComposerEndpointTest.php`:
 red on the code before, green now.
 
+## LAUNCH PREP — NO WRITTEN TEXT IS LOST WHEN THE AGENT CHANGES THE CHAT (2026-12-30; Doc 04 FR-20/EC-06/T-03, Doc 07 FR-17/FR-22/FR-29/FR-31/SEC-03/BR-01, N-04; not a document close-out)
+
+**Built**
+- **A half-written internal note is there again** when the agent comes back to the chat: as a note, never in the reply box,
+  with the sign "Draft". The documents know a draft of a reply only and are silent about a note's draft. So the server does
+  not get it: it stays in the memory of this browser tab, belongs to the person who is signed in, and is gone after a
+  sign-out, a lost sign-in, a reload, or when another person signs in. When the person may no longer see the chat,
+  nothing is put back.
+- **A reply whose save did not succeed** is kept in the same way. When another device has written a later text, that one stays.
+- **A text begun as a note and then switched to Reply** is saved as a reply draft when the agent types on or sends it,
+  not before (N-04). Left without typing, it is a note again when the chat is opened. It replaces no other saved reply.
+- What is typed while the chat is still loading stands below the kept text; also with an input method (Amharic keyboards).
+- The browser asks before the page goes also for a long note, and for a long text kept from another chat.
+- What is typed behind the question "reopen this ticket?" is saved, however fast the question is answered.
+- A reply that may have arrived is not called "not sent" later, also after a reload.
+- **The saved reply and the words typed beside it are both kept**: nothing is saved over a reply that the box has not shown yet.
+  It comes into the box above what was typed, also when the agent was in Note or in another chat meanwhile.
+  Only to a reply that may have arrived nothing is joined: sent again, it must stay the same reply. Then the saved one comes after it.
+- **A reply draft belongs to its writer** (SEC-03): each save says whose text it is, and the server refuses a foreign one (409).
+- Back online, the page saves only what the server has not confirmed (EC-06). A save that arrives after its reply leaves no draft.
+- **The same words begun again after a reply went out are the next reply**: they stay, also when the page learns late
+  what the server holds, or when the agent leaves the chat at once and comes back.
+- **A sent reply leaves every place that held it**: the box, also while a word is being composed (Amharic keyboards) and
+  when the agent only looks at it in Note; the saved draft; this tab's memory; the other tab. What was written on a new
+  line below it stays, as the reply or the note it was.
+- **A note does not go along into the reply box** (N-04): when Reply is pressed while a note is on its way, the reply box
+  starts without its words, and a note that fails is in the note box again: a reply never waits behind it. When a text
+  that was saved as a reply draft is added as a note, its words leave the reply draft, a save that is still on its way and the reply box of the other tab
+  **from the press on**, whenever the answer comes. Without an answer it is a note again, never a reply.
+- A reply that is only looked at in Note when the agent leaves the chat stays a reply.
+- When a saved reply has come into the box above words that are being typed, Send sends nothing for one second: the agent
+  sees first what will go out.
+- **The saved draft knows which save it is and which reply stands above it** (ADR 0053, three nullable columns on
+  `message_drafts`): of two saves of one page the later one stays, whichever arrives last; when the reply lands, the
+  server takes its words out of the draft that names it. A page without these numbers saves as before.
+- A deleted reply is deleted at once when the agent presses Note. The chat opens in the mode it was last shown in.
+- A reply that fails while a note stands in the box goes on the waiting list.
+- **Keys**: after the priority window or the help is closed, the keyboard goes back to where it was without lighting a row the
+  agent has left (with no row lit, to where the window was opened from); in the list the keyboard follows the light; in the search the
+  chosen line stays chosen when lines come in above it.
+
+**Proven** — `tests/Browser/inbox-sent-text-leaves.spec.ts` (101), `tests/Browser/inbox-no-text-lost.spec.ts` (67), seven more in `inbox-acts-on-open-chat.spec.ts`, six in
+`inbox-waiting-sends.spec.ts`, eight in `ComposerEndpointTest`.
+
+**Open** — the browser's question stays for a long note of a chat that the agent can no longer open; it ends with "Leave". The
+search (Ctrl+K) still opens behind some windows (merge, split, confirm), and when it is closed with Escape the keyboard does not
+go back to where it was. After a reload a half-written note is gone (the
+browser asks first).
+
 ## LAUNCH PREP — A REPLY WHOSE ANSWER WAS LOST DOES NOT COME BACK AS A DRAFT (2026-12-30; Doc 04 FR-20, Doc 07 BR-01, FR-29)
 
 The reply arrives, only the server's answer is lost. The agent closes the tab and opens the chat in a new one.
