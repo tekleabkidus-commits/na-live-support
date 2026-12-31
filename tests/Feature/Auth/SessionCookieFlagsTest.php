@@ -12,7 +12,7 @@ use Symfony\Component\HttpFoundation\Cookie;
  */
 it('issues the staff session cookie HttpOnly, Secure and SameSite=Lax (Doc02 FR-10)', function (): void {
     $response = test()
-        ->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
+        ->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])
         ->get('https://localhost/login');
 
     $response->assertOk();
@@ -44,7 +44,7 @@ it('POSITIVE CONTROL: the flag assertions read the live config→cookie chain, n
     config()->set('session.same_site', 'strict');
 
     $response = test()
-        ->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])
+        ->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])
         ->get('https://localhost/login');
 
     $sessionCookieName = config('session.cookie');

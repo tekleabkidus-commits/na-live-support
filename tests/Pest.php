@@ -1121,12 +1121,12 @@ function driveSeededCredentialFlows(bool $mailOnDatabaseQueue, bool $staffOnly =
     $sentinels['staff_password'] = SEEDED_STAFF_PASSWORD;
     $sentinels['wrong_password'] = SEEDED_WRONG_PASSWORD;
 
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->postJson('https://localhost/login', [
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->postJson('https://localhost/login', [
         'email' => 'seeded-staff@fixture.example',
         'password' => SEEDED_WRONG_PASSWORD,
     ])->assertStatus(422);
 
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->postJson('https://localhost/login', [
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->postJson('https://localhost/login', [
         'email' => 'seeded-staff@fixture.example',
         'password' => SEEDED_STAFF_PASSWORD,
     ])->assertOk();
@@ -1153,19 +1153,19 @@ function driveSeededCredentialFlows(bool $mailOnDatabaseQueue, bool $staffOnly =
     // recovery code, so both credential kinds transit a real request.
     test()->flushSession();
     app('auth')->forgetGuards();
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->postJson('https://localhost/login', [
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->postJson('https://localhost/login', [
         'email' => 'seeded-staff@fixture.example',
         'password' => SEEDED_STAFF_PASSWORD,
     ])->assertStatus(401)->assertJsonPath('status', 'two_factor_required');
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->postJson('https://localhost/login/two-factor', ['code' => seededTotp($secret)])->assertOk();
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->postJson('https://localhost/login/two-factor', ['code' => seededTotp($secret)])->assertOk();
 
     test()->flushSession();
     app('auth')->forgetGuards();
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->postJson('https://localhost/login', [
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->postJson('https://localhost/login', [
         'email' => 'seeded-staff@fixture.example',
         'password' => SEEDED_STAFF_PASSWORD,
     ])->assertStatus(401);
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->postJson('https://localhost/login/two-factor', ['recovery_code' => (string) $codes[0]])->assertOk();
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->postJson('https://localhost/login/two-factor', ['recovery_code' => (string) $codes[0]])->assertOk();
 
     // ── API tokens, personal + machine (FR-18/FR-19) ──
     $pat = test()->actingAs($user, 'staff')->postJson('https://localhost/api/staff/security/tokens', [
@@ -1189,12 +1189,12 @@ function driveSeededCredentialFlows(bool $mailOnDatabaseQueue, bool $staffOnly =
     // ── Password reset (FR-16) ──
     test()->flushSession();
     app('auth')->forgetGuards();
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->postJson('https://localhost/forgot-password', ['email' => 'seeded-staff@fixture.example'])->assertOk();
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->postJson('https://localhost/forgot-password', ['email' => 'seeded-staff@fixture.example'])->assertOk();
 
     $resetToken = $mailOnDatabaseQueue
         ? seededTokenFromJobsTable('PasswordResetMail')
         : seededTokenFromFakedMail(App\Mail\PasswordResetMail::class);
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->postJson('https://localhost/reset-password', [
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->postJson('https://localhost/reset-password', [
         'token' => $resetToken,
         'password' => SEEDED_RESET_PASSWORD,
         'password_confirmation' => SEEDED_RESET_PASSWORD,
@@ -1219,7 +1219,7 @@ function driveSeededCredentialFlows(bool $mailOnDatabaseQueue, bool $staffOnly =
     $inviteToken = $mailOnDatabaseQueue
         ? seededTokenFromJobsTable('InvitationMail')
         : seededTokenFromFakedMail(App\Mail\InvitationMail::class);
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.random_int(2, 250)])->postJson('https://localhost/invitation', [
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->postJson('https://localhost/invitation', [
         'token' => $inviteToken,
         'password' => SEEDED_INVITE_PASSWORD,
         'password_confirmation' => SEEDED_INVITE_PASSWORD,
@@ -1763,9 +1763,11 @@ function relayOutboxRow(string $name): string
  * Doc 02 test-isolation side-row (S11 batch D; countersigned packet, batch-C checkpoint):
  * the auth-ip limiter counts on the SHARED redis-volatile store across tests AND runs —
  * a 249-address random pool eventually lands on a burned address (flake class 0k, 4
- * sightings). Every auth-mail test now draws a PROCESS-UNIQUE TEST-NET-2 address
+ * sightings). Every test that signs in now draws a PROCESS-UNIQUE TEST-NET-2 address
  * (198.51.x.y — 65k of them) and clears ITS OWN limiter counter before use (the named
  * throttle's key shape: md5(name.by)). Harness-level only; no assertion changed.
+ * The fixed addresses of the tests (203.0.113.x, 192.0.2.7) are outside this range: a draw
+ * can never add to an address that a test counts.
  */
 function isolatedAuthIp(): string
 {
