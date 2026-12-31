@@ -25,12 +25,18 @@ use LogicException;
  * @property string $user_id
  * @property string $conversation_id
  * @property string|null $body
+ * @property string|null $writer
+ * @property int|null $writer_seq
+ * @property string|null $reply_key
  */
 #[Fillable([
     'user_id',
     'conversation_id',
     'body',
     'cleared_at',
+    'writer',
+    'writer_seq',
+    'reply_key',
 ])]
 final class MessageDraft extends Model implements TenantScoped
 {
@@ -41,7 +47,7 @@ final class MessageDraft extends Model implements TenantScoped
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['cleared_at' => 'immutable_datetime'];
+        return ['cleared_at' => 'immutable_datetime', 'writer_seq' => 'integer'];
     }
 
     /** The primary key as the string it always is (C-01). */
