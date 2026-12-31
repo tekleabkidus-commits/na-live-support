@@ -26,7 +26,7 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
-## REPAIR — TWO TESTS THAT COULD NOT TURN RED: THE SHARED VIEW, THE ABSENT WIDGET (2026-12-31; Doc 07 FR-06 / AC-02, Doc 13 NFR-05 / NFR-06; tests only, not a document close-out)
+## REPAIR — THREE TESTS THAT COULD NOT TURN RED: THE SHARED VIEW, THE ABSENT WIDGET (2026-12-31; Doc 07 FR-06 / AC-02, Doc 13 NFR-05 / NFR-06; tests only, not a document close-out)
 
 ```
 BUILT:        database/seeders/InboxBrowserSeeder.php — the browser test data now hold a view that a colleague owns and shares.
