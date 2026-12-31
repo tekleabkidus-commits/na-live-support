@@ -301,4 +301,38 @@ return [
         'layer_model' => 'user',
         'owning_doc' => 'Doc14',
     ],
+
+    // ── Doc 15 (Reports): files and schedules. The producer is Schedules\ReportDelivery; Document 16 takes the delivery over there.
+    [
+        // FR-16, B5-I05: the file somebody asked for is ready.
+        'category_key' => 'notify.reports.export_ready',
+        'label_i18n_key' => 'reports_exports.notify.export_ready',
+        'default_channels' => ['in_app'],
+        'layer_model' => 'user',
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // FS-04, EC-10: it could not be made after three tries, or it was refused.
+        'category_key' => 'notify.reports.export_failed',
+        'label_i18n_key' => 'reports_exports.notify.export_failed',
+        'default_channels' => ['in_app'],
+        'layer_model' => 'user',
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // FR-17: a scheduled report, to its recipients; the email carries a link and no number.
+        'category_key' => 'notify.reports.delivered',
+        'label_i18n_key' => 'reports_exports.notify.delivered',
+        'default_channels' => ['in_app', 'email'],
+        'layer_model' => 'user',
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // FR-17, EC-06, FS-04: a schedule was paused, or a due time has no file. To its owner, or to those who can take it over.
+        'category_key' => 'notify.reports.schedule_stopped',
+        'label_i18n_key' => 'reports_exports.notify.schedule_stopped',
+        'default_channels' => ['in_app'],
+        'layer_model' => 'user',
+        'owning_doc' => 'Doc15',
+    ],
 ];

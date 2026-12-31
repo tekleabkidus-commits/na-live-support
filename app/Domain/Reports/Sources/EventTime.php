@@ -130,7 +130,7 @@ final class EventTime
     /**
      * A timestamptz column as whole microseconds since 1970.
      *
-     * @param literal-string $column @return literal-string
+     * @param  literal-string  $column  @return literal-string
      */
     public static function us(string $column): string
     {

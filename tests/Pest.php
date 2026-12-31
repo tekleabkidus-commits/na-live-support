@@ -291,6 +291,8 @@ function cleanupTenants(array $tenantIds): void
         'kb_feedback', 'kb_review_comments', 'kb_slug_history', 'kb_article_versions',
         'kb_article_variants', 'kb_articles', 'kb_categories',
         'form_flow_checkpoints', 'form_versions', 'forms',
+        // Doc 12: a rating belongs to a survey, a survey to a ticket and a conversation.
+        'survey_responses', 'surveys',
         // Doc 12: stages reference instances, instances reference tickets and policies.
         'sla_instance_stages', 'sla_instances', 'sla_policies',
         // Doc 06: everything references tickets, tickets reference conversations —

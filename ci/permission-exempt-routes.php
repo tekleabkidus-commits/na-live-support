@@ -147,4 +147,9 @@ return [
     'widget.media.show' => 'Visitor surface (Doc 13 FR-16/SEC-04): the visitor\'s OWN clean media item streamed same-origin; pending/infected/foreign = 404.',
     'widget.forms.show' => 'Visitor surface (Doc 13 FR-06/FR-15): the immutable form version\'s schema for the visitor (Doc 12\'s widget contract) — visitor-authenticated, no staff principal exists.',
     'widget.forms.steps' => 'Visitor surface (Doc 13 T-03/FR-06/FR-15): a form STEP validated against Doc 12\'s immutable version (the visitor holds the state; FR-05 — validation mints nothing); the OFFLINE mode lands the offline-tagged ticket through Doc 06 FR-14\'s door; no staff principal exists.',
+
+    // Doc 15 (reports)
+    'reports.dashboards.show' => 'Doc 15 EC-05: checks reports.view itself, because the answer for a person it is shared with who lost that right is a page that says so (403, the name and the owner, no number). Everybody else gets a 404.',
+    'reports.tv.wall' => 'Doc 15 FR-12/SEC-04: a wall screen has nobody signed in. The token in the address (256 random bits, only its hash is stored, ends by itself) is the credential; the rights of the person who opened it are checked at every load; read-only.',
+    'reports.tv.numbers' => 'Doc 15 FR-12/SEC-04: the numbers of that wall — same token, same checks, without any person\'s figures; read-only.',
 ];

@@ -172,7 +172,7 @@ final class TouchPlan
     /**
      * A member of staff who did it, never a customer, the AI or the system.
      *
-     * @param array<string, mixed> $payload
+     * @param  array<string, mixed>  $payload
      */
     private function actor(array $payload): ?string
     {

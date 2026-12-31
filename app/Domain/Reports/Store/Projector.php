@@ -53,6 +53,11 @@ final class Projector
         }
         $taken = $this->touches->take(self::BATCH);
         if ($taken === []) {
+            if ($this->state->get('rebuilding') !== [] && $this->touches->ready() === 0) {
+                $this->state->forget('rebuilding');
+                $this->state->put('settled', ['at_us' => $this->clock->nowUs()]); // the badge comes back with the next check (FS-01)
+            }
+
             return 0;
         }
 

@@ -24,6 +24,8 @@ final class Ai
         $book->rate('ai.handoff_rate', 'ai', new Measure('ai.contact', where: ['ended' => 'handoff']), new Measure('ai.contact'), $by, 'down');
         $book->count('ai.handoffs', 'ai', 'ai.handoff', [...$by, 'reason'], better: 'down', splits: 'reason');
         $book->count('ai.confidence', 'ai', 'ai.confidence', [...$by, 'step', 'result'], splits: 'step');
+        $book->rate('ai.confidence_kept', 'ai', new Measure('ai.confidence', where: ['result' => 'resolved']), new Measure('ai.confidence'), [...$by, 'step'], 'up');
+        $book->count('ai.confidence_claimed', 'ai', 'ai.confidence', [...$by, 'step', 'result'], op: 'avg', unit: 'percent');
         $book->count('ai.unanswered', 'ai', 'ai.unanswered', $by, better: 'down', splits: 'intent');
         $book->count('ai.cost', 'ai', 'ai.cost', [...$by, 'surface', 'task', 'provider'], better: 'down', splits: 'task', op: 'sum', unit: 'money', spend: true);
         $book->count('ai.tokens', 'ai', 'ai.tokens', [...$by, 'surface', 'task', 'provider'], splits: 'task', op: 'sum', unit: 'tokens', spend: true);

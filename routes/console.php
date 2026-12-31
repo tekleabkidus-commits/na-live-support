@@ -152,5 +152,11 @@ Schedule::command('conversations:ticketless-sweep')->everyMinute()->withoutOverl
 // rows, not a poll of a queue. Two runs at once send one job too many; the pipeline lets only one work.
 Schedule::command('conversations:media-sweep')->everyMinute()->withoutOverlapping(5);
 
+// Doc 15 FR-17, T-05: due report schedules become exports, missed due times are written down, lost export jobs are started
+// again. A deadline check on rows under a row lock: two runs at once start nothing twice.
+Schedule::command('reports:run-schedules')->everyMinute()->withoutOverlapping(5);
+// Doc 15 FR-16: exported files live for a week.
+Schedule::command('reports:exports-prune')->hourly()->withoutOverlapping(55);
+
 // ADR 0026: the scheduler's sign of life for `ops:doctor` (it runs on another machine there).
 Schedule::call(static fn () => App\Support\Operations\Heartbeat::beat(App\Support\Operations\Heartbeat::SCHEDULER))->everyMinute()->name('platform:heartbeat');

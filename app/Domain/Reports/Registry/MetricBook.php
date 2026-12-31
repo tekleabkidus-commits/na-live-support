@@ -80,7 +80,7 @@ final class MetricBook
     /**
      * What is true now, read from the live tier and from nowhere else (BR-03).
      *
-     * @param list<string> $by
+     * @param  list<string>  $by
      */
     public function live(string $key, string $family, string $unit, array $by = [], string $privacy = 'aggregate'): void
     {

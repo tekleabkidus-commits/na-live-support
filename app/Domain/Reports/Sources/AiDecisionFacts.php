@@ -87,7 +87,7 @@ final class AiDecisionFacts implements FactSource
                 $row->outcome === 'discarded' => 'discarded',
                 default => 'other',
             };
-            $facts[] = new Fact('ai.confidence', $us, 1.0, ...$dims, dims: $own + ['step' => min(9, (int) floor((float) $row->confidence * 10)), 'result' => $result]);
+            $facts[] = new Fact('ai.confidence', $us, round((float) $row->confidence * 100, 2), ...$dims, dims: $own + ['step' => min(9, (int) floor((float) $row->confidence * 10)), 'result' => $result]);
         }
         if ($row->task === 'classify_message' && $row->intent !== null && $row->intent !== 'spam' && $row->action !== 'handoff') {
             $facts[] = new Fact('customer.intent', $us, 1.0, ...$dims, dims: $own + ['intent' => $row->intent]);

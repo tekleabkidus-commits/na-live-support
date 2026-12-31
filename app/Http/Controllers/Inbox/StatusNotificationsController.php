@@ -55,6 +55,10 @@ final class StatusNotificationsController extends Controller
                 // Doc 05 FR-09: which support account a connection row is about.
                 DB::raw("(SELECT c.account_name FROM telegram_business_connections c
                     WHERE c.connection_id = n.payload->>'connection_id' ORDER BY c.created_at DESC LIMIT 1) AS account_name"),
+                // Doc 15 FR-16/FR-17: which file or schedule a report row is about.
+                DB::raw("coalesce((SELECT s.name FROM report_schedules s WHERE s.id::text = n.payload->>'schedule_id'),
+                    (SELECT x.file_name FROM report_exports x WHERE x.id::text = n.payload->>'export_id'),
+                    (SELECT x.reference FROM report_exports x WHERE x.id::text = n.payload->>'export_id')) AS report_name"),
             ])
             ->all();
 

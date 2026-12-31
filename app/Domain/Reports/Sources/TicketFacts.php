@@ -317,13 +317,22 @@ final class TicketFacts implements FactSource
                     $facts[] = new Fact('sla.warning_ended', $us, ...$life->dims($us), dims: $dims + ['saved' => true]);
                 }
             }
+            $held = 0;
             $pauses = json_decode($stage->pauses, true);
             foreach (is_array($pauses) ? $pauses : [] as $pause) {
                 $from = $this->instant(is_array($pause) ? ($pause['from'] ?? null) : null);
                 $until = $this->instant(is_array($pause) ? ($pause['until'] ?? null) : null);
                 if ($from !== null && $until !== null && $until > $from) {
+                    $held += $until - $from;
                     $facts[] = new Fact('sla.paused', $until, round(($until - $from) / 1_000_000), ...$life->dims($until), dims: $dims + ['reason' => Cast::str(is_array($pause) ? ($pause['reason'] ?? null) : null)]);
                 }
+            }
+            $ended = $stage->breached_us ?? $stage->cleared_us;
+            if ($ended !== null && (int) $ended > (int) $stage->start_us) {
+                $us = (int) $ended;
+                $elapsed = $us - (int) $stage->start_us;
+                $facts[] = new Fact('sla.elapsed', $us, round($elapsed / 1_000_000), ...$life->dims($us), dims: $dims);
+                $facts[] = new Fact('sla.held', $us, round(min($held, $elapsed) / 1_000_000), ...$life->dims($us), dims: $dims);
             }
         }
 

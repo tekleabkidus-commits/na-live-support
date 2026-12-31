@@ -67,7 +67,7 @@ final class Aggregator
     /**
      * Only months that are closed are stored; the running month is read from its days.
      *
-     * @param list<array{fact: string, bucket: string}> $hours
+     * @param  list<array{fact: string, bucket: string}>  $hours
      */
     private function months(array $hours): void
     {

@@ -411,15 +411,17 @@ Route::group([], function (): void {
      | integrations stop sending). Permission enforcement is per-route via
      | `permission:<key>`, whose token branch is the T-05 intersection.
      |
-     | PROBE-ONLY IN PRODUCTION (step-9 ruling Q-A): no document makes any
-     | product API token-accessible yet, so the only real route is the context
-     | probe. Docs 04/06 mount the first real endpoints on THIS stack; AC-05's
-     | permission-gated routes mount on it in tests today.
+     | Step-9 ruling Q-A kept it probe-only until a document makes a product API
+     | token-accessible. Doc 15 FR-18 is the first: GET v1/reports/{key}, a read.
+     | AC-05's permission-gated routes still mount on it in tests.
      */
     Route::middleware(['tenant.bearer', 'auth:api', 'tenant.state:outbound'])
         ->prefix('v1')
         ->group(function (): void {
             Route::get('token/context', [IngressProbeController::class, 'show'])->name('auth.token.context');
+            // Doc 15 FR-18: one number of the dictionary by its key. The first product door on this stack.
+            Route::get('reports/{key}', [App\Http\Controllers\Reports\ReportApiController::class, 'show'])
+                ->middleware('permission:reports.view')->name('reports.api.show');
         });
 
     /*

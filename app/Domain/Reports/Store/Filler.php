@@ -49,6 +49,7 @@ final class Filler
             $count += $this->touches->addWhere($type, 'SELECT q.i AS id FROM ('.$this->sources->get($type)->allIdsSql().') AS q(i)', [$this->context->tenantId()]);
         }
         $this->state->put('filled', ['at_us' => $this->clock->nowUs(), 'objects' => $count]);
+        $this->underWay($count);
 
         return $count;
     }
@@ -103,6 +104,16 @@ final class Filler
             $count += $this->touches->addWhere($type, 'SELECT DISTINCT source_id AS id FROM report_facts WHERE tenant_id = ? AND source_type = ? AND occurred_at < ?::timestamptz AND occurred_at >= ?::timestamptz', [$this->context->tenantId(), $type, ...$bounds]);
         }
 
+        $this->underWay($count);
+
         return $count;
+    }
+
+    /** Until the projector is through, the pages say that the numbers are being built (E05). */
+    private function underWay(int $objects): void
+    {
+        if ($objects > 0) {
+            $this->state->put('rebuilding', ['since_us' => $this->clock->nowUs(), 'objects' => $objects]);
+        }
     }
 }

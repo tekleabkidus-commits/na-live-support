@@ -23,6 +23,8 @@ final class FactSources
         ActivityFacts::TYPE => ActivityFacts::class,
         LineDayFacts::TYPE => LineDayFacts::class,
         WidgetDayFacts::TYPE => WidgetDayFacts::class,
+        PlatformDayFacts::TYPE => PlatformDayFacts::class,
+        TokenFacts::TYPE => TokenFacts::class,
     ];
 
     /** @var array<string, FactSource> */

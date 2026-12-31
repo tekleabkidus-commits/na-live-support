@@ -151,6 +151,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // forgot to declare it would be a route where the check does not happen.
         $middleware->appendToGroup('web', App\Http\Middleware\VerifyTenantHint::class);
         $middleware->appendToGroup('web', App\Http\Middleware\ShareTelegramNav::class);
+        $middleware->appendToGroup('web', App\Http\Middleware\ShareReportNav::class);
         $middleware->appendToGroup('api', App\Http\Middleware\VerifyTenantHint::class);
 
         $middleware->appendToGroup('web', App\Http\Middleware\SecurityHeaders::class);

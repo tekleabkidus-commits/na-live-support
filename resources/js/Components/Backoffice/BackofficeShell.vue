@@ -7,8 +7,10 @@
 // logical properties (RTL-safe); no animation. Under 640 px the nav folds away and the
 // page states its READ posture (Doc 10 §9): nothing greyed, nothing blank.
 import { useTelegramNav } from './telegramNav';
+import { useReportNav } from '../Reports/shell/nav';
 
 const telegram = useTelegramNav();
+const reports = useReportNav();
 defineProps<{
     t: Record<string, string>;
     active: 'telegram' | 'kb' | 'workflow' | 'organization' | 'widgets' | 'sms' | 'sms-settings';
@@ -88,6 +90,14 @@ defineProps<{
                     :aria-current="active === 'sms-settings' ? 'page' : undefined"
                     data-testid="bo-nav-sms-settings"
                     >{{ t.nav_sms_settings }}</a
+                >
+                <!-- Doc 15 §8: the way into the reports -->
+                <a
+                    v-if="reports"
+                    :href="reports.entry.href"
+                    class="bo-nav-a"
+                    data-testid="bo-nav-reports"
+                    >{{ reports.entry.label }}</a
                 >
                 <!-- the Workflow group's sub-rows (Doc 12's pages render them; B9-S05 §E chrome) -->
                 <div v-if="$slots['nav-sub']" class="bo-nav-sub"><slot name="nav-sub" /></div>

@@ -108,6 +108,18 @@ final class MetricQuery
     }
 
     /**
+     * The money side of a metric by currency.
+     *
+     * @return list<MetricRow>
+     */
+    public function spent(Metric $metric, ReportRange $range, ReportFilters $filters, ReportViewer $viewer): array
+    {
+        $this->permit($metric, [], $filters, $viewer);
+
+        return array_values($this->measure($metric->of, $range, null, ['currency'], $filters, $viewer));
+    }
+
+    /**
      * May this viewer see this number cut this way? Throws the reason when not. Every surface asks this one method (BR-04).
      *
      * @param  list<string>  $by
@@ -121,7 +133,7 @@ final class MetricQuery
             throw MetricRefused::scope();
         }
         foreach ([...$by, ...array_keys($filters->chosen)] as $dimension) {
-            if (! str_starts_with($dimension, '@') && ! $metric->allows($dimension)) {
+            if (! str_starts_with($dimension, '@') && ! $metric->allows($dimension) && ! ($dimension === 'currency' && $metric->unit === 'money')) {
                 throw MetricRefused::dimension($metric->key, $dimension);
             }
         }
@@ -364,6 +376,9 @@ final class MetricQuery
             $sql->append(self::matches($name, $values));
         }
         foreach ($filters->chosen as $name => $values) {
+            if ($name === 'currency' && ! in_array($measure->fact, Dimensions::MONEY, true)) {
+                continue; // the resolutions a cost is divided by have no currency
+            }
             $sql->append(self::matches($name, $values));
         }
 

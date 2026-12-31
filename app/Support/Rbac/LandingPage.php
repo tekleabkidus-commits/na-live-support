@@ -23,6 +23,10 @@ final class LandingPage
     public const PAGES = [
         'inbox.workspace',
         'customers.directory.page',
+        'reports.home',
+        'reports.live',
+        'reports.schedules',
+        'reports.dashboards.new',
         'conversations.dead_letters.index',
         'org.screens.organization',
         'staff.screens.index',

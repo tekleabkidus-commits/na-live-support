@@ -811,3 +811,6 @@ Route::middleware([
     Route::get('csat', [$w, 'csat'])->middleware('permission:settings.view')->name('workflow.csat');
     Route::post('csat', [$w, 'updateCsat'])->middleware(['permission:settings.edit', 'audit:tenant.setting_changed'])->name('workflow.csat.update');
 });
+
+// Doc 15: reports, dashboards, the live floor, exports and schedules.
+require __DIR__.'/reports.php';

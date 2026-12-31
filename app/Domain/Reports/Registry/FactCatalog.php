@@ -45,6 +45,8 @@ final class FactCatalog
         'sla.warning_ended' => ['source' => 'ticket', 'events' => ['sla.warned', 'sla.breached', 'message.sent', 'ticket.resolved'], 'list' => 'ticket'],
         'sla.time_to_breach' => ['source' => 'ticket', 'events' => ['sla.breached'], 'dist' => true, 'list' => 'ticket'],
         'sla.paused' => ['source' => 'ticket', 'events' => ['ticket.status_changed', 'telegram.window.expired'], 'list' => 'ticket'],
+        'sla.elapsed' => ['source' => 'ticket', 'events' => ['sla.instance.armed', 'sla.breached', 'message.sent', 'ticket.resolved'], 'list' => 'ticket'],
+        'sla.held' => ['source' => 'ticket', 'events' => ['ticket.status_changed', 'telegram.window.expired'], 'list' => 'ticket'],
         'csat.sent' => ['source' => 'survey', 'events' => ['csat.sent'], 'list' => 'ticket'],
         'csat.score' => ['source' => 'survey', 'events' => ['csat.received'], 'dist' => true, 'list' => 'ticket'],
         // Doc 04/05 — messages, chats and lines
@@ -114,6 +116,9 @@ final class FactCatalog
         'signin.succeeded' => ['source' => 'event', 'events' => ['auth.login.succeeded'], 'list' => 'none'],
         'rights.high_risk' => ['source' => 'event', 'events' => ['rbac.highrisk.granted'], 'list' => 'none'],
         'export.transcript' => ['source' => 'event', 'events' => ['transcript.exported'], 'list' => 'conversation'],
+        'rights.denied' => ['source' => 'platform_day', 'events' => ['rbac.denied_checks (counter)'], 'list' => 'none', 'day' => true],
+        'audit.written' => ['source' => 'platform_day', 'events' => ['audit_log'], 'list' => 'none', 'day' => true],
+        'token.asleep' => ['source' => 'token', 'events' => ['auth.token.created', 'auth.token.revoked'], 'list' => 'none'],
         'retention.ran' => ['source' => 'event', 'events' => ['retention.completed'], 'list' => 'none'],
     ];
 

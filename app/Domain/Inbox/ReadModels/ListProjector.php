@@ -521,6 +521,26 @@ final class ListProjector
         }
     }
 
+    /**
+     * Doc 15 FR-16/FR-17: a file or a schedule that somebody should hear of. Called by the report area itself, because no
+     * event stands behind it; the row has the same shape as those above, and `$about` takes the place of the event's id.
+     *
+     * @param  list<string>  $userIds
+     * @param  array<string, string>  $ids  identifiers only (Q7)
+     */
+    public function ringAbout(string $about, string $category, array $userIds, array $ids): void
+    {
+        foreach ($userIds as $userId) {
+            DB::table('inbox_notifications')->insertOrIgnore([
+                'id' => (string) Str::uuid7(),
+                'tenant_id' => app(\App\Support\Tenancy\TenantContext::class)->tenantId(),
+                'user_id' => $userId,
+                'category' => $category,
+                'payload' => json_encode(['event_id' => $about] + $ids, JSON_THROW_ON_ERROR),
+            ]);
+        }
+    }
+
     /** P4: the variant's SUBMITTER (the latest kb.variant.submitted audit actor) — the payload stays the countersigned five keys. */
     private function kbSubmitterOf(string $variantId, string $actorId): ?string
     {

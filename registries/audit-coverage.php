@@ -2109,4 +2109,162 @@ return [
         'required_fields' => ['hold_all_sends'],
         'owning_doc' => 'Doc14',
     ],
+    // ── Doc 15 (Reports): dashboards and walls (FR-12, FR-13; Doc 17 BR-05).
+    [
+        'action_key' => 'report.dashboard.created',
+        'entity' => 'report_dashboard',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'widgets'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.dashboard.updated',
+        'entity' => 'report_dashboard',
+        'actor_types' => ['staff'],
+        // part: widgets (name, layout, range) | tv (how it stands on a wall)
+        'required_fields' => ['name', 'widgets', 'part'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.dashboard.shared',
+        'entity' => 'report_dashboard',
+        'actor_types' => ['staff'],
+        'required_fields' => ['from', 'to', 'team_ids'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.dashboard.deleted',
+        'entity' => 'report_dashboard',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'sharing'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // SEC-04: a link that shows company numbers without a sign-in; the token itself is never written here
+        'action_key' => 'report.tv.opened',
+        'entity' => 'report_tv_screen',
+        'actor_types' => ['staff'],
+        'required_fields' => ['label', 'expires_at'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.tv.revoked',
+        'entity' => 'report_tv_screen',
+        'actor_types' => ['staff'],
+        'required_fields' => ['label'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // Doc 15 FR-11: a supervisor opened a conversation that somebody else is working on, to watch or to whisper
+        'action_key' => 'supervision.monitor_opened',
+        'entity' => 'ticket',
+        'actor_types' => ['staff'],
+        'required_fields' => ['ticket_id', 'agent_id'],
+        'owning_doc' => 'Doc15',
+    ],
+    // ── Doc 15 FR-16/FR-17, SEC-03: files and standing orders, with everything that was asked.
+    [
+        // system = a schedule asked for it (schedule_id names it)
+        'action_key' => 'report.export.requested',
+        'entity' => 'report_export',
+        'actor_types' => ['staff', 'system'],
+        'required_fields' => ['target', 'format', 'params', 'scope', 'reference'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // the moment a number leaves the platform
+        'action_key' => 'report.export.downloaded',
+        'entity' => 'report_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['target', 'format', 'params', 'reference'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.export.failed',
+        'entity' => 'report_export',
+        'actor_types' => ['system'],
+        'required_fields' => ['target', 'format', 'params', 'reference', 'reason', 'attempts'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // EC-10: the right was lost between the request and the writing
+        'action_key' => 'report.export.refused',
+        'entity' => 'report_export',
+        'actor_types' => ['system'],
+        'required_fields' => ['target', 'format', 'params', 'reference', 'reason'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.export.canceled',
+        'entity' => 'report_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['target', 'reference'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // scope = what the owner could see at this moment, frozen (FR-17)
+        'action_key' => 'report.schedule.created',
+        'entity' => 'report_schedule',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'target', 'filters', 'format', 'cadence', 'recipients', 'scope'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // whoever saves becomes the owner, and the scope is theirs
+        'action_key' => 'report.schedule.updated',
+        'entity' => 'report_schedule',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'target', 'filters', 'format', 'cadence', 'recipients', 'scope', 'owner_before'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.schedule.paused',
+        'entity' => 'report_schedule',
+        'actor_types' => ['staff', 'system'],
+        'required_fields' => ['name', 'reason', 'owner_id'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.schedule.resumed',
+        'entity' => 'report_schedule',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'was', 'taken', 'swapped'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.schedule.deleted',
+        'entity' => 'report_schedule',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'target', 'owner_id'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.schedule.sent_now',
+        'entity' => 'report_schedule',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'export_id'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // FR-17: each delivery, with who got it and who was left out
+        'action_key' => 'report.delivery.sent',
+        'entity' => 'report_schedule',
+        'actor_types' => ['system'],
+        'required_fields' => ['delivery_id', 'export_id', 'due_at', 'recipients', 'left_out', 'params', 'scope'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.delivery.failed',
+        'entity' => 'report_schedule',
+        'actor_types' => ['system'],
+        'required_fields' => ['delivery_id', 'due_at', 'reason'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.delivery.missed',
+        'entity' => 'report_schedule',
+        'actor_types' => ['system'],
+        'required_fields' => ['delivery_id', 'due_at', 'reason'],
+        'owning_doc' => 'Doc15',
+    ],
 ];

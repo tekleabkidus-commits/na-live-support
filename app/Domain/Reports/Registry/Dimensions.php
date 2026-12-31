@@ -18,8 +18,11 @@ final class Dimensions
         'policy' => true, 'stage' => false, 'template' => true, 'gateway' => true, 'country' => false, 'campaign' => true,
         'connection' => true, 'endpoint' => true, 'intent' => false, 'reason' => false, 'score' => false, 'source' => false, 'path' => false,
         'step' => false, 'result' => false, 'kind' => false, 'by' => false, 'article' => true, 'surface' => false, 'provider' => false,
-        'macro' => true, 'rule' => true, 'opened' => false, 'band' => false, 'event' => false, 'permission' => false, 'status' => false, 'task' => false, 'ended' => false, 'how' => false, 'line' => false,
+        'macro' => true, 'rule' => true, 'opened' => false, 'band' => false, 'event' => false, 'permission' => false, 'status' => false, 'task' => false, 'ended' => false, 'how' => false, 'line' => false, 'currency' => false,
     ];
+
+    /** Facts that are an amount of money: a sum of two currencies would be no sum. */
+    public const MONEY = ['ai.cost', 'sms.cost'];
 
     public const TICKET = ['department', 'queue', 'team', 'agent', 'channel', 'language', 'tag', 'priority'];
 

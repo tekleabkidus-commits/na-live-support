@@ -22,6 +22,7 @@ final class Service
         $book->duration('sla.time_to_breach', 'sla', 'sla.time_to_breach', $by, ops: ['median', 'p90'], better: 'up');
         $book->count('sla.warnings', 'sla', 'sla.warned', $by, splits: 'stage');
         $book->rate('sla.save_rate', 'sla', new Measure('sla.warning_ended', where: ['saved' => true]), new Measure('sla.warning_ended'), $by, 'up');
+        $book->rate('sla.pause_share', 'sla', new Measure('sla.held', 'sum'), new Measure('sla.elapsed', 'sum'), $by, 'none');
         $book->count('sla.pause_time', 'sla', 'sla.paused', [...$by, 'reason'], splits: 'reason', op: 'sum', unit: 'seconds');
     }
 }

@@ -164,4 +164,10 @@ return [
     // Doc 14 §8 "test a number" (S14 step 4): the routing resolver explains the exact chain a number would take
     // (matched prefix, hops, shadowing warnings) and WRITES NOTHING; the route doors beside it carry sms.route.*.
     'sms.gateways.resolve' => 'Doc 14 FR-08 / §8: a POST that reads — resolves a phone number to its route chain the way a send will and writes nothing (the sms.templates.validate shape).',
+    // Doc 15
+    'reports.panel' => 'Doc 15 T-04: a POST that reads — the description of a panel is too long for an address. MetricQuery answers from the stored buckets; nothing is written.',
+    'reports.preferences' => 'Doc 15 §8 / B5-S05 F09: a person\'s own filter bar and pins, kept so that the report opens where they left it (the inbox prefs precedent). No other person is touched by it.',
+    'reports.dashboards.preview' => 'Doc 15 FR-15: a POST that reads — the widgets on a canvas, not yet saved, are too long for an address. The numbers come from PanelReader; nothing is written.',
+    'reports.dashboards.offer' => 'Doc 15 FR-13: a POST that reads — which numbers and breakdowns the registry allows for a widget as described; nothing is written.',
+    'reports.dashboards.audience' => 'Doc 15 FR-13 / B5-H07: a POST that reads — who would see what if this canvas were shared. Nothing is shared by it; PUT …/sharing is, and is audited.',
 ];

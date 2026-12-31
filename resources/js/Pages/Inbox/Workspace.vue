@@ -36,6 +36,7 @@ import TicketPanel from '../../Components/Inbox/TicketPanel.vue';
 import SavedViewEditor from '../../Components/Inbox/SavedViewEditor.vue';
 import ShortcutOverlay from '../../Components/Inbox/ShortcutOverlay.vue';
 import ListPane from '../../Components/Inbox/List/ListPane.vue';
+import MonitorBanner, { type Supervision } from '../../Components/Inbox/MonitorBanner.vue';
 import ThreadPane from '../../Components/Inbox/Thread/ThreadPane.vue';
 // S09 step 12 (the countersigned Doc 07 slot-fill packet): Doc 09's two slot fills.
 import CopilotTab from '../../Components/Ai/CopilotTab.vue';
@@ -165,6 +166,8 @@ const props = defineProps<{
     awayIdleMinutes: number;
     bellUnread: number;
     initialThread: { conversation_id: string; ticket_id: string | null } | null;
+    // Doc 15 FR-11: a supervisor came here to watch.
+    supervision?: Supervision | null;
     // FR-04/FR-29: told by the server at run time, never built in.
     realtime: SocketAddress | null;
     syncCursor: string;
@@ -513,7 +516,10 @@ const contextSheetOpen = ref(false);
 const drawerOpen = ref(false);
 
 // The ACTIVE view (rail clicks set it; EC-09's fallback returns to My Open).
-const activeView = ref('my_open');
+// Doc 15 FR-10: "Open Rescue" on the live floor comes with ?view=rescue.
+const activeView = ref(
+    new URLSearchParams(window.location.search).get('view') === 'rescue' ? 'rescue' : 'my_open',
+);
 
 // FR-15: the open thread — deep links arrive resolved (initialThread),
 // list rows open it in place. Only openChat() writes this, so the chat, the ticket it was
@@ -535,6 +541,12 @@ const openedChat = ref<{
 let seenTicketIds: Set<string> | null = null;
 const activeThread = computed(() => openedChat.value?.conversationId ?? null);
 const activeAnchor = computed(() => openedChat.value?.messageId ?? null);
+// Watching ends with the chat it began in.
+const watching = computed(() =>
+    props.supervision && activeThread.value === props.initialThread?.conversation_id
+        ? props.supervision
+        : null,
+);
 
 /** EVERY way to open a chat: a row, the keyboard, the bell, the search, the merged banner. */
 function openChat(
@@ -2038,6 +2050,11 @@ function dismissCoach(): void {
                         <span aria-hidden="true">{{ contextCollapsed ? '◧' : '▐' }}</span>
                     </button>
                 </div>
+                <MonitorBanner
+                    v-if="watching"
+                    :supervision="watching"
+                    @whisper="composerCommand('note-mode')"
+                />
                 <ThreadPane
                     v-if="activeThread"
                     ref="threadPaneRef"
@@ -2357,6 +2374,11 @@ function dismissCoach(): void {
                     :style="{ background: 'var(--ds-canvas-bg)' }"
                     tabindex="-1"
                 >
+                    <MonitorBanner
+                        v-if="watching"
+                        :supervision="watching"
+                        @whisper="composerCommand('note-mode')"
+                    />
                     <ThreadPane
                         v-if="activeThread"
                         ref="threadPaneRef"
