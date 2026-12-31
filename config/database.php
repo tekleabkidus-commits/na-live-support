@@ -19,13 +19,22 @@ $redisConnectTimeout = $redisTimeLimit('REDIS_CONNECT_TIMEOUT', 10.0);
 $redisReadTimeout = $redisTimeLimit('REDIS_READ_TIMEOUT', 60.0);
 
 /*
-| A time limit for the line to Postgres (ADR 0052), in whole seconds. The same rule: what is no positive number is
-| the default, because the client library reads zero as "no limit" or "as the system does".
+| A time limit for the line to Postgres (ADR 0052), in whole seconds. The same rule: what is no whole number from 1 to
+| the highest one is the default. The client library reads zero as "no limit" or "as the system does"; above the
+| highest one no connection can be opened, or the limit is not sure to hold. TenancyServiceProvider names such a setting in the log.
 */
-$postgresLimit = static function (string $setting, int $default): int {
-    $seconds = (int) env($setting, $default);
+$postgresIgnored = [];
+$postgresLimit = static function (string $setting, int $default, int $highest) use (&$postgresIgnored): int {
+    $written = env($setting);
+    if ($written === null || $written === '') {
+        return $default;
+    }
+    $number = is_bool($written) ? false : filter_var($written, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => $highest]]);
+    if (! is_int($number)) {
+        $postgresIgnored[] = $setting;
+    }
 
-    return $seconds > 0 ? $seconds : $default;
+    return is_int($number) ? $number : $default;
 };
 
 return [
@@ -61,17 +70,20 @@ return [
     |--------------------------------------------------------------------------
     |
     | App\Support\Database\GuardedPostgresConnector gives these to EVERY Postgres connection. A connection whose other
-    | side is gone without a word is noticed after about 20 seconds; a slow query on a living line is never cut.
+    | side is gone without a word is noticed after about 20 seconds. Three "are you there" in a row must stay without
+    | an answer, so one lost packet, or a line that is broken for some seconds, cuts no query that takes its time. Keep
+    | that room: the limit above the silence plus two times the interval.
     |
     */
 
     'postgres_line' => [
-        'connect' => $postgresLimit('DB_CONNECT_TIMEOUT', 5),            // to open a connection
-        'unconfirmed' => $postgresLimit('DB_TCP_USER_TIMEOUT', 15),      // what we sent is not confirmed
-        'keepalive_idle' => $postgresLimit('DB_KEEPALIVES_IDLE', 15),    // silence before the first "are you there"
-        'keepalive_interval' => $postgresLimit('DB_KEEPALIVES_INTERVAL', 5),
-        'keepalive_count' => $postgresLimit('DB_KEEPALIVES_COUNT', 3),
+        'connect' => $postgresLimit('DB_CONNECT_TIMEOUT', 5, 2_147_483),         // to open a connection
+        'unconfirmed' => $postgresLimit('DB_TCP_USER_TIMEOUT', 20, 2_147_483),   // nothing we sent is confirmed for so long
+        'keepalive_idle' => $postgresLimit('DB_KEEPALIVES_IDLE', 5, 32_767),     // silence before the first "are you there"
+        'keepalive_interval' => $postgresLimit('DB_KEEPALIVES_INTERVAL', 5, 32_767),
+        'keepalive_count' => $postgresLimit('DB_KEEPALIVES_COUNT', 3, 127),
     ],
+    'postgres_line_ignored' => implode(', ', $postgresIgnored),
 
     'connections' => [
 
