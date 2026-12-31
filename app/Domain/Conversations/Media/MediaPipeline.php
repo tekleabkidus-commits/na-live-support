@@ -6,6 +6,7 @@ namespace App\Domain\Conversations\Media;
 
 use App\Domain\Conversations\Inbound\MessageTurnLock;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
+use App\Domain\Conversations\Realtime\RealtimePusher;
 use App\Domain\Conversations\Storage\MessageRepository;
 use App\Jobs\Conversations\GenerateThumbnails;
 use App\Models\Conversation;
@@ -73,6 +74,7 @@ final class MediaPipeline
         private readonly EventPublisher $events,
         private readonly ComposeOutbound $compose,
         private readonly SettingsRepository $settings,
+        private readonly RealtimePusher $realtime,
         private readonly int $scanHoldMinutes,
     ) {}
 
@@ -279,7 +281,7 @@ final class MediaPipeline
     /** The honest end of an item that could not be brought in, with EC-11's staff notice in the thread. */
     private function settle(Message $message, int $index, Conversation $conversation, string $terminalStatus, int $attempts): bool
     {
-        return DB::transaction(function () use ($message, $index, $conversation, $terminalStatus, $attempts): bool {
+        $settled = DB::transaction(function () use ($message, $index, $conversation, $terminalStatus, $attempts): bool {
             if (! $this->messages->updateMediaItem($message, $index, ['scan_status' => $terminalStatus], ofAttempt: $attempts)) {
                 return false;
             }
@@ -291,6 +293,16 @@ final class MediaPipeline
 
             return true;
         });
+
+        if ($settled) {
+            // The staff who have the conversation open see the end at once: ids only, as for an arriving message.
+            $this->realtime->toConversation($conversation->identifier(), 'media.'.$terminalStatus, [
+                'conversation_id' => $conversation->identifier(),
+                'message_id' => $message->identifier(),
+            ]);
+        }
+
+        return $settled;
     }
 
     /**

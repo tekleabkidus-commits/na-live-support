@@ -196,3 +196,29 @@ it('Doc 04 FR-15: a reply that a newer one has overtaken says so while it is sti
     $this->actingAs($actor, 'staff')->get('https://localhost/inbox')->assertInertia(fn (Inertia\Testing\AssertableInertia $page) => $page
         ->where('t.thread.set_aside', __('messaging.lane.skipped')));
 });
+
+it('N-03 / C-08: every code a system line can carry has its words on the inbox page, in both languages', function (): void {
+    [$tenant] = ticketFixture('open');
+    activateTenant($tenant);
+    $actor = grantAllPermissions(ticketActor(['tickets.view', 'conversations.view'], 'Fixture Reader Role'));
+
+    $codes = ['media_failed', 'media_rejected', 'media_quarantined_pending', 'routing_rescue_returned', 'routing_orphan_moved'];
+    // The list is whole: nothing else in the application writes one.
+    $written = [];
+    foreach (Illuminate\Support\Facades\File::allFiles(app_path()) as $file) {
+        preg_match_all("/persistSystemMarker\(\\\$conversation, '([a-z_]+)'/", $file->getContents(), $found);
+        array_push($written, ...$found[1]);
+    }
+    sort($written);
+    expect($written)->toBe(['media_', 'routing_orphan_moved', 'routing_rescue_returned']);
+
+    foreach (['en', 'am'] as $locale) {
+        bindTenant($tenant); // the request before took its binding along
+        $actor->forceFill(['locale' => $locale])->save();
+        $texts = $this->actingAs($actor, 'staff')->get('https://localhost/inbox')->assertOk()->viewData('page')['props']['t']['thread'];
+        foreach ($codes as $code) {
+            expect($texts[$code] ?? '')->not->toBe('', "{$locale}: {$code}")
+                ->and(preg_match('/\p{Ethiopic}/u', (string) ($texts[$code] ?? '')) === 1)->toBe($locale === 'am', "{$locale}: {$code}");
+        }
+    }
+});
