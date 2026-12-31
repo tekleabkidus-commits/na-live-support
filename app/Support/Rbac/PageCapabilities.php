@@ -70,6 +70,7 @@ final class PageCapabilities
         'Admin/Settings/Group' => ['settings.view', 'settings.edit'],
         'Admin/Settings/Languages' => ['settings.view', 'languages.manage'],
         'Admin/Settings/Texts' => ['settings.view', 'languages.manage'],
+        'Admin/Settings/Branding' => ['settings.view', 'branding.edit'],
         'Admin/Settings/Flags' => ['settings.view', 'features.toggle', 'admin.roles.view'],
         'Admin/Settings/Stops' => ['features.toggle', 'ai.killswitch', 'settings.edit'],
         'Conversations/DeadLetters' => [

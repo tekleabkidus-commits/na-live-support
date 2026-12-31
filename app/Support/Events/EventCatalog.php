@@ -1439,7 +1439,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'version', 'kind', 'actor_id'],
             'producers' => ['Doc16/ThemePublisher'],
-            'consumers' => ['Doc13/WidgetConfig', 'Doc17/Audit'],
+            'consumers' => ['Doc17/Audit'],
             'description' => 'A theme version became the company\'s look (Doc 16 FR-03); a rollback is a publish too.',
         ],
         'branding.sender_state_changed' => [
@@ -1453,14 +1453,14 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'language_code', 'is_enabled', 'is_customer_enabled'],
             'producers' => ['Doc16/LanguageAdmin'],
-            'consumers' => ['Doc10/TranslationState', 'Doc13/WidgetConfig', 'Doc17/Audit'],
+            'consumers' => ['Doc17/Audit'],
             'description' => 'A language was switched on or off, for the team or for customers (Doc 16 FR-07).',
         ],
         'translations.changed' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'language_code', 'keys_changed'],
             'producers' => ['Doc16/TranslationOverrides'],
-            'consumers' => ['Doc13/WidgetConfig', 'Doc17/Audit'],
+            'consumers' => ['Doc17/Audit'],
             'description' => 'Texts were changed or put back; the number only, never a text (SEC-07).',
         ],
         'config.imported' => [

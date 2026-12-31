@@ -214,9 +214,7 @@ const say = (row: Row): string => {
         <section v-if="start && !startHidden" class="set-card pad start" data-testid="start-list">
             <h2>{{ w('start.title') }}</h2>
             <p class="set-help">
-                {{
-                    w('start.body', { company })
-                }}
+                {{ w('start.body', { company }) }}
             </p>
             <ul>
                 <li v-for="step in start" :key="step.key" :class="{ done: step.done }">

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Settings\BrandingController;
+use App\Http\Controllers\Settings\BrandPartsController;
 use App\Http\Controllers\Settings\SettingsController;
 use App\Http\Controllers\Settings\SwitchesController;
 use App\Http\Controllers\Settings\TextsController;
@@ -47,6 +49,27 @@ Route::middleware([
     Route::post('texts/orphans/remove', [TextsController::class, 'removeOrphans'])
         ->middleware(['permission:languages.manage', 'audit:translation.orphans_removed'])->name('texts.orphans');
 
+    // §4.1, B7-S10 to B7-S21: the look of the company
+    Route::prefix('branding')->middleware('permission:branding.edit')->group(function (): void {
+        Route::put('draft', [BrandingController::class, 'save'])->name('branding.save');
+        Route::post('draft/here', [BrandingController::class, 'here'])->name('branding.here');
+        Route::post('draft/take-over', [BrandingController::class, 'takeOver'])->middleware('audit:branding.draft_taken_over')->name('branding.take_over');
+        Route::delete('draft', [BrandingController::class, 'discard'])->middleware('audit:branding.draft_discarded')->name('branding.discard');
+        Route::post('publish', [BrandingController::class, 'publish'])->middleware('audit:branding.published')->name('branding.publish');
+        Route::post('versions/{version}/publish', [BrandingController::class, 'rollback'])->whereNumber('version')
+            ->middleware('audit:branding.published')->name('branding.rollback');
+        Route::post('preview', [BrandingController::class, 'preview'])->name('branding.preview');
+        Route::post('pictures/{kind}', [BrandPartsController::class, 'upload'])->middleware('audit:branding.asset_uploaded')->name('branding.upload');
+        Route::post('pictures/{id}/pixels', [BrandPartsController::class, 'pixels'])->whereUuid('id')->name('branding.pixels');
+        Route::post('emails/{template}/test', [BrandPartsController::class, 'test'])->name('branding.email.test');
+        Route::post('emails/{template}/hold', [BrandPartsController::class, 'hold'])->middleware('audit:branding.email_template_pinned')->name('branding.email.hold');
+        Route::delete('emails/{template}/hold', [BrandPartsController::class, 'release'])->middleware('audit:branding.email_template_released')->name('branding.email.release');
+        Route::post('senders/check', [BrandPartsController::class, 'recheck'])->middleware('audit:branding.sender_state_changed')->name('branding.senders.check');
+    });
+    Route::post('branding/preview/exit', [BrandingController::class, 'exitPreview'])->name('branding.preview.exit');
+    Route::get('branding/versions/{version}', [BrandingController::class, 'version'])->whereNumber('version')->middleware('permission:settings.view')->name('branding.version');
+    Route::get('branding/emails/{template}', [BrandPartsController::class, 'email'])->middleware('permission:settings.view')->name('branding.email');
+
     // FR-08 to FR-10, B6-S11: the groups of settings. Last, because a group is one word after the prefix.
     Route::get('/', [SettingsController::class, 'home'])->middleware('permission:settings.view')->name('screens.home');
     Route::get('search', [SettingsController::class, 'search'])->middleware('permission:settings.view')->name('search');
@@ -56,5 +79,17 @@ Route::middleware([
         ->middleware(['permission:settings.edit', 'audit:tenant.setting_changed'])->name('reset');
     Route::post('changes/{id}', [SettingsController::class, 'decide'])->whereUuid('id')
         ->middleware(['permission:settings.view', 'audit:change.decided'])->name('decide');
-    Route::get('{group}', [SettingsController::class, 'group'])->middleware('permission:settings.view')->name('group');
+    Route::get('branding/{tab}', [BrandingController::class, 'page'])->middleware('permission:settings.view')->name('branding.tab');
+    Route::get('{group}', [SettingsController::class, 'group'])->where('group', '(?!branding$)[^/]+')->middleware('permission:settings.view')->name('group');
 });
+
+/*
+| The first page of the look has the name the menu knows it by, and the two addresses that are no
+| page of the Backoffice: a picture of a look, asked for by strangers (a mail program, the sign-in
+| page, a website), and the question of an open page whether there is a new look.
+*/
+Route::middleware(['auth:staff', 'tenant:staff_session', 'tenant.state:staff', App\Http\Middleware\ApplyUserLocale::class])->group(function (): void {
+    Route::get('admin/settings/branding', [BrandingController::class, 'page'])->middleware('permission:settings.view')->name('branding.page');
+    Route::get('brand/now', [BrandingController::class, 'now'])->name('branding.now');
+});
+Route::get('brand/{id}/{size?}', [BrandPartsController::class, 'picture'])->withoutMiddleware('web')->whereUuid('id')->name('branding.picture');

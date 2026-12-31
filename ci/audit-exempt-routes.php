@@ -164,4 +164,16 @@ return [
     // Doc 14 §8 "test a number" (S14 step 4): the routing resolver explains the exact chain a number would take
     // (matched prefix, hops, shadowing warnings) and WRITES NOTHING; the route doors beside it carry sms.route.*.
     'sms.gateways.resolve' => 'Doc 14 FR-08 / §8: a POST that reads — resolves a phone number to its route chain the way a send will and writes nothing (the sms.templates.validate shape).',
+
+    /*
+     | Doc 16 FR-03: a draft is nothing yet. Nobody but its author sees it, and the publish writes down
+     | the old and the new value of every field (SEC-01).
+     */
+    'settings.consequence' => 'Counts what a change of a setting would do (B6-S11 J09) and answers with sentences; POST because the value stands in the body. Changes no data.',
+    'settings.branding.save' => 'Saves a field of the unpublished look (Doc 16 FR-03); `branding.published` carries old and new values when it becomes real.',
+    'settings.branding.here' => 'Says that the page with the draft is still open (Doc 16 EC-07): moves the time of the soft hold and nothing else.',
+    'settings.branding.preview' => 'Marks the caller\'s own session to be drawn in the draft look (Doc 16 FR-03); changes no data.',
+    'settings.branding.preview.exit' => 'Takes that mark off the caller\'s own session.',
+    'settings.branding.pixels' => 'The pixels of a drawing that `branding.asset_uploaded` already recorded, made from the stored file for mail programs (Doc 16 T-02).',
+    'settings.branding.email.test' => 'Sends one sample email to the caller\'s own address (Doc 16 §8 send-to-self), at most six a minute; changes no data.',
 ];

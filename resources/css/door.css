@@ -1,0 +1,116 @@
+/* The fields, buttons and notes of the pages before the sign-in and of the security page (Doc 02 §9),
+   in the design system's tokens, so a company's color reaches them (Doc 16 FR-01). */
+.door-lead {
+    margin: 8px 0 0;
+    overflow-wrap: anywhere;
+    color: var(--ds-text-secondary);
+}
+.door-form {
+    margin-block-start: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.door-label {
+    display: block;
+    margin-block-end: 5px;
+    font-size: 13px;
+    font-weight: 600;
+}
+.door-input {
+    width: 100%;
+    min-height: 46px;
+    padding: 0 12px;
+    border: 1px solid var(--ds-border-strong);
+    border-radius: 9px;
+    background: var(--ds-panel-bg);
+    color: var(--ds-text-primary);
+    font: inherit;
+}
+.door-input:disabled {
+    background: var(--ds-inset-bg);
+    color: var(--ds-text-secondary);
+}
+.door-btn {
+    width: 100%;
+    min-height: 46px;
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--ds-accent);
+    color: var(--ds-accent-contrast);
+    font: inherit;
+    font-weight: 600;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+}
+.door-btn:disabled {
+    cursor: default;
+    background: var(--ds-inset-bg);
+    color: var(--ds-text-secondary);
+}
+.door-link {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ds-text-primary);
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+.door-check {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+.door-check input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--ds-accent);
+}
+.door-hint {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: var(--ds-text-muted);
+}
+.door-note {
+    margin: 16px 0 0;
+    padding: 11px 13px;
+    border-radius: 9px;
+    border: 1px solid var(--ds-border);
+    background: var(--ds-panel-soft);
+    font-size: 13px;
+}
+.door-note.good {
+    background: var(--ds-success-bg);
+    border-color: transparent;
+    color: var(--ds-success-text);
+}
+.door-note.warn {
+    background: var(--ds-warn-bg);
+    border-color: var(--ds-warn-border);
+    color: var(--ds-warn-text);
+}
+.door-note.bad {
+    background: var(--ds-danger-bg);
+    border-color: var(--ds-danger-surface-border);
+    color: var(--ds-danger-strong);
+}
+.door-form .door-note {
+    margin: 0;
+}
+.door-note ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}

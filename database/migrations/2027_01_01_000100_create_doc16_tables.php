@@ -85,7 +85,7 @@ return new class extends Migration
         ],
         'brand_assets' => [
             'insert' => 'id, tenant_id, kind, storage_path, original_name, mime, size_bytes, width, height, sha256, stripped, derivatives, uploaded_by',
-            'update' => 'removed_at',
+            'update' => 'removed_at, derivatives',
             'delete' => false,
         ],
         'email_template_pins' => [

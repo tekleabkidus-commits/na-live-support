@@ -1,6 +1,8 @@
 import { createApp, h, type DefineComponent } from 'vue';
 import { createInertiaApp } from '@inertiajs/vue3';
 import { createPinia } from 'pinia';
+import { followLook } from './branding/look';
+import type { Brand } from './Components/Branding/types';
 
 // A page part that does not load: without its STYLESHEET the page still works, so it goes on and asks for
 // the sheet once more, in place (never by a reload: that would lose what somebody is writing). Without a
@@ -20,6 +22,8 @@ window.addEventListener('vite:preloadError', (event) => {
 });
 
 void createInertiaApp({
+    // The progress bar writes its style into the page, which the security policy allows only with this request's nonce.
+    defaults: { nonce: document.getElementById('brand-look')?.nonce },
     resolve: (name) => {
         const pages = import.meta.glob<DefineComponent>('./Pages/**/*.vue');
         const page = pages[`./Pages/${name}.vue`];
@@ -34,5 +38,6 @@ void createInertiaApp({
             .use(plugin)
             .use(createPinia())
             .mount(el);
+        followLook(props.initialPage.props.brand as Brand | null);
     },
 });

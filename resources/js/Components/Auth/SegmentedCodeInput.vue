@@ -14,6 +14,7 @@
 // the actual submission (and its busy-guard, so a paste emitting input+complete
 // in one tick cannot double-submit).
 import { nextTick, ref, watch } from 'vue';
+import '../../../css/door.css';
 
 const props = defineProps<{
     inputId: string;
@@ -66,7 +67,7 @@ watch(
 
 <template>
     <div>
-        <label class="block text-sm text-slate-300" :for="inputId">{{ label }}</label>
+        <label class="door-label" :for="inputId">{{ label }}</label>
         <!-- Codes are digit strings and stay LTR even in RTL locales; the
              explicit dir is the one sanctioned directional override (C-15). -->
         <input
@@ -80,7 +81,7 @@ watch(
             autocomplete="one-time-code"
             maxlength="6"
             :aria-describedby="describedBy"
-            class="code-input mt-2 block rounded border border-slate-700 bg-slate-950 py-3 font-mono text-2xl text-slate-100"
+            class="code-input block py-3 font-mono text-2xl"
             data-testid="segmented-code-input"
             @input="onInput"
         />
@@ -91,15 +92,21 @@ watch(
 /* Six visual cells over one real field. Metrics are in ch against the
    monospace font, so the six segments hold from 320 px up (§9) — the input
    never needs to shrink below its own content width. */
+/* The colors are the design system's, so the field stands on the light card of the sign-in page and on
+   the dark security page alike (each sets what it is). */
 .code-input {
+    border: 1px solid var(--ds-border-strong);
+    border-radius: 9px;
+    background-color: var(--ds-panel-bg);
+    color: var(--ds-text-primary);
     --cell: 2.4ch;
     inline-size: calc(var(--cell) * 6 + 1ch);
     padding-inline-start: calc((var(--cell) - 1ch) / 2 + 0.5ch);
     letter-spacing: calc(var(--cell) - 1ch);
     background-image: repeating-linear-gradient(
         to right,
-        rgb(100 116 139) 0,
-        rgb(100 116 139) calc(var(--cell) - 0.6ch),
+        var(--ds-border-strong) 0,
+        var(--ds-border-strong) calc(var(--cell) - 0.6ch),
         transparent calc(var(--cell) - 0.6ch),
         transparent var(--cell)
     );

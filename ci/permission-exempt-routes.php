@@ -147,4 +147,11 @@ return [
     'widget.media.show' => 'Visitor surface (Doc 13 FR-16/SEC-04): the visitor\'s OWN clean media item streamed same-origin; pending/infected/foreign = 404.',
     'widget.forms.show' => 'Visitor surface (Doc 13 FR-06/FR-15): the immutable form version\'s schema for the visitor (Doc 12\'s widget contract) — visitor-authenticated, no staff principal exists.',
     'widget.forms.steps' => 'Visitor surface (Doc 13 T-03/FR-06/FR-15): a form STEP validated against Doc 12\'s immutable version (the visitor holds the state; FR-05 — validation mints nothing); the OFFLINE mode lands the offline-tagged ticket through Doc 06 FR-14\'s door; no staff principal exists.',
+
+    /*
+     | Doc 16: what belongs to every page and shows only what everybody sees anyway.
+     */
+    'branding.picture' => 'A logo, a favicon or the picture of the sign-in page (Doc 16 FR-01): asked for by mail programs, websites and the sign-in page. Published by its nature; the address holds the random id of one unchanging file.',
+    'branding.now' => 'The colors, logo and name of the page the person already looks at (Doc 16 NFR-01): every staff page asks whether they changed.',
+    'settings.branding.preview.exit' => 'Ends the caller\'s own look at a draft (Doc 16 FR-03, B7-S18): always possible, also when the right was taken away in between.',
 ];

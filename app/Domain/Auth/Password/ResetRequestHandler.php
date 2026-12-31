@@ -6,7 +6,9 @@ namespace App\Domain\Auth\Password;
 
 use App\Domain\Auth\Login\StaffLoginCandidate;
 use App\Domain\Auth\Login\StaffLoginResolver;
+use App\Domain\Branding\Emails\Emails;
 use App\Domain\Foundation\Tenancy\TenantState;
+use App\Domain\Settings\CompanyName;
 use App\Mail\PasswordResetMail;
 use App\Models\User;
 use App\Support\Settings\SettingsRepository;
@@ -57,6 +59,8 @@ final class ResetRequestHandler
         private readonly SettingsRepository $settings,
         private readonly UniformResponseFloor $floor,
         private readonly TenantContext $context,
+        private readonly Emails $emails,
+        private readonly CompanyName $company,
     ) {}
 
     public function handle(string $email, Request $request, CarbonImmutable $now): void
@@ -100,14 +104,16 @@ final class ResetRequestHandler
                 $request,
             );
 
-            $workspace = $this->workspaceName($user);
+            $link = route('auth.password.reset.form', ['token' => $plaintext]);
+            $language = $this->recipientLocale($user);
 
             Mail::to($email)->send(
                 (new PasswordResetMail(
-                    resetUrl: route('auth.password.reset.form', ['token' => $plaintext]),
-                    workspaceName: $workspace,
+                    resetUrl: $link,
+                    workspaceName: $this->company->now(),
                     validMinutes: $ttlMinutes,
-                ))->locale($this->recipientLocale($user)),
+                    email: $this->emails->make('reset', $language, ['link' => $link, 'minutes' => $ttlMinutes]),
+                ))->locale($language),
             );
 
             $this->recorder->resetRequested($candidate->tenantId, $candidate->userId, $request);
@@ -138,16 +144,5 @@ final class ResetRequestHandler
         $tenantDefault = $this->settings->get('tenant.default_language');
 
         return is_string($tenantDefault) && $tenantDefault !== '' ? $tenantDefault : 'en';
-    }
-
-    /**
-     * N-03: the operator's name is DATA in the email, never copy. Same
-     * resolution as the 2FA issuer (TwoFactorEnrolmentController::issuerFor).
-     */
-    private function workspaceName(User $user): string
-    {
-        $name = $user->tenant()->first()?->getAttribute('name');
-
-        return is_string($name) && $name !== '' ? $name : 'Support';
     }
 }

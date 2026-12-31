@@ -4,6 +4,13 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Domain\Branding\Assets\BrandAssets;
+use App\Domain\Branding\BrandingRefused;
+use App\Domain\Branding\Checks\LookChecks;
+use App\Domain\Branding\Checks\ThemeChecks;
+use App\Domain\Branding\Senders\DnsRecords;
+use App\Domain\Branding\Senders\SystemDns;
+use App\Domain\Branding\ThemePublisher;
 use App\Domain\Modules\ModuleCatalog;
 use App\Domain\Settings\PendingChanges;
 use App\Domain\Settings\SettingsWriter;
@@ -15,6 +22,7 @@ use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Pennant\FeatureManager;
+use RuntimeException;
 
 /** Doc 16: Pennant on the company's own switch table (T-06), and what a changed setting carries with it (FR-08, SEC-01). */
 final class ModulesServiceProvider extends ServiceProvider
@@ -30,6 +38,12 @@ final class ModulesServiceProvider extends ServiceProvider
             // never about the person signed in (FeatureRegistry's rule 2, now for every caller).
             $manager->resolveScopeUsing(static fn (): ?string => app(TenantContext::class)->tenantIdOrNull());
         });
+
+        $this->app->bind(DnsRecords::class, SystemDns::class);
+        $this->app->bind(LookChecks::class, ThemeChecks::class);
+        // The pictures of a look lie where every other file lies, sealed the same way (Doc 04).
+        $this->app->when(BrandAssets::class)->needs('$disk')->giveConfig('media.disk');
+        $this->app->when(BrandAssets::class)->needs('$sse')->giveConfig('media.sse');
 
         $this->app->scoped(TextHits::class); // one count for a request, however often a text is shown in it
     }
@@ -50,5 +64,15 @@ final class ModulesServiceProvider extends ServiceProvider
             /** @var array<string, mixed> $payload */
             return app(SettingsWriter::class)->applyApproved($payload, $by); // asked for here, so it belongs to the request that agrees
         });
+        foreach (['branding.publish', 'branding.rollback'] as $action) {
+            PendingChanges::applyWith($action, static function (array $payload, User $by) use ($action): array {
+                try {
+                    /** @var array<string, mixed> $payload */
+                    return app(ThemePublisher::class)->applyApproved($action, $payload, $by);
+                } catch (BrandingRefused $refused) {
+                    throw new RuntimeException($refused->sentence(), previous: $refused); // the person who agreed reads why it was not made
+                }
+            });
+        }
     }
 }
