@@ -332,6 +332,7 @@ return [
         'macro_key_move' => 'አንቀሳቅስ',
         'macro_key_insert' => 'አስገባ',
         'macro_key_close' => 'ዝጋ',
+        'macro_key_escape' => 'Esc',
         'macro_personal_first' => 'የግል ማክሮዎች ሁልጊዜ ይቀድማሉ',
         'macro_unfilled_one' => 'አንድ ያልተሞላ ቦታ አለ። እስኪሞላ ድረስ መላክ አይቻልም።',
         'macro_unfilled' => ':count ያልተሞሉ ቦታዎች አሉ። እስኪሞሉ ድረስ መላክ አይቻልም።',

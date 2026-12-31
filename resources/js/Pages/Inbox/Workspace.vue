@@ -19,7 +19,7 @@
 // R2 and R3 render REGION CHROME with honest placeholders here: the list's
 // anatomy is step 9, the thread is step 10. The shell must stand before its
 // organs arrive; the placeholders are t-keys, not lorem.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import ActionPalette, { type PaletteItem } from '../../Components/Inbox/ActionPalette.vue';
 import BulkConfirmDialog from '../../Components/Inbox/BulkConfirmDialog.vue';
@@ -41,6 +41,7 @@ import ThreadPane from '../../Components/Inbox/Thread/ThreadPane.vue';
 import CopilotTab from '../../Components/Ai/CopilotTab.vue';
 import ComposerAiActions from '../../Components/Ai/ComposerAiActions.vue';
 import TopBar from '../../Components/Inbox/TopBar.vue';
+import type { PageLink } from '../../Components/Inbox/PageLinks.vue';
 import ConnectionAlerts, {
     type ConnectionAlert,
 } from '../../Components/Telegram/ConnectionAlerts.vue';
@@ -89,6 +90,14 @@ import {
     useInboxPrefs,
 } from '../../stores/inbox/prefs';
 
+// Loaded when they are first opened (NFR-04): most page loads never need them.
+const NewTicketDialog = defineAsyncComponent(
+    () => import('../../Components/Inbox/NewTicketDialog.vue'),
+);
+const TransferDialog = defineAsyncComponent(
+    () => import('../../Components/Inbox/TransferDialog.vue'),
+);
+
 type ViewRow = { key: string; hash: string; count: number };
 
 const props = defineProps<{
@@ -114,6 +123,7 @@ const props = defineProps<{
         shortcuts: Record<string, string>;
         coach: Record<string, string>;
         ticket_panel: Record<string, string>;
+        ticket_dialogs: Record<string, string>;
         action_palette: Record<string, string>;
         mobile: Record<string, string>;
     };
@@ -143,6 +153,8 @@ const props = defineProps<{
         tickets_escalate: boolean;
         tickets_spam_mark: boolean;
         tickets_split: boolean;
+        tickets_department_change: boolean;
+        tickets_note: boolean;
         tickets_close: boolean;
         // S09 step 12 (countersigned packet): Doc 09 render-gates; absent props → the slot fallbacks render as before.
         ai_copilot_use?: boolean;
@@ -161,6 +173,7 @@ const props = defineProps<{
         }[];
     };
     transitions: Record<string, string[]>;
+    links: PageLink[];
     queueViews: { id: string; name: string; count: number }[];
     agentStatus: { status: string; reason: string | null; set_by_name: string | null };
     awayIdleMinutes: number;
@@ -661,12 +674,13 @@ function onPaletteMessage(payload: { conversationId: string; messageId: string }
 // on the active thread; Away rides the FR-28 status door.
 async function onPaletteAction(id: string): Promise<void> {
     paletteOpen.value = false;
-    if (id === 'open-kb') {
-        window.location.href = '/admin/kb'; // P8 (S10 countersigned): the KB manager
+    const link = props.links.find((one) => 'open-' + one.key === id);
+    if (link) {
+        window.location.href = link.href;
         return;
     }
-    if (id === 'open-workflow') {
-        window.location.href = '/admin/workflow'; // P-NAV (S12 countersigned): the Workflow hub
+    if (id === 'new-ticket') {
+        openNewTicket();
         return;
     }
     if (id === 'toggle-density') {
@@ -873,6 +887,35 @@ function openOperation(payload: { kind: 'escalate' | 'spam'; ticketId: string })
     operationKind.value = payload.kind;
     operationTicketId.value = payload.ticketId;
     operationOpen.value = true;
+}
+// Doc 07 FR-03 / Doc 06 FR-12: "+ New ticket" is about the chat that is open, else about one the agent finds.
+const newTicketOpen = ref(false);
+const newTicketFor = ref<string | null>(null);
+function openNewTicket(): void {
+    newTicketFor.value = conversationOnScreen.value;
+    newTicketOpen.value = true;
+}
+function showTicketOf(conversationId: string, ticketId: string): void {
+    newTicketOpen.value = false;
+    openChat(conversationId, ticketId);
+}
+function onTicketCreated(ticketId: string, conversationId: string, message: string): void {
+    // Made, but for another team or for routing to give out: this agent has nothing to open.
+    if (ticketId === '') newTicketOpen.value = false;
+    else showTicketOf(conversationId, ticketId);
+    toast(message);
+    onPanelChanged();
+}
+// B1-S04 transfer (Doc 06 FR-22).
+const transferTicket = ref<{ id: string; number: number | string } | null>(null);
+function openTransfer(): void {
+    const ticket = panelTicket.value as PanelTicketRow | null;
+    if (ticket !== null) transferTicket.value = { id: ticket.id, number: ticket.number };
+}
+function onTransferred(message: string): void {
+    transferTicket.value = null;
+    toast(message);
+    onPanelChanged();
 }
 // B1-S04 split + C7 unmerge (step 14): selection arms in the thread, the
 // dialog lives here; the cap card opens DIRECTLY when 3 are already live.
@@ -1511,6 +1554,8 @@ function dismissCoach(): void {
             :saved-views="paletteSaved"
             :recent-searches="prefsStore.recentSearches"
             :active-ticket="activeTicketMeta"
+            :can-create-ticket="can.tickets_create"
+            :links="links"
             :t="t.palette"
             @close="paletteOpen = false"
             @select-view="onPaletteView"
@@ -1585,6 +1630,27 @@ function dismissCoach(): void {
             @close="operationOpen = false"
             @done="onPanelChanged"
         />
+        <NewTicketDialog
+            v-if="newTicketOpen"
+            :conversation-id="newTicketFor"
+            :can="can"
+            :t="t.ticket_dialogs"
+            :priorities="t.ticket_panel"
+            :xsrf="workspaceXsrf"
+            @close="newTicketOpen = false"
+            @open-ticket="(id, conversationId) => showTicketOf(conversationId, id)"
+            @created="onTicketCreated"
+        />
+        <TransferDialog
+            v-if="transferTicket !== null"
+            :ticket-id="transferTicket.id"
+            :ticket-number="transferTicket.number"
+            :can-note="can.tickets_note"
+            :t="t.ticket_dialogs"
+            :xsrf="workspaceXsrf"
+            @close="transferTicket = null"
+            @done="onTransferred"
+        />
         <SplitUnmergeDialog
             :open="splitUnmergeOpen"
             :kind="splitUnmergeKind"
@@ -1633,6 +1699,7 @@ function dismissCoach(): void {
             :muted-until="prefsStore.mutedUntil"
             :agent-status="agentStatus"
             :away-idle-minutes="awayIdleMinutes"
+            :links="links"
             :t="{
                 topbar: t.topbar,
                 health: t.health,
@@ -1646,6 +1713,7 @@ function dismissCoach(): void {
             @open-thread="onBellThread"
             @mute="(until) => prefsStore.setMutedUntil(until)"
             @open-palette="paletteOpen = true"
+            @new-ticket="openNewTicket"
         />
         <!-- Doc 05 FR-09/SEC-04: support accounts that do not work. -->
         <ConnectionAlerts :alerts="liveConnectionAlerts" :link-text="connectionAlertsLink ?? ''" />
@@ -2118,6 +2186,7 @@ function dismissCoach(): void {
                             @changed="onPanelChanged"
                             @claim-next="onClaimNext"
                             @open-operation="openOperation"
+                            @open-transfer="openTransfer"
                             @open-split="onOpenSplit"
                             @open-unmerge="onOpenUnmerge"
                             @open-survivor="openChat"
@@ -2170,6 +2239,7 @@ function dismissCoach(): void {
                             @changed="onPanelChanged"
                             @claim-next="onClaimNext"
                             @open-operation="openOperation"
+                            @open-transfer="openTransfer"
                             @open-split="onOpenSplit"
                             @open-unmerge="onOpenUnmerge"
                             @open-survivor="openChat"
@@ -2454,6 +2524,7 @@ function dismissCoach(): void {
                                     @changed="onPanelChanged"
                                     @claim-next="onClaimNext"
                                     @open-operation="openOperation"
+                                    @open-transfer="openTransfer"
                                     @open-split="onOpenSplit"
                                     @open-unmerge="onOpenUnmerge"
                                     @open-survivor="openChat"

@@ -17,6 +17,7 @@
 // FR-25: a MESSAGE hit opens its thread anchored at that message with the
 // match highlighted (the Doc 04 EC-08 anchor window underneath).
 import { computed, nextTick, ref, watch } from 'vue';
+import type { PageLink } from './PageLinks.vue';
 
 const props = defineProps<{
     open: boolean;
@@ -24,6 +25,8 @@ const props = defineProps<{
     savedViews: { id: string; name: string }[];
     recentSearches: string[];
     activeTicket: { number: number | string } | null;
+    canCreateTicket: boolean;
+    links: PageLink[];
     t: Record<string, string>;
 }>();
 
@@ -64,11 +67,16 @@ const actions = computed(() => {
     }
     rows.push({ id: 'toggle-density', label: props.t.action_toggle_density ?? '' });
     rows.push({ id: 'set-away', label: props.t.action_set_away ?? '' });
-    // P8 (S10 countersigned): the shell's one KB nav entry. tickets.view gates the target route
-    // (and this whole workspace), so no extra render gate exists to fail closed on.
-    rows.push({ id: 'open-kb', label: props.t.action_open_kb ?? '' });
-    // P-NAV (S12 countersigned): the shell's one Workflow nav entry — the P8 shape verbatim.
-    rows.push({ id: 'open-workflow', label: props.t.action_open_workflow ?? '' });
+    if (props.canCreateTicket) {
+        rows.push({ id: 'new-ticket', label: props.t.action_new_ticket ?? '' });
+    }
+    // FR-23 "Actions (navigate, …)": the pages this person may open, as the server lists them.
+    for (const link of props.links) {
+        rows.push({
+            id: 'open-' + link.key,
+            label: (props.t.action_open ?? '').replace(':page', () => link.label),
+        });
+    }
     return rows;
 });
 

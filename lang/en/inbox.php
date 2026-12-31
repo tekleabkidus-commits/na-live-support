@@ -338,6 +338,7 @@ return [
         'macro_key_move' => 'move',
         'macro_key_insert' => 'insert',
         'macro_key_close' => 'close',
+        'macro_key_escape' => 'Esc',
         'macro_personal_first' => 'Personal macros always list first',
         'macro_unfilled_one' => 'One placeholder still to fill. Send stays off until it’s gone.',
         'macro_unfilled' => ':count placeholders still to fill. Send stays off until they’re gone.',
