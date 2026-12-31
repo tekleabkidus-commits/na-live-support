@@ -17,6 +17,7 @@ import { computed, ref } from 'vue';
 import StaffFace from '../../Branding/StaffFace.vue';
 import { faceOf } from '../../Branding/faces';
 import WindowChip from '../../Telegram/WindowChip.vue';
+import { moduleOn } from '../../../lib/modules';
 import { customerLabel } from '../../../lib/customerLabel';
 import type { ListRow } from '../../../stores/inbox/liveList';
 
@@ -172,7 +173,9 @@ const snippet = computed(() => {
 // SLA outranks the window; otherwise the window chip renders when a window
 // exists.
 const slaState = computed(() => str('sla_state'));
-const showSla = computed(() => slaState.value === 'warned' || slaState.value === 'breached');
+const showSla = computed(
+    () => (slaState.value === 'warned' || slaState.value === 'breached') && moduleOn('sla'),
+);
 const windowState = computed((): 'open' | 'closing' | 'expired' | 'none' => {
     const expiresAt = str('window_expires_at');
     if (!expiresAt) {

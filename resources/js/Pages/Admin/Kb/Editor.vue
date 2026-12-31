@@ -12,6 +12,7 @@
 // 375 READ-ONLY with the notice. Every mutation rides an existing door. Tokens only.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import BackofficeShell from '@/Components/Backoffice/BackofficeShell.vue';
+import { moduleOn } from '../../../lib/modules';
 import { KbCallError, kbCall } from './kbApi';
 
 type Block = {
@@ -91,6 +92,8 @@ const BLOCK_TYPES = [
     'callout',
     'anchor',
 ] as const;
+// A picture is an upload: with uploads off there is nothing to put in the block.
+const offered = BLOCK_TYPES.filter((ty) => ty !== 'image' || moduleOn('uploads'));
 function fill(template: string | undefined, vars: Record<string, string | number>): string {
     let out = template ?? '';
     for (const [k, v] of Object.entries(vars)) out = out.split(':' + k).join(String(v));
@@ -1127,7 +1130,7 @@ const publishedSiblingCodes = computed(() =>
                         </button>
                         <span v-if="insertOpen" class="kb-menu" role="menu">
                             <button
-                                v-for="ty in BLOCK_TYPES"
+                                v-for="ty in offered"
                                 :key="ty"
                                 type="button"
                                 role="menuitem"
@@ -1143,7 +1146,7 @@ const publishedSiblingCodes = computed(() =>
                     </span>
                     <span class="sep" aria-hidden="true"></span>
                     <button
-                        v-for="ty in BLOCK_TYPES"
+                        v-for="ty in offered"
                         :key="ty"
                         type="button"
                         class="tb"
@@ -1611,6 +1614,7 @@ const publishedSiblingCodes = computed(() =>
                         ><small>{{ t.ai_faq_desc }}</small>
                     </button>
                     <button
+                        v-if="moduleOn('translation')"
                         type="button"
                         class="tool"
                         :class="{ on: aiRunning === 'translate_all', off: aiOff }"

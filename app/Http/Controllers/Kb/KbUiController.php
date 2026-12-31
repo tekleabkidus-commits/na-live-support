@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Kb;
 use App\Domain\Kb\Categories\CategoryTree;
 use App\Domain\Kb\Editor\Locks;
 use App\Domain\Kb\Sanitizer\PublishSanitizer;
+use App\Domain\Modules\ModuleGate;
 use App\Domain\Settings\ListShape;
 use App\Domain\Translations\Languages;
 use App\Http\Controllers\Controller;
@@ -39,6 +40,7 @@ final class KbUiController extends Controller
         private readonly CategoryTree $tree,
         private readonly Locks $locks,
         private readonly SettingsRepository $settings,
+        private readonly ModuleGate $modules,
     ) {}
 
     public function manager(Request $request): Response
@@ -163,6 +165,7 @@ final class KbUiController extends Controller
                 'version' => (int) $current->version, 'note' => $current->note, 'published_at' => $current->published_at, 'author_name' => $current->author_name,
                 'override_kept' => $current->sanitizer_override !== null,
             ],
+            'features' => ['translation' => $this->modules->on('translation.enabled'), 'uploads' => $this->modules->on('uploads.enabled')], // Doc 16 FR-12
             'checklist' => ListShape::in($this->settings->get('kb.review.checklist'), app()->getLocale()), // Doc 16: the company's own list
             'languages' => $this->activeLanguages(),
             'lock' => ['holder_id' => $holderId, 'holder_name' => is_string($holderName) ? $holderName : null, 'mine' => $holderId !== null && $holderId === $user->identifier()],

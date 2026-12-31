@@ -9,6 +9,7 @@
 // posture applied to this surface): the C-04 stable detail, in place,
 // never a toast that outlives the context.
 import { computed, ref, watch } from 'vue';
+import { moduleOn } from '../../lib/modules';
 import TicketTimeline from './TicketTimeline.vue';
 import StaffFace from '../Branding/StaffFace.vue';
 
@@ -816,7 +817,10 @@ function timeShort(iso: string | null | undefined): string {
         <!-- SLA + reply-window chips, from the projection's own columns. -->
         <div class="flex flex-wrap gap-2">
             <span
-                v-if="ticket.sla_state === 'breached' || ticket.sla_state === 'warned'"
+                v-if="
+                    moduleOn('sla') &&
+                    (ticket.sla_state === 'breached' || ticket.sla_state === 'warned')
+                "
                 data-testid="panel-sla-chip"
                 class="rounded px-1.5 py-0.5 text-[11px] font-semibold"
                 :style="{

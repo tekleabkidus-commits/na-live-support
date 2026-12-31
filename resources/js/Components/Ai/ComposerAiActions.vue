@@ -12,6 +12,7 @@
 // validator rejection naming the caught digits with no override, mixed-input
 // detection in the label, the summary card that lands in NOTE mode, 44 px at 375.
 import { computed, onMounted, ref, watch } from 'vue';
+import { moduleOn } from '../../lib/modules';
 import { awaitCard, copilotApi, type CopilotCard } from './copilotApi';
 
 const props = defineProps<{
@@ -26,6 +27,7 @@ const props = defineProps<{
 
 type Card = CopilotCard & { digits?: { missing: string[]; extra: string[] } };
 const ACTIONS = ['draft', 'improve', 'translate', 'summarize'] as const;
+const actions = computed(() => ACTIONS.filter((a) => a !== 'translate' || moduleOn('translation')));
 type ActionKey = (typeof ACTIONS)[number];
 const busy = ref<ActionKey | null>(null);
 const card = ref<Card | null>(null);
@@ -187,7 +189,7 @@ async function onDiscard(): Promise<void> {
 
         <div v-else class="cx-cluster">
             <button
-                v-for="a in ACTIONS"
+                v-for="a in actions"
                 :key="a"
                 type="button"
                 :data-testid="'ai-action-' + a"

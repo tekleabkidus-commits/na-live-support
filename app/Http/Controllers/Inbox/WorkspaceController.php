@@ -9,6 +9,7 @@ use App\Domain\Inbox\Health\ChannelHealthState;
 use App\Domain\Inbox\ReadModels\ProjectorStatus;
 use App\Domain\Inbox\Sync\SyncReader;
 use App\Domain\Inbox\Views\SystemViewRail;
+use App\Domain\Modules\ModuleGate;
 use App\Domain\Notifications\Choices;
 use App\Domain\Settings\CompanyName;
 use App\Http\Controllers\Controller;
@@ -62,6 +63,8 @@ final class WorkspaceController extends Controller
         $prefs = DB::table('inbox_user_prefs')->where('user_id', $user->identifier())->value('prefs');
 
         $map = $capabilities->mapFor($user);
+        $modules = app(ModuleGate::class);
+        $copilot = $modules->on('ai_copilot.enabled');
 
         $states = $health->all();
 
@@ -153,8 +156,8 @@ final class WorkspaceController extends Controller
                 // tickets.close key, catalog untouched.
                 'tickets_close' => $map->allows('tickets.close'),
                 // S09 step 12 (countersigned packet): Doc 09's render-gates, DERIVED from existing keys.
-                'ai_copilot_use' => $map->allows('ai.copilot.use'),
-                'ai_copilot_insert' => $map->allows('ai.copilot.insert_draft'),
+                'ai_copilot_use' => $copilot && $map->allows('ai.copilot.use'),
+                'ai_copilot_insert' => $copilot && $map->allows('ai.copilot.insert_draft'),
             ],
             // EC-07 (step 13): the handshake's clock anchor — DB time, the
             // same source SyncReader answers with; the client renders
@@ -187,7 +190,10 @@ final class WorkspaceController extends Controller
             'initialThread' => $initialThread,
             // N-19: the flag hides the RENDER only (FR-18's voice button).
             'features' => [
-                'voice_recording' => app(\App\Support\Flags\FeatureRegistry::class)->active('inbox.voice_recording'),
+                'voice_recording' => $modules->on('inbox.voice_recording'),
+                // Doc 16 FR-12: what a module that is off takes off the page.
+                'sla' => $modules->on('sla.enabled'),
+                'translation' => $modules->on('translation.enabled'),
             ],
         ]);
     }

@@ -13,6 +13,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { runCommand } from '../../../lib/commands';
 import { customerLabel } from '../../../lib/customerLabel';
+import { moduleOn } from '../../../lib/modules';
 import { useInboxConnection } from '../../../stores/inbox/connection';
 import { useInboxPrefs } from '../../../stores/inbox/prefs';
 import { useLiveList, type ListRow } from '../../../stores/inbox/liveList';
@@ -538,7 +539,9 @@ watch(
                     <option value="">{{ t.list.sort_default }}</option>
                     <option value="last_activity">{{ t.list.sort_last_activity }}</option>
                     <option value="created">{{ t.list.sort_created }}</option>
-                    <option value="sla_due">{{ t.list.sort_sla_due }}</option>
+                    <option v-if="moduleOn('sla')" value="sla_due">
+                        {{ t.list.sort_sla_due }}
+                    </option>
                     <option value="priority">{{ t.list.sort_priority }}</option>
                 </select>
             </label>

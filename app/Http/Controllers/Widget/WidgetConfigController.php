@@ -59,6 +59,13 @@ final class WidgetConfigController
         $capabilities = $this->adapters->adapter(WebchatAdapter::CHANNEL)->capabilities();
         $now = $this->hours->now();
         $config = $this->look->on($live['config']);
+        // Doc 16 FR-12: what belongs to a module that is off is not on the website either.
+        if (! $this->features->active('uploads.enabled')) {
+            data_set($config, 'behavior.file_upload', false);
+        }
+        if (! $this->features->active('kb.enabled')) {
+            data_set($config, 'content.tabs.help', false);
+        }
         $behavior = is_array($config['behavior'] ?? null) ? $config['behavior'] : [];
         $department = $this->departmentFrom($config);
         $language = $this->resolveLanguage($request, $config);
@@ -212,6 +219,13 @@ final class WidgetConfigController
     /** @param array<string, mixed> $config */
     private function departmentFrom(array $config): ?string
     {
+        // Doc 16 FR-12: what belongs to a module that is off is not on the website either.
+        if (! $this->features->active('uploads.enabled')) {
+            data_set($config, 'behavior.file_upload', false);
+        }
+        if (! $this->features->active('kb.enabled')) {
+            data_set($config, 'content.tabs.help', false);
+        }
         $behavior = is_array($config['behavior'] ?? null) ? $config['behavior'] : [];
         $source = $behavior['hours_source'] ?? 'tenant';
 

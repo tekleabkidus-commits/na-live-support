@@ -7,6 +7,7 @@ namespace App\Domain\Inbox\Views;
 use App\Domain\Inbox\ReadModels\ViewRecovery;
 use App\Domain\Inbox\ReadModels\ViewZsets;
 use App\Domain\Inbox\Realtime\ViewHash;
+use App\Domain\Modules\ModuleGate;
 use App\Models\User;
 
 /**
@@ -22,6 +23,7 @@ final class SystemViewRail
         private readonly ViewVariants $variants,
         private readonly ViewZsets $zsets,
         private readonly ViewRecovery $recovery,
+        private readonly ModuleGate $modules,
     ) {}
 
     /** @return list<array{key: string, hash: string, count: int}> */
@@ -29,6 +31,9 @@ final class SystemViewRail
     {
         $views = [];
         foreach ([...ViewHash::PER_USER_VIEWS, ...ViewHash::SHARED_VIEWS] as $view) {
+            if ($view === 'sla_at_risk' && ! $this->modules->on('sla.enabled')) {
+                continue; // Doc 16 FR-12: a module that is off has no surface
+            }
             $zsetKey = $this->hashes->zsetKeyForViewer($view, $user);
             if (str_contains($zsetKey, ':scope:')) {
                 // A-30: a narrower viewer reads their lazy variant — ensure
