@@ -158,7 +158,13 @@ function go(e: Event): void {
             <p class="set-muted">{{ t('roles.sms_note') }}</p>
         </section>
 
-        <div v-if="at" class="set-card nt-wrap">
+        <div
+            v-if="at"
+            class="set-card nt-wrap"
+            role="region"
+            tabindex="0"
+            :aria-label="t('roles.caption', { role: at.role.name })"
+        >
             <table class="nt nr" data-testid="role-grid">
                 <caption class="nt-cap">
                     {{

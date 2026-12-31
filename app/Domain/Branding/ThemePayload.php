@@ -144,6 +144,34 @@ final class ThemePayload
     }
 
     /**
+     * Every field under the name `with()` takes, in an order in which they can be written one after
+     * another: a picture turns the background into a picture, so the background comes after it.
+     *
+     * @param  Payload  $p
+     * @return array<string, mixed>
+     */
+    public static function fields(array $p): array
+    {
+        $fields = ['company_name' => $p['company_name'], 'product_name' => $p['product_name'], 'logo_light' => $p['logo_light'], 'logo_dark' => $p['logo_dark'], 'favicon' => $p['favicon']];
+        foreach ($p['colors'] as $name => $color) {
+            $fields['colors.'.$name] = $color;
+        }
+        $fields += ['font' => $p['font'], 'login.image' => $p['login']['image'], 'login.background' => $p['login']['background'], 'login.color' => $p['login']['color'], 'login.scrim' => $p['login']['scrim']];
+        foreach (['login.welcome' => $p['login']['welcome'], 'email.address' => $p['email']['address'], 'email.legal' => $p['email']['legal'], 'copyright' => $p['copyright']] as $path => $texts) {
+            foreach ($texts as $language => $text) {
+                $fields[$path.'.'.$language] = $text;
+            }
+        }
+        $fields['links'] = $p['links'];
+        foreach ($p['senders'] as $purpose => $sender) {
+            $fields['senders.'.$purpose.'.name'] = $sender['name'];
+            $fields['senders.'.$purpose.'.address'] = $sender['address'];
+        }
+
+        return $fields;
+    }
+
+    /**
      * The fields in which two looks differ, by their short names ("colors.primary", "links").
      *
      * @param  Payload  $a

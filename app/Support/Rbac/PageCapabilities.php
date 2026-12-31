@@ -73,6 +73,7 @@ final class PageCapabilities
         'Admin/Settings/Branding' => ['settings.view', 'branding.edit'],
         'Admin/Settings/Notifications' => ['settings.view'],
         'Admin/Settings/NotificationRoles' => ['settings.view', 'settings.edit'],
+        'Admin/Settings/Transfer' => ['settings.view', 'settings.edit', 'branding.edit'],
         'Admin/Settings/Flags' => ['settings.view', 'features.toggle', 'admin.roles.view'],
         'Admin/Settings/Stops' => ['features.toggle', 'ai.killswitch', 'settings.edit'],
         'Conversations/DeadLetters' => [

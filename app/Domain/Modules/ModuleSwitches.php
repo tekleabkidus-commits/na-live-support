@@ -88,12 +88,13 @@ final class ModuleSwitches
 
     /**
      * @param  list<string>  $confirmed  the modules the person was told would move too
+     * @param  bool  $alone  switched on without what it once took down: whoever asks has a word of their own about each switch (an import)
      * @param  bool  $runWaiting  false: what waited behind a stop stays in its list for later (B6-S16)
      *
      * @throws SwitchRefused
      * @throws FlagStoreUnavailable
      */
-    public function flip(string $key, bool $on, string $actorId, ?string $reason = null, array $confirmed = [], ?string $typed = null, bool $runWaiting = true): SwitchPlan
+    public function flip(string $key, bool $on, string $actorId, ?string $reason = null, array $confirmed = [], ?string $typed = null, bool $runWaiting = true, bool $alone = false): SwitchPlan
     {
         $entry = $this->catalog->entry($key);
         if ($entry === null) {
@@ -105,6 +106,9 @@ final class ModuleSwitches
 
         $tenantId = $this->context->tenantId();
         $plan = $this->plan($key, $on);
+        if ($alone && $on) {
+            $plan = new SwitchPlan($key, true, [], $plan->needs, false);
+        }
         $moves = [...$plan->also, ...$plan->needs];
         if (array_diff($moves, $confirmed) !== [] || array_diff($confirmed, $moves) !== []) {
             throw new SwitchRefused('confirm_list', $moves);

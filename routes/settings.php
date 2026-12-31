@@ -8,6 +8,7 @@ use App\Http\Controllers\Settings\NotificationsController;
 use App\Http\Controllers\Settings\SettingsController;
 use App\Http\Controllers\Settings\SwitchesController;
 use App\Http\Controllers\Settings\TextsController;
+use App\Http\Controllers\Settings\TransferController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -83,6 +84,18 @@ Route::middleware([
             ->middleware(['permission:settings.edit', 'audit:notification.role_default_changed'])->name('roles.default');
         Route::post('roles/{role}/mandate', [NotificationsController::class, 'mandate'])->whereUuid('role')
             ->middleware(['permission:settings.edit', 'audit:notification.mandate_changed'])->name('roles.mandate');
+    });
+
+    // FR-13, B6-S15: the configuration as a file, and the list of what a file would change.
+    Route::prefix('transfer')->name('transfer.')->group(function (): void {
+        Route::get('/', [TransferController::class, 'page'])->middleware('permission:settings.view')->name('page');
+        Route::get('export', [TransferController::class, 'export'])->middleware(['permission:settings.edit', 'audit:config.exported'])->name('export');
+        Route::post('/', [TransferController::class, 'open'])->middleware(['permission:settings.edit', 'throttle:20,1'])->name('open');
+        Route::get('{id}', [TransferController::class, 'list'])->whereUuid('id')->middleware('permission:settings.view')->name('list');
+        Route::get('{id}/state', [TransferController::class, 'state'])->whereUuid('id')->middleware('permission:settings.view')->name('state');
+        Route::post('{id}/apply', [TransferController::class, 'apply'])->whereUuid('id')->middleware('permission:settings.edit')->name('apply');
+        Route::post('{id}/again', [TransferController::class, 'again'])->whereUuid('id')->middleware('permission:settings.edit')->name('again');
+        Route::delete('{id}', [TransferController::class, 'discard'])->whereUuid('id')->middleware('permission:settings.edit')->name('discard');
     });
 
     // FR-08 to FR-10, B6-S11: the groups of settings. Last, because a group is one word after the prefix.

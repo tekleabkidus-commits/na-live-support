@@ -2256,6 +2256,14 @@ return [
         'owning_doc' => 'Doc16',
     ],
     [
+        // FR-13, BR-07: one field of the look came into the draft from a file. A picture is named by its number.
+        'action_key' => 'branding.draft_imported',
+        'entity' => 'theme',
+        'actor_types' => ['staff'],
+        'required_fields' => ['field', 'old_value', 'new_value'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
         // FR-13: the configuration left the platform (never a secret, T-07).
         'action_key' => 'config.exported',
         'entity' => 'config_transfer',

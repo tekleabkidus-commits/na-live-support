@@ -52,7 +52,15 @@ final class AuditLogger
      */
     private static array $recorded = [];
 
+    /** The entry written last in this process: how a list of changes names the entry of each one (Doc 16 BR-07). */
+    private static ?string $last = null;
+
     public function __construct(private readonly TenantContext $context) {}
+
+    public static function last(): ?string
+    {
+        return self::$last;
+    }
 
     /**
      * Append one audit entry.
@@ -74,8 +82,9 @@ final class AuditLogger
         $this->assertRequiredFields($actionKey, $entry, $payload);
         $this->assertActorAllowed($actionKey, $entry, $actorType);
 
+        self::$last = (string) Str::uuid7();
         DB::table('audit_log')->insert([
-            'id' => (string) Str::uuid7(),
+            'id' => self::$last,
             'tenant_id' => $tenantId ?? $this->context->tenantId(),
             'action_key' => $actionKey,
             'entity' => $entity,

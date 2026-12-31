@@ -33,8 +33,20 @@ final class SettingsWriter
         private readonly SettingValue $words,
     ) {}
 
+    /** @return Outcome for a list to which a second person, where one is needed, has agreed already (Doc 16 FR-13) */
+    public function saveNow(string $key, mixed $value, User $by): array
+    {
+        return $this->put($key, $value, null, $by, false);
+    }
+
     /** @return Outcome */
     public function save(string $key, mixed $value, ?int $version, User $by): array
+    {
+        return $this->put($key, $value, $version, $by, $this->pending->needed());
+    }
+
+    /** @return Outcome */
+    private function put(string $key, mixed $value, ?int $version, User $by, bool $twoPeople): array
     {
         if (! $this->registry->has($key)) {
             return ['key' => $key, 'state' => 'refused', 'message' => (string) __('foundation.error.unregistered_setting')];
@@ -46,7 +58,7 @@ final class SettingsWriter
         }
 
         try {
-            if ($row['high_risk'] && $this->pending->needed() && $row['type'] !== SettingType::EncryptedString->value) {
+            if ($row['high_risk'] && $twoPeople && $row['type'] !== SettingType::EncryptedString->value) {
                 $this->registry->validate($key, $value);
                 if (! $row['editable']) {
                     throw SettingNotEditable::forKey($key, $this->registry->definition($key)['owning_doc']);

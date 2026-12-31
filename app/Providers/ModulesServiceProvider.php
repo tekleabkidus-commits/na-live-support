@@ -15,6 +15,8 @@ use App\Domain\Modules\ModuleCatalog;
 use App\Domain\Notifications\RoleDefaults;
 use App\Domain\Settings\PendingChanges;
 use App\Domain\Settings\SettingsWriter;
+use App\Domain\Settings\Transfer\TransferRefused;
+use App\Domain\Settings\Transfer\Transfers;
 use App\Domain\Settings\WorkspacePlace;
 use App\Domain\Translations\TextHits;
 use App\Models\User;
@@ -69,6 +71,15 @@ final class ModulesServiceProvider extends ServiceProvider
         PendingChanges::applyWith('notification.mandate', static function (array $payload, User $by): array {
             $text = static fn (string $key): string => Scalar::text($payload[$key] ?? '');
             app(RoleDefaults::class)->mandate($text('role'), $text('family'), $text('channel'), ($payload['mandated'] ?? false) === true, $text('reason'), $by);
+
+            return [];
+        });
+        PendingChanges::applyWith('config.import', static function (array $payload, User $by): array {
+            try {
+                app(Transfers::class)->begin(Scalar::text($payload['transfer'] ?? ''), $by);
+            } catch (TransferRefused $refused) {
+                throw new RuntimeException($refused->sentence(), previous: $refused);
+            }
 
             return [];
         });
