@@ -9,9 +9,11 @@
 // the PII toggle carrying its state in words. Draft → publish through the audited
 // door, unchanged.
 import { computed, ref } from 'vue';
+import { useLanguageName } from '../../../Components/Backoffice/backofficeNav';
 import AiSettingsShell from '../../../Components/Ai/AiSettingsShell.vue';
 import { adminCall } from './adminApi';
 
+const languageName = useLanguageName();
 const props = defineProps<{
     t: Record<string, string>;
     published: { id: string; version: number; payload: Record<string, unknown> } | null;
@@ -23,6 +25,7 @@ const props = defineProps<{
         published_at?: string | null;
         published_by_name?: string | null;
     }[];
+    languages: string[];
     // blocked_topics arrives as the domain's SEEDED map (name → pattern) — the names are the platform floor.
     defaults: {
         disclosure: Record<string, string>;
@@ -44,7 +47,7 @@ function fill(template: string | undefined, vars: Record<string, string | number
     for (const [k, v] of Object.entries(vars)) out = out.replaceAll(':' + k, String(v));
     return out;
 }
-const LANGS = ['en', 'am'];
+const LANGS = props.languages;
 const p = props.published?.payload ?? {};
 const seededNames: string[] = Array.isArray(props.defaults.blocked_topics)
     ? props.defaults.blocked_topics
@@ -71,7 +74,7 @@ const rgTemplate = ref<Record<string, string>>(
         ]),
     ),
 );
-const rgLang = ref('am');
+const rgLang = ref(LANGS.includes('am') ? 'am' : (LANGS[0] ?? 'en'));
 const maxAi = ref(Number(p.max_ai_messages ?? 8));
 const profanity = ref(String(p.profanity_policy ?? 'soften'));
 const pii = ref(p.pii_redaction !== false);
@@ -239,7 +242,7 @@ const MAX_AI_KEY = 'max_ai_messages'; // the setting's registry key, shown verba
         <section class="gr-sec" :aria-label="t.disclosure_wording" data-testid="gr-disclosure">
             <div v-for="l in LANGS" :key="l" class="ai-field">
                 <label class="ai-lab" :for="'gr-disclosure-' + l"
-                    >{{ t.disclosure_label }} — {{ t['lang_' + l] ?? l }}</label
+                    >{{ t.disclosure_label }} — {{ languageName(l) }}</label
                 >
                 <input
                     :id="'gr-disclosure-' + l"
@@ -278,14 +281,14 @@ const MAX_AI_KEY = 'max_ai_messages'; // the setting's registry key, shown verba
                     :data-testid="'gr-rg-tab-' + l"
                     @click="rgLang = l"
                 >
-                    {{ t['lang_' + l] ?? l }}
+                    {{ languageName(l) }}
                     <span v-if="rgComplete(l)" class="gr-okb">{{ t.complete }}</span>
                     <span v-else class="gr-gt">{{ t.missing_gates }}</span>
                 </button>
             </div>
             <div v-for="l in LANGS" v-show="rgLang === l" :key="'rg' + l" role="tabpanel">
                 <label class="ai-lab" :for="'gr-rg-' + l"
-                    >{{ t.template_label }} — {{ t['lang_' + l] ?? l }}
+                    >{{ t.template_label }} — {{ languageName(l) }}
                     <span class="gr-tier">({{ t.destructive_tier }})</span></label
                 >
                 <textarea

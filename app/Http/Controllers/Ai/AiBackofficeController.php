@@ -10,6 +10,7 @@ use App\Domain\Ai\Honesty\Disclosure;
 use App\Domain\Ai\KillSwitch\KillSwitches;
 use App\Domain\Ai\Simulation\SimulationEngine;
 use App\Domain\Ai\Simulation\ThresholdPublisher;
+use App\Domain\Translations\Languages;
 use App\Http\Controllers\Controller;
 use App\Jobs\Ai\PersonaPreviewJob;
 use App\Models\User;
@@ -157,8 +158,8 @@ final class AiBackofficeController extends Controller
             't' => __('ai.backoffice'),
             'published' => $this->versionOf('persona'),
             'history' => $this->history('persona'),
-            'disclosure' => ['en' => $this->disclosure->wording('en'), 'am' => $this->disclosure->wording('am')],
-            'languages' => Disclosure::LANGUAGES,
+            'disclosure' => Languages::each(app(Languages::class)->enabled(), $this->disclosure->wording(...)),
+            'languages' => app(Languages::class)->enabled(),
             // F1 (B8-S04 D02/D05, B8-S11 K04): the canned conversations the preview runs, the §14 gate per language, the setup state.
             'dialogs' => $this->personaDialogs(),
             'gates' => $this->languageGates(),
@@ -223,9 +224,10 @@ final class AiBackofficeController extends Controller
             't' => __('ai.backoffice'),
             'published' => $this->versionOf('guardrails'),
             'history' => $this->history('guardrails'),
+            'languages' => app(Languages::class)->enabled(),
             'defaults' => [
-                'disclosure' => ['en' => __('ai.disclosure.sentence', [], 'en'), 'am' => __('ai.disclosure.sentence', [], 'am')],
-                'rg_template' => ['en' => __('ai.rg.template', [], 'en'), 'am' => __('ai.rg.template', [], 'am')],
+                'disclosure' => $this->perLanguage('ai.disclosure.sentence'),
+                'rg_template' => $this->perLanguage('ai.rg.template'),
                 'blocked_topics' => \App\Domain\Ai\Chatbot\BlockedTopics::SEEDED,
             ],
         ]);
@@ -239,11 +241,9 @@ final class AiBackofficeController extends Controller
                 'blocked_topics' => ['required', 'array', 'max:100'],
                 'blocked_topics.*' => ['string', 'max:80'],
                 'disclosure' => ['sometimes', 'array'],
-                'disclosure.en' => ['sometimes', 'nullable', 'string', 'max:300'],
-                'disclosure.am' => ['sometimes', 'nullable', 'string', 'max:300'],
+                'disclosure.*' => ['nullable', 'string', 'max:300'],
                 'rg_template' => ['sometimes', 'array'],
-                'rg_template.en' => ['sometimes', 'nullable', 'string', 'max:2000'],
-                'rg_template.am' => ['sometimes', 'nullable', 'string', 'max:2000'],
+                'rg_template.*' => ['nullable', 'string', 'max:2000'],
                 'max_ai_messages' => ['required', 'integer', 'min:1', 'max:50'],
                 'profanity_policy' => ['required', 'string', 'in:block,soften,allow'],
                 'pii_redaction' => ['required', 'boolean'],
@@ -757,6 +757,17 @@ final class AiBackofficeController extends Controller
         return $out;
     }
 
+    /** @return array<string, string> a shipped text in every language the company works in; empty where nothing is shipped, never the English one (§14) */
+    private function perLanguage(string $key): array
+    {
+        $texts = [];
+        foreach (app(Languages::class)->enabled() as $language) {
+            $texts[$language] = app('translator')->has($key, $language, false) ? (string) __($key, [], $language) : '';
+        }
+
+        return $texts;
+    }
+
     /**
      * B8-S04 D05 / §14: what each launch language is still missing before it may go live (empty = complete).
      *
@@ -766,7 +777,7 @@ final class AiBackofficeController extends Controller
     {
         $gate = app(\App\Domain\Ai\Language\LanguageGate::class);
         $out = [];
-        foreach (Disclosure::LANGUAGES as $language) {
+        foreach (app(Languages::class)->enabled() as $language) {
             $out[$language] = $gate->missingTemplates($language);
         }
 

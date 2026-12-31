@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Domain\Translations\Languages;
+use App\Support\Tenancy\TenantContext;
 use Closure;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
@@ -40,8 +42,8 @@ use Symfony\Component\HttpFoundation\Response;
  * 3. GUESTS GET A COOKIE HOP (step 13, §8's language switcher; owner ruling).
  *    The login card has no principal to read a locale from, so the switcher
  *    writes a plain `locale` cookie the client controls. It is therefore held
- *    to a STRICTER bar than the staff value: exact membership in the launch
- *    set {en, am}, not a shape check — a client-controlled string never
+ *    to a STRICTER bar than the staff value: exact membership in the
+ *    company's languages (the launch pair before a company is known), not a shape check — a client-controlled string never
  *    reaches the translator's file paths on pattern-match alone. A present
  *    cookie that is not exactly a supported locale is ignored and counted,
  *    through the same scrubbed log channel as everything else (SEC-08). An
@@ -52,14 +54,10 @@ final class ApplyUserLocale
 {
     public const LOCALE_COOKIE = 'locale';
 
-    /**
-     * The launch languages (C-08). Operator-side locale expansion is Doc 16's;
-     * widening this list is a code change on purpose — each entry names a lang/
-     * directory that must exist and have passed the AC-06 parity sweep.
-     */
-    private const SUPPORTED_GUEST_LOCALES = ['en', 'am'];
+    /** Before a company is known (the sign-in page), the launch languages (C-08). */
+    private const AT_THE_DOOR = ['en', 'am'];
 
-    public function __construct(private readonly Application $app) {}
+    public function __construct(private readonly Application $app, private readonly TenantContext $context) {}
 
     /**
      * @param  Closure(Request): Response  $next
@@ -73,7 +71,8 @@ final class ApplyUserLocale
         $locale = $request->user('staff')?->locale;
 
         if (is_string($locale) && $locale !== '' && $this->isWellFormed($locale)) {
-            $this->app->setLocale($locale);
+            // A language the company switched off stays in the person's profile and is not used (Doc 16 FR-07).
+            $this->app->setLocale(in_array($locale, $this->offered(), true) ? $locale : $this->companyDefault());
         } elseif (is_string($locale) && $locale !== '') {
             logger()->warning('user locale is malformed and was ignored', [
                 'metric' => 'i18n.invalid_user_locale',
@@ -93,7 +92,7 @@ final class ApplyUserLocale
 
     /**
      * Docblock property 3: the guest cookie hop. Exact-match against the
-     * launch set, never a shape check — see the docblock for why the bar is
+     * offered languages, never a shape check — see the docblock for why the bar is
      * stricter than the staff value's.
      */
     private function applyGuestCookie(Request $request): void
@@ -104,7 +103,7 @@ final class ApplyUserLocale
             return;
         }
 
-        if (in_array($cookie, self::SUPPORTED_GUEST_LOCALES, true)) {
+        if (in_array($cookie, $this->offered(), true)) {
             $this->app->setLocale($cookie);
 
             return;
@@ -114,6 +113,17 @@ final class ApplyUserLocale
             'metric' => 'i18n.invalid_locale_cookie',
             'locale' => mb_substr($cookie, 0, 32),
         ]);
+    }
+
+    /** @return list<string> */
+    private function offered(): array
+    {
+        return $this->context->isBound() ? $this->app->make(Languages::class)->enabled() : self::AT_THE_DOOR;
+    }
+
+    private function companyDefault(): string
+    {
+        return $this->context->isBound() ? $this->app->make(Languages::class)->default() : 'en';
     }
 
     private function isWellFormed(string $locale): bool

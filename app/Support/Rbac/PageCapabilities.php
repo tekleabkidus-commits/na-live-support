@@ -66,6 +66,12 @@ final class PageCapabilities
         'Admin/Sms/OptOuts' => ['sms.optout.manage', 'customers.export'],
         'Admin/Sms/Broadcasts' => ['sms.send', 'sms.templates.view', 'sms.gateways.manage'],
         'Admin/Sms/Settings' => ['settings.view', 'settings.edit'],
+        // Doc 16 §8: the settings Backoffice. Reading is `settings.view`; every control asks for its own key.
+        'Admin/Settings/Group' => ['settings.view', 'settings.edit'],
+        'Admin/Settings/Languages' => ['settings.view', 'languages.manage'],
+        'Admin/Settings/Texts' => ['settings.view', 'languages.manage'],
+        'Admin/Settings/Flags' => ['settings.view', 'features.toggle', 'admin.roles.view'],
+        'Admin/Settings/Stops' => ['features.toggle', 'ai.killswitch', 'settings.edit'],
         'Conversations/DeadLetters' => [
             'tickets.reply',
         ],

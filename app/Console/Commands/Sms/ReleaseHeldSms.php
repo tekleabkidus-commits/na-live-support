@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands\Sms;
 
+use App\Domain\Modules\ModuleGate;
 use App\Domain\Sms\Pipeline\EnqueueSms;
 use App\Domain\Sms\Pipeline\SmsLifecycle;
 use App\Domain\Sms\State\SmsDeliveryState;
@@ -55,7 +56,7 @@ final class ReleaseHeldSms extends Command
                     if ($row === null || $row->state !== 'held') {
                         return 'stale'; // the DB re-check is the authority; a stale member drops
                     }
-                    if ((bool) app(SettingsRepository::class)->get('sms.hold_all_sends')) {
+                    if (app(SettingsRepository::class)->get('sms.hold_all_sends') === true || app(ModuleGate::class)->sendsHeld()) {
                         return 'still_held';
                     }
                     // EC-05: quiet hours RECOMPUTED against the setting AT RELEASE

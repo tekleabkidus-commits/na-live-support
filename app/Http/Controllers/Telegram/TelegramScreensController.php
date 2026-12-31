@@ -224,6 +224,7 @@ final class TelegramScreensController
             'requiredKeys' => $required,
             'templates' => $byLanguage,
             'offeredLanguages' => $offered,
+            'languages' => app(\App\Domain\Translations\Languages::class)->enabled(),
             'commands' => ['start', 'menu', 'status', 'human', 'language'],
             'variables' => ['first_name', 'queue_wait'],
         ]);

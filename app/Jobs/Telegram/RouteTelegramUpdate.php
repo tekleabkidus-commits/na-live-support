@@ -18,6 +18,7 @@ use App\Domain\Telegram\Connections\ConnectionLifecycle;
 use App\Domain\Telegram\Direct\CallbackNonce;
 use App\Domain\Telegram\Direct\DeepLinkResolver;
 use App\Domain\Telegram\Inbound\ContentLine;
+use App\Domain\Telegram\Inbound\WhileSwitchedOff;
 use App\Jobs\Conversations\NormalizeInbound;
 use App\Models\Message;
 use App\Models\TelegramBot;
@@ -110,6 +111,11 @@ final class RouteTelegramUpdate implements ShouldQueue
             'UPDATE telegram_bots SET last_inbound_at = clock_timestamp() WHERE id = ?',
             [$this->botId],
         );
+
+        // Doc 16 FR-12: a module that is off keeps the update until it is on again.
+        if (app(WhileSwitchedOff::class)->parks($this->botId, $update, $this->receivedAt)) {
+            return;
+        }
 
         // business_connection is the lifecycle's input (FR-07…10) — handled
         // BEFORE messages so a same-batch connect is applied first.

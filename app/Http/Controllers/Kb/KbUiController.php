@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Kb;
 use App\Domain\Kb\Categories\CategoryTree;
 use App\Domain\Kb\Editor\Locks;
 use App\Domain\Kb\Sanitizer\PublishSanitizer;
+use App\Domain\Translations\Languages;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Rbac\CapabilityMapProvider;
@@ -243,11 +244,11 @@ final class KbUiController extends Controller
         return $out;
     }
 
-    /** @return list<string> the platform's active languages (Doc 01 FR-10 `ref_languages`, not deprecated) */
+    /** @return list<string> the languages the company works in (Doc 16 FR-07) */
     private function activeLanguages(): array
     {
-        /** @var list<string> $codes */
-        $codes = DB::table('ref_languages')->whereNull('deprecated_at')->orderBy('code')->pluck('code')->all();
+        $codes = app(Languages::class)->enabled();
+        sort($codes);
 
         return $codes;
     }

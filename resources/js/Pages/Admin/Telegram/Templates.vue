@@ -5,18 +5,21 @@
 // the screen says so; /language offers only complete languages, shown as a
 // readiness checklist (E10). <1024px is read-only behind the explicit notice.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useLanguageName } from '../../../Components/Backoffice/backofficeNav';
 
+const languageName = useLanguageName();
 const props = defineProps<{
     bot: { username: string };
     requiredKeys: string[];
     templates: Record<string, Record<string, { body: string; edited: boolean }>>;
     offeredLanguages: string[];
+    languages: string[];
     commands: string[];
     variables: string[];
     t: Record<string, string>;
 }>();
 
-const lang = ref<'en' | 'am'>('en');
+const lang = ref('en');
 const selectedKey = ref(props.requiredKeys[0] ?? 'greeting');
 const publishOpen = ref(false);
 
@@ -49,7 +52,12 @@ const select = (key: string): void => {
     selectedKey.value = key;
     syncEditor();
 };
-const switchLang = (l: 'en' | 'am'): void => {
+// The badge names the open language, or on the English tab the first other one without this message.
+const missingIn = (key: string): string =>
+    lang.value !== 'en'
+        ? lang.value
+        : (props.languages.find((l) => !props.templates[l]?.[key]) ?? 'en');
+const switchLang = (l: string): void => {
     lang.value = l;
     syncEditor();
 };
@@ -82,8 +90,6 @@ const editedCount = computed(
             .flatMap((set) => Object.values(set))
             .filter((x) => x.edited).length,
 );
-
-const languageName = (l: string): string => (l === 'am' ? 'አማርኛ' : 'English');
 </script>
 
 <template>
@@ -145,7 +151,7 @@ const languageName = (l: string): string => (l === 'am' ? 'አማርኛ' : 'Engl
             <!-- language tabs (approved on B6-S04) -->
             <div class="mt-4 flex items-center gap-2" role="tablist">
                 <button
-                    v-for="l in ['en', 'am'] as const"
+                    v-for="l in languages"
                     :key="l"
                     role="tab"
                     type="button"
@@ -229,14 +235,16 @@ const languageName = (l: string): string => (l === 'am' ? 'አማርኛ' : 'Engl
                                         >{{ t.edited_badge }}</span
                                     >
                                     <span
-                                        v-else-if="!templates.am?.[key]"
+                                        v-else-if="!templates[missingIn(key)]?.[key]"
                                         class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
                                         :style="{
                                             background: 'var(--ds-warn-bg)',
                                             color: 'var(--ds-warn-text)',
                                         }"
                                         >{{
-                                            fill(t.missing_badge ?? '', { language: 'አማርኛ' })
+                                            fill(t.missing_badge ?? '', {
+                                                language: languageName(missingIn(key)),
+                                            })
                                         }}</span
                                     >
                                 </span>
@@ -526,7 +534,7 @@ const languageName = (l: string): string => (l === 'am' ? 'አማርኛ' : 'Engl
                     <h2 class="text-sm font-semibold">{{ t.gate_title }}</h2>
                     <ul class="mt-2 space-y-2">
                         <li
-                            v-for="l in ['en', 'am']"
+                            v-for="l in languages"
                             :key="`gate-${l}`"
                             class="flex items-center justify-between rounded-lg border px-3 py-2 text-xs"
                             :style="{ borderColor: 'var(--ds-border)' }"

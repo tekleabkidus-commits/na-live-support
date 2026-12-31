@@ -9,7 +9,9 @@ declare(strict_types=1);
 */
 
 return [
-    'language' => ['en' => 'እንግሊዝኛ', 'am' => 'አማርኛ'],
+    'language' => ['en' => 'እንግሊዝኛ', 'am' => 'አማርኛ', 'om' => 'አፋን ኦሮሞ'],
+    // Each language by its own name, the same in every language: how a person finds theirs in a list.
+    'language_own' => ['en' => 'English', 'am' => 'አማርኛ', 'om' => 'Afaan Oromoo'],
     'country' => [
         'ET' => 'ኢትዮጵያ', 'KE' => 'ኬንያ', 'DJ' => 'ጅቡቲ', 'SO' => 'ሶማሊያ',
         'SS' => 'ደቡብ ሱዳን', 'ER' => 'ኤርትራ', 'GB' => 'ዩናይትድ ኪንግደም',

@@ -26,8 +26,7 @@ defineProps<{
     profile: {
         nameLabel: string;
         languageLabel: string;
-        langEnglish: string;
-        langAmharic: string;
+        languages: { code: string; name: string }[];
         name: string;
         locale: string;
     };

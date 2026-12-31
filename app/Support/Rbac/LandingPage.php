@@ -48,6 +48,8 @@ final class LandingPage
         'ai.backoffice.guardrails',
         'ai.backoffice.providers',
         'ai.backoffice.killswitches',
+        'settings.screens.home',
+        'settings.stops.page',
     ];
 
     public const FALLBACK = 'auth.security.page';

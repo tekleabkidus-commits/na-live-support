@@ -11,6 +11,7 @@ use App\Domain\Conversations\Adapters\OutboundMessage;
 use App\Domain\Conversations\Adapters\SendState;
 use App\Domain\Conversations\Storage\MessageRepository;
 use App\Domain\Customers\Blocking\CustomerSendGuard;
+use App\Domain\Modules\ModuleGate;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Support\Audit\AuditActor;
@@ -82,6 +83,7 @@ final class LaneWorker
         private readonly ChannelHealthTracker $health,
         private readonly CustomerSendGuard $customerGuard,
         private readonly LaneRepair $repair,
+        private readonly ModuleGate $modules,
     ) {}
 
     /**
@@ -97,6 +99,11 @@ final class LaneWorker
     public function processOnce(CarbonImmutable $now, ?Closure $beforeEachLane = null, ?Closure $clock = null): int
     {
         $attempts = 0;
+
+        // B6-S16: "Hold all sends". Every reply stays in its lane, in order, and goes when the hold ends.
+        if ($this->modules->sendsHeld()) {
+            return 0;
+        }
 
         foreach ($this->lanes->activeLanes() as $conversationId) {
             if ($beforeEachLane !== null && ! $beforeEachLane()) {
@@ -165,6 +172,11 @@ final class LaneWorker
             );
             $this->lanes->remove($conversationId, $headId);
 
+            return false;
+        }
+
+        // Doc 16 FR-12: the channel's module is off. What was written before that waits in its lane.
+        if (! $this->modules->channelOn((string) $conversation->channel)) {
             return false;
         }
 

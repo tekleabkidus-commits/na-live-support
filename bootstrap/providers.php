@@ -9,6 +9,7 @@ return [
     App\Providers\EgressServiceProvider::class,
     App\Providers\FortifyServiceProvider::class,
     App\Providers\HorizonServiceProvider::class,
+    App\Providers\ModulesServiceProvider::class,
     App\Providers\TelegramServiceProvider::class,
     App\Providers\TenancyServiceProvider::class,
     App\Providers\KbServiceProvider::class,

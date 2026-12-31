@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Widget;
 
 use App\Domain\Auth\Widget\WidgetVisitor;
+use App\Domain\Translations\Languages;
 use App\Domain\Webchat\Visitor\VisitorConversation;
 use App\Http\Controllers\Controller;
 use App\Support\Problem\ErrorCode;
@@ -57,7 +58,7 @@ final class WidgetTranscriptController extends Controller
         }
         $this->limiter->hit($key, 3600);
 
-        $language = in_array($request->query('language'), ['en', 'am'], true) ? (string) $request->query('language') : 'en';
+        $language = in_array($request->query('language'), app(Languages::class)->forCustomers(), true) ? (string) $request->query('language') : 'en';
         $t = function (string $k, array $vars = []) use ($language): string {
             return $this->frame($language, $k, $vars);
         };

@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Domain\Settings\Consequences;
+use App\Domain\Settings\SettingsCatalog;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Str;
 use Symfony\Component\Yaml\Yaml;
 
 /**
@@ -37,6 +41,9 @@ final class RegistryCheck extends Command
     private const SETTING_TYPES = ['string', 'int', 'bool', 'json', 'encrypted-string'];
 
     private const CHANNELS = ['in_app', 'email', 'sms', 'telegram'];
+
+    /** The shipped pair: a text that is missing in one of them is a missing text (C-08). */
+    private const LANGUAGES = ['en', 'am'];
 
     private const LAYERS = ['platform', 'tenant', 'user'];
 
@@ -265,7 +272,47 @@ final class RegistryCheck extends Command
             if (! is_bool($entry['tenant_editable'])) {
                 $this->errors[] = sprintf('%s: tenant_editable must be a bool', $ref);
             }
+            if (is_string($key)) {
+                $this->checkSettingPage($key, $entry['ui'] ?? [], $ref);
+            }
             $this->checkOwningDoc($entry['owning_doc'], $ref);
+        }
+    }
+
+    /** Doc 16 FR-08/T-04: a key arrives on the settings page with its words, and its `ui` means something there. */
+    private function checkSettingPage(string $key, mixed $ui, string $ref): void
+    {
+        foreach (self::LANGUAGES as $language) {
+            foreach (['label', 'help'] as $line) {
+                if (! Lang::hasForLocale("setting.{$key}.{$line}", $language)) {
+                    $this->errors[] = sprintf('%s: lang/%s/setting.php has no "%s.%s" — the settings page needs it (Doc 16 FR-08)', $ref, $language, $key, $line);
+                }
+            }
+        }
+        if (! is_array($ui)) {
+            $this->errors[] = sprintf('%s: ui must be an array', $ref);
+
+            return;
+        }
+        $shapes = ['group' => 'string', 'order' => 'integer', 'control' => 'string', 'unit' => 'string', 'floor' => 'string', 'high_risk' => 'boolean', 'typed' => 'string', 'consequence' => 'string', 'note' => 'string', 'added' => 'string'];
+        foreach ($ui as $field => $value) {
+            if (! isset($shapes[$field]) || gettype($value) !== $shapes[$field]) {
+                $this->errors[] = sprintf('%s: ui.%s is not a field of the settings page, or has the wrong type', $ref, (string) $field);
+            }
+        }
+        if (isset($ui['group']) && ! in_array($ui['group'], SettingsCatalog::REGISTRY_GROUPS, true)) {
+            $this->errors[] = sprintf('%s: ui.group must be one of %s', $ref, implode('|', SettingsCatalog::REGISTRY_GROUPS));
+        }
+        if (isset($ui['floor']) && ! in_array($ui['floor'], ['min', 'max'], true)) {
+            $this->errors[] = sprintf('%s: ui.floor must be min or max', $ref);
+        }
+        if (is_string($ui['consequence'] ?? null) && ! method_exists(Consequences::class, Str::camel($ui['consequence']))) {
+            $this->errors[] = sprintf('%s: ui.consequence "%s" is not a method of Consequences', $ref, $ui['consequence']);
+        }
+        foreach (['unit' => 'settings.unit.', 'note' => 'settings.note.'] as $field => $prefix) {
+            if (is_string($ui[$field] ?? null) && ! Lang::hasForLocale($prefix.$ui[$field], 'en')) {
+                $this->errors[] = sprintf('%s: ui.%s "%s" has no text', $ref, $field, $ui[$field]);
+            }
         }
     }
 
@@ -333,6 +380,8 @@ final class RegistryCheck extends Command
     private function checkFeatures(string $path): void
     {
         $seen = [];
+        $all = $this->loadPhpRegistry($path, 'features');
+        $modules = array_column(array_filter($all, static fn (array $e): bool => ($e['kind'] ?? null) === 'module'), 'key');
         foreach ($this->loadPhpRegistry($path, 'features') as $i => $entry) {
             $ref = sprintf('features[%d]', $i);
             if (! $this->requireFields($entry, ['key', 'label_i18n_key', 'default', 'tenant_toggleable', 'owning_doc'], $ref)) {
@@ -356,6 +405,62 @@ final class RegistryCheck extends Command
                 $this->errors[] = sprintf('%s: tenant_toggleable must be a bool', $ref);
             }
             $this->checkOwningDoc($entry['owning_doc'], $ref);
+            $this->checkSwitchBoard($entry, $modules, $all, $ref);
+        }
+    }
+
+    /**
+     * Doc 16 FR-11/FR-12: the fields of the switch board. A dependency names a module that exists
+     * and never leads back to itself, a parked consumer is a class that exists.
+     *
+     * @param  array<string, mixed>  $entry
+     * @param  array<int|string, mixed>  $modules
+     * @param  list<array<string, mixed>>  $all
+     */
+    private function checkSwitchBoard(array $entry, array $modules, array $all, string $ref): void
+    {
+        if (isset($entry['kind']) && ! in_array($entry['kind'], ['module', 'part', 'stop'], true)) {
+            $this->errors[] = sprintf('%s: kind must be module, part or stop', $ref);
+        }
+        if (isset($entry['module']) && ! in_array($entry['module'], $modules, true)) {
+            $this->errors[] = sprintf('%s: module %s is not a registered module', $ref, var_export($entry['module'], true));
+        }
+        foreach (['requires', 'routes', 'parks'] as $field) {
+            if (isset($entry[$field]) && (! is_array($entry[$field]) || ! array_is_list($entry[$field]) || array_filter($entry[$field], 'is_string') !== $entry[$field])) {
+                $this->errors[] = sprintf('%s: %s must be a list of strings', $ref, $field);
+
+                return;
+            }
+        }
+        /** @var list<string> $requires */
+        $requires = $entry['requires'] ?? [];
+        foreach ($requires as $needed) {
+            if (! in_array($needed, $modules, true)) {
+                $this->errors[] = sprintf('%s: requires "%s", which is not a registered module', $ref, $needed);
+            }
+        }
+        /** @var list<string> $parks */
+        $parks = $entry['parks'] ?? [];
+        foreach ($parks as $class) {
+            if (! class_exists($class)) {
+                $this->errors[] = sprintf('%s: parks names "%s", which does not exist', $ref, $class);
+            }
+        }
+        $needs = array_column($all, null, 'key');
+        $look = $requires;
+        $met = [];
+        while ($look !== []) {
+            $key = array_shift($look);
+            if ($key === $entry['key']) {
+                $this->errors[] = sprintf('%s: its dependencies lead back to itself', $ref);
+
+                return;
+            }
+            if (! in_array($key, $met, true)) {
+                $met[] = $key;
+                $more = $needs[$key]['requires'] ?? [];
+                $look = [...$look, ...(is_array($more) ? array_filter($more, 'is_string') : [])];
+            }
         }
     }
 

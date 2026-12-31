@@ -9,6 +9,7 @@ use App\Domain\Auth\Password\InvitationIssuer;
 use App\Domain\Auth\Password\PasswordChangeOrigin;
 use App\Domain\Auth\Password\PasswordChanger;
 use App\Domain\Auth\Password\TokenPurpose;
+use App\Domain\Translations\Languages;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Problem\ErrorCode;
@@ -77,14 +78,15 @@ final class InvitationController extends Controller
         // §8 (step 13): the screen doubles as profile completion, so the form
         // prefills what the admin already entered — completion, not a blank
         // slate. Read within the token's tenant like everything else here.
-        $prefill = $this->withinTenant($redemption->tenantId, function () use ($redemption): array {
+        $languages = $this->languagesOf($redemption->tenantId);
+        $prefill = $this->withinTenant($redemption->tenantId, function () use ($redemption, $languages): array {
             $user = User::query()->find($redemption->userId);
             $locale = $user?->getAttribute('locale');
 
             return [
                 'minLength' => $this->minLength(),
                 'name' => is_string($user?->getAttribute('name')) ? $user->getAttribute('name') : '',
-                'locale' => in_array($locale, ['en', 'am'], true) ? $locale : 'en',
+                'locale' => in_array($locale, $languages, true) ? $locale : 'en',
             ];
         }, $this->context);
 
@@ -114,12 +116,17 @@ final class InvitationController extends Controller
             'profile' => [
                 'nameLabel' => __('auth.password.name_label'),
                 'languageLabel' => __('auth.login.language_label'),
-                'langEnglish' => __('auth.login.lang_english'),
-                'langAmharic' => __('auth.login.lang_amharic'),
+                'languages' => array_map(static fn (string $code): array => ['code' => $code, 'name' => (string) __('ref.language_own.'.$code)], $languages),
                 'name' => $prefill['name'],
                 'locale' => $prefill['locale'],
             ],
         ]);
+    }
+
+    /** @return list<string> */
+    private function languagesOf(string $tenantId): array
+    {
+        return $this->withinTenant($tenantId, static fn (): array => app(Languages::class)->enabled(), $this->context);
     }
 
     /**
@@ -148,12 +155,12 @@ final class InvitationController extends Controller
 
         // §8 (step 13): the profile-completion half. Both optional; both
         // refused loudly when malformed rather than silently rewritten. The
-        // locale bar matches ApplyUserLocale's guest hop exactly — en|am, an
-        // exact set, because this value feeds the same translator.
+        // locale bar matches ApplyUserLocale's guest hop exactly: the languages the
+        // company works in, an exact set, because this value feeds the same translator.
         $name = trim($request->string('name')->toString());
         $locale = $request->string('locale')->toString();
 
-        if ($locale !== '' && ! in_array($locale, ['en', 'am'], true)) {
+        if ($locale !== '' && ! in_array($locale, $this->languagesOf($redemption->tenantId), true)) {
             return ProblemDetails::response(
                 code: ErrorCode::ValidationFailed,
                 status: 422,

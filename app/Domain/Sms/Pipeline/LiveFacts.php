@@ -119,7 +119,7 @@ final class LiveFacts
     {
         return new ModuleFacts(
             Feature::active('sms.enabled'),
-            (bool) $this->settings->get('sms.hold_all_sends'),
+            $this->settings->get('sms.hold_all_sends') === true || $this->settings->get('messaging.hold_all_sends') === true,
             $this->gateways->exists(),
         );
     }

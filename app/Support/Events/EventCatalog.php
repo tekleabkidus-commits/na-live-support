@@ -73,8 +73,8 @@ final class EventCatalog
         ],
         'tenant.quota_threshold_reached' => [
             'schema_version' => 1,
-            'payload' => ['tenant_id', 'quota', 'threshold_percent'],
-            'producers' => ['Doc01/QuotaManager'],
+            'payload' => ['tenant_id', 'quota', 'threshold_percent', 'window'],
+            'producers' => ['Doc16/QuotaThresholds'],
             'consumers' => ['Doc16/Backoffice', 'Doc18/Alerting'],
             'description' => 'A tenant crossed a quota warning threshold (NFR-06: alert at 80%).',
         ],
@@ -1426,6 +1426,49 @@ final class EventCatalog
             'producers' => ['Doc14/Sms'],
             'consumers' => ['Doc14/Sms', 'Doc17/Audit'],
             'description' => 'Doc 14 / C-07: the routing table changed — the in-memory prefix trie\'s documented invalidation event (SCHEMA AMENDMENT 8 item 4). NOT an FR-20 event; feeds no report.',
+        ],
+        // ── Doc 16 ──────────────────────────────────────────────────────────────
+        'features.toggled' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'feature_key', 'is_on', 'cascade_from', 'actor_id'],
+            'producers' => ['Doc16/ModuleSwitches'],
+            'consumers' => ['Doc01/FlagCache', 'Doc17/Audit'],
+            'description' => 'A module switch moved (Doc 16 FR-12); `cascade_from` names the switch that took it along.',
+        ],
+        'branding.published' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'version', 'kind', 'actor_id'],
+            'producers' => ['Doc16/ThemePublisher'],
+            'consumers' => ['Doc13/WidgetConfig', 'Doc17/Audit'],
+            'description' => 'A theme version became the company\'s look (Doc 16 FR-03); a rollback is a publish too.',
+        ],
+        'branding.sender_state_changed' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'domain', 'old_state', 'new_state'],
+            'producers' => ['Doc16/SenderDomains'],
+            'consumers' => ['Doc16/Notifications', 'Doc17/Audit'],
+            'description' => 'The records of a sender domain were seen, or stopped being seen (Doc 16 EC-11).',
+        ],
+        'languages.changed' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'language_code', 'is_enabled', 'is_customer_enabled'],
+            'producers' => ['Doc16/LanguageAdmin'],
+            'consumers' => ['Doc10/TranslationState', 'Doc13/WidgetConfig', 'Doc17/Audit'],
+            'description' => 'A language was switched on or off, for the team or for customers (Doc 16 FR-07).',
+        ],
+        'translations.changed' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'language_code', 'keys_changed'],
+            'producers' => ['Doc16/TranslationOverrides'],
+            'consumers' => ['Doc13/WidgetConfig', 'Doc17/Audit'],
+            'description' => 'Texts were changed or put back; the number only, never a text (SEC-07).',
+        ],
+        'config.imported' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'transfer_id', 'applied', 'failed'],
+            'producers' => ['Doc16/ConfigImport'],
+            'consumers' => ['Doc17/Audit'],
+            'description' => 'A configuration file was applied (Doc 16 FR-13).',
         ],
     ];
 

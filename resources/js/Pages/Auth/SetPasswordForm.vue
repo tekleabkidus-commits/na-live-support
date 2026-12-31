@@ -42,8 +42,7 @@ const props = defineProps<{
     profile?: {
         nameLabel: string;
         languageLabel: string;
-        langEnglish: string;
-        langAmharic: string;
+        languages: { code: string; name: string }[];
         name: string;
         locale: string;
     };
@@ -171,8 +170,9 @@ async function submit(): Promise<void> {
                         data-testid="profile-locale"
                         class="mt-1 w-full rounded border border-gray-300 p-3"
                     >
-                        <option value="en">{{ profile.langEnglish }}</option>
-                        <option value="am">{{ profile.langAmharic }}</option>
+                        <option v-for="l in profile.languages" :key="l.code" :value="l.code">
+                            {{ l.name }}
+                        </option>
                     </select>
                 </div>
             </template>

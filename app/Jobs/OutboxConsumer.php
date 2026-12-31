@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Jobs\Middleware\HoldWhileModuleIsOff;
 use App\Support\Tenancy\TenantAware;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -23,7 +24,9 @@ use Illuminate\Foundation\Queue\Queueable;
  */
 abstract class OutboxConsumer implements ShouldQueue
 {
-    use Queueable, TenantAware;
+    use Queueable, TenantAware {
+        TenantAware::middleware as private tenantMiddleware;
+    }
 
     /** The FS-05 posture messaging established: three attempts, then dead-letter. */
     public int $tries = 3;
@@ -33,6 +36,17 @@ abstract class OutboxConsumer implements ShouldQueue
         $this->captureTenant();
         $this->onQueue($this->queueFamily());
         $this->delay($this->delaySeconds());
+    }
+
+    /**
+     * Doc 16 FR-12: after the company is bound, and before the work, the consumer's module is
+     * asked. Off means the event waits (EC-06); this job is then done.
+     *
+     * @return list<object>
+     */
+    public function middleware(): array
+    {
+        return [...$this->tenantMiddleware(), new HoldWhileModuleIsOff];
     }
 
     /** The Horizon family this consumer runs on (Doc 01's per-family supervisors). */

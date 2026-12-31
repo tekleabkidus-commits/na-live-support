@@ -197,6 +197,14 @@ enum ErrorCode: string
     /** Doc 05 FR-01/FR-03/FR-04: Telegram refused or did not answer an admin action. Safe to retry. */
     case TelegramUnavailable = 'telegram_unavailable';
 
+    // ── Doc 16: the module switches (FR-12) and the change that did not go through ──
+    /** The module this request belongs to is switched off for this company; `feature` names it. */
+    case FeatureDisabled = 'feature_disabled';
+    /** A flip, publish or import refused by its own rule; `refusal_code` carries which. */
+    case ConfigurationRefused = 'configuration_refused';
+    /** FS-03: the switches cannot be written now. Nothing changed; safe to retry. */
+    case SwitchesUnavailable = 'switches_unavailable';
+
     /**
      * The i18n key for this code's human-readable title (C-08/N-03).
      *

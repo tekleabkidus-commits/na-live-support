@@ -6,6 +6,7 @@ namespace App\Domain\Ai\KillSwitch;
 
 use App\Domain\Ai\Config\ConfigVersions;
 use App\Domain\Ai\Pipeline\ChatbotEnablement;
+use App\Support\Flags\FeatureRegistry;
 
 /**
  * The FR-07 enablement seam's real implementation (step 8): a surface is
@@ -24,10 +25,17 @@ final class SwitchesAndFlags implements ChatbotEnablement
     public function __construct(
         private readonly ConfigVersions $configs,
         private readonly KillSwitches $switches,
+        private readonly FeatureRegistry $flags,
     ) {}
 
     public function enabledFor(string $surface, string $channel, ?string $endpointRef): bool
     {
+        // Doc 16 FR-12: the module switch stands in front of the finer ones.
+        $module = 'ai_'.$surface.'.enabled';
+        if ($this->flags->isRegistered($module) && ! $this->flags->active($module)) {
+            return false;
+        }
+
         if ($this->switches->isOff($surface, $channel, $endpointRef)) {
             return false;
         }

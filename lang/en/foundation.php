@@ -41,6 +41,11 @@ return [
         'kb_category_has_articles' => 'The category still holds articles',
         'routing_refused' => 'The routing operation was refused',
         'telegram_unavailable' => 'Telegram did not accept the request',
+        // Doc 16 FR-12, FS-03
+        'feature_disabled' => 'This part is switched off',
+        'feature_disabled_detail' => ':module is switched off for this workspace. Nothing was deleted; it works again when it is switched on.',
+        'configuration_refused' => 'The change was not made',
+        'switches_unavailable' => 'The switches cannot be changed now',
         'mail_unavailable' => 'The email could not be sent',
         // Titles for the RFC 9457 `code` enum (T-07). Short, human, and safe to
         // translate — clients branch on `code`, never on these.

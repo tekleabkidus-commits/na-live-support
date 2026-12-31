@@ -42,6 +42,11 @@ return [
         'kb_category_has_articles' => 'ምድቡ አሁንም ጽሑፎችን ይዟል',
         'routing_refused' => 'የመስመር አሠራሩ ተከልክሏል',
         'telegram_unavailable' => 'ቴሌግራም ጥያቄውን አልተቀበለም',
+        // Doc 16 FR-12, FS-03
+        'feature_disabled' => 'ይህ ክፍል ጠፍቷል',
+        'feature_disabled_detail' => ':module ለዚህ የሥራ ቦታ ጠፍቷል። ምንም አልተሰረዘም፤ ሲበራ እንደገና ይሠራል።',
+        'configuration_refused' => 'ለውጡ አልተደረገም',
+        'switches_unavailable' => 'ማብሪያዎቹን አሁን መቀየር አይቻልም',
         'mail_unavailable' => 'ኢሜይሉን መላክ አልተቻለም',
         'quota_exceeded' => 'የአጠቃቀም ገደብ ተደርሷል',
         'tenant_state_forbidden' => 'ለዚህ የሥራ ቦታ አይገኝም',

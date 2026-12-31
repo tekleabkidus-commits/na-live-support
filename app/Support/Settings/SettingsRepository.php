@@ -119,6 +119,26 @@ final class SettingsRepository
         self::$writeGuards[$key] = $guard;
     }
 
+    /** @var array<string, callable(mixed, mixed, ?string): void> */
+    private static array $writeEffects = [];
+
+    /**
+     * Something that must change TOGETHER with a setting, in the same transaction: the effect
+     * gets the old value, the new one and the person. It either happens with the write or the
+     * write does not happen (first use: Doc 12 EC-10, schedules follow the timezone).
+     */
+    public static function registerWriteEffect(string $key, callable $effect): void
+    {
+        self::$writeEffects[$key] = $effect;
+    }
+
+    private static function runEffect(string $key, mixed $old, mixed $new, ?string $actorId): void
+    {
+        if (isset(self::$writeEffects[$key]) && $old !== $new) {
+            (self::$writeEffects[$key])($old, $new, $actorId);
+        }
+    }
+
     public static function flushWriteGuards(): void
     {
         self::$writeGuards = [];
@@ -284,6 +304,7 @@ final class SettingsRepository
                 name: 'tenant.setting_changed',
                 payload: ['tenant_id' => $tenantId, 'key' => $key],
             );
+            self::runEffect($key, $oldValue, $value, $actorId);
         });
     }
 
@@ -336,6 +357,7 @@ final class SettingsRepository
                 name: 'tenant.setting_changed',
                 payload: ['tenant_id' => $tenantId, 'key' => $key],
             );
+            self::runEffect($key, $oldValue, $definition['default'], $actorId);
         });
 
         $this->cache->forget($tenantId);

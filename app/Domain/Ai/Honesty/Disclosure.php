@@ -29,8 +29,6 @@ use InvalidArgumentException;
  */
 final class Disclosure
 {
-    public const LANGUAGES = ['en', 'am'];
-
     public function __construct(private readonly ConfigVersions $configs) {}
 
     public function wording(string $language): string

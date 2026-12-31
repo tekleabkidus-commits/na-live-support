@@ -9,6 +9,7 @@ use App\Domain\Conversations\Adapters\AdapterRegistry;
 use App\Domain\Routing\Estimator\Estimator;
 use App\Domain\Routing\Hours\HoursContract;
 use App\Domain\Routing\Intake\TenantDefaultDepartment;
+use App\Domain\Translations\Languages;
 use App\Domain\Webchat\Config\WidgetConfigReader;
 use App\Domain\Webchat\Realtime\WebchatPusher;
 use App\Domain\Webchat\Visitor\VisitorConversation;
@@ -112,7 +113,7 @@ final class WidgetConfigController
                 'timezone' => $this->hours->timezone(),
             ],
             'language' => $language,
-            'languages' => $this->offeredLanguages($config),
+            'languages' => app(Languages::class)->forCustomers(),
             'strings' => $this->strings($language),
             'settings' => [
                 'agent_identity' => $this->settings->get('widget.agent_identity'),
@@ -205,14 +206,14 @@ final class WidgetConfigController
     /**
      * §14: explicit visitor choice (the client sends ?language= from its persisted
      * choice or setLanguage()) → Accept-Language → the widget default → tenant
-     * default → en. A language cannot be OFFERED incomplete (the completeness
-     * gate is the Designer's; here an unoffered language falls through).
+     * default → en. Only the languages the company offers to customers count
+     * (Doc 16 FR-07; each passed the completeness check when it was offered).
      *
      * @param  array<string, mixed>  $config
      */
     private function resolveLanguage(Request $request, array $config): string
     {
-        $offered = $this->offeredLanguages($config);
+        $offered = app(Languages::class)->forCustomers();
         $candidates = [];
         $explicit = $request->query('language');
         if (is_string($explicit) && preg_match('/^[a-z]{2,8}$/', $explicit) === 1) {
@@ -236,15 +237,6 @@ final class WidgetConfigController
         }
 
         return 'en';
-    }
-
-    /**
-     * @param  array<string, mixed>  $config
-     * @return list<string>
-     */
-    private function offeredLanguages(array $config): array
-    {
-        return ['en', 'am']; // the platform's shipped pair (C-08); operator content gates per language at the Designer
     }
 
     /** @return array<string, mixed> the widget.* namespace for one language, keys intact (N-03) — shared with the Designer's preview */
