@@ -152,5 +152,8 @@ Schedule::command('conversations:ticketless-sweep')->everyMinute()->withoutOverl
 // rows, not a poll of a queue. Two runs at once send one job too many; the pipeline lets only one work.
 Schedule::command('conversations:media-sweep')->everyMinute()->withoutOverlapping(5);
 
+// ADR 0083: files that were added to a reply and never sent go after seven days, with their object in the store.
+Schedule::command('conversations:reply-files-sweep')->hourly()->withoutOverlapping(30);
+
 // ADR 0026: the scheduler's sign of life for `ops:doctor` (it runs on another machine there).
 Schedule::call(static fn () => App\Support\Operations\Heartbeat::beat(App\Support\Operations\Heartbeat::SCHEDULER))->everyMinute()->name('platform:heartbeat');
