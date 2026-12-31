@@ -293,3 +293,30 @@ test('FR-15: two replies that will both go keep their order, also when something
     'its entry stands behind' => ['in the lane, behind', true],
     'a person sent both again' => ['sent again by a person', true],
 ]);
+
+test('FR-15: an older reply that came in front holds the chat for ten minutes at most', function () {
+    [$adapter, $repo] = laneFixture();
+    $conversation = laneConversation($repo, 'chat-ten');
+    $start = CarbonImmutable::now('UTC');
+    $older = laneCompose($conversation, 'older');
+    laneCompose($conversation, 'newer');
+    app(OutboundLanes::class)->remove($conversation->identifier(), $older->identifier());
+    foreach (range(1, 5) as $try) {
+        $adapter->scriptResult(SendResult::failed(new AdapterError(DeliveryFailureReason::NetworkError)));
+    }
+
+    $at = [];
+    for ($second = 0; $second <= 700; $second += 10) {
+        $before = count($adapter->sent);
+        app(LaneWorker::class)->processOnce($start->addSeconds($second));
+        foreach (array_slice(laneSentBodies($adapter), $before) as $body) {
+            $at[$body][] = $second;
+        }
+    }
+
+    expect($at['newer'])->toHaveCount(1)
+        ->and($at['newer'][0])->toBeGreaterThan(600)->toBeLessThanOrEqual(630)
+        // The channel is back with that send, so the one that waited goes right behind it (FS-01), once.
+        ->and(array_slice(laneSentBodies($adapter), -2))->toBe(['newer', 'older'])
+        ->and($older->refresh()->delivery_state)->toBe('sent');
+});
