@@ -19,9 +19,9 @@ use Illuminate\Support\Facades\DB;
  * successful assignment finds it assigned → no-op, no second record). Runs on the
  * `automation` family (ADR 0007's precedent).
  *
- * A transfer that is carried out late, after a newer one, does nothing: the newer one has an event of
- * its own (TransferTicket is the only writer of the department). Two events of one ticket never run at the
- * same moment, so the older one cannot place the ticket after the newer one did.
+ * A transfer that is carried out late, after a transfer to another department, does nothing: the newer one has an
+ * event of its own (TransferTicket is the only writer of the department). Inside one department the ticket stays where
+ * something newer than this event put it. Two events of one ticket never run at the same moment.
  */
 final class TicketTransferredRouter extends OutboxConsumer
 {
@@ -66,13 +66,43 @@ final class TicketTransferredRouter extends OutboxConsumer
         // transfer, or with it. It is offered to that queue's team and stays, whatever department it carries.
         $queueId = $ticket->getAttribute('queue_id');
         $rgDepartmentId = DB::table('queues')->where('id', $queueId)->where('is_rg', true)->whereNull('deleted_at')->value('department_id');
-        // Else only a queue that the transfer itself named is kept, while the ticket still lies there. Without one
-        // the order of FR-08 decides (the ticket's tag, then the default queue), also inside the same department.
+        // Else the queue where the ticket lies is kept when the transfer itself named it, or something newer did. Without
+        // that the order of FR-08 decides (the ticket's tag, then the default queue), also inside the same department.
         $named = $payload['named_queue_id'] ?? null;
-        $kept = is_string($rgDepartmentId) || (is_string($named) && strtolower($named) === $queueId);
+        $kept = is_string($rgDepartmentId) || (is_string($named) && strtolower($named) === $queueId)
+            || (is_string($queueId) && $this->chosenSince($ticket->identifier(), $queueId));
         $pipeline->route($ticket, 'transferred', [
             'explicit_department_id' => is_string($rgDepartmentId) ? $rgDepartmentId : $ticket->department_id,
             'explicit_queue_id' => $kept && is_string($queueId) ? $queueId : null,
         ]);
+    }
+
+    /**
+     * Did something newer than this event choose the queue where the ticket lies? Either it was placed there (every
+     * placement writes ticket.waiting), or it lay there already and was named again: by a transfer, or by a rule's
+     * "assign", which leaves only a routing record then. An event is in the outbox until the relay was there.
+     *
+     * "Newer" is the order of the events' own ids (UUIDv7, C-11). A change of the ticket's row is announced while the row
+     * is held, so for one ticket that is the order of the changes. What this transfer did itself is older than its event.
+     * Only what is newer than the event is read, so the cost does not grow with the company's history.
+     */
+    private function chosenSince(string $ticketId, string $queueId): bool
+    {
+        /** @var object{chosen: bool} $row */
+        $row = DB::selectOne(<<<'SQL'
+            SELECT EXISTS (
+                SELECT 1 FROM (SELECT id, name, payload FROM events
+                               UNION ALL
+                               SELECT event_id, name, payload FROM outbox WHERE relayed_at IS NULL) e
+                 WHERE e.id > ? AND lower(e.payload->>'ticket_id') = ?
+                   AND ((e.name = 'ticket.waiting' AND lower(e.payload->>'queue') = ?)
+                        OR (e.name = 'ticket.transferred' AND lower(e.payload->>'named_queue_id') = ?))
+            ) OR EXISTS (
+                SELECT 1 FROM routing_decisions d
+                 WHERE d.ticket_id = ? AND d.id > ? AND d.queue_id = ? AND d.trigger = 'automation'
+            ) AS chosen
+            SQL, [$this->eventId, $ticketId, $queueId, $queueId, $ticketId, $this->eventId, $queueId]);
+
+        return $row->chosen;
     }
 }

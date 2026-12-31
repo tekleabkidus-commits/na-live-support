@@ -22,6 +22,7 @@ use App\Domain\Tickets\Transitions\TicketTransitionService;
 use App\Domain\Tickets\Transitions\TransitionContext;
 use App\Jobs\Routing\RescueConsumer;
 use App\Jobs\Routing\TicketTransferredRouter;
+use App\Models\Tenant;
 use App\Models\Ticket;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -230,6 +231,100 @@ it('the queue that the delete wizard chose is kept', function (): void {
     secondTryRuns(new TicketTransferredRouter(relayOutboxRow('ticket.transferred')));
 
     expect(lateQueueOf($scene))->toBe($target);
+});
+
+/** Runs a rule's actions as the engine does, one after the other; the events they write wait. @return TicketTransferredRouter the first transfer's event */
+function lateRule(array $scene, array ...$actions): TicketTransferredRouter
+{
+    $ran = array_column(runChain(automationActionScene(Tenant::query()->findOrFail($scene['tenantId']), $scene['ticket'], $actions), $actions), 'outcome');
+    expect($ran)->toBe(array_fill(0, count($actions), 'ok'), 'fixture failed: an action was refused');
+
+    return new TicketTransferredRouter(relayOutboxRow('ticket.transferred'));
+}
+
+it('a rule that transfers and assigns to a queue of that department: the ticket stays in the queue, also when the rule runs again', function (): void {
+    $scene = lateRoutingScene();
+    secondTryRuns(lateTransfer($scene, $scene['general']));
+    $chosen = lateSecondQueue($scene, $scene['general']);
+    foreach (['the first time', 'again: it lies there already', 'and again'] as $time) {
+        $transfer = lateRule($scene, ['type' => 'transfer_department', 'department_id' => $scene['general']], ['type' => 'assign', 'queue_id' => $chosen]);
+        expect(lateQueueOf($scene))->toBe($chosen, 'fixture failed: '.$time);
+        secondTryRuns($transfer);
+        secondTryRuns($transfer);   // the same event twice changes nothing
+
+        expect(lateQueueOf($scene))->toBe($chosen, $time);
+    }
+});
+
+it('a queue that a rule chose before the transfer is not kept: the order of Doc 11 FR-08 decides', function (): void {
+    $scene = lateRoutingScene();
+    $chosen = lateSecondQueue($scene, $scene['general']);
+    $rule = lateRule($scene, ['type' => 'transfer_department', 'department_id' => $scene['general']], ['type' => 'assign', 'queue_id' => $chosen]);
+    secondTryRuns($rule);
+    expect(lateQueueOf($scene))->toBe($chosen, 'fixture failed');
+    secondTryRuns(lateTransfer($scene, $scene['general']));
+
+    expect(lateQueueOf($scene))->toBe(lateDefaultQueue($scene['general']));
+});
+
+it('two rules transfer to one department, the second one names the queue: the ticket stays in it, in whatever order the events come', function (bool $liesThere, bool $newerFirst): void {
+    $scene = lateRoutingScene();
+    secondTryRuns(lateTransfer($scene, $scene['general']));
+    $named = lateSecondQueue($scene, $scene['general']);
+    if ($liesThere) {
+        app(PlaceInQueue::class)->place($scene['ticket']->fresh(), $named, null, 'fixture', Move::RoutingRun);
+    }
+    $events = [
+        lateRule($scene, ['type' => 'transfer_department', 'department_id' => $scene['general']]),
+        lateRule($scene, ['type' => 'transfer_department', 'department_id' => $scene['general'], 'queue_id' => $named]),
+    ];
+    foreach ($newerFirst ? array_reverse($events) : $events as $event) {
+        secondTryRuns($event);
+    }
+
+    expect(lateQueueOf($scene))->toBe($named);
+})->with(['it is moved there' => false, 'it lies there already' => true])->with(['in order' => false, 'the newer one first' => true]);
+
+it('a transfer that names no queue comes after one that named it: the order of Doc 11 FR-08 decides, in whatever order the events come', function (bool $newerFirst): void {
+    $scene = lateRoutingScene();
+    $named = lateSecondQueue($scene, $scene['general']);
+    app(TransferTicket::class)->transfer($scene['ticket']->fresh(), $scene['general'], $scene['admin'], $named);
+    $events = [new TicketTransferredRouter(relayOutboxRow('ticket.transferred')), lateTransfer($scene, $scene['general'])];
+    foreach ($newerFirst ? array_reverse($events) : $events as $event) {
+        secondTryRuns($event);
+    }
+
+    expect(lateQueueOf($scene))->toBe(lateDefaultQueue($scene['general']));
+})->with(['in order' => false, 'the newer one first' => true]);
+
+it('the delete wizard moves the ticket inside its department right after a transfer: the ticket stays where the wizard put it', function (bool $relayed): void {
+    $scene = lateRoutingScene();
+    $gone = lateSecondQueue($scene, $scene['general']);
+    app(PlaceInQueue::class)->place($scene['ticket']->fresh(), $gone, null, 'fixture', Move::RoutingRun);
+    $transfer = lateTransfer($scene, $scene['general']);
+    $target = app(QueueWriter::class)->create($scene['general'], 'Fixture third queue', $scene['admin']->identifier());
+    $references = app(ReferenceInventory::class);
+    app(DeleteQueueWizard::class)->execute($gone, ['target_queue_id' => $target], $references->confirmationFor($references->ticketsOfQueue($gone)), $scene['admin']);
+    expect(lateQueueOf($scene))->toBe($target, 'fixture failed: the wizard did not move the ticket');
+    if ($relayed) {
+        expect(DB::table('outbox')->where('event_id', relayOutboxRow('ticket.waiting'))->update(['relayed_at' => DB::raw('clock_timestamp()')]))->toBe(1);
+    }
+    secondTryRuns($transfer);
+
+    expect(lateQueueOf($scene))->toBe($target);
+})->with(['the wizard\'s event waits in the outbox' => false, 'the relay was there already' => true]);
+
+it('a rule that adds a tag and transfers inside the department: the ticket goes to the tag\'s queue, and a second try finds its own placement and changes nothing', function (): void {
+    $scene = lateRoutingScene();
+    secondTryRuns(lateTransfer($scene, $scene['general']));
+    $tagged = app(QueueWriter::class)->create($scene['general'], 'Fixture tagged', $scene['admin']->identifier());
+    app(QueueWriter::class)->update($tagged, ['routing_tags' => ['fixture-tag']], $scene['admin']->identifier());
+    $transfer = lateRule($scene, ['type' => 'add_tags', 'tags' => ['fixture-tag']], ['type' => 'transfer_department', 'department_id' => $scene['general']]);
+    foreach (['once', 'twice'] as $time) {
+        secondTryRuns($transfer);
+        expect(lateQueueOf($scene))->toBe($tagged, $time);
+        DB::table('tickets')->where('id', $scene['ticket']->identifier())->update(['tags' => '{}']);   // the tag alone does not hold it there
+    }
 });
 
 it('a transfer whose department id was written in capital letters is carried out', function (): void {
