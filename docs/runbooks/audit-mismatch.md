@@ -14,6 +14,7 @@ with full power over the database. The application itself has no right to do tha
    | `link_missing` | A position in the chain is empty. |
    | `link_changed` | A link does not follow from the one before it. |
    | `entry_missing` | An entry is gone that retention did not remove. |
+   | `entry_missing`, at once and not at night | Somebody removed the entry within the minute before it was linked. The alarm comes from the linking itself, and the empty place stays in the chain. |
    | `entry_without_link` | An entry of a sealed day stands outside the chain: it was put in afterwards. |
    | `seal_changed` | The seal itself, or its tie to the day before, was changed. |
    | `seal_differs` | The links are whole, but not the ones that were sealed. |

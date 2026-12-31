@@ -24,7 +24,7 @@ backup, and only as long as that is kept (35 days).
 ## Switching on
 
 Set the variable in the environment and restart. Audit entries go on the 2nd of the month, messages in the next night. To run once by hand:
-`php artisan audit:retention --force`.
+`php artisan audit:retention --force` or `php artisan messages:retention --force`. Without `--force` both only count, as long as the switch is off.
 
 ## Switching off
 

@@ -2964,3 +2964,107 @@ entries:
     status: covered
     justification: >-
       S14 close (steps 3/4/5): the credential write-only round-trip (stored as a vault://sms/ ref only — never on the row, in the audit, the mapping or any response; replace = a new ref with the predecessor retired; the write-only line proven in-browser at step 13), phone masking across the pipeline's logs and events (SmsPhoneMaskingTest — the B4-S08 drawn form byte-exact; OutboxPayloadMinimizationTest) and the {{link}} restriction (TemplateValidationTest: an arbitrary URL never publishes, SEC-05 — the sabotage k control, RED capture on file).
+  - ac_ref: "Doc17 AC-01"
+    suite_path: tests/Feature/Audit/AuditMatrixTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      every registered action (264) has a class, a phrase in English and Amharic, a place that writes it and a test that wrote it (the list tests/Support/audit-emissions.php); the gate `audit-matrix` fails when one of them, or the line of a new permission or setting, is missing, and the test breaks each one to see it fail. Six keys are exempt with a written reason.
+  - ac_ref: "Doc17 AC-02"
+    suite_path: tests/Feature/Audit/AuditPhysicsTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      UPDATE, DELETE and TRUNCATE are refused for every role of the application on the log, its chain, its seals and its checks; a correction is a new entry that names the wrong one; no route changes or deletes an entry.
+  - ac_ref: "Doc17 AC-03"
+    suite_path: tests/Feature/Audit/ChainTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      round trip; nine kinds of tampering by a superuser, each found at its exact place; a writer killed twice in the middle leaves no gap and no double; both canonical forms side by side.
+  - ac_ref: "Doc17 AC-04"
+    suite_path: tests/Feature/Audit/ViewerTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      every door with and without audit.view; responsible-gaming entries absent without the second permission in the log, in counts, histories, holds and exports; a trace counts what is hidden. ObjectTimelineTest has the embedded histories.
+  - ac_ref: "Doc17 AC-05"
+    suite_path: tests/Feature/Privacy/ErasureRunTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: partial
+    gap: >-
+      the backup date is computed from a configured period (35 days) until Doc 18's list of backups exists.
+    justification: >-
+      an erasure of a customer with something in every table, then a look through every table for a trace; the second person enforced by service, database and page; conflicts EC-04, EC-05 and EC-10 in ErasureWorkflowTest; PersonalDataMapTest fails for a table that nobody classified.
+  - ac_ref: "Doc17 AC-06"
+    suite_path: tests/Feature/Privacy/SubjectExportTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      every class of data, notes left out, staff as roles, checksums, links that are made on request and live for fifteen minutes.
+  - ac_ref: "Doc17 AC-07"
+    suite_path: tests/Feature/Audit/AuditExportTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      watermark, parameters and checksums in each package; an export of the exports is an entry; holds with the EC-03 race in HoldsAndRetentionTest.
+  - ac_ref: "Doc17 AC-08"
+    suite_path: tests/Performance/AuditBudgetsTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: partial
+    gap: >-
+      measured with 100,000 entries, not with 100 million.
+    justification: >-
+      writing, reading, linking and the embedded history stay inside their budgets; the lag of the chain is a line of ops:doctor.
+  - ac_ref: "Doc17 AC-09"
+    suite_path: tests/Feature/Audit/AuditEntryModelTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      a bad entry stops development and tests; in production it is written, flagged, raised to high and reported.
+  - ac_ref: "Doc17 AC-10"
+    suite_path: tests/Feature/Audit/AuditMatrixTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      a phrase in both languages for every action, checked by the gate; the key stands beside it in every export. The Amharic has not been read by a native speaker.

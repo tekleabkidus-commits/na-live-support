@@ -146,13 +146,13 @@ final class AuditRetention
 
             foreach (array_keys($counts) as $tenantId) {
                 $db->statement("SELECT set_config('app.tenant_id', ?, true)", [$tenantId]);
-                $db->update("
+                $db->update('
                     UPDATE audit_day_seals s SET expired_at = now(), expired_count = gone.n
                     FROM (SELECT c.chain_day, count(*) AS n FROM audit_chain c
                           WHERE c.tenant_id = ? AND c.occurred_at < ?::timestamptz
                             AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.id = c.audit_id AND a.occurred_at = c.occurred_at)
                           GROUP BY c.chain_day) gone
-                    WHERE s.tenant_id = ? AND s.day = gone.chain_day", [$tenantId, $partition['to'].' 00:00:00+00', $tenantId]);
+                    WHERE s.tenant_id = ? AND s.day = gone.chain_day', [$tenantId, $partition['to'].' 00:00:00+00', $tenantId]);
             }
 
             return $counts;
