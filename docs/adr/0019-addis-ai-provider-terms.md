@@ -43,6 +43,7 @@ Findings, quoted:
 3. **Send-minimization binds harder** (SEC-01): only the T-02 context layers, never
    full profiles; SEC-02's masking applies before egress; SEC-04's allowlist excludes
    RG content and staff notes from prompts entirely.
+   *Photos and voice messages: ADR 0088. Nothing but text was ever proven with this provider.*
 4. The **rate-card config** (T-07) records Addis AI's pay-as-you-go pricing when the
    owner supplies the current sheet; the ~270–420-token fixed preamble overhead
    observed at STEP 0 is metered as real cost, not assumed away.

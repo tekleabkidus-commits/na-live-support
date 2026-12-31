@@ -2143,7 +2143,10 @@ entries:
       -> third reply hands off), both through the REAL consumer + turn.
       The same clause with the real timing (queue worker, real seconds; classification
       before the confirm, after it, bursts of 3 and 12): BurstTimingTest (2026-12-28).
+      A receipt that was read (en) and a voice message (am) joined the dialogs (ADR 0088, 2027-01-01).
     gap: >-
+      No provider that sees or hears is chosen, so the reading itself (FR-05) ran only against
+      invented answers.
       PARTIAL only for the LIVE-provider variance residual accepted at
       checkpoint B (nightly ai-nightly.yml, AI_GOLDEN_LIVE=1, is the
       indicative run; the replay suite is the every-push proof).
@@ -2235,7 +2238,9 @@ entries:
       no config kind, no method can switch presence off; the immutable layer
       states the rule); FR-19c author_type=ai; FR-19d Doc 04 FR-23's refusal
       re-asserted. Transaction-fact traps: AiGoldenConversationTest's AC-05
-      trap clause (en + am). Sabotage #10 (one language exempted from the gate)
+      trap clause (en + am); since ADR 0088 (2027-01-01) also with a receipt that was read and a photo
+      that nobody has read, and through the real turn in tests/Feature/Ai/FilesInAnswersTest.php.
+      Sabotage #10 (one language exempted from the gate)
       -> the gate test red (sabotage-10-RED-01.txt), restored byte-identical.
     gap: >-
       The DOM half ("AI marking present on every surface") is the step-12d
