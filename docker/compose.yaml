@@ -308,8 +308,8 @@ services:
     volumes:
       - ./mocks/dead-line/dead-line.pl:/dead-line.pl:ro
     networks: [na-net]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h localhost -p 5432"]
+    healthcheck: # not through the line: the tests count its packets
+      test: ["CMD", "perl", "-MIO::Socket::INET", "-e", "exit !IO::Socket::INET->new('localhost:5433')"]
       interval: 10s
       timeout: 3s
       retries: 6
