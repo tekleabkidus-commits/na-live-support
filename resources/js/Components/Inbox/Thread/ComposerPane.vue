@@ -652,9 +652,15 @@ async function saveDraft(
 /** The saves of this box that have no answer yet, and how many. */
 let saving: Promise<unknown> = Promise.resolve();
 let openSaves = 0;
+// News of the other tab came while a save of this one was on its way: the saved draft that save set
+// out to replace. (undefined: no such news.)
+let knownBefore: string | null | undefined;
 function store(text: string, newer: boolean): Promise<void> {
     openSaves += 1;
-    const save = putOnServer(text, newer).finally(() => (openSaves -= 1));
+    const save = putOnServer(text, newer).finally(() => {
+        openSaves -= 1;
+        if (openSaves === 0) knownBefore = undefined;
+    });
     saving = Promise.all([saving, save]);
     return save;
 }
@@ -758,7 +764,8 @@ async function putOnServer(text: string, newer: boolean): Promise<void> {
             if (draftOnServer === asked) draftOnServer = rest;
             // (Only when this box still shows it: a note may stand there by now.)
             if (rest !== null && own(asked)) mine.add(serverForm(rest));
-            over = draftStored;
+            over = knownBefore === undefined ? draftStored : knownBefore;
+            if (knownBefore !== undefined) knownBefore = rest; // (what the next open save replaces)
             draftStored = rest;
             lastOwn = rest;
             forgetReply(props.conversationId, rest ?? '');
@@ -778,7 +785,8 @@ async function putOnServer(text: string, newer: boolean): Promise<void> {
         if (response.ok && (alive || !sentWords)) {
             tellOtherTabs(props.conversationId, {
                 body: draftStored ?? '',
-                ...(alive ? {} : { over: over ?? '' }),
+                // (An emptied box too: the next reply may have been begun over there by now.)
+                ...(alive && draftStored !== null ? {} : { over: over ?? '' }),
             });
         }
     } catch {
@@ -836,17 +844,24 @@ function heard(data: DraftNews): void {
         return;
     }
     if (data.over !== undefined) {
-        // From a box that has gone: not when this one has saved, or heard, another text since.
+        // From a box that has gone, or was emptied: not when this one has saved, or heard, another text since.
         const over = serverForm(data.over);
-        if (serverForm(draftStored ?? '') !== over) return;
-        if (serverForm(draftOnServer ?? '') !== over) return;
+        if (serverForm(draftStored ?? '') !== over || serverForm(draftOnServer ?? '') !== over) {
+            // That save arrived last, so the server has the older words now: these are saved again.
+            if (mode.value === 'reply' && turned === null && !sending.value && body.value !== '') {
+                saveSoon(body.value);
+            }
+            return;
+        }
         if (serverForm(body.value) !== over && serverForm(body.value) !== serverForm(data.body)) {
             // Something is begun here: the save that follows shows that text above it first.
+            if (openSaves > 0 && knownBefore === undefined) knownBefore = draftStored;
             draftOnServer = data.body === '' ? null : data.body;
             draftStored = draftOnServer;
             return;
         }
     }
+    if (openSaves > 0 && knownBefore === undefined) knownBefore = draftStored;
     draftOnServer = data.body === '' ? null : data.body;
     draftStored = draftOnServer;
     if (data.body === body.value) {

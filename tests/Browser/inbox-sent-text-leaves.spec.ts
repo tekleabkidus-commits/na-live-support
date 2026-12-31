@@ -1209,6 +1209,84 @@ test('Doc 07 EC-03: the next reply stays in the other tab when it begins like th
     await clean(page, conversation);
 });
 
+for (const slow of [false, true]) {
+    test(`Doc 07 EC-03: the next reply is begun in the other tab right after the first one was sent - it stays there, and is saved (the save of the emptied box ${slow ? 'arrives late' : 'takes its usual time'})`, async ({
+        page,
+    }) => {
+        await openInbox(page);
+        const conversation = await openRow(page, THREAD);
+        const other = await secondPage(page);
+        const [first, next] = [`sent from here ${slow} ${RUN}`, `begun there ${slow} ${RUN}`];
+        await input(page).fill(first);
+        await expect(input(other)).toHaveValue(first);
+        let store = (): void => undefined;
+        const stored = new Promise<void>((resolve) => (store = resolve));
+        if (!slow) store();
+        const asked: (string | null)[] = [];
+        await page.route('**/inbox/thread/*/draft', async (route) => {
+            if (route.request().method() !== 'PATCH') return route.fallback();
+            asked.push((route.request().postDataJSON() as { body: string | null }).body);
+            await stored;
+            await route.fallback();
+        });
+        await page.getByTestId('composer-send').click();
+        await expect(input(other)).toHaveValue('');
+        await input(other).click();
+        await other.keyboard.type(next, { delay: slow ? 0 : 60 });
+        await expect.poll(() => asked).toContain(null);
+        if (slow) await expect.poll(() => savedDraft(other, conversation)).toBe(next);
+        store();
+        await other.waitForTimeout(1_500);
+        await expect(input(other)).toHaveValue(next);
+        await expect.poll(() => savedDraft(other, conversation)).toBe(next);
+        await page.close();
+        await clean(other, conversation);
+    });
+}
+
+test('Doc 07 EC-03: the save of a chat that was left arrives after newer words were saved in the other tab - the newer ones are the saved draft again', async ({
+    page,
+}) => {
+    await openInbox(page);
+    const conversation = await openRow(page, THREAD);
+    const other = await secondPage(page);
+    let store = (): void => undefined;
+    const stored = new Promise<void>((resolve) => (store = resolve));
+    let asked = 0;
+    await page.route('**/inbox/thread/*/draft', async (route) => {
+        if (route.request().method() === 'PATCH' && ++asked === 1) await stored;
+        await route.fallback();
+    });
+    const [older, newer] = [`the older words ${RUN}`, `the newer words ${RUN}`];
+    await input(page).fill(older);
+    await openRow(page, OTHER_THREAD);
+    await expect.poll(() => asked).toBe(1);
+    await input(other).fill(newer);
+    await expect.poll(() => savedDraft(other, conversation)).toBe(newer);
+    const answered = page.waitForResponse((one) => one.request().method() === 'PATCH');
+    store();
+    await answered;
+    await expect.poll(() => savedDraft(other, conversation)).toBe(newer);
+    await expect(input(other)).toHaveValue(newer);
+    await page.close();
+    await clean(other, conversation);
+});
+
+test('Doc 07 EC-03: a reply that is deleted by hand leaves the other tab too', async ({ page }) => {
+    await openInbox(page);
+    const conversation = await openRow(page, THREAD);
+    const other = await secondPage(page);
+    const text = `deleted again ${RUN}`;
+    await input(page).fill(text);
+    await expect(input(other)).toHaveValue(text);
+    await input(page).fill('');
+    await expect(input(other)).toHaveValue('');
+    await other.waitForTimeout(1_200);
+    expect(await savedDraft(other, conversation)).toBeNull();
+    await other.close();
+    await clean(page, conversation);
+});
+
 test('Doc 07 EC-03: the save of a box that was left is answered late - the words in the other tab stay', async ({
     page,
 }) => {
