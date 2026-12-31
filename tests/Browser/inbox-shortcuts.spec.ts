@@ -369,28 +369,35 @@ test('a key pressed just after the lit ticket left the list does nothing to the 
     await expect(page.getByTestId('composer-input')).toBeVisible();
     const active = () => page.evaluate(() => window.__inboxList.state().activeId);
     const opened = await active();
-    const leaves = async (): Promise<void> => {
+    const leaves = async () => {
         await page.keyboard.press('j');
         const lit = await active();
         expect(lit).not.toBeNull();
         expect(lit).not.toBe(opened);
-        await page.evaluate((id) => {
+        const row = await page.evaluate((id) => {
+            const left = window.__inboxList.row(id as string);
             window.__inboxList.applyDelta({ op: 'remove', id: id as string });
             window.__inboxList.flush();
+            return left;
         }, lit);
         await expect.poll(active).toBeNull();
+        return { op: 'add', id: lit as string, patch: row ?? {}, sort_key: Number(row?.sort_key) };
     };
     // No answer of the server brings a row back while the test looks.
     await page.route('**/inbox/list?**', () => undefined);
 
     for (const key of ['p', 't', 's', 'a', 'i', 'e']) {
-        await leaves();
+        const back = await leaves();
         await page.keyboard.press(key);
         await expect(page.getByTestId('action-toast')).toHaveText(
             'The ticket you had marked has just left the list. Nothing was changed.',
         );
         await expect(page.getByTestId('action-palette')).toBeHidden();
-        // Marked from the top again: that is the open one.
+        // The row comes back, and the top one is marked again: that is the open one.
+        await page.evaluate((delta) => {
+            window.__inboxList.applyDelta(delta);
+            window.__inboxList.flush();
+        }, back);
         await page.keyboard.press('j');
         expect(await active()).toBe(opened);
     }
