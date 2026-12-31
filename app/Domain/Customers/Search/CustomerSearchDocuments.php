@@ -36,14 +36,14 @@ final class CustomerSearchDocuments
     /** Upsert one customer's document from truth (C-09 by construction: a replay rewrites the same doc). */
     public function writeFor(string $customerId): void
     {
-        /** @var object{id: string, display_name: ?string, merged_into_id: ?string}|null $customer */
+        /** @var object{id: string, display_name: ?string, merged_into_id: ?string, erased_at: ?string}|null $customer */
         $customer = DB::table('customers')->where('id', $customerId)
-            ->first(['id', 'display_name', 'merged_into_id']);
+            ->first(['id', 'display_name', 'merged_into_id', 'erased_at']);
         if ($customer === null) {
             return; // consumers re-read truth; a since-deleted row indexes nothing
         }
-        if ($customer->merged_into_id !== null) {
-            $this->removeFor($customerId); // tombstone (FR-12): out of the index
+        if ($customer->merged_into_id !== null || $customer->erased_at !== null) {
+            $this->removeFor($customerId); // tombstone (FR-12; Doc 17 FR-15): out of the index
 
             return;
         }

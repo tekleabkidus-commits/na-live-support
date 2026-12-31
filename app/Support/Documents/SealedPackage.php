@@ -49,6 +49,29 @@ final class SealedPackage
         fclose($out);
     }
 
+    /**
+     * `{"watermark": …, "<list>": [ … ]}`, written row by row.
+     *
+     * @param  iterable<array<string, mixed>>  $rows
+     */
+    public function addRows(string $name, string $list, iterable $rows): void
+    {
+        $this->large[$name] = $path = self::scratch();
+        $out = fopen($path, 'wb');
+        if ($out === false) {
+            throw new RuntimeException('could not open a scratch file for the list');
+        }
+        $flags = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+        fwrite($out, '{"watermark": '.json_encode($this->watermark, $flags).', '.json_encode($list, $flags).': [');
+        $glue = "\n  ";
+        foreach ($rows as $row) {
+            fwrite($out, $glue.json_encode($row, $flags));
+            $glue = ",\n  ";
+        }
+        fwrite($out, "\n]}\n");
+        fclose($out);
+    }
+
     public function add(string $name, string $contents): void
     {
         $this->files[$name] = $contents;

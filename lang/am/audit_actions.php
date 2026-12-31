@@ -268,6 +268,7 @@ return [
     'erasure.approved' => 'ማጥፋቱ በሁለተኛ ሰው ጸድቋል',
     'erasure.rejected' => 'ማጥፋቱ ውድቅ ሆኗል',
     'erasure.canceled' => 'የማጥፋት ጥያቄው ተነስቷል',
+    'erasure.rg_history_erased' => 'የኃላፊነት ጨዋታ ታሪክ ከደንበኛው መረጃ ጋር ተሰርዟል',
     'erasure.stage_completed' => 'የማጥፋቱ አንድ ደረጃ አልቋል',
     'erasure.stage_failed' => 'የማጥፋቱ አንድ ደረጃ አልተሳካም',
     'erasure.retried' => 'ያልተሳካው የማጥፋት ደረጃ እንደገና ተጀምሯል',

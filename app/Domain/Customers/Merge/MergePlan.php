@@ -40,9 +40,9 @@ final class MergePlan
      */
     public function build(string $survivorId, string $mergedId): array
     {
-        /** @var object{id: string, display_name: ?string, language: ?string, language_source: ?string, country: ?string, country_source: ?string, tags: string, merged_into_id: ?string}|null $survivor */
+        /** @var object{id: string, display_name: ?string, language: ?string, language_source: ?string, country: ?string, country_source: ?string, tags: string, merged_into_id: ?string, erased_at: ?string}|null $survivor */
         $survivor = DB::table('customers')->where('id', $survivorId)->first();
-        /** @var object{id: string, display_name: ?string, language: ?string, language_source: ?string, country: ?string, country_source: ?string, tags: string, merged_into_id: ?string}|null $merged */
+        /** @var object{id: string, display_name: ?string, language: ?string, language_source: ?string, country: ?string, country_source: ?string, tags: string, merged_into_id: ?string, erased_at: ?string}|null $merged */
         $merged = DB::table('customers')->where('id', $mergedId)->first();
 
         if ($survivor === null || $merged === null) {
@@ -55,6 +55,10 @@ final class MergePlan
         }
         if ($survivor->merged_into_id !== null || $merged->merged_into_id !== null) {
             throw new InvalidArgumentException('a tombstone cannot take part in a merge — undo its own merge first (EC-04)');
+        }
+
+        if (($survivor->erased_at ?? $merged->erased_at ?? null) !== null) {
+            throw new InvalidArgumentException('an erased customer cannot take part in a merge (Doc 17 FR-15)');
         }
 
         /** @var list<string> $conversations */

@@ -267,6 +267,7 @@ return [
     'erasure.approved' => 'Erasure approved by a second person',
     'erasure.rejected' => 'Erasure refused',
     'erasure.canceled' => 'Erasure request withdrawn',
+    'erasure.rg_history_erased' => 'Responsible gaming history erased with the customer\'s data',
     'erasure.stage_completed' => 'One step of the erasure finished',
     'erasure.stage_failed' => 'One step of the erasure failed',
     'erasure.retried' => 'Failed step of the erasure started again',

@@ -65,7 +65,7 @@ return [
         'audit.export_requested', 'audit.exported', 'audit.export_downloaded', 'audit.access_summary',
         'audit.hold.created', 'audit.hold.released', 'audit.verified', 'audit.verify.mismatch', 'audit.retention.executed',
         'erasure.requested', 'erasure.review_updated', 'erasure.approved', 'erasure.rejected', 'erasure.canceled',
-        'erasure.executed', 'erasure.stage_completed', 'erasure.stage_failed', 'erasure.retried', 'erasure.verified', 'erasure.report_downloaded',
+        'erasure.executed', 'erasure.rg_history_erased', 'erasure.stage_completed', 'erasure.stage_failed', 'erasure.retried', 'erasure.verified', 'erasure.report_downloaded',
         'subject_export.generated', 'subject_export.downloaded',
     ],
 
@@ -119,7 +119,7 @@ return [
     ],
 
     'absent' => [
-        'customer.rg_flag.set', 'customer.rg_flag.cleared', 'routing.rg_routed', 'routing.rg_queue_missing',
+        'customer.rg_flag.set', 'customer.rg_flag.cleared', 'routing.rg_routed', 'routing.rg_queue_missing', 'erasure.rg_history_erased',
     ],
 
     'identity' => [

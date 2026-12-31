@@ -40,7 +40,8 @@ final class AuditBrowserSeeder extends Seeder
         $officer = $this->person($base, self::OFFICER, 'Hana Fixture', 'Super Admin');
         $second = $this->person($base, self::SECOND, 'Dawit Fixture', 'Super Admin');
         $agent = $this->person($base, self::AGENT, 'Sara Fixture', 'Agent');
-        $tenantId = (string) $officer->getAttribute('tenant_id');
+        /** @var string $tenantId */
+        $tenantId = $officer->getAttribute('tenant_id');
         $this->bind($tenantId);
 
         $abebe = app(IdentityResolution::class)->resolveInbound('telegram', new InboundSender('audit-fixture-1', 'Abebe Fixture', '@fixture_abebe'))->customerId;

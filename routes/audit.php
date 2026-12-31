@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Audit as A;
+use App\Http\Controllers\Privacy as P;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -52,6 +53,35 @@ Route::middleware([
         Route::get('exports/list', [A\AuditExportsController::class, 'index'])->middleware('permission:audit.export')->name('exports.list');
         Route::post('exports', [A\AuditExportsController::class, 'store'])->middleware(['permission:audit.export', 'audit:audit.export_requested'])->name('exports.store');
         Route::post('exports/{id}/download', [A\AuditExportsController::class, 'download'])->middleware(['permission:audit.export', 'audit:audit.export_downloaded'])->name('exports.download');
+    });
+
+    // FR-15, FR-16: erasure. Asking, reviewing and deciding all need customers.delete, and the one
+    // who asked is never the one who approves; no setting changes that (SEC-04).
+    Route::middleware('permission:customers.delete')->prefix('privacy')->name('privacy.')->group(function (): void {
+        Route::get('/', static fn () => redirect('/admin/privacy/erasures'))->name('home');
+        Route::get('erasures', [P\PrivacyScreensController::class, 'erasures'])->name('erasures');
+        Route::get('erasures/list', [P\ErasuresController::class, 'index'])->name('erasures.list');
+        Route::get('customers', [P\ErasuresController::class, 'people'])->name('customers');
+        Route::get('customers/{customerId}', [P\ErasuresController::class, 'subject'])->name('customers.show');
+        Route::post('erasures', [P\ErasuresController::class, 'store'])->middleware('audit:erasure.requested')->name('erasures.store');
+        Route::get('erasures/{id}', [P\PrivacyScreensController::class, 'erasure'])->name('erasures.show');
+        Route::get('erasures/{id}/state', [P\ErasuresController::class, 'show'])->name('erasures.state');
+        Route::post('erasures/{id}/review', [P\ErasuresController::class, 'review'])->middleware('audit:erasure.review_updated')->name('erasures.review');
+        Route::post('erasures/{id}/approve', [P\ErasuresController::class, 'approve'])->middleware('audit:erasure.approved')->name('erasures.approve');
+        Route::post('erasures/{id}/reject', [P\ErasuresController::class, 'reject'])->middleware('audit:erasure.rejected')->name('erasures.reject');
+        Route::post('erasures/{id}/cancel', [P\ErasuresController::class, 'cancel'])->middleware('audit:erasure.canceled')->name('erasures.cancel');
+        Route::post('erasures/{id}/retry', [P\ErasuresController::class, 'retry'])->middleware('audit:erasure.retried')->name('erasures.retry');
+        Route::get('erasures/{id}/report', [P\ErasuresController::class, 'report'])->name('erasures.report');
+    });
+
+    // FR-14: data packages of customers.
+    Route::middleware('permission:customers.export')->prefix('privacy/exports')->name('privacy.exports')->group(function (): void {
+        Route::get('/', [P\PrivacyScreensController::class, 'exports']);
+        Route::get('list', [P\SubjectExportsController::class, 'index'])->name('.list');
+        Route::get('customers', [P\SubjectExportsController::class, 'people'])->name('.customers');
+        Route::post('/', [P\SubjectExportsController::class, 'store'])->middleware('audit:customer.export_requested')->name('.store');
+        Route::get('{id}/files', [P\SubjectExportsController::class, 'files'])->name('.files');
+        Route::get('{id}/download', [P\SubjectExportsController::class, 'download'])->name('.download');
     });
 
     // FR-07: the history of an object, for whoever may open the object. One door per kind, each

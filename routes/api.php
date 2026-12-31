@@ -294,13 +294,13 @@ Route::group([], function (): void {
             //    the controller; AC-04's single-source law binds preview and
             //    execute to UnlinkMoveSet.
             Route::post('customers/{customerId}/identities', [App\Http\Controllers\Customers\IdentityController::class, 'link'])
-                ->middleware(['permission:customers.identity.link', 'audit:customer.identity.linked'])
+                ->middleware(['permission:customers.identity.link', 'audit:customer.identity.linked', 'customer.present'])
                 ->name('customers.identities.link');
             Route::get('customers/{customerId}/identities/{identityId}/unlink-preview', [App\Http\Controllers\Customers\IdentityController::class, 'unlinkPreview'])
                 ->middleware('permission:customers.identity.unlink')
                 ->name('customers.identities.unlink_preview');
             Route::post('customers/{customerId}/identities/{identityId}/unlink', [App\Http\Controllers\Customers\IdentityController::class, 'unlink'])
-                ->middleware(['permission:customers.identity.unlink', 'audit:customer.identity.unlinked'])
+                ->middleware(['permission:customers.identity.unlink', 'audit:customer.identity.unlinked', 'customer.present'])
                 ->name('customers.identities.unlink');
 
             // ── Doc 08 FR-20/T-04 (S08 step 8): the customer search door —
@@ -340,13 +340,13 @@ Route::group([], function (): void {
             Route::get('customers/{customerId}/panel/files/{messageId}/url', [App\Http\Controllers\Customers\PanelController::class, 'fileUrl'])
                 ->middleware('permission:customers.view')->name('customers.panel.file_url');
             Route::patch('customers/{customerId}/profile', [App\Http\Controllers\Customers\ProfileController::class, 'update'])
-                ->middleware(['permission:customers.edit', 'audit:customer.updated'])->name('customers.profile.update');
+                ->middleware(['permission:customers.edit', 'audit:customer.updated', 'customer.present'])->name('customers.profile.update');
             Route::post('customers/{customerId}/profile/apply-detected', [App\Http\Controllers\Customers\ProfileController::class, 'applyDetected'])
-                ->middleware(['permission:customers.edit', 'audit:customer.updated'])->name('customers.profile.apply_detected');
+                ->middleware(['permission:customers.edit', 'audit:customer.updated', 'customer.present'])->name('customers.profile.apply_detected');
             Route::post('customers/{customerId}/notes', [App\Http\Controllers\Customers\NotesController::class, 'add'])
-                ->middleware(['permission:customers.notes.add', 'audit:customer.note.added'])->name('customers.notes.add');
+                ->middleware(['permission:customers.notes.add', 'audit:customer.note.added', 'customer.present'])->name('customers.notes.add');
             Route::post('customers/{customerId}/export', [App\Http\Controllers\Customers\ExportController::class, 'request'])
-                ->middleware(['permission:customers.export', 'audit:customer.export_requested'])->name('customers.export.request');
+                ->middleware(['permission:customers.export', 'audit:customer.export_requested', 'customer.present'])->name('customers.export.request');
             Route::get('customers/{customerId}/export/{exportId}', [App\Http\Controllers\Customers\ExportController::class, 'url'])
                 ->middleware('permission:customers.export')->name('customers.export.url');
             Route::post('customers/{customerId}/erasure', [App\Http\Controllers\Customers\ExportController::class, 'initiateErasure'])
@@ -362,7 +362,7 @@ Route::group([], function (): void {
             Route::get('customers/tab-badge', [App\Http\Controllers\Customers\TabBadgeController::class, 'show'])
                 ->middleware('permission:customers.view')->name('customers.tab_badge');
             Route::patch('customers/{customerId}/fields', [App\Http\Controllers\Customers\FieldsController::class, 'update'])
-                ->middleware(['permission:customers.edit', 'audit:customer.fields_changed'])->name('customers.fields.update');
+                ->middleware(['permission:customers.edit', 'audit:customer.fields_changed', 'customer.present'])->name('customers.fields.update');
 
             // ── Doc 08 FR-11/12/13, FR-14/15, FR-18 (S08 step 11): the merge
             //    flow's FIRST HUMAN REACH (every guard falsified first —
@@ -371,21 +371,21 @@ Route::group([], function (): void {
             Route::post('customers/{customerId}/merge-preview', [App\Http\Controllers\Customers\MergeController::class, 'preview'])
                 ->middleware('permission:customers.merge')->name('customers.merge.preview');
             Route::post('customers/{customerId}/merge', [App\Http\Controllers\Customers\MergeController::class, 'merge'])
-                ->middleware(['permission:customers.merge', 'audit:customer.merged'])->name('customers.merge.execute');
+                ->middleware(['permission:customers.merge', 'audit:customer.merged', 'customer.present'])->name('customers.merge.execute');
             Route::get('customers/{customerId}/unmerge/{snapshotId}', [App\Http\Controllers\Customers\MergeController::class, 'unmergePreview'])
                 ->middleware('permission:customers.merge')->name('customers.unmerge.preview');
             Route::post('customers/{customerId}/unmerge/{snapshotId}', [App\Http\Controllers\Customers\MergeController::class, 'unmerge'])
-                ->middleware(['permission:customers.merge', 'audit:customer.unmerged'])->name('customers.unmerge.execute');
+                ->middleware(['permission:customers.merge', 'audit:customer.unmerged', 'customer.present'])->name('customers.unmerge.execute');
             Route::get('customers/{customerId}/rg-flag', [App\Http\Controllers\Customers\RgController::class, 'show'])
                 ->middleware('permission:customers.rg_flag.view')->name('customers.rg.show');
             Route::post('customers/{customerId}/rg-flag', [App\Http\Controllers\Customers\RgController::class, 'set'])
-                ->middleware(['permission:customers.rg_flag.set', 'audit:customer.rg_flag.set'])->name('customers.rg.set');
+                ->middleware(['permission:customers.rg_flag.set', 'audit:customer.rg_flag.set', 'customer.present'])->name('customers.rg.set');
             Route::post('customers/{customerId}/rg-flag/clear', [App\Http\Controllers\Customers\RgController::class, 'clear'])
-                ->middleware(['permission:customers.rg_flag.set', 'audit:customer.rg_flag.cleared'])->name('customers.rg.clear');
+                ->middleware(['permission:customers.rg_flag.set', 'audit:customer.rg_flag.cleared', 'customer.present'])->name('customers.rg.clear');
             Route::post('customers/{customerId}/block', [App\Http\Controllers\Customers\BlockController::class, 'block'])
-                ->middleware(['permission:customers.block', 'audit:customer.blocked'])->name('customers.block');
+                ->middleware(['permission:customers.block', 'audit:customer.blocked', 'customer.present'])->name('customers.block');
             Route::post('customers/{customerId}/unblock', [App\Http\Controllers\Customers\BlockController::class, 'unblock'])
-                ->middleware(['permission:customers.block', 'audit:customer.unblocked'])->name('customers.unblock');
+                ->middleware(['permission:customers.block', 'audit:customer.unblocked', 'customer.present'])->name('customers.unblock');
 
             // ── Doc 08 FR-20 (S08 step 12): the directory table door — the
             //    ONE scope brain; G03's rg-filter absence is query-level.

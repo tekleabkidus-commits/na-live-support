@@ -63,33 +63,23 @@ final class ProfilePageController
             ]);
         }
 
-        // B4-S07 H06 (step 12): the erasure status SURFACE — this page
-        // reports, it does not decide ([D17] owns the workflow). The audit
-        // entry IS the durable record, so the status reads it: the latest
-        // initiation, with no reason echoed (the reason lives in the audit
-        // trail, behind audit.view).
-        /** @var object{id: string, actor_label: ?string, occurred_at: string}|null $erasure */
-        $erasure = DB::table('audit_log')
-            ->leftJoin('users', 'users.id', '=', 'audit_log.actor_id')
-            ->where('audit_log.action_key', 'customer.erasure.initiated')
-            ->where('audit_log.entity_id', $customerId)
-            ->orderByDesc('audit_log.occurred_at')
-            ->orderByDesc('audit_log.id')
-            ->first([
-                'audit_log.id',
-                DB::raw('COALESCE(audit_log.actor_label, users.name) AS actor_label'),
-                DB::raw('audit_log.occurred_at::text AS occurred_at'),
-            ]);
+        // B4-S07 H06: the state of the latest erasure request (Doc 17 FR-15). The page reports, it
+        // does not decide, and it does not repeat the reason that was given.
+        /** @var object{id: string, reference: string, status: string, requested_by: string, requested_at: string}|null $erasure */
+        $erasure = DB::table('erasure_requests')->where('customer_id', $customerId)->whereNotIn('status', ['canceled', 'rejected'])
+            ->orderByDesc('requested_at')->orderByDesc('id')
+            ->first(['id', 'reference', 'status', 'requested_by_label AS requested_by', DB::raw('requested_at::text AS requested_at')]);
 
         return Inertia::render('Customers/Profile', [
             't' => array_merge((array) __('customers.panel'), (array) __('customers.fields'), (array) __('customers.profile'), (array) __('customers.honesty')),
             'customerId' => $customerId,
             'erasure' => $erasure === null ? null : [
-                'requested_by' => $erasure->actor_label,
-                'requested_at' => $erasure->occurred_at,
-                // The drawn reference is a stable handle for "ask compliance
-                // about this one" — the audit entry id IS that handle.
-                'reference' => 'ERA-'.substr($erasure->id, -8),
+                'requested_by' => $erasure->requested_by,
+                'requested_at' => $erasure->requested_at,
+                'reference' => $erasure->reference,
+                'status' => $erasure->status,
+                'status_label' => __('privacy.status.'.$erasure->status),
+                'href' => $map->allows('customers.delete') ? '/admin/privacy/erasures/'.$erasure->id : null,
             ],
             'can' => [
                 'edit' => $map->allows('customers.edit'),

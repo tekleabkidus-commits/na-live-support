@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\Schedule;
 |   audit:verify-sample           reads only; a check can be written down twice
 |   audit:anchor                  the same seal written twice is the same seal
 |   audit:access-summary          marks what it has told in the same transaction
+|   erasures:resume               one run at a time holds the lock of its request (ErasureRunner)
 |   exports:tidy                  a package that is gone is not there for the second run
 |   audit:retention, messages:retention  a month that is gone is not there for the second run
 |   ops:doctor                    it ends itself after 90 seconds (operations.limits)
@@ -169,6 +170,8 @@ Schedule::command('audit:anchor')->everyFiveMinutes()->withoutOverlapping(10);
 Schedule::command('audit:access-summary')->dailyAt('00:20')->timezone('UTC')->withoutOverlapping(30);
 // FR-14, FR-17: a finished export can be downloaded for three days; this removes the copy after that.
 Schedule::command('exports:tidy')->hourlyAt(25)->withoutOverlapping(30);
+// FR-15, FS-03: an approved erasure whose worker was lost goes on.
+Schedule::command('erasures:resume')->everyFiveMinutes()->withoutOverlapping(10);
 // FR-10 and Doc 04 T-08. These two DELETE old data for good, so they are OFF until the owner
 // switches them on (docs/runbooks/retention-switches.md). `--dry-run` shows what would go.
 Schedule::command('audit:retention')->monthlyOn(2, '04:30')->timezone('UTC')->withoutOverlapping(120)

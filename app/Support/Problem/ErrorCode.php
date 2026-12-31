@@ -210,4 +210,9 @@ enum ErrorCode: string
 
     /** ADR 0022: the invitation could not be handed to the mail queue. Safe to retry. */
     case MailUnavailable = 'mail_unavailable';
+
+    // Doc 17 FR-15/FR-16: this step of an erasure is not allowed now; `reason` in the answer names why.
+    case ErasureRefused = 'erasure_refused';
+    /** The customer's data is being erased, or is gone: nothing may be written into the profile. */
+    case CustomerErased = 'customer_erased';
 }

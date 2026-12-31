@@ -268,6 +268,7 @@ function cleanupTenants(array $tenantIds): void
     $platform->table('sms_templates')->whereIn('tenant_id', $tenantIds)->update(['live_version_id' => null]);
     // Doc 12: a form and its published version do the same.
     $platform->table('forms')->whereIn('tenant_id', $tenantIds)->update(['current_version_id' => null]);
+    $platform->table('automation_rules')->whereIn('tenant_id', $tenantIds)->update(['active_revision_id' => null]);
 
     foreach ([
         // Docs 05/14: children before the bot / gateway / template they reference, and all of
@@ -290,6 +291,7 @@ function cleanupTenants(array $tenantIds): void
         'form_flow_checkpoints', 'form_versions', 'forms',
         // Doc 12: stages reference instances, instances reference tickets and policies.
         'sla_instance_stages', 'sla_instances', 'sla_policies',
+        'survey_responses', 'surveys', 'automation_webhook_deliveries', 'automation_rule_executions', 'automation_rule_revisions', 'automation_rules',
         // Doc 06: everything references tickets, tickets reference conversations —
         // so ticket children first, tickets before conversations. Self-FKs inside
         // tickets (merged_into, origin/previous/parent) are fine in one statement:
@@ -305,7 +307,7 @@ function cleanupTenants(array $tenantIds): void
         // Doc 04: messages reference conversations, conversations reference
         // customers — so drafts/revisions/messages first, customers last.
         'message_drafts', 'message_revisions', 'legal_hold_messages', 'message_dead_letters',
-        'messages', 'conversations',
+        'messages', 'widget_visitor_contexts', 'conversations',
         // Doc 08 (same harness fix): every customer child before customers.
         'customer_block_cascade_items', 'customer_field_values', 'customer_identity_conflicts',
         'customer_marketing_suppressions', 'customer_merge_snapshots', 'customer_notes', 'rg_flag_history',

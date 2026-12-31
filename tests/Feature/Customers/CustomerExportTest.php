@@ -70,7 +70,7 @@ it('SEC-04: the full journey — request audited at the door, the job builds the
     $zip->close();
     @unlink($tmp);
 
-    expect($names)->toEqualCanonicalizing(['watermark.txt', 'profile.json', 'tickets.json', 'files-manifest.json'])
+    expect($names)->toEqualCanonicalizing(['watermark.txt', 'profile.json', 'tickets.json', 'files-manifest.json', 'messages.json', 'ratings.json', 'sms.json', 'choices.json', 'history.json', 'report.html', 'report.pdf', 'manifest.json']) // Doc 17 FR-14's classes
         ->and($profile)->toContain('Export Fixture')->toContain('watermark');
 
     // Re-issue door: complete artifact → a fresh signed URL.
@@ -184,23 +184,20 @@ it('H06 (step 12): the profile page REPORTS a pending erasure — requested-by, 
         ->where('erasure.reference', fn ($value) => is_string($value) && str_starts_with($value, 'ERA-')));
 });
 
-it('H06/C-11: two erasure requests in the same second — the page reports the LATER one', function (): void {
+it('H06 / Doc 17 FR-15: a second request for the same customer is refused and names the open one; the page goes on showing that one', function (): void {
     $tenant = createTenant();
     activateTenant($tenant);
     $customerId = enforcedCustomer($tenant->identifier(), '2026-06-01 10:00:00+00');
     [$first, $second] = [exportActor('S08 Erasure Twice', ['customers.delete']), exportActor('S08 Erasure Twice', ['customers.delete'])];
-    foreach ([$first, $second] as $holder) {
-        test()->actingAs($holder, 'staff')
-            ->postJson("https://localhost/api/staff/customers/{$customerId}/erasure", ['reason' => 'fixture request'])->assertStatus(202);
-        bindTenant($tenant);    // the request lifecycle cleared the RLS binding on its way out
-    }
-    $entries = DB::table('audit_log')->where('action_key', 'customer.erasure.initiated');
-    expect((clone $entries)->count())->toBe(2)
-        ->and((clone $entries)->distinct()->count('occurred_at'))->toBe(1); // or this proves nothing
-    $later = (string) (clone $entries)->where('actor_id', $second->identifier())->value('id');
+    $reference = test()->actingAs($first, 'staff')->postJson("https://localhost/api/staff/customers/{$customerId}/erasure", ['reason' => 'fixture request'])->assertStatus(202)->json('reference');
+    bindTenant($tenant);
+    test()->actingAs($second, 'staff')->postJson("https://localhost/api/staff/customers/{$customerId}/erasure", ['reason' => 'fixture request'])
+        ->assertStatus(409)->assertJsonPath('reason', 'already_open')->assertJsonPath('reference', $reference);
+    bindTenant($tenant);
+    $entry = (string) DB::table('audit_log')->where('action_key', 'customer.erasure.initiated')->sole()->id;
 
     test()->actingAs($second, 'staff')->get("https://localhost/customers/{$customerId}")->assertOk()
         ->assertInertia(fn ($assert) => $assert
             ->component('Customers/Profile', shouldExist: false)
-            ->where('erasure.reference', 'ERA-'.substr($later, -8)));
+            ->where('erasure.reference', 'ERA-'.substr($entry, -8)));
 });

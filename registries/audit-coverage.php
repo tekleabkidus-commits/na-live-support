@@ -2251,6 +2251,14 @@ return [
         'owning_doc' => 'Doc17',
     ],
     [
+        // FR-16: the responsible-gaming history went too. Seen only by who could see that history.
+        'action_key' => 'erasure.rg_history_erased',
+        'entity' => 'customer',
+        'actor_types' => ['system'],
+        'required_fields' => ['reference', 'entries'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
         'action_key' => 'erasure.stage_completed',
         'entity' => 'erasure_request',
         'actor_types' => ['system'],

@@ -72,6 +72,10 @@ final class PageCapabilities
         'Admin/Audit/Holds' => ['audit.export'],
         'Admin/Audit/Exports' => ['audit.export'],
         'Admin/Audit/Integrity' => ['audit.export'],
+        // Doc 17: a customer's data, taken out or erased.
+        'Admin/Privacy/Erasures' => ['customers.delete', 'customers.export', 'audit.view'],
+        'Admin/Privacy/Erasure' => ['customers.delete', 'customers.export', 'audit.view'],
+        'Admin/Privacy/Exports' => ['customers.delete', 'customers.export'],
         'Conversations/DeadLetters' => [
             'tickets.reply',
         ],
