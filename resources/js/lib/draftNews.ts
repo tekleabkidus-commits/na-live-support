@@ -13,6 +13,8 @@ export type DraftNews = {
     by: string;
     body: string;
     sent?: string;
+    /** The earlier state of the sent reply that was saved as the draft. */
+    stale?: string;
     from?: string;
 };
 
@@ -36,7 +38,10 @@ export function isNewest(conversationId: string, number: number): boolean {
 
 // The page's own, not the box's: a save or a send is often answered after its box has gone.
 let channel: BroadcastChannel | null = null;
-export function tellOtherTabs(conversationId: string, news: { body: string; sent?: string }): void {
+export function tellOtherTabs(
+    conversationId: string,
+    news: { body: string; sent?: string; stale?: string },
+): void {
     if (typeof BroadcastChannel === 'undefined') return;
     channel ??= new BroadcastChannel(NAME);
     channel.postMessage({ conversationId, by: currentUserId(), from: thisPage, ...news });
@@ -86,7 +91,16 @@ export function keptWithout(conversationId: string, text: string): void {
  * A reply is out of the box: it leaves what this tab keeps for it, and the other tabs hear it.
  * (`its`: what is kept there was typed on from it - a text begun anew is another one.)
  */
-export function replyIsOut(conversationId: string, text: string, its: boolean): void {
+export function replyIsOut(
+    conversationId: string,
+    text: string,
+    its: boolean,
+    stale: string | null = null,
+): void {
     if (its) keptWithout(conversationId, text);
-    tellOtherTabs(conversationId, { body: '', sent: text });
+    tellOtherTabs(conversationId, {
+        body: '',
+        sent: text,
+        ...(stale !== null ? { stale } : {}),
+    });
 }
