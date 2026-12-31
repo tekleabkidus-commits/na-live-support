@@ -1598,6 +1598,18 @@ has no PHP `zip`; gates 17 of 17. The two browser files: 25 passed, 1 failed on 
   are not at their end. A Telegram file reference that is no longer valid ends as `failed`. The small preview picture
   has no such sweep; the picture itself is there.
 
+## LAUNCH PREP — THE CONVERSATION SAYS WHAT IS WITH A CUSTOMER'S FILE (2026-12-31; Doc 04 EC-02, EC-11; Doc 07 FR-14; N-03; not a document close-out)
+
+- **In words.** A file that is being fetched, checked or held says that it is on its way. A file that ended says how: it could not be
+  loaded, it was too large, it was harmful, or it could not be checked for viruses. The file is never shown before its check is
+  finished, and no code of the system is shown. The files list of the customer uses the same words (`FileStateTexts`).
+- **At once.** The end of a file reaches the open conversation in the way an arriving message does: ids only, then the page asks the server.
+- **Texts.** Two new ones in English and Amharic: `media_rejected`, `media_quarantined_pending`.
+- **Proven:** `MediaPipelineTest`, `ThreadEndpointTest`, `tests/Browser/inbox-thread.spec.ts` (the end shows without a reload). Joined with
+  `main` bef42499: whole server suite 4,258 listed = 4,246 passed + 12 skipped; gates 17 of 17; the browser files `inbox-thread` and
+  `customers-panel` 23 passed, 1 failed on this machine only (the file download).
+- **Known limit.** A small preview picture that is made later is not announced; it is there at the next opening.
+
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 
 In the conversation, a reply the system is still trying to send says "Retrying…" and has no button. A reply that failed for good says
