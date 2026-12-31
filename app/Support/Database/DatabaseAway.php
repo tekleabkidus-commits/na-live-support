@@ -7,10 +7,11 @@ namespace App\Support\Database;
 use Illuminate\Database\DetectsLostConnections;
 use Illuminate\Support\Str;
 use PDOException;
+use Throwable;
 
 /**
  * Is this error only "the database is not there right now"? One answer for the programs that run on and
- * on (lanes:supervise, outbox:relay): they wait then, and end on every other error.
+ * on (lanes:supervise, outbox:relay): they wait then, and end on every other error. The queue workers ask isBehind().
  */
 final class DatabaseAway
 {
@@ -28,6 +29,25 @@ final class DatabaseAway
      * The framework must not learn the last two: it would ask again what the server may have carried out.
      */
     private const SAID = ['terminating connection', 'could not receive data from server', 'could not send data to server'];
+
+    /**
+     * Not "away" for a queue job: what is missing here was never there, and the job must say so (ADR 0054).
+     */
+    private const MISSING = ['42P01', '3D000'];
+
+    /**
+     * For a queue job: is the database gone, or not ready, behind this error, also when somebody wrapped it?
+     */
+    public static function isBehind(Throwable $e): bool
+    {
+        for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof PDOException) {
+                return self::isCauseOf($cause) && ! in_array(self::code($cause), self::MISSING, true);
+            }
+        }
+
+        return false;
+    }
 
     /** The code of the error; a failed CONNECTION has it only in errorInfo, getCode() is then the driver's own number. */
     public static function code(PDOException $e): string

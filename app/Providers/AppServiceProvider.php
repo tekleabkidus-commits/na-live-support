@@ -9,11 +9,20 @@ use App\Models\User;
 use App\Support\Auth\Sessions\TenantHint;
 use App\Support\Flags\FeatureRegistry;
 use App\Support\I18n\TelemetricTranslator;
+use App\Support\Queue\DatabaseGate;
+use App\Support\Queue\PatientMaintenanceMode;
+use App\Support\Queue\PatientRedisConnector;
 use App\Support\Rbac\EffectivePermissions;
 use App\Support\Rbac\ResolvedEffectivePermissions;
 use App\Support\Redis\RenewingPhpRedisConnector;
+use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Foundation\MaintenanceMode;
+use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\Looping;
+use Illuminate\Queue\QueueManager;
 use Illuminate\Redis\RedisManager;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Translation\Translator;
 use Laravel\Sanctum\Sanctum;
@@ -31,6 +40,13 @@ class AppServiceProvider extends ServiceProvider
         $this->callAfterResolving('redis', static function (RedisManager $redis): void {
             $redis->extend('phpredis', fn (): RenewingPhpRedisConnector => new RenewingPhpRedisConnector);
         });
+
+        // ADR 0054: a job whose database is away goes back to its place in the line. Under the driver name
+        // `redis`, after Horizon has registered its own.
+        $this->callAfterResolving(QueueManager::class, function (QueueManager $queues): void {
+            $queues->addConnector('redis', fn (): PatientRedisConnector => new PatientRedisConnector($this->app->make('redis')));
+        });
+        $this->app->singleton(DatabaseGate::class);
 
         // Stateless by construction: it reads the CURRENT request from the
         // container on every call and caches nothing, so a long-lived instance
@@ -117,6 +133,16 @@ class AppServiceProvider extends ServiceProvider
         // Registry #7: every flag in registries/features.php becomes a Pennant
         // definition resolving its registered default (FR-11, ADR 0005).
         $this->app->make(FeatureRegistry::class)->defineAll();
+
+        // ADR 0054: no queue worker takes a job while the database is away.
+        Event::listen(Looping::class, [DatabaseGate::class, 'looping']);
+        Event::listen(JobExceptionOccurred::class, [DatabaseGate::class, 'jobFailed']);
+        // Before the command runs: a worker that starts meanwhile asks for maintenance in its first line.
+        Event::listen(function (CommandStarting $event): void {
+            if (in_array($event->command, ['horizon:work', 'queue:work'], true)) {
+                $this->app->extend(MaintenanceMode::class, fn (MaintenanceMode $real): MaintenanceMode => new PatientMaintenanceMode($real, $this->app->make(DatabaseGate::class)));
+            }
+        });
 
         // Doc 07 EC-08 (S07 step 5): reconnect storms — the sync endpoint's
         // per-user limiter; 30/min is generous for one client's reconnect
