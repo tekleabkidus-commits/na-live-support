@@ -55,6 +55,9 @@ test.beforeEach(() => {
     artisan('auth:session-inspect', 'clear-throttle');
 });
 
+// An answer can still be under way when a test ends; it belongs to no later one.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 async function login(page: Page): Promise<void> {
     await page.goto('/login');
     await page.locator('#login-email').fill(AGENT_EMAIL);
@@ -130,6 +133,8 @@ test('FR-11: an entering row waits for the batch (pointer OUTSIDE → applies on
 
     // Pointer OUTSIDE the list: the batch may land unaided.
     await page.getByTestId('inbox-topbar').hover();
+    // Only the script speaks here: the server still has the ticket that the script takes out.
+    await page.route('**/inbox/list?**', (route) => route.abort());
 
     await page.evaluate((gone) => {
         window.__inboxList.applyDelta({
@@ -563,6 +568,10 @@ async function manyTickets(page: Page) {
         asked: [] as Asked[],
         elsewhere: (): void => undefined,
         views: {} as Record<string, string>,
+        /** What only the list's answer says about a ticket: it is this reader's. */
+        own: { unread: 0, has_draft: false },
+        /** When a ticket was written last, if not at the beginning. */
+        ages: {} as Record<string, string>,
         /** The next question that fits, as soon as it is asked. */
         async next(fits: (url: URL) => boolean): Promise<Asked> {
             await expect.poll(() => server.asked.some((a) => fits(a.url))).toBe(true);
@@ -587,7 +596,7 @@ async function manyTickets(page: Page) {
             rows: ids.map((id) => ({
                 ticket_id: id,
                 conversation_id: 'c' + id,
-                sort_key: Number(id.slice(1)),
+                sort_key: id === 't-new' ? -1 : Number(id.slice(1)),
                 number: id,
                 snippet: [url.searchParams.get('view'), url.searchParams.get('filters'), id].join(
                     ' ',
@@ -596,7 +605,8 @@ async function manyTickets(page: Page) {
                 priority: 'normal',
                 status: 'open',
                 tags: [],
-                updated_at: '2026-12-31 10:00:00+00',
+                updated_at: server.ages[id] ?? '2026-12-31 10:00:00+00',
+                ...server.own,
             })),
             next_cursor: rest.length > limit ? (ids[ids.length - 1] ?? null) : null,
             total: 120,
@@ -866,4 +876,165 @@ test('SEC-01 / BR-01: after the rights changed the list does not say it is empty
     before.go();
     await page.waitForTimeout(400);
     await expect(page.getByTestId('ticket-list')).not.toContainText('Nothing here right now');
+});
+
+/** A live change as the server says it: every field of the ticket, never what is only this reader's (unread, draft). */
+function change(page: Page, id: string, sortKey: number, second: number, op = 'patch') {
+    return page.evaluate(
+        ([ticket, key, at, what]) =>
+            window.__inboxList.applyLive({
+                op: what as 'add' | 'patch',
+                id: ticket as string,
+                sort_key: key as number,
+                patch: {
+                    conversation_id: 'c' + String(ticket),
+                    number: ticket,
+                    snippet: 'changed ' + String(at),
+                    snippet_kind: 'text',
+                    status: 'open',
+                    priority: 'high',
+                    tags: ['newer'],
+                    updated_at: at as string,
+                },
+            }),
+        [id, sortKey, age(second), op] as const,
+    );
+}
+
+test('T-02 / FR-09: a second change while the answer is on its way — the row takes what only the answer knows (unread, draft) and keeps what the change said', async ({
+    page,
+}) => {
+    const { server, news } = await manyTickets(page);
+    const row = (id: string) => page.evaluate((t) => window.__inboxList.row(t), id);
+    server.own = { unread: 3, has_draft: true };
+    server.hold = true;
+
+    // A ticket that comes into the view (given to this person), and one that is there already.
+    server.ids.unshift('t-new');
+    await news();
+    const answer = await server.next(isQuiet);
+    await change(page, 't-new', -1, 1, 'add');
+    await change(page, 't-new', -1, 2);
+    await change(page, 't001', 1, 2);
+    answer.go();
+    for (const id of ['t-new', 't001']) {
+        await expect
+            .poll(() => row(id))
+            .toMatchObject({ unread: 3, has_draft: true, priority: 'high', tags: ['newer'] });
+    }
+    // The badge is there for the eye too.
+    await page.evaluate(() => window.__inboxList.flush());
+    await expect(page.locator('[data-ticket="t-new"] [data-role="unread-count"]')).toHaveText('3');
+    server.letGo();
+});
+
+test('T-02 / FR-12: the same when the list is fetched anew, and when the change is on a page that is on its way', async ({
+    page,
+}) => {
+    const { server, more } = await manyTickets(page);
+    const row = (id: string) => page.evaluate((t) => window.__inboxList.row(t), id);
+    server.own = { unread: 2, has_draft: true };
+    const mine = { unread: 2, has_draft: true, priority: 'high', tags: ['newer'] };
+
+    server.hold = true;
+    await more();
+    const next = await server.next(isMore);
+    await change(page, 't050', 49, 1, 'add'); // it moved up into the loaded part
+    next.go();
+    server.letGo();
+    await expect.poll(() => row('t050')).toMatchObject(mine);
+
+    server.hold = true;
+    server.own = { unread: 5, has_draft: false };
+    await page.route('**/inbox/t/*/priority', (route) => route.fulfill({ json: { ok: true } }));
+    await page.keyboard.press('j');
+    await page.keyboard.press('p');
+    await expect(page.getByTestId('action-palette')).toBeVisible();
+    await page.keyboard.press('Enter');
+    const anew = await server.next(isFirst);
+    await change(page, 't002', 2, 3);
+    server.fail = true; // whatever else is asked has no answer: this one alone must do
+    anew.go();
+    await expect.poll(() => row('t002')).toMatchObject({ ...mine, unread: 5, has_draft: false });
+    server.letGo();
+});
+
+test('T-02: a ticket that came in by a live change and has no answer yet is asked for at its next change', async ({
+    page,
+}) => {
+    const { server } = await manyTickets(page);
+    server.fail = true; // the first question is lost on the way
+    expect(await change(page, 't-new', -1, 1, 'add')).toBe('refetch');
+    expect(await change(page, 't-new', -1, 2)).toBe('refetch');
+    expect(await change(page, 't001', 1, 2)).toBe('applied'); // this one is whole
+    server.fail = false;
+});
+
+test('FR-10 / FR-12: tickets of the same moment stand in the order of the server, in both directions', async ({
+    page,
+}) => {
+    for (const [view, wanted] of [
+        ['unassigned', ['a', 'b', 'c']],
+        ['my_open', ['c', 'b', 'a']],
+    ] as const) {
+        await page.route('**/inbox/list?**', (route) =>
+            route.fulfill({
+                json: {
+                    rows: wanted.map((id) => ({
+                        ticket_id: id,
+                        conversation_id: 'c' + id,
+                        sort_key: 7,
+                        number: id,
+                        snippet: id,
+                        snippet_kind: 'text',
+                        priority: 'normal',
+                        status: 'open',
+                        tags: [],
+                        unread: 0,
+                        has_draft: false,
+                        updated_at: '2026-12-31 10:00:00+00',
+                    })),
+                    next_cursor: null,
+                    total: 3,
+                },
+            }),
+        );
+        if (view === 'unassigned') {
+            await login(page);
+            await page.setViewportSize(V1440);
+            await page.goto('/inbox');
+            await dismissCoachMarks(page);
+        }
+        await page.locator(`[data-view="${view}"]`).first().click();
+        const order = () => page.evaluate(() => window.__inboxList.state().order);
+        await expect
+            .poll(() => page.evaluate(() => window.__inboxList.state()))
+            .toMatchObject({ viewKey: view, order: wanted });
+        await change(page, 'b', 7, 1);
+        await page.evaluate(() => window.__inboxList.flush());
+        expect(await order()).toEqual(wanted);
+    }
+});
+
+test('FR-11 / FR-12: a changed ticket that the server no longer has in the loaded part goes with the batch, it does not stand at its end', async ({
+    page,
+}) => {
+    const { server, news, order, more } = await manyTickets(page);
+    await more();
+    await expect.poll(async () => (await order()).length).toBe(100);
+    await more();
+    await expect.poll(async () => (await order()).length).toBe(120);
+
+    // Back to the first hundred. One change came before the question, one after the answer.
+    server.ages = { t110: age(1), t115: age(2) };
+    await change(page, 't110', 110, 1);
+    await news();
+    await expect
+        .poll(() => page.locator('[data-ticket="t105"][data-leaving="true"]').count())
+        .toBe(1);
+    await change(page, 't115', 115, 2);
+    expect(await order()).toEqual(server.ids.slice(0, 100));
+    // They are not lost: they come with the next page, in their place.
+    await more();
+    await expect.poll(order).toEqual(server.ids);
 });

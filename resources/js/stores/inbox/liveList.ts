@@ -65,6 +65,11 @@ export const useLiveList = defineStore('inbox-live-list', {
         // older than a live change is recognised, row by row, and does not undo it.
         changes: 0,
         changedAt: {} as Record<string, number>,
+        // The same for each field a live change named. What it never names is this reader's own
+        // (unread, draft): only an answer knows that.
+        toldAt: {} as Record<string, Record<string, number>>,
+        // The place where the loaded part ends, when there is more after it.
+        end: null as number | null,
         // Several questions can be under way at once, and their answers arrive in any order:
         // the last one asked, the newest one answered; the one this list was begun with, what
         // it was about ('' = the list was emptied), and how many pages were added since.
@@ -78,6 +83,8 @@ export const useLiveList = defineStore('inbox-live-list', {
         ages: {} as Record<string, string>,
         // Rows whose move, entry or exit waits for the batch: nothing may drop that change.
         waiting: {} as Record<string, boolean>,
+        // Waiting rows that are not in the server's newer answer: they go with the batch.
+        absent: {} as Record<string, boolean>,
         // The server's answer disagreed about a waiting row: ask again once the batch landed.
         doubted: false,
         askAgainTick: 0,
@@ -143,6 +150,35 @@ export const useLiveList = defineStore('inbox-live-list', {
             }
         },
 
+        /** It left the view, and this answer is older than that. */
+        isGone(row: ListRow, question: Question): boolean {
+            const id = row.ticket_id;
+            return (
+                (this.rows[id] === undefined || id in this.leaving) &&
+                ((this.changedAt[id] ?? 0) > question.changes || this.isOlder(id, row.updated_at))
+            );
+        },
+
+        /**
+         * The row of an answer, with what this page knows better: the fields that a live change
+         * named after the question left. An answer that is older as a whole only fills gaps.
+         */
+        newest(row: ListRow, question: Question): ListRow {
+            const id = row.ticket_id;
+            const mine = this.rows[id];
+            if (mine === undefined) {
+                return row;
+            }
+            if ((this.changedAt[id] ?? 0) <= question.changes) {
+                return this.isOlder(id, row.updated_at) ? { ...row, ...mine } : row;
+            }
+            const told = this.toldAt[id] ?? {};
+            const better = Object.entries(mine).filter(
+                ([field]) => (told[field] ?? 0) > question.changes,
+            );
+            return { ...row, ...Object.fromEntries(better) };
+        },
+
         hydrate(
             viewKey: string,
             rows: ListRow[],
@@ -152,18 +188,16 @@ export const useLiveList = defineStore('inbox-live-list', {
             question?: Question,
         ): void {
             // Emptied, no question: every answer still under way is older.
-            const { number, about } = question ?? this.ask('');
+            const from = question ?? this.ask('');
+            const { number, about } = from;
             this.answered = this.begun = number;
             this.about = about;
             this.pages = 0;
             if (viewKey === this.viewKey) {
                 // A live change younger than this answer: its row stays, or stays away.
-                rows = rows.flatMap((row) => {
-                    const id = row.ticket_id;
-                    if (!this.isOlder(id, row.updated_at)) return [row];
-                    const mine = id in this.leaving ? undefined : this.rows[id];
-                    return mine === undefined ? [] : [mine];
-                });
+                rows = rows
+                    .filter((row) => !this.isGone(row, from))
+                    .map((row) => this.newest(row, from));
             } else {
                 this.ages = {};
             }
@@ -174,8 +208,11 @@ export const useLiveList = defineStore('inbox-live-list', {
             this.entering = {};
             this.leaving = {};
             this.changedAt = {};
+            this.toldAt = {};
             this.waiting = {};
+            this.absent = {};
             this.doubted = false;
+            this.endsWith(rows, nextCursor);
             this.rows = Object.fromEntries(rows.map((row) => [row.ticket_id, row]));
             this.order = rows.map((row) => row.ticket_id);
             this.total = total;
@@ -202,20 +239,19 @@ export const useLiveList = defineStore('inbox-live-list', {
         /** The next page says nothing about the rows before it: it is no newer answer to them. */
         appendPage(rows: ListRow[], nextCursor: string | null, question: Question): void {
             this.pages += 1;
+            this.endsWith(rows, nextCursor);
             for (const row of rows) {
                 const id = row.ticket_id;
-                if (
-                    (this.changedAt[id] ?? 0) > question.changes ||
-                    this.isOlder(id, row.updated_at)
-                ) {
-                    continue; // changed or taken out while the page was on its way
+                if (this.isGone(row, question)) {
+                    continue; // taken out while the page was on its way
                 }
+                const newest = this.newest(row, question);
                 this.remember(id, row.updated_at);
                 delete this.leaving[id]; // it left the loaded part, and here it is again
                 if (!(row.ticket_id in this.rows)) {
                     this.order.push(row.ticket_id);
                 }
-                this.rows[row.ticket_id] = row;
+                this.rows[row.ticket_id] = newest;
             }
             this.nextCursor = nextCursor;
         },
@@ -241,9 +277,11 @@ export const useLiveList = defineStore('inbox-live-list', {
             if (existing) {
                 const activity = delta.patch?.last_activity_at;
                 const news = activity !== undefined && activity !== existing.last_activity_at;
-                delete this.leaving[delta.id];
+                const beyond = delta.sort_key !== undefined && !this.reaches(delta.sort_key);
+                // Outside the loaded part it does not come back into it; it is on a later page.
+                if (!beyond) delete this.leaving[delta.id];
                 this.applyDelta({ ...delta, op: 'patch' });
-                return news ? 'refetch' : 'applied';
+                return news || beyond || existing.unread === undefined ? 'refetch' : 'applied';
             }
             if (typeof delta.patch?.conversation_id !== 'string') {
                 return 'refetch'; // not enough to draw a row that opens
@@ -256,12 +294,17 @@ export const useLiveList = defineStore('inbox-live-list', {
 
         /** Does this position fall inside the part of the list that is loaded? */
         reaches(sortKey: number): boolean {
-            const last = this.rows[this.order[this.order.length - 1] ?? ''];
-            if (this.nextCursor === null || last === undefined) {
+            if (this.end === null) {
                 return true;
             }
-            const end = Number(last.sort_key ?? 0);
-            return this.descendingViews().includes(this.viewKey) ? sortKey >= end : sortKey <= end;
+            return this.descendingViews().includes(this.viewKey)
+                ? sortKey >= this.end
+                : sortKey <= this.end;
+        },
+
+        endsWith(rows: ListRow[], nextCursor: string | null): void {
+            const last = rows[rows.length - 1];
+            this.end = nextCursor === null || !last ? null : Number(last.sort_key ?? 0);
         },
 
         /** T-03: a count is only ever the server's. */
@@ -275,7 +318,8 @@ export const useLiveList = defineStore('inbox-live-list', {
          * The server's own answer for the loaded part of the list, laid over it without a
          * jump: fields change now, rows enter, leave and move with FR-11's batch.
          *
-         * A live change NEWER than this answer wins (the question left before it happened).
+         * A live change NEWER than this answer wins (the question left before it happened), field
+         * by field: what the change did not name comes from the answer.
          * A change that still waits for its batch keeps its place until then, also against a
          * newer answer: the row was promised to the reader, and it moves once, not twice.
          */
@@ -292,32 +336,35 @@ export const useLiveList = defineStore('inbox-live-list', {
             this.answered = question.number;
             this.total = total;
             this.nextCursor = nextCursor;
+            this.endsWith(rows, nextCursor);
             const ids = rows.map((row) => row.ticket_id);
             const newer = (id: string): boolean => (this.changedAt[id] ?? 0) > question.changes;
             for (const row of rows) {
                 const id = row.ticket_id;
                 const known = this.rows[id];
-                if (newer(id)) {
+                if (this.isGone(row, question)) {
                     continue;
                 }
+                const newest = this.newest(row, question);
                 this.remember(id, row.updated_at);
+                delete this.absent[id];
                 if (known !== undefined && this.waiting[id]) {
-                    this.doubted ||= id in this.leaving || row.sort_key !== known.sort_key;
-                    this.rows[id] = { ...row, sort_key: known.sort_key };
+                    this.doubted ||= id in this.leaving || newest.sort_key !== known.sort_key;
+                    this.rows[id] = { ...newest, sort_key: known.sort_key };
                     continue;
                 }
                 if (known === undefined) {
                     this.entering[id] = true;
                 }
                 delete this.leaving[id];
-                this.rows[id] = row;
+                this.rows[id] = newest;
             }
             for (const id of Object.keys(this.rows)) {
                 if (ids.includes(id) || newer(id)) {
                     continue;
                 }
                 if (this.waiting[id]) {
-                    this.doubted ||= !(id in this.leaving);
+                    this.absent[id] = true;
                 } else {
                     this.leaving[id] = true;
                 }
@@ -333,6 +380,10 @@ export const useLiveList = defineStore('inbox-live-list', {
         applyDelta(delta: Delta): void {
             this.changes += 1;
             this.changedAt[delta.id] = this.changes;
+            const told = (this.toldAt[delta.id] ??= {});
+            for (const field of Object.keys(delta.patch ?? {})) told[field] = this.changes;
+            if (typeof delta.sort_key === 'number') told.sort_key = this.changes;
+            delete this.absent[delta.id];
             this.remember(delta.id, delta.patch?.updated_at);
             const existing = this.rows[delta.id];
             if (delta.op === 'patch' && existing) {
@@ -391,7 +442,7 @@ export const useLiveList = defineStore('inbox-live-list', {
             if (!this.pendingResort) {
                 return;
             }
-            for (const id of Object.keys(this.leaving)) {
+            for (const id of Object.keys({ ...this.leaving, ...this.absent })) {
                 delete this.rows[id];
                 delete this.leaving[id];
             }
@@ -407,10 +458,11 @@ export const useLiveList = defineStore('inbox-live-list', {
                 if (scoreA !== scoreB) {
                     return descending ? scoreB - scoreA : scoreA - scoreB;
                 }
-                return a < b ? -1 : 1; // the R-23 lexical tiebreak, mirrored
+                return a < b === descending ? 1 : -1; // the R-23 lexical tiebreak, in the view's direction
             });
             this.order = currentIds;
             this.waiting = {};
+            this.absent = {};
             if (this.doubted) {
                 this.doubted = false;
                 this.askAgainTick += 1;
