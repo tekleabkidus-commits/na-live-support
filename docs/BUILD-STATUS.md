@@ -82,6 +82,38 @@ RISKS:        none known.
 NEXT SESSION: decided by the lead session.
 ```
 
+## REPAIR — A LINK WE SEND TO A CUSTOMER OPENS A PAGE; WHAT THE FIRST REAL SMS WOULD MEET (2027-01-01; Doc 14 FR-04 / FR-05 / FR-06 / FR-11 / FR-13 / FR-17 / EC-12 / SEC-05, Doc 10 FR-10 / FR-12 / FR-16 / FR-19, Doc 09 FR-27; ADR 0086; not a document close-out)
+
+**Now**
+- **`{{link}}` in an SMS opens an article.** The editor asks which published public article it is, the SMS settings ask for the name the address
+  stands on. The page is public, signed, without a session, in the language of the link. Before, nothing answered `/s/…`, and no template could
+  say what its link means: every message with `{{link}}` would have been skipped.
+- **An article cited in a chat, or put in by Copilot, is a whole address that a customer can open** (`/kb/cite/…`): the version they were shown,
+  or "updated" with the way to the current one, or "updated or removed". Before, the address had no host, and its page asked for a staff sign-in.
+- **An internal article never becomes a line for a customer.** Copilot shows it as internal, without the button; the server refuses it too.
+- **No SMS with a dead link:** a name that does not lead to this platform is refused in the settings and at publishing, and is asked again when the
+  message is written. The fallback text may not carry a typed address either.
+- **The send path, read against the notes about GeezSMS:** a test-send is really sent (it only wrote a row). A message that waits for its gateway
+  waits as long as Doc 14 says; before, its job died after 40 looks, for a long broadcast after about a minute, and the message ended as failed a day
+  later. A cancel also stops what already waits in the lane. An "error" inside a 200 answer is a failure, never "sent". A delivery report finds a message that
+  got no number when it was sent. A customer without a known language gets the company's language, not English. On Laravel Cloud the reports come to
+  the platform's own address, not to `https://app`.
+
+**Known limits**
+- SMS stays switched off (`EGRESS_OFF`, the feature flag). Nothing here was tried with a real gateway.
+- **There is still no screen to add an SMS gateway or a route:** the doors exist (`POST /admin/sms/api/gateways`, `…/routes`), the form does not. The ready
+  mapping for GeezSMS stands in `FixtureGatewaySeeder::geezsmsMapping()`. This must be built before the first real SMS.
+- "Release now" for a message held by quiet hours puts it into the lane, where the live check holds it again until morning.
+- The figures of a broadcast (sent, failed, cost) are counted when the last recipients are put into the lane, not when they are sent.
+- The answer of GeezSMS to a send is not documented: the field `error` is a guess that a real answer must confirm.
+- The page is light only and carries the company's name, not its colours (Doc 16).
+
+**Proven:** `CustomerPageTest` (9), `LinkInSmsTest` (6), `SendPathTest` (11), new cases in `TemplateValidationTest` and `KbInsertLinkTest`; all of
+`tests/Feature/Sms`, `Kb`, `Webchat`, `Widget`, `Foundation`, `Database`, `tests/Security`, `tests/Contract`, `tests/Unit/Sms`. Twelve rules were taken out one by
+one, and each time a test turned red. PHPStan and Pint clean, vue-tsc and ESLint without errors. `customer-page.spec` is written, not run here.
+Changed tests: `RenderingTest` (its link case moved to `LinkInSmsTest`), `TemplateValidationTest`, `KbCitationRenderTest`, `KbInsertLinkTest`,
+`TelegramFlowContractTest`: they had asked for the addresses that opened nothing; `NotFoundDoorsTest` knows the three new doors.
+
 ## REPAIR — A GATEWAY'S MESSAGE IS SPENT WHEN IT IS TAKEN (2026-12-30; Doc 02 FR-24, Doc 14 FR-13/FR-15; ADR 0049; not a document close-out)
 
 **Now**
@@ -2563,7 +2595,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | FR-02 | DONE | ConsumersTest · ManualDoorsTest · SmsNoFreeTextTest (every producer a closed SendRequest) |
 | FR-03 | DONE | GuardTruthTableTest (ordered six + A-67 pre-guards, RED first) |
 | FR-04 | DONE | TemplateLifecycleTest (draft→publish→rollback, versions, active) |
-| FR-05 | DONE | SegmenterCorpusTest · TemplateValidationTest · sms-templates.spec (the step-13 editor: live counter, UCS-2 announce, palette) |
+| FR-05 | DONE | SegmenterCorpusTest · TemplateValidationTest · sms-templates.spec (the step-13 editor: live counter, UCS-2 announce, palette) — **corrected 2027-01-01:** until then a test-send only wrote its row; nothing sent it (SendPathTest) |
 | FR-06 | DONE | RenderingTest (on_missing, no blank send) |
 | FR-07 | PARTIAL **[OA]** | GatewayWriterTest · SmsCredentialWriteOnlyTest; the LIVE send leg needs GeezSMS credentials |
 | FR-08 | DONE | RoutingTrieTest (longest prefix, the +251 seed, no_match setting) |
@@ -2575,7 +2607,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | FR-14 | DONE | OptOutAbsolutenessTest · OptOutRestorationAuditTest (+ table physics) |
 | FR-15 | PARTIAL **[OA]** | StopParsingTest (per-language, configurable, optout_confirmation); inbound STOP from a REAL gateway [OA] (no MO documented) |
 | FR-16 | DONE | QuietHoursTest · CalendarLinkedQuietHoursTest · HeldReleaseSweepTest (tenant timezone; EC-05 both directions; the settings screen) |
-| FR-17 | DONE | BroadcastLifecycleTest · SmsBroadcastRgExclusionTest (the audience is a QUERY; typed confirm; cap) |
+| FR-17 | DONE | BroadcastLifecycleTest · SmsBroadcastRgExclusionTest (the audience is a QUERY; typed confirm; cap) — **corrected 2027-01-01:** until then a cancel did not reach the rows already in the lane (SendPathTest) |
 | FR-18 | DONE | BroadcastLiveGuardsTest · BroadcastQuotaPauseTest (500/chunk, live guards per recipient, progress, cancel-cold) |
 | FR-19 | DONE | CostAccrualTest · QuotaSmsMonthlyTest · CostThresholdTest (P-QUOTA-SMS; FS-04 forward-only) |
 | FR-20 | PARTIAL **[D15]** | SmsEventConsumerContractsTest + OutboxPayloadMinimizationTest (all 17 producers live, closed payloads); the REPORT CONSUMPTION is Doc 15's |
@@ -2611,7 +2643,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | SEC-02 | DONE | SmsPhoneMaskingTest (the B4-S08 drawn form byte-exact) + OutboxPayloadMinimizationTest (events carry ids only) |
 | SEC-03 | DONE | SmsBroadcastRgExclusionTest (the launcher's LIVE scope; the RG WHERE structural — RED capture on file) |
 | SEC-04 | DONE | OptOutRestorationAuditTest · CircuitBreakerTest audit leg · ScreensTest (export gating `customers.export`) |
-| SEC-05 | DONE | TemplateValidationTest AC-10 (an arbitrary URL never publishes; `{{link}}` resolves platform pages only) |
+| SEC-05 | DONE | TemplateValidationTest AC-10 (an arbitrary URL never publishes; `{{link}}` resolves platform pages only) — **corrected 2027-01-01:** until then no template could name a page and no page answered the link (ADR 0086, LinkInSmsTest, CustomerPageTest) |
 | SEC-06 | DONE | SmsRateCardGateTest (rate cards + spend under `reports.view`, both ways) |
 | EC-01 | DONE | RoutingTrieTest (longest prefix; overlap warning) |
 | EC-02 | DONE | LiveGuardsTest (guards AGAIN at send, against real Doc 08 facts) |
