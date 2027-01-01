@@ -186,6 +186,7 @@ test('a test message stands in the list of deliveries; the rule editor offers th
     );
     await page.getByTestId('wf-save-draft').click();
     expect((await saved).ok()).toBe(true);
+    await page.waitForLoadState('networkidle'); // the editor loads itself anew after a save
 
     await page.goto(PAGE);
     await expect(row(page, name).getByTestId('wf-webhook-used')).toContainText(
