@@ -121,6 +121,80 @@ it('S09 POST-CLOSE RULING — tombstones never serve the list: a DELETED last pu
         ->and($row->last_message_created_at)->toBeNull();
 });
 
+it('Doc 04 BR-03 — a deletion reaches the list by itself: every ticket row of the conversation that showed the text stops showing it', function (): void {
+    [$tenant, $conversation, $ticket] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    [$earlier] = inboxTicketRow($tenantId, $conversation, 'closed');
+    [$elsewhere] = inboxTicketRow($tenantId, anotherConversation($tenantId, 'other'), 'open');
+    $kept = reopenCustomerMessage($tenantId, $conversation->identifier());
+    DB::table('messages')->where('id', $kept)->update(['body' => 'the older words']);
+    $deleted = reopenCustomerMessage($tenantId, $conversation->identifier());
+    DB::table('messages')->where('id', $deleted)->update(['body' => 'sent by mistake']);
+    $projector = app(ListProjector::class);
+    foreach ([$ticket, $earlier, $elsewhere] as $each) {
+        $projector->recomputeTicket($each->identifier());
+    }
+    $rows = static fn (): array => array_map(static fn ($each): string => (string) DB::table('ticket_list_items')
+        ->where('ticket_id', $each->identifier())->value('snippet'), [$ticket, $earlier]);
+    expect($rows())->toBe(['sent by mistake', 'sent by mistake']);
+    $untouched = DB::table('ticket_list_items')->where('ticket_id', $elsewhere->identifier())->value('updated_at');
+
+    $before = DB::table('outbox')->pluck('id')->all();
+    app(App\Domain\Conversations\Revisions\MessageEditing::class)->customerDeleted(App\Models\Message::query()->findOrFail($deleted));
+    $event = DB::table('outbox')->whereNotIn('id', $before)->sole();
+    Illuminate\Support\Facades\Queue::fake();
+    /** @var array<string, mixed> $payload */
+    $payload = json_decode((string) $event->payload, true, 8, JSON_THROW_ON_ERROR);
+    runListProjector(inboxSeedEvent((string) $event->name, $payload));
+
+    expect($rows())->toBe(['the older words', 'the older words'])
+        ->and(DB::table('ticket_list_items')->where('ticket_id', $elsewhere->identifier())->value('updated_at'))->toBe($untouched);
+    // One job for the search, about this message.
+    Illuminate\Support\Facades\Queue::assertPushed(App\Jobs\Inbox\FollowSearchMessages::class, 1);
+    Illuminate\Support\Facades\Queue::assertPushedOn('search', App\Jobs\Inbox\FollowSearchMessages::class, static fn ($job): bool => $job->messageIds === [$deleted]);
+});
+
+it('Doc 04 FR-21 — an edit reaches the list by itself: the row shows the new text at its old place, and the edit of a held-back message shows nothing', function (): void {
+    [$tenant, $conversation, $ticket] = ticketFixture('open');
+    $tenantId = $tenant->identifier();
+    $assignee = User::factory()->create();
+    DB::table('tickets')->where('id', $ticket->identifier())->update(['assignee_id' => $assignee->identifier()]);
+    $message = reopenCustomerMessage($tenantId, $conversation->identifier());
+    $held = reopenCustomerMessage($tenantId, $conversation->identifier());
+    app(ListProjector::class)->recomputeTicket($ticket->identifier());
+    // As it arrives while the chat is blocked: kept, no event, and the conversation notes the time.
+    DB::table('messages')->where('id', $held)->update(['quarantined' => true]);
+    DB::table('conversations')->where('id', $conversation->identifier())->update(['last_customer_message_at' => DB::raw("clock_timestamp() + interval '1 minute'")]);
+    $view = SystemViews::userView('my_open', $assignee->identifier());
+    $place = static fn (): array => [app(ViewZsets::class)->cursorPage($view, null, null, 10, true), DB::table('ticket_list_items')->where('ticket_id', $ticket->identifier())->value('last_activity_at')];
+    $before = $place();
+
+    foreach ([[$message, 'the corrected words'], [$held, 'words nobody sees']] as [$id, $words]) {
+        $known = DB::table('outbox')->pluck('id')->all();
+        app(App\Domain\Conversations\Revisions\MessageEditing::class)->customerEdited(App\Models\Message::query()->findOrFail($id), $words);
+        $event = DB::table('outbox')->whereNotIn('id', $known)->sole();
+        /** @var array<string, mixed> $payload */
+        $payload = json_decode((string) $event->payload, true, 8, JSON_THROW_ON_ERROR);
+        runListProjector(inboxSeedEvent((string) $event->name, $payload));
+
+        expect(DB::table('ticket_list_items')->where('ticket_id', $ticket->identifier())->value('snippet'))->toBe('the corrected words')
+            ->and($place())->toEqual($before);
+    }
+});
+
+it('Doc 04 FR-11 — the list says no word of a held-back message, as the open conversation', function (): void {
+    [$tenant, $conversation, $ticket] = ticketFixture('open');
+    $shown = reopenCustomerMessage($tenant->identifier(), $conversation->identifier());
+    DB::table('messages')->where('id', $shown)->update(['body' => 'before the block', 'language' => 'en']);
+    $held = reopenCustomerMessage($tenant->identifier(), $conversation->identifier());
+    DB::table('messages')->where('id', $held)->update(['body' => 'held back words', 'language' => 'am', 'quarantined' => true]);
+
+    app(ListProjector::class)->recomputeTicket($ticket->identifier());
+
+    $row = DB::table('ticket_list_items')->where('ticket_id', $ticket->identifier())->first();
+    expect($row->snippet)->toBe('before the block')->and($row->language)->toBe('en');
+});
+
 it('FR-05 my_open: assignment adds to the assignee\'s set; REASSIGNMENT removes from the old assignee\'s; resolve removes it', function (): void {
     [$tenant, $conversation, $ticket] = ticketFixture('open');
     $tenantId = $tenant->identifier();
@@ -347,7 +421,7 @@ it('registers the projector for its 40 events in the ConsumerRegistry (ADR 0011 
         'customer.updated', 'customer.identity.unlinked', 'customer.unmerged',
         // Doc 07 FR-09/FR-26 (2026-12-29): a reply that did not go out — the mark, and what clears it.
         'message.failed', 'message.queued', 'message.canceled',
-        // Doc 04 BR-03: the row shows a changed message as it is now, and a deleted one not at all.
+        // Doc 04 BR-03 / FR-21: the row and the search show the present text, and none of a deleted message.
         'message.edited', 'message.deleted',
         // Doc 05 FR-09/SEC-04: the bell for a support account that does not work.
         'telegram.connection.notified',

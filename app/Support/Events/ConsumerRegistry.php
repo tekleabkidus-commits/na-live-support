@@ -241,7 +241,7 @@ final class ConsumerRegistry
         // Doc 05 FR-21/EC-14: a reply that Telegram refused for a closed window teaches the account's real window.
         'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class, \App\Jobs\Telegram\WindowCalibrationConsumer::class],
         'message.canceled' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
-        // The projector: the row's last message and the words in search are the present ones (Doc 04 BR-03).
+        // Doc 04 BR-03 / FR-21: the list's line of text and the search follow an edit and a deletion.
         'message.edited' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'message.deleted' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'note.added' => [ConversationSignalConsumer::class],

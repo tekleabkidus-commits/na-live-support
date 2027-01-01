@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs\Inbox;
 
+use App\Domain\Inbox\Search\MessageDocuments;
 use App\Domain\Inbox\Search\SearchIndex;
 use App\Support\Tenancy\RunsWithinTenant;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -97,27 +98,14 @@ final class IndexSearchDocuments implements ShouldQueue
         $client->waitForTask($task['taskUid']);
 
         if ($this->messageId !== null) {
-            /** @var object{id: string, body: string|null, kind: string}|null $message */
-            $message = DB::table('messages')->where('id', $this->messageId)->whereNull('deleted_at')
-                ->select(['id', 'body', 'kind'])->first();
-
-            // Notes never index (N-04's posture: internal content stays out
-            // of the shared search surface until Doc 10/12 rule otherwise);
-            // media-only messages have no body to index.
-            if ($message !== null && $message->kind !== 'note' && is_string($message->body) && $message->body !== '') {
-                // Before ensureMessages(): new settings can take long on a large index, and the server works
-                // in order. Handed over first, the message is found as soon as possible.
-                /** @var array{taskUid: int} $task */
-                $task = $search->messages()->addDocuments([[
-                    'id' => $message->id,
-                    'ticket_id' => $row->ticket_id,
-                    'conversation_id' => $row->conversation_id,
-                    'body' => $message->body,
-                    'department_id' => $row->department_id,
-                    'assignee_id' => $row->assignee_id,
-                ]], 'id');
-                $client->waitForTask($task['taskUid']);
-            }
+            // Before ensureMessages(): new settings can take long on a large index, and the server works
+            // in order. Handed over first, the message is found as soon as possible.
+            (new MessageDocuments($search))->add($this->messageId, [
+                'ticket_id' => $row->ticket_id,
+                'conversation_id' => $row->conversation_id,
+                'department_id' => $row->department_id,
+                'assignee_id' => $row->assignee_id,
+            ]);
         }
 
         $this->refreshMessages($search, $row->assignee_id, $row->department_id);

@@ -192,6 +192,18 @@ it('the per-viewer overlay: unread counts from the marker boundary (all-unread w
     expect($theirRows[$conversationA->identifier()]['unread'])->toBe(2, 'one viewer\'s marker leaked into another\'s overlay');
 });
 
+it('Doc 04 FR-11: a held-back message, which the open conversation does not show, is not counted as unread', function (): void {
+    [$tenant, $conversation] = ticketFixture('open');
+    reopenCustomerMessage($tenant->identifier(), $conversation->identifier());
+    $held = reopenCustomerMessage($tenant->identifier(), $conversation->identifier());
+    $unread = static fn (): int => app(ReadMarkers::class)
+        ->overlay(App\Models\User::factory()->create(), [$conversation->identifier()])['unread'][$conversation->identifier()] ?? 0;
+    expect($unread())->toBe(2);
+
+    DB::table('messages')->where('id', $held)->update(['quarantined' => true]);
+    expect($unread())->toBe(1);
+});
+
 it('the overlay excludes the VIEWER\'S OWN replies from unread — while an AI reply, and the same agent reply seen by a COLLEAGUE, still count (S09 post-close fix: the exclusion clause said author_type=\'staff\', a value the enum does not hold, so it could never match and agents inflated their own badges)', function (): void {
     [$tenant, $tenantId, $rows] = listScene(1);
     [, $conversation] = $rows[0];

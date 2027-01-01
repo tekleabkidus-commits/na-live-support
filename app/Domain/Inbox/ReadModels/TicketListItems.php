@@ -150,10 +150,11 @@ final class TicketListItems
     /**
      * Recompute one ticket's row from truth and upsert it. Returns the fresh
      * row (reread after write) or null when the ticket does not exist.
+     * `$keepPlace`: the time of the last activity, by which lists are sorted, stays as it is.
      *
      * @return ListItemRow|null
      */
-    public function recompute(string $ticketId): ?object
+    public function recompute(string $ticketId, bool $keepPlace = false): ?object
     {
         $truth = $this->reader->read($ticketId);
         if ($truth === null) {
@@ -207,6 +208,9 @@ final class TicketListItems
             $values['sla_due_at'] = $chip['target_at'] ?? null;
             $updatable[] = 'sla_state';
             $updatable[] = 'sla_due_at';
+        }
+        if ($keepPlace) {
+            $updatable = array_filter($updatable, static fn (mixed $column): bool => $column !== 'last_activity_at');
         }
 
         DB::table('ticket_list_items')->upsert(
