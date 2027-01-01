@@ -37,4 +37,10 @@ enum Move: string
     case BulkAssign = 'bulk_assign';
     /** Doc 06 FR-25: a GROUP action transfers the ticket to another department. */
     case BulkTransfer = 'bulk_transfer';
+
+    /** ADR 0038: the queue a ticket lies in is exchanged for another; the ticket keeps the department it carries. */
+    public function keepsDepartment(): bool
+    {
+        return $this === self::QueueReplacement;
+    }
 }

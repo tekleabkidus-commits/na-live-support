@@ -898,7 +898,7 @@ final class WorkflowScreensController extends Controller
             if ($t !== null) {
                 $ticket = [
                     'id' => $t->id, 'number' => self::i($t->number), 'channel' => is_string($t->source) ? $t->source : null,
-                    'department' => is_string($t->department_id) ? DB::table('departments')->where('id', $t->department_id)->value('name') : null,
+                    'department' => is_string($t->department_id) ? $this->departmentName($user, $t->department_id) : null,
                 ];
             }
         }
@@ -949,6 +949,18 @@ final class WorkflowScreensController extends Controller
 
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, 'invalid input', errors: $errors);
         }
+    }
+
+    /** The department's own name, for the people who may know it (Doc 08 BR-03). */
+    private function departmentName(User $viewer, string $departmentId): ?string
+    {
+        if (! app(\App\Domain\Tickets\Placement\PlaceVisibility::class)->mayNameDepartment($viewer, $departmentId)) {
+            return null;
+        }
+        $names = json_decode(self::s(DB::table('departments')->where('id', $departmentId)->value('name'), '{}'), true);
+        $name = is_array($names) ? ($names[app()->getLocale()] ?? $names['en'] ?? null) : null;
+
+        return is_string($name) ? $name : null;
     }
 
     private function user(Request $request): User

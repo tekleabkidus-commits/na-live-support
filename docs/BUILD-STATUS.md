@@ -129,6 +129,32 @@ RISKS:        At least one person needs the RG key, or the alerts of such a case
 NEXT SESSION: decided by the lead session.
 ```
 
+## REPAIR — A TICKET TAKES THE DEPARTMENT OF ITS QUEUE (2027-01-01; Doc 11 FR-03/FR-15, Doc 03 FR-03, Doc 07 FR-06, Doc 08 BR-03; not a document close-out)
+
+**Before:** routing put a ticket in a queue and left its department empty. Team and Department scope go by the
+department, so the leads of that department did not see the waiting ticket, and routing could not give it to an agent
+who works in such a scope. A saved view that filters by queue was always empty: the list row never held the queue.
+
+**Now:**
+- `PlaceInQueue`, the one writer of `tickets.queue_id`, writes the queue's department in the same statement. One
+  exception: where a queue is only replaced by another (`Move::QueueReplacement`, ADR 0038), the department stays.
+- `ticket.waiting` now also reaches the list projector and the customer search indexer: list, scope and search follow.
+- The list row holds the queue, so a saved view by queue works.
+- `PlaceVisibility`: the thread, the timeline and the page of a rule's run name a queue or department only where the
+  reader may know it (Doc 08 BR-03). A saved view is one list for everybody it is shared with, so its queue and
+  department filters leave those tickets out for everyone; the people who work on them have their own queue view.
+- A rule that transfers to a department and names a queue of another one: the queue decides. Whether the assignee stays, the
+  event and the audit entry go by the department where the ticket really lands.
+- `tickets:places-refresh` completes the tickets of before; once after the deploy (`docs/DEPLOY-LARAVEL-CLOUD.md`). When it
+  is stopped, the next run goes on with what is left.
+
+**Known limits:** a ticket created with a department that somebody chose, and placed by a rule in a queue of another
+department, now carries the department of the queue; the choice stays readable in the routing record.
+
+**Proven:** `TicketTakesQueueDepartmentTest` (10 cases), `RgGuardWizardTest` for the exception. Taken out once, each
+turned a test red: the department in the placement, the exception, the new consumer, each of the two visibility
+checks, the shielded part of each form of the filter.
+
 ## LAUNCH PREP — OPS:DOCTOR ALSO WATCHES THE GAMBLING-HELP DECISIONS; TWO CLEARER LOG LINES (2026-12-30; Doc 18 FR-18 / NFR-03, Doc 09 FR-13, Doc 08 BR-03, C-08, C-13)
 
 ```

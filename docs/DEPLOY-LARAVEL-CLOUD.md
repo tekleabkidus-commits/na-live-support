@@ -414,6 +414,10 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
   this runs every new message and ticket waits behind it before search finds it. How long: the number of tickets divided by
   five, in seconds (3,000 tickets: about 10 minutes). **Never start it a second time before the queue shows `[0]`**; after that
   it may be run again.
+- **One time only, after the first deploy with the command `tickets:places-refresh`:** run `php artisan tickets:places-refresh` in the
+  same console. Tickets that already wait in a queue get the department of that queue, so that the people of that department see them.
+  It answers with one line for each company and ends with `tickets:places-refresh complete`. Choose a quiet hour and wait for the
+  `search` queue as above. It may be run again at any time.
 - **Logs** are kept for 7 days on the Growth plan.
 
 | What you see | What to do |

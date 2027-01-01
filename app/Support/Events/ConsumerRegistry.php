@@ -98,7 +98,8 @@ final class ConsumerRegistry
         'queue.membership_changed' => [\App\Jobs\Routing\AvailabilityConsumer::class],
         // Doc 13 (S13 step 5b, P-QPOS countersigned): the visitor's queue card follows the truth —
         // the waiting set's order moves on placement, assignment and the age-cap boost (bounded fan-out).
-        'ticket.waiting' => [\App\Jobs\Webchat\QueuePositionPush::class],
+        // The queue and the department of the row, and the search's scope keys, follow the placement.
+        'ticket.waiting' => [\App\Jobs\Webchat\QueuePositionPush::class, ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class],
         'routing.starvation_boosted' => [\App\Jobs\Webchat\QueuePositionPush::class],
         // Doc 13 (S13 step 9b): a scan verdict wakes the visitor's thread — the cursor page is the record.
         'media.stored' => [\App\Jobs\Webchat\MediaStatePush::class, ConversationSignalConsumer::class],

@@ -1,0 +1,16 @@
+{
+  "doc": "Doc08",
+  "spec": "Doc 11 FR-19 / FR-03 — a placement brings the queue's department, so the customer's scope in search is read again.",
+  "note": "The ticket id only: the customer and the departments come from the rows, never from the payload.",
+  "entries": [
+    {
+      "event": "ticket.waiting",
+      "consumer": "Doc08/SearchIndexer",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "ticket_id"
+      ]
+    }
+  ]
+}
