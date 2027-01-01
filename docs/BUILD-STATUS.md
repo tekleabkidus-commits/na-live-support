@@ -221,6 +221,45 @@ one, and each time a test turned red. PHPStan and Pint clean, vue-tsc and ESLint
 Changed tests: `RenderingTest` (its link case moved to `LinkInSmsTest`), `TemplateValidationTest`, `KbCitationRenderTest`, `KbInsertLinkTest`,
 `TelegramFlowContractTest`: they had asked for the addresses that opened nothing; `NotFoundDoorsTest` knows the three new doors.
 
+## REPAIR — THE NUMBERS ABOUT RESPONSIBLE GAMING FOLLOW THE RG KEY: DIGEST, HOURLY SCAN AND ITS BELL (2026-12-30; Doc 08 BR-03, Doc 09 FR-17 / FR-20; ADR 0040 point 12)
+
+```
+BUILT:        app/Domain/Ai/DecisionLog/DecisionLogScope.php — seesRgSums(), the one place that decides it, and bell(), the
+              bell rows of a viewer.
+              app/Domain/Ai/Supervisor/DailyDigest.php — a manager without the key gets six lines too, and none of them
+              tells about responsible gaming. It is decided before the model gets the facts.
+              app/Domain/Ai/Supervisor/AnomalyScan.php — the scan looks twice and stores two lists of alerts; its event says
+              who may read each one (`readers`). The bell, its number and the supervisor page ask the key again when they
+              are read. Older scans and older bell rows are covered.
+              Three new texts (en + am; the Amharic waits for a native review). No new dependency, setting, permission key
+              or audit action. One event field more (docs/EVENT-CATALOG.md).
+              The rule of the decision log (DecisionLogScope): every reader keeps the compiler of PostgreSQL (JIT) out; a row
+              that names only the ticket of a case follows the case; the work grows evenly with the rows, and a page asks
+              about its newest rows only. One migration: the index ai_decisions_tells_rg_index.
+PROVEN:       tests/Security/SupervisorSumsScopeTest.php (new), SupervisorPageScopeTest.php (one more), DecisionLogScopeTest.php
+              (27 cases more, none changed): red first (8 of 10, 1 of 31; 5, 8 and 8 for the three points of the rule), then
+              green. 53 conditions were taken out one by one: 51 were noticed. One of the other two only saves time; the other
+              needs a message more than 7 days older than its decision, a time no test can write.
+              The old and the new form of the rule gave the same rows for 25 series of 700 random chats each.
+              Speed for a viewer without the key, JIT on, made-up companies on a test machine, before -> after: the feed with
+              300,000 rows 5.4 -> 0.06 s; the list of a chat with 9,600 rows 12.5 -> 0.3 s; the sums of the decisions page
+              10 to over 100 s -> 0.3 to 0.9 s.
+              Full suite, the same command as GitHub's Stage 3 (pest --exclude-group=soak, here in parts on spare machines):
+              4,150 run, the same number as listed: 4,137 passed, 13 skipped. Two of them (StackSmokeTest) were run on the
+              real stack.
+              Browser: supervisor-scope, f1-b8 and ai-backoffice: 36 passed.
+              PHPStan (max): no errors. Pint: clean. Gates: 17 of 17. No gate file changed.
+              Not run here: the other browser files and the 3 soak tests.
+              One existing test was changed: SupervisorTest, the FR-17 digest test: its manager got the permission
+              customers.rg_flag.view, because the test asks for the number. No assertion was changed.
+NOT DONE:     —
+BLOCKERS:     none.
+RISKS:        A manager without the key does not learn from the digest that such numbers exist. At least one person needs the key.
+              Writes to the decision log wait while the new index is built: about 0.1 s for 300,000 rows, up to about 2 s when
+              each row holds a long payload.
+NEXT SESSION: decided by the lead session.
+```
+
 ## REPAIR — A GATEWAY'S MESSAGE IS SPENT WHEN IT IS TAKEN (2026-12-30; Doc 02 FR-24, Doc 14 FR-13/FR-15; ADR 0049; not a document close-out)
 
 **Now**

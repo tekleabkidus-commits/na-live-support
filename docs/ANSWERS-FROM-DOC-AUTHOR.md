@@ -3683,6 +3683,7 @@ the RG key.
 | Simulation of new thresholds (Doc 09 FR-11) | The counts stay company-wide. The list of changed outcomes follows the viewer's scope. |
 | Article drafts from conversations | The messages behind the groups follow the same RG rule. |
 | Sentiment alerts on the supervisor page | Without the RG key an alert that belongs to such a case is absent; every other alert keeps its topic. Holders of the key see them all. |
+| Daily digest, hourly scan and its bell (Doc 09 FR-17) | They are sums without a person, but the numbers about responsible gaming follow the same RG key. The digest keeps six lines for everybody. |
 
 **For the company that uses the platform:** at least one person needs the RG key, or the alerts of such a case are on
 nobody's page (the shipped Super Admin role has it). Below the tickets scope All the decision log does not show the chats

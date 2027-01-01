@@ -158,7 +158,8 @@
         "tenant_id",
         "decision_id",
         "kind",
-        "intent"
+        "intent",
+        "readers"
       ]
     },
     {

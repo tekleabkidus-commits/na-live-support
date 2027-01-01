@@ -72,6 +72,8 @@ return [
         ],
         'digest' => [
             'tickets' => ':created ቲኬቶች ተከፍተዋል፣ :resolved ተፈትተዋል',
+            'tickets_opened' => ':count ቲኬቶች ተከፍተዋል',
+            'tickets_resolved' => ':count ቲኬቶች ተፈትተዋል',
             'ai_resolved' => ':count ውይይቶች ያለ ቲኬት በረዳቱ ተፈትተዋል',
             'handoffs' => ':count ወደ ወኪሎች ማስተላለፎች (:reasons)',
             'rg' => ':count የኃላፊነት ጨዋታ ምልክቶች በረዳቱ ተነስተዋል',
@@ -659,6 +661,7 @@ return [
         'digest_heading' => 'ዕለታዊ ማጠቃለያ — :date',
         'digest_template' => 'የአብነት ነጥቦች',
         'digest_model' => 'በረዳት የተጻፈ፣ የተጠበቀ',
+        'digest_next' => 'አሁን የሚታይ ማጠቃለያ የለም። ቀጣዩ ጠዋት ይመጣል።',
         'digest_note' => 'ስድስት ነጥቦች፣ በአስተዳዳሪ ወሰን — እዚህ ይደርሳል፣ በተቀባይ ቋንቋ።',
         'digest_left_out' => 'ተቆጣጣሪው የጠፋባቸው ቻናሎች ወይም ቦቶች ውይይቶችና ቲኬቶች እዚህ አልተቆጠሩም።',
         'digest_empty' => 'ገና ማጠቃለያ የለም — የመጀመሪያው ከመጀመሪያው የትራፊክ ቀን በኋላ ጠዋት ይመጣል።',

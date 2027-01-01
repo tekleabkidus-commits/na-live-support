@@ -1,7 +1,7 @@
 {
   "doc": "Doc09",
   "spec": "R-14 native-review queue — Doc 09's machine-authored Amharic (S09 step 13 join). Destructive tier: kill-switch confirm, guardrail deletion (remove), RG template edit, config rollback — reviewed first and unsoftened. SESSION-F1 [B8] appended the fidelity screens' keys (Persona / Thresholds / Guardrails / Kill switches / Providers / Decisions / Supervisor + Copilot / composer) - machine-authored, flagged.",
-  "count": 628,
+  "count": 631,
   "destructive_count": 26,
   "entries": [
     {
@@ -848,6 +848,13 @@
       "key": "ai.backoffice.digest_left_out",
       "am": "ተቆጣጣሪው የጠፋባቸው ቻናሎች ወይም ቦቶች ውይይቶችና ቲኬቶች እዚህ አልተቆጠሩም።",
       "en": "Conversations and tickets of a channel or bot where the Supervisor was switched off are not counted here.",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
+    },
+    {
+      "key": "ai.backoffice.digest_next",
+      "am": "አሁን የሚታይ ማጠቃለያ የለም። ቀጣዩ ጠዋት ይመጣል።",
+      "en": "There is no digest to show now. The next one comes in the morning.",
       "tier": "standard",
       "status": "machine-authored, awaiting native review"
     },
@@ -3536,6 +3543,20 @@
       "key": "ai.supervisor.digest.tickets",
       "am": ":created ቲኬቶች ተከፍተዋል፣ :resolved ተፈትተዋል",
       "en": ":created tickets opened, :resolved resolved",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
+    },
+    {
+      "key": "ai.supervisor.digest.tickets_opened",
+      "am": ":count ቲኬቶች ተከፍተዋል",
+      "en": ":count tickets opened",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
+    },
+    {
+      "key": "ai.supervisor.digest.tickets_resolved",
+      "am": ":count ቲኬቶች ተፈትተዋል",
+      "en": ":count tickets resolved",
       "tier": "standard",
       "status": "machine-authored, awaiting native review"
     },

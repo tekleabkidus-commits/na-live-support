@@ -25,10 +25,10 @@ FR-28: an agent's availability changed (online|away|offline; reason manual|auto_
 
 ## `ai.anomaly.detected`
 
-FR-17/FR-21: the hourly anomaly scan raised an alert (kind volume|intent|sentiment; intent when kind=intent, else "all"). Doc 07 mints the notify.ai.anomaly bell rows for reports.supervisor.live holders; Doc 15 renders the feed.
+FR-17/FR-21: the hourly anomaly scan raised an alert (kind volume|intent|sentiment; intent when kind=intent, else "all"). readers is all, with_rg_key or without_rg_key (Doc 08 BR-03). Doc 07 mints the notify.ai.anomaly bell rows for the reports.supervisor.live holders among them; Doc 15 renders the feed.
 
 - **Schema version:** 1
-- **Payload:** `tenant_id`, `decision_id`, `kind`, `intent`
+- **Payload:** `tenant_id`, `decision_id`, `kind`, `intent`, `readers`
 - **Producers:** Doc09/AnomalyScan
 - **Consumers:** Doc07/Inbox, Doc15/Reporting, Doc17/Audit
 

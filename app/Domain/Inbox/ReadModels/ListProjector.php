@@ -60,6 +60,7 @@ final class ListProjector
         private readonly FailedReplies $failedReplies,
         private readonly RescueFlags $rescueFlags,
         private readonly NotificationGate $gate,
+        private readonly \App\Domain\Ai\DecisionLog\DecisionLogScope $decisions,
     ) {}
 
     /**
@@ -490,13 +491,15 @@ final class ListProjector
                 ]],
                 $this->holdersOf('ai.killswitch', [self::strOr($payload, 'actor_id')]),
             ),
-            // Anomaly alert → every live reports.supervisor.live holder; the
-            // numbers stay on the decision row (decision_id).
+            // Anomaly alert → every live reports.supervisor.live holder who may read it
+            // (Doc 08 BR-03); the numbers stay on the decision row (decision_id).
             'ai.anomaly.detected' => array_map(
                 fn (string $userId): array => [$userId, 'notify.ai.anomaly', null, [
                     'decision_id' => self::strOr($payload, 'decision_id'), 'kind' => self::strOr($payload, 'kind'), 'intent' => self::strOr($payload, 'intent'),
+                    // Kept for the reading (DecisionLogScope::bell): the key can be taken away later.
+                    ...(self::strOr($payload, 'readers') === 'with_rg_key' ? ['readers' => 'with_rg_key'] : []),
                 ]],
-                $this->holdersOf('reports.supervisor.live', []),
+                $this->anomalyReaders($payload),
             ),
             // Digest → its ONE recipient, and only if they still hold the key.
             'ai.digest.ready' => ($to = self::strOr($payload, 'recipient_id')) !== '' && in_array($to, $this->holdersOf('reports.supervisor.live', []), true)
@@ -527,6 +530,31 @@ final class ListProjector
             // Doc 16 T-05: what the person, their role and the company decided is asked in one place.
             $this->gate->tell($category, $userId, $eventId, $extra, $ticketId !== null && $ticketId !== '' ? $ticketId : null, ($c = self::strOr($payload, 'conversation_id')) !== '' ? $c : null);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return list<string>
+     */
+    private function anomalyReaders(array $payload): array
+    {
+        $holders = $this->holdersOf('reports.supervisor.live', []);
+        $readers = self::strOr($payload, 'readers');
+        if ($readers === '') { // an event from before this field
+            $readers = self::strOr($payload, 'intent') === 'rg_risk' ? 'with_rg_key' : 'all';
+        }
+        if ($readers === 'all') {
+            return $holders;
+        }
+
+        $told = [];
+        foreach (\App\Models\User::query()->whereIn('id', $holders)->get() as $user) {
+            if ($this->decisions->seesRgSums($user) === ($readers === 'with_rg_key')) {
+                $told[] = $user->identifier();
+            }
+        }
+
+        return $told;
     }
 
     /** P4: the variant's SUBMITTER (the latest kb.variant.submitted audit actor) — the payload stays the countersigned five keys. */

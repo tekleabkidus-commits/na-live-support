@@ -83,6 +83,8 @@ return [
         ],
         'digest' => [
             'tickets' => ':created tickets opened, :resolved resolved',
+            'tickets_opened' => ':count tickets opened',
+            'tickets_resolved' => ':count tickets resolved',
             'ai_resolved' => ':count conversations resolved by the assistant without a ticket',
             'handoffs' => ':count handoffs to agents (:reasons)',
             'rg' => ':count responsible-gaming flags raised by the assistant',
@@ -672,6 +674,7 @@ return [
         'digest_heading' => 'Daily digest — :date',
         'digest_template' => 'template bullets',
         'digest_model' => 'assistant-written, guarded',
+        'digest_next' => 'There is no digest to show now. The next one comes in the morning.',
         'digest_note' => 'Six bullets, per manager scope — delivered here, localized per recipient.',
         'digest_left_out' => 'Conversations and tickets of a channel or bot where the Supervisor was switched off are not counted here.',
         'digest_empty' => 'No digest yet — the first one arrives the morning after your first day of traffic.',

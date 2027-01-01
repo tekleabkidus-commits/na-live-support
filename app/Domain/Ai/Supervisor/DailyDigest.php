@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Ai\Supervisor;
 
 use App\Domain\Ai\Copilot\DigitValidator;
+use App\Domain\Ai\DecisionLog\DecisionLogScope;
 use App\Domain\Ai\KillSwitch\KillSwitches;
 use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
 use App\Domain\Ai\KillSwitch\SwitchScope;
@@ -47,6 +48,11 @@ final class DailyDigest
         Write yesterday's support digest for a manager as EXACTLY SIX bullet lines, each starting with "- ", in the language tagged `digest_language` in the FACTS block below. Use ONLY the numbers in the FACTS block, verbatim — never compute, round or invent a number. Cover: ticket volume, AI resolution, handoffs, responsible-gaming fires, anomalies, and the top intents. Return ONLY the six lines.
         TPL;
 
+    /** For a reader without the RG key: the facts have no such line, so the text does not ask for it. */
+    public const TEMPLATE_WITHOUT_RG = <<<'TPL'
+        Write yesterday's support digest for a manager as EXACTLY SIX bullet lines, each starting with "- ", in the language tagged `digest_language` in the FACTS block below. Use ONLY the numbers in the FACTS block, verbatim — never compute, round or invent a number. Cover: tickets opened, tickets resolved, AI resolution, handoffs, anomalies, and the top intents. Return ONLY the six lines.
+        TPL;
+
     public function __construct(
         private readonly AiOrchestrator $orchestrator,
         private readonly LayeredAssembly $assembly,
@@ -57,6 +63,7 @@ final class DailyDigest
         private readonly EventPublisher $events,
         private readonly TenantContext $context,
         private readonly KillSwitches $switches,
+        private readonly DecisionLogScope $decisions,
     ) {}
 
     /** @return array{paused: ?string, digests: list<array{user_id: string, language: string, decision_id: string, source: string}>} */
@@ -91,7 +98,7 @@ final class DailyDigest
         $locale = $user->getAttribute('locale');
         $language = in_array($locale, ['en', 'am'], true) ? $locale : 'en';
         $off = $this->switches->offRows('supervisor');
-        $facts = $this->facts($user);
+        $facts = $this->decisions->numbers(fn (): array => $this->facts($user));
 
         $factLines = ["digest_language: {$language}"];
         foreach ($facts as $k => $v) {
@@ -99,7 +106,7 @@ final class DailyDigest
         }
         $factsText = implode("\n", $factLines);
         $context = ['language' => $language, 'prior_topics' => [], 'acquisition' => null, 'window' => []];
-        $assembled = $this->assembly->assemble('daily_digest', self::TEMPLATE."\n\nFACTS:\n".$factsText, $context);
+        $assembled = $this->assembly->assemble('daily_digest', (isset($facts['rg_fires']) ? self::TEMPLATE : self::TEMPLATE_WITHOUT_RG)."\n\nFACTS:\n".$factsText, $context);
 
         $started = microtime(true);
         $bullets = null;
@@ -170,7 +177,7 @@ final class DailyDigest
     }
 
     /**
-     * @param  array{tickets_created: int, tickets_resolved: int, ai_resolved: int, handoffs: int, handoffs_by_reason: array<string, int>, rg_fires: int, anomalies: int, top_intents: array<string, int>}  $facts
+     * @param  array{tickets_created: int, tickets_resolved: int, ai_resolved: int, handoffs: int, handoffs_by_reason: array<string, int>, rg_fires?: int, anomalies: int, top_intents: array<string, int>}  $facts
      * @return list<string>
      */
     private function templateBullets(array $facts, string $language): array
@@ -181,10 +188,11 @@ final class DailyDigest
         };
 
         return [
-            '- '.$t('tickets', ['created' => $facts['tickets_created'], 'resolved' => $facts['tickets_resolved']]),
+            // Six lines for everybody: without the number about responsible gaming, the tickets take two of them.
+            '- '.(isset($facts['rg_fires']) ? $t('tickets', ['created' => $facts['tickets_created'], 'resolved' => $facts['tickets_resolved']]) : $t('tickets_opened', ['count' => $facts['tickets_created']])),
             '- '.$t('ai_resolved', ['count' => $facts['ai_resolved']]),
             '- '.$t('handoffs', ['count' => $facts['handoffs'], 'reasons' => self::pairs($facts['handoffs_by_reason'])]),
-            '- '.$t('rg', ['count' => $facts['rg_fires']]),
+            '- '.(isset($facts['rg_fires']) ? $t('rg', ['count' => $facts['rg_fires']]) : $t('tickets_resolved', ['count' => $facts['tickets_resolved']])),
             '- '.$t('anomalies', ['count' => $facts['anomalies']]),
             '- '.$t('intents', ['intents' => self::pairs($facts['top_intents'])]),
         ];
@@ -201,9 +209,11 @@ final class DailyDigest
         return $out === [] ? '—' : implode(', ', $out);
     }
 
-    /** @return array{tickets_created: int, tickets_resolved: int, ai_resolved: int, handoffs: int, handoffs_by_reason: array<string, int>, rg_fires: int, anomalies: int, top_intents: array<string, int>} */
+    /** @return array{tickets_created: int, tickets_resolved: int, ai_resolved: int, handoffs: int, handoffs_by_reason: array<string, int>, rg_fires?: int, anomalies: int, top_intents: array<string, int>} */
     private function facts(User $user): array
     {
+        // Doc 08 BR-03: decided here, before the model gets the facts. What is not among them, no line can tell.
+        $seesRg = $this->decisions->seesRgSums($user);
         $day = "created_at >= date_trunc('day', clock_timestamp()) - interval '1 day' AND created_at < date_trunc('day', clock_timestamp())";
         $resolvedDay = "resolved_at >= date_trunc('day', clock_timestamp()) - interval '1 day' AND resolved_at < date_trunc('day', clock_timestamp())";
 
@@ -225,6 +235,10 @@ final class DailyDigest
             $ai->whereIn('conversation_id', $conversationIds);
         }
 
+        if (! $seesRg) {
+            $this->decisions->withoutRg($ai, static fn (string $row): string => "{$row}.created_at >= (SELECT clock_timestamp() - interval '3 days')");
+        }
+
         $aiResolved = (int) (clone $ai)->where('surface', 'chatbot')->where('action', 'resolve')->count();
         $handoffRows = (clone $ai)->where('surface', 'chatbot')->where('action', 'handoff')->selectRaw("coalesce(response_payload->>'handoff_reason', 'unknown') AS reason, count(*) AS n")->groupBy('reason')->orderByDesc('n')->limit(5)->get();
         $handoffsByReason = [];
@@ -235,8 +249,9 @@ final class DailyDigest
             $handoffsByReason[$reason] = $n;
             $handoffs += $n;
         }
-        $rgFires = (int) (clone $ai)->where('task', 'classify_message')->where('action', 'rg_override')->count();
-        $anomalies = (int) DB::table('ai_decisions')->whereRaw($day)->where('surface', 'supervisor')->where('action', 'anomaly_scan')->whereRaw("jsonb_array_length(coalesce(response_payload->'alerts', '[]'::jsonb)) > 0")->count();
+        $rgFires = $seesRg ? (int) (clone $ai)->where('task', 'classify_message')->where('action', 'rg_override')->count() : null;
+        $anomalies = DB::table('ai_decisions')->whereRaw($day)->where('surface', 'supervisor')->where('action', 'anomaly_scan')->pluck('response_payload')
+            ->filter(static fn (mixed $stored): bool => AnomalyScan::alertsFor((array) json_decode(is_string($stored) ? $stored : '', true), $seesRg) !== [])->count();
         $intentRows = (clone $ai)->where('task', 'classify_message')->whereNotNull('intent')->where('intent', '!=', 'spam')->selectRaw('intent, count(*) AS n')->groupBy('intent')->orderByDesc('n')->limit(3)->get();
         $topIntents = [];
         foreach ($intentRows as $row) {
@@ -245,10 +260,12 @@ final class DailyDigest
             }
         }
 
-        return [
+        $facts = [
             'tickets_created' => $ticketsCreated, 'tickets_resolved' => $ticketsResolved, 'ai_resolved' => $aiResolved,
-            'handoffs' => $handoffs, 'handoffs_by_reason' => $handoffsByReason, 'rg_fires' => $rgFires,
+            'handoffs' => $handoffs, 'handoffs_by_reason' => $handoffsByReason,
             'anomalies' => $anomalies, 'top_intents' => $topIntents,
         ];
+
+        return $rgFires === null ? $facts : $facts + ['rg_fires' => $rgFires];
     }
 }

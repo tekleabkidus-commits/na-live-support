@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Ai\Supervisor;
 
+use App\Domain\Ai\DecisionLog\DecisionLogScope;
 use App\Domain\Ai\KillSwitch\KillSwitches;
 use App\Support\Events\EventPublisher;
 use App\Support\Settings\SettingsRepository;
@@ -25,12 +26,16 @@ use Illuminate\Support\Facades\DB;
  */
 final class AnomalyScan
 {
+    /** The key in the decision row: the alerts for a reader without the RG key. */
+    public const WITHOUT_RG = 'alerts_without_rg';
+
     public function __construct(
         private readonly SupervisorLog $log,
         private readonly SettingsRepository $settings,
         private readonly SupervisorGate $gate,
         private readonly EventPublisher $events,
         private readonly TenantContext $context,
+        private readonly DecisionLogScope $scope,
     ) {}
 
     /**
@@ -47,8 +52,45 @@ final class AnomalyScan
         $minVolume = $this->int('ai.supervisor.anomaly_min_volume', 5);
         $deltaPct = $this->int('ai.supervisor.anomaly_delta_pct', 200);
 
+        $found = $this->scope->numbers(fn (): array => $this->look($minVolume, $deltaPct, withRg: true));
+        $withoutRg = $this->scope->numbers(fn (): array => $this->look($minVolume, $deltaPct, withRg: false))['alerts'];
+        $alerts = $found['alerts'];
+
+        $decisionId = $this->log->write('anomaly_scan', 'anomaly_scan', [
+            'since' => $found['since'], 'volume' => $found['volume'],
+            'alerts' => $alerts, self::WITHOUT_RG => $withoutRg, 'thresholds' => ['min_volume' => $minVolume, 'delta_pct' => $deltaPct],
+        ]);
+
+        // FR-21 (amendment 7->9): one ai.anomaly.detected per alert — identifiers
+        // + categories only; T-03: published inside a transaction.
+        $name = static fn (array $alert): string => (is_string($alert['kind'] ?? null) ? $alert['kind'] : '').':'.(is_string($alert['intent'] ?? null) ? $alert['intent'] : 'all');
+        $all = array_map($name, $alerts);
+        $rest = array_map($name, $withoutRg);
+        if ($alerts !== [] || $withoutRg !== []) {
+            $tenantId = $this->context->tenantId();
+            DB::transaction(function () use ($all, $rest, $decisionId, $tenantId): void {
+                foreach (array_unique([...$all, ...$rest]) as $alert) {
+                    [$kind, $intent] = explode(':', $alert, 2);
+                    $this->events->publish('ai.anomaly.detected', [
+                        'tenant_id' => $tenantId, 'decision_id' => $decisionId, 'kind' => $kind, 'intent' => $intent,
+                        'readers' => ! in_array($alert, $rest, true) ? 'with_rg_key' : (in_array($alert, $all, true) ? 'all' : 'without_rg_key'),
+                    ]);
+                }
+            });
+        }
+
+        return ['paused' => null, 'alerts' => $alerts, 'decision_id' => $decisionId];
+    }
+
+    /**
+     * The same look twice: with every row, and as a reader without the RG key may know it (Doc 08 BR-03).
+     *
+     * @return array{since: string, volume: array{current: int, baseline: float}, alerts: list<array<string, mixed>>}
+     */
+    private function look(int $minVolume, int $deltaPct, bool $withRg): array
+    {
         // FR-18: the conversations of a switched-off channel or bot are left out — now and in the comparison.
-        $seen = KillSwitches::notStopped('supervisor', 'ai_decisions.conversation_id');
+        $seen = KillSwitches::notStopped('supervisor', 'ai_decisions.conversation_id').($withRg ? '' : ' AND '.$this->scope->rgAbsent('ai_decisions', static fn (string $row): string => "{$row}.created_at >= (SELECT clock_timestamp() - interval '8 days')"));
 
         /** @var list<object{intent: string, current: int|string, baseline: string|float|null}> $rows */
         $rows = DB::select(<<<SQL
@@ -121,26 +163,23 @@ final class AnomalyScan
             }
         }
 
-        $decisionId = $this->log->write('anomaly_scan', 'anomaly_scan', [
-            'since' => $since, 'volume' => ['current' => $volumeCurrent, 'baseline' => round($volumeBaseline, 1)],
-            'alerts' => $alerts, 'thresholds' => ['min_volume' => $minVolume, 'delta_pct' => $deltaPct],
-        ]);
+        return ['since' => $since, 'volume' => ['current' => $volumeCurrent, 'baseline' => round($volumeBaseline, 1)], 'alerts' => $alerts];
+    }
 
-        // FR-21 (amendment 7->9): one ai.anomaly.detected per alert — identifiers
-        // + categories only; T-03: published inside a transaction.
-        if ($alerts !== []) {
-            $tenantId = $this->context->tenantId();
-            DB::transaction(function () use ($alerts, $decisionId, $tenantId): void {
-                foreach ($alerts as $alert) {
-                    $this->events->publish('ai.anomaly.detected', [
-                        'tenant_id' => $tenantId, 'decision_id' => $decisionId,
-                        'kind' => $alert['kind'], 'intent' => is_string($alert['intent'] ?? null) ? $alert['intent'] : 'all',
-                    ]);
-                }
-            });
-        }
+    /**
+     * The alerts of a stored scan that this reader may know. A scan from before the second list has no such list: then
+     * the alerts about one ordinary topic count, and the sums over all rows (volume, sentiment) do not.
+     *
+     * @param  array<array-key, mixed>  $payload
+     * @return list<array<array-key, mixed>>
+     */
+    public static function alertsFor(array $payload, bool $seesRgSums): array
+    {
+        $second = array_key_exists(self::WITHOUT_RG, $payload);
+        $alerts = $payload[$seesRgSums || ! $second ? 'alerts' : self::WITHOUT_RG] ?? null;
+        $alerts = array_values(array_filter(is_array($alerts) ? $alerts : [], 'is_array'));
 
-        return ['paused' => null, 'alerts' => $alerts, 'decision_id' => $decisionId];
+        return $seesRgSums || $second ? $alerts : array_values(array_filter($alerts, static fn (array $a): bool => ($a['kind'] ?? null) === 'intent' && ($a['intent'] ?? null) !== 'rg_risk'));
     }
 
     private function int(string $key, int $default): int

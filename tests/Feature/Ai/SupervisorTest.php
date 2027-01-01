@@ -156,7 +156,7 @@ it('FR-17 daily_digest: six bullets per manager (reports.supervisor.live holders
     [$tenant, $tenantId, $conversation, $ticket, $actor] = supervisorScene();
     try {
         $manager = inboxScopedActor('All', 'S09 Manager');
-        grantPermissions($manager, ['tickets.view', 'reports.view', 'reports.supervisor.live'], 'S09 Manager Role');
+        grantPermissions($manager, ['tickets.view', 'reports.view', 'reports.supervisor.live', 'customers.rg_flag.view'], 'S09 Manager Role');
         $manager->forceFill(['locale' => 'am'])->save();
         $agentOnly = inboxScopedActor('All', 'S09 Agent Only'); // no supervisor key → no digest
 
