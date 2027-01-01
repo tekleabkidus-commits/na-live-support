@@ -32,8 +32,8 @@ Status now: 136 done, 15 partly, 1 not done.
 
 | Id | What it asks | Where built | Which test proves it | Status |
 |---|---|---|---|---|
-| NFR-01 | Write adds at most 2 ms p99 | `AuditLogger` | tests/Performance/AuditBudgetsTest | done: measured with 100,000 entries: 0.9 ms p99 for the whole write |
-| NFR-02 | 500 entries a second with lag alert; viewer at most 800 ms p95 over 100 million | indexes, `ops:doctor` line | tests/Performance/AuditBudgetsTest | partly: pages took 16 to 34 ms p99 with 100,000 entries and every filter has its index; 100 million entries were not tried |
+| NFR-01 | Write adds at most 2 ms p99 | `AuditLogger` | tests/Performance/AuditBudgetsTest | done: measured with 5 million entries: 0.7 ms p99 for the whole write |
+| NFR-02 | 500 entries a second with lag alert; viewer at most 800 ms p95 over 100 million | indexes, `ops:doctor` line | tests/Performance/AuditBudgetsTest | partly: every page under 35 ms p99 with 5 million entries, and the common filters have their index; 100 million entries were not tried |
 | NFR-03 | Seal within 5 minutes of day close; nightly check within 30 minutes | schedule in `routes/console.php` | T/ChainTest | done |
 | NFR-04 | Subject export within 10 minutes and erasure within 60 minutes for 10,000 messages, with progress | `ErasureRunner`, `PackageBuilder` | tests/Performance/PrivacyBudgetsTest | done: 10,000 messages: package 4 seconds, erasure under 1 second on the test machine |
 | NFR-05 | Zero gaps: a committed action has its entry; writer killed mid-burst reconciles | trigger and queue table | T/ChainTest (kill mid-burst) | done |
@@ -134,7 +134,7 @@ Status now: 136 done, 15 partly, 1 not done.
 | AC-05 | Erasure per class with counts, second person, conflicts, backup date | - | P/Erasure*Test | partly: everything but the date from Doc 18's data |
 | AC-06 | Subject export complete, notes out, staff names out, checksums, limited links | - | P/SubjectExportTest | done |
 | AC-07 | Export marks, export of an export, hold cycle with the race | - | T/AuditExportTest, T/HoldsAndRetentionTest | done |
-| AC-08 | Speed over 100 million; timelines; burst | - | tests/Performance/AuditBudgetsTest | partly: see NFR-02: 100,000 entries, not 100 million |
+| AC-08 | Speed over 100 million; timelines; burst | - | tests/Performance/AuditBudgetsTest | partly: see NFR-02: 5 million entries, not 100 million |
 | AC-09 | A bad entry is written flagged with an alert | - | T/AuditEntryModelTest | done |
 | AC-10 | Sentences in English and Amharic for every key, stable keys in exports | `lang/*/audit_actions.php` | T/AuditMatrixTest | done: the Amharic was written by the builder; a native speaker has not read it |
 
@@ -178,7 +178,7 @@ Status now: 136 done, 15 partly, 1 not done.
 |---|---|---|---|---|
 | PERF-1 | Budgets with an erasure and two exports at once, 100 million rows | - | tests/Performance/AuditBudgetsTest | partly: without 100 million rows and without the parallel load |
 | PERF-2 | Chain at most 0.1 ms an entry | `Canonicalizer` | tests/Performance/AuditBudgetsTest | done |
-| PERF-3 | Embedded timeline at most 150 ms p95 | index | tests/Performance/AuditBudgetsTest | partly: measured with 100,000 entries |
+| PERF-3 | Embedded timeline at most 150 ms p95 | index | tests/Performance/AuditBudgetsTest | partly: measured with 5 million entries through the same query as the log (18 ms p99), not with 100 million |
 | PERF-4 | Hold preview at most 2 s: estimate first, exact on confirm | `HoldService::preview` | T/HoldsAndRetentionTest | done |
 | PERF-5 | Nightly sample at least 5% of days | `audit:verify-sample` | T/OperationsTest | done |
 | A11Y-1 | Keyboard table, expansion announced, labelled old and new, icon and text | pages | B/audit.spec.ts (axe) | done |

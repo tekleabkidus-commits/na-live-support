@@ -3045,7 +3045,7 @@ entries:
     owner: platform-engineering
     status: partial
     gap: >-
-      measured with 100,000 entries, not with 100 million.
+      measured with 5,000,000 entries once and with 100,000 in the standing test, not with 100 million.
     justification: >-
       writing, reading, linking and the embedded history stay inside their budgets; the lag of the chain is a line of ops:doctor.
   - ac_ref: "Doc17 AC-09"

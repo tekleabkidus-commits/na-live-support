@@ -22,7 +22,7 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 14 | SMS Notification Module | **BUILT — S14 close-out below (steps 1–14, four batches, commits `54a1cb2`…the close SHA). Final 90-id self-audit: 64 DONE / 26 PARTIAL / 0 NOT DONE — every PARTIAL in a pre-agreed bucket BY NAME ([OA]/[B14-batch]/[D15]/[D16]/[D17]/[D18]/[D19]); sabotage ledger 14/14; the [D14] closing set 16/16 dispositioned; six countersigned core-edit packets landed (P-DLR-AUTH, P-SCRUB-LIVE, P-EXPIRED-CARD, P-TIMELINE-SMS, P-NAV-SMS, P-QUOTA-SMS) + the three filed amendments. R-D14-1 stands: GeezSMS is the gateway of record as an `http_generic` mapping; the rows only a real gateway can prove ride [OA] (unblocker = GeezSMS credentials + a public callback URL); everything else proven against `docker/mocks/sms` named as a FIXTURE, never called the gateway. The full local browser battery is WAIVED by R-D14-8 (it restarts the owner's PC) — CI Stage 4 on the close SHA is its verdict-bearer** | S14 | AC-01…AC-06, AC-08…AC-10 covered; AC-07 PARTIAL [D19] (dev-scale drill in scope, 8,000 at L2 is Doc 19's) | was "NOT STARTED — needs Ethiopian gateway sandbox" since S0; CLOSED/ACCEPTED at acceptance (R-D14-4.16) |
 | 15 | Reporting, Analytics & Dashboards | NOT STARTED | — | — | |
 | 16 | White-Label, Settings & Feature Flags | NOT STARTED | — | — | |
-| 17 | Audit Logging & Compliance | **BUILT on `claude/doc17-audit-privacy`, waits for the owner to see it; not merged, not live.** The 88 ids: 81 DONE / 7 PARTIAL / 0 NOT DONE; with the duties from other documents, sections 8 to 14 and the screens 152 lines: 136 done / 15 partly / 1 not done, each with its reason in docs/SESSION-17-CHECKLIST.md | S17 | AC-01/02/03/04/06/07/09/10 covered; AC-05 PARTIAL (backup date from a setting until Doc 18); AC-08 PARTIAL (100,000 entries, not 100 million) | Plan and 28 decisions: docs/SESSION-17-PLAN.md; ADR 0071, 0072. See the S17 section below |
+| 17 | Audit Logging & Compliance | **BUILT on `claude/doc17-audit-privacy`, waits for the owner to see it; not merged, not live.** The 88 ids: 81 DONE / 7 PARTIAL / 0 NOT DONE; with the duties from other documents, sections 8 to 14 and the screens 152 lines: 136 done / 15 partly / 1 not done, each with its reason in docs/SESSION-17-CHECKLIST.md | S17 | AC-01/02/03/04/06/07/09/10 covered; AC-05 PARTIAL (backup date from a setting until Doc 18); AC-08 PARTIAL (5 million entries, not 100 million) | Plan and 28 decisions: docs/SESSION-17-PLAN.md; ADR 0071, 0072. See the S17 section below |
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
@@ -39,13 +39,23 @@ BUILT:        The audit log: one entry model with who, for whom, what, before, a
               Customer packages (JSON, CSV, PDF) and erasure: one person asks, another approves what they saw, the work runs
               in stages, everything is counted again at the end, and a report says what went, what stays and why.
               Two switches for the automatic deletion of old data. Both are OFF.
-PROVEN:       @@PROVEN@@
+PROVEN:       Whole PHP suite: 4,468 passed, 13 skipped, 23 failed. 22 of them fail on the unchanged main on this machine
+              too: 21 need a web worker that it does not run the way GitHub does, one waits for a cut connection (ADR 0052). The
+              last (OpsDoctor, company separation) finds the table that ScopeFixtureTest leaves behind when it runs first; in
+              GitHub's order it does not. GitHub's run of the pull request is the verdict on all of them.
+              An erasure of a customer with something in every table, then a look through every table: nothing is left but
+              the opt-out list and the numbers in the audit log. Nine kinds of tampering, each found at its place.
+              Own browser files (audit, privacy, three of customers): 31 of 31, with axe in light and dark and phone width.
+              Upgrade of a database with 9,000 old entries: 0.4 seconds, no entry lost or changed.
+              Speed on this machine: a write 0.7 ms (p99) and every page under 35 ms (p99) with 5,000,000 entries (one run;
+              the standing test uses 100,000). A customer with 10,000 messages: package 4 s, erasure 0.7 s.
+              Gates: 17 of 18; isolation-suite holds the 21 worker tests named above.
               Two reviewers who had not built it found 29 weak points; each is repaired and has a test.
 NOT DONE:     A11Y-3: PDFs without accessibility tags (the PDF tool cannot write them; the web page of the report has them).
               Fifteen lines are partly done, with the reason beside each: docs/SESSION-17-CHECKLIST.md.
 BLOCKERS:     none for the build. The owner decides: going live; who besides the first Super Admin may erase customers;
               the two deletion switches; an outside anchor.
-RISKS:        Speed was measured with 100,000 entries, not with 100 million. The S3 anchor was tried against a stand-in server.
+RISKS:        Speed was measured with 5 million entries, not with 100 million. The S3 anchor was tried against a stand-in server.
               The Amharic was not read by a native speaker. The screens have no approved design to compare with.
               The migrations of the audit log cannot be rolled back; the old release keeps working on the new tables.
 NEXT SESSION: join after Docs 15 and 16; section 6 of docs/SESSION-17-PLAN.md lists what the gates will ask for.
