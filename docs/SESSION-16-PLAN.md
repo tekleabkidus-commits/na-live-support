@@ -121,7 +121,7 @@ Tables, all with row protection and column grants: `pending_changes`, `tenant_fe
 - A change that waits for a second person keeps what it was based on. If that moved, it is refused and the page says
   what stands there now.
 - The pixels of a drawn logo are taken once, before the first publish, with an entry in the log.
-- The list of sign-in addresses needs the right to manage roles as well as the right to change settings.
+- The list of sign-in addresses needs the right to manage roles. The right to change settings is not enough.
 - Every write changes a mark beside the shared copy, for switches, texts, looks, languages and settings. A server
   that read the table before the write cannot put its answer back after it.
 - While everything is held, the door for the chat by e-mail answers that e-mails cannot be sent now. E-mails to the
