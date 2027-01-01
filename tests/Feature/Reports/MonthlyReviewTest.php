@@ -63,7 +63,7 @@ it('runs the review: two dashboards are shared, a file comes by itself, and all 
             'cadence' => 'monthly', 'day' => 1, 'time' => '08:00', 'recipients' => ['users' => [$partner->identifier()], 'roles' => []],
         ])->assertCreated()->json('id');
         bindTenant($scene->tenant);
-        DB::table('report_schedules')->where('id', $schedule)->update(['next_run_at' => DB::raw("date_trunc('minute', clock_timestamp()) - interval '1 minute'")]);
+        ExportScene::fallsDue($schedule);
         expect(app(ScheduleRunner::class)->run()['started'])->toBe(1);
         $file = (string) DB::table('report_exports')->where('schedule_id', $schedule)->value('id');
         app(ExportMaker::class)->run($file);

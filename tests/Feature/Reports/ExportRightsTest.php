@@ -128,7 +128,7 @@ it('writes down a due time that somebody’s edit moved away (FS-04)', function 
     ExportScene::run(function (ExportScene $scene): void {
         $input = ['name' => 'Monday', 'target' => ['kind' => 'report', 'key' => 'agent'], 'ask' => ['preset' => 'last_7_days'], 'format' => 'csv', 'cadence' => 'daily', 'time' => '08:00', 'recipients' => ['users' => [$scene->boss->identifier()], 'roles' => []]];
         $id = app(ScheduleWriter::class)->create($scene->boss, $input);
-        DB::table('report_schedules')->where('id', $id)->update(['next_run_at' => DB::raw("clock_timestamp() - interval '20 seconds'")]); // due, and the run of this minute has not come yet
+        ExportScene::fallsDue($id); // due, and the run of this minute has not come yet
         app(ScheduleWriter::class)->update($scene->boss, app(ScheduleStore::class)->find($id), ['name' => 'Monday report'] + $input);
         expect(DB::table('report_deliveries')->where('schedule_id', $id)->count() + DB::table('report_exports')->where('schedule_id', $id)->count())->toBe(1);
     });

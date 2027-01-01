@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Tests\Support\ExportScene;
 use Tests\Support\GoldenScene;
 
 /*
@@ -395,7 +396,7 @@ it('keeps a standing order to what its owner saw when it was saved: more rights 
             return $id;
         };
         $due = static function (string $id): object {
-            DB::table('report_schedules')->where('id', $id)->update(['next_run_at' => DB::raw("date_trunc('minute', clock_timestamp()) - interval '1 minute'")]);
+            ExportScene::fallsDue($id);
             app(ScheduleRunner::class)->run();
 
             return (object) ['state' => DB::table('report_schedules')->where('id', $id)->value('state'), 'why' => DB::table('report_schedules')->where('id', $id)->value('paused_reason'), 'export' => DB::table('report_exports')->where('schedule_id', $id)->value('id')];
