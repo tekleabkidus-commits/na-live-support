@@ -88,7 +88,7 @@ return [
         'endpoint_ref', 'error_category', 'event', 'expires_at', 'field_keys', 'format', 'from_status', 'guard', 'has_comment', 'index', 'intent', 'ip_hash', 'is_off', 'key', 'kind',
         'lane', 'language', 'late_fired', 'matched', 'message_count', 'messages_held', 'messages_removed', 'month', 'new_device', 'new_health', 'new_priority', 'new_state', 'new_status',
         'ok', 'old_health', 'old_priority', 'old_state', 'old_status', 'origin', 'partitions_dropped', 'path', 'pending', 'permission', 'pinned', 'position', 'previous_path', 'provider',
-        'queue', 'quota', 'refused_count', 'release_at', 'reopened_count', 'requested_by', 'required_language', 'resolver_type', 'restored_status', 'retrieval_generation', 'routes_version',
+        'queue', 'quota', 'readers', 'refused_count', 'release_at', 'reopened_count', 'requested_by', 'required_language', 'resolver_type', 'restored_status', 'retrieval_generation', 'routes_version',
         'score', 'sent', 'signature', 'skipped', 'source', 'spend', 'stage', 'state', 'status', 'storage_key', 'subject_source', 'subject_type', 'surface', 'task', 'template_ref',
         'threshold', 'threshold_percent', 'total', 'type', 'unblocked_by', 'user_ids', 'version', 'via', 'visitor_bucket', 'waited_seconds', 'waiting_count', 'window',
         // Modules, languages, texts, settings and sender addresses of the company (Doc 16).
