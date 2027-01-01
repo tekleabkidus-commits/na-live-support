@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Support\Database\OwnRow;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
+use App\Support\Problem\RefusalText;
 use App\Support\Rbac\PageCapabilities;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -474,7 +475,7 @@ final class OrgScreensController extends Controller
         try {
             app(DepartmentAccess::class)->grant($input['user_id'], $departmentId, $user->identifier());
         } catch (OrgRefused|\RuntimeException $e) {
-            return ProblemDetails::response(ErrorCode::RoutingRefused, 422, $e->getMessage(), extra: ['refusal_code' => $e instanceof OrgRefused ? $e->refusalCode : 'grant_refused']);
+            return ProblemDetails::response(ErrorCode::RoutingRefused, 422, RefusalText::of($e), extra: ['refusal_code' => $e instanceof OrgRefused ? $e->refusalCode : 'grant_refused']);
         }
 
         return new JsonResponse(['ok' => true]);

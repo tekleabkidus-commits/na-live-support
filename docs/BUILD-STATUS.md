@@ -2088,6 +2088,16 @@ Pint: pass. `make gates`: 17 of 17 (the PHP gates ran inside the app container).
 - `ops:doctor` shows replies that stay "Queued" only once its check "replies queued over 5 minutes" is in (a separate change).
 - No test kills the relay process between "queued" and "marked".
 
+## AN ERROR OF THE DATABASE IS NO REFUSAL (2026-12-31; Doc 01 C-04 / C-09; not a document close-out)
+
+**Now**
+- **The doors for roles, overrides, approvals, department access and pull-ins show the text of a refusal, and nothing else.** An error of the
+  database or of the cache ends there like at every other door: "Server Error" without a text, with the error in the log. One place: `App\Support\Problem\RefusalText`.
+- **The answers of a pre-chat form that the database did not take into the ticket are not done:** the job fails, and the queue brings it again. A form
+  version that cannot be read any more is left as before: the message keeps the answers.
+
+**Proven:** `DatabaseTextStaysInsideTest` (eight doors, with an error of the real server), `PreChatConsumerTest`.
+
 ## A TIME LIMIT FOR THE CONNECTION TO THE DATABASE (2026-12-30; Doc 01 T-01 / T-03 / NFR-01, C-09; ADR 0052, ADR 0037; not a document close-out)
 
 **Now**

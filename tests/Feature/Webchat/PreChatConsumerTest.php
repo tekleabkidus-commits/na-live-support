@@ -65,6 +65,18 @@ it('lands the pre-chat answers: staff-collected fields on the first message, the
     $ticket = app(CreateTicket::class)->create(new NewTicket(conversation: $conversation, source: TicketSource::Automation, idempotencyKey: 'prechat-test'));
     $created = relayOutboxRow('ticket.created');
     bindTenant($tenant);
+
+    // A snapshot that the database did not take is not done: the job fails, and the queue brings it again (C-09).
+    $refused = true;
+    DB::connection()->beforeExecuting(function (string $query, array $bindings, Illuminate\Database\Connection $connection) use (&$refused): void {
+        if ($refused && str_starts_with($query, 'UPDATE tickets SET form_data')) {
+            $refused = false;
+            $connection->getPdo()->exec("SELECT set_config('app.tenant_id', 'no company', true)");
+        }
+    });
+    expect(fn () => app()->call([new PreChatConsumer($created), 'handle']))->toThrow(Illuminate\Database\QueryException::class);
+    expect($refused)->toBeFalse()->and(DB::table('tickets')->where('id', $ticket->identifier())->value('form_data'))->toBeNull();
+
     app()->call([new PreChatConsumer($created), 'handle']);
     app()->call([new PreChatConsumer($created), 'handle']);
     bindTenant($tenant);
