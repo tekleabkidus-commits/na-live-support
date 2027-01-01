@@ -220,6 +220,7 @@ function deadClamdPipeline(): MediaPipeline
         app(EventPublisher::class),
         app(ComposeOutbound::class),
         app(SettingsRepository::class),
+        app(App\Domain\Conversations\Realtime\RealtimePusher::class),
         15,
     );
 }
@@ -242,6 +243,36 @@ test('EC-11: clamd down → held in scanning; the third unavailable attempt quar
     expect($item['scan_status'])->toBe('quarantined_pending')
         ->and($item['storage_key'] ?? null)->toBeNull()
         ->and(Message::query()->where('kind', 'system')->sole()->channel_meta['system_code'])->toBe('media_quarantined_pending');
+});
+
+test('EC-02 / EC-11, FR-25: the staff who have the conversation open hear of a file that ended without being brought in, ids only and once; a file on hold says nothing', function () {
+    $conversation = mediaFixture();
+    $now = CarbonImmutable::now('UTC');
+    Illuminate\Support\Facades\Event::fake([App\Events\Conversations\RealtimePush::class]);
+    $heard = static fn (): array => Illuminate\Support\Facades\Event::dispatched(App\Events\Conversations\RealtimePush::class)
+        ->map(static fn (array $args): array => [(string) $args[0]->broadcastOn(), $args[0]->broadcastAs(), $args[0]->payload])->values()->all();
+    $said = static fn (Message $message, string $event): array => [
+        'presence-tenant.'.$conversation->getAttribute('tenant_id').'.conversation.'.$conversation->identifier(), $event,
+        ['v' => 1, 'conversation_id' => $conversation->identifier(), 'message_id' => $message->identifier()],
+    ];
+
+    // The scanner does not answer: on hold twice, then the end.
+    $held = mediaMessage($conversation, MessageKind::Photo, 'image/jpeg', mediaFixtureUrl('held.jpg', jpegWithExif()));
+    $pipeline = deadClamdPipeline();
+    $pipeline->process($held, 0, $now);
+    $pipeline->process($held, 0, $now->addMinutes(1));
+    expect($heard())->toBe([]);
+    $pipeline->process($held, 0, $now->addMinutes(2));
+    $pipeline->process($held, 0, $now->addMinutes(3)); // nothing more to do (C-09)
+    expect($heard())->toBe([$said($held, 'media.quarantined_pending')]);
+
+    // The file server has no such file.
+    $lost = mediaMessage($conversation, MessageKind::Photo, 'image/jpeg', mediaFixtureUrl('lost.jpg', 'x').'-gone');
+    foreach ([0, 1, 2] as $minutes) {
+        app(MediaPipeline::class)->process($lost, 0, $now->addMinutes($minutes));
+    }
+    expect($lost->refresh()->media[0]['scan_status'])->toBe('failed')
+        ->and($heard())->toBe([$said($held, 'media.quarantined_pending'), $said($lost, 'media.failed')]);
 });
 
 test('EC-11: the 15-minute hold cap quarantines even before three attempts', function () {

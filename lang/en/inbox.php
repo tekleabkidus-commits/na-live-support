@@ -263,6 +263,9 @@ return [
         'media_infected' => 'Attachment blocked — failed the malware scan.',
         'media_failed' => 'Attachment could not be loaded.',
         'media_pending' => 'Attachment is being processed…',
+        // Doc 04 EC-02 / EC-11: how a file ended that was not brought in. The key is `media_` and the file's state.
+        'media_rejected' => 'The customer sent a file that is too large. It was not loaded.',
+        'media_quarantined_pending' => 'This file could not be checked for viruses, so it is not shown. Ask the customer to send it again.',
         // P-F1-BUBBLE clause 2 (SESSION-F1, countersigned): FS-03 transcription down — Doc 04 EC-07 semantics.
         'transcript_unavailable' => 'Transcript unavailable — transcription is down; retrying automatically. The audio plays as normal.',
     ],

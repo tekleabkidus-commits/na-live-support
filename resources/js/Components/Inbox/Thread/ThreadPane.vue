@@ -475,9 +475,10 @@ const openMedia = (media: Record<string, unknown>): void => {
     lightbox.value = media;
 };
 
-const systemCode = (event: Msg): string => {
+// The row carries a code only (N-03); its words have the code as their key.
+const systemText = (event: Msg): string => {
     const meta = (event.channel_meta ?? {}) as Record<string, unknown>;
-    return typeof meta.system_code === 'string' ? meta.system_code : '';
+    return typeof meta.system_code === 'string' ? (props.t[meta.system_code] ?? '') : '';
 };
 
 // FR-15: open at first unread, else bottom.
@@ -754,7 +755,7 @@ onMounted(async () => {
                             class="text-[11px] italic"
                             :style="{ color: 'var(--ds-text-secondary)' }"
                         >
-                            {{ systemCode(event) }}
+                            {{ systemText(event) }}
                         </p>
                     </template>
                 </div>

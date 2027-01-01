@@ -26,6 +26,7 @@
  * state (no frame draws it; the banner is that signal — the part-2 ruling).
  */
 import { computed, nextTick, ref, watch } from 'vue';
+import { fileStateText } from '../../lib/fileState';
 
 type Identity = {
     id: string;
@@ -1066,7 +1067,7 @@ const filesData = computed(
                         <span
                             v-if="item.scan_status !== 'clean'"
                             :style="{ color: 'var(--ds-danger-strong)' }"
-                            >{{ item.scan_status }}</span
+                            >{{ fileStateText(t, item.scan_status) }}</span
                         >
                     </li>
                 </ul>
