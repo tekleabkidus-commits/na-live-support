@@ -47,9 +47,20 @@ return [
         // another provider to the seam.
         'local-embeddings' => [
             'driver' => 'openai-compatible',
-            'base_url' => env('AI_EMBEDDINGS_BASE_URL', 'http://embeddings:8081/v1'),
-            'key' => null,
+            // Empty = there is no such service (ADR 0087): the knowledge base is then searched by words only.
+            // Our own Docker stack has the container; the managed host has none until somebody sets this.
+            'base_url' => env('AI_EMBEDDINGS_BASE_URL', laravel_cloud() ? '' : 'http://embeddings:8081/v1'),
+            // Only when it stands at an address other machines can reach. A C-13 reference like the one above.
+            'key' => env('AI_EMBEDDINGS_KEY') ?: null,
             'proxy' => null,
+        ],
+        // ADR 0088: reads receipt photos and voice messages. No provider is chosen, so it is empty and nothing is read.
+        // Its host must also stand in config/egress.php and docker/egress-proxy/filter.
+        'media' => [
+            'driver' => 'openai-compatible',
+            'base_url' => env('AI_MEDIA_BASE_URL', ''),
+            'key' => env('AI_MEDIA_KEY'),
+            'proxy' => env('AI_EGRESS_PROXY', env('MEDIA_EGRESS_PROXY')),
         ],
         // T-09: the deterministic record/replay driver CI runs against.
         'replay' => ['driver' => 'replay'],
@@ -60,7 +71,18 @@ return [
     'default_routing' => [
         'fast' => [['provider' => 'addis', 'model' => 'addis-አሌፍ-፩']],
         'strong' => [['provider' => 'addis', 'model' => 'addis-አሌፍ-፩']],
-        'embeddings' => [['provider' => 'local-embeddings', 'model' => 'bge-m3']],
+        'embeddings' => [['provider' => 'local-embeddings', 'model' => env('AI_EMBEDDINGS_MODEL', 'bge-m3')]],
+        'image' => env('AI_MEDIA_BASE_URL') && env('AI_IMAGE_MODEL') ? [['provider' => 'media', 'model' => env('AI_IMAGE_MODEL')]] : [],
+        'audio' => env('AI_MEDIA_BASE_URL') && env('AI_AUDIO_MODEL') ? [['provider' => 'media', 'model' => env('AI_AUDIO_MODEL')]] : [],
+    ],
+
+    // What goes to a provider that reads files, and what a voice message costs when the provider names no tokens (T-07).
+    'media' => [
+        'max_audio_seconds' => 300,
+        'max_audio_bytes' => 20 * 1024 * 1024,
+        'tokens_per_audio_second' => 10,
+        // The answer to a customer waits this long for the reading of the file in the message, then goes on without it.
+        'wait_seconds' => 45,
     ],
 
     // T-01 circuit breakers, per provider, PLATFORM scope (an outage is not

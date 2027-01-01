@@ -14,7 +14,7 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 05 | Telegram Channel (Business + Direct) | **CLOSED — ACCEPTED by the owner on the advisor's recount at `e62f204` (2026-08-10): 101 rows exact, families matching the independent enumeration, 84/17/0 verified, the PARTIAL set matching the bucket key id-for-id with every cite sanctioned, ledger 20/20 item-by-item; one recount correction (the second step-6 ruling line restored verbatim to RISKS) applied in the acceptance SHA itself. Rulings A-28/A-29 filed. Final 101-id self-audit: 84 DONE / 17 PARTIAL (every PARTIAL a pre-agreed bucket or an owner-assisted blocker) / 0 NOT DONE; sabotage ledger 20/20 reconciled item-by-item. The step-12 recount caught and CLOSED two silent drops and one untested edge (FR-26 deep links never built despite the step-5 plan row; FR-25's setMyCommands registration half; EC-06's compound convergence). Both interpretations RULED at the close-out review: A-28 countersigned (FR-30 write tools on telegram.bots.manage); A-29 approved with its three conditions discharged (FR-26 acquisitions table). Canonical suites 116/675; full suite 971/12,965; gates 13/13; browser 63/63; perf strict PASS ×2 — see the S23 step-12 section** | S23 | AC-01/02/05/06/09 covered; AC-03 + AC-08's live halves owner-assisted-BLOCKED (dedicated staging Business account, §21); AC-04/07 partial (pre-agreed Doc 07/12/14 buckets) | staging bot @nasupportstagingbot + Business account proven live (step 0); token interim storage per A-19; **token rotation MANDATORY before any reconnection or production traffic (owner ruling, verbatim in the close-out RISKS)**; dev has no public ingress — A-24 capture-replay strategy with the Doc 18 handoff row; Stage-4 first-attempt “flake” DIAGNOSED by the step-12 harness fix as a REAL seeder defect (random-uuid published_by, FK violation on fresh DBs, retry-masked) and FIXED; **CI-proven on `da335a8`: run [31382257865](https://github.com/tekleabkidus-commits/na-live-support/actions/runs/31382257865), all stages green, Stage 4 zero flakes** |
 | 07 | Unified Inbox & Agent Workspace | **CLOSED — ACCEPTED by the owner on the advisor's recount at `429a754` (2026-08-14): 101/101 family-exact, 92 DONE / 9 PARTIAL / 0 NOT DONE with no false DONE and every PARTIAL bucket-sanctioned, ledger 22/22 item-by-item, closing sets and core-edit enumeration verified. CI verdict of record: run [31772609440](https://github.com/tekleabkidus-commits/na-live-support/actions/runs/31772609440) GREEN on `a58b42f` — the first green run since the relay service landed, closing the four-cause relay saga (crash-loop vs --wait; getCode vs errorInfo[0]; fresh-initdb 57P03/3D000; the tool-less healthcheck floor). Was: steps 1–15 complete; close-out (the incident-#13 gate: the owner grounds the close-out SHA before the recount recommendation issues). Final 101-id self-audit: 92 DONE / 9 PARTIAL / 0 NOT DONE — every PARTIAL a pre-agreed §12/Doc 19 or staging-operational bucket; sabotage ledger 22/22 reconciled item-by-item (+ the beyond-plan pairs); Doc 05 closing set 6/6 and Doc 06 closing set 6/6 CLOSED; B12-A01 nine/nine executed; rulings A-30…A-37 + the 2026-08-13 five-item stop ruling filed; ruled core edits #6 (retro-countersigned) and #7 (escalate-first) on the record. See the S07 STEP-15 CLOSE-OUT section** | S07 | AC-01…09 covered (functional-state + a11y, no pixel baselines — inherited row 12); AC-10 PARTIAL (Doc 19 halves stated) | plan `docs/SESSION-07-APPROVED-PLAN.md` (101/101 family-exact); canonical suites command defined below |
 | 08 | Customer Profiles & Identity | **CLOSED — ACCEPTED by the owner on the advisor's recount at `7e69094` (2026-08-17): 91/91 family-exact, no false DONE, ledger 16/16 item-by-item, closing rows + core edits verified. Final 91-id self-audit: 78 DONE / 11 PARTIAL / 2 NOT DONE — every PARTIAL a pre-agreed bucket cited BY NAME; the 2 NOT DONE are SANCTIONED CARRIES (owner's closure ruling at acceptance): SEC-03 (Doc 02 scrubber extension — the filed escalation is the inter-document window's FIRST item) and EC-03's heuristic-chip half (named debt), both riding at the TOP of PROJECT-HANDOFF-v8 §4 as inherited rows. Governance incidents #14 AND #15 caught at this close by verify-before-building (a transit-mangled SHA, then transit-mangled figures — both advisor-side, both stopped). Was: BUILT —** Final 91-id self-audit: **78 DONE / 11 PARTIAL / 2 NOT DONE** — every PARTIAL a pre-agreed bucket cited BY NAME; the 2 NOT DONE are recount catches (SEC-03 scrubber extension — a Doc 02 core edit, escalated; EC-03's heuristic-chip half), filed honestly with proposals. Sabotage ledger **16/16 item-by-item**; close-out battery 1239/18,806 zero reds + strict §12 legs green except 0d's own leg (host-bound RECORDED on the tripwire's terms); 0j fixed and 7/7 in the close-out run; governance incident #14 filed (advisor-side phantom SHA, caught by the tree check). Steps 11+12 accepted at `b649704` (incl. the fold-kept dirty start, owned; FR-01's DisplayName derivation find; G03 proven at the SQL). Plan approved+committed `8f85b3c` (91/91 family-exact); SCHEMA AMENDMENT 2 countersigned with four rulings | S08 | AC-01…09 ALL covered (traceability automated rows; AC-08/AC-B4-03 browser-proven both viewports) | canonical DOC 08 SUITES command defined below; traceability rows seeded at 1a (AC-09 automated same-commit; AC-01…08 planned-manual, flipping as their suites land) |
-| 09 | AI System (Chatbot, Copilot, Supervisor) | **CLOSED/ACCEPTED — advisor closure ruling filed at `docs/S09-ACCEPTANCE.md` (8e82a7a; register 71/23/0 recounted from rows; CI 32951395795 green on 4ab1135; post-close fix folded). Was: BUILT — S09 close-out below (steps 1–14, commits `b5feecf`…`78349a1`). Final 94-id self-audit: 71 DONE / 23 PARTIAL / 0 NOT DONE — every PARTIAL a pre-agreed bucket cited BY NAME ([D10]/[D11]/[D12]/[D13]/[D15]/[D18]/[D19]/[B8]/[OA]); sabotage ledger 16/16 item-by-item; [D09] Doc 08 FR-14 + EC-06 CLOSED, SEC-03 + EC-03 carries DISCHARGED; FR-21 family 7→9 by filed amendment; five countersigned core-edit packets landed (SEC-03 scrubber, SCHEMA AMENDMENT 3, QuotaMeter::headroom, FR-15 metadata, Doc 07 slot fills + Doc 08 chip + Doc 07 bell arms). `ai.providers.manage` NOT seeded — awaits the owner's sign-off row (this section).** | S09 | **AC-01 PARTIAL [D12/D19]; AC-02/03/04/05/06/07/08/09 COVERED; AC-10 PARTIAL [OA]** (traceability rows, all automated) | canonical DOC 09 SUITES command below; governance incident #16 (key stays in service by owner ruling; ROTATE before production — standing row) |
+| 09 | AI System (Chatbot, Copilot, Supervisor) | **CLOSED/ACCEPTED — advisor closure ruling filed at `docs/S09-ACCEPTANCE.md` (8e82a7a; register 71/23/0 recounted from rows; CI 32951395795 green on 4ab1135; post-close fix folded). Was: BUILT — S09 close-out below (steps 1–14, commits `b5feecf`…`78349a1`). Final 94-id self-audit: 71 DONE / 23 PARTIAL / 0 NOT DONE (**corrected 2027-01-01: FR-05 was counted as DONE and is PARTIAL, ADR 0088, so one less and one more**) — every PARTIAL a pre-agreed bucket cited BY NAME ([D10]/[D11]/[D12]/[D13]/[D15]/[D18]/[D19]/[B8]/[OA]); sabotage ledger 16/16 item-by-item; [D09] Doc 08 FR-14 + EC-06 CLOSED, SEC-03 + EC-03 carries DISCHARGED; FR-21 family 7→9 by filed amendment; five countersigned core-edit packets landed (SEC-03 scrubber, SCHEMA AMENDMENT 3, QuotaMeter::headroom, FR-15 metadata, Doc 07 slot fills + Doc 08 chip + Doc 07 bell arms). `ai.providers.manage` NOT seeded — awaits the owner's sign-off row (this section).** | S09 | **AC-01 PARTIAL [D12/D19]; AC-02/03/04/05/06/07/08/09 COVERED; AC-10 PARTIAL [OA]** (traceability rows, all automated) | canonical DOC 09 SUITES command below; governance incident #16 (key stays in service by owner ruling; ROTATE before production — standing row) |
 | 10 | Knowledge Base | **CLOSED/ACCEPTED — advisor closure ruling filed at `docs/S10-ACCEPTANCE.md` (this row's commit; recount 89/89 family-exact, 78/8/0 to the digit, no false DONE; FR-18 + US-04 [D13] flipped DONE at S13's P-KB-VIEWED landing → 80/6/0; ledger 13/13; [D10] 7/7; core edits all countersigned-before-landing; the two owed CI verdicts read once and DISCHARGED under the Option-A ruling — green on Doc 10's own terms, the Doc 07 retry-green 0i pair handed to Doc 07's window as a named finding). Was: BUILT — the S10 STEP 14 close-out section below (steps 0–13b, batches A–D, close-out `03cdfea`)** | S10 | AC-01/02/04/05/06/07/09/10 COVERED; AC-03 PARTIAL [D19]; AC-08 PARTIAL [D15] (traceability rows, all automated) | canonical DOC 10 SUITES command below; standing owner rows 0c (key rotation) + 0d (Addis AI DPA) restated in the acceptance |
 | 11 | Departments, Teams, Queues & Routing | **CLOSED AND ACCEPTED — advisor acceptance at docs/S11-ACCEPTANCE.md (1dc3620); verdict of record CI run 33440243050 on 6492dc9, all stages green. Final register 87 DONE / 3 PARTIAL [D19] / 0 NOT DONE, recounted from rows** | S11 | 10 PLANNED traceability rows (Doc11 AC-01…AC-10, status partial, each naming its flipping step) | canonical DOC 11 SUITES command in the plan §8 |
 | 12 | Automation, SLA, Forms & Custom Fields | **CLOSED AND ACCEPTED — advisor acceptance at docs/S12-ACCEPTANCE.md (f037bc8); final CI verdict of record run 33641590086 GREEN on a86d022, all seven stages. Final register 97 ids: 88 DONE / 9 PARTIAL-with-bucket / 0 NOT DONE, recounted from rows (since 2026-12-29: 86 DONE / 11 PARTIAL, the survey on Telegram is not built); ledger 10/10; closing set 12/12; core edits 7-for-7 countersigned-before-landing + P-CLS/P-NAV landed under countersign; riders 1-5 + event-family amendments 1-2 confirmed. Was: BUILT — S12 close-out below (close 121a10b, final tree a86d022).** | S12 | 9 PLANNED traceability rows (AC-01…AC-09, flipping per step) | canonical DOC 12 SUITES command in the plan §8 |
@@ -81,6 +81,38 @@ BLOCKERS:     none.
 RISKS:        none known.
 NEXT SESSION: decided by the lead session.
 ```
+
+## REPAIR — A LINK WE SEND TO A CUSTOMER OPENS A PAGE; WHAT THE FIRST REAL SMS WOULD MEET (2027-01-01; Doc 14 FR-04 / FR-05 / FR-06 / FR-11 / FR-13 / FR-17 / EC-12 / SEC-05, Doc 10 FR-10 / FR-12 / FR-16 / FR-19, Doc 09 FR-27; ADR 0086; not a document close-out)
+
+**Now**
+- **`{{link}}` in an SMS opens an article.** The editor asks which published public article it is, the SMS settings ask for the name the address
+  stands on. The page is public, signed, without a session, in the language of the link. Before, nothing answered `/s/…`, and no template could
+  say what its link means: every message with `{{link}}` would have been skipped.
+- **An article cited in a chat, or put in by Copilot, is a whole address that a customer can open** (`/kb/cite/…`): the version they were shown,
+  or "updated" with the way to the current one, or "updated or removed". Before, the address had no host, and its page asked for a staff sign-in.
+- **An internal article never becomes a line for a customer.** Copilot shows it as internal, without the button; the server refuses it too.
+- **No SMS with a dead link:** a name that does not lead to this platform is refused in the settings and at publishing, and is asked again when the
+  message is written. The fallback text may not carry a typed address either.
+- **The send path, read against the notes about GeezSMS:** a test-send is really sent (it only wrote a row). A message that waits for its gateway
+  waits as long as Doc 14 says; before, its job died after 40 looks, for a long broadcast after about a minute, and the message ended as failed a day
+  later. A cancel also stops what already waits in the lane. An "error" inside a 200 answer is a failure, never "sent". A delivery report finds a message that
+  got no number when it was sent. A customer without a known language gets the company's language, not English. On Laravel Cloud the reports come to
+  the platform's own address, not to `https://app`.
+- **"Release now" sends a message that quiet hours hold.** Before, the check at the send held it again until morning. Opt-out and the other guards are asked as
+  always, and while the company holds every SMS the button says so. Two presses, or a press beside the sweep, send it once.
+- **The gateway form** (section "An SMS gateway can be set up on its screen") offers the field in which a vendor says inside an "OK" that it refused.
+
+**Known limits**
+- SMS stays switched off (`EGRESS_OFF`, the feature flag). Nothing here was tried with a real gateway.
+- The figures of a broadcast (sent, failed, cost) are counted when the last recipients are put into the lane, not when they are sent.
+- The answer of GeezSMS to a send is not documented: the field `error` is a guess that a real answer must confirm.
+- The page is light only and carries the company's name, not its colours (Doc 16).
+
+**Proven:** `CustomerPageTest` (9), `LinkInSmsTest` (6), `SendPathTest` (14), new cases in `QuietHoursTest`, `TemplateValidationTest` and `KbInsertLinkTest`; all of
+`tests/Feature/Sms`, `Kb`, `Webchat`, `Widget`, `Foundation`, `Database`, `tests/Security`, `tests/Contract`, `tests/Unit/Sms`. Twelve rules were taken out one by
+one, and each time a test turned red. PHPStan and Pint clean, vue-tsc and ESLint without errors. `customer-page.spec` is written, not run here.
+Changed tests: `RenderingTest` (its link case moved to `LinkInSmsTest`), `TemplateValidationTest`, `KbCitationRenderTest`, `KbInsertLinkTest`,
+`TelegramFlowContractTest`: they had asked for the addresses that opened nothing; `NotFoundDoorsTest` knows the three new doors.
 
 ## REPAIR — A GATEWAY'S MESSAGE IS SPENT WHEN IT IS TAKEN (2026-12-30; Doc 02 FR-24, Doc 14 FR-13/FR-15; ADR 0049; not a document close-out)
 
@@ -869,6 +901,81 @@ fail on main without this change when the file runs alone on a fresh database.
 - A status, priority, tag or custom field that does not exist still fails when the rule runs, and its log says so.
 - `automation:schedule-sweep` writes the next run first and starts the rule then: a process that dies between the two leaves that one run out.
 - The machine Amharic of the new sentences waits for a native reader.
+
+## AN SMS GATEWAY CAN BE SET UP ON ITS SCREEN (2027-01-01; Doc 14 FR-07 / FR-08 / §8 / SEC-01 / SEC-06; ADR 0092; not a document close-out)
+
+**Before.** The doors for gateways and routes existed. The screen could replace a credential, reset a circuit, and move or switch off a route. It
+could not add a gateway or a route, change one, show or take a price, a sender rule or a limit, switch a gateway on or off, or remove it.
+
+**SMS stays switched off.** Nothing here turns it on: `EGRESS_OFF` is unchanged, and the screen adds a gateway switched off.
+
+**Now** (Backoffice > Channels > SMS gateways)
+- **Add a gateway:** GeezSMS with its technical fields filled in, another HTTP company, or the SMPP sidecar. Name, address, credential (enters once,
+  never shown again), messages per second, longest message, sender names per country, prices per country. A refusal stands beside its field.
+- **The card** shows the last minute against the limit, today's sent, delivered and failed with the hours of the day, and the cost of this month. Days
+  and months are the company's own. Test messages do not count. Cost and prices need `reports.view`.
+- **A gateway lists what it still misses:** the credential, a route, a price, the platform's own switch, its place on the list of allowed addresses,
+  its own switch. Switching on, switching off, a new report address and removing are asked twice; the last ones name the numbers they touch.
+- **The report address** is shown once, when it is made, with "I have stored it". For a vendor that gets it with every message the screen says that
+  there is nothing to give.
+- **Routes** can be added, changed, switched off and on again. One line says where a number without a route goes. "Test a number" shows the
+  order, the sender at each gateway and an open circuit, and says in words when such a number gets no SMS.
+
+**Put right on the way**
+- A new report address could not be read anywhere, and it turned a vendor that signs its reports into one that does not.
+- A save by a person who may not see the prices could remove them, and three answers showed prices to such a person.
+- A second route for the same prefix, and a price that cannot be read, were server errors. An incomplete price was left out without a word.
+- The warning about overlapping prefixes printed "undefined".
+- A message that a gateway refused did not carry the gateway's name, so its card said "0 failed" while it refused everything.
+
+**Known limits**
+- Before the first real SMS: `EGRESS_OFF` without `sms`, the vendor's host on the platform's list, and the vendor's account (`[OA]`).
+- SMS counts as on only with a gateway that has a credential. A sidecar needs none to send, but one has to be saved for this.
+- A route cannot be deleted, only switched off and changed: the table holds one per prefix, and the application has no DELETE there.
+- After a new report address, reports about messages already sent to the old one are lost; those messages end as "unconfirmed" after 48 hours.
+- Doc 14's screens have no frozen frame ([B14-batch]). Forms need a screen of 1024 pixels or more; the switches and the circuit do not.
+- The Amharic is machine-written and waits for a native reader; first the questions before switching on, a new address and removing.
+
+**Proven.** `GatewaySetupTest` (24, new). With the SMS, unit and role suites, `SmsCredentialWriteOnlyTest`, `SmsRateCardGateTest`, `EgressGuardTest`,
+`SmsGrantPhysicsTest`, `NotFoundDoorsTest` and `BodyIdDoorsTest`: 368 passed. Ten rules were taken out one by one, and a test turned red each time.
+PHPStan, Pint, ESLint and vue-tsc clean.
+`tests/Browser/sms-gateway-setup.spec.ts` (4 tests: a gateway from the first field to its removal, the form in both colours with
+accessibility, Amharic) is written and runs on GitHub.
+
+## THE WEBHOOK DESTINATIONS HAVE A SCREEN (2027-01-01; Doc 12 SEC-02 / EC-13 / FR-03 / FR-06; ADR 0091; not a document close-out)
+
+**Before.** The engine could send a signed message to a listed address, and the rule editor could choose one. Two doors, for adding
+and for pausing, existed without a screen. Nothing could set the secret except the settings API, so every message ended as
+"no secret to sign with". Nobody could read what became of a delivery.
+
+**Now** (Backoffice > Workflow > Automation > Webhook destinations; the link stands on the rules list and on the "Webhook out" card)
+- **An admin adds, tests, pauses, renames and removes an address.** A change takes `settings.edit`; who writes rules reads the list and picks
+  from it (SEC-02, "admin-managed"). Before, the key for writing rules was enough to add an address.
+- **Each destination has its own secret,** made by the platform, kept in the vault, shown once. After "New secret" both secrets sign for 24 hours
+  (`X-Webhook-Signature-Previous`). A destination from before goes on with the shared company secret until someone gives it its own.
+- **The row says what is going on** (frozen B9-S13 M05): active, paused or switched off by itself, the last delivery, the last error in plain words,
+  the rules that use it. The remove dialog names the rules that will skip their step.
+- **A test** is one message, also to a paused destination, and never counts as one of the eight failures.
+- **The list of deliveries,** newest first, in pages, with a filter: when, by which rule (with a link to the run), result, tries, answer. It shows no
+  ticket. Finished deliveries end after 90 days together with the execution log (FR-06); before, they stayed for ever.
+- **On the way out:** a redirect is not followed. An address with another port is refused when it is added. The log keeps one word for a failure, not
+  the text of the HTTP library, which repeated the whole address.
+- **The rule editor** marks a paused or removed destination, no longer offers it, and links to the list. A new rule cannot name a removed one.
+
+**Known limits**
+- **The platform sends only to hosts on its own list** (ADR 0030, `config/egress.php`). A new host is one reviewed line and a deployment (deploy
+  guide). On a managed host the screen says so at the destination; in Docker a test shows it.
+- When a destination switches itself off, the event `automation.webhook.disabled` goes out, but no consumer turns it into a notice for
+  a person yet (Doc 16). The amber row is the place where it shows.
+- A failed delivery cannot be sent again by hand; the eight tries of EC-13 are automatic.
+- Adding, testing, a new secret and removing have no frozen frame. They use the dialogs of the Workflow pages and the show-once box of B7-S07 G04.
+- The Amharic is machine-written and waits for a native reader; first the texts for removing and for the new secret.
+
+**Proven.** `WebhookDestinationsTest` (21, new), `WebhookEgressTest` (9; 4 before), `ExternalArmsTest` (7), `AutomationEveryJobTest`,
+`AutomationGrantPhysicsTest`, `BodyIdDoorsTest`, `NotFoundDoorsTest`. The refusal of an unlisted host was seen with the real proxy of the stack and
+with the guard of ADR 0030. Eight rules were taken out one by one, and a test turned red each time. PHPStan, Pint, ESLint and vue-tsc clean.
+`tests/Browser/workflow-webhooks.spec.ts` (3 tests: the whole life of a destination, the log and the rule editor, the amber row with
+375 pixels and Amharic; accessibility in both colours) is written and runs on GitHub.
 
 ## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
 
@@ -2484,6 +2591,31 @@ Output: `docs/evidence/telegram-inbound/`.
 - The banner of a disconnected account stays until the account is connected again or its bot is archived.
 - An open inbox learns a change within half a minute, on the page's own 30-second question about the agent's status.
 
+## THE AI READS THE CUSTOMER'S FILE, OR SAYS THAT NOBODY DID (2027-01-01; Doc 09 FR-05 / FR-06 / FR-08 / FR-12 / FR-14 / FR-19b / EC-03 / FS-03 / T-03 / T-07 / T-09 / SEC-02, Doc 04 T-05, N-07; ADR 0088; not a document close-out)
+
+**What was wrong:** the row of FR-05 said DONE. The two jobs gave the provider the name of a file, never the file, so an amount could only be made up; and what they stored was used nowhere.
+
+**Now**
+- **The file goes out:** a receipt photo inside the chat request, a voice message as a form with a file. Only a clean, stored file of the customer; once; within the daily budget.
+- **What was read is used, as the customer's claim:** by the classification and the gambling-help detection, the chatbot, the Copilot, the ticket subject, the summary and the handoff packet
+  (`attachments`, `verified: false`). The agent sees it under the file, marked as read by AI.
+- **A field that does not look like a field is dropped,** and the words of a voice message are cleaned like other text from outside.
+- **A file that nobody has read is called that.** Alone, it goes to a person and no model is asked. Beside words, a number that nobody wrote is stopped before the customer.
+- **The message waits for the reading,** 45 seconds at most, and only where somebody can read.
+- **It is said in words** that photos or voice messages cannot be read: `ops:doctor`, AI > Providers & status, and under a voice message without a transcript, where the old sentence promised a retry that nobody made.
+
+**Known limits**
+- **No provider is chosen: on every system nothing is read today.** ADR 0088 lists what the owner has to give: a provider or a driver for Addis AI, a contract about the data, a key. No real provider was asked.
+- How well a real model reads Amharic receipts and voices is not known. The tests use invented answers.
+- What was read appears in an open thread when it is loaded again, not live.
+- The page of a customer's files, the search, the automation rules, the QA score and the nightly ticket summaries do not use it.
+- A video, a document and a sound file that is no voice message are never read; Doc 09 does not ask for it.
+- The new Amharic sentences wait for the native review (the two of the AI page stand in the R-14 queue).
+
+**Proven:** `NormalizeTest` (23), `FilesInAnswersTest` (25), the golden suite with 5 new dialogs (a receipt, a voice message, three traps; English and Amharic). AI, golden, security, contracts and tickets 1,000 passed, 7 skipped,
+2 more need helpers of another test file; conversations, inbox, foundation, automation and unit tests 1,124 passed. `AiReadsFilesMockTest` (2) passed against the new mock-ai started beside the shared one; the shared one is older and answers 404.
+Fourteen rules were taken out one at a time, and each time a test turned red. The browser test of the thread is written, not run here.
+
 ## THE AI SWITCHES ARE ASKED BY THE SERVER FOR EVERY SURFACE (2026-12-30; Doc 09 FR-18, AC-08; not a document close-out)
 
 **One question, one place.** Every call of a model says whose work it is: the surface, and the channel and bot of
@@ -2526,6 +2658,30 @@ and knowledge base tests 306 passed, isolation 266, gates 17 of 17, browser 37 (
 - A page that is already open learns of a flip at its next action or when another conversation is opened.
 - The switches know no scope for the web chat alone (D09-N2, below): only the all-channels switch reaches it.
 - The rule editor shows its "AI is unavailable" note for any switch that is off, also one that does not reach the rule.
+
+## AN ARTICLE IS FOUND WITHOUT AN EMBEDDINGS SERVICE (2027-01-01; Doc 10 FR-13 / FS-01, Doc 09 T-05 / FS-02, C-13; ADR 0087; not a document close-out)
+
+**Now**
+- **The managed host has no embeddings service, and the code knows it.** The default address there is empty. Before, it named a container of our
+  Docker stack: every publish ended as a failed job, no article came into the index, and the AI would have found nothing.
+- **An article goes into the index with its words only,** and is found by any word of a question, the best match first. Nobody is called,
+  nothing is tried again. A service that is set and away still means what FS-01 says: no swap, the old version serves.
+- **`kb:index-refresh`, once an hour,** indexes what an outage left waiting, and gives the articles their vectors when a service is set.
+  It also brings in the articles that were published before this repair.
+- **It is said in words:** `ops:doctor`, line `AI: search by meaning`, and a note on AI > Providers & status, in English and Amharic.
+- **A hosted service** needs `AI_EMBEDDINGS_BASE_URL`, `AI_EMBEDDINGS_KEY` and the model with 1024 numbers; other sizes are refused.
+  The allowlist opens for exactly this address under `.laravel.cloud`. `sidecars/embeddings` asks for the key when it has one.
+- **No vector, no paid summary:** the nightly summaries for "similar tickets" are not made without the service.
+
+**Known limits**
+- By words, a question in other words or in the other language does not find the article; the AI then hands over (BR-02).
+- The embeddings service was never run on Laravel Cloud. Another company's service needs an owner decision and a line in `config/egress.php`.
+- The Amharic of the two new sentences waits for the native review (R-14 queue).
+- The page that a citation in an AI answer opens for a customer is the one of ADR 0086.
+
+**Proven:** `IndexWithoutEmbeddingsTest` (10), `EgressGuardTest`, `ManagedHostConfigTest`. AI, knowledge base and security 746 passed, 7 skipped, 3 more need helpers of other test files.
+Foundation, scheduler, contracts and isolation 830 passed; the tests that cut the shared test line to the database fail by chance here, also without this change.
+Eleven rules were taken out one at a time, and each time a test turned red. The key of the sidecar was tried by hand with a stand-in for the model: 401 without it, 200 with it, `/healthz` open.
 
 ## THE SUPERVISOR PAGE SAYS WHAT THE CODE DOES (2026-12-30; Doc 09 FR-17, FR-18, FS-01, CLAUDE.md C-03; not a document close-out)
 
@@ -2836,7 +2992,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | FR-02 | DONE | ConsumersTest · ManualDoorsTest · SmsNoFreeTextTest (every producer a closed SendRequest) |
 | FR-03 | DONE | GuardTruthTableTest (ordered six + A-67 pre-guards, RED first) |
 | FR-04 | DONE | TemplateLifecycleTest (draft→publish→rollback, versions, active) |
-| FR-05 | DONE | SegmenterCorpusTest · TemplateValidationTest · sms-templates.spec (the step-13 editor: live counter, UCS-2 announce, palette) |
+| FR-05 | DONE | SegmenterCorpusTest · TemplateValidationTest · sms-templates.spec (the step-13 editor: live counter, UCS-2 announce, palette) — **corrected 2027-01-01:** until then a test-send only wrote its row; nothing sent it (SendPathTest) |
 | FR-06 | DONE | RenderingTest (on_missing, no blank send) |
 | FR-07 | PARTIAL **[OA]** | GatewayWriterTest · SmsCredentialWriteOnlyTest; the LIVE send leg needs GeezSMS credentials |
 | FR-08 | DONE | RoutingTrieTest (longest prefix, the +251 seed, no_match setting) |
@@ -2848,7 +3004,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | FR-14 | DONE | OptOutAbsolutenessTest · OptOutRestorationAuditTest (+ table physics) |
 | FR-15 | PARTIAL **[OA]** | StopParsingTest (per-language, configurable, optout_confirmation); inbound STOP from a REAL gateway [OA] (no MO documented) |
 | FR-16 | DONE | QuietHoursTest · CalendarLinkedQuietHoursTest · HeldReleaseSweepTest (tenant timezone; EC-05 both directions; the settings screen) |
-| FR-17 | DONE | BroadcastLifecycleTest · SmsBroadcastRgExclusionTest (the audience is a QUERY; typed confirm; cap) |
+| FR-17 | DONE | BroadcastLifecycleTest · SmsBroadcastRgExclusionTest (the audience is a QUERY; typed confirm; cap) — **corrected 2027-01-01:** until then a cancel did not reach the rows already in the lane (SendPathTest) |
 | FR-18 | DONE | BroadcastLiveGuardsTest · BroadcastQuotaPauseTest (500/chunk, live guards per recipient, progress, cancel-cold) |
 | FR-19 | DONE | CostAccrualTest · QuotaSmsMonthlyTest · CostThresholdTest (P-QUOTA-SMS; FS-04 forward-only) |
 | FR-20 | PARTIAL **[D15]** | SmsEventConsumerContractsTest + OutboxPayloadMinimizationTest (all 17 producers live, closed payloads); the REPORT CONSUMPTION is Doc 15's |
@@ -2884,7 +3040,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | SEC-02 | DONE | SmsPhoneMaskingTest (the B4-S08 drawn form byte-exact) + OutboxPayloadMinimizationTest (events carry ids only) |
 | SEC-03 | DONE | SmsBroadcastRgExclusionTest (the launcher's LIVE scope; the RG WHERE structural — RED capture on file) |
 | SEC-04 | DONE | OptOutRestorationAuditTest · CircuitBreakerTest audit leg · ScreensTest (export gating `customers.export`) |
-| SEC-05 | DONE | TemplateValidationTest AC-10 (an arbitrary URL never publishes; `{{link}}` resolves platform pages only) |
+| SEC-05 | DONE | TemplateValidationTest AC-10 (an arbitrary URL never publishes; `{{link}}` resolves platform pages only) — **corrected 2027-01-01:** until then no template could name a page and no page answered the link (ADR 0086, LinkInSmsTest, CustomerPageTest) |
 | SEC-06 | DONE | SmsRateCardGateTest (rate cards + spend under `reports.view`, both ways) |
 | EC-01 | DONE | RoutingTrieTest (longest prefix; overlap warning) |
 | EC-02 | DONE | LiveGuardsTest (guards AGAIN at send, against real Doc 08 facts) |
@@ -4730,12 +4886,12 @@ The command names files later steps create (the record-note precedent): figures 
 | FR-02 | DONE | ProviderRegistry + drivers + published provider_routing zero-deploy (OrchestratorTest FR-02); `ai.providers.manage` REGISTERED + the switch DOOR bound at S10 step 0.4 (ProviderSwitchDoorTest; R-D10-1 as amended); the B8-S08 provider SCREEN is the [B8] pass's. Was: PARTIAL [OA] awaiting sign-off — **FLIPPED at SESSION-F1 (was: PARTIAL **[B8]**):** the B8-S08 provider screen redrawn to the frozen record at SESSION-F1 [B8] (0dfda21; `docs/evidence/F1-B8/register.md`) |
 | FR-03 | DONE | ai / ai-background families (ADR 0017), TenantSemaphore (AiQueueTest), pre-call quota (QuotaEnforcementTest); every task a queued job |
 | FR-04 | DONE | ConfigVersions publish/rollback + config_version on decisions — ConfigVersioningTest; Backoffice doors (BackofficeConfigTest) |
-| FR-05 | DONE | NormalizeTest (transcript_ref, OCR fields + confidences, language persist) |
+| FR-05 | PARTIAL **[OA]** (the row said DONE until 2027-01-01, and that was not true: the provider got the name of the file, never the file) | The file is sent, read once and used since ADR 0088: NormalizeTest, FilesInAnswersTest, AiReadsFilesMockTest. **Missing: a provider that sees and hears** — the owner's choice; until then nothing is read and the AI says so |
 | FR-06 | DONE | ClassifyPipelineTest (taxonomy, batch-tail, persist-first) |
 | FR-07 | DONE | TurnDecision — ClassifyPipelineTest incl. the step-14 filed interpretation (any open ticket → no second handoff) |
 | FR-08 | DONE | ChatbotTurnTest + ActionSchemaTest (closed enum, context layers, FR-27 render) |
 | FR-09 | PARTIAL | **2026-12-29 (ADR 0035): on Telegram the survey half is NOT BUILT.** resolve + 24 h post_resolution (ChatbotTurnTest); the 1-tap CSAT survey LANDED S12 step 12 — armed on ai.resolved, conversation-anchored (RIDER 4), token-bound capture, csat_scored on the resolving decision (tests/Feature/Csat/TriggerMatrixTest.php + CaptureTest; closing row 2 FLIPPED) |
-| FR-10 | DONE ([D10] CLOSED at S10 step 6) | RetrievalTest + AC-02 over fixture-seeded chunks (published-only, AI-usable, language chain, internal = Copilot-only); LIVE Doc 10 articles feed retrieval through the publish-event consumer — PublishPipelineTest (publish → chunks → swap → the chatbot serves the new version with its version pin; unpublish retires) |
+| FR-10 | DONE ([D10] CLOSED at S10 step 6) | RetrievalTest + AC-02 over fixture-seeded chunks (published-only, AI-usable, language chain, internal = Copilot-only); on a host without the embeddings service nothing was ever swapped in until ADR 0087 (2027-01-01: by words there, IndexWithoutEmbeddingsTest); LIVE Doc 10 articles feed retrieval through the publish-event consumer — PublishPipelineTest (publish → chunks → swap → the chatbot serves the new version with its version pin; unpublish retires) |
 | FR-11 | DONE | SimulationParityTest (AC-03) + ThresholdPublisher (BR-07) + the Backoffice sliders/simulation (BackofficeConfigTest, ai-backoffice.spec) |
 | FR-12 | DONE — **[D11] FLIPPED at S11 step 8 (P-C4 countersigned):** the handoff template interpolates Doc 11's live band phrase (`QueueWaitVariable`, bands only — SEC-05; ONE line in `HandoffDecision`, the six ChatbotTurnTest pins moved with the interpolation named) | every trigger (ChatbotTurnTest) + the FR-11 packet via createFromHandoff + FR-28 template + decision_id |
 | FR-13 | DONE — **[D11] FLIPPED at the S11 close: live RG-queue delivery is REAL since S11 step 5 (988f628 — RgIntake from `customer.rg_flag.set`/`ai.handoff.created`, BR-02 finality, `routing.rg_routed` audited; RgFinalityTest + sabotage #3 red)** | RgOverrideAlwaysLandsTest + RgOverrideTest + RgDistressAuditTest (template byte-verified, flag source=ai, suppression via the event path); delivery: tests/Feature/Routing/RgFinalityTest.php |
@@ -4791,7 +4947,7 @@ The command names files later steps create (the record-note precedent): figures 
 | EC-12 | DONE | QuotaEnforcementTest + ChatbotTurnTest quota_exhausted |
 | FS-01 | DONE | FailoverDrillTest + ChatbotTurnTest (bypass) + CopilotPanelTest (degraded card) + SupervisorTest (pause/resume) |
 | FS-02 | DONE ([D10] rebuild half CLOSED at S10 step 7) | ChatbotTurnTest no_grounding mode (retrieval failure → no answer) — the IndexCorruption name was folded there; the REBUILD-FROM-ROWS machinery = Doc 10 FS-04's `kb:index-rebuild` (REINDEX CONCURRENTLY of both partitions' hnsw + gin under the migrator — IndexRebuildTest) |
-| FS-03 | DONE | NormalizeTest (outage leaves the item untouched; retry path) |
+| FS-03 | DONE | NormalizeTest (outage leaves the item untouched; retry path); the message goes on without the file after 45 seconds, FilesInAnswersTest (ADR 0088) |
 | FS-04 | DONE | DecisionLogTest async batching (completion unaffected); the staleness pattern is Doc 15's rendering |
 | FS-05 | DONE | ConfigVersioningTest rollback + BR-07 prevention + the digest surfaces anomalies (SupervisorTest) |
 | SS-01 | PARTIAL **[D15]/[OA]** | the data products exist (decision log, WeeklyOutputs); the 60-day KPI needs live time |

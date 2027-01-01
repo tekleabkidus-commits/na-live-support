@@ -13,6 +13,21 @@ return [
         'unknown' => 'ይህ ጽሑፍ ከአሁን በኋላ አይገኝም።',
         'read_current' => 'ወቅታዊውን እትም ያንብቡ',
     ],
+    'link_staff_only' => 'ይህ ጽሑፍ ውስጣዊ ስለሆነ ለደንበኛ ሊላክ አይችልም።',
+    // The page a customer opens from a link we sent (ADR 0086); the words of B9-S03 §C and B3-S04.
+    'page' => [
+        'article' => 'የእገዛ ጽሑፍ',
+        'updated' => 'ይህ ጽሑፍ ተዘምኗል። ወቅታዊው እትም የሚፈልጉትን ይዟል።',
+        'removed' => 'ይህ ጽሑፍ ተዘምኗል ወይም ተወግዷል።',
+        'unknown' => 'ይህ ጽሑፍ ከአሁን በኋላ አይገኝም።',
+        'busy' => 'ከእርስዎ ግንኙነት ብዙ ገጾች ተከፍተዋል። እባክዎ ከአንድ ደቂቃ በኋላ እንደገና ይሞክሩ።',
+        'updated_on' => 'የተዘመነው :date',
+        'older_version' => 'የቀድሞ እትም',
+        'older_version_on' => 'የቀድሞ እትም · ወቅታዊው በ:date ተሻሽሏል',
+        'read_current' => 'ወቅታዊውን እትም ያንብቡ',
+        'other_language' => 'ይህ ጽሑፍ በቋንቋዎ ገና የለም፤ ስለዚህ በሌላ ቋንቋ እያሳየንዎት ነው።',
+        'still_need' => 'አሁንም እገዛ ይፈልጋሉ? ከእኛ ጋር በሚጠቀሙበት ውይይት ይጻፉልን።',
+    ],
     'blocks' => [
         'also_asked' => 'እንዲሁም የሚጠየቁ', // FR-06 FAQ variants — the appended block's label (step 9)
     ],

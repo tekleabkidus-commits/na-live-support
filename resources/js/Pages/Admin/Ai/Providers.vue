@@ -31,6 +31,8 @@ const props = defineProps<{
         rollback_id: string | null;
         own_screen: string | null;
     }[];
+    meaning_search: boolean;
+    reads: { photos: boolean; voice: boolean };
     honesty_hash: string;
     quota: {
         used: number;
@@ -195,6 +197,17 @@ function fallbackText(tier: Tier): string {
             >
                 ✓ {{ t.ladder_healthy }}
             </div>
+            <div
+                v-if="!meaning_search"
+                class="ai-banner ai-banner-warn"
+                role="status"
+                data-testid="pv-meaning-search-off"
+            >
+                <span aria-hidden="true">⚠</span>
+                <span
+                    >{{ t.meaning_search_off }} <small>{{ t.meaning_search_off_sub }}</small></span
+                >
+            </div>
         </section>
 
         <!-- ── §A H01/H03: the chains, one per tier ── -->
@@ -234,6 +247,16 @@ function fallbackText(tier: Tier): string {
                     </template>
                 </div>
             </div>
+            <!-- ADR 0088: what the AI cannot open is said here, not found out by a customer. -->
+            <p
+                v-for="kind in (['photos', 'voice'] as const).filter((k) => !reads[k])"
+                :key="kind"
+                class="ai-banner ai-banner-warn"
+                role="status"
+                :data-testid="'pv-cannot-read-' + kind"
+            >
+                <span aria-hidden="true">⚠</span> <span>{{ t['cannot_read_' + kind] }}</span>
+            </p>
             <div class="pv-vaults">
                 <span v-for="c in credentials" :key="c.provider" class="pv-vault"
                     >🔐 {{ fill(t.credential, { ref: c.ref }) }}</span

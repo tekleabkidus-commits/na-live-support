@@ -1,0 +1,11 @@
+{
+  "name": "41-voice-am",
+  "match": {
+    "contains": "በቴሌብር ያስገባሁት ብር መቼ ይደርሳል"
+  },
+  "response": {
+    "content": "{\"action\": \"answer\", \"text\": \"በቴሌብር የሚደረግ ተቀማጭ በ30 ደቂቃ ውስጥ ይደርሳል።\", \"citations\": [\"kb-dep-001\"]}",
+    "tokens_in": 430,
+    "tokens_out": 40
+  }
+}

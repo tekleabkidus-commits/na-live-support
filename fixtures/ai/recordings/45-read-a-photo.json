@@ -1,0 +1,11 @@
+{
+  "name": "45-read-a-photo",
+  "match": {
+    "contains": "The photo from the customer. [FIXTURE] replay receipt"
+  },
+  "response": {
+    "content": "{\"receipt\": true, \"amount\": {\"value\": \"2,500\", \"confidence\": 0.95}, \"currency\": {\"value\": \"ETB\", \"confidence\": 0.95}, \"reference\": {\"value\": \"TB-88412\", \"confidence\": 0.95}, \"timestamp\": null, \"method\": {\"value\": \"telebirr\", \"confidence\": 0.95}}",
+    "tokens_in": 900,
+    "tokens_out": 60
+  }
+}

@@ -8,7 +8,6 @@ use App\Domain\Sms\Pipeline\EnqueueSms;
 use App\Domain\Sms\Pipeline\SmsLifecycle;
 use App\Domain\Sms\State\SmsDeliveryState;
 use App\Domain\Sms\State\SmsDeliveryStateMachine;
-use App\Jobs\Sms\SendSmsJob;
 use App\Models\SmsMessage;
 use App\Support\Operations\RunsAlone;
 use App\Support\Settings\SettingsRepository;
@@ -51,7 +50,7 @@ final class ReleaseHeldSms extends Command
 
             $outcome = $this->withinTenant($tenantId, function () use ($smsMessageId, $machine, $nowMicros): string|int {
                 return DB::transaction(function () use ($smsMessageId, $machine, $nowMicros): string|int {
-                    $row = SmsMessage::query()->find($smsMessageId);
+                    $row = SmsMessage::query()->lockForUpdate()->find($smsMessageId); // a person may release it at this moment
                     if ($row === null || $row->state !== 'held') {
                         return 'stale'; // the DB re-check is the authority; a stale member drops
                     }
@@ -67,7 +66,7 @@ final class ReleaseHeldSms extends Command
                     $row->state = $machine->transition(SmsDeliveryState::Held, SmsDeliveryState::Queued)->value;
                     $row->save();
                     app(SmsLifecycle::class)->publish('sms.queued', $row);
-                    SendSmsJob::dispatch($row->identifier(), $row->lane)->delay(random_int(0, 59)); // the jitter spread
+                    app(EnqueueSms::class)->handToLane($row, random_int(0, 59)); // the jitter spread
 
                     return 'released';
                 });

@@ -266,8 +266,12 @@ return [
         'media_infected' => 'Attachment blocked — failed the malware scan.',
         'media_failed' => 'Attachment could not be loaded.',
         'media_pending' => 'Attachment is being processed…',
-        // P-F1-BUBBLE clause 2 (SESSION-F1, countersigned): FS-03 transcription down — Doc 04 EC-07 semantics.
-        'transcript_unavailable' => 'Transcript unavailable — transcription is down; retrying automatically. The audio plays as normal.',
+        // P-F1-BUBBLE clause 2 (SESSION-F1, countersigned): Doc 04 EC-07 semantics. It names no cause: an outage, an unclear recording and a missing provider look the same here.
+        'transcript_unavailable' => 'Transcript unavailable: this voice message was not written down. The audio plays as normal.',
+        // Doc 09 FR-19c, EC-03 (ADR 0088): what the AI read from the customer's file.
+        'transcript_by_ai' => 'Written down by AI, can contain mistakes',
+        'receipt_by_ai' => 'Read from the photo by AI, not verified',
+        'receipt_unclear' => 'hard to read',
         // B12-S02, Doc 04 FR-21/FR-22: versions, the tombstone's words, and the actions on a sent reply.
         'edited_versions' => 'edited · :count versions',
         'deleted_by_customer' => 'Message deleted by customer',

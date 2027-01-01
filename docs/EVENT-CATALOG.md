@@ -538,7 +538,7 @@ Doc 10 FR-13: a variant was published — humans see it immediately; the index c
 
 ## `kb.article.viewed`
 
-Doc 10 FR-12: a published article was rendered on a surface (widget | telegram | staff | copilot); conversation_id (nullable) is the deflection-attribution key Doc 15 joins on.
+Doc 10 FR-12: a published article was rendered on a surface (widget | telegram | staff | copilot | link); conversation_id (nullable) is the deflection-attribution key Doc 15 joins on.
 
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `article_id`, `variant_id`, `version_id`, `language`, `surface`, `conversation_id`

@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Sms;
 
 use App\Domain\Sms\Gateways\GatewayAvailability;
+use App\Domain\Sms\Gateways\GatewayConfig;
+use App\Domain\Sms\Gateways\GatewayFigures;
+use App\Domain\Sms\Gateways\GatewayPresets;
+use App\Domain\Sms\Rendering\LinkDomain;
 use App\Domain\Sms\Routing\RoutingTable;
 use App\Domain\Sms\Support\PhoneMask;
 use App\Http\Controllers\Controller;
@@ -52,6 +56,7 @@ final class SmsScreensController extends Controller
             'doors' => $doors,
             'cost_cards' => $this->costCards(),
             'variables' => $variables,
+            'link_articles' => $this->linkArticles(),
         ]);
     }
 
@@ -60,9 +65,14 @@ final class SmsScreensController extends Controller
         /** @var array<string, mixed> $doors */
         $doors = app(SmsGatewaysController::class)->index($request)->getData(true);
 
-        return Inertia::render('Admin/Sms/Gateways', $this->base($request, 'Admin/Sms/Gateways') + [
+        $base = $this->base($request, 'Admin/Sms/Gateways');
+        $can = $base['can'];
+
+        return Inertia::render('Admin/Sms/Gateways', $base + [
             'doors' => $doors,
-            'today' => $this->todayByGateway(),
+            'figures' => app(GatewayFigures::class)->byGateway($can['reports.view'] ?? false),
+            'presets' => GatewayPresets::all(),
+            'dlr_words' => GatewayConfig::DLR_WORDS,
         ]);
     }
 
@@ -145,6 +155,8 @@ final class SmsScreensController extends Controller
             'quota' => ['segments_used' => $spend['segments_used'], 'segments_limit' => $spend['segments_limit']],
             'broadcast_cap' => is_numeric($cap) ? (int) $cap : 0,
             'checklist' => $this->checklist(),
+            'link_domain' => (string) app(LinkDomain::class)->configured(),
+            'link_hosts' => LinkDomain::served(),
         ]);
     }
 
@@ -152,13 +164,14 @@ final class SmsScreensController extends Controller
     public function updateSettings(Request $request): JsonResponse
     {
         try {
-            /** @var array{quiet_hours?: array{start: string, end: string}, events?: array<string, bool>} $input */
+            /** @var array{quiet_hours?: array{start: string, end: string}, events?: array<string, bool>, link_domain?: ?string} $input */
             $input = $request->validate([
                 'quiet_hours' => ['sometimes', 'array:start,end'],
                 'quiet_hours.start' => ['required_with:quiet_hours', 'date_format:H:i'],
                 'quiet_hours.end' => ['required_with:quiet_hours', 'date_format:H:i'],
                 'events' => ['sometimes', 'array'],
                 'events.*' => ['boolean'],
+                'link_domain' => ['sometimes', 'nullable', 'string', 'max:253'],
             ]);
         } catch (ValidationException $e) {
             /** @var array<string, list<string>> $errors */
@@ -171,6 +184,13 @@ final class SmsScreensController extends Controller
         if (isset($input['quiet_hours'])) {
             $this->settings->set('sms.quiet_hours', $input['quiet_hours'], actorId: $user->identifier());
         }
+        if (array_key_exists('link_domain', $input)) {
+            $domain = strtolower(trim((string) $input['link_domain']));
+            if ($domain !== '' && ! in_array($domain, LinkDomain::served(), true)) {
+                return ProblemDetails::response(ErrorCode::ValidationFailed, 422, (string) __('sms.refused.link_domain_not_connected'), errors: ['link_domain' => ['not_connected']]);
+            }
+            $this->settings->set('sms.link.domain', $domain, actorId: $user->identifier());
+        }
         $known = array_map(static fn (\App\Domain\Sms\Catalog\SendableEvent $c): string => $c->value, \App\Domain\Sms\Catalog\SendableEvent::cases());
         foreach ($input['events'] ?? [] as $event => $enabled) {
             if (! in_array($event, $known, true)) {
@@ -182,7 +202,27 @@ final class SmsScreensController extends Controller
         return new JsonResponse(['saved' => true]);
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * The articles {{link}} may open (SEC-05): public and published, each with the title of its source language.
+     *
+     * @return list<array{id: string, title: string}>
+     */
+    private function linkArticles(): array
+    {
+        /** @var list<object{id: string, title: string}> $rows */
+        $rows = DB::select(<<<'SQL'
+            SELECT DISTINCT ON (a.id) a.id, v.title
+              FROM kb_articles a JOIN kb_article_variants v ON v.article_id = a.id
+             WHERE a.audience = 'public' AND a.deleted_at IS NULL AND v.status = 'published' AND v.current_version_id IS NOT NULL
+             ORDER BY a.id, (v.language = a.source_language) DESC, v.language
+            SQL);
+        $articles = array_map(static fn (object $r): array => ['id' => $r->id, 'title' => $r->title], $rows);
+        usort($articles, static fn (array $a, array $b): int => strcasecmp($a['title'], $b['title']));
+
+        return $articles;
+    }
+
+    /** @return array{copy: array<string, mixed>, can: array<string, bool>} */
     private function base(Request $request, string $page): array
     {
         /** @var User $user */
@@ -233,28 +273,12 @@ final class SmsScreensController extends Controller
             if ($gateway === null) {
                 continue;
             }
-            $card = \App\Domain\Sms\Gateways\GatewayConfig::fromStored($gateway->config)->rateCardFor('+251900000000');
+            $card = GatewayConfig::fromStored($gateway->config)->rateCardFor('+251900000000');
             if ($card !== null) {
                 $cards[] = ['gateway' => (string) $gateway->name, 'per_segment' => $card->pricePerSegment, 'currency' => $card->currency];
             }
         }
 
         return $cards;
-    }
-
-    /**
-     * Today's sent count per gateway (the card's sparkline figure), DB-day in UTC.
-     *
-     * @return array<string, int>
-     */
-    private function todayByGateway(): array
-    {
-        $out = [];
-        /** @var object{gateway_id: string, n: int} $row */
-        foreach (DB::table('sms_messages')->whereNotNull('gateway_id')->where('is_test', false)->whereRaw("sent_at >= date_trunc('day', clock_timestamp())")->groupBy('gateway_id')->selectRaw('gateway_id, count(*) AS n')->get() as $row) {
-            $out[$row->gateway_id] = (int) $row->n;
-        }
-
-        return $out;
     }
 }

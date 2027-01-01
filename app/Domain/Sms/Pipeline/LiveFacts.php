@@ -62,8 +62,11 @@ final class LiveFacts
         return is_string($language) && $language !== '' ? $language : null;
     }
 
-    /** @param  ?string  $excludeSmsMessageId  the row being SENT — its own enqueue is never its duplicate */
-    public function input(SendRequest $request, ?string $phone, ?string $excludeSmsMessageId = null): GuardInput
+    /**
+     * @param  ?string  $excludeSmsMessageId  the row being SENT — its own enqueue is never its duplicate
+     * @param  bool  $releasedByStaff  a person let it out of the quiet hours; nothing else gives way
+     */
+    public function input(SendRequest $request, ?string $phone, ?string $excludeSmsMessageId = null, bool $releasedByStaff = false): GuardInput
     {
         $now = $this->dbNow();
 
@@ -75,7 +78,7 @@ final class LiveFacts
             $now,
             $this->lastSameSendAt($request, $phone, $excludeSmsMessageId),
             $this->duplicateWindowMinutes(),
-            $this->quietHours->inQuietHours($now), // FR-16 live (step 9): the tenant-timezone window, or the calendar's closed hours
+            ! $releasedByStaff && $this->quietHours->inQuietHours($now), // FR-16 live (step 9): the tenant-timezone window, or the calendar's closed hours
         );
     }
 

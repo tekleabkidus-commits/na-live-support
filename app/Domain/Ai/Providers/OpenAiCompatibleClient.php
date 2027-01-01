@@ -25,7 +25,7 @@ use RuntimeException;
  * FALLBACK CHAIN's concern, never a hidden HTTP retry here — a retry the
  * breaker cannot see is a breaker that cannot trip.
  */
-final class OpenAiCompatibleClient implements ProviderDriver
+final class OpenAiCompatibleClient implements ProviderDriver, TranscribesAudio
 {
     public function __construct(
         private readonly HttpFactory $http,
@@ -188,6 +188,32 @@ final class OpenAiCompatibleClient implements ProviderDriver
         );
     }
 
+    /** `POST /audio/transcriptions`, the multipart half of the same API shape. */
+    public function transcribe(array $payload): ProviderResponse
+    {
+        $this->guard->assertAllowed($payload);
+        $file = is_array($payload['file'] ?? null) ? $payload['file'] : [];
+
+        $response = $this->request(json: false)
+            ->attach('file', is_string($file['bytes'] ?? null) ? $file['bytes'] : '', is_string($file['name'] ?? null) ? $file['name'] : 'voice.ogg')
+            ->post($this->baseUrl.'/audio/transcriptions', ['model' => $payload['model'] ?? '', 'response_format' => 'json', 'temperature' => '0']);
+
+        if ($response->failed()) {
+            throw new RuntimeException(sprintf('provider error: HTTP %d from %s', $response->status(), $this->baseUrl));
+        }
+
+        $body = $response->json();
+        $body = is_array($body) ? $body : [];
+        [$tokensIn, $tokensOut] = $this->usage($body);
+
+        return new ProviderResponse(
+            content: is_string($body['text'] ?? null) ? $body['text'] : null,
+            tokensIn: $tokensIn,
+            tokensOut: $tokensOut,
+            raw: $this->stringKeyed($body),
+        );
+    }
+
     /**
      * @param  array<array-key, mixed>  $body
      * @return array{0: int, 1: int} [prompt_tokens, completion_tokens]
@@ -196,8 +222,9 @@ final class OpenAiCompatibleClient implements ProviderDriver
     {
         $usage = $body['usage'] ?? null;
         $usage = is_array($usage) ? $usage : [];
-        $in = $usage['prompt_tokens'] ?? 0;
-        $out = $usage['completion_tokens'] ?? 0;
+        // The transcription half of the API names the same two numbers differently.
+        $in = $usage['prompt_tokens'] ?? $usage['input_tokens'] ?? 0;
+        $out = $usage['completion_tokens'] ?? $usage['output_tokens'] ?? 0;
 
         return [is_numeric($in) ? (int) $in : 0, is_numeric($out) ? (int) $out : 0];
     }
@@ -218,9 +245,10 @@ final class OpenAiCompatibleClient implements ProviderDriver
         return $keyed;
     }
 
-    private function request(): PendingRequest
+    private function request(bool $json = true): PendingRequest
     {
-        $request = $this->http->timeout($this->timeoutSeconds)->acceptJson()->asJson();
+        $request = $this->http->timeout($this->timeoutSeconds)->acceptJson();
+        $request = $json ? $request->asJson() : $request->asMultipart();
 
         if ($this->proxy !== null && $this->proxy !== '') {
             $request = $request->withOptions(['proxy' => $this->proxy]);

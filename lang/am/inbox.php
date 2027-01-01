@@ -261,7 +261,10 @@ return [
         'media_infected' => 'አባሪ ታግዷል — የቫይረስ ቅኝቱን አላለፈም።',
         'media_failed' => 'አባሪው መጫን አልቻለም።',
         'media_pending' => 'አባሪው በሂደት ላይ ነው…',
-        'transcript_unavailable' => 'ግልባጭ አይገኝም — ግልባጭ ማድረግ ተቋርጧል፤ በራስ-ሰር እንደገና እየሞከረ ነው። ድምጹ እንደተለመደው ይጫወታል።',
+        'transcript_unavailable' => 'ግልባጭ አይገኝም፦ ይህ የድምጽ መልእክት ወደ ጽሑፍ አልተቀየረም። ድምጹ እንደተለመደው ይጫወታል።',
+        'transcript_by_ai' => 'በAI የተጻፈ፣ ስህተት ሊኖረው ይችላል',
+        'receipt_by_ai' => 'በAI ከፎቶው የተነበበ፣ አልተረጋገጠም',
+        'receipt_unclear' => 'ለማንበብ ያስቸግራል',
         // B12-S02, Doc 04 FR-21/FR-22: versions, the tombstone's words, and the actions on a sent reply.
         'edited_versions' => 'ተስተካክሏል · :count ቅጂዎች',
         'deleted_by_customer' => 'ደንበኛው መልዕክቱን ሰርዟል',

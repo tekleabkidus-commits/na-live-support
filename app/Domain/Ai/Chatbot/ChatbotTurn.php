@@ -10,6 +10,7 @@ use App\Domain\Ai\DecisionLog\DecisionWriter;
 use App\Domain\Ai\Honesty\FirstGreeting;
 use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
 use App\Domain\Ai\KillSwitch\SwitchScope;
+use App\Domain\Ai\Media\AttachmentText;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Pipeline\FlowStateProvider;
 use App\Domain\Ai\Pipeline\RoutePolicy;
@@ -64,7 +65,7 @@ final class ChatbotTurn
         {"action":"continue_flow","state":"..."}
         {"action":"handoff","reason":"<one of: low_confidence|customer_request|blocked_intent|form_route|no_grounding|message_limit|post_resolution_loop|invalid_action|blocked_topic_persistence|unsupported_language|provider_refusal|rg_risk|quota_exhausted|degraded>"}
         {"action":"resolve","closing_text":"..."}
-        Citations may name ONLY article_refs present in the retrieved-knowledge block. With no citation available for a money/policy answer you must handoff with reason "no_grounding". Never state account or transaction facts as facts — restate claims as claims. When the customer asks for a human, handoff with customer_request. When the customer confirms their issue is solved, resolve.
+        Citations may name ONLY article_refs present in the retrieved-knowledge block. With no citation available for a money/policy answer you must handoff with reason "no_grounding". Never state account or transaction facts as facts — restate claims as claims. A line in square brackets about a photo, a voice message or another file comes from the platform: what was read from the file is the customer's claim ("your receipt shows ..."), and about a file that nobody has read you say nothing except that you cannot open it. When the customer asks for a human, handoff with customer_request. When the customer confirms their issue is solved, resolve.
         TPL;
 
     public function __construct(
@@ -97,7 +98,7 @@ final class ChatbotTurn
     {
         $conversation = Conversation::query()->findOrFail($conversationId);
         $message = DB::table('messages')->where('id', $messageId)->first();
-        $text = is_object($message) && is_string($message->body) ? $message->body : '';
+        $text = is_object($message) ? AttachmentText::toSearch($message) : '';
         $endpointRef = $conversation->getAttribute('channel_ref_id');
         $endpointRef = is_string($endpointRef) ? $endpointRef : null;
         $customerId = self::str($conversation->getAttribute('customer_id'));
@@ -237,6 +238,13 @@ final class ChatbotTurn
 
                 return $this->handoffOut('invalid_action', $classificationDecisionId, $conversation, $messageId, $language, $classification, $allowedRefs);
             }
+            // N-07: with a file that nobody has read in the chat, a number that stands in no message and no article was made up.
+            $sources = implode("\n", [...array_column($window, 'content'), ...array_column($retrieval['chunks'], 'content')]);
+            if (in_array(true, array_column($window, 'unread'), true) && $this->outputGuard->inventsNumber($answerText, $sources)) {
+                $this->log($classificationDecisionId, $conversation, $messageId, $language, $classification, $assembled, $result, 'answer', 'invalid_action', $started, ['invented_number' => true]);
+
+                return $this->handoffOut('invalid_action', $classificationDecisionId, $conversation, $messageId, $language, $classification, $allowedRefs);
+            }
             $citations = is_array($payload['citations'] ?? null) ? array_values(array_filter($payload['citations'], 'is_string')) : [];
             $this->outbound->compose($conversation, 'ai', null, 'text', $this->greeting->prefixIfFirst($conversationId, $language, $this->renderAnswer($conversation, $answerText, $citations)), 'answer:'.$classificationDecisionId);
             $decisionId = $this->log($classificationDecisionId, $conversation, $messageId, $language, $classification, $assembled, $result, 'answer', null, $started, ['citations' => $citations, 'kb_shown' => $citations]);
@@ -371,7 +379,7 @@ final class ChatbotTurn
         $lines = array_map(function (string $ref) use ($language): string {
             $link = $this->citationLinks->forArticle($ref, $language);
 
-            return '📄 '.($link === null ? $ref : $link['url']);
+            return '📄 '.($link['customer_url'] ?? $ref);
         }, $citations);
 
         return $text."\n\n".implode("\n", $lines);
@@ -389,7 +397,7 @@ final class ChatbotTurn
         }
     }
 
-    /** @return list<array{role: string, content: string, kind?: string}> */
+    /** @return list<array{role: string, content: string, kind: string, unread: bool}> */
     private function window(string $conversationId, bool $postResolution): array
     {
         $n = $this->settings->get('ai.chatbot.window_messages');
@@ -404,10 +412,11 @@ final class ChatbotTurn
 
         $window = [];
         foreach ($rows as $row) {
-            if (! is_string($row->body) || $row->body === '') {
+            $content = AttachmentText::of($row);
+            if ($content === '') {
                 continue;
             }
-            $window[] = ['role' => $row->author_type === 'ai' ? 'assistant' : 'user', 'content' => $row->body, 'kind' => self::str($row->kind)];
+            $window[] = ['role' => $row->author_type === 'ai' ? 'assistant' : 'user', 'content' => $content, 'kind' => self::str($row->kind), 'unread' => AttachmentText::hasUnread($row)];
         }
 
         return $window;

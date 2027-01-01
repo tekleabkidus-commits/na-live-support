@@ -64,7 +64,7 @@ final class FixtureGatewaySeeder
                 'fields' => ['to' => 'phone', 'text' => 'msg', 'sender' => 'shortcode_id', 'callback' => 'callback'], // §3.4
                 'to_format' => 'digits',                             // §16: "must start with 2519" — digits without "+"
                 'auth' => ['style' => 'form_field', 'field' => 'token'], // §2: the token is a POST form field, never a query/URL
-                'response' => ['id_path' => 'data.api_log_id'],      // §4 FIXTURE ASSUMPTION: no response body is documented
+                'response' => ['id_path' => 'data.api_log_id', 'error_path' => 'error'], // §4 FIXTURE ASSUMPTION: no response body is documented; §3.5 speaks of "an error flag"
             ],
             'dlr' => [
                 'status_path' => 'message_status',                   // §9: the five-field callback

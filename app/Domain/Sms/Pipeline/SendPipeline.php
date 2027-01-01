@@ -15,6 +15,7 @@ use App\Domain\Sms\Gateways\GatewayCredentials;
 use App\Domain\Sms\Gateways\RenderedMessage;
 use App\Domain\Sms\Guards\GuardFunction;
 use App\Domain\Sms\Guards\GuardOutcome;
+use App\Domain\Sms\Rendering\LinkTarget;
 use App\Domain\Sms\Rendering\RenderContext;
 use App\Domain\Sms\Rendering\TemplateRenderer;
 use App\Domain\Sms\Routing\RoutingTable;
@@ -83,6 +84,10 @@ final class SendPipeline
             return $row->rendered_body === null ? 0 : $this->routeAndSend($row);
         }
 
+        if ($this->ofCanceledBroadcast($row)) {
+            return 0;
+        }
+
         $event = SendableEvent::from($row->event);
 
         if (($verdict = $this->liveGuard($row, $event)) !== null) {
@@ -95,12 +100,30 @@ final class SendPipeline
         return $this->routeAndSend($row);
     }
 
+    /**
+     * FR-17: "cancel stops un-sent remainder". A chunk puts hundreds of rows into the lane long before the gateway
+     * may take them, so the rows that wait there ask once more before they leave.
+     */
+    private function ofCanceledBroadcast(SmsMessage $row): bool
+    {
+        if ($row->broadcast_id === null || DB::table('sms_broadcasts')->where('id', $row->broadcast_id)->value('state') !== 'canceled') {
+            return false;
+        }
+        DB::transaction(function () use ($row): void {
+            $row->skip_reason = 'broadcast_canceled';
+            $this->transition($row, SmsDeliveryState::Skipped);
+            $this->lifecycle->publish('sms.skipped', $row, 'broadcast_canceled');
+        });
+
+        return true;
+    }
+
     /** EC-02: the guard runs AGAIN on send-time facts — an identity unlinked since enqueue is a skip. */
     private function liveGuard(SmsMessage $row, SendableEvent $event): ?int
     {
         $request = new SendRequest($event, $row->customer_id, $row->ticket_id, $row->conversation_id, $row->customer_id === null ? $row->phone : null);
         $livePhone = $row->customer_id === null ? $row->phone : $this->facts->phoneFor($row->customer_id);
-        $decision = $this->guard->evaluate($this->facts->input($request, $livePhone, $row->identifier()));
+        $decision = $this->guard->evaluate($this->facts->input($request, $livePhone, $row->identifier(), in_array(EnqueueSms::RELEASED_BY_STAFF, array_column($row->guard_log, 'check'), true)));
         $this->appendGuardLog($row, $decision->log);
 
         if ($decision->outcome === GuardOutcome::Proceed) {
@@ -160,6 +183,7 @@ final class SendPipeline
         $result = $this->renderer->render($resolved['version'], $resolved['template'], new RenderContext(
             language: $resolved['language'],
             ticketId: $row->ticket_id,
+            link: $resolved['version']->link_article_id === null ? null : new LinkTarget('kb_article', $resolved['version']->link_article_id, $row->language),
         ));
 
         if (! $result->sends() || $result->text === null) {
@@ -236,7 +260,8 @@ final class SendPipeline
                     DB::transaction(fn () => $this->transition($row, SmsDeliveryState::Queued));
                 }
 
-                return 1; // shaping is a WAIT, never a drop (T-04)
+                // Shaping is a WAIT, never a drop (T-04). A broadcast waits in many rows at once, so they ask at different moments.
+                return $lane === Lane::Broadcast ? random_int(5, 30) : 1;
             }
 
             if ($row->state === 'queued') {
@@ -263,7 +288,8 @@ final class SendPipeline
             }
 
             // per-message, non-retryable (a 400, the vendor cap): another gateway will not fix this message
-            DB::transaction(function () use ($row, $lastCode): void {
+            DB::transaction(function () use ($row, $gateway, $lastCode): void {
+                $row->gateway_id = $gateway->identifier(); // the gateway's own figures count it (§8)
                 $row->fail_reason = $lastCode;
                 $this->transition($row, SmsDeliveryState::Failed);
                 $this->lifecycle->publish('sms.failed', $row, $lastCode);
@@ -316,7 +342,9 @@ final class SendPipeline
             return self::BACKOFF_BASE_SECONDS * (2 ** $rounds);
         }
 
-        DB::transaction(function () use ($row, $lastCode): void {
+        $tried = array_values(array_filter(array_column($attempts, 'gateway_id'), 'is_string'));
+        DB::transaction(function () use ($row, $lastCode, $tried): void {
+            $row->gateway_id = $tried === [] ? null : $tried[count($tried) - 1];
             $row->fail_reason = $lastCode;
             $this->transition($row, SmsDeliveryState::Failed);
             $this->lifecycle->publish('sms.failed', $row, $lastCode);
@@ -358,7 +386,10 @@ final class SendPipeline
     {
         /** @var list<array<string, mixed>> $log */
         $log = $row->guard_log;
-        $row->guard_log = [...$log, ['check' => 'live_at_send', 'result' => 'evaluated'], ...$entries];
+        // A row may wait for hours and is asked each time it wakes: the verdict at enqueue, a release and the last live one are kept.
+        $earlier = array_search('live_at_send', array_column($log, 'check'), true);
+        $releases = $earlier === false ? [] : array_filter(array_slice($log, $earlier), static fn (array $e): bool => ($e['check'] ?? null) === EnqueueSms::RELEASED_BY_STAFF);
+        $row->guard_log = [...($earlier === false ? $log : array_slice($log, 0, $earlier)), ...$releases, ['check' => 'live_at_send', 'result' => 'evaluated'], ...$entries];
         $row->save();
     }
 

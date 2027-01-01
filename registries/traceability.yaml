@@ -2161,7 +2161,10 @@ entries:
       -> third reply hands off), both through the REAL consumer + turn.
       The same clause with the real timing (queue worker, real seconds; classification
       before the confirm, after it, bursts of 3 and 12): BurstTimingTest (2026-12-28).
+      A receipt that was read (en) and a voice message (am) joined the dialogs (ADR 0088, 2027-01-01).
     gap: >-
+      No provider that sees or hears is chosen, so the reading itself (FR-05) ran only against
+      invented answers.
       PARTIAL only for the LIVE-provider variance residual accepted at
       checkpoint B (nightly ai-nightly.yml, AI_GOLDEN_LIVE=1, is the
       indicative run; the replay suite is the every-push proof).
@@ -2253,7 +2256,9 @@ entries:
       no config kind, no method can switch presence off; the immutable layer
       states the rule); FR-19c author_type=ai; FR-19d Doc 04 FR-23's refusal
       re-asserted. Transaction-fact traps: AiGoldenConversationTest's AC-05
-      trap clause (en + am). Sabotage #10 (one language exempted from the gate)
+      trap clause (en + am); since ADR 0088 (2027-01-01) also with a receipt that was read and a photo
+      that nobody has read, and through the real turn in tests/Feature/Ai/FilesInAnswersTest.php.
+      Sabotage #10 (one language exempted from the gate)
       -> the gate test red (sabotage-10-RED-01.txt), restored byte-identical.
     gap: >-
       The DOM half ("AI marking present on every surface") is the step-12d
@@ -2429,7 +2434,9 @@ entries:
       generation ONLY (never a mix); the re-driven consumer completes the ONE-
       statement swap; a second delivery is a no-op (idempotent on event_id);
       FS-01 (embeddings down → no swap, index pending, previous generation
-      serves, retry swaps on recovery); EC-04 independent variants.
+      serves, retry swaps on recovery); EC-04 independent variants. Without any
+      embeddings service the swap happens by words only, and an hourly job drains
+      what waits (ADR 0087): tests/Feature/Kb/IndexWithoutEmbeddingsTest.php (2027-01-01).
     gap: >-
       PARTIAL: NFR-06's "consistency probe green for a week in staging" is the
       [D19] staging half — the probe's assertion is the same test's, run on the
@@ -2486,6 +2493,8 @@ entries:
       for internal articles. Sabotage #8 (slug history ignored) executed. The
       customer-facing RENDERING of the tombstone is Doc 13's ([D13]) over these
       resolvers.
+      2027-01-01 (ADR 0086): until then only a signed-in member of staff could open such a URL; the customer's own page is
+      proven in tests/Feature/CustomerPages/CustomerPageTest.php.
   - ac_ref: "Doc10 AC-07"
     suite_path: tests/Feature/Kb/VersioningTest.php
     type: automated
@@ -2772,6 +2781,7 @@ entries:
     status: covered
     justification: >-
       FLIPPED AT S12 STEP 13: SEC-01 floor REAL (ActivatorFloorTest — capture, demoted-author floor_refused, drift); SEC-02 REAL (WebhookEgressTest — the SSRF rules at destination birth with the stable code, url immutable by grant 42501, no direct egress when the proxy is empty, signed headers verifying against the inbound contract's arithmetic, unsigned never sends; ExternalArmsTest's EC-13 drill: retry ×8 → abandon + auto-disable + alert); SEC-03 elision REAL (LogElisionTest role fixtures).
+      2027-01-01 (ADR 0091): "admin-managed" has its screen — tests/Feature/Workflow/WebhookDestinationsTest.php (add, test, new secret, pause, remove, the delivery log, settings.edit for every change, 404 for a foreign id) and tests/Browser/workflow-webhooks.spec.ts; each destination signs with its own vault-held secret, both secrets sign for 24 hours after a change, a redirect is not followed (WebhookEgressTest).
 
   # ── Doc 13 (Web Chat Widget) — SESSION-13 PLANNED rows (the S11 precedent: partial, each naming its flipping step; grown as suites land) ──
   - ac_ref: "Doc13 AC-01"
@@ -2947,6 +2957,7 @@ entries:
     status: covered
     justification: >-
       S14 close (step 10): preview = executed +/- live skips on the SAME query, the pinned version with the EC-06 republish notice, cancel stops the remainder cold, the >= 1,000 typed confirm, the monthly cap, A-64's key split (BroadcastLifecycleTest); the RG wall structural in the compiled SQL (SmsBroadcastRgExclusionTest, RED first); paused_quota -> resume (BroadcastQuotaPauseTest, re-proven on the REAL meter at step 11). The builder's browser leg is tests/Browser/sms-broadcasts.spec.ts (step 13).
+      2027-01-01: a cancel also stops the rows that already wait in the lane (tests/Feature/Sms/SendPathTest.php, FR-17).
   - ac_ref: "Doc14 AC-07"
     suite_path: tests/Performance/SmsLaneIsolationDrillTest.php
     type: drill
@@ -2967,6 +2978,7 @@ entries:
     status: covered
     justification: >-
       S14 close (step 4): the mock aggregator onboarded by its config MAPPING alone — zero new code files (the suite asserts no vendor-named file exists under Drivers/); the sidecar suite incl. the restart-transparency leg (SidecarContractTest: mTLS required at the handshake, retryable gap, next attempt lands).
+      2027-01-01 (ADR 0092): the mapping is written on the screen — tests/Feature/Sms/GatewaySetupTest.php (added switched off, a mapping that could not send refused beside its field, the ready GeezSMS mapping accepted) and tests/Browser/sms-gateway-setup.spec.ts.
   - ac_ref: "Doc14 AC-09"
     suite_path: tests/Browser/inbox-sms-timeline.spec.ts
     type: automated
@@ -2987,3 +2999,6 @@ entries:
     status: covered
     justification: >-
       S14 close (steps 3/4/5): the credential write-only round-trip (stored as a vault://sms/ ref only — never on the row, in the audit, the mapping or any response; replace = a new ref with the predecessor retired; the write-only line proven in-browser at step 13), phone masking across the pipeline's logs and events (SmsPhoneMaskingTest — the B4-S08 drawn form byte-exact; OutboxPayloadMinimizationTest) and the {{link}} restriction (TemplateValidationTest: an arbitrary URL never publishes, SEC-05 — the sabotage k control, RED capture on file).
+      2027-01-01 (ADR 0086): the other half of SEC-05 — the link opens a page of ours: tests/Feature/Sms/LinkInSmsTest.php
+      (from the template to the text the gateway got to the page) and tests/Feature/CustomerPages/CustomerPageTest.php.
+      2027-01-01 (ADR 0092): the report address and a signing vendor's key stand in the one answer that makes them and in no later one (tests/Feature/Sms/GatewaySetupTest.php).

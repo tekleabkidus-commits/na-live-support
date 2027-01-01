@@ -30,6 +30,7 @@ use Illuminate\Support\Facades\Schedule;
 |   sms:missing-dlr-rate          the same end state; the change can be written down twice
 |   conversations:ticketless-sweep  each message has a lock of its own (MessageTurnLock); a chat has one slot for an open ticket
 |   conversations:media-sweep     one worker at a time has a file (MediaPipeline); a second job finds nothing to do
+|   kb:index-refresh              only asks for the work; a second job for the same company ends at once (RefreshKbIndex)
 |   ops:doctor                    it ends itself after 90 seconds (operations.limits)
 | The other nine would do harm, so they run alone (App\Support\Operations\RunsAlone).
 |
@@ -123,6 +124,7 @@ Schedule::command('customers:consistency-check')->weekly()->withoutOverlapping(7
 Schedule::command('ai:partitions-maintain')->monthlyOn(1, '02:10')->timezone('UTC'); // Doc 09 (SCHEMA AMENDMENT 3): the ai_decisions window
 Schedule::job(new App\Jobs\Ai\ReduceAiDecisionPayloads)->dailyAt('03:10')->timezone('UTC'); // Doc 09 SEC-06: the 30-day payload reduction (privacy by schedule)
 Schedule::command('ai:embed-ticket-summaries')->dailyAt('02:40')->timezone('UTC');
+Schedule::command('kb:index-refresh')->hourlyAt(25)->withoutOverlapping(30); // Doc 10 FS-01, ADR 0087: what an outage left pending, and articles without vectors
 Schedule::command('kb:chunks-prune')->dailyAt('03:40')->timezone('UTC'); // Doc 10 T-01 (SCHEMA AMENDMENT 4, STOP-A): superseded generations pruned under the PLATFORM role — app never deletes // Doc 09 T-05: nightly resolved-ticket summary embeddings (Copilot similar tickets)
 Schedule::command('ai:supervisor-hourly')->hourlyAt(5)->timezone('UTC'); // Doc 09 FR-17: anomaly scan + sentiment watch
 Schedule::command('ai:supervisor-daily')->dailyAt('04:10')->timezone('UTC'); // Doc 09 FR-17: qa_prescore sample + daily digest

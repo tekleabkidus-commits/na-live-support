@@ -201,6 +201,12 @@ async function create(): Promise<void> {
                 data-testid="wf-execution-log"
                 >{{ c.rules.execution_log }}</a
             >
+            <a
+                class="bo-btn"
+                href="/admin/workflow/webhook-destinations"
+                data-testid="wf-webhooks-link"
+                >{{ c.webhooks.manage_link }}</a
+            >
             <button
                 v-if="can['automation.rules.edit']"
                 type="button"

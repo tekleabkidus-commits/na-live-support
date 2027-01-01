@@ -24,6 +24,15 @@ final class OutputGuard
         '<<<chunk article_ref=',
     ];
 
+    /** A number of three digits or more in the answer that stands nowhere in the given texts. "24 hours" is not one. */
+    public function inventsNumber(string $answer, string $sources): bool
+    {
+        $digits = static fn (string $text): array => preg_match_all('/\d(?:[\d.,]*\d)?/', $text, $found) > 0
+            ? array_map(static fn (string $number): string => (string) preg_replace(['/\.\d{1,2}$/', '/\D/'], '', $number), $found[0]) : [];
+
+        return array_filter(array_diff($digits($answer), $digits($sources)), static fn (string $number): bool => strlen($number) >= 3) !== [];
+    }
+
     public function leaksSystemText(string $answer): bool
     {
         foreach (self::SENTINELS as $sentinel) {

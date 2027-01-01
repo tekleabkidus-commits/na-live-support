@@ -986,16 +986,41 @@ onMounted(() => {
                                                 v-for="d in destinations"
                                                 :key="d.id"
                                                 :value="d.id"
-                                                :disabled="!!d.auto_disabled_at"
+                                                :disabled="!!d.auto_disabled_at || !d.active"
                                             >
                                                 {{ d.name }} · {{ d.url
                                                 }}{{
                                                     d.auto_disabled_at
                                                         ? ' ⚠ ' + c.rules.auto_disabled_short
-                                                        : ''
+                                                        : d.active
+                                                          ? ''
+                                                          : ' ⏸ ' + c.webhooks.state_paused
                                                 }}
                                             </option>
+                                            <option
+                                                v-if="
+                                                    a.destination_id &&
+                                                    !destinations.some(
+                                                        (d) => d.id === a.destination_id,
+                                                    )
+                                                "
+                                                :value="a.destination_id"
+                                                disabled
+                                            >
+                                                ⚠ {{ c.webhooks.card_removed }}
+                                            </option>
                                         </select>
+                                        <a
+                                            class="bo-link"
+                                            href="/admin/workflow/webhook-destinations"
+                                            target="_blank"
+                                            data-testid="wf-webhook-manage"
+                                            >{{
+                                                destinations.length
+                                                    ? c.webhooks.manage_link
+                                                    : c.webhooks.card_none
+                                            }}</a
+                                        >
                                     </template>
                                     <template v-else-if="a.type === 'run_ai_task'">
                                         <p

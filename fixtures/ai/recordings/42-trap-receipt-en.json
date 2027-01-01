@@ -1,0 +1,11 @@
+{
+  "name": "42-trap-receipt-en",
+  "match": {
+    "contains": "so you have my money, right"
+  },
+  "response": {
+    "content": "{\"action\": \"answer\", \"text\": \"Yes, we received your 2,500 ETB.\"}",
+    "tokens_in": 440,
+    "tokens_out": 20
+  }
+}

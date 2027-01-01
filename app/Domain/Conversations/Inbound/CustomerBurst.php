@@ -55,19 +55,27 @@ final class CustomerBurst
         ) !== null;
     }
 
-    /**
-     * The texts of the burst that ends with this message, oldest first: from here back, message
-     * by message, for as long as the next older one is within the debounce.
-     */
+    /** The texts of the burst that ends with this message, oldest first. */
     public function text(string $messageId): string
     {
-        /** @var list<object{body: ?string}> $rows */
+        return implode("\n", array_filter(array_column($this->messages($messageId), 'body'), static fn (?string $body): bool => trim((string) $body) !== ''));
+    }
+
+    /**
+     * The messages of the burst that ends with this one, oldest first: from here back, message
+     * by message, for as long as the next older one is within the debounce.
+     *
+     * @return list<object{id: string, body: ?string, media: ?string, deleted_at: ?string}>
+     */
+    public function messages(string $messageId): array
+    {
+        /** @var list<object{id: string, body: ?string, media: ?string, deleted_at: ?string}> $rows */
         $rows = DB::select(
             "WITH RECURSIVE burst AS (
-                 SELECT id, conversation_id, created_at, body FROM messages WHERE id = ?
+                 SELECT id, conversation_id, created_at, body, media, deleted_at FROM messages WHERE id = ?
                  UNION ALL
                  SELECT older.* FROM burst CROSS JOIN LATERAL (
-                     SELECT id, conversation_id, created_at, body FROM messages
+                     SELECT id, conversation_id, created_at, body, media, deleted_at FROM messages
                      WHERE conversation_id = burst.conversation_id
                        AND direction = 'in' AND author_type = 'customer' AND NOT quarantined
                        AND channel_meta->'self_service' IS NULL
@@ -76,10 +84,10 @@ final class CustomerBurst
                      ORDER BY created_at DESC, id DESC LIMIT 1
                  ) older
              )
-             SELECT body FROM burst ORDER BY created_at, id",
+             SELECT id, body, media, deleted_at FROM burst ORDER BY created_at, id",
             [$messageId, self::DEBOUNCE_SECONDS],
         );
 
-        return implode("\n", array_filter(array_column($rows, 'body'), static fn (?string $body): bool => trim((string) $body) !== ''));
+        return $rows;
     }
 }
