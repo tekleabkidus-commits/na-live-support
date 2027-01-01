@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\DB;
  * `automation` family (ADR 0007's precedent).
  *
  * A transfer that is carried out late, after a transfer to another department, does nothing: the newer one has an
- * event of its own (TransferTicket is the only writer of the department). Inside one department the ticket stays where
+ * event of its own, and a newer placement by routing stands as it is. Inside one department the ticket stays where
  * something newer than this event put it. Two events of one ticket never run at the same moment.
  */
 final class TicketTransferredRouter extends OutboxConsumer

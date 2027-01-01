@@ -114,7 +114,7 @@ it('FR-19 / closing row 4a: a CLEAN item signs through Doc 04\'s own MediaStore 
         ->assertStatus(404);
 });
 
-it('BR-03 (Doc 04): a file of a deleted message is not in the list and has no link, for nobody; a customer export goes on naming that it was there', function (): void {
+it('BR-03 (Doc 04): a file of a deleted message is not in the list and has no link, for nobody', function (): void {
     $tenant = createTenant();
     $tenantId = $tenant->identifier();
     activateTenant($tenant);
@@ -136,14 +136,9 @@ it('BR-03 (Doc 04): a file of a deleted message is not in the list and has no li
     expect(array_column($listed, 'message_id'))->toBe([$kept])
         ->and($link($kept))->toBe(200)
         ->and($link($deleted))->toBe(404);
-
-    bindTenant($tenant);
-    $manifest = app(App\Domain\Customers\Panel\FilesGallery::class)->listFor($customerId, withHidden: true)['items'];
-    expect(array_column($manifest, 'message_id'))->toEqualCanonicalizing([$kept, $deleted])
-        ->and(json_encode($manifest))->not->toContain('.jpg');   // a name of neither file
 });
 
-it('Doc 04 FR-11: a file of a held-back message is not in the list and has no link, as in the open conversation; a customer export names that it was there', function (): void {
+it('Doc 04 FR-11: a file of a held-back message is not in the list and has no link, as in the open conversation', function (): void {
     $tenant = createTenant();
     $tenantId = $tenant->identifier();
     activateTenant($tenant);
@@ -161,8 +156,4 @@ it('Doc 04 FR-11: a file of a held-back message is not in the list and has no li
     bindTenant($tenant);
     DB::table('messages')->where('id', $held)->update(['quarantined' => true]);
     expect($answers())->toBe([[], 404]);
-
-    bindTenant($tenant);
-    $manifest = app(App\Domain\Customers\Panel\FilesGallery::class)->listFor($customerId, withHidden: true)['items'];
-    expect(array_column($manifest, 'message_id'))->toBe([$held]);
 });

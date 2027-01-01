@@ -75,9 +75,8 @@ final class AiContactFacts implements FactSource
      */
     private function contacts(string $conversationId, object $chat): array
     {
-        $rg = $this->scope->rgAbsent('d');
-        /** @var list<object{id: string, action: ?string, intent: ?string, us: int|string, rg: bool, reason: ?string, ticket_id: ?string}> $turns */
-        $turns = DB::select('SELECT d.id, d.action, d.intent, '.EventTime::us('d.created_at').' AS us, NOT '.$rg." AS rg, d.ticket_id,
+        /** @var list<object{id: string, action: ?string, intent: ?string, us: int|string, reason: ?string, ticket_id: ?string}> $turns */
+        $turns = DB::select('SELECT d.id, d.action, d.intent, '.EventTime::us('d.created_at')." AS us, d.ticket_id,
                     coalesce((SELECT e.payload->>'reason' FROM events e WHERE e.tenant_id = d.tenant_id AND e.name = 'ai.handoff.created' AND e.occurred_at BETWEEN d.created_at - interval '1 day' AND d.created_at + interval '1 day' AND coalesce(e.payload->>'ticket_id', e.payload->>'source_ticket_id') = d.ticket_id::text AND e.payload->>'decision_id' = d.id::text LIMIT 1),
                              d.response_payload->>'handoff_reason') AS reason
                FROM ai_decisions d
@@ -86,6 +85,7 @@ final class AiContactFacts implements FactSource
         if ($turns === []) {
             return [];
         }
+        $rg = $this->scope->ofCases(static fn (string $row): string => "{$row}.conversation_id = ?::uuid AND {$row}.surface = 'chatbot'", [$conversationId]);
 
         /** @var list<array{from: int, last: int, end: ?string, end_us: int, reason: ?string, intent: ?string, rg: bool, ticket: ?string}> $contacts */
         $contacts = [];
@@ -99,7 +99,7 @@ final class AiContactFacts implements FactSource
             $open ??= ['from' => $us, 'last' => $us, 'end' => null, 'end_us' => $us, 'reason' => null, 'intent' => null, 'rg' => false, 'ticket' => null];
             $open['last'] = $open['end_us'] = $us;
             $open['intent'] = $turn->intent ?? $open['intent'];
-            $open['rg'] = $open['rg'] || $turn->rg;
+            $open['rg'] = $open['rg'] || isset($rg[$turn->id]);
             if ($turn->action === 'resolve') {
                 $contacts[] = ['end' => 'resolved'] + $open;
                 $open = null;

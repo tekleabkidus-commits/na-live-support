@@ -14,7 +14,6 @@ use App\Domain\Routing\Rescue\RescueFlags;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 
 /**
  * The list-projector (Doc 07 T-01, R-01's "hardest engineering in the

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Reports\Live;
 
-use App\Domain\Ai\DecisionLog\DecisionLogScope;
+use App\Domain\Ai\Supervisor\AnomalyScan;
 use App\Domain\Reports\Sources\EventTime;
 use App\Domain\Reports\Support\Cast;
 use App\Domain\Tickets\Metrics\MetricExclusion;
@@ -33,7 +33,6 @@ final class AlertTruth
         private readonly TenantContext $context,
         private readonly MetricExclusion $exclusion,
         private readonly SettingsRepository $settings,
-        private readonly DecisionLogScope $rg,
     ) {}
 
     /**
@@ -192,18 +191,20 @@ final class AlertTruth
     private function anomalies(int $sinceUs): array
     {
         $out = [];
-        /** @var object{id: string, us: int|string, kind: string, intent: ?string, alerts: ?string, clean: bool} $row */
-        foreach (DB::select('SELECT e.id, '.EventTime::us('e.occurred_at')." AS us, e.payload->>'kind' AS kind, e.payload->>'intent' AS intent, d.response_payload->'alerts' AS alerts, (".$this->rg->rgAbsent('d', true).") AS clean
+        /** @var object{id: string, us: int|string, kind: string, intent: ?string, scan: ?string} $row */
+        foreach (DB::select('SELECT e.id, '.EventTime::us('e.occurred_at')." AS us, e.payload->>'kind' AS kind, e.payload->>'intent' AS intent, d.response_payload AS scan
                FROM events e JOIN ai_decisions d ON d.id = (e.payload->>'decision_id')::uuid
               WHERE e.tenant_id = ? AND e.name = 'ai.anomaly.detected' AND e.occurred_at >= ?::timestamptz ORDER BY e.occurred_at DESC, e.id DESC LIMIT 20", [$this->context->tenantId(), FloorTruth::at($sinceUs)]) as $row) {
-            $delta = null;
-            foreach (Cast::map($row->alerts) as $found) {
-                $found = Cast::map($found);
-                if (($found['kind'] ?? null) === $row->kind && ($row->kind !== 'intent' || ($found['intent'] ?? null) === $row->intent)) {
-                    $delta = isset($found['delta_pct']) ? Cast::int($found['delta_pct']) : null;
+            // Doc 08 BR-03: the scan keeps what a reader without the RG key may know beside the whole. AlertFeed takes the one that fits.
+            $found = [];
+            foreach (['whole' => true, 'without_rg' => false] as $for => $seesRgSums) {
+                foreach (AnomalyScan::alertsFor(Cast::map($row->scan), $seesRgSums) as $alert) {
+                    if (($alert['kind'] ?? null) === $row->kind && ($row->kind !== 'intent' || ($alert['intent'] ?? null) === $row->intent)) {
+                        $found[$for] = ['delta' => isset($alert['delta_pct']) ? Cast::int($alert['delta_pct']) : null];
+                    }
                 }
             }
-            $out[] = self::alert($row->id, 'ai_anomaly', (int) $row->us, null, null, rg: ! $row->clean, data: ['kind' => $row->kind, 'intent' => $row->kind === 'intent' ? $row->intent : null, 'delta' => $delta]);
+            $out[] = self::alert($row->id, 'ai_anomaly', (int) $row->us, null, null, rg: ! isset($found['without_rg']), data: ['kind' => $row->kind, 'intent' => $row->kind === 'intent' ? $row->intent : null, 'found' => $found]);
         }
 
         return $out;

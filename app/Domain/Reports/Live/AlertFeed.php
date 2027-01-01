@@ -60,6 +60,13 @@ final class AlertFeed
             if ($alert['rg'] && ! $scope->seesRg()) {
                 continue; // absent, not hidden (Doc 08 BR-03)
             }
+            if ($alert['kind'] === 'ai_anomaly') {
+                $own = Cast::map($alert['data']['found'] ?? null)[$scope->seesRg() ? 'whole' : 'without_rg'] ?? null;
+                if (! is_array($own)) {
+                    continue; // found only in the numbers of the other readers
+                }
+                $alert['data']['delta'] = $own['delta'] ?? null;
+            }
             $data = $alert['data'];
             $kind = $alert['kind'];
             $ticket = $alert['ticket'] === null ? null : ($known[$alert['ticket']] ?? null);

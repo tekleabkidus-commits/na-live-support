@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Reports\Pages;
 
 use App\Domain\Ai\DecisionLog\DecisionLogScope;
+use App\Domain\Ai\Supervisor\AnomalyScan;
 use App\Domain\Reports\Query\Names;
 use App\Domain\Reports\Query\ReportViewer;
 use App\Domain\Reports\Sources\EventTime;
@@ -44,6 +45,9 @@ final class ReportFeed
             return null;
         }
         $payload = Cast::map($row->payload);
+        if (array_key_exists('rg_fires', Cast::map($payload['facts'] ?? null)) && ! $this->scope->seesRgSums($user)) {
+            return null; // written while this person had the key (Doc 08 BR-03), as on the supervisor page
+        }
 
         return [
             'at_us' => (int) $row->us,
@@ -57,9 +61,10 @@ final class ReportFeed
     /** @return list<array{at_us: int, kind: string, intent: ?string, topic: ?string, delta_pct: ?int, current: float, baseline: float, report: string, query: array<string, mixed>}> */
     private function anomalies(User $user): array
     {
+        $seesRgSums = $this->scope->seesRgSums($user);
         $rows = DB::table('ai_decisions')->where('surface', 'supervisor')->where('action', 'anomaly_scan')
-            ->unless($this->scope->seesRg($user), fn (\Illuminate\Database\Query\Builder $query) => $this->scope->withoutRg($query, page: true))
-            ->whereRaw("created_at >= clock_timestamp() - interval '7 days'")->whereRaw("jsonb_array_length(coalesce(response_payload->'alerts', '[]'::jsonb)) > 0")
+            ->whereRaw("created_at >= clock_timestamp() - interval '7 days'")
+            ->whereRaw("jsonb_array_length(coalesce(response_payload->?, response_payload->'alerts', '[]'::jsonb)) > 0", [$seesRgSums ? 'alerts' : AnomalyScan::WITHOUT_RG])
             ->orderByDesc('created_at')->limit(10)->selectRaw('response_payload, (extract(epoch from created_at) * 1000000)::bigint AS us')->get()->all();
         $viewer = ReportViewer::of($user);
         $out = [];
@@ -67,9 +72,7 @@ final class ReportFeed
             $row = (array) $row;
             $us = Cast::int($row['us'] ?? 0);
             $day = $this->local($us - 3_600_000_000)->format('Y-m-d'); // the scan looks at the hour before
-            $alerts = Cast::map($row['response_payload'] ?? null)['alerts'] ?? [];
-            foreach (is_array($alerts) ? $alerts : [] as $alert) {
-                $alert = Cast::map($alert);
+            foreach (AnomalyScan::alertsFor(Cast::map($row['response_payload'] ?? null), $seesRgSums) as $alert) {
                 $kind = Cast::str($alert['kind'] ?? null) ?? 'volume';
                 $intent = $kind === 'intent' ? Cast::str($alert['intent'] ?? null) : null;
                 $out[] = [

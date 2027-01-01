@@ -260,14 +260,14 @@ test('EC-02 / EC-11, FR-25: the staff who have the conversation open hear of a f
         ['v' => 1, 'conversation_id' => $conversation->identifier(), 'message_id' => $message->identifier()],
     ];
 
-    // The scanner does not answer: on hold twice, then the end.
+    // The scanner does not answer: on hold, and after 15 minutes the end.
     $held = mediaMessage($conversation, MessageKind::Photo, 'image/jpeg', mediaFixtureUrl('held.jpg', jpegWithExif()));
     $pipeline = deadClamdPipeline();
     $pipeline->process($held, 0, $now);
     $pipeline->process($held, 0, $now->addMinutes(1));
     expect($heard())->toBe([]);
-    $pipeline->process($held, 0, $now->addMinutes(2));
-    $pipeline->process($held, 0, $now->addMinutes(3)); // nothing more to do (C-09)
+    $pipeline->process($held, 0, $now->addMinutes(15));
+    $pipeline->process($held, 0, $now->addMinutes(16)); // nothing more to do (C-09)
     expect($heard())->toBe([$said($held, 'media.quarantined_pending')]);
 
     // The file server has no such file.

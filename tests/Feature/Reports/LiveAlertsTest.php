@@ -179,17 +179,23 @@ it('Doc 05, Doc 14: a line that is not well stays in the feed until it is well; 
     expect(alertOf(floorSeenBy($boss), 'channel_health'))->toMatchArray(['tone' => 'good', 'over' => true, 'text' => 'Telegram is well again']);
 });
 
-it('Doc 09 FR-17: an anomaly carries its size; one that rests on responsible-gaming talk is absent without that right', function () {
+it('Doc 09 FR-17 / Doc 08 BR-03: an anomaly carries its size; who may not know of responsible-gaming talk reads the numbers without it', function () {
     ['scene' => $s, 'boss' => $boss] = liveScene();
-    $plain = $s->world->insert('ai_decisions', ['surface' => 'supervisor', 'task' => 'anomaly_scan', 'provider' => 'fixture', 'model' => 'm', 'layer_hashes' => '{}', 'response_payload' => ['alerts' => [['kind' => 'volume', 'delta_pct' => 80]]], 'created_at' => $s->world->at($s->ago(5))]);
-    $s->world->event($s->ago(5), 'ai.anomaly.detected', ['decision_id' => $plain, 'kind' => 'volume']);
-    $risky = $s->world->insert('ai_decisions', ['surface' => 'supervisor', 'task' => 'anomaly_scan', 'provider' => 'fixture', 'model' => 'm', 'layer_hashes' => '{}', 'intent' => 'rg_risk', 'response_payload' => ['alerts' => [['kind' => 'sentiment', 'delta_pct' => -30]]], 'created_at' => $s->world->at($s->ago(6))]);
-    $s->world->event($s->ago(6), 'ai.anomaly.detected', ['decision_id' => $risky, 'kind' => 'sentiment']);
+    $scan = function (int $minutes, string $kind, string $readers, array $whole, ?array $without) use ($s): void {
+        $id = $s->world->insert('ai_decisions', ['surface' => 'supervisor', 'task' => 'anomaly_scan', 'provider' => 'fixture', 'model' => 'm', 'layer_hashes' => '{}',
+            'response_payload' => ['alerts' => $whole] + ($without === null ? [] : ['alerts_without_rg' => $without]), 'created_at' => $s->world->at($s->ago($minutes))]);
+        $s->world->event($s->ago($minutes), 'ai.anomaly.detected', ['decision_id' => $id, 'kind' => $kind, 'readers' => $readers]);
+    };
+    $scan(5, 'volume', 'all', [['kind' => 'volume', 'delta_pct' => 80]], [['kind' => 'volume', 'delta_pct' => 60]]);
+    $scan(6, 'sentiment', 'with_rg_key', [['kind' => 'sentiment', 'delta_pct' => -30]], []);
+    $scan(7, 'volume', 'without_rg_key', [], [['kind' => 'volume', 'delta_pct' => 210]]);
+    $scan(8, 'volume', 'all', [['kind' => 'volume', 'delta_pct' => 90]], null);   // from before the second list: a sum over every row
 
     $all = collect(floorSeenBy($boss)['alerts'])->where('kind', 'ai_anomaly');
-    expect($all->pluck('text')->all())->toBe(['New messages are 80% above their usual level', 'The mood of incoming messages fell clearly below its average'])
+    expect($all->pluck('text')->all())->toBe(['New messages are 80% above their usual level', 'The mood of incoming messages fell clearly below its average', 'New messages are 90% above their usual level'])
         ->and($all->first()['link']['href'])->toBe('/reports/customer?preset=today');
-    expect(collect(floorSeenBy(supervisor('All'))['alerts'])->where('kind', 'ai_anomaly')->pluck('text')->all())->toBe(['New messages are 80% above their usual level']);
+    expect(collect(floorSeenBy(supervisor('All'))['alerts'])->where('kind', 'ai_anomaly')->pluck('text')->all())
+        ->toBe(['New messages are 60% above their usual level', 'New messages are 210% above their usual level']);
 });
 
 it('B5-B09: "today" reaches back past the hour the board shows', function () {

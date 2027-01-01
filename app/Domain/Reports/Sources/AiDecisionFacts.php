@@ -51,9 +51,9 @@ final class AiDecisionFacts implements FactSource
         // The copilot writes for the agent on the ticket of that moment, and its log names only the conversation.
         $writtenFor = '(SELECT w.id FROM tickets w WHERE w.conversation_id = d.conversation_id AND w.origin_ticket_id IS NULL AND w.created_at <= d.created_at ORDER BY w.created_at DESC LIMIT 1)';
         $included = $this->exclusion->includedSql("coalesce(t.status, 'open')", 'd.conversation_id');
-        /** @var object{surface: string, task: string, provider: string, action: ?string, outcome: ?string, intent: ?string, confidence: string|float|null, tokens_in: int|string, tokens_out: int|string, latency_ms: int|string, conversation_id: ?string, ticket_id: ?string, endpoint_ref: ?string, us: int|string, rg: bool, reason: ?string, message_id: ?string, sent_message_id: ?string, channel: ?string, language: ?string, author_id: ?string, sent_us: int|string|null}|null $row */
+        /** @var object{surface: string, task: string, provider: string, action: ?string, outcome: ?string, intent: ?string, confidence: string|float|null, tokens_in: int|string, tokens_out: int|string, latency_ms: int|string, conversation_id: ?string, ticket_id: ?string, endpoint_ref: ?string, us: int|string, reason: ?string, message_id: ?string, sent_message_id: ?string, channel: ?string, language: ?string, author_id: ?string, sent_us: int|string|null}|null $row */
         $row = DB::selectOne('SELECT d.surface, d.task, d.provider, d.action, d.outcome, d.intent, d.confidence, d.tokens_in, d.tokens_out, d.latency_ms, d.conversation_id, t.id AS ticket_id, d.endpoint_ref,
-                    '.EventTime::us('d.created_at').' AS us, NOT '.$this->scope->rgAbsent('d')." AS rg, d.message_id, d.outcome_meta->>'message_id' AS sent_message_id,
+                    '.EventTime::us('d.created_at')." AS us, d.message_id, d.outcome_meta->>'message_id' AS sent_message_id,
                     coalesce(d.response_payload->>'handoff_reason', d.outcome_meta->>'handoff_reason') AS reason, c.channel, coalesce(d.language, cu.language) AS language, m.author_id, ".EventTime::us('m.created_at')." AS sent_us
                FROM ai_decisions d
                LEFT JOIN conversations c ON c.id = d.conversation_id
@@ -64,12 +64,13 @@ final class AiDecisionFacts implements FactSource
         if ($row === null) {
             return [];
         }
+        $rg = $this->scope->ofCases(static fn (string $row): string => "{$row}.id = ?::uuid AND {$row}.created_at = ?::timestamptz", [$sourceId, $at]) !== [];
         $us = (int) $row->us;
         $life = $row->ticket_id === null ? null : TicketTimeline::load($row->ticket_id, $this->time);
         $of = $life?->dims($us);
         $dims = [
             'departmentId' => $of['departmentId'] ?? null, 'queueId' => $of['queueId'] ?? null, 'channel' => $row->channel, 'language' => $row->language,
-            'priority' => $of['priority'] ?? null, 'tags' => $of['tags'] ?? [], 'rg' => $row->rg || $life?->rg === true, 'ticketId' => $row->ticket_id, 'conversationId' => $row->conversation_id,
+            'priority' => $of['priority'] ?? null, 'tags' => $of['tags'] ?? [], 'rg' => $rg || $life?->rg === true, 'ticketId' => $row->ticket_id, 'conversationId' => $row->conversation_id,
             'refType' => $row->conversation_id === null ? 'ai_decision' : 'conversation', 'refId' => $row->conversation_id ?? $sourceId,
         ];
         $own = ['endpoint' => $row->endpoint_ref];

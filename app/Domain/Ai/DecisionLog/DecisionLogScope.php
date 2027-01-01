@@ -56,11 +56,12 @@ final class DecisionLogScope
 
     /**
      * The bell rows of this viewer. The bell is decided when a row is written; the key can be taken away after it, and
-     * older rows went to everybody.
+     * older rows went to everybody. A row marked `quiet` is stored for the view "mentions" only (Doc 16 FR-09).
      */
     public function bell(User $viewer): Builder
     {
-        $rows = DB::table('inbox_notifications as n')->where('n.user_id', $viewer->identifier());
+        $rows = DB::table('inbox_notifications as n')->where('n.user_id', $viewer->identifier())
+            ->whereRaw("NOT jsonb_exists(n.payload, 'quiet')");
 
         return $this->seesRgSums($viewer) ? $rows
             : $rows->whereRaw("NOT (n.category = 'notify.ai.anomaly' AND (coalesce(n.payload->>'intent', '') = 'rg_risk' OR coalesce(n.payload->>'readers', '') = 'with_rg_key'))");
@@ -155,6 +156,29 @@ final class DecisionLogScope
 
             return $read();
         });
+    }
+
+    /**
+     * Which of some rows belong to such a case, for a reader that is no person: the numbers of the reports are marked
+     * with it (Doc 15 SEC-05) and the marked ones are left out when somebody without the key looks.
+     *
+     * @param  Closure(literal-string): literal-string  $among  see rgAbsent()
+     * @param  list<string>  $bindings  of $among
+     * @return array<string, true> by the id of the row
+     */
+    public function ofCases(Closure $among, array $bindings): array
+    {
+        $absent = $this->rgAbsent('d', $among);
+        /** @var list<object{id: string}> $told */
+        $told = $this->numbers(static fn (): array => DB::select("SELECT d.id FROM ai_decisions d WHERE ({$among('d')}) AND NOT {$absent}",
+            array_merge($bindings, ...array_fill(0, intdiv(substr_count($absent, '?'), count($bindings)), $bindings))));
+
+        $ids = [];
+        foreach ($told as $row) {
+            $ids[$row->id] = true;
+        }
+
+        return $ids;
     }
 
     /**
