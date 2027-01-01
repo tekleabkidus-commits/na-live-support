@@ -43,6 +43,9 @@ Order of work (§21): registry and three golden metrics (first reply, SLA attain
 | P15-17 | A shared dashboard is computed for each viewer. “As role X” in the preview uses that role's scopes with the previewer's own teams, and never shows more than the previewer may see. | FR-15 without giving rights away. |
 | P15-18 | A TV screen opens with a link that holds a one-dashboard display token. It can read that dashboard only, as its creator's scope, without personal numbers. It ends when it is revoked, when it expires, or when its creator loses the right. | SEC-04, US-05. |
 | P15-19 | Scheduled reports go to staff only, by the bell and by email with a link to the file; the file needs a sign-in. | FR-17 names staff users and roles. Sending company numbers outside would be a new decision for the owner. |
+| P15-20 | The waiting for an agent's answer begins with the first customer message that is a question to the team. A command or a press that the channel's own self-service answers (`channel_meta.self_service`) begins none, except where it asks for a person (`for_staff`). Tested in `OrderOfThingsTest`. | The reply clocks of Doc 12 leave the same messages out, so the two numbers agree. The mark comes with the repairs of Doc 05; until it is there, nothing changes. |
+| P15-21 | `ticket.waiting` says which department the ticket had and has. The reports take the past of a ticket from that, never from its department of today. Tested in `OrderOfThingsTest`. | EC-04. Once a place in a queue can change the department without a transfer, nothing else says when it did. |
+| P15-22 | A finished file remembers whose eyes it was written with (`written_scope`); what was asked for stays frozen (`scope`). The door lets its reader in when they may see at least that much today. Tested in `ExportRightsTest`. | SEC-03, EC-10. A file kept for a week must not outlive a right. |
 
 ## 3. Where the three sessions meet (Documents 15, 16, 17)
 

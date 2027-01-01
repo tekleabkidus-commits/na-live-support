@@ -8,7 +8,7 @@ import type { ChartCopy, Drill, Head, TargetBand } from '../types';
 import FigureValue from './FigureValue.vue';
 import SparkLine from './SparkLine.vue';
 import SpendMark from './SpendMark.vue';
-import { written } from './words';
+import { nameOf, written } from './words';
 
 // B5-A05: one number with its difference, its line and, where somebody set them, the bands it is measured against. A band
 // is always also a sentence.
@@ -97,7 +97,7 @@ const shows = computed(
         ]"
     >
         <div class="top">
-            <span class="label">{{ label ?? head.label }}</span>
+            <span class="label">{{ label ?? nameOf(head, [head]) }}</span>
             <SpendMark v-if="head.spend && head.unit === 'money'" :copy="copy" />
             <FormulaButton
                 v-if="!tv"

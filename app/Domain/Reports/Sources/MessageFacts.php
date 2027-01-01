@@ -88,13 +88,18 @@ final class MessageFacts implements FactSource
         return $facts;
     }
 
-    /** Seconds from the first customer message nobody had answered to this reply; null when nothing was waiting. */
+    /**
+     * Seconds from the first customer message nobody had answered to this reply; null when nothing was waiting. What the channel's
+     * own self-service answers (a command, a press on its menu) waits for nobody, unless it asks for a person: the reply clocks of
+     * the service targets leave it out in the same way.
+     */
     private function waited(string $conversationId, int $us): ?float
     {
         /** @var object{us: int|string|null} $first */
         $first = DB::selectOne('SELECT min(m.us) AS us FROM (
                 SELECT '.EventTime::us('created_at')." AS us FROM messages
-                 WHERE conversation_id = ? AND direction = 'in' AND NOT quarantined AND kind <> 'system' AND created_at < 'epoch'::timestamptz + ? * interval '1 microsecond'
+                 WHERE conversation_id = ? AND direction = 'in' AND NOT quarantined AND kind <> 'system'
+                   AND (channel_meta->'self_service' IS NULL OR channel_meta->'self_service'->>'for_staff' = 'true') AND created_at < 'epoch'::timestamptz + ? * interval '1 microsecond'
                    AND created_at > coalesce((SELECT max(created_at) FROM messages WHERE conversation_id = ? AND direction = 'out' AND author_type IN ('agent', 'ai') AND NOT is_internal
                                                  AND created_at < 'epoch'::timestamptz + ? * interval '1 microsecond'), '-infinity'::timestamptz)) m",
             [$conversationId, $us, $conversationId, $us]);

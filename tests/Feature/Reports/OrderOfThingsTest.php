@@ -2,16 +2,23 @@
 
 declare(strict_types=1);
 
+use App\Domain\Reports\Sources\EventTime;
 use App\Domain\Reports\Sources\FactSources;
 use App\Domain\Reports\Sources\LineDayFacts;
+use App\Domain\Reports\Sources\MessageFacts;
 use App\Domain\Reports\Sources\SmsFactSource;
+use App\Domain\Reports\Sources\TicketTimeline;
+use App\Domain\Reports\Store\Fact;
 use App\Domain\Reports\Store\Rhythm;
 use App\Domain\Reports\Store\Sampler;
 use App\Domain\Reports\Store\Touches;
 use App\Domain\Sla\Instances\StageLifecycle;
 use App\Domain\Sms\Pipeline\SmsLifecycle;
+use App\Domain\Tickets\Guards\Move;
+use App\Domain\Tickets\Placement\PlaceInQueue;
 use App\Jobs\Reports\ReportTouchConsumer;
 use App\Models\SmsMessage;
+use App\Models\Ticket;
 use App\Support\Events\EventPublisher;
 use App\Support\Events\OutboxRelay;
 use Illuminate\Support\Facades\DB;
@@ -131,5 +138,54 @@ it('raises no alarm over a change whose event has not been heard yet, and counts
 
         expect($told['drifted'])->toBe(0)
             ->and(DB::table('report_touches')->where('source_id', $ticket->id)->exists())->toBeTrue(); // it is looked at again
+    });
+});
+
+it('counts no waiting from what the bot answered by itself, and counts it where the customer asks for a person (FR-02, Doc 12 FR-09)', function (?bool $forStaff, float $waited): void {
+    GoldenScene::run(function (GoldenScene $scene) use ($forStaff, $waited): void {
+        $w = $scene->week->world;
+        $chat = $w->chat($w->customer('Presses start'));
+        if ($forStaff !== null) {
+            $start = $w->message($w->day(0, '09:00:00'), $chat, 'customer', more: ['body' => '/start']);
+            DB::connection('pgsql_platform')->table('messages')->where('id', $start)->update(['channel_meta' => json_encode(['self_service' => ['act' => 'start', 'for_staff' => $forStaff, 'done' => true]])]);
+            $w->message($w->day(0, '09:00:01'), $chat, 'system', state: 'sent');
+        }
+        $w->message($w->day(0, '14:00:00'), $chat, 'customer');
+        $reply = $w->message($w->day(0, '14:02:00'), $chat, 'agent', $scene->boss->identifier(), 'sent');
+        bindTenant($scene->tenant);
+        $facts = iterator_to_array(app(FactSources::class)->get(MessageFacts::TYPE)->facts($reply));
+
+        expect(array_values(array_map(static fn (Fact $fact): float => $fact->value, array_filter($facts, static fn (Fact $fact): bool => $fact->fact === 'message.response'))))->toBe([$waited]);
+    }, counted: false, lived: false);
+})->with(['an ordinary question' => [null, 120.0], 'START in the morning' => [false, 120.0], 'the button for a person in the morning' => [true, 18_120.0]]);
+
+it('leaves the past of a ticket where it was when a place in a queue takes it to another department (EC-04)', function (): void {
+    GoldenScene::run(function (GoldenScene $scene): void {
+        $w = $scene->week->world;
+        [$a, $queueA] = $w->department('Deposits A');
+        [$b, $queueB] = $w->department('Payments B');
+        $ticket = $w->ticket($w->day(0, '09:00:00'), $w->chat($w->customer('Moved')), ['department_id' => $a])->waits($w->day(0, '09:00:01'), $queueA)->save();
+        $w->event($w->day(2, '11:00:00'), 'ticket.waiting', ['ticket_id' => $ticket->id, 'conversation_id' => null, 'queue' => $queueB, 'position' => null, 'old_department_id' => $a, 'new_department_id' => $b]);
+        DB::connection('pgsql_platform')->table('tickets')->where('id', $ticket->id)->update(['queue_id' => $queueB, 'department_id' => $b]);
+        bindTenant($scene->tenant);
+        $life = TicketTimeline::load($ticket->id, app(EventTime::class));
+        $at = static fn (int $day, string $time): array => array_slice($life->dims((int) round(strtotime($w->at($w->day($day, $time))) * 1_000_000)), 0, 2);
+
+        expect([$at(0, '10:00:00'), $at(1, '10:00:00'), $at(2, '12:00:00')])->toBe([
+            ['departmentId' => $a, 'queueId' => $queueA], ['departmentId' => $a, 'queueId' => $queueA], ['departmentId' => $b, 'queueId' => $queueB],
+        ]);
+    });
+});
+
+it('says with every place in a queue which department the ticket had and has (Doc 11 FR-19)', function (): void {
+    GoldenScene::run(function (GoldenScene $scene): void {
+        $w = $scene->week->world;
+        [$a, $queueA] = $w->department('Deposits A');
+        $ticket = $w->ticket($w->day(0, '09:00:00'), $w->chat($w->customer('Placed')), ['department_id' => $a])->save();
+        bindTenant($scene->tenant);
+        app(PlaceInQueue::class)->place(Ticket::query()->findOrFail($ticket->id), $queueA, null, 'routing:automation', Move::RoutingRun);
+        $told = json_decode((string) DB::table('outbox')->where('name', 'ticket.waiting')->where('payload->ticket_id', $ticket->id)->value('payload'), true);
+
+        expect($told)->toMatchArray(['queue' => $queueA, 'old_department_id' => $a, 'new_department_id' => Ticket::query()->findOrFail($ticket->id)->department_id]);
     });
 });

@@ -62,11 +62,11 @@ final class TicketTimeline
         // Today's values, led back through the "old" side of the first change of each kind.
         $state = [
             'us' => (int) $this->row->created_us,
-            'status' => $this->first('ticket.status_changed', 'old_status', $this->row->status) ?? TicketStatus::New->value,
-            'priority' => $this->first('ticket.priority_changed', 'old_priority', $this->row->priority),
-            'department' => $this->first('ticket.transferred', 'old_department_id', $this->row->department_id),
+            'status' => $this->first(['ticket.status_changed'], 'old_status', $this->row->status) ?? TicketStatus::New->value,
+            'priority' => $this->first(['ticket.priority_changed'], 'old_priority', $this->row->priority),
+            'department' => $this->first(['ticket.transferred', 'ticket.waiting'], 'old_department_id', $this->row->department_id),
             'queue' => null,
-            'assignee' => $this->first('ticket.assigned', 'old_assignee_id', $this->row->assignee_id),
+            'assignee' => $this->first(['ticket.assigned'], 'old_assignee_id', $this->row->assignee_id),
         ];
         if (! $this->has('ticket.waiting')) {
             $state['queue'] = $this->row->queue_id;
@@ -79,7 +79,11 @@ final class TicketTimeline
                 'ticket.status_changed' => $next['status'] = Cast::str($payload['new_status'] ?? null) ?? $next['status'],
                 'ticket.priority_changed' => $next['priority'] = Cast::str($payload['new_priority'] ?? null),
                 'ticket.transferred' => $next['department'] = Cast::str($payload['new_department_id'] ?? null),
-                'ticket.waiting' => $next['queue'] = Cast::str($payload['queue'] ?? null) ?? $next['queue'],
+                'ticket.waiting' => $next = [
+                    ...$next, 'queue' => Cast::str($payload['queue'] ?? null) ?? $next['queue'],
+                    // A place in a queue can take the ticket to another department, without a transfer. Older events do not say.
+                    'department' => array_key_exists('new_department_id', $payload) ? Cast::str($payload['new_department_id']) : $next['department'],
+                ],
                 'ticket.assigned' => $next['assignee'] = Cast::str($payload['new_assignee_id'] ?? null),
                 default => null,
             };
@@ -143,11 +147,12 @@ final class TicketTimeline
         ];
     }
 
-    private function first(string $event, string $key, ?string $today): ?string
+    /** @param list<string> $events */
+    private function first(array $events, string $key, ?string $today): ?string
     {
         foreach ($this->events as $row) {
-            if ($row['name'] === $event) {
-                return Cast::str($row['payload'][$key] ?? null);
+            if (in_array($row['name'], $events, true) && array_key_exists($key, $row['payload'])) {
+                return Cast::str($row['payload'][$key]);
             }
         }
 

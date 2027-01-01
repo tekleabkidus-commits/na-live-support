@@ -303,7 +303,7 @@ const said = computed(() =>
     >
         <KpiCard
             :head="only"
-            :label="title ?? panel.title ?? only.label"
+            :label="title ?? panel.title ?? nameOf(only, [only])"
             :targets="panel.options.targets"
             :missing="only.total?.value == null && state !== 'live' ? copy.empty_title : undefined"
             :live="state === 'live'"

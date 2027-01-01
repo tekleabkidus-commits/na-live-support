@@ -3702,7 +3702,8 @@ security; the app role has only the rights the code uses (`ReportGrantPhysicsTes
 **Events.** Three new events. `telegram.window.calibrated` (Doc 05 FR-08): nothing in production calls its producer
 `WindowCalibration::tightenOnEarlyExpiry` yet; that gap belongs to Doc 05. `sla.stage.changed` (Doc 12 FR-09, FR-11): a clock that
 was met, paused or let run again by a listener says so in the same transaction. `sms.receipt.noted` (Doc 14 EC-04): a receipt that
-is kept but changes no state says so. Both are for the reports only, which may have counted the object before the change. Twenty-odd events gained the consumer
+is kept but changes no state says so. Both are for the reports only, which may have counted the object before the change. `ticket.waiting` names the department before
+and after the place (`old_department_id`, `new_department_id`), for the day a place takes the ticket to another one. Twenty-odd events gained the consumer
 `Doc15/Reporting`; one class hears them all. Twenty-two events were promised to the reports long ago and are not needed:
 `tests/Contract/Reports/EventsHeardTest.php` lists each with its reason, and turns red when the list and the catalog part.
 
@@ -3712,6 +3713,7 @@ is kept but changes no state says so. Both are for the reports only, which may h
 |---|---|
 | T-02 "ON CONFLICT accumulate with event-id dedupe sets" | The object is derived again instead (ADR 0065). It gives what the sentence is for: late and repeated events change nothing twice. |
 | T-05 Browsershot, Laravel Excel | The PDF library that is in the lock file already, and an XLSX writer of our own (ADR 0066). No new package. |
+| FR-02 "response time" of an agent | From the first customer message that nobody had answered. What the channel's own self-service answers (`channel_meta.self_service`, without `for_staff`) waits for nobody, as with the reply clocks of Doc 12. |
 | FR-02 "contacts per resolution" | Repeat contact within 30 days, the window of Doc 08's `contacts_30d_count`. |
 | FR-02 AI resolution, handoff and reopen rates | For the whole company only. A chat the assistant solved alone has no department, so a rate by department would leave out what it counts. |
 | SEC-06 costs | They need `reports.view`; the closed permission catalog has no key for costs. |

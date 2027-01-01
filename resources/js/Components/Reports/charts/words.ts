@@ -7,8 +7,9 @@ import type { ChartCopy, Grain, Head, HeatCell, Panel, Row, Series } from '../ty
 /** The parts of a long name that tell it from the others with the same short name: "median" and "90th percentile". */
 function apartBy(head: Head, all: Head[]): string[] {
     const alike = all.filter((other) => other.key !== head.key && other.label === head.label);
-    if (alike.length === 0) return [];
     const parts = head.full_label.split(' · ').slice(1);
+    // Nine of ten is not what anybody expects behind a plain name, so it is said even where nothing else shares it.
+    if (alike.length === 0) return head.aggregation === 'p90' ? parts.slice(0, 1) : [];
     const own = parts.filter((part) =>
         alike.some((other) => !other.full_label.split(' · ').includes(part)),
     );
@@ -137,7 +138,8 @@ function ofRows(rows: Row[], heads: Head[], first: Head, copy: ChartCopy): strin
     }, null);
     const said = [trend(first, heads, copy)];
     const value = top?.cells[first.key]?.value ?? null;
-    if (top && value !== null && rows.length > 1 && top.group[0]?.dimension !== 'opened') {
+    const ahead = rows.filter((row) => row.cells[first.key]?.value === value).length === 1;
+    if (top && value !== null && rows.length > 1 && ahead && top.group[0]?.dimension !== 'opened') {
         const whole = first.unit === 'count' ? (first.total?.value ?? null) : null;
         said.push(
             say(whole === null ? copy.sum_first : copy.sum_first_of, {

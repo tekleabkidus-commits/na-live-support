@@ -34,6 +34,7 @@ final class PlaceInQueue
     public function place(Ticket $ticket, string $queueId, ?User $actor, string $reason, Move $move): Ticket
     {
         return DB::transaction(function () use ($ticket, $queueId, $actor, $reason, $move): Ticket {
+            $from = Ticket::query()->whereKey($ticket->identifier())->value('department_id');
             // N-11: the one queue_id writer asks the one guard, every time, whoever calls.
             $this->guard->permit($ticket, $move, $actor, $queueId);
 
@@ -51,6 +52,9 @@ final class PlaceInQueue
                 'conversation_id' => $ticket->conversation_id,
                 'queue' => $queueId,
                 'position' => null,
+                // Doc 15 EC-04: whoever counts a ticket's past has to know when its department changed, if it did.
+                'old_department_id' => $from,
+                'new_department_id' => $ticket->getAttribute('department_id'),
             ]);
 
             // The reason and the actor travel on the routing record / the transfer audit,
