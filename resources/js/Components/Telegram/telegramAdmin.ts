@@ -6,6 +6,7 @@ interface Answer {
     detail?: string;
     errors?: Record<string, string[]>;
     webhook_verified?: boolean;
+    redirect_missing?: boolean;
     bot?: { username: string };
     version?: number;
     changed?: number;

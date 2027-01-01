@@ -1037,6 +1037,22 @@ scope while this was running" in the progress list; for assign and transfer only
 **Open** — three new Amharic sentences need a native reader (`reason_group_not_changed`, `left_out`, `nothing_changed`
 in `lang/am/inbox.php`).
 
+## REPAIR — THE CONNECTION METHOD OF A LIVE BOT CAN BE CHANGED (2027-01-01; Doc 05 FR-05 / FR-06 / BR-06, B6-S01 B06; not a document close-out)
+
+The rule of FR-06 stood in `ModePolicy` and nothing called it. An admin had to archive the bot, which disconnects every support account, and
+connect it again.
+
+**Now** each bot has "Change method". The dialog says first that nothing is disconnected and shows the three explanations side by side. Where
+connected accounts are handled differently from then on (leaving "Business account", or going to "Direct bot"), it asks for a typed word, and the
+server asks the same. The change holds from the next message, Telegram is not asked, no connection and no key is touched, and the audit trail keeps
+who changed what into what. A bot that goes to "Business account" without its redirect message says so and leads to the Messages page (BR-06).
+
+**Different from the drawing:** the frame says that agents can no longer reply in the name of the accounts. No rule of the document takes that away, so
+the dialog does not say it. "Changed by" under the method is not shown; the audit trail has it.
+
+**Proven:** `BotAdminScreenTest` (17 tests); three deliberate breaks each turned it red. `telegram-screens.spec.ts` presses the real door (written, not
+run here). The new Amharic sentences (`method_*`, `redirect_missing` in `lang/am/telegram.php`) need a native reader.
+
 ## REPAIR — A VISITOR CAN RECORD A VOICE NOTE (2027-01-01; Doc 13 FR-16 / FR-19 / T-02 / NFR-01 / §13, Doc 04 FR-05 / FR-06 / T-05 / §8; ADR 0093; not a document close-out)
 
 Row FR-16 of Doc 13 and frame 42 (B3-S06, "voice flag on") stood as NOT BUILT: with the platform flag on, the menu row opened a file

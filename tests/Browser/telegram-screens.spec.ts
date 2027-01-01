@@ -622,3 +622,49 @@ test('FR-03/FR-30: the buttons of the health page call their doors and say what 
     await expect(page.locator('[role="listbox"]')).toBeFocused();
     expect(doors).toEqual(['POST re-register', 'POST send-test']);
 });
+
+test('B6-S01 B06, FR-06: the connection method of a live bot changes at the real door, with a typed word when it leaves "business"', async ({
+    page,
+}) => {
+    await openEditor(page, 'bots');
+    const row = page.locator('[data-bot="fixture_brand_bot"]');
+    const notice = page.getByTestId('telegram-notice');
+    const dialog = page.getByRole('dialog');
+    const save = dialog.locator('[data-action="method-confirm"]');
+
+    await row.locator('[data-action="method"]').click();
+    await expect(dialog).toContainText('Nothing is disconnected.');
+    await expect(dialog.getByRole('radio', { name: /Business account/ })).toBeFocused();
+    await expect(save).toBeDisabled(); // the method it has already
+    for (const theme of ['light', 'dark'] as const) {
+        for (const viewport of [V1440, V375]) {
+            await page.setViewportSize(viewport);
+            await setTheme(page, theme);
+            await dialog.getByRole('radio', { name: /Direct bot/ }).check();
+            await expect(dialog.getByTestId('method-confirm')).toContainText('not expected');
+            await axeClean(page, `method dialog ${theme} ${viewport.width}`);
+        }
+    }
+
+    // Another choice asks for its own word: the one typed for the first choice does not count.
+    await dialog.locator('#tg-method-word').fill('DIRECT');
+    await expect(save).toBeEnabled();
+    await dialog.getByRole('radio', { name: /Hybrid/ }).check();
+    await expect(save).toBeDisabled();
+    await dialog.locator('#tg-method-word').fill('HYBRID');
+    await save.click();
+    await expect(notice).toContainText(
+        '@fixture_brand_bot now uses the connection method “Hybrid”',
+    );
+    await page.reload();
+    await expect(row).toContainText('Hybrid');
+
+    // Back to where the accounts are expected: no word. The fixture is as it was.
+    await row.locator('[data-action="method"]').click();
+    await dialog.getByRole('radio', { name: /Business account/ }).check();
+    await expect(dialog.getByTestId('method-confirm')).toHaveCount(0);
+    await save.click();
+    await expect(notice).toContainText('“Business account”');
+    await expect(row).toContainText('Business account');
+    await expect(row.locator('[data-action="method"]')).toBeFocused();
+});

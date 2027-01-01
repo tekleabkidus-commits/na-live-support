@@ -15,6 +15,8 @@ final class BotRefused extends DomainException
 
     public const LIVE_CONNECTIONS = 'live_connections';
 
+    public const METHOD_CONFIRM = 'method_confirm';
+
     public function __construct(public readonly string $reason, string $message)
     {
         parent::__construct($message);
