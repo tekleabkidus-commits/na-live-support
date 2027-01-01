@@ -98,17 +98,17 @@ NEXT SESSION: decided by the lead session.
   later. A cancel also stops what already waits in the lane. An "error" inside a 200 answer is a failure, never "sent". A delivery report finds a message that
   got no number when it was sent. A customer without a known language gets the company's language, not English. On Laravel Cloud the reports come to
   the platform's own address, not to `https://app`.
+- **"Release now" sends a message that quiet hours hold.** Before, the check at the send held it again until morning. Opt-out and the other guards are asked as
+  always, and while the company holds every SMS the button says so. Two presses, or a press beside the sweep, send it once.
+- **The gateway form** (section "An SMS gateway can be set up on its screen") offers the field in which a vendor says inside an "OK" that it refused.
 
 **Known limits**
 - SMS stays switched off (`EGRESS_OFF`, the feature flag). Nothing here was tried with a real gateway.
-- **There is still no screen to add an SMS gateway or a route:** the doors exist (`POST /admin/sms/api/gateways`, `…/routes`), the form does not. The ready
-  mapping for GeezSMS stands in `FixtureGatewaySeeder::geezsmsMapping()`. This must be built before the first real SMS.
-- "Release now" for a message held by quiet hours puts it into the lane, where the live check holds it again until morning.
 - The figures of a broadcast (sent, failed, cost) are counted when the last recipients are put into the lane, not when they are sent.
 - The answer of GeezSMS to a send is not documented: the field `error` is a guess that a real answer must confirm.
 - The page is light only and carries the company's name, not its colours (Doc 16).
 
-**Proven:** `CustomerPageTest` (9), `LinkInSmsTest` (6), `SendPathTest` (11), new cases in `TemplateValidationTest` and `KbInsertLinkTest`; all of
+**Proven:** `CustomerPageTest` (9), `LinkInSmsTest` (6), `SendPathTest` (14), new cases in `QuietHoursTest`, `TemplateValidationTest` and `KbInsertLinkTest`; all of
 `tests/Feature/Sms`, `Kb`, `Webchat`, `Widget`, `Foundation`, `Database`, `tests/Security`, `tests/Contract`, `tests/Unit/Sms`. Twelve rules were taken out one by
 one, and each time a test turned red. PHPStan and Pint clean, vue-tsc and ESLint without errors. `customer-page.spec` is written, not run here.
 Changed tests: `RenderingTest` (its link case moved to `LinkInSmsTest`), `TemplateValidationTest`, `KbCitationRenderTest`, `KbInsertLinkTest`,
@@ -904,7 +904,7 @@ could not add a gateway or a route, change one, show or take a price, a sender r
 - Doc 14's screens have no frozen frame ([B14-batch]). Forms need a screen of 1024 pixels or more; the switches and the circuit do not.
 - The Amharic is machine-written and waits for a native reader; first the questions before switching on, a new address and removing.
 
-**Proven.** `GatewaySetupTest` (23, new). With the SMS, unit and role suites, `SmsCredentialWriteOnlyTest`, `SmsRateCardGateTest`, `EgressGuardTest`,
+**Proven.** `GatewaySetupTest` (24, new). With the SMS, unit and role suites, `SmsCredentialWriteOnlyTest`, `SmsRateCardGateTest`, `EgressGuardTest`,
 `SmsGrantPhysicsTest`, `NotFoundDoorsTest` and `BodyIdDoorsTest`: 368 passed. Ten rules were taken out one by one, and a test turned red each time.
 PHPStan, Pint, ESLint and vue-tsc clean.
 `tests/Browser/sms-gateway-setup.spec.ts` (4 tests: a gateway from the first field to its removal, the form in both colours with
@@ -2453,7 +2453,7 @@ and knowledge base tests 306 passed, isolation 266, gates 17 of 17, browser 37 (
 - By words, a question in other words or in the other language does not find the article; the AI then hands over (BR-02).
 - The embeddings service was never run on Laravel Cloud. Another company's service needs an owner decision and a line in `config/egress.php`.
 - The Amharic of the two new sentences waits for the native review (R-14 queue).
-- The page that a citation in an AI answer opens for a customer is built in the branch about SMS links (ADR 0086), not here.
+- The page that a citation in an AI answer opens for a customer is the one of ADR 0086.
 
 **Proven:** `IndexWithoutEmbeddingsTest` (10), `EgressGuardTest`, `ManagedHostConfigTest`. AI, knowledge base and security 746 passed, 7 skipped, 3 more need helpers of other test files.
 Foundation, scheduler, contracts and isolation 830 passed; the tests that cut the shared test line to the database fail by chance here, also without this change.

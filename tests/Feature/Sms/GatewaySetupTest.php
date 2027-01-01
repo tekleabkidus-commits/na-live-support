@@ -232,3 +232,18 @@ it('§8/NFR-04: a message that the gateway refused counts as failed on its card,
     $card = app(GatewayFigures::class)->byGateway(false)[$row->gateway_id];
     expect($card)->toMatchArray(['failed' => 1, 'sent' => 0, 'last_minute' => 0]);
 })->with(['this one message' => [400, 1], 'every try' => [500, 5]]);
+
+it('FR-11 / NFR-04: the field in which a vendor says that it refused is set up with the gateway, and obeyed', function (): void {
+    $scene = smsPipeScene([...GATEWAY_KEYS, 'sms.send', 'tickets.view']);
+    Queue::fake();
+    expect(GatewayPresets::all()['geezsms']['config']['send']['response']['error_path'])->toBe('error');
+    $id = smsApi($scene['user'], 'POST', '/gateways', gatewayBody(['send' => ['response' => ['error_path' => 'result.error']]]))->assertStatus(201)
+        ->assertJsonPath('config.send.response.error_path', 'result.error')->json('id');
+    bindTenant($scene['tenant']);
+    DB::table('sms_routes')->where('country_prefix', '+251')->update(['primary_gateway_id' => $id, 'fallback_gateway_ids' => '[]']);
+    Http::fake(['*' => Http::response(['result' => ['error' => 'no balance']])]);
+
+    $message = (string) DB::transaction(fn () => app(EnqueueSms::class)->enqueue(new SendRequest(SendableEvent::TicketResolved, $scene['ticket']->customer_id, $scene['ticket']->identifier())))->smsMessageId;
+    smsPipeRunJob($message);
+    expect(DB::table('sms_messages')->where('id', $message)->first(['state', 'fail_reason', 'gateway_id']))->state->toBe('failed')->fail_reason->toBe('refused_by_vendor')->gateway_id->toBe($id);
+});

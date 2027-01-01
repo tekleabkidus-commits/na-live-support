@@ -17,6 +17,7 @@ use App\Domain\Ai\Providers\ProviderResponse;
 use App\Domain\Ai\Providers\TranscribesAudio;
 use App\Domain\Ai\Quota\AiQuotaExhausted;
 use App\Domain\Ai\Quota\AiQuotaGate;
+use RuntimeException;
 use Throwable;
 
 /**

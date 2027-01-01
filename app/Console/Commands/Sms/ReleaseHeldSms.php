@@ -50,7 +50,7 @@ final class ReleaseHeldSms extends Command
 
             $outcome = $this->withinTenant($tenantId, function () use ($smsMessageId, $machine, $nowMicros): string|int {
                 return DB::transaction(function () use ($smsMessageId, $machine, $nowMicros): string|int {
-                    $row = SmsMessage::query()->find($smsMessageId);
+                    $row = SmsMessage::query()->lockForUpdate()->find($smsMessageId); // a person may release it at this moment
                     if ($row === null || $row->state !== 'held') {
                         return 'stale'; // the DB re-check is the authority; a stale member drops
                     }

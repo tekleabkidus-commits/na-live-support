@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Sms\Catalog\SendableEvent;
+use App\Domain\Sms\OptOut\OptOutRegistry;
 use App\Domain\Sms\Pipeline\EnqueueSms;
 use App\Domain\Sms\Pipeline\SendRequest;
 use App\Domain\Sms\QuietHours\QuietHoursWindow;
@@ -11,6 +12,7 @@ use App\Support\Timers\DueSet;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
 
 require_once __DIR__.'/PipelineSupport.php';
 
@@ -145,4 +147,48 @@ it('the release-now door (sms.send, audited) outruns the window; the held data d
     $viewer = ticketActor(['tickets.view'], 'Fixture Held Viewer');
     bindTenant($scene['tenant']);
     test()->actingAs($viewer, 'staff')->getJson('https://localhost/admin/sms/api/held')->assertForbidden();
+});
+
+it('FR-16 / §8: a message released by a person leaves during quiet hours; every other guard still holds', function (): void {
+    $scene = smsPipeScene();
+    Queue::fake();
+    smsQuietWindow(coveringNow: true);
+    $hold = fn (SendableEvent $event): string => (string) DB::transaction(fn () => app(EnqueueSms::class)->enqueue(new SendRequest($event, $scene['ticket']->customer_id, $scene['ticket']->identifier())))->smsMessageId;
+    $release = function (string $id) use ($scene): void {
+        test()->actingAs($scene['user'], 'staff')->postJson('https://localhost/admin/sms/api/held/'.$id.'/release')->assertOk();
+        bindTenant($scene['tenant']);
+    };
+    $row = fn (string $id): object => DB::table('sms_messages')->where('id', $id)->first(['state', 'skip_reason', 'guard_log']);
+
+    // The gateway has no room at first, so the message is looked at twice: the release counts for both.
+    $sent = $hold(SendableEvent::TicketResolved);
+    $release($sent);
+    $gateways = DB::table('sms_gateways')->pluck('id');
+    foreach ($gateways as $gateway) {
+        Redis::connection('volatile')->command('hmset', ['t:'.$scene['tenant']->identifier().':sms-rate:gw:'.$gateway, ['tokens' => '-100000', 'ts' => (string) microtime(true)]]);
+    }
+    smsPipeRunJob($sent);
+    expect($row($sent)->state)->toBe('queued');
+    Redis::connection('volatile')->command('del', $gateways->map(fn (string $id): string => 't:'.$scene['tenant']->identifier().':sms-rate:gw:'.$id)->all());
+    smsPipeRunJob($sent);
+    expect($row($sent)->state)->toBe('sent')->and($row($sent)->guard_log)->toContain('released_by_staff');
+
+    $optedOut = $hold(SendableEvent::WindowReengagement);
+    $release($optedOut);
+    app(OptOutRegistry::class)->addByStaff($scene['phone'], '[FIXTURE] asked us to stop', $scene['user']->identifier());
+    smsPipeRunJob($optedOut);
+    expect($row($optedOut)->state)->toBe('skipped')->and($row($optedOut)->skip_reason)->toBe('opted_out');
+});
+
+it('§8: while the company holds every SMS, one of them cannot be released, and the answer says why', function (): void {
+    $scene = smsPipeScene();
+    Queue::fake();
+    app(SettingsRepository::class)->set('sms.hold_all_sends', true);
+    $id = (string) DB::transaction(fn () => app(EnqueueSms::class)->enqueue(new SendRequest(SendableEvent::TicketResolved, $scene['ticket']->customer_id, $scene['ticket']->identifier())))->smsMessageId;
+
+    test()->actingAs($scene['user'], 'staff')->postJson('https://localhost/admin/sms/api/held/'.$id.'/release')
+        ->assertStatus(409)->assertJsonPath('detail', __('sms.refused.all_held'));
+    bindTenant($scene['tenant']);
+    expect(DB::table('sms_messages')->where('id', $id)->value('state'))->toBe('held');
+    Queue::assertNothingPushed();
 });

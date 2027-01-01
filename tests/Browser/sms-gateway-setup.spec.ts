@@ -43,6 +43,7 @@ test('a gateway from the first field to its removal', async ({ page }) => {
     await page.getByTestId('gateway-field-to').fill('phone');
     await page.getByTestId('gateway-field-text').fill('msg');
     await page.getByTestId('gateway-auth-style').selectOption('bearer');
+    await page.getByTestId('gateway-error-path').fill('result.error');
     await page.getByTestId('gateway-rate-add').click();
     const rate = page.locator('[data-rate-row] input');
     await rate.nth(0).fill(prefix);
@@ -59,6 +60,12 @@ test('a gateway from the first field to its removal', async ({ page }) => {
     await expect(page.getByTestId('gateway-rate-card')).toContainText('0.75 ETB');
     await expect(page.getByTestId('credential-saved')).toBeVisible();
     await expect(detail).not.toContainText('FAKECRED');
+
+    // the field of the vendor's refusal comes back as it was typed
+    await page.getByTestId('gateway-edit').click();
+    await page.getByTestId('gateway-technical').locator('summary').click();
+    await expect(page.getByTestId('gateway-error-path')).toHaveValue('result.error');
+    await page.getByTestId('gateway-form').getByRole('button', { name: 'Cancel' }).click();
 
     // the route, and where the number would go: nowhere while the gateway is off
     await page.getByTestId('route-add').click();

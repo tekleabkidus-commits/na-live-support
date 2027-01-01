@@ -226,6 +226,8 @@ return [
             'tech_auth_name' => 'Name of that field or header',
             'tech_auth_name_hint' => 'Only the name. The credential itself never goes here.',
             'tech_id' => 'Message id in the answer',
+            'tech_error' => 'Error in the answer',
+            'tech_error_hint' => 'For a vendor that answers “OK” and says in this field that it refused. Empty, “false” or 0 there means: taken.',
             'tech_path_hint' => 'With dots for what is inside: data.id',
             'tech_marker' => 'Text the vendor does not allow',
             'tech_marker_hint' => 'A message that contains it is not sent.',
@@ -443,6 +445,7 @@ return [
     ],
 
     'refused' => [
+        'all_held' => 'All SMS of this company are stopped at the moment, so this one cannot leave either.',
         'broadcast_template_refused' => 'Only a service announcement template can be broadcast.',
         'broadcast_template_unpublished' => 'Publish the template before pinning it to a broadcast.',
         'broadcast_not_editable' => 'Only a draft or scheduled broadcast can be edited.',

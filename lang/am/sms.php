@@ -223,6 +223,8 @@ return [
             'tech_auth_name' => 'የዚያ መስክ ወይም ራስጌ ስም',
             'tech_auth_name_hint' => 'ስሙን ብቻ። ምስክሩ ራሱ እዚህ በጭራሽ አይገባም።',
             'tech_id' => 'በመልሱ ውስጥ የመልእክቱ መለያ',
+            'tech_error' => 'በመልሱ ውስጥ ያለ ስህተት',
+            'tech_error_hint' => '“OK” ብሎ መልሶ አለመቀበሉን በዚህ መስክ ለሚናገር አቅራቢ። መስኩ ባዶ፣ “false” ወይም 0 ከሆነ ተቀብሏል ማለት ነው።',
             'tech_path_hint' => 'ውስጥ ላለው በነጥብ፦ data.id',
             'tech_marker' => 'አቅራቢው የማይፈቅደው ጽሑፍ',
             'tech_marker_hint' => 'ይህን የያዘ መልእክት አይላክም።',
@@ -440,6 +442,7 @@ return [
     ],
 
     'refused' => [
+        'all_held' => 'በአሁኑ ጊዜ የድርጅቱ SMS መላክ በሙሉ ቆሟል፤ ስለዚህ ይህም መልእክት ሊላክ አይችልም።',
         'broadcast_template_refused' => 'የአገልግሎት ማስታወቂያ አብነት ብቻ ሊሰራጭ ይችላል።',
         'broadcast_template_unpublished' => 'ወደ ስርጭት ከመሰካቱ በፊት አብነቱን ያትሙ።',
         'broadcast_not_editable' => 'ረቂቅ ወይም የታቀደ ስርጭት ብቻ ሊስተካከል ይችላል።',

@@ -123,7 +123,7 @@ final class SendPipeline
     {
         $request = new SendRequest($event, $row->customer_id, $row->ticket_id, $row->conversation_id, $row->customer_id === null ? $row->phone : null);
         $livePhone = $row->customer_id === null ? $row->phone : $this->facts->phoneFor($row->customer_id);
-        $decision = $this->guard->evaluate($this->facts->input($request, $livePhone, $row->identifier()));
+        $decision = $this->guard->evaluate($this->facts->input($request, $livePhone, $row->identifier(), in_array(EnqueueSms::RELEASED_BY_STAFF, array_column($row->guard_log, 'check'), true)));
         $this->appendGuardLog($row, $decision->log);
 
         if ($decision->outcome === GuardOutcome::Proceed) {
@@ -386,9 +386,10 @@ final class SendPipeline
     {
         /** @var list<array<string, mixed>> $log */
         $log = $row->guard_log;
-        // A row may wait for hours and is asked each time it wakes: the verdict at enqueue and the last live one are kept.
+        // A row may wait for hours and is asked each time it wakes: the verdict at enqueue, a release and the last live one are kept.
         $earlier = array_search('live_at_send', array_column($log, 'check'), true);
-        $row->guard_log = [...($earlier === false ? $log : array_slice($log, 0, $earlier)), ['check' => 'live_at_send', 'result' => 'evaluated'], ...$entries];
+        $releases = $earlier === false ? [] : array_filter(array_slice($log, $earlier), static fn (array $e): bool => ($e['check'] ?? null) === EnqueueSms::RELEASED_BY_STAFF);
+        $row->guard_log = [...($earlier === false ? $log : array_slice($log, 0, $earlier)), ...$releases, ['check' => 'live_at_send', 'result' => 'evaluated'], ...$entries];
         $row->save();
     }
 

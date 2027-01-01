@@ -51,6 +51,7 @@ export type Fields = {
     auth_style: string;
     auth_name: string;
     id_path: string;
+    error_path: string;
     status_path: string;
     report_id_path: string;
     code_path: string;
@@ -91,6 +92,7 @@ export function toFields(config: Node): Fields {
         auth_style: text(auth.style, 'none'),
         auth_name: text(auth.style === 'header' ? auth.header : auth.field),
         id_path: text(map(send.response).id_path),
+        error_path: text(map(send.response).error_path),
         status_path: text(dlr.status_path),
         report_id_path: text(dlr.id_path),
         code_path: text(dlr.code_path),
@@ -170,7 +172,11 @@ export function toConfig(base: Node, f: Fields, driver: Gateway['driver'], price
         field: f.auth_style === 'form_field' ? f.auth_name.trim() : undefined,
         header: f.auth_style === 'header' ? f.auth_name.trim() : undefined,
     };
-    send.response = { ...map(send.response), id_path: f.id_path.trim() || undefined };
+    send.response = {
+        ...map(send.response),
+        id_path: f.id_path.trim() || undefined,
+        error_path: f.error_path.trim() || undefined,
+    };
     put('dlr', {
         status_path: f.status_path,
         id_path: f.report_id_path,

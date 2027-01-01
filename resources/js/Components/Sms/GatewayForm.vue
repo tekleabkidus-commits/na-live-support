@@ -380,6 +380,17 @@ onMounted(() => form.value?.querySelector<HTMLElement>('select, input')?.focus()
                     <small class="sms-muted">{{ s('tech_path_hint') }}</small>
                 </label>
                 <label class="sms-field">
+                    <span>{{ s('tech_error') }}</span>
+                    <input
+                        v-model="f.error_path"
+                        type="text"
+                        dir="ltr"
+                        spellcheck="false"
+                        data-testid="gateway-error-path"
+                    />
+                    <small class="sms-muted">{{ s('tech_error_hint') }}</small>
+                </label>
+                <label class="sms-field">
                     <span>{{ s('tech_marker') }}</span>
                     <input v-model="f.refuse_marker" type="text" dir="ltr" spellcheck="false" />
                     <small class="sms-muted">{{ s('tech_marker_hint') }}</small>

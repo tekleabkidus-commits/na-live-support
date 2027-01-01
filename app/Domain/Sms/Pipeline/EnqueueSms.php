@@ -36,6 +36,9 @@ final class EnqueueSms
     /** Held rows re-check the hold every this-many seconds until released or swept. */
     public const HOLD_RECHECK_SECONDS = 60;
 
+    /** On the row's guard_log: a person released it, so quiet hours do not hold it again (FR-16, §8). */
+    public const RELEASED_BY_STAFF = 'released_by_staff';
+
     public function __construct(
         private readonly LiveFacts $facts,
         private readonly GuardFunction $guard,
