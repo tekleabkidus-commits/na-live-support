@@ -1766,7 +1766,7 @@ return [
         'owning_doc' => 'Doc12',
     ],
     [
-        // S12 step 13 (RIDER 5): the SEC-02 destination allowlist — created|updated|activated|deactivated by staff, auto_disabled by the system (EC-13).
+        // SEC-02: the destination allowlist — created|updated|activated|deactivated|secret_rotated|tested|removed by staff, auto_disabled by the system (EC-13). Never a secret, never its reference.
         'action_key' => 'automation.webhook_destination.changed',
         'entity' => 'automation_webhook_destination',
         'actor_types' => ['staff', 'system'],

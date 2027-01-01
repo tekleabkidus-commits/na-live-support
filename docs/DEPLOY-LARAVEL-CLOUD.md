@@ -246,6 +246,11 @@ so that no customer gets a link that opens nothing. Delivery reports of the SMS 
 **Do not set:** `DB_URL`, `EGRESS_MODE`, `TRUSTED_PROXIES`, `MEDIA_SSE`, `AWS_TEMPORARY_URL`. Laravel
 Cloud needs none of them, and some would break a protection.
 
+**Webhook destinations** (Backoffice > Workflow > Automation rules > Webhook destinations). An admin adds the address there, but
+the platform sends only to hosts on its own list. For a new host, add one line to `config/egress.php` (`'crm.example.com' =>
+'webhook'`) and the same host to `docker/egress-proxy/filter`, and deploy. Until then the screen says that the platform does not
+send to this address yet.
+
 **Never add `-pooler` to `DB_HOST`.** The platform refuses to start with it, because it keeps the
 companies apart with a setting that belongs to one direct connection.
 

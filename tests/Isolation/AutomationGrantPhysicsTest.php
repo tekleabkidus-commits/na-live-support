@@ -72,8 +72,8 @@ const DOC12_AUTOMATION_DENIED = [
         'UPDATE' => ['conversation_id', 'created_at', 'form_id', 'id', 'language', 'mode', 'tenant_id', 'version_id'],
     ],
     'automation_webhook_destinations' => [
-        // RIDER 5 A: born active with a clean streak; the EC-13 stamps arrive by outcome.
-        'INSERT' => ['active', 'auto_disabled_at', 'created_at', 'failure_streak', 'last_delivered_at', 'last_error', 'last_failed_at', 'updated_at'],
+        // RIDER 5 A: born active with a clean streak; the EC-13 stamps arrive by outcome. ADR 0091: born with one secret, not removed.
+        'INSERT' => ['active', 'auto_disabled_at', 'created_at', 'deleted_at', 'failure_streak', 'last_delivered_at', 'last_error', 'last_failed_at', 'previous_secret_ref', 'secret_rotated_at', 'updated_at'],
         // SEC-02 as physics: url/host (and provenance) never move — a corrected target is a new row.
         'UPDATE' => ['created_at', 'created_by', 'host', 'id', 'tenant_id', 'url'],
     ],

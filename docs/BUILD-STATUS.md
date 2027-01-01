@@ -910,6 +910,41 @@ PHPStan, Pint, ESLint and vue-tsc clean.
 `tests/Browser/sms-gateway-setup.spec.ts` (4 tests: a gateway from the first field to its removal, the form in both colours with
 accessibility, Amharic) is written and runs on GitHub.
 
+## THE WEBHOOK DESTINATIONS HAVE A SCREEN (2027-01-01; Doc 12 SEC-02 / EC-13 / FR-03 / FR-06; ADR 0091; not a document close-out)
+
+**Before.** The engine could send a signed message to a listed address, and the rule editor could choose one. Two doors, for adding
+and for pausing, existed without a screen. Nothing could set the secret except the settings API, so every message ended as
+"no secret to sign with". Nobody could read what became of a delivery.
+
+**Now** (Backoffice > Workflow > Automation > Webhook destinations; the link stands on the rules list and on the "Webhook out" card)
+- **An admin adds, tests, pauses, renames and removes an address.** A change takes `settings.edit`; who writes rules reads the list and picks
+  from it (SEC-02, "admin-managed"). Before, the key for writing rules was enough to add an address.
+- **Each destination has its own secret,** made by the platform, kept in the vault, shown once. After "New secret" both secrets sign for 24 hours
+  (`X-Webhook-Signature-Previous`). A destination from before goes on with the shared company secret until someone gives it its own.
+- **The row says what is going on** (frozen B9-S13 M05): active, paused or switched off by itself, the last delivery, the last error in plain words,
+  the rules that use it. The remove dialog names the rules that will skip their step.
+- **A test** is one message, also to a paused destination, and never counts as one of the eight failures.
+- **The list of deliveries,** newest first, in pages, with a filter: when, by which rule (with a link to the run), result, tries, answer. It shows no
+  ticket. Finished deliveries end after 90 days together with the execution log (FR-06); before, they stayed for ever.
+- **On the way out:** a redirect is not followed. An address with another port is refused when it is added. The log keeps one word for a failure, not
+  the text of the HTTP library, which repeated the whole address.
+- **The rule editor** marks a paused or removed destination, no longer offers it, and links to the list. A new rule cannot name a removed one.
+
+**Known limits**
+- **The platform sends only to hosts on its own list** (ADR 0030, `config/egress.php`). A new host is one reviewed line and a deployment (deploy
+  guide). On a managed host the screen says so at the destination; in Docker a test shows it.
+- When a destination switches itself off, the event `automation.webhook.disabled` goes out, but no consumer turns it into a notice for
+  a person yet (Doc 16). The amber row is the place where it shows.
+- A failed delivery cannot be sent again by hand; the eight tries of EC-13 are automatic.
+- Adding, testing, a new secret and removing have no frozen frame. They use the dialogs of the Workflow pages and the show-once box of B7-S07 G04.
+- The Amharic is machine-written and waits for a native reader; first the texts for removing and for the new secret.
+
+**Proven.** `WebhookDestinationsTest` (21, new), `WebhookEgressTest` (9; 4 before), `ExternalArmsTest` (7), `AutomationEveryJobTest`,
+`AutomationGrantPhysicsTest`, `BodyIdDoorsTest`, `NotFoundDoorsTest`. The refusal of an unlisted host was seen with the real proxy of the stack and
+with the guard of ADR 0030. Eight rules were taken out one by one, and a test turned red each time. PHPStan, Pint, ESLint and vue-tsc clean.
+`tests/Browser/workflow-webhooks.spec.ts` (3 tests: the whole life of a destination, the log and the rule editor, the amber row with
+375 pixels and Amharic; accessibility in both colours) is written and runs on GitHub.
+
 ## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
 
 **Built**

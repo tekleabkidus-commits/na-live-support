@@ -13,8 +13,6 @@ use App\Domain\Automation\ExecutionLog\LogReader;
 use App\Domain\Automation\Rules\KeywordSets;
 use App\Domain\Automation\Rules\RuleWriter;
 use App\Domain\Automation\Rules\SystemActorFloor;
-use App\Domain\Automation\Webhooks\WebhookDestinationRefused;
-use App\Domain\Automation\Webhooks\WebhookDestinations;
 use App\Domain\Fields\DefinitionWriter;
 use App\Domain\Fields\WhereUsed;
 use App\Domain\Forms\FormPublisher;
@@ -180,7 +178,7 @@ final class WorkflowScreensController extends Controller
             'action_fields' => ActionCards::forEditor(),
             'ai_tasks' => RunAiTaskAction::TASKS,
             'keyword_sets' => DB::table('automation_keyword_sets')->orderBy('name')->get(['id', 'name', 'active'])->all(),
-            'destinations' => DB::table('automation_webhook_destinations')->orderBy('name')->get(['id', 'name', 'url', 'active', 'auto_disabled_at'])->all(),
+            'destinations' => DB::table('automation_webhook_destinations')->whereNull('deleted_at')->orderBy('name')->get(['id', 'name', 'url', 'active', 'auto_disabled_at'])->all(),
             'macros' => DB::table('macros')->where('active', true)->orderBy('name')->get(['id', 'name', 'scope'])->all(),
             'departments' => DB::table('departments')->where('is_active', true)->orderBy('position')->get(['id', 'name'])->all(),
             'queues' => DB::table('queues')->where('is_active', true)->orderBy('name')->get(['id', 'name', 'department_id'])->all(),
@@ -300,33 +298,6 @@ final class WorkflowScreensController extends Controller
                 $changes['active'] = (bool) $request->input('active');
             }
             $sets->update($setId, $changes, $this->user($request)->identifier());
-
-            return ['ok' => true];
-        });
-    }
-
-    public function createDestination(Request $request, WebhookDestinations $destinations): JsonResponse
-    {
-        return $this->door(function () use ($request, $destinations): array {
-            $id = $destinations->create(self::s($request->input('name', '')), self::s($request->input('url', '')), $this->user($request)->identifier());
-
-            return ['ok' => true, 'id' => $id];
-        });
-    }
-
-    public function updateDestination(Request $request, string $destinationId, WebhookDestinations $destinations): JsonResponse
-    {
-        OwnRow::orNotFound('automation_webhook_destinations', $destinationId);
-
-        return $this->door(function () use ($request, $destinationId, $destinations): array {
-            $changes = [];
-            if ($request->has('name')) {
-                $changes['name'] = self::s($request->input('name'));
-            }
-            if ($request->has('active')) {
-                $changes['active'] = (bool) $request->input('active');
-            }
-            $destinations->update($destinationId, $changes, $this->user($request)->identifier());
 
             return ['ok' => true];
         });
@@ -937,8 +908,6 @@ final class WorkflowScreensController extends Controller
     {
         try {
             return new JsonResponse($work());
-        } catch (WebhookDestinationRefused $e) {
-            return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage(), errors: ['url' => [\App\Domain\Automation\Webhooks\SsrfRules::CODE]]);
         } catch (ActionCardRefused $e) {
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage(), errors: $e->errors());
         } catch (InvalidArgumentException|DomainException $e) {
