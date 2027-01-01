@@ -118,7 +118,6 @@ final class WebhookDeliveries
         if (! is_string($proxy) || $proxy === '') {
             throw new RuntimeException('automation.webhook.egress_proxy is empty — direct egress is refused (SEC-02 / Doc 04 SEC-03 posture)');
         }
-        SsrfRules::assertAllowed($destination->url);
 
         $body = $delivery->payload;
         $headers = WebhookSigner::headers($secrets, $body, time(), (string) Str::uuid7()) + ['Content-Type' => 'application/json'];
@@ -126,6 +125,7 @@ final class WebhookDeliveries
         $statusCode = null;
         $error = null;
         try {
+            SsrfRules::assertAllowed($destination->url); // also for an address from before a rule was stricter
             $response = $this->http
                 ->withOptions(['proxy' => $proxy, 'timeout' => $this->timeoutSeconds(), 'connect_timeout' => 5])
                 ->withoutRedirecting()

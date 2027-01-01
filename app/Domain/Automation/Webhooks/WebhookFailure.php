@@ -28,7 +28,7 @@ final class WebhookFailure
             return 'not_allowed_out';
         }
         for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
-            if ($cause instanceof EgressRefused) {
+            if ($cause instanceof EgressRefused || $cause instanceof WebhookDestinationRefused) {
                 return 'not_allowed_out';
             }
             if ($cause instanceof ConnectException) {

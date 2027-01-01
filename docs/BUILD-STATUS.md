@@ -867,7 +867,7 @@ and for pausing, existed without a screen. Nothing could set the secret except t
 - Adding, testing, a new secret and removing have no frozen frame. They use the dialogs of the Workflow pages and the show-once box of B7-S07 G04.
 - The Amharic is machine-written and waits for a native reader; first the texts for removing and for the new secret.
 
-**Proven.** `WebhookDestinationsTest` (21, new), `WebhookEgressTest` (8; 4 before), `ExternalArmsTest` (7), `AutomationEveryJobTest`,
+**Proven.** `WebhookDestinationsTest` (21, new), `WebhookEgressTest` (9; 4 before), `ExternalArmsTest` (7), `AutomationEveryJobTest`,
 `AutomationGrantPhysicsTest`, `BodyIdDoorsTest`, `NotFoundDoorsTest`. The refusal of an unlisted host was seen with the real proxy of the stack and
 with the guard of ADR 0030. Eight rules were taken out one by one, and a test turned red each time. PHPStan, Pint, ESLint and vue-tsc clean.
 `tests/Browser/workflow-webhooks.spec.ts` (3 tests: the whole life of a destination, the log and the rule editor, the amber row with

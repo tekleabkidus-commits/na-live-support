@@ -199,6 +199,23 @@ it('SEC-02 (6): a redirect is not followed — the list names this address, not 
     Http::assertSentCount(1);
 });
 
+it('SEC-02 (8): an address that stands on the list from before the rules were stricter is given up like every other that cannot be reached, and its delivery does not wait for ever', function (): void {
+    [$tenant, , $admin] = webhookScene();
+    Queue::fake();
+    Http::fake();
+    app(SettingsRepository::class)->set('tenant.outbound_webhook_secret', 'fixture-secret-0001');
+    $id = (string) Str::uuid7();
+    DB::table('automation_webhook_destinations')->insert(['id' => $id, 'tenant_id' => $tenant->identifier(), 'name' => 'Before', 'url' => 'https://hooks.example.test:8443/x', 'host' => 'hooks.example.test', 'created_by' => $admin->identifier()]);
+    $deliveries = app(WebhookDeliveries::class);
+    $delivery = $deliveries->enqueue($id, null, null, 'automation.rule.fired', ['n' => 1]);
+
+    $outcomes = array_map(static fn (): string => $deliveries->attempt($delivery), range(1, WebhookDeliveries::MAX_ATTEMPTS));
+    expect($outcomes[0])->toBe('retry')->and(end($outcomes))->toBe('abandoned')
+        ->and(DB::table('automation_webhook_deliveries')->where('id', $delivery)->value('last_error'))->toBe('not_allowed_out')
+        ->and(DB::table('automation_webhook_destinations')->where('id', $id)->value('auto_disabled_at'))->not->toBeNull();
+    Http::assertNothingSent();
+});
+
 it('SEC-02 (7): a host that the platform does not let out is refused on the way, and the log says so in one word, without the address', function (): void {
     [, , $admin, $destinations] = webhookScene();
     Queue::fake();
