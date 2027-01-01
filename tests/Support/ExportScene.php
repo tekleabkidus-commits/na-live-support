@@ -84,6 +84,20 @@ final class ExportScene
         }
     }
 
+    /**
+     * As if the clock had moved on: the schedule was due so long ago, at the hour it is made for. With another hour, the real one
+     * could come by in the same minute and be due as well.
+     */
+    public static function fallsDue(string $schedule, string $ago = '1 minute'): string
+    {
+        $row = DB::selectOne("SELECT at::text AS at, to_char(at AT TIME ZONE 'Africa/Addis_Ababa', 'HH24:MI') AS time, extract(isodow FROM at AT TIME ZONE 'Africa/Addis_Ababa')::int AS weekday,
+                    extract(day FROM at AT TIME ZONE 'Africa/Addis_Ababa')::int AS day FROM (SELECT date_trunc('minute', clock_timestamp()) - ?::interval AS at) t", [$ago]);
+        assert($row !== null);
+        DB::update("UPDATE report_schedules SET next_run_at = ?::timestamptz, run_time = ?, run_day = CASE cadence WHEN 'weekly' THEN ?::int WHEN 'monthly' THEN ?::int END WHERE id = ?", [$row->at, $row->time, $row->weekday, $row->day, $schedule]);
+
+        return $row->at;
+    }
+
     /** @param list<string> $rights */
     public static function person(string $name, array $rights, string $scope = 'All'): User
     {

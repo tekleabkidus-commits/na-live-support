@@ -49,14 +49,6 @@ function makeSchedule(ExportScene $scene, User $owner, array $more = []): string
     return scheduleDoor($scene, $owner, 'POST', 'schedules', scheduleBody($more + ['recipients' => ['users' => [$owner->identifier()], 'roles' => []]]))->assertCreated()->json('id');
 }
 
-/** As if the clock had moved on: the next due time lies so long ago. */
-function fallsDue(string $id, string $ago = '1 minute'): string
-{
-    DB::table('report_schedules')->where('id', $id)->update(['next_run_at' => DB::raw("date_trunc('minute', clock_timestamp()) - interval '{$ago}'")]);
-
-    return (string) DB::table('report_schedules')->where('id', $id)->value(DB::raw('next_run_at::text'));
-}
-
 /** @return list<array{0: string, 1: ?string}> outcome and reason, oldest first */
 function deliveries(string $id): array
 {
@@ -133,7 +125,7 @@ test('a due schedule becomes one export and one delivery: bell and email with a 
         $off = ExportScene::person('Left Yesterday', ['reports.view']);
         $off->forceFill(['disabled_at' => now()])->save();
         $id = makeSchedule($scene, $scene->boss, ['ask' => ['preset' => 'custom', 'from' => $scene->world->day(0, ''), 'to' => $scene->world->day(6, '')], 'recipients' => ['users' => [$reader->identifier(), $off->identifier(), $scene->hana->identifier()], 'roles' => []]]);
-        $due = fallsDue($id);
+        $due = ExportScene::fallsDue($id);
         expect(app(ScheduleRunner::class)->run())->toBe(['started' => 1, 'paused' => 0, 'missed' => 0])->and(app(ScheduleRunner::class)->run()['started'])->toBe(0);
 
         $export = app(ExportStore::class)->find((string) DB::table('report_exports')->where('schedule_id', $id)->value('id'));
@@ -170,10 +162,10 @@ test('a due schedule becomes one export and one delivery: bell and email with a 
 test('after an outage the newest due time is made up for and the older ones are written down (FS-04)', function (): void {
     ExportScene::run(function (ExportScene $scene): void {
         $id = makeSchedule($scene, $scene->boss);
-        $first = new DateTimeImmutable(fallsDue($id, '3 days 1 hour'));
-        // Its own 08:00: four due times went by, or three, whatever the time of the day is now.
+        $first = new DateTimeImmutable(ExportScene::fallsDue($id, '3 days 1 hour'));
         $zone = new DateTimeZone('Africa/Addis_Ababa');
-        $all = (new Cadence('daily', '08:00'))->between($first, new DateTimeImmutable, $zone);
+        $all = (new Cadence('daily', $first->setTimezone($zone)->format('H:i')))->between($first, new DateTimeImmutable, $zone);
+        expect($all)->toHaveCount(4);
         $done = app(ScheduleRunner::class)->run();
         expect($done)->toBe(['started' => 1, 'paused' => 0, 'missed' => count($all) - 1])->and(deliveries($id))->toBe(array_fill(0, count($all) - 1, ['missed', 'outage']))
             ->and(ExportScene::audits('report.delivery.missed'))->toHaveCount(count($all) - 1)->and(ExportScene::bells('notify.reports.schedule_stopped'))->toBe([$scene->boss->identifier()]);
@@ -188,7 +180,7 @@ test('after an outage the newest due time is made up for and the older ones are 
 test('a run that fails stands in the history, the owner hears of it, and it can be sent now (B5-I11)', function (): void {
     ExportScene::run(function (ExportScene $scene): void {
         $id = makeSchedule($scene, $scene->boss);
-        fallsDue($id);
+        ExportScene::fallsDue($id);
         app(ScheduleRunner::class)->run();
         config(['media.disk' => 'nowhere']);
         $export = (string) DB::table('report_exports')->where('schedule_id', $id)->value('id');
@@ -209,7 +201,7 @@ test('a run that fails stands in the history, the owner hears of it, and it can 
 test('a file that was made but could not be handed over is handed over at the next try, and never lies there unsaid (FS-04, FR-17)', function (): void {
     ExportScene::run(function (ExportScene $scene): void {
         $id = makeSchedule($scene, $scene->boss);
-        fallsDue($id);
+        ExportScene::fallsDue($id);
         $breaks = true;
         DB::listen(static function ($query) use (&$breaks): void {
             if ($breaks && str_contains($query->sql, 'report_deliveries')) {
@@ -232,7 +224,7 @@ test('when the owner is switched off the schedule pauses, those who can repair i
         $owner = ExportScene::person('Bereket Haile', ExportScene::RIGHTS);
         $id = makeSchedule($scene, $owner);
         $owner->forceFill(['disabled_at' => '2026-07-18 10:00:00+03'])->save();
-        fallsDue($id);
+        ExportScene::fallsDue($id);
         expect(app(ScheduleRunner::class)->run())->toBe(['started' => 0, 'paused' => 1, 'missed' => 0])->and(DB::table('report_exports')->count())->toBe(0)
             ->and(deliveries($id))->toBe([['missed', 'stopped_owner_off']])->and(ExportScene::bells('notify.reports.schedule_stopped'))->toBe([$scene->boss->identifier()])
             ->and(ExportScene::audits('report.schedule.paused')[0])->toMatchArray(['reason' => 'owner_off', 'owner_id' => $owner->identifier()]);
@@ -241,7 +233,7 @@ test('when the owner is switched off the schedule pauses, those who can repair i
 
         // Resuming under a person who is gone is not possible.
         expect(scheduleDoor($scene, $scene->boss, 'POST', "schedules/{$id}/resume")->assertStatus(422)->json('reason'))->toBe('still_owner_off')->and(DB::table('report_schedules')->where('id', $id)->value('state'))->toBe('paused');
-        fallsDue($id, '2 days');
+        ExportScene::fallsDue($id, '2 days 1 hour');
         $taken = scheduleDoor($scene, $scene->boss, 'POST', "schedules/{$id}/resume", ['take' => true])->assertOk()->json('schedules.0');
         expect($taken['state'])->toBe('active')->and($taken['mine'])->toBeTrue()->and($taken['next'])->toBeString()->and(json_decode((string) DB::table('report_schedules')->where('id', $id)->value('owner_scope'), true)['user_id'])->toBe($scene->boss->identifier())
             ->and(array_unique(array_column(array_slice(deliveries($id), 0, -1), 1)))->toBe(['paused']) // the days while it stood still
@@ -254,7 +246,7 @@ test('an owner who may do or see less than at the save pauses it too (T-05, SEC-
         $owner = ExportScene::person('Owner', ExportScene::RIGHTS);
         $id = makeSchedule($scene, $owner);
         $change($owner);
-        fallsDue($id);
+        ExportScene::fallsDue($id);
         app(ScheduleRunner::class)->run();
         expect(DB::table('report_schedules')->where('id', $id)->value('paused_reason'))->toBe($reason)->and(DB::table('report_exports')->count())->toBe(0)->and(ExportScene::bells('notify.reports.schedule_stopped'))->toContain($owner->identifier());
     });
@@ -269,7 +261,7 @@ test('the owner loses the right after the start: the file is refused, the gap is
     ExportScene::run(function (ExportScene $scene): void {
         $owner = ExportScene::person('Owner', ExportScene::RIGHTS);
         $id = makeSchedule($scene, $owner);
-        fallsDue($id);
+        ExportScene::fallsDue($id);
         app(ScheduleRunner::class)->run();
         ExportScene::give($owner, ['reports.view', 'reports.schedule', 'reports.export']);
         $scene->finish((string) DB::table('report_exports')->where('schedule_id', $id)->value('id'));
@@ -290,7 +282,7 @@ test('a retired number pauses the schedule; the replacement goes in only when so
         $retired(null);
         $id = makeSchedule($scene, $scene->boss, ['target' => ['kind' => 'dashboard', 'key' => $board], 'ask' => ['preset' => 'custom', 'from' => $scene->world->day(0, ''), 'to' => $scene->world->day(6, '')]]);
         $retired('agent.handled');
-        fallsDue($id);
+        ExportScene::fallsDue($id);
         app(ScheduleRunner::class)->run();
         $paused = scheduleDoor($scene, $scene->boss, 'GET', 'schedules/list')->json('schedules.0.paused');
         expect($paused['reason'])->toBe('metric_retired')->and($paused['fixes'])->toBe(['swap'])->and(DB::table('report_exports')->count())->toBe(0);
@@ -298,7 +290,7 @@ test('a retired number pauses the schedule; the replacement goes in only when so
 
         scheduleDoor($scene, $scene->boss, 'POST', "schedules/{$id}/resume", ['swap' => true])->assertOk()->assertJsonPath('schedules.0.state', 'active');
         expect(ExportScene::audits('report.schedule.resumed')[0]['swapped'])->toMatchArray(['metric' => 'fixture.handling', 'instead' => 'agent.handled']);
-        fallsDue($id);
+        ExportScene::fallsDue($id);
         runAndMake($id);
         $export = app(ExportStore::class)->find((string) DB::table('report_exports')->where('schedule_id', $id)->value('id'));
         expect($export->state)->toBe('done')->and($scene->csv($export)[0])->toBe(['queue', 'agent.handled'])->and($scene->csv($export))->toContain(['Payments', '3']);
@@ -313,7 +305,7 @@ test('a deleted dashboard pauses its schedule', function (): void {
         DB::table('report_dashboards')->insert(['id' => $board, 'tenant_id' => $scene->tenant->identifier(), 'owner_id' => $scene->boss->identifier(), 'name' => 'Short life', 'widgets' => '[]']);
         $id = makeSchedule($scene, $scene->boss, ['target' => ['kind' => 'dashboard', 'key' => $board]]);
         DB::table('report_dashboards')->where('id', $board)->update(['deleted_at' => DB::raw('clock_timestamp()')]);
-        fallsDue($id);
+        ExportScene::fallsDue($id);
         app(ScheduleRunner::class)->run();
         expect(DB::table('report_schedules')->where('id', $id)->value('paused_reason'))->toBe('dashboard_gone')->and(scheduleDoor($scene, $scene->boss, 'GET', 'schedules/list')->json('schedules.0.paused.fixes'))->toBe(['edit']);
     });
@@ -342,17 +334,17 @@ test('it can be paused by hand and deleted; a deleted one sends nothing any more
         $id = makeSchedule($scene, $scene->boss);
         expect(scheduleDoor($scene, $scene->boss, 'POST', "schedules/{$id}/pause")->assertOk()->json('schedules.0.paused'))->toMatchArray(['reason' => 'by_hand', 'text' => 'Marta Gebre paused it.', 'fixes' => ['resume']]);
         scheduleDoor($scene, $scene->boss, 'POST', "schedules/{$id}/pause")->assertStatus(422);
-        fallsDue($id);
+        ExportScene::fallsDue($id);
         expect(app(ScheduleRunner::class)->run()['started'])->toBe(0);
         scheduleDoor($scene, $scene->boss, 'POST', "schedules/{$id}/resume")->assertOk();
         expect(deliveries($id))->toBe([['missed', 'paused']]);
 
-        fallsDue($id);
+        ExportScene::fallsDue($id);
         app(ScheduleRunner::class)->run();
         scheduleDoor($scene, $scene->boss, 'DELETE', "schedules/{$id}")->assertOk();
         $scene->finish((string) DB::table('report_exports')->where('schedule_id', $id)->value('id'));
         Mail::assertNothingQueued();
-        fallsDue($id);
+        ExportScene::fallsDue($id);
         expect(app(ScheduleRunner::class)->run()['started'])->toBe(0)->and(scheduleDoor($scene, $scene->boss, 'GET', 'schedules/list')->json('schedules'))->toBe([])->and(ExportScene::audits('report.schedule.deleted'))->toHaveCount(1);
         scheduleDoor($scene, $scene->boss, 'GET', "schedules/{$id}/history")->assertNotFound();
     });
@@ -370,7 +362,7 @@ test('when the company changes its time zone, 08:00 means the new 08:00', functi
 test('the command visits every company that has something due, and one company never sees the schedules of another', function (): void {
     ExportScene::run(function (ExportScene $scene): void {
         $id = makeSchedule($scene, $scene->boss);
-        fallsDue($id);
+        ExportScene::fallsDue($id);
         expect(runScheduledCommand('reports:run-schedules'))->toBe(0);
         bindTenant($scene->tenant);
         expect(DB::table('report_exports')->where('schedule_id', $id)->count())->toBe(1);
