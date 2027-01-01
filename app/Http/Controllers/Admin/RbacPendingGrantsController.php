@@ -10,6 +10,7 @@ use App\Models\PendingGrant;
 use App\Models\User;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
+use App\Support\Problem\RefusalText;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -69,7 +70,7 @@ final class RbacPendingGrantsController extends Controller
             return ProblemDetails::response(
                 code: ErrorCode::ValidationFailed,
                 status: 422,
-                detail: $e->getMessage(),
+                detail: RefusalText::of($e),
             );
         }
 
