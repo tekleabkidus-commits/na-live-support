@@ -126,6 +126,19 @@ Tables, all with row protection and column grants: `pending_changes`, `tenant_fe
 | Audit log page (document 17)     | The rows of an import result get their link when that page exists. An import and a published look link to their entries by the entry's id (`AuditLogger::last()`).              |
 | Retention settings (document 17) | They are on the Files page and carry the note about legal hold. New keys of document 17 appear there without a change.                                                          |
 
+**Files that two branches changed** (tried on 1 January, 01:33 UTC). Git cannot join these by itself; in every one
+both sides add, so both stay:
+
+- with 15: `SafeToRunAgain.php`, `PageCapabilities.php`, `bootstrap/app.php`, both exempt lists in `ci/`,
+  `EVENT-CATALOG.md`, `lang/*/org.php`, `audit-coverage.php`, `notifications.php`, `design-tokens.css`,
+  both `BackofficeShell.vue`, `NotificationBell.vue`, `Organization.vue`, `tests/Pest.php`.
+- with 17: `AuditLogger.php`, `LandingPage.php`, `PageCapabilities.php`, `bootstrap/app.php`, `BUILD-STATUS.md`,
+  `EVENT-CATALOG.md`, `audit-coverage.php`, `traceability.yaml`, both `BackofficeShell.vue`, `Organization.vue`.
+
+After a join three checks say what was missed: `SurfaceInventoryTest` (a new page belongs into the list the sweep
+reads), `OneGateForNoticesTest` (a notice goes through the gate) and the gate `string-lint`. No migration, decision
+number or test helper has the same name on two branches.
+
 **Order to join:** 15, then 16, then 17. Document 16 reads what 15 counts, and 17 reads everything's entries.
 Any order works; the later one takes main in and keeps both sides of the shared files.
 
