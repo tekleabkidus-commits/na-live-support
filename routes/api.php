@@ -196,10 +196,9 @@ Route::group([], function (): void {
                 ->middleware(['permission:telegram.connections.manage', 'audit:telegram.connection_rejected'])
                 ->name('telegram.connections.reject');
 
-            // FR-08: the admin reset — permission DECLARED from Doc 03's
-            // catalog (admin.2fa.reset, high risk), enforced when its resolver
-            // lands.
+            // FR-08: an admin clears a colleague's two-step sign-in (the Staff screen).
             Route::delete('admin/users/{userId}/two-factor', [TwoFactorAdminResetController::class, 'destroy'])
+                ->whereUuid('userId')
                 ->middleware(['permission:admin.2fa.reset', 'audit:auth.2fa.reset_by_admin'])
                 ->name('auth.2fa.admin_reset');
 
