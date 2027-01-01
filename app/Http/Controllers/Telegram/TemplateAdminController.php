@@ -6,9 +6,9 @@ namespace App\Http\Controllers\Telegram;
 
 use App\Domain\Telegram\Direct\TemplateEditor;
 use App\Domain\Telegram\Direct\TemplateResolver;
-use App\Domain\Translations\Languages;
 use App\Domain\Telegram\Direct\TypedText;
 use App\Domain\Telegram\Direct\WordingRefused;
+use App\Domain\Translations\Languages;
 use App\Http\Controllers\Telegram\Concerns\ActsOnOneBot;
 use App\Support\Audit\AuditLogger;
 use Illuminate\Http\JsonResponse;

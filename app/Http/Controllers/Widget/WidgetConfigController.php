@@ -18,6 +18,7 @@ use App\Domain\Webchat\Visitor\VisitorConversation;
 use App\Domain\Webchat\WebchatAdapter;
 use App\Http\Middleware\ResolveTenant;
 use App\Models\Widget;
+use App\Support\Flags\FeatureRegistry;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -68,7 +69,6 @@ final class WidgetConfigController
             $content = is_array($config['content'] ?? null) ? $config['content'] : [];
             $config['content'] = ['tabs' => ['help' => false] + (is_array($content['tabs'] ?? null) ? $content['tabs'] : [])] + $content;
         }
-        $behavior = is_array($config['behavior'] ?? null) ? $config['behavior'] : [];
         $department = $this->departmentFrom($config);
         $language = $this->resolveLanguage($request, $config);
         $open = $this->hours->isOpen($department, $now);
@@ -221,14 +221,6 @@ final class WidgetConfigController
     /** @param array<string, mixed> $config */
     private function departmentFrom(array $config): ?string
     {
-        // Doc 16 FR-12: what belongs to a module that is off is not on the website either.
-        if (! $this->features->active('uploads.enabled')) {
-            $config['behavior'] = ['file_upload' => false] + (is_array($config['behavior'] ?? null) ? $config['behavior'] : []);
-        }
-        if (! $this->features->active('kb.enabled')) {
-            $content = is_array($config['content'] ?? null) ? $config['content'] : [];
-            $config['content'] = ['tabs' => ['help' => false] + (is_array($content['tabs'] ?? null) ? $content['tabs'] : [])] + $content;
-        }
         $behavior = is_array($config['behavior'] ?? null) ? $config['behavior'] : [];
         $source = $behavior['hours_source'] ?? 'tenant';
 
