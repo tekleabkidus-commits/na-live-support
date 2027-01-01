@@ -123,9 +123,14 @@ it('says it in the reader\'s words, and still lets them read', function (): void
         return test()->actingAs($user, 'staff');
     };
 
-    $as()->postJson('https://localhost/inbox/notifications/read-all')->assertStatus(503)
-        ->assertJsonPath('detail', __('foundation.read_only.refused', [], 'am'))
-        ->assertHeader('Content-Type', 'application/problem+json');
+    // A page's own door and one of the staff API, which learns the reader's language at different moments.
+    foreach (['/inbox/notifications/read-all', '/api/staff/admin/users'] as $door) {
+        app()->setLocale('en');
+        $as()->postJson('https://localhost'.$door)->assertStatus(503)
+            ->assertJsonPath('detail', __('foundation.read_only.refused', [], 'am'))
+            ->assertJsonPath('title', __('foundation.error.emergency_read_only', [], 'am'))
+            ->assertHeader('Content-Type', 'application/problem+json');
+    }
     $as()->getJson('https://localhost/inbox/list?view=unassigned')->assertOk()->assertHeader(ReadOnlyDoors::HEADER, '1');
 
     foreach (['/admin/staff', '/security'] as $page) {

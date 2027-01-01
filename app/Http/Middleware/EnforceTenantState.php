@@ -92,7 +92,8 @@ final class EnforceTenantState
             $request->attributes->set(ReadOnlyDoors::HEADER, $readOnly);
 
             if ($readOnly && $this->doors->refuses($request)) {
-                return $this->doors->answer();
+                // In the reader's language: on the staff API that is applied only after this middleware.
+                return app(ApplyUserLocale::class)->handle($request, fn (): Response => $this->doors->answer());
             }
         }
 
