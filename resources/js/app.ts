@@ -2,6 +2,7 @@ import { createApp, h, type DefineComponent } from 'vue';
 import { createInertiaApp } from '@inertiajs/vue3';
 import { createPinia } from 'pinia';
 import StandingBanner from './Components/Standing/StandingBanner.vue';
+import { watchStanding } from './lib/standing';
 
 // A page part that does not load: without its STYLESHEET the page still works, so it goes on and asks for
 // the sheet once more, in place (never by a reload: that would lose what somebody is writing). Without a
@@ -19,6 +20,8 @@ window.addEventListener('vite:preloadError', (event) => {
     const page = document.getElementById('app');
     if (page?.childElementCount === 0) page.textContent = document.body.dataset.loadFailed ?? '';
 });
+
+watchStanding();
 
 void createInertiaApp({
     resolve: (name) => {

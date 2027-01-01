@@ -210,4 +210,7 @@ enum ErrorCode: string
 
     /** ADR 0022: the invitation could not be handed to the mail queue. Safe to retry. */
     case MailUnavailable = 'mail_unavailable';
+
+    /** Doc 01 FS-03: the company is in emergency read-only mode. The same request works later. */
+    case EmergencyReadOnly = 'emergency_read_only';
 }

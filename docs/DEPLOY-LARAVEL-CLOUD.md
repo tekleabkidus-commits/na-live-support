@@ -416,6 +416,37 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
   it may be run again.
 - **Logs** are kept for 7 days on the Growth plan.
 
+### Stop or start a company
+
+Open **Commands > Open console**. A company is named by its short id, the one in small letters with dashes (`best-bets`).
+`--reason` is written in the audit trail of that company; add `--by="Your Name"` and your name is written there too.
+
+| You want | Command |
+|---|---|
+| Stop a company, for example because it did not pay | `php artisan tenant:suspend best-bets --confirm-name="Best Bets" --reason="Invoice 7 unpaid"` |
+| Let it work again | `php artisan tenant:reactivate best-bets --reason="Paid"` |
+| End a company for good | `php artisan tenant:archive best-bets --confirm-name="Best Bets" --reason="Contract ended"` |
+
+- **Suspended:** everybody is signed out and nobody can sign in. Nothing leaves: no reply, no SMS, no webhook, no AI answer.
+  What customers write still arrives and is kept in full for 30 days; after that only the number of messages is kept. When the
+  company works again, what waited goes out by itself: replies within a minute, SMS within three minutes, webhooks within 15 minutes.
+  A reply that waited so long that Telegram does not take it any more is shown to the staff as not sent.
+- **Archived** cannot be taken back. All keys of the company stop working, so its bot and its chat window no longer answer.
+
+### Read-only mode, for an emergency
+
+For the day when something looks wrong with the data and nobody may change anything until it is understood:
+
+```
+php artisan tenant:read-only on --all --reason="Looking into a fault"
+php artisan tenant:read-only off --all --reason="Solved"
+```
+
+For one company write its short id in place of `--all`. While it is on, staff can sign in, read and sign out. Every button
+that changes or sends something answers that read-only mode is on, and a yellow line at the top of each page says so.
+Messages from customers still arrive and are saved. It does **not** stop the work in the background: replies written before,
+automation and AI go on. To stop these too, suspend the company.
+
 | What you see | What to do |
 |---|---|
 | Photos stay "scanning" | `ops:doctor`, line `virus scanner`. Usual cause: the monthly number of scans is used up. Such a photo is never let through; after 15 minutes staff see a mark, and the customer must send it again. |

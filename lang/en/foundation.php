@@ -48,6 +48,7 @@ return [
         'routing_refused' => 'The routing operation was refused',
         'telegram_unavailable' => 'Telegram did not accept the request',
         'mail_unavailable' => 'The email could not be sent',
+        'emergency_read_only' => 'Read-only mode is on',
         // Titles for the RFC 9457 `code` enum (T-07). Short, human, and safe to
         // translate — clients branch on `code`, never on these.
         'quota_exceeded' => 'Usage limit reached',
@@ -90,6 +91,12 @@ return [
         'operation_refused' => 'This action is not available for this ticket.',
     ],
 
+    // FS-03: the emergency read-only mode.
+    'read_only' => [
+        'banner' => 'Read-only mode. You can read everything, but nothing can be changed or sent from here right now. Messages from customers still arrive and are saved.',
+        'refused' => 'The workspace is in read-only mode while a problem is being looked into. Nothing was changed. Try again later.',
+    ],
+
     // The platform owner's console commands (docs/DEPLOY-LARAVEL-CLOUD.md, "Stop or start a company").
     'command' => [
         'unknown_company' => 'Nothing was done. There is no company ":company". Give its short id, for example best-bets.',
@@ -98,6 +105,16 @@ return [
         'ask_name' => 'Type the company name ":name" to confirm',
         'name_differs' => 'Nothing was done. To confirm, add the exact company name: --confirm-name=":name".',
         'not_from_here' => 'Nothing was done. ":name" is :state now, and this step is not possible from there.',
+        'read_only_usage' => 'Nothing was done. Write on or off, and then either one company or --all. Example: tenant:read-only on best-bets --reason="..."',
+        'read_only_failed' => '":name" could not be changed. The details are in the log. Run the same command again.',
+        'read_only_now' => [
+            'on' => '":name" is in read-only mode. Staff can read, nothing can be changed. Messages from customers still arrive.',
+            'off' => '":name" works normally again.',
+        ],
+        'read_only_already' => [
+            'on' => '":name" was in read-only mode already. Nothing was changed.',
+            'off' => '":name" was not in read-only mode. Nothing was changed.',
+        ],
         'already' => [
             'active' => '":name" is already active. Nothing was changed.',
             'suspended' => '":name" is already suspended. Nothing was changed.',

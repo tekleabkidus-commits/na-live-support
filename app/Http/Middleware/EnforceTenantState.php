@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Domain\Foundation\Tenancy\ReadOnlyDoors;
 use App\Domain\Foundation\Tenancy\TenantState;
 use App\Models\Tenant;
 use App\Support\Problem\ErrorCode;
@@ -39,14 +40,15 @@ final class EnforceTenantState
     /** In the fresh session of somebody who was just signed out: why (read by ShareStanding). */
     public const CLOSED_STATE = 'auth.tenant_closed';
 
-    public function __construct(private readonly TenantContext $context) {}
+    public function __construct(private readonly TenantContext $context, private readonly ReadOnlyDoors $doors) {}
 
     /**
      * @param  Closure(Request): Response  $next
      */
     public function handle(Request $request, Closure $next, string $surface): Response
     {
-        $state = $this->state();
+        $tenant = $this->tenant();
+        $state = $tenant->state();
 
         $permitted = match ($surface) {
             'staff' => $state->allowsStaffLogin(),
@@ -84,6 +86,16 @@ final class EnforceTenantState
             );
         }
 
+        // FS-03. Both surfaces a company itself acts on: its staff, and its machines with their keys.
+        if ($surface !== 'inbound') {
+            $readOnly = $tenant->getAttribute('read_only_since') !== null;
+            $request->attributes->set(ReadOnlyDoors::HEADER, $readOnly);
+
+            if ($readOnly && $this->doors->refuses($request)) {
+                return $this->doors->answer();
+            }
+        }
+
         return $next($request);
     }
 
@@ -107,14 +119,12 @@ final class EnforceTenantState
         $request->session()->put(self::CLOSED_STATE, $state->value);
     }
 
-    private function state(): TenantState
+    private function tenant(): Tenant
     {
         // The context is bound by ResolveTenant, which ran first and already knows
         // the state — but re-reading it here means a suspension that lands between
         // resolution and this check still takes effect, and EC-03's "next request"
         // guarantee does not depend on ordering luck.
-        $tenant = Tenant::query()->findOrFail($this->context->tenantId());
-
-        return $tenant->state();
+        return Tenant::query()->findOrFail($this->context->tenantId());
     }
 }

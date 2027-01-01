@@ -1,6 +1,7 @@
 // Doc 02 FR-14/FR-15 (your own password) and FR-08 (an admin clears a colleague's two-factor),
-// pressed on the real screens. The rules themselves are proven in tests/Feature/Auth; this file
-// proves that a person can reach them, read the answers, and get on with their work.
+// pressed on the real screens, with the banners of Doc 01 §8 and FS-03. The rules are proven in
+// tests/Feature and tests/Security; this file proves that a person can reach them, read the
+// answers, and get on with their work.
 import { execFileSync } from 'node:child_process';
 
 import AxeBuilder from '@axe-core/playwright';
@@ -144,4 +145,54 @@ test('a manager without the key is not offered it', async ({ page }) => {
     await page.goto('/admin/staff');
     await expect(page.locator(`[data-staff-row="${LOST_PHONE}"]`)).toBeVisible();
     await expect(page.locator('[data-action="clear-2fa"]')).toHaveCount(0);
+});
+
+test.describe('emergency read-only mode (Doc 01 FS-03)', () => {
+    const company = 'fixture-staff-security';
+    test.afterEach(() => artisan('tenant:read-only', 'off', company, '--reason=browser test ends'));
+
+    test('a page that is already open says so after the first refused change, and a fresh page from the start', async ({
+        page,
+    }) => {
+        await signIn(page, ADMIN);
+        await page.goto('/admin/staff');
+        await expect(page.getByTestId('standing-banner')).toHaveCount(0);
+
+        artisan('tenant:read-only', 'on', company, '--reason=browser test');
+        await page.locator(`[data-staff-row="${LOST_PHONE}"] [data-action="clear-2fa"]`).click();
+        await page.locator('#staff-confirm-name').fill('Fixture Lost Phone');
+        await page.getByTestId('staff-submit').click();
+        await expect(page.getByRole('dialog').getByRole('alert')).not.toBeEmpty();
+        await expect(page.getByTestId('standing-banner')).toBeVisible();
+
+        await page.goto('/security');
+        await expect(page.getByTestId('standing-banner')).toBeVisible();
+        await expect(page.getByTestId('devices-table')).toBeVisible(); // reading works
+        await expectAxeClean(page);
+
+        artisan('tenant:read-only', 'off', company, '--reason=browser test');
+        await page.reload();
+        await expect(page.getByTestId('standing-banner')).toHaveCount(0);
+    });
+});
+
+test('a company that is suspended while its page is open: the sign-in card says why', async ({
+    page,
+}) => {
+    const company = 'fixture-staff-security';
+    await signIn(page, ADMIN);
+    try {
+        artisan(
+            'tenant:suspend',
+            company,
+            '--reason=browser test',
+            '--confirm-name=Fixture Staff Security',
+        );
+        await page.goto('/admin/staff');
+        expect(new URL(page.url()).pathname).toBe('/login');
+        await expect(page.getByTestId('standing-banner')).toBeVisible();
+        await expectAxeClean(page);
+    } finally {
+        artisan('tenant:reactivate', company, '--reason=browser test ends');
+    }
 });

@@ -185,6 +185,14 @@ return [
         'owning_doc' => 'Doc01',
     ],
     [
+        // Doc 01 FS-03: the emergency read-only mode, moved by the platform owner only.
+        'action_key' => 'tenant.read_only_changed',
+        'entity' => 'tenant',
+        'actor_types' => ['platform_admin'],
+        'required_fields' => ['old', 'new', 'reason'],
+        'owning_doc' => 'Doc01',
+    ],
+    [
         'action_key' => 'tenant.setting_changed',
         'entity' => 'tenant_setting',
         'actor_types' => ['staff', 'system', 'platform_admin'],

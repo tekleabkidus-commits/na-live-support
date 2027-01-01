@@ -239,14 +239,19 @@ entries:
     cadence: every-push
     environment: ci
     owner: qa
-    status: partial
+    status: covered
     gap: >-
       All four states x five entry surfaces asserted as a data table, plus the banner
       i18n key on refusal and per-key revocation on archive. Falsified by "tightening"
       suspension to reject inbound traffic — the most plausible wrong fix — which fails
       with a message pointing the reader at US-02 before they change it.
-      Recorded as not yet covered: the sign-in form of a suspended company, a real inbound
-      message from the door to storage, and a waiting message that stays unsent.
+      The sign-in form of a suspended company, a customer's message from the Telegram door to
+      the row, and everything that waits unsent and goes out after the reactivation (reply
+      lanes, SMS, automation webhooks, AI surfaces, sessions):
+      tests/Feature/Foundation/SuspendedCompanyHoldsTest.php. The owner's commands:
+      tests/Feature/Foundation/TenantStateCommandsTest.php.
+      FS-03, the read-only mode, door by door from the route list:
+      tests/Security/ReadOnlySweepTest.php, tests/Feature/Foundation/EmergencyReadOnlyTest.php.
 
   # ── S2 supporting cast: named requirements with tests (Doc 19 FR-02 index) ──
   - ac_ref: "Doc01 T-02"

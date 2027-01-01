@@ -377,6 +377,35 @@ person" mark on the list row.
 **Limits:** after a short fault up to 3 tickets per run stay parked until a person or a ticket event moves them; they
 are visible in their queue and in Unassigned. The accepted limits of the pass-over design are in ADR 0036.
 
+## REPAIR — FOUR ENGINES GET THEIR SWITCH: OWN PASSWORD, A COLLEAGUE'S TWO-FACTOR, STOPPING A COMPANY, READ-ONLY MODE (2027-01-01; Doc 02 FR-08 / FR-09 / FR-14 / FR-15 / BR-02, Doc 01 FR-05 / FS-03 / US-02 / EC-03 / §8; ADR 0089, ADR 0090; not a document close-out)
+
+**Now**
+- **Change your own password** (Security page, `PasswordCard`): current, new, repeat; the company's rules in words before typing; the strength
+  word of the reset page; each refusal of the server at its field; afterwards the other devices are signed out and the list shows it.
+- **An expired password** leads to this card, which is then the only thing on the page, because no other door answers; after the change a link
+  goes on to work. Somebody who also owed two-step sign-in could not get out before: each rule closed the door the other one wanted.
+- **An admin clears a colleague's two-factor** on the Staff screen, with the typed name (B7-S04 §B): only for holders of `admin.2fa.reset`, only
+  for people who have it on. One's own is turned off on the Security page, with a code.
+- **`tenant:suspend`, `tenant:reactivate`, `tenant:archive`:** the lifecycle service had no caller. A reason is always wanted, the typed name for
+  suspend and archive; both are in the audit trail.
+- **A suspended company now really sends nothing** (ADR 0090): a round of replies that is under way, SMS (also the answer to STOP), automation
+  webhooks, AI, and the numbers on a waiting visitor's screen stop; all of it waits and goes on after the reactivation. Everybody is signed out, live
+  connections end, an open page goes to the sign-in card with the full-width banner.
+- **Emergency read-only mode** (`tenant:read-only`, ADR 0089), for one company or all: every staff door that writes answers
+  `503 emergency_read_only`; reading, signing in and out, webhooks and the chat widget work; a full-width banner says it, also on a page that was already open.
+
+**Known limits**
+- The platform console with its list of companies (Doc 01 §8/§9) is still to come; the commands stand in for it.
+- The read-only mode stops people, not the background work (ADR 0089). A company created while it is on for all starts without it.
+- While a company is suspended, the reading of its messages for gambling signs, of photos and of voice messages goes on and costs AI tokens.
+- There is no email survey in the product yet; when one comes it has to ask `OutboundGate` too.
+- "Read-only export for platform admins" of an archived company (FR-05) is not built: Doc 17's export does not exist yet.
+
+**Proven:** `PasswordCardTest`, `StaffTwoFactorClearTest`, `TenantStateCommandsTest`, `SuspendedCompanyHoldsTest`, `EmergencyReadOnlyTest`,
+`ReadOnlySweepTest` (walks the route list). Taken out once, each turned a test red: the way out of the two closed doors, the permission on the Staff screen, the gate in the lanes,
+in the SMS job, in the SMS facts, in the release of held SMS and in the AI switch, the end of the session, the read-only check, an open door more or less
+in its list, the flag's own source. `tests/Browser/staff-security.spec.ts` is written and runs on GitHub, not here.
+
 ## LAUNCH PREP — ONE GUARD BEHIND EVERY DOOR THAT MOVES A TICKET (2026-12-29; CLAUDE.md N-11, Doc 11 BR-02/FR-08 step 2/SEC-06/FR-18, Doc 06 FR-15/FR-16/FR-20/FR-22/FR-25, Doc 12 FR-03, Doc 08 BR-03; ADR 0038; not a document close-out)
 
 **What it does.** Doc 11 BR-02: responsible-gambling (RG) routing is final; the one exception is an individual manual
@@ -9533,7 +9562,7 @@ brand-new `tenant_cold_summaries` table and an NFR-08 violation in scaffold `fai
 | EC-10 | DONE | `PartitionMaintenanceTest` + `PartitionMonitorTest` — window rolls, monitor red on thin future OR non-empty DEFAULT, healed through maintain |
 | FS-01 | PARTIAL | Settings fallback + quota postures proven against a real closed port; presence/poll degrade is Doc 07's |
 | FS-02 | PARTIAL | No-loss/no-dup/resume proven (`OutboxChaosTest`); lag metric exists, ALERTING channel is Doc 18's |
-| FS-03 | PARTIAL | Deploy-blocking isolation gate is LIVE in CI; emergency read-only FLAG registered (#7) but read-only enforcement unbuilt |
+| FS-03 | PARTIAL | Deploy-blocking isolation gate is LIVE in CI; emergency read-only mode built 2027-01-01 (ADR 0089) |
 | FS-04 | DONE | `ConcurrentProvisioningTest` — failed step recorded with error_ref, never partially active, Retry via `tenant:provision-retry` |
 | FS-05 | DONE | `QuotaTest` — flushed counter restored from ledger, drift recorded and logged |
 | AC-01 | PARTIAL | SQL half complete+schema-generated; endpoint half grows with every module's endpoints (5 probes exist) |

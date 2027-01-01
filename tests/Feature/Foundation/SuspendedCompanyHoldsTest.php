@@ -237,3 +237,42 @@ it('takes an open page to the sign-in card with the banner, ends its session and
     test()->flushSession();
     expect(test()->get('https://localhost/login')->viewData('page')['props']['standing']['closed'])->toBeNull();
 });
+
+it('refuses the right password at the sign-in form, in words that name nobody\'s fault, until the company is active again', function (): void {
+    $tenant = activateTenant(createTenant());
+    $email = 'held-'.Str::lower(Str::random(8)).'@fixture.example';
+    asTenant($tenant, fn () => User::factory()->create(['email' => $email, 'password' => 'the-correct-password', 'password_set_at' => '2026-01-01T00:00:00Z']));
+    $signIn = function () use ($email) {
+        auth('staff')->forgetUser();
+        test()->flushSession();
+        app(TenantContext::class)->clear();
+        app(RlsSession::class)->clear();
+
+        return test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])->postJson('https://localhost/login', ['email' => $email, 'password' => 'the-correct-password']);
+    };
+
+    suspendTenant($tenant);
+    expect($signIn()->assertClientError()->getContent())->toContain(__('auth.failed.suspended_tenant'));
+    expect(auth('staff')->check())->toBeFalse();
+
+    activateTenant($tenant);
+    $signIn()->assertOk();
+});
+
+it('stores what a customer writes to the bot of a suspended company, from the door to the row', function (): void {
+    [$tenant, $key, $keyId] = webhookFixture('telegram_bot', ['header_secret_hash' => hash('sha256', 'fixture-secret')]);
+    asTenant($tenant, fn () => App\Models\TelegramBot::query()->create([
+        'telegram_bot_id' => 8_144_038_608, 'username' => 'fixture_suspended_bot', 'display_name' => 'Fixture', 'mode' => 'direct', 'key_id' => $keyId,
+    ]));
+    suspendTenant($tenant);
+    app(TenantContext::class)->clear();
+    app(RlsSession::class)->clear();
+
+    test()->withHeaders(['Authorization' => 'Bearer '.$key, 'X-Telegram-Bot-Api-Secret-Token' => 'fixture-secret'])
+        ->postJson('https://localhost/api/webhooks/telegram', ['update_id' => 1, 'message' => [
+            'message_id' => 10, 'date' => 1_790_000_000, 'text' => 'Where is my money?',
+            'chat' => ['id' => 777_002, 'type' => 'private'], 'from' => ['id' => 777_002, 'is_bot' => false, 'first_name' => 'Fixture'],
+        ]])->assertStatus(202);
+
+    expect(asTenant($tenant, fn (): array => DB::table('messages')->where('direction', 'in')->pluck('body')->all()))->toBe(['Where is my money?']);
+});
