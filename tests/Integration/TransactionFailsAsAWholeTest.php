@@ -204,29 +204,41 @@ it('a transaction in which the server refused a question fails at its COMMIT, al
     })],
 ])->with(['a closure' => false, 'by hand' => true]);
 
-it('a commit() by hand that fails has ended its transaction, also when the caller rolls nothing back', function (): void {
+it('a commit() by hand that fails leaves its level to the caller, like the framework', function (): void {
     $db = DB::connection('pgsql_cut');
-    $broken = static function () use ($db): void {
+    $broken = static function (bool $rollsBack) use ($db): void {
         $db->beginTransaction();
         try {
-            $db->statement('SELECT 1/0');
-        } catch (QueryException) {
+            try {
+                $db->statement('SELECT 1/0');
+            } catch (QueryException) {
+            }
+            $db->commit();
+        } catch (PDOException $e) {
+            if ($rollsBack) {
+                $db->rollBack();
+            }
+            throw $e;
         }
-        expect(static fn () => $db->commit())->toThrow(PDOException::class, 'current transaction is aborted');
     };
+    $refused = 'current transaction is aborted';
 
-    $broken();
-    expect($db->transactionLevel())->toBe(0);
+    // The usual catch { rollBack(); throw; }: an outer transaction lives on, and is saved as a whole.
+    $db->transaction(static function () use ($db, $broken, $refused): void {
+        cutWrites('outer, before');
+        expect(static fn () => $broken(true))->toThrow(PDOException::class, $refused);
+        expect($db->transactionLevel())->toBe(1);
+        cutWrites('outer, after');
+    });
+    expect(cutSaved())->toBe(['outer, after', 'outer, before'])->and($db->transactionLevel())->toBe(0);
+
+    // A caller who does nothing more: the level stays open, and all that follows says so. Nothing is saved alone.
+    expect(static fn () => $broken(false))->toThrow(PDOException::class, $refused);
+    expect($db->transactionLevel())->toBe(1)
+        ->and(static fn () => cutWrites('alone'))->toThrow(PDOException::class, $refused);
+    $db->rollBack();
     cutWrites('next work');
-    expect(cutSaved())->toBe(['next work']);
-
-    // The inner one goes back to its savepoint; the outer one lives and is saved.
-    $db->beginTransaction();
-    cutWrites('outer work');
-    $broken();
-    expect($db->transactionLevel())->toBe(1);
-    $db->commit();
-    expect(cutSaved())->toBe(['next work', 'outer work']);
+    expect(cutSaved())->toBe(['next work', 'outer, after', 'outer, before']);
 });
 
 it('an error that never reached the server does not end the transaction', function (): void {

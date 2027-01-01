@@ -8,7 +8,6 @@ use Closure;
 use Illuminate\Database\PostgresConnection;
 use Illuminate\Database\QueryException;
 use PDO;
-use PDOException;
 use Throwable;
 
 /**
@@ -54,16 +53,10 @@ final class RenewingPostgresConnection extends PostgresConnection
         }, $attempts);
     }
 
-    /** A commit that fails has ended its level, as with the framework: the caller need not roll back. */
+    /** When it fails, the level stays open for the caller's rollBack(), as when the server refuses the framework's COMMIT. */
     public function commit(): void
     {
-        try {
-            $this->mustStillLive();
-        } catch (PDOException $e) {
-            $this->rollBack();
-
-            throw $e;
-        }
+        $this->mustStillLive();
 
         parent::commit();
     }

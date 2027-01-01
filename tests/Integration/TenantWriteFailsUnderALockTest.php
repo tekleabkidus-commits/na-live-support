@@ -400,12 +400,11 @@ it('N-01: a transaction that ends does not bring the company from before it back
             bindTenant($new);
         }
 
-        match (true) {
-            // The COMMIT of a broken transaction saves nothing and says so (ADR 0055); its level has ended all the same.
-            $end === 'commit' && $broken => expect(fn () => $db->commit())->toThrow(PDOException::class, 'current transaction is aborted'),
-            $end === 'commit' => $db->commit(),
-            default => $db->rollBack(),
-        };
+        if ($end === 'commit' && $broken) {
+            // The COMMIT of a broken transaction saves nothing and says so (ADR 0055); then the caller rolls back.
+            expect(fn () => $db->commit())->toThrow(PDOException::class, 'current transaction is aborted');
+        }
+        $end === 'commit' && ! $broken ? $db->commit() : $db->rollBack();
         if ($end === 'rollback, then the next transaction') {
             $db->beginTransaction();
         }
