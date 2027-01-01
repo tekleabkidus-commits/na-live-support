@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Domain\Webchat\Bundle\WidgetBundleResolver;
 use App\Domain\Webchat\Config\CustomerStrings;
+use App\Domain\Webchat\Config\VoiceNotes;
 use App\Domain\Webchat\Config\WidgetConfigReader;
 use App\Domain\Webchat\Designer\InstallSnippet;
 use App\Domain\Webchat\Designer\WidgetConfigPublisher;
@@ -16,6 +17,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Middleware\SecurityHeaders;
 use App\Models\User;
 use App\Models\Widget;
+use App\Support\Flags\FeatureRegistry;
 use App\Support\Rbac\PageCapabilities;
 use App\Support\Settings\SettingsRepository;
 use Carbon\CarbonImmutable;
@@ -43,6 +45,7 @@ final class WidgetDesignerScreensController extends Controller
         private readonly WidgetBundleResolver $bundles,
         private readonly SettingsRepository $settings,
         private readonly WidgetSecretMinter $secrets,
+        private readonly FeatureRegistry $features,
     ) {}
 
     public function index(Request $request): InertiaResponse
@@ -95,7 +98,7 @@ final class WidgetDesignerScreensController extends Controller
             'defaults' => WidgetConfigReader::defaults(),
             'fonts' => WidgetConfigPublisher::FONTS,
             'icons' => WidgetConfigPublisher::ICONS,
-            'voice_flag' => \Laravel\Pennant\Feature::active('widget.voice_recording'),
+            'voice_flag' => $this->features->active(VoiceNotes::FLAG),
             'chatbot' => ['enabled' => true, 'href' => '/admin/ai'],
             'forms' => $this->forms(),
             'departments' => $this->departments(),

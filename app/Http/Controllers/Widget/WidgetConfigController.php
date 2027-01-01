@@ -9,13 +9,13 @@ use App\Domain\Conversations\Adapters\AdapterRegistry;
 use App\Domain\Routing\Estimator\Estimator;
 use App\Domain\Routing\Hours\HoursContract;
 use App\Domain\Routing\Intake\TenantDefaultDepartment;
+use App\Domain\Webchat\Config\VoiceNotes;
 use App\Domain\Webchat\Config\WidgetConfigReader;
 use App\Domain\Webchat\Realtime\WebchatPusher;
 use App\Domain\Webchat\Visitor\VisitorConversation;
 use App\Domain\Webchat\WebchatAdapter;
 use App\Http\Middleware\ResolveTenant;
 use App\Models\Widget;
-use App\Support\Flags\FeatureRegistry;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -46,7 +46,7 @@ final class WidgetConfigController
         private readonly TenantDefaultDepartment $defaultDepartment,
         private readonly \App\Domain\Ai\Pipeline\ChatbotEnablement $enablement,
         private readonly TenantContext $context,
-        private readonly FeatureRegistry $features,
+        private readonly VoiceNotes $voice,
     ) {}
 
     public function show(Request $request): JsonResponse
@@ -56,7 +56,6 @@ final class WidgetConfigController
         $capabilities = $this->adapters->adapter(WebchatAdapter::CHANNEL)->capabilities();
         $now = $this->hours->now();
         $config = $live['config'];
-        $behavior = is_array($config['behavior'] ?? null) ? $config['behavior'] : [];
         $department = $this->departmentFrom($config);
         $language = $this->resolveLanguage($request, $config);
         $open = $this->hours->isOpen($department, $now);
@@ -76,7 +75,7 @@ final class WidgetConfigController
                 'typing' => $capabilities->supportsTyping,
                 'buttons' => $capabilities->supportsButtons,
                 'max_mb' => self::int($this->settings->get('media.max_mb'), 25),
-                'voice' => $this->features->active('widget.voice_recording') && ($behavior['file_upload'] ?? true) === true,
+                'voice' => $this->voice->offered($config),
                 // F08/F09: whether Doc 09's chatbot answers this widget out of hours (the offline form shows only when it does not).
                 'chatbot' => $this->enablement->enabledFor('chatbot', WebchatAdapter::CHANNEL, VisitorConversation::widgetId($widget)),
             ],

@@ -23,6 +23,15 @@ function onKey(event: KeyboardEvent): void {
 onMounted(() => window.addEventListener('keydown', onKey));
 onUnmounted(() => window.removeEventListener('keydown', onKey));
 
+// A voice note recorded in Chrome does not carry its length, and without one the scrubber is dead
+// (Doc 04 §8). One jump to its end makes the browser find it.
+function findLength(event: Event): void {
+    const audio = event.target as HTMLAudioElement;
+    if (audio.duration !== Infinity) return;
+    audio.addEventListener('timeupdate', () => (audio.currentTime = 0), { once: true });
+    audio.currentTime = 1e101;
+}
+
 const infected = (): boolean => props.media.scan_status === 'infected';
 </script>
 
@@ -78,8 +87,10 @@ const infected = (): boolean => props.media.scan_status === 'infected';
             <audio
                 v-else-if="(media.kind === 'voice' || media.kind === 'audio') && !failed"
                 data-testid="lightbox-audio"
+                :aria-label="t.kind_voice"
                 :src="media.url"
                 controls
+                @loadedmetadata="findLength"
                 @error="failed = true"
             ></audio>
 

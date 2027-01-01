@@ -6,7 +6,7 @@
 // (EC-08); the soft split at max_text told to the customer (EC-10); a blocked
 // visitor sees the paused copy (G02), never a failure word.
 import { Buffer } from 'node:buffer';
-import { expect, test, type FrameLocator, type Page } from '@playwright/test';
+import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { pdfBytes, pngBytes } from './support/media';
 import { harness, openWidget, sendFromPanel } from './support/panel';
 
@@ -38,6 +38,10 @@ async function pasteFile(
         { b64: bytes.toString('base64'), name, mime },
     );
 }
+
+/** Not only a box on the page: the browser has read the picture. */
+const expectPicture = (img: Locator): Promise<void> =>
+    expect.poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
 
 test('G01: one line grows to five and no further; Enter sends; Shift+Enter breaks the line', async ({
     page,
@@ -99,7 +103,7 @@ test('G06/D15: a pasted screenshot is a card with a thumbnail, a size and Remove
     await expect(card).toBeVisible();
     await expect(card).toContainText('Pasted screenshot');
     await expect(card).toHaveAttribute('data-state', 'ready', { timeout: 15000 });
-    await expect(card.locator('img')).toBeVisible();
+    await expectPicture(card.locator('img'));
     await expect(card).toContainText(/\d+ (B|KB)/); // the size
     await expect(card.locator('button[aria-label=Remove]')).toBeVisible();
     await expect(panel.locator('.nlw-send')).toBeEnabled(); // a photo needs no caption
@@ -110,12 +114,11 @@ test('G06/D15: a pasted screenshot is a card with a thumbnail, a size and Remove
     // the file is checked before anyone sees it (SEC-04): 'Checking the file…' while pending, the thumbnail once clean
     await expect(msg.locator('[data-role=media-state], [data-role=media]').first()).toBeVisible();
     await expect(msg.locator('[data-role=media] img')).toBeVisible({ timeout: 45000 });
-    const src = await msg.locator('[data-role=media] img').getAttribute('src');
-    expect(src).toMatch(/^\/api\/widget\/v1\/media\//); // same-origin, cookie-free stream
+    await expectPicture(msg.locator('[data-role=media] img'));
     await msg.locator('[data-role=media]').click();
     const box = panel.locator('[data-role=lightbox]');
     await expect(box).toBeVisible();
-    await expect(box.locator('img')).toBeVisible();
+    await expectPicture(box.locator('img'));
     await page.keyboard.press('Escape'); // to whatever has focus: press() on the dialog would focus it first
     await expect(box).toHaveCount(0);
     await expect(panel.locator('[role=dialog]').first()).toBeVisible(); // Esc closed the lightbox, not the widget
@@ -141,7 +144,10 @@ test('G07/G08: a dropped file and the keyboard-only picker both land as the same
     const msg = panel.locator('[data-message][data-author=customer]').last();
     await expect(msg).toHaveAttribute('data-delivery', 'delivered', { timeout: 15000 });
     await expect(msg).toContainText('my statement');
-    await expect(msg.locator('[data-role=media-state], [data-role=media]').first()).toBeVisible();
+    await expect(msg.locator('[data-role=media]')).toBeVisible({ timeout: 45000 });
+    const saved = page.waitForEvent('download');
+    await msg.locator('[data-role=media]').click();
+    expect((await saved).suggestedFilename()).toBe('file.pdf');
     // G07: a drop on the composer takes the same path
     const frame = page.frames().find((f) => f.url().includes('frame=panel'))!;
     await frame.evaluate((b64) => {

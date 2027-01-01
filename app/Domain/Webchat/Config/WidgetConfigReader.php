@@ -45,6 +45,7 @@ final class WidgetConfigReader
             'behavior' => [
                 'hours_source' => 'tenant', // tenant | department:<id>
                 'file_upload' => true,
+                'voice' => true,            // counts only while the platform flag widget.voice_recording is on (VoiceNotes)
                 'sound' => null,            // null = the widget.sound.default setting
                 'csat' => true,
                 'proactive' => [],          // list<{condition, action}> (FR-14; evaluated in-loader / in-panel)

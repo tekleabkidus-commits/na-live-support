@@ -688,7 +688,8 @@ body {
     display: grid;
     gap: 8px;
 }
-.nlw-primary {
+.nlw-primary,
+.nlw-primary:hover {
     background: var(--ds-accent);
     color: var(--ds-accent-contrast);
     border-color: transparent;
@@ -813,11 +814,22 @@ body {
     background: var(--ds-inset-bg);
     color: var(--ds-text-primary);
     text-decoration: none;
+    font: inherit;
     font-size: 0.8125rem;
+    border: 0;
+    min-height: 44px;
+    cursor: pointer;
+    text-align: start;
 }
 .nlw-msg[data-author='customer'] .nlw-media-doc {
     background: color-mix(in srgb, var(--ds-accent-contrast) 18%, transparent);
     color: var(--ds-accent-contrast);
+}
+.nlw-media-wait {
+    display: block;
+    width: 180px;
+    height: 44px;
+    margin-top: 6px;
 }
 .nlw-media-state {
     display: block;
@@ -843,6 +855,67 @@ body {
     inset-inline-end: 12px;
     inset-block-start: 12px;
     color: var(--ds-accent-contrast);
+}
+
+/* Voice notes (FR-16): the recorder above the composer, the player in a bubble */
+.nlw-voice {
+    display: grid;
+    gap: 8px;
+    margin: 8px 12px 0;
+    padding: 10px 12px;
+    border: 1px solid var(--ds-border);
+    border-radius: 12px;
+    background: var(--ds-panel-soft);
+    font-size: 0.8125rem;
+}
+.nlw-voice-live {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.nlw-voice-live [data-role='voice-time'] {
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+}
+.nlw-voice-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--ds-danger-strong);
+    animation: nlw-pulse 1.2s ease-in-out infinite;
+}
+@keyframes nlw-pulse {
+    50% {
+        opacity: 0.25;
+    }
+}
+.nlw-voice-line {
+    margin: 0;
+    line-height: 1.5;
+}
+.nlw-voice progress {
+    display: block;
+    width: 100%;
+    height: 4px;
+    accent-color: var(--ds-accent);
+}
+.nlw-voice-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 8px;
+}
+.nlw-voice-actions .nlw-btn {
+    justify-content: center;
+}
+.nlw-player {
+    display: block;
+    width: 240px;
+    max-width: 100%;
+    height: 44px;
+}
+.nlw-msg .nlw-player {
+    margin-top: 6px;
 }
 
 /* the band skeleton's width as a class: the panel's CSP allows no inline style attribute */

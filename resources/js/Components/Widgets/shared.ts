@@ -49,6 +49,7 @@ export interface WidgetConfig {
     behavior: {
         hours_source: string;
         file_upload: boolean;
+        voice: boolean;
         sound: boolean | null;
         csat: boolean;
         proactive: ProactiveRule[];

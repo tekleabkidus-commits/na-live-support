@@ -1044,6 +1044,47 @@ scope while this was running" in the progress list; for assign and transfer only
 **Open** — three new Amharic sentences need a native reader (`reason_group_not_changed`, `left_out`, `nothing_changed`
 in `lang/am/inbox.php`).
 
+## REPAIR — A VISITOR CAN RECORD A VOICE NOTE (2027-01-01; Doc 13 FR-16 / FR-19 / T-02 / NFR-01 / §13, Doc 04 FR-05 / FR-06 / T-05 / §8; ADR 0093; not a document close-out)
+
+Row FR-16 of Doc 13 and frame 42 (B3-S06, "voice flag on") stood as NOT BUILT: with the platform flag on, the menu row opened a file
+picker. Now there is a recorder behind it. **The platform flag `widget.voice_recording` is still off, as the document says; no visitor
+sees any of this until the owner switches it on.**
+
+**Now**
+- **The recorder** (`VoiceRecorder.tsx`, a lazy file of 2 KB): press to record, the elapsed time, stop, listen, send or discard. The
+  recording stays on the device until Send. Discard, Esc, leaving the Messages tab and closing the panel close the microphone
+  and drop it. It stops by itself just before the size limit (`media.max_mb`) and keeps what was said. A send that did not get through keeps
+  the recording, and the upload can be cancelled.
+- **An honest line for each obstacle**, in English and Amharic: permission refused, no microphone, microphone busy, a browser that cannot
+  record, a page that is not secure, a page that keeps the microphone from the chat. Writing works all the time.
+- **The server knows a recording from a video** (`SoundFile`). Chrome writes WebM and Safari MP4, and both were taken for a video. It reads
+  which tracks the file names. A voice note carries its length; the type is what the server found, not what the page says.
+- **Listening:** the visitor's own voice note plays in the thread. Staff open it as before; the button shows the length, and the
+  scrubber also works for a Chrome recording, which does not carry its length. The visitor's media door answers parts of a file (`Range`),
+  because Safari plays nothing without that.
+- **The widget's own switch** (Designer, Behavior) is real now: `behavior.voice`, on by default, and it counts only under the platform
+  flag. Before, it mirrored "File upload" and could not be used; and the page asked for the flag of the person, not of the company,
+  so it would never have appeared.
+- **The microphone goes to one frame, and only where voice notes are offered.** Before, the loader gave it to both frames of every widget. The
+  panel answers `Permissions-Policy: microphone=(self)` then and `microphone=()` otherwise; `blob:` in `media-src` likewise.
+- **Found on the way:** the visitor's media door named the size of the upload, not of the cleaned copy that it sends. For a photo the two
+  differ. It names the real size now.
+
+**Known limits**
+- The flag can only be switched on in `registries/features.php` (a deployment, for every company at once) until Doc 16 brings the flag store.
+- No document names a time limit for a voice note, so there is none; the size limit ends it.
+- A site that sends its own `Permissions-Policy` has to let our frame use the microphone. The Install tab does not say so yet.
+- The Designer's preview does not show the recorder.
+- On a real iPhone and in the Android app's WebView: not tried (NFR-05 device lab, [OA]).
+- The new Amharic sentences (`voice` in `lang/am/widget.php`) need a native reader.
+
+**Proven**
+- `tests/Feature/Widget/WidgetVoiceTest.php`: 25 tests, 175 assertions, with recordings in the containers of Chrome, Firefox and Safari, through the
+  real store and the real virus scanner. 13 of the first 18 tests were red on the old code. 14 deliberate breaks of the new code each turned a test red.
+- Gate `widget-bundle-budget`: core 27,152 B of 51,200, loader 3,573 B of 5,120, the recorder lazy. The gate now checks the last one too.
+- `tests/Browser/widget-voice.spec.ts` (9 tests for each of the two widget projects, with Chromium's fake microphone): written, not run here.
+  Because the flag has no store, it answers three doors the way the server does with the flag on; `WidgetVoiceTest` proves those answers.
+
 ## LAUNCH PREP — THE INBOX UPDATES BY ITSELF (2026-12-28; Doc 07 FR-04, FR-29, T-02, T-07, EC-08; ADR 0033; not a document close-out)
 
 Owner order: new messages, new tickets, counts, and status or owner changes must appear without a refresh; plus the
