@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { noSidewaysScroll } from './support/sideways';
 
 /**
  * Doc 15 FR-12 … FR-15, T-07, SEC-04 (B5-S07, B5-S03): one's own dashboards and the wall, in a real browser:
@@ -53,13 +54,6 @@ async function expectAxeClean(page: Page, context: string): Promise<void> {
         results.violations.map((v) => `${v.id}: ${v.nodes[0]?.html ?? ''}`),
         context,
     ).toEqual([]);
-}
-
-async function noSidewaysScroll(page: Page, context: string): Promise<void> {
-    const over = await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    expect(over, context).toBeLessThanOrEqual(0);
 }
 
 async function settled(page: Page): Promise<void> {

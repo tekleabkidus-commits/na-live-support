@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, Page, test } from '@playwright/test';
+import { noSidewaysScroll } from './support/sideways';
 
 /*
  * Doc 17 sections 8, 13 and 14: the audit log in the browser. The company, its two weeks of
@@ -128,10 +129,7 @@ test('sections 13 and 14: five pages without an accessibility fault in light and
         await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
         await axeClean(page, name + ' dark');
         await page.setViewportSize({ width: 375, height: 812 });
-        const spill = await page.evaluate(
-            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        );
-        expect(spill, name + ' at 375').toBeLessThanOrEqual(0);
+        await noSidewaysScroll(page, name + ' at 375');
         await page.setViewportSize({ width: 1280, height: 900 });
     }
 });

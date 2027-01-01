@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, Page, test } from '@playwright/test';
+import { noSidewaysScroll } from './support/sideways';
 
 /*
  * Doc 17 FR-14 to FR-16, sections 8, 13 and 14: data packages and erasure with two people. The
@@ -164,10 +165,7 @@ test('sections 13 and 14: the pages have no accessibility fault in light and dar
             );
         }
         await page.setViewportSize({ width: 375, height: 812 });
-        const spill = await page.evaluate(
-            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        );
-        expect(spill, url + ' at 375').toBeLessThanOrEqual(0);
+        await noSidewaysScroll(page, url + ' at 375');
         await page.setViewportSize({ width: 1280, height: 900 });
     }
 });

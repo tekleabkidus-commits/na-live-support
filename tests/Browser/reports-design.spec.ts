@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { noSidewaysScroll } from './support/sideways';
 
 /**
  * Doc 15 §8, §9, §13 (Batch 5) — states that are drawn but seldom happen. The page is the real one; only the server's
@@ -87,12 +88,7 @@ test.describe('the live floor', () => {
         await expect(page.getByTestId('tile-waiting')).toHaveAttribute('data-state', 'ok');
         await axeClean(page, 'one queue');
         await page.setViewportSize({ width: 375, height: 812 });
-        // The page is laid out anew after the change of width: the first look can still see the wide one.
-        await expect
-            .poll(() =>
-                page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
-            )
-            .toBeLessThanOrEqual(0);
+        await noSidewaysScroll(page, 'at 375');
     });
 
     test('the third visit of a week can be made a membership, and only by a person (B5-C05)', async ({

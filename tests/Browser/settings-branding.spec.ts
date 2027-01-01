@@ -1,6 +1,7 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, Page, test } from '@playwright/test';
 import { seatOf } from './support/seat';
+import { noSidewaysScroll } from './support/sideways';
 
 /*
  * Doc 16 §4.1 end to end (AC-01, AC-02, AC-03): a company changes its look, is stopped by a color nobody
@@ -222,10 +223,7 @@ for (const scheme of ['light', 'dark'] as const) {
             expect(axe.violations, tab).toEqual([]);
             await page.setViewportSize({ width: 375, height: 812 });
             await expect(page.getByTestId('settings-narrow')).toBeVisible();
-            const over = await page.evaluate(
-                () => document.documentElement.scrollWidth - window.innerWidth,
-            );
-            expect(over, tab).toBeLessThanOrEqual(0);
+            await noSidewaysScroll(page, tab);
         }
     });
 }

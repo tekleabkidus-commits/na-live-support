@@ -2,6 +2,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { seatOf } from './support/seat';
+import { noSidewaysScroll } from './support/sideways';
 
 /*
  * Doc 16 in a browser: the pages made from the registry (B6-S11), the switches (B6-S13), the texts
@@ -310,10 +311,7 @@ for (const scheme of ['light', 'dark'] as const) {
                 path,
             ).toEqual([]);
             await page.setViewportSize({ width: 375, height: 812 });
-            const over = await page.evaluate(
-                () => document.documentElement.scrollWidth - window.innerWidth,
-            );
-            expect(over, path).toBeLessThanOrEqual(0);
+            await noSidewaysScroll(page, path);
         }
     });
 }
