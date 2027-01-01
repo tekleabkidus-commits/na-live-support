@@ -19,7 +19,6 @@ const emit = defineEmits<{
 
 type Options = {
     number: number | string;
-    department_id: string | null;
     assignee_name: string | null;
     departments: Place[];
 };
@@ -101,7 +100,11 @@ async function transfer(): Promise<void> {
         refusal.value =
             body?.code === 'operation_refused'
                 ? (body.title ?? '')
-                : (props.t[REFUSALS[body?.refusal_code ?? ''] ?? 'refused'] ?? '');
+                : (props.t[
+                      answer === null
+                          ? 'transfer_no_answer'
+                          : (REFUSALS[body?.refusal_code ?? ''] ?? 'refused')
+                  ] ?? '');
     } finally {
         busy.value = false;
     }

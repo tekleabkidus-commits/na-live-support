@@ -874,6 +874,7 @@ return [
         'transfer_note' => 'ማስታወሻ ለአዲሱ ክፍል (ውስጣዊ፣ አማራጭ)',
         'transfer_done' => '#:number አሁን በ:department ውስጥ ነው።',
         'transfer_done_gone' => '#:number አሁን በ:department ውስጥ፣ ከእርስዎ የሥራ ክልል ውጭ ነው።',
+        'transfer_no_answer' => 'ከአገልጋዩ መልስ አልመጣም። ቁልፉን እንደገና ይጫኑ፤ ትኬቱ የሚዛወረው አንድ ጊዜ ብቻ ነው።',
         'transfer_gone' => 'ይህን ክፍል ወይም ወረፋ ከአሁን በኋላ መምረጥ አይቻልም። ትኬቱ አልተዛወረም።',
     ],
     // The other staff pages (Doc 07 FR-03, FR-23).

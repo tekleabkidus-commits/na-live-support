@@ -880,6 +880,7 @@ return [
         'transfer_note' => 'Note for the new department (internal, optional)',
         'transfer_done' => '#:number is in :department now.',
         'transfer_done_gone' => '#:number is in :department now, outside your area.',
+        'transfer_no_answer' => 'No answer from the server. Press the button again: the ticket moves only once.',
         'transfer_gone' => 'This department or queue cannot be chosen any more. The ticket was not moved.',
     ],
     // The other staff pages (Doc 07 FR-03, FR-23).

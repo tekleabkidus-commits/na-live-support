@@ -91,6 +91,31 @@ test('N-11: a move the server refuses is said in its own calm words, and the dia
     expect(ticketColumn(scene.open.ticket, 'department_id')).toBe(department('fixture-routing'));
 });
 
+test('no answer from the server is said as such, never as "nothing was changed"; one more press moves the ticket once', async ({
+    page,
+}) => {
+    await openTicket(page, scene.open);
+    await openTransfer(page);
+    await page.getByTestId('place-department').selectOption({ label: 'Fixture Secondary' });
+    let cut = true;
+    await page.route('**/transfer', async (route) => {
+        if (!cut) return route.continue();
+        cut = false;
+        await route.fetch(); // it arrives; only the answer is lost
+        return route.abort();
+    });
+    await page.getByTestId('transfer-confirm').click();
+    await expect(page.getByTestId('transfer-refusal')).toContainText('No answer');
+    await page.getByTestId('transfer-confirm').click();
+    await expect(page.getByTestId('transfer-dialog')).toHaveCount(0);
+    expect(ticketColumn(scene.open.ticket, 'department_id')).toBe(department('fixture-secondary'));
+    expect(
+        inTenant(
+            `echo PHP_EOL.DB::table("audit_log")->where("action_key", "ticket.transferred")->where("entity_id", "${scene.open.ticket}")->count();`,
+        ),
+    ).toBe('1');
+});
+
 test('B2-S01 at 375: transfer is in the context sheet, and its dialog has the whole screen', async ({
     page,
 }) => {

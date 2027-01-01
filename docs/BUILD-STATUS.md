@@ -962,11 +962,12 @@ shown here yet". The palette behind "/" always said "No macros yet". Only ⌘K l
 **Now**
 - **New ticket** (`NewTicketDialog.vue`, `NewTicketController`, `CreateByHand`). About the open chat, or about a customer found with the scoped
   search and one of their chats. Subject, department and queue, priority, tags and a first internal note, each with the permission it has on a ticket that exists.
-  One dialog is one ticket, however often the button is pressed. A chat with an open ticket says so and leads there (B1-S04); a person who may not see that ticket
+  For one chat the dialog makes one ticket, however often the button is pressed. A chat with an open ticket says so and leads there (B1-S04); a person who may not see that ticket
   hears only that there is one. The ticket is made by `CreateTicket`, so number, event, audit entry and routing are those of every ticket.
 - **Transfer** (`TransferDialog.vue`, `TransferTicket::destinations`). The list holds only departments the person's scope reaches. It says before the press whether the
   assignee keeps the ticket, asked of the rule that then acts. A queue and a note are optional. A second press changes nothing and writes nothing. A ticket that is not moved is refused
-  in the one sentence of N-11. The panel names the department and the queue.
+  in the one sentence of N-11. No answer from the server is said as such. The panel names the department and the queue; the special
+  department and its queue only to people who may see that flag (Doc 08 BR-03).
 - **A queue a person chose stays.** Routing used to put the department's own queue in its place (`TicketCreatedRouter`, `TicketTransferredRouter`).
 - **Escalation** can name a department (FR-23) and any active person, not the first eight. The banner names the department. The ticket stays where it is.
 - **Ready answers** (`MacroPalette.vue`, `MacroStrip.vue`, `useMacros.ts`, `MacroPaletteController`). "/" on an empty line opens them: personal first, letters in any place,
@@ -986,12 +987,13 @@ shown here yet". The palette behind "/" always said "No macros yet". Only ⌘K l
 - The steps of a macro that wait in the reply box do not survive a reload of the page; its words do.
 - The office pages have no link back to the inbox.
 
-**Proven.** `NewTicketDoorTest` (9), `TransferDialogDoorsTest` (9), `MacroPaletteDoorsTest` (7), `WorkspaceLinksTest` (3). Each of 22 rules was taken out alone and turned its test red.
+**Proven.** `NewTicketDoorTest` (10), `TransferDialogDoorsTest` (11), `MacroPaletteDoorsTest` (8), `WorkspaceLinksTest` (3). Each of 22 rules was taken out alone and turned its test red;
+the rules that a second reader added were red before they were written.
 The suites Inbox, Tickets, Routing, Org, Workflow, Macros, Rbac, Foundation, Security, Contract and Isolation: 2141 run, 2122 passed, 9 skipped by their own rules, 10 failed. All ten pass on
 their own files: other test runs on the same machine empty the shared Redis while a test looks at it (the same failures on the code before this change), and two need a helper of a file outside the chosen folders.
 Gates: 14 of 17 pass in the last joined run. The two bundle gates pass on their own (no node or python in that container). The isolation gate had one or two red tests, other ones
 each time, while other test runs used the same Redis and processor; run alone, the same suite once gave 326 passed, 1 skipped, and once one red. The first page load of the inbox is 159.0 of 350 KB, and the three new windows are loaded when they are first opened.
-Browser specs written and not run here: `inbox-new-ticket.spec.ts` (5), `inbox-transfer.spec.ts` (4), `inbox-macros.spec.ts` (8).
+Browser specs written and not run here: `inbox-new-ticket.spec.ts` (5), `inbox-transfer.spec.ts` (5), `inbox-macros.spec.ts` (9).
 
 ## LAUNCH PREP — THE INBOX ACTS ON THE OPEN CHAT (2026-12-29; Doc 07 US-01, FR-23, FR-31; Doc 08 FR-21; Doc 09 FR-14)
 
