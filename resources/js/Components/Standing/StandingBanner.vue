@@ -37,7 +37,7 @@ onBeforeUnmount(() => size.disconnect());
 
 <template>
     <!-- The live region is always there, so that a banner that appears later is read out. -->
-    <div role="status" class="sticky top-0 z-40">
+    <div aria-live="polite" aria-atomic="true" class="sticky top-0 z-40">
         <p
             v-if="text"
             ref="bar"

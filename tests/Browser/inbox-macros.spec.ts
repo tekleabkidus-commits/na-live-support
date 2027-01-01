@@ -104,7 +104,8 @@ test('BR-04: a value this ticket does not have comes as a selected placeholder; 
 
     // The press of Send goes back to the placeholder, and sends nothing.
     await input(page).press('End');
-    await page.getByTestId('composer-send').click();
+    // It says "disabled" to a screen reader and still takes the press; the driver would wait for it forever.
+    await page.getByTestId('composer-send').click({ force: true });
     await expect.poll(selected).toBe('{{customer.name}}');
     expect(sent).toEqual([]);
 
@@ -204,6 +205,30 @@ test('FR-29, Doc 06 EC-08: a reply that waited keeps the steps of its macro when
     expect(sent[1]?.macros).toEqual(sent[0]?.macros);
     expect(sent[1]?.confirm_reopen).toBe(true);
     await expect(page.getByTestId('held-send-dialog')).toHaveCount(0);
+});
+
+test('FR-19: who types on without looking gets the macro of the last letter, not the first one of the list, and no letter in the reply', async ({
+    page,
+}) => {
+    await open(page, scene.open);
+    // The palette comes late, and so does the answer to the search.
+    await page.route(/MacroPalette/, async (route) => {
+        await new Promise((done) => setTimeout(done, 600));
+        await route.continue();
+    });
+    await page.route(/\/macros\?q=/, async (route) => {
+        await new Promise((done) => setTimeout(done, 300));
+        await route.continue();
+    });
+    await page.keyboard.type('/ZQ Bon', { delay: 20 });
+    await expect(page.getByTestId('macro-search')).toBeFocused();
+    await expect(page.getByTestId('macro-search')).toHaveValue('ZQ Bon');
+    await expect(input(page)).toHaveValue('');
+    await page.keyboard.type('us');
+    await page.keyboard.press('Enter');
+    await expect(input(page)).toHaveValue(
+        `Hello Marta Buttons, the terms for #${scene.open.number} are here.`,
+    );
 });
 
 test('a slash inside a text is a slash; Escape keeps what was typed as ordinary words; text already in the box is not lost', async ({
