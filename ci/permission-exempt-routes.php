@@ -17,6 +17,9 @@ declare(strict_types=1);
 
 return [
     'health.platform' => 'Asked by an outside uptime checker (Doc 18 FR-04/FR-19), which has no account: answers the one word "ok" or "bad", never any data.',
+    'customer.short_link' => 'Opened by a customer from an SMS (Doc 14 SEC-05, ADR 0086): no account; the address is signed, and shows one published public article.',
+    'customer.citation' => 'Opened by a customer from a chat answer (Doc 10 FR-16, ADR 0086): no account; shows the public article that was cited, or that it was updated or removed.',
+    'customer.media' => 'A picture inside those pages (Doc 10 FR-05 / SEC-02): only while its article is public and published.',
     '/' => 'The front door: login-gated, shows nothing, only redirects to the first page the person\'s own permissions open (LandingPage)',
 
     /*
@@ -126,7 +129,7 @@ return [
     'kb.widget.search' => 'Visitor surface (FR-18): keyword search hard-filtered to visibility=public status=published index-side; no widening parameter exists.',
     'kb.widget.article' => 'Visitor surface (FR-18): HelpContent serves public+published current versions only; internal/draft/unknown all 404 (C-10).',
     'kb.widget.feedback' => 'Visitor surface (FR-11/SEC-05): the visitor principal IS the dedupe hash; rate-limited + length-capped + inert-stored by the step-10 writer.',
-    'kb.widget.media' => 'Visitor surface (FR-05): serves only files of public articles with a published variant; signing rotates behind the stable path.',
+    'kb.widget.media' => 'Visitor surface (FR-05): serves only files of public articles with a published variant.',
     // Doc 12 FR-25/SEC-05 (S12 step 12): the CSAT door — the exemptions' shape inherited exactly.
     'csat.widget.submit' => 'Visitor surface (SEC-05): the unguessable survey token IS the credential (hash-compared in the domain door); no staff principal exists; throttled at the route and per-token in the door; single-response enforced by row physics.',
     // Doc 13 T-03 (S13 step 3): the visitor's conversation doors — the exemptions' shape
@@ -147,4 +150,27 @@ return [
     'widget.media.show' => 'Visitor surface (Doc 13 FR-16/SEC-04): the visitor\'s OWN clean media item streamed same-origin; pending/infected/foreign = 404.',
     'widget.forms.show' => 'Visitor surface (Doc 13 FR-06/FR-15): the immutable form version\'s schema for the visitor (Doc 12\'s widget contract) — visitor-authenticated, no staff principal exists.',
     'widget.forms.steps' => 'Visitor surface (Doc 13 T-03/FR-06/FR-15): a form STEP validated against Doc 12\'s immutable version (the visitor holds the state; FR-05 — validation mints nothing); the OFFLINE mode lands the offline-tagged ticket through Doc 06 FR-14\'s door; no staff principal exists.',
+
+    /*
+     | Doc 16: what belongs to every page and shows only what everybody sees anyway.
+     */
+    'branding.picture' => 'A logo, a favicon or the picture of the sign-in page (Doc 16 FR-01): asked for by mail programs, websites and the sign-in page. Published by its nature; the address holds the random id of one unchanging file.',
+    'settings.stops.page' => 'Doc 16 AC-10: one of three rights opens it (features.toggle, ai.killswitch, settings.edit), each for its own control. The controller refuses whoever has none (StopControlsTest), and every control has a door with its own right.',
+    'settings.notifications.page' => 'Doc 16 FR-09: which notices I get myself. It shows and changes nothing of anybody else, so everybody who can sign in has it.',
+    'settings.notifications.choose' => 'My own choice about my own notices (Doc 16 FR-09).',
+    'settings.notifications.phone' => 'My own phone number for notices, with my consent (Doc 16 FR-09).',
+    'settings.notifications.zone' => 'My own time zone for the quick mute (Doc 16 EC-12).',
+    'settings.picture.mine' => 'My own picture beside my name (R-D10-2).',
+    'settings.picture.put' => 'I put up my own picture (R-D10-2); nobody can do it for somebody else.',
+    'settings.picture.remove' => 'I take my own picture down (R-D10-2).',
+    'settings.picture.show' => 'A colleague\'s picture (R-D10-2), shown wherever their name is. Row protection keeps other companies\' people out: they are not found.',
+    'settings.notifications.mute' => 'The quick mute of my own bell (Doc 07 FR-26, Doc 16 FR-09).',
+    'widget.transcript.email' => 'Visitor surface (Doc 13 SEC-06, Doc 16 T-02): the visitor\'s OWN chat by email; visitor-token + cookie authenticated (widget guard), no staff principal exists; limited per visitor and per address.',
+    'branding.now' => 'The colors, logo and name of the page the person already looks at (Doc 16 NFR-01): every staff page asks whether they changed.',
+    'settings.branding.preview.exit' => 'Ends the caller\'s own look at a draft (Doc 16 FR-03, B7-S18): always possible, also when the right was taken away in between.',
+
+    // Doc 15 (reports)
+    'reports.dashboards.show' => 'Doc 15 EC-05: checks reports.view itself, because the answer for a person it is shared with who lost that right is a page that says so (403, the name and the owner, no number). Everybody else gets a 404.',
+    'reports.tv.wall' => 'Doc 15 FR-12/SEC-04: a wall screen has nobody signed in. The token in the address (256 random bits, only its hash is stored, ends by itself) is the credential; the rights of the person who opened it are checked at every load; read-only.',
+    'reports.tv.numbers' => 'Doc 15 FR-12/SEC-04: the numbers of that wall — same token, same checks, without any person\'s figures; read-only.',
 ];

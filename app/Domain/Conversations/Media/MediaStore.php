@@ -8,6 +8,7 @@ use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
+use RuntimeException;
 
 /**
  * T-04/SEC-02's object-store door: tenant-prefixed keys on the cookie-less
@@ -65,6 +66,31 @@ final class MediaStore
      */
     public function signedUrl(string $storageKey, string $scanStatus, ?string $downloadName = null): string
     {
+        $this->assertServable($storageKey, $scanStatus);
+
+        return $this->filesystems->disk($this->disk)->temporaryUrl(
+            $storageKey,
+            CarbonImmutable::now('UTC')->addSeconds($this->signedUrlTtlSeconds),
+            $downloadName === null ? [] : [
+                'ResponseContentDisposition' => sprintf('attachment; filename="%s"', preg_replace('/[^A-Za-z0-9._-]/', '_', $downloadName)),
+            ],
+        );
+    }
+
+    /**
+     * The bytes themselves, for a reader inside the platform (Doc 09 FR-05): the same two rules as a link.
+     *
+     * @throws RuntimeException when the store does not answer
+     */
+    public function contents(string $storageKey, string $scanStatus): string
+    {
+        $this->assertServable($storageKey, $scanStatus);
+
+        return $this->filesystems->disk($this->disk)->get($storageKey) ?? throw new RuntimeException('the file could not be read from the store.');
+    }
+
+    private function assertServable(string $storageKey, string $scanStatus): void
+    {
         if ($scanStatus !== 'clean') {
             throw new DomainException(sprintf(
                 'no download path exists for media with scan_status "%s" (SEC-04) — clean items only, no role exception.',
@@ -79,13 +105,38 @@ final class MediaStore
             // namespace is indistinguishable from a missing one (C-10 spirit).
             throw new DomainException('storage key is outside this tenant\'s namespace.');
         }
+    }
 
-        return $this->filesystems->disk($this->disk)->temporaryUrl(
-            $storageKey,
-            CarbonImmutable::now('UTC')->addSeconds($this->signedUrlTtlSeconds),
-            $downloadName === null ? [] : [
-                'ResponseContentDisposition' => sprintf('attachment; filename="%s"', preg_replace('/[^A-Za-z0-9._-]/', '_', $downloadName)),
-            ],
-        );
+    /**
+     * The bytes of a CLEAN item of this tenant, for the server itself (a channel that takes an upload). A whole
+     * copy on this machine: a store that breaks off half-way is noticed here, not in the middle of a send.
+     *
+     * @return resource
+     */
+    public function read(string $storageKey, string $scanStatus)
+    {
+        if ($scanStatus !== 'clean' || ! str_starts_with($storageKey, sprintf('t/%s/', $this->context->tenantId()))) {
+            throw new DomainException('only a clean file of this company can be read (SEC-02, SEC-04).');
+        }
+
+        $disk = $this->filesystems->disk($this->disk);
+        $stream = $disk->readStream($storageKey);
+        $copy = fopen('php://temp', 'w+b');
+        if ($stream === null || $copy === false || stream_copy_to_stream($stream, $copy) !== $disk->size($storageKey)) {
+            throw new RuntimeException('the media store did not hand out the whole file.');
+        }
+        fclose($stream);
+        rewind($copy);
+
+        return $copy;
+    }
+
+    public function delete(string $storageKey): void
+    {
+        if (! str_starts_with($storageKey, sprintf('t/%s/', $this->context->tenantId()))) {
+            throw new DomainException('storage key is outside this tenant\'s namespace.');
+        }
+
+        $this->filesystems->disk($this->disk)->delete($storageKey);
     }
 }

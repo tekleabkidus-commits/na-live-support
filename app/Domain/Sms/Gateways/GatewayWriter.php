@@ -29,7 +29,7 @@ final class GatewayWriter
     /**
      * @param  array<string, mixed>  $config
      */
-    public function create(string $name, string $driver, array $config, ?string $vendorCredential, string $actorId, bool $signingDlr = false, bool $isFixture = false): SmsGateway
+    public function create(string $name, string $driver, array $config, ?string $vendorCredential, string $actorId, bool $signingDlr = false, bool $isFixture = false, bool $active = true): SmsGateway
     {
         if (! in_array($driver, ['http_generic', 'smpp_sidecar'], true)) {
             throw new GatewayRefused('unknown_driver', 'driver is http_generic or smpp_sidecar (T-02)');
@@ -39,13 +39,13 @@ final class GatewayWriter
         }
         $validated = GatewayConfig::validate($config, $driver);
 
-        $created = DB::transaction(function () use ($name, $driver, $validated, $vendorCredential, $actorId, $signingDlr, $isFixture): SmsGateway {
+        $created = DB::transaction(function () use ($name, $driver, $validated, $vendorCredential, $actorId, $signingDlr, $isFixture, $active): SmsGateway {
             $gateway = SmsGateway::query()->create([
                 'name' => $name,
                 'driver' => $driver,
                 'config' => $validated->raw,
                 'is_fixture' => $isFixture,
-                'active' => true,
+                'active' => $active,
             ]);
             $id = $gateway->identifier();
             $refs = ['credential_ref' => null];
@@ -109,9 +109,14 @@ final class GatewayWriter
         });
     }
 
-    /** §8 "secret rotate": new DLR key + secret through Doc 02's doors; the predecessors retired. */
-    public function rotateDlrCredentials(SmsGateway $gateway, string $actorId, bool $signingDlr = false): SmsGateway
+    /**
+     * §8 "secret rotate": new DLR key + secret through Doc 02's doors; the predecessors retired. A gateway that signs
+     * its reports goes on signing them, unless the caller says otherwise.
+     */
+    public function rotateDlrCredentials(SmsGateway $gateway, string $actorId, ?bool $signingDlr = null): SmsGateway
     {
+        $signingDlr ??= $this->credentials->signs($gateway);
+
         return DB::transaction(function () use ($gateway, $actorId, $signingDlr): SmsGateway {
             $version = $this->nextVersion($gateway->dlr_key_ref);
             $previous = [$gateway->dlr_key_ref, $gateway->dlr_secret_ref];

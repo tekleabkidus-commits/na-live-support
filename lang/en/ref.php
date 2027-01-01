@@ -11,7 +11,9 @@ declare(strict_types=1);
 */
 
 return [
-    'language' => ['en' => 'English', 'am' => 'Amharic'],
+    'language' => ['en' => 'English', 'am' => 'Amharic', 'om' => 'Afaan Oromoo'],
+    // Each language by its own name, the same in every language: how a person finds theirs in a list.
+    'language_own' => ['en' => 'English', 'am' => 'አማርኛ', 'om' => 'Afaan Oromoo'],
     'country' => [
         'ET' => 'Ethiopia', 'KE' => 'Kenya', 'DJ' => 'Djibouti', 'SO' => 'Somalia',
         'SS' => 'South Sudan', 'ER' => 'Eritrea', 'GB' => 'United Kingdom',

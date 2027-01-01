@@ -13,6 +13,21 @@ return [
         'unknown' => 'ይህ ጽሑፍ ከአሁን በኋላ አይገኝም።',
         'read_current' => 'ወቅታዊውን እትም ያንብቡ',
     ],
+    'link_staff_only' => 'ይህ ጽሑፍ ውስጣዊ ስለሆነ ለደንበኛ ሊላክ አይችልም።',
+    // The page a customer opens from a link we sent (ADR 0086); the words of B9-S03 §C and B3-S04.
+    'page' => [
+        'article' => 'የእገዛ ጽሑፍ',
+        'updated' => 'ይህ ጽሑፍ ተዘምኗል። ወቅታዊው እትም የሚፈልጉትን ይዟል።',
+        'removed' => 'ይህ ጽሑፍ ተዘምኗል ወይም ተወግዷል።',
+        'unknown' => 'ይህ ጽሑፍ ከአሁን በኋላ አይገኝም።',
+        'busy' => 'ከእርስዎ ግንኙነት ብዙ ገጾች ተከፍተዋል። እባክዎ ከአንድ ደቂቃ በኋላ እንደገና ይሞክሩ።',
+        'updated_on' => 'የተዘመነው :date',
+        'older_version' => 'የቀድሞ እትም',
+        'older_version_on' => 'የቀድሞ እትም · ወቅታዊው በ:date ተሻሽሏል',
+        'read_current' => 'ወቅታዊውን እትም ያንብቡ',
+        'other_language' => 'ይህ ጽሑፍ በቋንቋዎ ገና የለም፤ ስለዚህ በሌላ ቋንቋ እያሳየንዎት ነው።',
+        'still_need' => 'አሁንም እገዛ ይፈልጋሉ? ከእኛ ጋር በሚጠቀሙበት ውይይት ይጻፉልን።',
+    ],
     'blocks' => [
         'also_asked' => 'እንዲሁም የሚጠየቁ', // FR-06 FAQ variants — the appended block's label (step 9)
     ],
@@ -404,9 +419,6 @@ return [
         'popover_keyboard' => 'ብቅ-ባዮች ከቁልፍ ሰሌዳ ይከፈታሉ፦ የተሰመረውን ዓረፍተ ነገር ያተኩሩ፣ Enter ይጫኑ (§13)።',
         'review_word' => 'ግምገማ',
         'checklist_note' => 'ዝርዝር · በተከራይ የተዋቀረ',
-        'review_check_accuracy' => 'ትክክለኛነት — ጊዜዎቹ ከክፍያ ፖሊሲው ጋር ይዛመዳሉ',
-        'review_check_tone' => 'ቃና — ግልጽ፣ ያለ ወቀሳ፣ ያለ ተስፋ',
-        'review_check_links' => 'አገናኞች — እያንዳንዱ አገናኝ ይሠራል፣ የሞቱ መልህቆች የሉም',
         'perm_publish_note' => 'ማረም + ማተም ይይዛሉ፦ ቀጥተኛ ማተም የግምገማ ደረጃውን ያጥፋል እና እንደ በራስ-የታተመ ይመዘገባል (FR-07)።',
         'perm_no_publish_note' => 'ለውጦችን መጠየቅ ይችላሉ። ማጽደቅ kb.articles.publish ይፈልጋል — ያ ቁልፍ ለእርስዎ የለም።',
         'n_open' => ':n ክፍት',

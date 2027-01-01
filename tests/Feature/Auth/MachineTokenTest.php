@@ -200,7 +200,7 @@ it('attributes a machine token\'s scope denial to its VISIBLE service account, n
         ->where('action_key', 'auth.token.scope_denied')
         ->first());
 
-    expect($audit->actor_type)->toBe('staff', 'BR-03: never "system" for a machine token')
+    expect($audit->actor_type)->toBe('api_key', 'BR-03 and Doc 17 BR-05: a machine token is named as one, never "system"')
         ->and($audit->actor_id)->toBe($account->identifier(), 'the actor is the service account itself');
 });
 

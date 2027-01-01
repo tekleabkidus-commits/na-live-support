@@ -4,7 +4,11 @@
 // the TENANT timezone with explicit labels, the per-event toggles (off means
 // the SMS never exists), and the quotas/caps (platform-set, read-only here).
 // Writes ride the ONE settings door (settings.edit + tenant.setting_changed).
-import { computed, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
+import SettingProvenance, {
+    type Provenance,
+} from '../../../Components/Audit/SettingProvenance.vue';
+import type { Copy } from '../../../Components/Audit/audit';
 import SmsScreen from '../../../Components/Sms/SmsScreen.vue';
 import { door, section, shared, tr, type ScreensCopy } from '../../../Components/Sms/screens';
 
@@ -21,6 +25,9 @@ const props = defineProps<{
         templates: boolean;
         incomplete_events: string[];
     };
+    link_domain: string;
+    link_hosts: string[];
+    history: Copy;
 }>();
 
 const t = section(props.copy, 'settings');
@@ -30,15 +37,39 @@ const canEdit = computed(() => props.can['settings.edit'] === true);
 
 const start = ref(props.quiet.start);
 const end = ref(props.quiet.end);
+const linkDomain = ref(props.link_domain);
 const toggles = reactive<Record<string, boolean>>({ ...props.events });
 const error = ref<string | null>(null);
 const notice = ref<string | null>(null);
+
+// Doc 17 FR-07: who changed each of these settings last.
+const provenance = ref<Provenance>({});
+async function askProvenance(): Promise<void> {
+    const keys = [
+        'sms.quiet_hours',
+        ...Object.keys(props.events).map((e) => `sms.events.${e}.enabled`),
+    ];
+    const q = keys.map((k) => 'keys[]=' + encodeURIComponent(k)).join('&');
+    const r = await door('GET', '/admin/history/settings?' + q);
+    if (r.ok) provenance.value = r.json.settings as Provenance;
+}
+onMounted(askProvenance);
 
 async function saveQuiet(): Promise<void> {
     error.value = notice.value = null;
     const r = await door('POST', '/admin/sms/settings', {
         quiet_hours: { start: start.value, end: end.value },
     });
+    if (!r.ok) {
+        error.value = String(r.json.detail ?? r.status);
+        return;
+    }
+    notice.value = shared(props.copy, 'saved');
+    await askProvenance();
+}
+async function saveLinkDomain(): Promise<void> {
+    error.value = notice.value = null;
+    const r = await door('POST', '/admin/sms/settings', { link_domain: linkDomain.value });
     if (!r.ok) {
         error.value = String(r.json.detail ?? r.status);
         return;
@@ -55,6 +86,7 @@ async function toggle(event: string): Promise<void> {
         return;
     }
     notice.value = shared(props.copy, 'saved');
+    await askProvenance();
 }
 </script>
 
@@ -132,6 +164,43 @@ async function toggle(event: string): Promise<void> {
                         {{ s('quiet_save') }}
                     </button>
                 </div>
+                <SettingProvenance setting="sms.quiet_hours" :lines="provenance" :t="history" />
+            </div>
+
+            <!-- SEC-05: the name that {{link}} is built on; only names that lead here are offered -->
+            <div class="sms-card sms-page" data-testid="link-domain">
+                <h2>{{ s('link_title') }}</h2>
+                <p class="sms-muted">{{ s('link_note') }}</p>
+                <div class="sms-row">
+                    <label class="sms-field">
+                        <span>{{ s('link_domain') }}</span>
+                        <select
+                            v-model="linkDomain"
+                            :disabled="!canEdit"
+                            data-testid="link-domain-select"
+                        >
+                            <option value="">{{ s('link_none') }}</option>
+                            <option
+                                v-if="link_domain && !link_hosts.includes(link_domain)"
+                                :value="link_domain"
+                            >
+                                {{ tr(s('link_dead'), { domain: link_domain }) }}
+                            </option>
+                            <option v-for="host in link_hosts" :key="host" :value="host">
+                                {{ host }}
+                            </option>
+                        </select>
+                    </label>
+                    <button
+                        type="button"
+                        class="sms-btn sms-btn-primary"
+                        :disabled="!canEdit"
+                        data-testid="link-domain-save"
+                        @click="saveLinkDomain"
+                    >
+                        {{ s('link_save') }}
+                    </button>
+                </div>
             </div>
 
             <!-- per-event toggles -->
@@ -159,6 +228,11 @@ async function toggle(event: string): Promise<void> {
                                 enabled ? shared(copy, 'active') : shared(copy, 'inactive')
                             }}</span>
                         </label>
+                        <SettingProvenance
+                            :setting="`sms.events.${event}.enabled`"
+                            :lines="provenance"
+                            :t="history"
+                        />
                     </li>
                 </ul>
             </div>

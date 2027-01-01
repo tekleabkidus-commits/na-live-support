@@ -3,7 +3,8 @@ import { useRef, useState } from 'preact/hooks';
 import type { WidgetApi } from '../api';
 import { AttachMenu, fileFrom, type Pending } from './Attachments';
 import { t } from '../i18n';
-import { envelope, online } from '../state';
+import { envelope, online, open } from '../state';
+import type { SentMedia } from '../types';
 
 /** G01–G04: one line growing to five, Enter sends, Shift+Enter breaks; paused (blocked) → neutral copy; offline → the banner and typing still works. */
 /** EC-10: soft split at `max_text` on the last whitespace before the cap; the customer is told "sent as N messages". */
@@ -20,9 +21,11 @@ export function splitText(text: string, max: number): string[] {
     return out;
 }
 
+type VoiceRecorderView = (typeof import('./VoiceRecorder'))['default'];
+
 export const Composer: FunctionComponent<{
     api: WidgetApi;
-    onSend: (text: string, media?: { reference: string; mime: string }) => void;
+    onSend: (text: string, media?: SentMedia) => void;
     onTyping: () => void;
     maxText: number;
     maxMb: number;
@@ -33,6 +36,9 @@ export const Composer: FunctionComponent<{
     const ref = useRef<HTMLTextAreaElement>(null);
     const [pending, setPending] = useState<Pending | null>(null);
     const [menu, setMenu] = useState(false);
+    const attach = useRef<HTMLButtonElement | null>(null);
+    const [recorder, setRecorder] = useState<{ View: VoiceRecorderView } | null>(null);
+    const [recorderMissing, setRecorderMissing] = useState(false);
     const parts = splitText(text, maxText).length;
     if (envelope.value.blocked) {
         return (
@@ -41,6 +47,18 @@ export const Composer: FunctionComponent<{
             </p>
         );
     }
+    const startVoice = (): void => {
+        setRecorderMissing(false);
+        import('./VoiceRecorder').then(
+            (m) => setRecorder({ View: m.default }),
+            () => setRecorderMissing(true),
+        );
+    };
+    const endVoice = (): void => {
+        setRecorder(null);
+        // Focus goes back to where the recorder was opened, but never into a closed panel or away from the words being written.
+        if (open.value && document.activeElement !== ref.current) attach.current?.focus();
+    };
     const submit = (): void => {
         const v = text.trim();
         if (pending?.reference) {
@@ -135,11 +153,24 @@ export const Composer: FunctionComponent<{
                     {t('upload.split', { count: parts })}
                 </p>
             ) : null}
+            {recorderMissing ? (
+                <p class="nlw-banner" role="alert">
+                    {t('voice.not_loaded')}
+                </p>
+            ) : null}
+            {recorder ? (
+                <recorder.View
+                    api={api}
+                    maxMb={maxMb}
+                    onSend={(media) => onSend('', media)}
+                    onClose={endVoice}
+                />
+            ) : null}
             {fileUpload ? (
                 <AttachMenu
                     api={api}
                     maxMb={maxMb}
-                    voice={voice}
+                    onVoice={voice ? startVoice : undefined}
                     pending={pending}
                     onPending={setPending}
                     open={menu}
@@ -176,6 +207,7 @@ export const Composer: FunctionComponent<{
                         disabled={!online.value}
                         onClick={() => setMenu(!menu)}
                         ref={(el) => {
+                            attach.current = el;
                             if (
                                 el &&
                                 !(el as HTMLButtonElement & { __nlwBound?: boolean }).__nlwBound

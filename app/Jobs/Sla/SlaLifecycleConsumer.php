@@ -59,8 +59,12 @@ final class SlaLifecycleConsumer extends OutboxConsumer
             case 'message.received':
                 // "re-arms on each CUSTOMER message" (FR-09). The customer_id key says whose
                 // chat it is, not who wrote: the owner's phone replies arrive here too.
+                // A command or a menu press waits for no person: it proves the chat can be reached,
+                // and starts no clock.
                 if (CustomerInbound::wrote($payload['message_id'] ?? null)) {
-                    $ticketId = $this->openTicketOf($payload['conversation_id'] ?? null);
+                    $ticketId = CustomerInbound::asksSupport($payload['message_id'] ?? null)
+                        ? $this->openTicketOf($payload['conversation_id'] ?? null)
+                        : null;
                     if ($ticketId !== null) {
                         $stages->onCustomerMessage($ticketId, $occurredAt);
                     }

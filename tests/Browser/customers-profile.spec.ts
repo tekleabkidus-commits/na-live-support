@@ -226,11 +226,13 @@ test("B4-S03 C03/C04 + AC-04: the unlink dialog's content COMES FROM THE MOVE SE
     await expect(page.getByTestId('profile-page')).toBeVisible(); // reloaded, identity gone
 });
 
-test('[D17]: the Audit tab renders its seam for an audit.view holder — absent for this viewer without the key', async ({
+test('Doc 17 FR-07: whoever may open the profile may read its history, without a key to the audit log', async ({
     page,
 }) => {
     await login(page);
     await page.goto(`/customers/${sid('mergeA')}`);
-    // The seeded viewer holds no audit.view — the tab must be ABSENT.
-    await expect(page.getByTestId('profile-tab-audit')).toHaveCount(0);
+    await page.getByTestId('profile-tab-audit').click();
+    // The seeded viewer holds no audit.view: the history is there, the way into the log is not.
+    await expect(page.getByTestId('embedded-timeline')).toBeVisible();
+    await expect(page.locator('a[href^="/admin/audit"]')).toHaveCount(0);
 });

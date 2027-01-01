@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\BindTenantOfCustomerLink;
 use App\Http\Middleware\ResolveTenant;
 use App\Models\User;
 use App\Support\Problem\NotFoundCounter;
@@ -26,6 +27,8 @@ function notFoundLeftOut(): array
         'storage.local' => 'a file address of the framework, signed',
         'storage.local.upload' => 'a file address of the framework, signed',
         'auth.widget.preflight' => 'the browser asks for the rules of any address',
+        'settings.branding.version' => 'the number of a version stands there, never an id', 'settings.branding.rollback' => 'the number of a version stands there, never an id',
+        'branding.picture' => 'asked for by strangers, for whom no company is known: there is no border to cross',
     ];
 }
 
@@ -33,6 +36,7 @@ function notFoundLeftOut(): array
 function notFoundBodyFirst(): array
 {
     return [
+        'audit.holds.release', 'audit.investigations.rename', 'audit.investigations.share',
         'auth.2fa.admin_reset', 'inbox.ai.copilot.sent', 'inbox.composer.draft', 'inbox.composer.note', 'inbox.composer.reply',
         'inbox.composer.transition', 'inbox.queue.broadcast', 'inbox.queue.pull_in', 'inbox.selections.execute',
         'inbox.status.force', 'inbox.ticket.assign', 'inbox.ticket.deescalate', 'inbox.ticket.escalate', 'inbox.ticket.priority',
@@ -41,7 +45,8 @@ function notFoundBodyFirst(): array
         'inbox.views.share', 'inbox.views.update', 'kb.ai.faq', 'kb.ai.simplify', 'kb.articles.move',
         'kb.articles.variants.store', 'kb.categories.destroy', 'kb.categories.reassign', 'kb.editor.autosave',
         'kb.feedback.note', 'kb.review.comment', 'kb.versions.diff', 'kb.workflow.request_changes', 'kb.workflow.visibility',
-        'org.department.delete', 'org.queue.delete', 'sms.optouts.restore', 'widget.forms.steps',
+        'org.department.delete', 'org.queue.delete', 'settings.decide', 'settings.flags.flip', 'settings.languages.change', 'settings.stops.ai',
+        'settings.texts.import', 'settings.texts.own', 'settings.texts.reset', 'settings.texts.save', 'sms.optouts.restore', 'widget.forms.steps',
     ];
 }
 
@@ -63,6 +68,8 @@ function notFoundOwnCode(): array
         'auth.sessions.revoke' => 'validation_failed',
         'inbox.views.destroy' => 'view_not_found', 'inbox.views.unshare' => 'view_not_found', 'inbox.views.duplicate' => 'view_not_found',
         'inbox.deeplink.ticket' => 'page', 'inbox.deeplink.conversation' => 'page',
+        // Opened by a customer from a link (ADR 0086): always a page, never the C-04 form.
+        'customer.short_link' => 'page', 'customer.citation' => 'page', 'customer.media' => 'page',
     ];
 }
 
@@ -183,7 +190,7 @@ it('does the same on the addresses of the website chat', function (): void {
 it('reaches every one of these addresses through the step that counts', function (): void {
     foreach ([...notFoundRoutes(widget: false), ...notFoundRoutes(widget: true)] as $route) {
         expect(collect(app('router')->gatherRouteMiddleware($route))->contains(
-            static fn (mixed $step): bool => is_string($step) && str_starts_with($step, ResolveTenant::class),
+            static fn (mixed $step): bool => is_string($step) && (str_starts_with($step, ResolveTenant::class) || $step === BindTenantOfCustomerLink::class),
         ))->toBeTrue((string) $route->getName());
     }
 });

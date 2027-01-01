@@ -263,13 +263,24 @@ function cleanupTenants(array $tenantIds): void
     // queues/departments — detach before the Doc 11 tables go (the same null-out shape as the default queue).
     $platform->table('tickets')->whereIn('tenant_id', $tenantIds)->update(['queue_id' => null, 'department_id' => null]);
 
+    // Doc 12: a calendar can belong to a department.
+    $platform->table('business_calendars')->whereIn('tenant_id', $tenantIds)->whereNotNull('department_id')->update(['department_id' => null]);
+
     // Two Telegram/SMS pairs point at each other (current published version): detach first.
     $platform->table('telegram_menus')->whereIn('tenant_id', $tenantIds)->update(['active_version_id' => null]);
     $platform->table('sms_templates')->whereIn('tenant_id', $tenantIds)->update(['live_version_id' => null]);
     // Doc 12: a form and its published version do the same.
     $platform->table('forms')->whereIn('tenant_id', $tenantIds)->update(['current_version_id' => null]);
+    $platform->table('automation_rules')->whereIn('tenant_id', $tenantIds)->update(['active_revision_id' => null]);
 
     foreach ([
+        // Doc 16: nothing references these tables; they name users, roles and languages.
+        'config_transfer_rows', 'config_transfers', 'pending_changes', 'early_message_deletions', 'parked_module_work', 'tenant_feature_flags', 'notification_deliveries',
+        'notification_role_defaults', 'notification_user_prefs', 'notification_profiles', 'translation_overrides', 'translation_hits',
+        'tenant_languages', 'theme_drafts', 'theme_versions', 'brand_assets', 'email_template_pins', 'sender_domains',
+        // Doc 15: the report store and everything people made of it — nothing else references these.
+        'report_touches', 'report_facts', 'reports_aggregates', 'report_state', 'report_checks', 'report_team_memberships', 'report_calendars', 'report_wait_estimates',
+        'report_deliveries', 'report_exports', 'report_schedules', 'report_tv_screens', 'report_dashboards', 'report_preferences',
         // Docs 05/14: children before the bot / gateway / template they reference, and all of
         // them before customers, users, webhook credentials and tenant keys.
         'telegram_acquisitions', 'telegram_flow_targets', 'telegram_templates', 'telegram_menu_versions', 'telegram_menus',
@@ -288,8 +299,11 @@ function cleanupTenants(array $tenantIds): void
         'kb_feedback', 'kb_review_comments', 'kb_slug_history', 'kb_article_versions',
         'kb_article_variants', 'kb_articles', 'kb_categories',
         'form_flow_checkpoints', 'form_versions', 'forms',
+        // Doc 12: a rating belongs to a survey, a survey to a ticket and a conversation.
+        'survey_responses', 'surveys',
         // Doc 12: stages reference instances, instances reference tickets and policies.
         'sla_instance_stages', 'sla_instances', 'sla_policies',
+        'survey_responses', 'surveys', 'automation_webhook_deliveries', 'automation_rule_executions', 'automation_rule_revisions', 'automation_rules',
         // Doc 06: everything references tickets, tickets reference conversations —
         // so ticket children first, tickets before conversations. Self-FKs inside
         // tickets (merged_into, origin/previous/parent) are fine in one statement:
@@ -304,23 +318,47 @@ function cleanupTenants(array $tenantIds): void
         'ticket_merge_snapshots', 'ticket_handoff_packets', 'ticket_followers', 'tickets',
         // Doc 04: messages reference conversations, conversations reference
         // customers — so drafts/revisions/messages first, customers last.
-        'message_drafts', 'message_revisions', 'legal_hold_messages', 'message_dead_letters',
-        'messages', 'conversations',
+        'message_uploads', 'message_drafts', 'message_revisions', 'legal_hold_messages', 'message_dead_letters',
+        'messages', 'widget_visitor_contexts', 'conversations',
         // Doc 08 (same harness fix): every customer child before customers.
         'customer_block_cascade_items', 'customer_field_values', 'customer_identity_conflicts',
         'customer_marketing_suppressions', 'customer_merge_snapshots', 'customer_notes', 'rg_flag_history',
-        'customer_identities', 'customers',
-        'events', 'outbox', 'audit_log', 'tenant_settings', 'tenant_sequences',
-        'tenant_provisioning_steps', 'tenant_quota_usage', 'widgets', 'webhook_credentials',
+        'customer_identities', 'erasure_stages', 'subject_exports', 'erasure_requests', 'customers',
+        'events', 'outbox', 'tenant_cold_summaries', 'tenant_settings', 'tenant_sequences',
+        'tenant_provisioning_steps', 'tenant_quota_usage', 'widget_health_counters', 'widgets', 'webhook_credentials', 'business_calendar_holidays', 'business_calendars',
         'tenant_keys', 'devices', 'auth_action_tokens', 'user_recovery_codes',
         'user_password_history', 'personal_access_tokens',
         // Doc 03: grant rows reference users AND roles, users.role_id
         // references roles — so overrides/pending first, roles after users.
-        'pending_grants', 'user_permission_overrides', 'users', 'roles'] as $table) {
+        'pending_grants', 'user_permission_overrides',
+        // Doc 17: what readers of the audit log leave behind references users.
+        'audit_access_counts', 'audit_investigation_views', 'audit_investigations', 'audit_holds', 'audit_exports',
+        'users', 'roles'] as $table) {
         $platform->table($table)->whereIn('tenant_id', $tenantIds)->delete();
     }
 
+    removeAuditTrail($tenantIds);
     $platform->table('tenants')->whereIn('id', $tenantIds)->delete();
+}
+
+/**
+ * The audit trail of committed fixtures. No role of the application can delete from these tables
+ * (Doc 17 FR-11), so the owner of the tables does it, company by company, because FORCE row-level
+ * security holds the owner too.
+ *
+ * @param  list<string>  $tenantIds
+ */
+function removeAuditTrail(array $tenantIds): void
+{
+    $owner = DB::connection('pgsql_migrator');
+    foreach ($tenantIds as $tenantId) {
+        $owner->transaction(function () use ($owner, $tenantId): void {
+            $owner->statement("SELECT set_config('app.tenant_id', ?, true)", [$tenantId]);
+            foreach (['audit_anchors', 'audit_verifications', 'audit_day_seals', 'audit_chain', 'audit_chain_pending', 'audit_log'] as $table) {
+                $owner->table($table)->where('tenant_id', $tenantId)->delete();
+            }
+        });
+    }
 }
 
 /**

@@ -60,7 +60,7 @@ return [
     'kb.widget.search' => 'Read-only keyword search; SEC-06 — the query is deliberately stored NOWHERE, an audit row would violate that.',
     'kb.widget.article' => 'Read; the kb.article.viewed EVENT is the record (FR-12) — an audit row per customer read would be noise, and no staff actor exists.',
     'kb.widget.feedback' => 'The kb_feedback row + kb.feedback.received event ARE the durable record (EC-10 dedupe arbiter); no staff actor exists for an audit row.',
-    'kb.widget.media' => 'Read-only redirect to a signed URL for public published article media; mutates nothing.',
+    'kb.widget.media' => 'Read-only stream of a picture in a public published article; mutates nothing.',
 
     /*
      | Doc 02's two uniform-response request routes (SEC-01/AC-01). Both answer
@@ -95,6 +95,7 @@ return [
     'inbox.selections.store' => 'Doc 07 T-05: MINTING a selection token is the act of selecting rows — ephemeral, single-use, user-bound, mutating nothing anyone else sees; the EXECUTION is the wide mutation and carries the audit (inbox.selection_executed).',
     'inbox.read' => 'Doc 07 SCHEMA AMENDMENT 1: the viewer\'s OWN read marker — per-user unread state, invisible to everyone else (BR-06: no metric reads it); the prefs-update rationale verbatim.',
     'inbox.composer.reply' => 'Doc 04/07: an agent reply\'s trail is the EVENT stream (message.queued → the FR-13 delivery machine, every hop evented); a per-message audit row would duplicate the canonical trail. The FR-21 transition half audits through its own door.',
+    'inbox.macros.insert' => 'Doc 12 FR-16: putting a macro into the agent\'s own reply box changes nothing anybody else sees; its use is counted and EVENTED (macro.used, catalogued; Doc 15 reads it). The reply itself is the composer\'s evented door.',
     'inbox.composer.draft' => 'Doc 04 FR-20/T-07: the author\'s OWN draft — private by design (never visible to another principal), tombstoned on send; the prefs-update rationale.',
     'inbox.notifications.read_all' => 'Doc 07 FR-26: the viewer\'s OWN bell read-state (read_at is the only app-updatable column — R-19b); the read-marker rationale verbatim.',
     'inbox.status.set' => 'Doc 07 FR-28: the agent\'s OWN availability — every transition is EVENTED (agent.status_changed, catalogued; Doc 11/15 consume); FORCED transitions audit through their own door.',
@@ -164,4 +165,30 @@ return [
     // Doc 14 §8 "test a number" (S14 step 4): the routing resolver explains the exact chain a number would take
     // (matched prefix, hops, shadowing warnings) and WRITES NOTHING; the route doors beside it carry sms.route.*.
     'sms.gateways.resolve' => 'Doc 14 FR-08 / §8: a POST that reads — resolves a phone number to its route chain the way a send will and writes nothing (the sms.templates.validate shape).',
+
+    /*
+     | Doc 16 FR-03: a draft is nothing yet. Nobody but its author sees it, and the publish writes down
+     | the old and the new value of every field (SEC-01).
+     */
+    'settings.notifications.choose' => 'A person\'s own comfort setting, like the other inbox preferences: the row is the record. What a role decides for others is audited (notification.role_default_changed, notification.mandate_changed).',
+    'settings.notifications.zone' => 'A person\'s own time zone for their quick mute: the row is the record.',
+    'settings.notifications.mute' => 'The quick mute ends by itself within a day; the row is the record.',
+    'settings.consequence' => 'Counts what a change of a setting would do (B6-S11 J09) and answers with sentences; POST because the value stands in the body. Changes no data.',
+    'settings.transfer.open' => 'Reads a configuration file and writes down what it would change (Doc 16 FR-13); no setting moves. Applying it is audited row by row, and as a whole by config.imported.',
+    'settings.transfer.apply' => 'Starts the run in the background or asks a second person (change.requested); every row writes its own entry, and the run config.imported.',
+    'settings.transfer.again' => 'Goes on with a run that stopped; every row writes its own entry, and the run config.imported.',
+    'settings.transfer.discard' => 'Gives up a list of changes that was never applied.',
+    'settings.branding.save' => 'Saves a field of the unpublished look (Doc 16 FR-03); `branding.published` carries old and new values when it becomes real.',
+    'settings.branding.here' => 'Says that the page with the draft is still open (Doc 16 EC-07): moves the time of the soft hold and nothing else.',
+    'settings.branding.preview' => 'Marks the caller\'s own session to be drawn in the draft look (Doc 16 FR-03); changes no data.',
+    'settings.branding.preview.exit' => 'Takes that mark off the caller\'s own session.',
+    'settings.branding.pixels' => 'The pixels of a drawing that `branding.asset_uploaded` already recorded, made from the stored file for mail programs (Doc 16 T-02).',
+    'settings.branding.email.test' => 'Sends one sample email to the caller\'s own address (Doc 16 §8 send-to-self), at most six a minute; changes no data.',
+
+    // Doc 15
+    'reports.panel' => 'Doc 15 T-04: a POST that reads — the description of a panel is too long for an address. MetricQuery answers from the stored buckets; nothing is written.',
+    'reports.preferences' => 'Doc 15 §8 / B5-S05 F09: a person\'s own filter bar and pins, kept so that the report opens where they left it (the inbox prefs precedent). No other person is touched by it.',
+    'reports.dashboards.preview' => 'Doc 15 FR-15: a POST that reads — the widgets on a canvas, not yet saved, are too long for an address. The numbers come from PanelReader; nothing is written.',
+    'reports.dashboards.offer' => 'Doc 15 FR-13: a POST that reads — which numbers and breakdowns the registry allows for a widget as described; nothing is written.',
+    'reports.dashboards.audience' => 'Doc 15 FR-13 / B5-H07: a POST that reads — who would see what if this canvas were shared. Nothing is shared by it; PUT …/sharing is, and is audited.',
 ];

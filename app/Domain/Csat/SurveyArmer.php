@@ -6,7 +6,9 @@ namespace App\Domain\Csat;
 
 use App\Domain\Conversations\Adapters\AdapterRegistry;
 use App\Domain\Conversations\Adapters\TakesSurveyScore;
+use App\Domain\Conversations\Adapters\WordsSurvey;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
+use App\Domain\Tickets\Transitions\TicketStatus;
 use App\Models\Conversation;
 use App\Support\Events\EventPublisher;
 use App\Support\Settings\SettingsRepository;
@@ -28,8 +30,8 @@ use Illuminate\Support\Str;
  * Delivery rides the standard outbound path with the 1-tap scores as channel
  * meta; the website widget reads them and draws the star row. ADR 0035: a
  * survey goes out ONLY where the adapter carries TakesSurveyScore — where the
- * customer's answer can come back. Telegram's half of T-08 (buttons, numbered
- * text, reading the answer) is NOT BUILT, so Telegram customers get no survey.
+ * customer's answer can come back. ADR 0082: an adapter that WordsSurvey (Telegram)
+ * brings its own text, buttons or numbers, and asks nothing where nobody set it up.
  */
 final class SurveyArmer
 {
@@ -59,10 +61,13 @@ final class SurveyArmer
             if ($ticketId === null) {
                 return ['armed' => false, 'reason' => 'no_ticket'];
             }
-            /** @var object{conversation_id: ?string, customer_id: ?string}|null $ticket */
-            $ticket = DB::table('tickets')->where('id', $ticketId)->first(['conversation_id', 'customer_id']);
+            /** @var object{conversation_id: ?string, customer_id: ?string, status: string}|null $ticket */
+            $ticket = DB::table('tickets')->where('id', $ticketId)->first(['conversation_id', 'customer_id', 'status']);
             if ($ticket === null || ! is_string($ticket->customer_id)) {
                 return ['armed' => false, 'reason' => 'no_customer'];
+            }
+            if ($ticket->status === TicketStatus::Spam->value) {
+                return ['armed' => false, 'reason' => 'spam']; // N-14: marked after it was solved, before this job ran
             }
             $resolver = ($payload['actor_type'] ?? null) === 'ai' ? 'ai' : 'human';
 
@@ -111,10 +116,16 @@ final class SurveyArmer
             return ['armed' => false, 'reason' => 'no_conversation'];
         }
         // ADR 0035: never ask where the answer cannot be recorded. Before the row, so no cooldown starts.
-        if (! $this->adapters->adapter($conversation->channel) instanceof TakesSurveyScore) {
+        $adapter = $this->adapters->adapter($conversation->channel);
+        if (! $adapter instanceof TakesSurveyScore) {
             return ['armed' => false, 'reason' => 'channel_cannot_score'];
         }
         $token = Str::random(48);
+        // ADR 0082: a channel with its own wording may also say "not here, not now". Before the row too.
+        $prompt = $adapter instanceof WordsSurvey ? $adapter->surveyPrompt($conversation, $token) : null;
+        if ($adapter instanceof WordsSurvey && $prompt === null) {
+            return ['armed' => false, 'reason' => 'channel_does_not_ask'];
+        }
         $window = $this->settings->get('csat.window.hours');
         $windowHours = is_numeric($window) ? (int) $window : 72;
         $surveyId = (string) Str::uuid7();
@@ -126,7 +137,7 @@ final class SurveyArmer
         $expiry = DB::selectOne('SELECT clock_timestamp() + make_interval(hours => ?) AS at', [$windowHours]);
 
         try {
-            DB::transaction(function () use ($surveyId, $eventId, $resolver, $customerId, $ticketId, $conversation, $token, $expiry, $language): void {
+            DB::transaction(function () use ($surveyId, $eventId, $resolver, $customerId, $ticketId, $conversation, $token, $expiry, $language, $prompt): void {
                 DB::table('surveys')->insert([
                     'id' => $surveyId, 'tenant_id' => $this->context->tenantId(),
                     'ticket_id' => $ticketId, 'conversation_id' => $conversation->identifier(),
@@ -138,9 +149,9 @@ final class SurveyArmer
                 // Standard outbound path; the 1-tap scores are channel meta the
                 // customer's own client draws (T-08). BR-07: one prompt, plain.
                 $this->outbound->compose($conversation, 'system', null, 'text',
-                    __('workflow.csat.prompt', [], $language),
+                    $prompt['body'] ?? __('workflow.csat.prompt', [], $language),
                     'csat:'.$eventId,
-                    ['csat' => ['token' => $token, 'scores' => [1, 2, 3, 4, 5]]],
+                    ['csat' => ['token' => $token, 'scores' => [1, 2, 3, 4, 5]]] + ($prompt['meta'] ?? []),
                 );
                 $this->events->publish('csat.sent', [
                     'tenant_id' => $this->context->tenantId(), 'survey_id' => $surveyId,

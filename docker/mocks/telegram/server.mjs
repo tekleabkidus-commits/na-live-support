@@ -109,6 +109,10 @@ createServer(async (req, res) => {
         if (method === 'getMe') {
             return json(res, 200, { ok: true, result: { id: 8144038606, is_bot: true, first_name: 'Mock Staging Bot', username: 'mockstagingbot', can_connect_to_business: true } });
         }
+        // A file comes as multipart (kept whole under _raw); like the real API the answer names the new message.
+        if (/^send(Photo|Document|Video|Audio|Voice)$/.test(method)) {
+            return json(res, 200, { ok: true, result: { message_id: nextMessageId++ } });
+        }
         const result =
             method === 'sendMessage'
                 ? {

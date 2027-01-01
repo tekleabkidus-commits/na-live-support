@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs\Automation;
 
 use App\Domain\Automation\Webhooks\WebhookDeliveries;
+use App\Domain\Foundation\Tenancy\OutboundGate;
 use App\Support\Tenancy\TenantAware;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -21,6 +22,8 @@ final class WebhookDeliveryJob implements ShouldQueue
 {
     use Queueable, TenantAware;
 
+    public const LOOK_AGAIN_SECONDS = 900;
+
     public int $tries = 1;
 
     public function __construct(public readonly string $deliveryId)
@@ -30,6 +33,16 @@ final class WebhookDeliveryJob implements ShouldQueue
 
     public function handle(WebhookDeliveries $deliveries): void
     {
+        // Doc 01 FR-05: the company is suspended. The delivery waits, and no attempt is counted.
+        $gate = app(OutboundGate::class);
+        if (! $gate->isOpen()) {
+            if (! $gate->isShutForGood()) {
+                self::dispatch($this->deliveryId)->onQueue('automation')->delay(self::LOOK_AGAIN_SECONDS);
+            }
+
+            return;
+        }
+
         if ($deliveries->attempt($this->deliveryId) !== 'retry') {
             return;
         }

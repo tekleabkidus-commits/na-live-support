@@ -6,6 +6,7 @@ namespace App\Domain\Telegram\Health;
 
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
+use Illuminate\Support\Facades\DB;
 
 /**
  * FR-30's last-50 raw updates, per bot: a capped redis-volatile list written
@@ -78,6 +79,28 @@ final class RawUpdateLog
         }
 
         return $out;
+    }
+
+    /**
+     * Doc 17 FR-15: nothing of an erased person's chats stays in the list.
+     *
+     * @param  list<string>  $chatIds
+     */
+    public function forget(array $chatIds): void
+    {
+        if ($chatIds === []) {
+            return;
+        }
+        $theirs = '/(?<![0-9])(?:'.implode('|', array_map(preg_quote(...), $chatIds)).')(?![0-9])/';
+        $connection = $this->redis->connection('volatile');
+        foreach (DB::table('telegram_bots')->pluck('id') as $botId) {
+            $key = $this->key(is_string($botId) ? $botId : '');
+            foreach ((array) $connection->command('lrange', [$key, 0, -1]) as $entry) {
+                if (is_string($entry) && preg_match($theirs, $entry) === 1) {
+                    $connection->command('lrem', [$key, $entry, 0]);
+                }
+            }
+        }
     }
 
     private function key(string $botId): string

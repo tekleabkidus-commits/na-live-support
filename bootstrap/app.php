@@ -18,6 +18,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // company and no sign-in. `/up` only says that the web server answers.
         then: static function (): void {
             Illuminate\Support\Facades\Route::get('/health/platform', App\Http\Controllers\PlatformHealthController::class)->name('health.platform');
+
+            // The pages that links to customers open (ADR 0086): no session and no cookie either.
+            Illuminate\Support\Facades\Route::middleware([App\Http\Middleware\SecurityHeaders::class, 'throttle:customer-page', App\Http\Middleware\BindTenantOfCustomerLink::class])
+                ->group(__DIR__.'/../routes/customer.php');
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
@@ -46,11 +50,14 @@ return Application::configure(basePath: dirname(__DIR__))
             // (token-scope intersection in Doc 02's token step, staff verdicts in
             // Doc 03). See the middleware's docblock before assuming it enforces.
             'permission' => App\Http\Middleware\RequirePermission::class,
+            'also' => App\Http\Middleware\RequireSecondPermission::class,
             // Doc 02 FR-23/FR-24/FR-25: the webhook second credential and the
             // per-key limit. Both are plain classes the middleware SORTER
             // cannot see (neither implements a priority-listed contract) —
             // declared order on the webhook stacks is executed order, which
             // MiddlewareOrderTest asserts. See each class's docblock.
+            // Doc 17 EC-10: nothing is written into the profile of an erased customer.
+            'customer.present' => App\Http\Middleware\RefuseErasedCustomer::class,
             'webhook.auth' => App\Http\Middleware\VerifyWebhookSecret::class,
             'webhook.throttle' => App\Http\Middleware\ThrottleWebhookKey::class,
         ]);
@@ -117,6 +124,8 @@ return Application::configure(basePath: dirname(__DIR__))
             App\Http\Middleware\RequireSecureTransport::class,
         ]);
 
+        $middleware->append(App\Http\Middleware\SpeakTestLanguage::class); // Doc 16 T-08: the made-up language, on test systems only
+
         // Two headers only: the client address (rate limits, login allowlist, audit) and
         // the scheme. NOT the forwarded host/port/prefix — nothing needs them, and an
         // accepted-but-unneeded header is a spoofing surface (password-reset links are
@@ -151,6 +160,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // forgot to declare it would be a route where the check does not happen.
         $middleware->appendToGroup('web', App\Http\Middleware\VerifyTenantHint::class);
         $middleware->appendToGroup('web', App\Http\Middleware\ShareTelegramNav::class);
+        $middleware->appendToGroup('web', App\Http\Middleware\ShareStanding::class); // Doc 01 FR-05, FS-03: the full-width banner
+        $middleware->appendToGroup('web', App\Http\Middleware\ShareBackofficeNav::class); // Doc 16: what the menu leaves out, and the stop button
+        $middleware->appendToGroup('web', App\Http\Middleware\ShareBrand::class); // Doc 16 FR-01: whose page this is
+        $middleware->appendToGroup('web', App\Http\Middleware\ShareReportNav::class);
+        $middleware->appendToGroup('web', App\Http\Middleware\ShareComplianceNav::class);
         $middleware->appendToGroup('api', App\Http\Middleware\VerifyTenantHint::class);
 
         $middleware->appendToGroup('web', App\Http\Middleware\SecurityHeaders::class);
@@ -192,6 +206,9 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request) => $request->is('api/*'),
         );
         $exceptions->render(App\Support\Problem\NotFoundAnswer::for(...));
+        $exceptions->render(static fn (App\Domain\Privacy\Erasure\ErasureRefused $e) => App\Support\Problem\ProblemDetails::response(
+            App\Support\Problem\ErrorCode::ErasureRefused, 409, (string) __('privacy.error.'.$e->reason, array_filter($e->values, is_string(...))), extra: ['reason' => $e->reason] + $e->values,
+        ));
         // Doc 09 FR-18: a door that starts or hands out AI work under an OFF switch says so, whichever door it is.
         $exceptions->render(static fn (App\Domain\Ai\KillSwitch\SurfaceSwitchedOff $e) => App\Support\Problem\ProblemDetails::response(
             App\Support\Problem\ErrorCode::OperationRefused, 409, (string) __('ai.ui.ai_off_line'),

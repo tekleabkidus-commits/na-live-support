@@ -33,6 +33,9 @@ RUN install-php-extensions \
     bcmath \
     opcache
 
+# Doc 04 NFR-05: PHP's own 2 MB would stop a file long before media.max_mb (25, at most 100) does.
+COPY docker/app/uploads.ini /usr/local/etc/php/conf.d/zz-uploads.ini
+
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 # TLS material for the whole stack (Doc 02 SEC-06). Baked here so certificates

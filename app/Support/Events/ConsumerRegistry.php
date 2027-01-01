@@ -7,7 +7,9 @@ namespace App\Support\Events;
 use App\Jobs\Customers\RollupConsumer;
 use App\Jobs\Inbox\ConversationSignalConsumer;
 use App\Jobs\Inbox\ListProjectorConsumer;
+use App\Jobs\Notifications\NotifyConsumer;
 use App\Jobs\OutboxConsumer;
+use App\Jobs\Reports\ReportTouchConsumer;
 use App\Jobs\Tickets\TicketReopenConsumer;
 
 /**
@@ -35,6 +37,9 @@ final class ConsumerRegistry
 {
     /** @var array<string, list<class-string<OutboxConsumer>>> */
     private const MAP = [
+        // Doc 17 FR-05: high-visibility audit entries reach the security feed (Doc 18's reader).
+        'audit.high_visibility_recorded' => [\App\Jobs\Audit\SecurityFeed::class],
+
         // Doc 06 FR-08 / EC-01 / ADR 0011's first entry: a customer message may
         // reopen its ticket, cancel an auto-close, or open a windowed successor.
         // Doc 07 T-01 (S07 step 2): the same event also feeds the list projector
@@ -47,7 +52,10 @@ final class ConsumerRegistry
         //    (Doc 04's fan-out contract; batch-tail debounced; idempotent on
         //    the message's existing classify decision). The ReopenConsumerDrillTest
         //    pin moves in THIS commit (the routine line).
-        'message.received' => [TicketReopenConsumer::class, \App\Jobs\Telegram\WindowReopenConsumer::class, ListProjectorConsumer::class, RollupConsumer::class, \App\Jobs\Ai\ClassifyInboundMessage::class, \App\Jobs\Automation\AutomationEventConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class, \App\Jobs\Webchat\PreChatConsumer::class],
+        // Doc 05 FR-25/FR-27 (ADR 0082): BotTurnConsumer answers what the bot's self-service took.
+        'message.received' => [TicketReopenConsumer::class, \App\Jobs\Telegram\WindowReopenConsumer::class, ListProjectorConsumer::class, RollupConsumer::class, \App\Jobs\Ai\ClassifyInboundMessage::class, \App\Jobs\Automation\AutomationEventConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class, \App\Jobs\Webchat\PreChatConsumer::class, \App\Jobs\Telegram\BotTurnConsumer::class],
+        // Doc 05 FR-25 (ADR 0082): the customer asked for a person — one ticket, one answer.
+        'telegram.handoff_requested' => [\App\Jobs\Telegram\HandoffRequestedConsumer::class],
 
         // Doc 09 FR-05 (S09 step 6): the T-05 media hooks' subscribers —
         //    transcript/OCR write-back through the Doc 04 repository door;
@@ -92,18 +100,19 @@ final class ConsumerRegistry
         // S11 step 9 (Doc 11 FR-16c/EC-06): the orphan path on a deleted queue.
         'org.queue.deleted' => [\App\Jobs\Routing\RescueConsumer::class],
         // P-C2 (S11 step 9): the projector's two rescue arms.
-        'rescue.flagged' => [ListProjectorConsumer::class],
-        'rescue.auto_returned' => [ListProjectorConsumer::class],
+        'rescue.flagged' => [ListProjectorConsumer::class, NotifyConsumer::class],
+        'rescue.auto_returned' => [ListProjectorConsumer::class, NotifyConsumer::class],
         'agent.status_changed' => [\App\Jobs\Routing\AvailabilityConsumer::class, \App\Jobs\Routing\RescueConsumer::class],
         'queue.membership_changed' => [\App\Jobs\Routing\AvailabilityConsumer::class],
         // Doc 13 (S13 step 5b, P-QPOS countersigned): the visitor's queue card follows the truth —
         // the waiting set's order moves on placement, assignment and the age-cap boost (bounded fan-out).
-        'ticket.waiting' => [\App\Jobs\Webchat\QueuePositionPush::class],
+        // The queue and the department of the row, and the search's scope keys, follow the placement.
+        'ticket.waiting' => [\App\Jobs\Webchat\QueuePositionPush::class, ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class],
         'routing.starvation_boosted' => [\App\Jobs\Webchat\QueuePositionPush::class],
         // Doc 13 (S13 step 9b): a scan verdict wakes the visitor's thread — the cursor page is the record.
         'media.stored' => [\App\Jobs\Webchat\MediaStatePush::class, ConversationSignalConsumer::class],
         'media.infected' => [\App\Jobs\Webchat\MediaStatePush::class, ConversationSignalConsumer::class],
-        'queue.temporary_grant.created' => [\App\Jobs\Routing\AvailabilityConsumer::class],
+        'queue.temporary_grant.created' => [\App\Jobs\Routing\AvailabilityConsumer::class, NotifyConsumer::class],
         'ticket.status_changed' => [ListProjectorConsumer::class, RollupConsumer::class, \App\Jobs\Routing\AssignmentStatsConsumer::class, \App\Jobs\Routing\AvailabilityConsumer::class, \App\Jobs\Automation\AutomationEventConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class, ConversationSignalConsumer::class],
         // ── Doc 10 FR-13/T-04/T-05 (S10 step 6): the index-maintenance consumer of
         //    kb.article.published — chunk → sanitize (the one door) → embed changed
@@ -122,6 +131,8 @@ final class ConsumerRegistry
         // P-FIELDS (S12 batch D, countersigned): the Doc 08 betting trio lands as REAL customer
         //    field definitions at provisioning — the KB seeder shape (fixture doc12.json; the
         //    ReopenConsumerDrillTest + OrganizationSeederTest pins move in THIS commit).
+        // Doc 01 FR-05/EC-03: a suspended or archived company's people are signed out.
+        'tenant.state_changed' => [\App\Jobs\Auth\SessionInvalidationConsumer::class],
         'tenant.provisioned' => [\App\Jobs\Kb\KnowledgeBaseSeederConsumer::class, \App\Jobs\Fields\CustomerFieldSeederConsumer::class],
         'ticket.assigned' => [ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, \App\Jobs\Routing\AssignmentStatsConsumer::class, \App\Jobs\Routing\TicketUnassignedRouter::class, \App\Jobs\Routing\AvailabilityConsumer::class, \App\Jobs\Webchat\QueuePositionPush::class, \App\Jobs\Sms\Consumers\TicketAssignedSms::class, ConversationSignalConsumer::class],
         'ticket.assignee_deactivated' => [ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, \App\Jobs\Routing\AssignmentStatsConsumer::class, \App\Jobs\Routing\AssigneeDeactivatedRouter::class],
@@ -131,7 +142,7 @@ final class ConsumerRegistry
         'ticket.untagged' => [ListProjectorConsumer::class],
         'ticket.transferred' => [ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, \App\Jobs\Routing\AssignmentStatsConsumer::class, \App\Jobs\Routing\TicketTransferredRouter::class, \App\Jobs\Automation\AutomationEventConsumer::class, ConversationSignalConsumer::class],
         'ticket.escalated' => [ListProjectorConsumer::class],
-        'ticket.deescalated' => [ListProjectorConsumer::class],
+        'ticket.deescalated' => [ListProjectorConsumer::class, NotifyConsumer::class],
         'ticket.merged' => [ListProjectorConsumer::class],
         // Doc 08 T-04: an unmerge writes the source ticket's holder back, so the customer's search document follows.
         // A merge changes no holder and no department.
@@ -143,11 +154,11 @@ final class ConsumerRegistry
         //    the AI decisions that created the ticket (ai_decisions.ticket_id);
         //    contract fixture fixtures/tickets/consumers/doc09.json; the
         //    ReopenConsumerDrillTest pin moves in THIS commit.
-        'ticket.reopened' => [ListProjectorConsumer::class, \App\Jobs\Ai\AiOutcomeEnrichmentConsumer::class, \App\Jobs\Routing\TicketReopenedRouter::class, \App\Jobs\Routing\RescueConsumer::class],   // S11 step 9: EC-08 courtesy hold
+        'ticket.reopened' => [ListProjectorConsumer::class, \App\Jobs\Ai\AiOutcomeEnrichmentConsumer::class, \App\Jobs\Routing\TicketReopenedRouter::class, \App\Jobs\Routing\RescueConsumer::class, NotifyConsumer::class],   // S11 step 9: EC-08 courtesy hold
         'ticket.resolved' => [ListProjectorConsumer::class, \App\Jobs\Ai\AiOutcomeEnrichmentConsumer::class, \App\Jobs\Csat\CsatArmConsumer::class, \App\Jobs\Sms\Consumers\TicketResolvedSms::class],
         'ai.resolved' => [\App\Jobs\Csat\CsatArmConsumer::class],
         'ticket.closed' => [ListProjectorConsumer::class, \App\Jobs\Sms\Consumers\TicketClosedSms::class],
-        'ticket.follower_added' => [ListProjectorConsumer::class],
+        'ticket.follower_added' => [ListProjectorConsumer::class, NotifyConsumer::class],
         'ticket.follower_removed' => [ListProjectorConsumer::class],
         'telegram.window.closing' => [ListProjectorConsumer::class, \App\Jobs\Automation\AutomationEventConsumer::class],
         'telegram.window.expired' => [ListProjectorConsumer::class, \App\Jobs\Automation\AutomationEventConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class],
@@ -173,8 +184,8 @@ final class ConsumerRegistry
         // P-CHIP (S12 batch D, countersigned): the Doc 07 projector joins the two flip events
         //    DELIBERATELY — the row re-reads Chips' truth (fixture doc07-events.json; the
         //    ListProjectorTest event-count pin moves in THIS commit, the routine line).
-        'sla.warned' => [\App\Jobs\Automation\AutomationEventConsumer::class, ListProjectorConsumer::class],
-        'sla.breached' => [\App\Jobs\Automation\AutomationEventConsumer::class, ListProjectorConsumer::class],
+        'sla.warned' => [\App\Jobs\Automation\AutomationEventConsumer::class, ListProjectorConsumer::class, NotifyConsumer::class],
+        'sla.breached' => [\App\Jobs\Automation\AutomationEventConsumer::class, ListProjectorConsumer::class, NotifyConsumer::class],
         'telegram.window.reopened' => [ListProjectorConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class],
         // Doc 12 FR-08: the SLA consumer joins both — a disconnect pauses, the return resumes.
         // It goes first: the list row reads the due time the SLA consumer writes.
@@ -227,24 +238,47 @@ final class ConsumerRegistry
         //    mark) and queued (a reply sent again, or a newer one, takes the mark off) and canceled (brings it back).
         'message.queued' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'message.delivered' => [ConversationSignalConsumer::class],
-        'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
+        // Doc 05 FR-21/EC-14: a reply that Telegram refused for a closed window teaches the account's real window.
+        'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class, \App\Jobs\Telegram\WindowCalibrationConsumer::class],
         'message.canceled' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
-        'message.edited' => [ConversationSignalConsumer::class],
-        'message.deleted' => [ConversationSignalConsumer::class],
+        // The projector: the row's last message and the words in search are the present ones (Doc 04 BR-03).
+        'message.edited' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
+        'message.deleted' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'note.added' => [ConversationSignalConsumer::class],
         // Doc 04 FR-15: the reply that newer ones may pass says so in the open conversation.
         'conversation.lane_skipped' => [ConversationSignalConsumer::class],
+
+        // Doc 16 T-05: the notices no other document delivers. The projector's own bell arms go through the same gate.
+        'ticket.escalation_rerouted' => [NotifyConsumer::class],
+        'routing.no_skill_match' => [NotifyConsumer::class],
+        'automation.notify.requested' => [NotifyConsumer::class],
+        'automation.loop_guard.tripped' => [NotifyConsumer::class],
+        'automation.webhook.disabled' => [NotifyConsumer::class],
+        'sms.gateway.health_changed' => [NotifyConsumer::class],
+        'sms.cost.threshold' => [NotifyConsumer::class],
+        'sms.broadcast.completed' => [NotifyConsumer::class],
+        'sms.broadcast.canceled' => [NotifyConsumer::class],
+        'branding.sender_state_changed' => [NotifyConsumer::class],
+        'tenant.quota_threshold_reached' => [NotifyConsumer::class],
+        'tenant.quota_exceeded' => [NotifyConsumer::class],
     ];
 
     /** @return list<class-string<OutboxConsumer>> */
     public static function consumersFor(string $eventName): array
     {
-        return self::MAP[$eventName] ?? [];
+        return [...(self::MAP[$eventName] ?? []), ...(in_array($eventName, ReportTouchConsumer::events(), true) ? [ReportTouchConsumer::class] : [])];
     }
 
     /** @return array<string, list<class-string<OutboxConsumer>>> */
     public static function map(): array
     {
-        return self::MAP;
+        $map = self::MAP;
+        // Doc 15 T-02 (ADR 0065): the reports listen to whatever can change a number, about ninety events. That list is
+        // theirs and stands where the facts are made; it joins the map here, last, so that a report never delays a reply.
+        foreach (ReportTouchConsumer::events() as $eventName) {
+            $map[$eventName][] = ReportTouchConsumer::class;
+        }
+
+        return $map;
     }
 }

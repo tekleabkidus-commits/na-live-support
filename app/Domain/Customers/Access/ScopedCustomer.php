@@ -87,6 +87,18 @@ final class ScopedCustomer
         return ['sql' => 'EXISTS ('.$query->toSql().')', 'bindings' => $query->getBindings()];
     }
 
+    /**
+     * The same for a list that is built with the query builder.
+     *
+     * @param  literal-string  $column
+     */
+    public function narrow(Builder $query, User $viewer, string $column): Builder
+    {
+        $signature = $this->scope->signature($viewer);
+
+        return $signature === 'all' ? $query : $query->whereExists($this->survivorInScope($signature, $column));
+    }
+
     /** @return ModelNotFoundException<Customer> the same exception findOrFail() throws for an unknown id */
     public function miss(string $customerId): ModelNotFoundException
     {

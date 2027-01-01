@@ -19,7 +19,8 @@
       "schema_version": 1,
       "reads": [
         "tenant_id",
-        "queue_id"
+        "queue_id",
+        "waiting_count"
       ]
     },
     {
@@ -29,8 +30,16 @@
       "reads": [
         "tenant_id",
         "ticket_id",
-        "conversation_id",
         "reason"
+      ]
+    },
+    {
+      "event": "rescue.auto_returned",
+      "consumer": "Doc16/Notifications",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "ticket_id"
       ]
     }
   ]

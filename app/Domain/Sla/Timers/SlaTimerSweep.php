@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Sla\Timers;
 
+use App\Domain\Modules\ModuleGate;
 use App\Domain\Sla\Clock\IntervalSet;
 use App\Domain\Sla\Instances\BreachEscalation;
 use App\Support\Events\EventPublisher;
@@ -91,6 +92,11 @@ final class SlaTimerSweep
 
         return $this->context->runFor($owner->tenant_id, ResolutionSource::Console, function () use ($owner, $stageId, $nowUs): array {
             app(RlsSession::class)->set($owner->tenant_id);
+            if (! app(ModuleGate::class)->on('sla.enabled')) {
+                $this->timers->later($stageId, $nowUs); // no warning and no breach is told while the module is off
+
+                return ['warned' => 0, 'breached' => 0, 'dropped' => 0];
+            }
 
             return $this->fireOne($stageId, $nowUs);
         });

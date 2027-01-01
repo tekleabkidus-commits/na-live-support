@@ -169,6 +169,30 @@ final class CustomerProfile
         return $result;
     }
 
+    /**
+     * Doc 05 FR-25 `/language`: the customer says it, so it outranks what was detected and what
+     * staff noted before. Staff can still change it afterwards.
+     */
+    public function chosenByCustomer(string $customerId, string $language): void
+    {
+        DB::transaction(function () use ($customerId, $language): void {
+            /** @var object{language: ?string, language_source: ?string}|null $current */
+            $current = DB::table('customers')->where('id', $customerId)->lockForUpdate()->first(['language', 'language_source']);
+            if ($current === null || ($current->language === $language && $current->language_source === 'customer')) {
+                return;
+            }
+            DB::table('customers')->where('id', $customerId)
+                ->update(['language' => $language, 'language_source' => 'customer', 'updated_at' => DB::raw('clock_timestamp()')]);
+            $this->events->publish('customer.updated', [
+                'tenant_id' => $this->context->tenantId(),
+                'customer_id' => $customerId,
+                'changed' => ['language'],
+            ]);
+            $this->audit->record('customer.updated', 'customer', $customerId, AuditActor::Customer,
+                ['old' => ['language' => $current->language], 'new' => ['language' => $language]], actorId: $customerId);
+        });
+    }
+
     /** The latest non-null detected message language (EC-10's chip data; derived, never stored twice). */
     public function detectedLanguage(string $customerId): ?string
     {

@@ -369,14 +369,15 @@ it('a supervisor run under an OFF puts nothing aside for later, and the two sent
         switchResolvedYesterday($tenantId, $places['telegram bot-a']);
         app(KillSwitches::class)->flip('supervisor', null, null, true, null, $actor->identifier());
         config(['queue.default' => 'database']);
-        $events = DB::table('outbox')->count();
+        $names = static fn (): array => DB::table('outbox')->orderBy('id')->pluck('name')->all();
+        $events = $names();
         app(AnomalyScan::class)->run();
         app(QaPrescore::class)->run();
         app(DailyDigest::class)->run();
         // What waits is the note "paused" for the feed, one for each run — not the work.
         expect(DB::table('jobs')->pluck('payload')->map(fn ($job): string => json_decode((string) $job, true)['displayName'])->all())
             ->toBe(array_fill(0, 3, App\Jobs\Ai\PersistAiDecisions::class))
-            ->and(DB::table('outbox')->count())->toBe($events);
+            ->and($names())->toBe($events);
 
         foreach (['ai.backoffice.off_consequence_supervisor', 'ai.backoffice.paused_body'] as $key) {
             expect(__($key, [], 'en'))->not->toContain('queued')->toContain('not done later')
@@ -576,8 +577,7 @@ it('STRUCTURE: every call of a model names the switch it obeys, or stands on thi
         'Domain/Ai/Rg/RgClassifier.php',
         // What a human gets when the chatbot is OFF: the packet's three sentences, and voice and receipts as text (FR-05, FR-11).
         'Domain/Ai/Chatbot/HandoffDecision.php',
-        'Jobs/Ai/OcrReceiptConsumer.php',
-        'Jobs/Ai/TranscribeVoiceConsumer.php',
+        'Domain/Ai/Media/MediaReader.php',
         // An admin's preview over five invented dialogs: no customer, nothing sent (FR-18).
         'Jobs/Ai/PersonaPreviewJob.php',
         // Numbers, not words: the search index, and the two searches INSIDE work that asks at its start and at its model call.
@@ -594,7 +594,7 @@ it('STRUCTURE: every call of a model names the switch it obeys, or stands on thi
             continue;
         }
         // Whatever stands between the brackets: one line or many, a word or a variable.
-        preg_match_all('/->execute(?:Streaming|Embeddings)?\((?<args>[^;]*);/s', $code, $calls);
+        preg_match_all('/->execute(?:Streaming|Embeddings|Image|Audio)?\((?<args>[^;]*);/s', $code, $calls);
         foreach ($calls['args'] as $args) {
             if (preg_match('/\$scope\b|SwitchScope::/', $args) !== 1) {
                 $bare[$path] = true;

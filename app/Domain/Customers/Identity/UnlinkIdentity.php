@@ -121,6 +121,7 @@ final class UnlinkIdentity
             [
                 'reason' => $reason,
                 'type' => $identity->type,
+                'value' => $identity->value,
                 'new_customer_id' => $shellId,
                 'moved_conversations' => count($set['conversation_ids']),
                 'moved_tickets' => count($set['ticket_ids']),

@@ -7,22 +7,33 @@ namespace App\Domain\Telegram;
 use App\Domain\Conversations\Adapters\AdapterError;
 use App\Domain\Conversations\Adapters\AdapterHealth;
 use App\Domain\Conversations\Adapters\Capabilities;
+use App\Domain\Conversations\Adapters\CarriesFiles;
 use App\Domain\Conversations\Adapters\ChannelAdapter;
 use App\Domain\Conversations\Adapters\DeliverableKind;
 use App\Domain\Conversations\Adapters\DeliveryFailureReason;
 use App\Domain\Conversations\Adapters\InboundSender;
+use App\Domain\Conversations\Adapters\LimitsRevisions;
 use App\Domain\Conversations\Adapters\NormalizedInbound;
 use App\Domain\Conversations\Adapters\OutboundMessage;
+use App\Domain\Conversations\Adapters\RemembersDeletions;
 use App\Domain\Conversations\Adapters\SendResult;
 use App\Domain\Conversations\Adapters\SplitsLongText;
 use App\Domain\Conversations\Adapters\SupportsDelete;
 use App\Domain\Conversations\Adapters\SupportsEdit;
 use App\Domain\Conversations\Adapters\SupportsTyping;
+use App\Domain\Conversations\Adapters\WordsHandoff;
+use App\Domain\Conversations\Adapters\WordsSurvey;
 use App\Domain\Conversations\Messages\MessageKind;
 use App\Domain\Telegram\Api\TelegramApi;
 use App\Domain\Telegram\Api\TelegramApiError;
+use App\Domain\Telegram\Api\TelegramFile;
 use App\Domain\Telegram\Api\TelegramTransportError;
+use App\Domain\Telegram\Direct\OperatorTexts;
+use App\Domain\Telegram\Direct\SurveyPrompt;
 use App\Domain\Telegram\Inbound\ContentLine;
+use App\Domain\Telegram\Inbound\EarlyDeletions;
+use App\Models\Conversation;
+use App\Models\Message;
 use Carbon\CarbonImmutable;
 use Closure;
 use DomainException;
@@ -53,11 +64,28 @@ use Throwable;
  * - Telegram's `date` is METADATA (EC-13/ADR 0010): preserved exact in
  *   occurredAt/channel_meta, never an ordering input.
  */
-final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsDelete, SupportsEdit, SupportsTyping
+final class TelegramAdapter implements CarriesFiles, ChannelAdapter, LimitsRevisions, RemembersDeletions, SplitsLongText, SupportsDelete, SupportsEdit, SupportsTyping, WordsHandoff, WordsSurvey
 {
+    /** The Bot API's own limits for a file that a bot uploads. */
+    private const MAX_CAPTION = 1024;
+
+    private const MAX_FILE_BYTES = 50 * 1024 * 1024;
+
+    private const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+
+    /** Telegram lets a bot take a message back for 48 hours; the edit is offered as long (B12-S02). */
+    private const REVISABLE_SECONDS = 48 * 3600;
+
+    /** Telegram's cap for the data of one inline button (T-05). */
+    private const CALLBACK_BYTES = 64;
+
     /**
      * @param  Closure(array<string, mixed>): string  $tokenResolver
      * @param  Closure(): (Outbound\TelegramRateLimiter|null)|null  $rateLimiterResolver
+     * @param  (Closure(string): resource)|null  $openFile  the bytes behind a storage key
+     * @param  (Closure(string, string): string)|null  $callbackData  (bot id, flow key) → the signed, single-use data
+     *                                                                of a button (T-05), made at the moment of the
+     *                                                                send: its 15 minutes start when the customer gets it
      */
     public function __construct(
         private readonly TelegramApi $api,
@@ -69,7 +97,17 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
         // perturbed the volatile-Redis-outage tests (WebhookHmac/Quota).
         // Resolved only when a real send needs it.
         private readonly ?Closure $rateLimiterResolver = null,
+        private readonly ?Closure $openFile = null,
+        private readonly ?Closure $callbackData = null,
     ) {}
+
+    public function applyEarlyDeletion(string $channelRefId, string $externalChatId, Message $message, Closure $delete): bool
+    {
+        $line = $message->channel_meta['connection_id'] ?? null;
+
+        return is_string($line) && is_string($message->external_message_id)
+            && app(EarlyDeletions::class)->apply($channelRefId, $externalChatId, $message->external_message_id, $line, $delete);
+    }
 
     public function handleWebhook(array $raw): NormalizedInbound
     {
@@ -170,6 +208,10 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
             return SendResult::failed(new AdapterError(DeliveryFailureReason::InvalidContent));
         }
 
+        if ($message->payload->media !== [] && $message->payload->body !== null && ! $this->captionFits($message->payload->body)) {
+            return SendResult::failed(new AdapterError(DeliveryFailureReason::InvalidContent));
+        }
+
         try {
             $token = ($this->tokenResolver)($context);
         } catch (Throwable) {
@@ -188,7 +230,13 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
         }
 
         try {
-            $result = $this->api->call($token, ...$this->sendCall($message));
+            $call = $this->sendCall($message);
+        } catch (Throwable) {
+            return SendResult::failed(new AdapterError(DeliveryFailureReason::FileUnavailable)); // Telegram was not asked
+        }
+
+        try {
+            $result = $this->api->call($token, ...$call);
 
             $externalId = $result['message_id'] ?? null;
 
@@ -208,10 +256,52 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
         }
     }
 
+    public function captionFits(string $caption): bool
+    {
+        // Counted as Telegram counts: an emoji is two.
+        return intdiv(strlen(mb_convert_encoding($caption, 'UTF-16LE', 'UTF-8')), 2) <= self::MAX_CAPTION;
+    }
+
+    public function maxFileBytes(): int
+    {
+        return self::MAX_FILE_BYTES;
+    }
+
+    /** The Bot API takes a few formats as photo, video and audio; everything else reaches the customer as a file. */
+    public function kindOfFile(string $mime, int $bytes, ?int $width, ?int $height): DeliverableKind
+    {
+        $photoFits = $width !== null && $height !== null && min($width, $height) > 0
+            && $width + $height <= 10_000 && max($width, $height) / min($width, $height) <= 20 && $bytes <= self::MAX_PHOTO_BYTES;
+
+        return match (true) {
+            in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true) && $photoFits => DeliverableKind::Photo,
+            $mime === 'video/mp4' => DeliverableKind::Video,
+            in_array($mime, ['audio/mpeg', 'audio/mp4'], true) => DeliverableKind::Audio,
+            default => DeliverableKind::Document,
+        };
+    }
+
+    public function revisableForSeconds(): int
+    {
+        return self::REVISABLE_SECONDS;
+    }
+
     /** FR-16. */
     public function splitText(string $text, string $language): array
     {
         return array_column(Outbound\MessageSplitter::split($text, $this->capabilities->maxText, $language), 'text');
+    }
+
+    /** Doc 09 FR-12 / FR-28. Resolved per call: the texts belong to the company of this job. */
+    public function handoffText(Conversation $conversation, string $language): ?string
+    {
+        return app(OperatorTexts::class)->handoff($conversation, $language);
+    }
+
+    /** Doc 12 FR-25. */
+    public function surveyPrompt(Conversation $conversation, string $token): ?array
+    {
+        return app(SurveyPrompt::class)->for($conversation, $token);
     }
 
     public function capabilities(): Capabilities
@@ -255,14 +345,20 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
         }
 
         try {
-            $this->api->call($token, 'editMessageText', [
+            // The text under a file is its caption, and Telegram changes it with another method.
+            [$method, $field] = $payload->media === [] ? ['editMessageText', 'text'] : ['editMessageCaption', 'caption'];
+            $this->api->call($token, $method, [
                 'chat_id' => $externalChatId,
                 'message_id' => (int) $externalMessageId,
-                'text' => (string) $payload->body,
+                $field => (string) $payload->body,
             ] + $this->connectionParams($channelMeta));
 
             return SendResult::sent($externalMessageId);
         } catch (TelegramApiError|TelegramTransportError $e) {
+            if ($e instanceof TelegramApiError && str_contains(strtolower($e->description), 'message is not modified')) {
+                return SendResult::sent($externalMessageId); // an earlier try did it, and its answer was lost
+            }
+
             return SendResult::failed(ErrorClassifier::classify($e));
         }
     }
@@ -297,6 +393,10 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
 
             return SendResult::sent($externalMessageId);
         } catch (TelegramApiError|TelegramTransportError $e) {
+            if ($e instanceof TelegramApiError && str_contains(strtolower($e->description), 'message to delete not found')) {
+                return SendResult::sent($externalMessageId); // it is gone already
+            }
+
             return SendResult::failed(ErrorClassifier::classify($e));
         }
     }
@@ -396,20 +496,87 @@ final class TelegramAdapter implements ChannelAdapter, SplitsLongText, SupportsD
         $params = ['chat_id' => $message->externalChatId] + $this->connectionParams($message->channelMeta);
 
         if ($message->payload->kind === DeliverableKind::Text) {
-            return ['sendMessage', $params + ['text' => (string) $message->payload->body]];
+            return ['sendMessage', $params + ['text' => (string) $message->payload->body] + $this->replyMarkup($message)];
         }
 
-        $method = match ($message->payload->kind) {
-            DeliverableKind::Photo => 'sendPhoto',
-            DeliverableKind::Voice => 'sendVoice',
-            DeliverableKind::Audio => 'sendAudio',
-            DeliverableKind::Video => 'sendVideo',
-            DeliverableKind::Document => 'sendDocument',
-            DeliverableKind::Sticker => 'sendSticker',
+        [$method, $field] = match ($message->payload->kind) {
+            DeliverableKind::Photo => ['sendPhoto', 'photo'],
+            DeliverableKind::Voice => ['sendVoice', 'voice'],
+            DeliverableKind::Audio => ['sendAudio', 'audio'],
+            DeliverableKind::Video => ['sendVideo', 'video'],
+            DeliverableKind::Document => ['sendDocument', 'document'],
+            DeliverableKind::Sticker => ['sendSticker', 'sticker'],
         };
 
-        // Media upload mechanics (multipart/signed fetch) land with step 7's
-        // outbound work; the method mapping is T-01's declared shape.
-        return [$method, $params + ['caption' => $message->payload->body]];
+        // T-07: the bytes are uploaded. No address of our store, signed or not, is given to Telegram.
+        $item = $message->payload->media[0];
+        $openFile = $this->openFile ?? throw new DomainException('this adapter was given no way to open a file.');
+        $params[$field] = new TelegramFile($openFile($item->storageKey), $item->fileName ?? basename($item->storageKey), $item->mime);
+
+        return [$method, $params + ($message->payload->body === null ? [] : ['caption' => $message->payload->body])];
+    }
+
+    /**
+     * What the customer can press (T-01: `supports_buttons: direct_only`). A message on behalf of a
+     * business account gets none: its choices already stand as numbers in the text (FR-27).
+     *
+     * @return array<string, mixed>
+     */
+    private function replyMarkup(OutboundMessage $message): array
+    {
+        if ($this->connectionParams($message->channelMeta) !== []) {
+            return [];
+        }
+
+        $botId = is_string($message->channelMeta['bot_id'] ?? null) ? $message->channelMeta['bot_id'] : $this->botKey;
+        $buttons = [];
+        foreach ($message->payload->buttons as $button) {
+            if (isset($button['url'])) {
+                $buttons[] = ['text' => $button['text'], 'url' => $button['url']];
+
+                continue;
+            }
+            $data = $this->dataOf($botId, $button['value']);
+            if ($data !== null) {
+                $buttons[] = ['text' => $button['text'], 'callback_data' => $data];
+            }
+        }
+
+        if ($buttons !== []) {
+            // Five scores fit in one row; a choice with words gets a row of its own.
+            $short = array_filter($buttons, static fn (array $button): bool => mb_strlen($button['text']) > 2) === [];
+
+            return ['reply_markup' => ['inline_keyboard' => $short ? [$buttons] : array_map(static fn (array $button): array => [$button], $buttons)]];
+        }
+
+        if ($message->payload->keyboard === []) {
+            return [];
+        }
+
+        return ['reply_markup' => [
+            'keyboard' => array_map(
+                static fn (array $row): array => array_map(static fn (string $label): array => ['text' => $label], $row),
+                $message->payload->keyboard,
+            ),
+            'resize_keyboard' => true,
+            'is_persistent' => true,
+        ]];
+    }
+
+    /**
+     * A survey button carries the survey's own token instead of a nonce: it stays valid for the
+     * survey's 72 hours and may be pressed again within the hour (Doc 12 FR-25, SEC-05, EC-11).
+     */
+    private function dataOf(string $botId, string $value): ?string
+    {
+        if (str_starts_with($value, SurveyPrompt::BUTTON)) {
+            $data = $value;
+        } elseif ($this->callbackData === null || str_contains($value, ':')) {
+            return null;
+        } else {
+            $data = ($this->callbackData)($botId, $value);
+        }
+
+        return strlen($data) <= self::CALLBACK_BYTES ? $data : null;
     }
 }

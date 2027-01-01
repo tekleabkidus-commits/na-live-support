@@ -20,7 +20,11 @@
 // shown-once set is a shown-once set however it was minted (SEC-03).
 import { onMounted, ref } from 'vue';
 import SegmentedCodeInput from '../../Components/Auth/SegmentedCodeInput.vue';
+import MyPicture from '../../Components/Branding/MyPicture.vue';
+import type { Texts } from '../../Components/Settings/screens';
 import SessionTimeoutSentinel from '../../Components/Auth/SessionTimeoutSentinel.vue';
+import PasswordCard from '../../Components/Security/PasswordCard.vue';
+import type { PasswordCardProps } from '../../Components/Security/password';
 
 interface SessionRow {
     digest: string;
@@ -97,7 +101,13 @@ interface SentinelProps {
     };
 }
 
-const props = defineProps<{ copy: Copy; twoFactorEnabled: boolean; sentinel: SentinelProps }>();
+const props = defineProps<{
+    copy: Copy;
+    picture: Texts;
+    twoFactorEnabled: boolean;
+    sentinel: SentinelProps;
+    password: PasswordCardProps;
+}>();
 
 const sessions = ref<SessionRow[]>([]);
 const loading = ref(true);
@@ -105,6 +115,13 @@ const loadFailed = ref(false);
 const confirmingDigest = ref<string | null>(null);
 const showRevokeOthersModal = ref(false);
 const busy = ref(false);
+// FR-15: until an expired password is changed, no other door answers, so nothing else is shown.
+const passwordExpired = ref(props.password.expired);
+
+function passwordChanged(): void {
+    passwordExpired.value = false;
+    void load(); // FR-14: the other sessions are gone from the list
+}
 
 function xsrfToken(): string {
     const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
@@ -349,38 +366,42 @@ async function copyAllCodes(): Promise<void> {
 }
 
 onMounted(() => {
-    void load();
+    if (!passwordExpired.value) void load();
 });
 </script>
 
 <template>
-    <main class="mx-auto min-h-screen max-w-4xl bg-slate-950 px-4 py-10 text-slate-100">
+    <main
+        class="mx-auto min-h-screen max-w-4xl bg-(--ds-page-bg) px-4 py-10 text-(--ds-text-primary)"
+    >
         <!-- Step 13: §8's timeout toast and EC-02's re-login modal ride every
              staff Inertia page; Doc 07's shell inherits this mount. -->
         <SessionTimeoutSentinel :email="props.sentinel.email" :copy="props.sentinel.copy" />
 
         <h1 class="text-2xl font-semibold">{{ props.copy.title }}</h1>
-        <p class="mt-1 text-sm text-slate-400">{{ props.copy.subtitle }}</p>
+        <p class="mt-1 text-sm text-(--ds-text-muted)">{{ props.copy.subtitle }}</p>
+
+        <MyPicture :copy="picture" />
 
         <p
-            v-if="loadFailed"
+            v-if="!passwordExpired && loadFailed"
             role="alert"
             data-testid="devices-load-failed"
-            class="mt-6 rounded border border-red-800 bg-red-950 p-3 text-sm text-red-200"
+            class="mt-6 rounded border border-(--ds-danger-border) bg-(--ds-danger-bg) p-3 text-sm text-(--ds-danger-text)"
         >
             {{ props.copy.loadFailed }}
         </p>
 
         <!-- §9: skeleton while the table loads — never a full-page blocker. -->
         <div
-            v-else-if="loading"
+            v-else-if="!passwordExpired && loading"
             class="mt-6 space-y-3"
             data-testid="devices-skeleton"
             aria-hidden="true"
         >
-            <div class="h-6 animate-pulse rounded bg-slate-800"></div>
-            <div class="h-6 animate-pulse rounded bg-slate-800"></div>
-            <div class="h-6 animate-pulse rounded bg-slate-800"></div>
+            <div class="h-6 animate-pulse rounded bg-(--ds-inset-bg)"></div>
+            <div class="h-6 animate-pulse rounded bg-(--ds-inset-bg)"></div>
+            <div class="h-6 animate-pulse rounded bg-(--ds-inset-bg)"></div>
         </div>
 
         <!-- §13 / WCAG 2.1.1: at narrow widths this wrapper scrolls, and when
@@ -388,7 +409,7 @@ onMounted(() => {
              (the revoke button is other-rows-only) — so the wrapper itself
              must be keyboard-focusable, with a name for what focus landed on. -->
         <div
-            v-else
+            v-else-if="!passwordExpired"
             class="mt-6 overflow-x-auto"
             role="region"
             tabindex="0"
@@ -396,7 +417,7 @@ onMounted(() => {
         >
             <table class="w-full text-start text-sm" data-testid="devices-table">
                 <thead>
-                    <tr class="border-b border-slate-800 text-start text-slate-400">
+                    <tr class="border-b border-(--ds-border) text-start text-(--ds-text-muted)">
                         <th class="py-2 pe-4 text-start font-medium">{{ props.copy.device }}</th>
                         <th class="py-2 pe-4 text-start font-medium">{{ props.copy.location }}</th>
                         <th class="py-2 pe-4 text-start font-medium">{{ props.copy.ip }}</th>
@@ -411,7 +432,7 @@ onMounted(() => {
                     <tr
                         v-for="row in sessions"
                         :key="row.digest"
-                        class="border-b border-slate-900"
+                        class="border-b border-(--ds-border)"
                         :data-testid="row.current ? 'device-row-current' : 'device-row'"
                     >
                         <td class="py-3 pe-4">
@@ -419,14 +440,18 @@ onMounted(() => {
                             <span
                                 v-if="row.current"
                                 data-testid="current-badge"
-                                class="ms-2 rounded bg-emerald-900 px-2 py-0.5 text-xs text-emerald-200"
+                                class="ms-2 rounded bg-(--ds-success-bg) px-2 py-0.5 text-xs text-(--ds-success-text)"
                             >
                                 {{ props.copy.currentBadge }}
                             </span>
                         </td>
                         <td class="py-3 pe-4">
                             <template v-if="row.location">{{ row.location }}</template>
-                            <span v-else data-testid="location-unavailable" class="text-slate-400">
+                            <span
+                                v-else
+                                data-testid="location-unavailable"
+                                class="text-(--ds-text-muted)"
+                            >
                                 {{ props.copy.locationUnavailable }}
                             </span>
                         </td>
@@ -442,8 +467,8 @@ onMounted(() => {
                                 class="min-h-11 rounded border px-3 py-1 text-xs"
                                 :class="
                                     confirmingDigest === row.digest
-                                        ? 'border-red-700 bg-red-900 text-red-100'
-                                        : 'border-slate-700 text-slate-300 hover:border-slate-500'
+                                        ? 'border-(--ds-danger-border) bg-(--ds-danger-bg) text-(--ds-danger-strong)'
+                                        : 'border-(--ds-border-strong) text-(--ds-text-secondary) hover:border-(--ds-text-muted)'
                                 "
                                 @click="revoke(row.digest)"
                             >
@@ -461,7 +486,7 @@ onMounted(() => {
             <p
                 v-if="sessions.length === 1 && sessions[0]?.current"
                 data-testid="devices-empty-state"
-                class="mt-4 text-sm text-slate-400"
+                class="mt-4 text-sm text-(--ds-text-muted)"
             >
                 {{ props.copy.onlyHere }}
             </p>
@@ -470,18 +495,25 @@ onMounted(() => {
                 v-if="sessions.length > 1"
                 type="button"
                 data-testid="revoke-others-button"
-                class="mt-6 min-h-11 rounded border border-red-800 px-4 py-2 text-sm text-red-200 hover:bg-red-950"
+                class="mt-6 min-h-11 rounded border border-(--ds-danger-border) px-4 py-2 text-sm text-(--ds-danger-text) hover:bg-(--ds-danger-bg)"
                 @click="showRevokeOthersModal = true"
             >
                 {{ props.copy.revokeOthers }}
             </button>
         </div>
 
+        <PasswordCard
+            v-bind="props.password"
+            :expired="passwordExpired"
+            @changed="passwordChanged"
+        />
+
         <!-- FR-06: the 2FA card. Off → the §8 wizard (scan → verify → codes,
              gate on the codes step) → on (disable / regenerate, code-proven;
              regenerate re-enters the codes step). -->
         <section
-            class="mt-10 rounded-lg border border-slate-800 bg-slate-900 p-6"
+            v-if="!passwordExpired"
+            class="mt-10 rounded-lg border border-(--ds-border) bg-(--ds-panel-bg) p-6"
             data-testid="two-factor-card"
         >
             <h2 class="text-lg font-semibold">
@@ -491,8 +523,8 @@ onMounted(() => {
                     class="ms-2 rounded px-2 py-0.5 text-xs"
                     :class="
                         twoFactorOn
-                            ? 'bg-emerald-900 text-emerald-200'
-                            : 'bg-slate-800 text-slate-400'
+                            ? 'bg-(--ds-success-bg) text-(--ds-success-text)'
+                            : 'bg-(--ds-inset-bg) text-(--ds-text-muted)'
                     "
                 >
                     {{ twoFactorOn ? props.copy.twoFactorOn : props.copy.twoFactorOff }}
@@ -504,7 +536,7 @@ onMounted(() => {
                 id="two-factor-error"
                 role="alert"
                 data-testid="two-factor-error"
-                class="mt-3 rounded border border-red-800 bg-red-950 p-2 text-sm text-red-200"
+                class="mt-3 rounded border border-(--ds-danger-border) bg-(--ds-danger-bg) p-2 text-sm text-(--ds-danger-text)"
             >
                 {{ twoFactorError }}
             </p>
@@ -514,7 +546,7 @@ onMounted(() => {
                 v-if="!twoFactorOn && wizardStep === null"
                 type="button"
                 data-testid="two-factor-enable"
-                class="mt-4 min-h-11 rounded border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:border-slate-500"
+                class="mt-4 min-h-11 rounded border border-(--ds-border-strong) px-4 py-2 text-sm text-(--ds-text-primary) hover:border-(--ds-text-muted)"
                 @click="beginEnrolment()"
             >
                 {{ props.copy.twoFactorEnable }}
@@ -536,7 +568,9 @@ onMounted(() => {
                     >
                         {{ props.copy.wizardScanTitle }}
                     </h3>
-                    <p class="mt-2 text-sm text-slate-400">{{ props.copy.twoFactorScan }}</p>
+                    <p class="mt-2 text-sm text-(--ds-text-muted)">
+                        {{ props.copy.twoFactorScan }}
+                    </p>
                     <!-- Server-rendered SVG from our own backend (bacon-qr-code), not
                          user-influenced markup. §13: the secret is exposed as
                          accessible TEXT beside the QR, not only as pixels. -->
@@ -546,17 +580,19 @@ onMounted(() => {
                         v-html="enrolment.qr_svg"
                     ></div>
                     <!-- eslint-enable vue/no-v-html -->
-                    <p class="mt-2 text-xs text-slate-400">
+                    <p class="mt-2 text-xs text-(--ds-text-muted)">
                         {{ props.copy.twoFactorManualSecret }}:
-                        <code class="font-mono text-slate-200" data-testid="manual-secret">{{
-                            enrolment.secret
-                        }}</code>
+                        <code
+                            class="font-mono text-(--ds-text-primary)"
+                            data-testid="manual-secret"
+                            >{{ enrolment.secret }}</code
+                        >
                     </p>
                     <div class="mt-2" aria-live="polite">
                         <button
                             type="button"
                             data-testid="copy-secret"
-                            class="min-h-11 rounded border border-slate-700 px-3 py-1 text-xs text-slate-300"
+                            class="min-h-11 rounded border border-(--ds-border-strong) px-3 py-1 text-xs text-(--ds-text-secondary)"
                             @click="copySecret()"
                         >
                             {{ copiedSecret ? props.copy.copied : props.copy.copySecret }}
@@ -565,7 +601,7 @@ onMounted(() => {
                     <button
                         type="button"
                         data-testid="wizard-scan-continue"
-                        class="mt-4 min-h-11 rounded bg-slate-100 px-4 py-2 text-sm font-medium text-slate-900"
+                        class="mt-4 min-h-11 rounded bg-(--ds-accent) px-4 py-2 text-sm font-medium text-(--ds-accent-contrast)"
                         @click="wizardStep = 'verify'"
                     >
                         {{ props.copy.wizardContinue }}
@@ -619,11 +655,11 @@ onMounted(() => {
                     >
                         {{ props.copy.wizardCodesTitle }}
                     </h3>
-                    <p class="mt-2 text-sm text-amber-300">
+                    <p class="mt-2 text-sm text-(--ds-warn-text)">
                         {{ props.copy.twoFactorCodesWarning }}
                     </p>
                     <div
-                        class="mt-3 grid grid-cols-2 gap-2 font-mono text-sm text-slate-200 sm:grid-cols-4"
+                        class="mt-3 grid grid-cols-2 gap-2 font-mono text-sm text-(--ds-text-primary) sm:grid-cols-4"
                         data-testid="recovery-codes"
                     >
                         <span v-for="recoveryCode in recoveryCodes" :key="recoveryCode">{{
@@ -634,7 +670,7 @@ onMounted(() => {
                         <button
                             type="button"
                             data-testid="download-codes"
-                            class="min-h-11 rounded border border-slate-700 px-3 py-1 text-xs text-slate-300"
+                            class="min-h-11 rounded border border-(--ds-border-strong) px-3 py-1 text-xs text-(--ds-text-secondary)"
                             @click="downloadCodes()"
                         >
                             {{ props.copy.twoFactorDownload }}
@@ -642,18 +678,20 @@ onMounted(() => {
                         <button
                             type="button"
                             data-testid="copy-all-codes"
-                            class="min-h-11 rounded border border-slate-700 px-3 py-1 text-xs text-slate-300"
+                            class="min-h-11 rounded border border-(--ds-border-strong) px-3 py-1 text-xs text-(--ds-text-secondary)"
                             @click="copyAllCodes()"
                         >
                             {{ copiedCodes ? props.copy.copied : props.copy.copyAllCodes }}
                         </button>
                     </div>
-                    <label class="mt-4 flex min-h-11 items-center gap-2 text-sm text-slate-300">
+                    <label
+                        class="mt-4 flex min-h-11 items-center gap-2 text-sm text-(--ds-text-secondary)"
+                    >
                         <input
                             v-model="codesSaved"
                             type="checkbox"
                             data-testid="codes-saved-checkbox"
-                            class="size-4 rounded border-slate-700 bg-slate-950"
+                            class="size-4 rounded border-(--ds-border-strong) bg-(--ds-page-bg)"
                         />
                         {{ props.copy.twoFactorCodesSaved }}
                     </label>
@@ -661,7 +699,7 @@ onMounted(() => {
                         type="button"
                         data-testid="wizard-finish"
                         :disabled="!codesSaved && !codesDownloaded"
-                        class="mt-4 min-h-11 rounded bg-slate-100 px-4 py-2 text-sm font-medium text-slate-900 disabled:opacity-50"
+                        class="mt-4 min-h-11 rounded bg-(--ds-accent) px-4 py-2 text-sm font-medium text-(--ds-accent-contrast) disabled:opacity-50"
                         @click="finishWizard()"
                     >
                         {{ props.copy.wizardDone }}
@@ -675,7 +713,7 @@ onMounted(() => {
                 class="mt-4"
                 data-testid="two-factor-manage"
             >
-                <label class="block text-sm text-slate-300" for="manage-code">
+                <label class="block text-sm text-(--ds-text-secondary)" for="manage-code">
                     {{ props.copy.twoFactorDisableCodeLabel }}
                 </label>
                 <input
@@ -684,13 +722,13 @@ onMounted(() => {
                     data-testid="two-factor-manage-code"
                     inputmode="numeric"
                     autocomplete="one-time-code"
-                    class="mt-1 block w-40 rounded border border-slate-700 bg-slate-950 px-3 py-2 font-mono"
+                    class="mt-1 block w-40 rounded border border-(--ds-border-strong) bg-(--ds-page-bg) px-3 py-2 font-mono"
                 />
                 <div class="mt-3 flex gap-3">
                     <button
                         type="button"
                         data-testid="two-factor-regenerate"
-                        class="min-h-11 rounded border border-slate-700 px-3 py-1 text-xs text-slate-300"
+                        class="min-h-11 rounded border border-(--ds-border-strong) px-3 py-1 text-xs text-(--ds-text-secondary)"
                         @click="regenerateCodes()"
                     >
                         {{ props.copy.twoFactorRegenerate }}
@@ -698,7 +736,7 @@ onMounted(() => {
                     <button
                         type="button"
                         data-testid="two-factor-disable"
-                        class="min-h-11 rounded border border-red-800 px-3 py-1 text-xs text-red-200"
+                        class="min-h-11 rounded border border-(--ds-danger-border) px-3 py-1 text-xs text-(--ds-danger-text)"
                         @click="disableTwoFactor()"
                     >
                         {{ props.copy.twoFactorDisable }}
@@ -716,14 +754,14 @@ onMounted(() => {
             <div
                 role="alertdialog"
                 aria-modal="true"
-                class="w-full max-w-md rounded-lg border border-slate-800 bg-slate-900 p-6"
+                class="w-full max-w-md rounded-lg border border-(--ds-border) bg-(--ds-panel-bg) p-6"
             >
                 <h2 class="text-lg font-semibold">{{ props.copy.revokeOthersTitle }}</h2>
-                <p class="mt-2 text-sm text-slate-400">{{ props.copy.revokeOthersBody }}</p>
+                <p class="mt-2 text-sm text-(--ds-text-muted)">{{ props.copy.revokeOthersBody }}</p>
                 <div class="mt-6 flex justify-end gap-3">
                     <button
                         type="button"
-                        class="min-h-11 rounded border border-slate-700 px-4 py-2 text-sm text-slate-300"
+                        class="min-h-11 rounded border border-(--ds-border-strong) px-4 py-2 text-sm text-(--ds-text-secondary)"
                         @click="showRevokeOthersModal = false"
                     >
                         {{ props.copy.cancel }}
@@ -732,7 +770,7 @@ onMounted(() => {
                         type="button"
                         :disabled="busy"
                         data-testid="revoke-others-confirm"
-                        class="min-h-11 rounded bg-red-800 px-4 py-2 text-sm text-red-50"
+                        class="min-h-11 rounded bg-(--ds-danger-text) px-4 py-2 text-sm text-(--ds-panel-bg)"
                         @click="revokeOthers()"
                     >
                         {{ props.copy.revokeOthers }}

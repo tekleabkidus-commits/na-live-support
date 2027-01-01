@@ -6,8 +6,12 @@ namespace App\Domain\Ai\Chatbot;
 
 use App\Domain\Ai\DecisionLog\DecisionRecord;
 use App\Domain\Ai\DecisionLog\DecisionWriter;
+use App\Domain\Ai\Media\AttachmentText;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Prompt\ImmutableLayer;
+use App\Domain\Conversations\Adapters\AdapterRegistry;
+use App\Domain\Conversations\Adapters\WordsHandoff;
+use App\Domain\Conversations\Inbound\CustomerBurst;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
 use App\Domain\Tickets\Creation\CreateFromHandoff;
 use App\Domain\Tickets\Creation\HandoffPacket;
@@ -41,12 +45,14 @@ final class HandoffDecision
         private readonly DecisionWriter $decisions,
         private readonly EventPublisher $events,
         private readonly \App\Domain\Ai\Honesty\FirstGreeting $greeting,
+        private readonly CustomerBurst $bursts,
     ) {}
 
     /**
      * @param  array<string, mixed>  $classification
      * @param  list<string>  $kbShown
      * @param  array<string, mixed>|null  $formData
+     * @param  string|null  $departmentId  a form names where its tickets go (Doc 12 FR-20), and may name a priority
      * @return array{ticket_id: string, decision_id: string}
      */
     public function handoff(
@@ -59,15 +65,18 @@ final class HandoffDecision
         array $kbShown = [],
         ?array $formData = null,
         bool $sendTemplate = true,
+        ?string $departmentId = null,
+        ?string $priority = null,
     ): array {
         if (! in_array($reason, ActionSchema::HANDOFF_REASONS, true)) {
             $reason = 'low_confidence';
         }
 
         $summary = $this->summary($conversation, $language, $reason);
+        $attachments = array_merge(...array_map(AttachmentText::forPacket(...), $this->bursts->messages($messageId)));
         $confidence = is_numeric($classification['confidence'] ?? null) ? max(0.0, min(1.0, (float) $classification['confidence'])) : 0.5;
 
-        return DB::transaction(function () use ($reason, $triggerDecisionId, $conversation, $messageId, $language, $classification, $kbShown, $formData, $sendTemplate, $summary, $confidence): array {
+        return DB::transaction(function () use ($reason, $triggerDecisionId, $conversation, $messageId, $language, $classification, $kbShown, $formData, $sendTemplate, $summary, $confidence, $attachments, $departmentId, $priority): array {
             $ticket = $this->handoff->create($conversation, new HandoffPacket(
                 summary: $summary,
                 intent: is_string($classification['intent'] ?? null) ? $classification['intent'] : 'other',
@@ -75,18 +84,19 @@ final class HandoffDecision
                 language: $language,
                 sentiment: (string) (is_numeric($classification['sentiment'] ?? null) ? (int) $classification['sentiment'] : 0),
                 urgency: (string) (is_numeric($classification['urgency'] ?? null) ? (int) $classification['urgency'] : 1),
-                suggestedDepartment: null,
-                suggestedPriority: (is_numeric($classification['urgency'] ?? null) ? (int) $classification['urgency'] : 1) >= 3 ? 'high' : 'normal',
+                suggestedDepartment: $departmentId,
+                suggestedPriority: $priority ?? ((is_numeric($classification['urgency'] ?? null) ? (int) $classification['urgency'] : 1) >= 3 ? 'high' : 'normal'),
                 suggestedReasons: [$reason],
                 kbShown: $kbShown,
                 transcriptAnchor: ['from_message_id' => $messageId, 'to_message_id' => $messageId],
                 formData: $formData,
+                schemaVersion: $attachments === [] ? 1 : 2,
+                attachments: $attachments,
             ), 'handoff:'.$triggerDecisionId);
 
             if ($sendTemplate) {
-                $template = __('ai.handoff.template', ['queue_wait' => app(\App\Domain\Routing\Estimator\QueueWaitVariable::class)->forConversation($conversation->identifier(), $language)], $language);   // P-C4 (S11 step 8): [D11]'s live band phrase joins the template — bands only, never a count (SEC-05)
                 // FR-19a: even a handoff-first conversation hears the disclosure.
-                $this->outbound->compose($conversation, 'ai', null, 'text', $this->greeting->prefixIfFirst($conversation->identifier(), $language, is_string($template) ? $template : (string) __('ai.handoff.template', [], 'en')), 'handoff:'.$triggerDecisionId);
+                $this->outbound->compose($conversation, 'ai', null, 'text', $this->greeting->prefixIfFirst($conversation->identifier(), $language, $this->wording($conversation, $language)), 'handoff:'.$triggerDecisionId);
             }
 
             $decisionId = (string) new UuidV7;
@@ -124,6 +134,21 @@ final class HandoffDecision
         });
     }
 
+    /**
+     * What the customer reads when a person takes over: the operator's words for this endpoint where
+     * there are any (Doc 05 FR-28, ADR 0082), else the platform's, with [D11]'s live band phrase —
+     * bands only, never a count (SEC-05, P-C4).
+     */
+    public function wording(Conversation $conversation, string $language): string
+    {
+        $adapter = app(AdapterRegistry::class)->adapter($conversation->channel);
+        $own = $adapter instanceof WordsHandoff ? $adapter->handoffText($conversation, $language) : null;
+
+        return $own ?? (string) __('ai.handoff.template', [
+            'queue_wait' => app(\App\Domain\Routing\Estimator\QueueWaitVariable::class)->forConversation($conversation->identifier(), $language),
+        ], $language);
+    }
+
     private function summary(Conversation $conversation, string $language, string $reason): string
     {
         $recent = DB::table('messages')
@@ -131,14 +156,15 @@ final class HandoffDecision
             ->where('kind', '!=', 'note')
             ->orderByDesc('created_at')
             ->limit(8)
-            ->pluck('body')
-            ->filter(static fn (mixed $body): bool => is_string($body) && trim($body) !== '')
+            ->get(['body', 'media', 'author_type', 'deleted_at'])
+            ->map(AttachmentText::of(...))
+            ->filter(static fn (string $said): bool => $said !== '')
             ->reverse()
             ->implode("\n");
 
         try {
             $result = $this->orchestrator->execute('summarize_thread', [
-                ['role' => 'system', 'content' => 'Summarize this customer-support conversation for the human agent taking over in exactly 3 sentences: what the customer wants, what has happened so far, what remains open. Never state account or transaction facts as facts. Plain prose, no lists.'],
+                ['role' => 'system', 'content' => 'Summarize this customer-support conversation for the human agent taking over in exactly 3 sentences: what the customer wants, what has happened so far, what remains open. Never state account or transaction facts as facts: what stands on a receipt is the customer\'s claim, not verified. Plain prose, no lists.'],
                 ['role' => 'user', 'content' => $recent],
             ]);
             $summary = trim((string) $result['response']->content);

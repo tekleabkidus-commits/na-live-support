@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Conversations\Inbound;
 
 use App\Domain\Conversations\Adapters\NormalizedInbound;
+use App\Domain\Conversations\Identity\CustomerResolver;
 use App\Domain\Conversations\Storage\ConversationRepository;
 use App\Domain\Conversations\Storage\MessageRepository;
 use App\Domain\Customers\Identity\ChannelIdentityMap;
@@ -52,6 +53,7 @@ final class InboundPersister
         private readonly AuditLogger $audit,
         private readonly CustomerMessageHooks $customerMessageHooks,
         private readonly ConnectionLines $lines,
+        private readonly CustomerResolver $identity,
     ) {}
 
     /** FR-21: the message this inbound edits — looked for in its own conversation only. */
@@ -89,7 +91,7 @@ final class InboundPersister
                 $channelRefId,
                 $inbound->externalChatId,
                 function () use ($channel, $inbound, &$customerId): string {
-                    return $customerId = $this->liveProfile($customerId, $channel, $inbound->customer()->externalUserId);
+                    return $customerId = $this->liveProfile($customerId, $channel, $inbound);
                 },
             );
 
@@ -147,7 +149,7 @@ final class InboundPersister
             // The conversation row is locked (touchCustomerActivity), and the event is not out yet:
             // its consumers read what the channel's hook wrote.
             if ($author === null) {
-                $this->customerMessageHooks->run($channel, $conversation, $inbound);
+                $this->customerMessageHooks->run($channel, $conversation, $inbound, $message);
             }
 
             $this->events->publish('message.received', [
@@ -169,15 +171,20 @@ final class InboundPersister
      * of this profile and lets other messages pass; each step reads the rows as they are after the wait. A
      * broken chain ends at the last profile reached: a message is never refused.
      */
-    private function liveProfile(string $customerId, string $channel, string $externalUserId): string
+    private function liveProfile(string $customerId, string $channel, NormalizedInbound $inbound): string
     {
         $seen = [];
         $owner = $customerId;
         while (! isset($seen[$customerId]) && count($seen) < self::MERGES) {
             $seen[$customerId] = true;
-            $mergedInto = DB::table('customers')->where('id', $customerId)->sharedLock()->value('merged_into_id');
+            $profile = DB::table('customers')->where('id', $customerId)->sharedLock()->first(['merged_into_id', 'erased_at']);
+            if (isset($profile->erased_at)) {
+                // Doc 17 FR-15: erased while this message was on its way. Whoever writes now is a new person to us.
+                return $this->identity->resolve($channel, $inbound->customer());
+            }
+            $mergedInto = $profile?->merged_into_id;
             $ownerNow = DB::table('customer_identities')
-                ->where('type', ChannelIdentityMap::typeFor($channel))->where('value', $externalUserId)->value('customer_id');
+                ->where('type', ChannelIdentityMap::typeFor($channel))->where('value', $inbound->customer()->externalUserId)->value('customer_id');
             if (is_string($ownerNow) && $ownerNow !== $owner) {
                 $customerId = $owner = $ownerNow;
             } elseif (is_string($mergedInto)) {

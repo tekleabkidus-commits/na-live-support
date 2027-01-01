@@ -5,16 +5,23 @@ declare(strict_types=1);
 namespace App\Domain\Conversations\Outbound;
 
 use App\Domain\Conversations\Adapters\AdapterRegistry;
+use App\Domain\Conversations\Adapters\CarriesFiles;
+use App\Domain\Conversations\Adapters\DeliverableKind;
 use App\Domain\Conversations\Adapters\SplitsLongText;
+use App\Domain\Conversations\Files\FileGone;
+use App\Domain\Conversations\Files\ReplyFiles;
 use App\Domain\Conversations\Messages\LanguageDetector;
 use App\Domain\Conversations\Storage\MessageRepository;
 use App\Jobs\Conversations\EnqueueOutboundLane;
+use App\Jobs\Conversations\GenerateThumbnails;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Models\MessageUpload;
 use App\Support\Events\EventPublisher;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use LogicException;
 
 /**
  * FR-12: every compose source — agent (Doc 07), AI (Doc 09), automation
@@ -53,6 +60,7 @@ final class ComposeOutbound
         private readonly AdapterRegistry $registry,
         private readonly \App\Domain\Customers\Blocking\CustomerSendGuard $customerGuard,
         private readonly OutboundLanes $lanes,
+        private readonly ReplyFiles $files,
     ) {}
 
     /**
@@ -82,7 +90,14 @@ final class ComposeOutbound
      * compose(), and whether THIS call created the message: a repeat under a known key
      * answers the original with created=false and writes, publishes and pushes nothing.
      *
+     * With `$fileIds` (Doc 07 FR-18, ADR 0083) one send is several messages, one for each file, written in one
+     * transaction and pushed onto the lane together. The text goes under the first file when it fits there,
+     * else in front of the files as a message of its own.
+     *
      * @param  array<string, mixed>  $channelMeta
+     * @param  list<string>  $fileIds  the sender's own files that wait in this chat (ReplyFiles)
+     *
+     * @throws FileGone
      */
     public function composeOnce(
         Conversation $conversation,
@@ -92,6 +107,7 @@ final class ComposeOutbound
         ?string $body,
         ?string $idempotencyKey = null,
         array $channelMeta = [],
+        array $fileIds = [],
     ): ComposeResult {
         if ($kind === 'note') {
             throw new DomainException('notes are not deliverable and never compose as outbound (SEC-07/BR-01) — use the notes path.');
@@ -121,7 +137,7 @@ final class ComposeOutbound
             throw new DomainException('blank_variable: the body carries unresolved variable pills — resolve or remove them before sending (Doc 12 T-06/BR-04).');
         }
 
-        $parts = DB::transaction(function () use ($conversation, $authorType, $authorId, $kind, $body, $idempotencyKey, $channelMeta): array|Message {
+        $parts = DB::transaction(function () use ($conversation, $authorType, $authorId, $kind, $body, $idempotencyKey, $channelMeta, $fileIds): array|Message {
             if ($idempotencyKey !== null) {
                 // T-03: lock, THEN look, THEN write — one session at a time per key.
                 $this->messages->lockIdempotencyKey($conversation, $idempotencyKey);
@@ -132,24 +148,24 @@ final class ComposeOutbound
                 }
             }
 
-            $texts = $this->texts($conversation, $kind, $body);
-            foreach ($texts as $text) {
-                // The table counts BYTES (messages_body_size_check). Said here, as a refusal
-                // the caller can answer — never a failed insert it would take for a server error.
-                if ($text !== null && strlen($text) > MessageRepository::MAX_BODY_BYTES) {
-                    throw new BodyTooLong('body_too_long: one message holds at most '.MessageRepository::MAX_BODY_BYTES.' bytes.');
-                }
-            }
-            $total = count($texts);
-            $splitId = $total > 1 ? (string) Str::uuid7() : null;
+            $rows = $this->rows($conversation, $kind, $body, $this->files->take($conversation, $authorId, $fileIds));
+            $sendId = $fileIds !== [] && count($rows) > 1 ? (string) Str::uuid7() : null;
             $parts = [];
 
-            foreach ($texts as $i => $text) {
+            foreach ($rows as $i => $row) {
+                // The table counts BYTES (messages_body_size_check). Said here, as a refusal
+                // the caller can answer — never a failed insert it would take for a server error.
+                if ($row['text'] !== null && strlen($row['text']) > MessageRepository::MAX_BODY_BYTES) {
+                    throw new BodyTooLong('body_too_long: one message holds at most '.MessageRepository::MAX_BODY_BYTES.' bytes.');
+                }
+
                 $part = $this->messages->persistOutbound(
-                    $conversation, $authorType, $authorId, $kind, $text,
+                    $conversation, $authorType, $authorId, $row['kind'], $row['text'],
                     // Each part is its own send, so each needs its own key at the channel.
                     $i === 0 || $idempotencyKey === null ? $idempotencyKey : hash('sha256', $idempotencyKey.'#'.($i + 1)),
-                    ($i === 0 ? $channelMeta : []) + ($splitId === null ? [] : ['split' => ['id' => $splitId, 'index' => $i + 1, 'total' => $total]]),
+                    ($i === 0 ? $channelMeta : []) + $row['meta']
+                        + ($sendId === null ? [] : ['send' => ['id' => $sendId, 'index' => $i + 1, 'total' => count($rows)]]),
+                    $row['file'],
                 );
 
                 $this->events->publish('message.queued', [
@@ -157,6 +173,10 @@ final class ComposeOutbound
                     'message_id' => $part->identifier(),
                     'conversation_id' => $conversation->identifier(),
                 ]);
+
+                if ($part->kind === DeliverableKind::Photo->value) {
+                    GenerateThumbnails::dispatch($part->identifier(), 0)->onQueue('media');
+                }
 
                 $parts[] = $part;
             }
@@ -183,28 +203,36 @@ final class ComposeOutbound
     }
 
     /**
-     * Is `$body` the text this stored send carries? A key belongs to one exact text, so a
-     * door that sees a known key with another text must not answer "sent". Exact for a
+     * Is this the text, and are these the files, that the stored send carries? A key belongs to one exact
+     * reply, so a door that sees a known key with something else must not answer "sent". Exact for a
      * long text that left as several parts. A part that was edited or deleted since no
      * longer holds the original text: then the question cannot be answered, and is not asked.
+     *
+     * @param  list<string>  $fileIds
      */
-    public function carriesText(Conversation $conversation, Message $stored, string $body): bool
+    public function carriesText(Conversation $conversation, Message $stored, string $body, array $fileIds = []): bool
     {
-        $parts = $this->messages->splitParts($stored);
+        $texts = [];
+        $files = [];
 
-        foreach ($parts as $part) {
+        foreach ($this->messages->sendParts($stored) as $part) {
             if ($part->getAttribute('edited_at') !== null || $part->getAttribute('deleted_at') !== null) {
                 return true;
             }
+            if ($part->body !== null) {
+                $texts[] = $part->body;
+            }
+            $media = $part->getAttribute('media'); // null on a row that was only just written
+            array_push($files, ...(is_array($media) ? array_column($media, 'upload_id') : []));
         }
 
-        return array_map(static fn (Message $part): ?string => $part->body, $parts)
-            === $this->texts($conversation, (string) $stored->kind, $body);
+        return $files === $fileIds
+            && ($texts === [$body] || $texts === ($body === '' ? [] : $this->texts($conversation, 'text', $body)));
     }
 
     /**
      * A repeated Send for a reply that is still `queued` and in NO lane puts that same row
-     * back (with the later parts of its split text that still wait). The lane is a list on
+     * back (with the later parts of the same send that still wait). The lane is a list on
      * the queue cache; when the cache lost it — or the queue was down right after the commit,
      * and the caller was told "server error" — the row waited for ever and pressing Send
      * again did nothing. No new row, no new key, no event: T-03 holds, and the lane worker
@@ -224,7 +252,7 @@ final class ComposeOutbound
         $inLane = $this->lanes->entries($conversation->identifier());
         $missing = [];
 
-        foreach ($this->messages->splitParts($original) as $part) {
+        foreach ($this->messages->sendParts($original) as $part) {
             if ($part->delivery_state === DeliveryState::Queued->value && ! in_array($part->identifier(), $inLane, true)) {
                 $missing[] = $part->identifier();
             }
@@ -235,7 +263,7 @@ final class ComposeOutbound
         }
 
         // Part 1 still waits in the lane and only later parts are gone: each goes back to
-        // its own place, so no other reply ends up between the parts of one text.
+        // its own place, so no other reply ends up between the parts of one send.
         if ($missing[0] !== $original->identifier()) {
             foreach ($missing as $partId) {
                 $this->lanes->putInOrder($conversation->identifier(), $partId);
@@ -248,6 +276,39 @@ final class ComposeOutbound
             ->onQueue($this->registry->outboundFamily($conversation->channel));
 
         return true;
+    }
+
+    /**
+     * The messages of one send, in sending order.
+     *
+     * @param  list<MessageUpload>  $files
+     * @return non-empty-list<array{kind: string, text: string|null, meta: array<string, mixed>, file: MessageUpload|null}>
+     */
+    private function rows(Conversation $conversation, string $kind, ?string $body, array $files): array
+    {
+        $under = $files !== [] && $body !== null && $body !== '' && $this->captionFits($conversation, $body) ? $body : null;
+        $texts = $under !== null || ($files !== [] && ($body ?? '') === '') ? [] : $this->texts($conversation, $kind, $body);
+        $splitId = count($texts) > 1 ? (string) Str::uuid7() : null;
+        $rows = [];
+
+        foreach ($texts as $i => $text) {
+            $split = $splitId === null ? [] : ['split' => ['id' => $splitId, 'index' => $i + 1, 'total' => count($texts)]];
+            $rows[] = ['kind' => $kind, 'text' => $text, 'meta' => $split, 'file' => null];
+        }
+        foreach ($files as $i => $file) {
+            $rows[] = ['kind' => $file->kind, 'text' => $i === 0 ? $under : null, 'meta' => [], 'file' => $file];
+        }
+
+        return $rows === [] ? throw new LogicException('a send without text and without files.') : $rows;
+    }
+
+    private function captionFits(Conversation $conversation, string $body): bool
+    {
+        $adapter = $this->registry->adapter($conversation->channel);
+
+        return $adapter instanceof CarriesFiles
+            ? $adapter->captionFits($body)
+            : mb_strlen($body) <= $adapter->capabilities()->maxText;
     }
 
     /**

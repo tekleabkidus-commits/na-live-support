@@ -17,6 +17,11 @@ export default defineConfig({
     workers: 1,
     forbidOnly: !!process.env.CI,
 
+    // For a whole test, not for one look (that stays 5 s). Some tests ask axe about one page in two
+    // themes and two widths; on a busy runner each answer alone takes seconds, and 30 s ended one of
+    // them in the middle of its last question.
+    timeout: 90_000,
+
     // Retries exist to CAPTURE flakes (trace-on-first-retry), not to absorb
     // them: in S17 a real WCAG violation passed on retry and CI stayed green
     // for a whole session. failOnFlakyTests keeps the trace from the retry

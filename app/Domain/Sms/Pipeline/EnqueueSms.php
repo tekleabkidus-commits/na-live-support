@@ -12,6 +12,7 @@ use App\Domain\Sms\Rendering\TemplateRenderer;
 use App\Domain\Sms\Templates\TemplateReader;
 use App\Jobs\Sms\SendSmsJob;
 use App\Models\SmsMessage;
+use App\Support\Settings\SettingsRepository;
 use App\Support\Timers\DueSet;
 use Illuminate\Support\Facades\DB;
 
@@ -27,14 +28,16 @@ use Illuminate\Support\Facades\DB;
  *  Skip    → row `skipped{reason}` + `sms.skipped` — the timeline's honesty.
  *  No phone → NO row (`phone` is NOT NULL by physics); the reason returns.
  *
- * Dispatch is the house's plain dispatch (queue `after_commit` is false
- * repo-wide; correctness rides the outbox, and a job that lands before its
- * row commits simply finds no `queued` row and returns — idempotent on state).
+ * The job is pushed after the commit (C-06: `after_commit` of the redis
+ * connection), so it always finds its row.
  */
 final class EnqueueSms
 {
     /** Held rows re-check the hold every this-many seconds until released or swept. */
     public const HOLD_RECHECK_SECONDS = 60;
+
+    /** On the row's guard_log: a person released it, so quiet hours do not hold it again (FR-16, §8). */
+    public const RELEASED_BY_STAFF = 'released_by_staff';
 
     public function __construct(
         private readonly LiveFacts $facts,
@@ -44,6 +47,7 @@ final class EnqueueSms
         private readonly TemplateReader $templates,
         private readonly TemplateRenderer $renderer,
         private readonly Segmenter $segmenter,
+        private readonly SettingsRepository $settings,
     ) {}
 
     /** @param  ?string  $causationId  the consumed event that caused this send (C-09's idempotency trace for consumers) */
@@ -59,7 +63,7 @@ final class EnqueueSms
         }
 
         $decision = $this->guard->evaluate($this->facts->input($request, $phone));
-        $language = $this->facts->customerLanguage($request->customerId) ?? 'en';
+        $language = $request->language ?? $this->facts->customerLanguage($request->customerId) ?? $this->templates->chain(null)[0]; // C-08
 
         $row = new SmsMessage;
         $row->fill([
@@ -98,12 +102,22 @@ final class EnqueueSms
     private function queued(SmsMessage $row, ?string $causationId): EnqueueResult
     {
         $this->lifecycle->publish('sms.queued', $row, causationId: $causationId);
-        SendSmsJob::dispatch($row->identifier(), $row->lane);
-        // A-65: the 24 h queued-TTL candidate (EC-12's ladder half; the step-7 sweep re-verifies)
-        $ttlHours = app(\App\Support\Settings\SettingsRepository::class)->get('sms.queued_ttl_hours');
-        $this->timers->schedule('sms_queued_ttl', DueSet::member($row->tenant_id, $row->identifier()), (int) ((microtime(true) + (is_int($ttlHours) ? $ttlHours : 24) * 3600) * 1_000_000));
+        $this->handToLane($row);
 
         return EnqueueResult::queued($row->identifier());
+    }
+
+    /**
+     * Every `queued` row goes to its lane through here: the job, and beside it the end of the waiting time (A-65,
+     * EC-12), so that a row whose job is lost ends as `failed`, never as `queued` for ever.
+     */
+    public function handToLane(SmsMessage $row, int $delaySeconds = 0): void
+    {
+        $ttlHours = $this->settings->get('sms.queued_ttl_hours');
+        $until = time() + $delaySeconds + (is_int($ttlHours) ? $ttlHours : 24) * 3600;
+
+        SendSmsJob::dispatch($row->identifier(), $row->lane, $until)->delay($delaySeconds);
+        $this->timers->schedule('sms_queued_ttl', DueSet::member($row->tenant_id, $row->identifier()), $until * 1_000_000);
     }
 
     private function held(SmsMessage $row, string $reason, ?string $causationId = null): EnqueueResult

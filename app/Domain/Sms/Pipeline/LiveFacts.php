@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Sms\Pipeline;
 
 use App\Domain\Automation\Suppression\MarketingSuppression;
+use App\Domain\Foundation\Tenancy\OutboundGate;
 use App\Domain\Sms\Catalog\SendableEvent;
 use App\Domain\Sms\Gateways\GatewayAvailability;
 use App\Domain\Sms\Guards\CustomerFacts;
@@ -37,6 +38,7 @@ final class LiveFacts
         private readonly GatewayAvailability $gateways,
         private readonly OptOutRegistry $optouts,
         private readonly QuietHoursWindow $quietHours,
+        private readonly OutboundGate $outbound,
     ) {}
 
     /** The customer's phone identity (type=phone, E.164), or null (no identity = nothing to send to). */
@@ -62,8 +64,11 @@ final class LiveFacts
         return is_string($language) && $language !== '' ? $language : null;
     }
 
-    /** @param  ?string  $excludeSmsMessageId  the row being SENT — its own enqueue is never its duplicate */
-    public function input(SendRequest $request, ?string $phone, ?string $excludeSmsMessageId = null): GuardInput
+    /**
+     * @param  ?string  $excludeSmsMessageId  the row being SENT — its own enqueue is never its duplicate
+     * @param  bool  $releasedByStaff  a person let it out of the quiet hours; nothing else gives way
+     */
+    public function input(SendRequest $request, ?string $phone, ?string $excludeSmsMessageId = null, bool $releasedByStaff = false): GuardInput
     {
         $now = $this->dbNow();
 
@@ -75,7 +80,7 @@ final class LiveFacts
             $now,
             $this->lastSameSendAt($request, $phone, $excludeSmsMessageId),
             $this->duplicateWindowMinutes(),
-            $this->quietHours->inQuietHours($now), // FR-16 live (step 9): the tenant-timezone window, or the calendar's closed hours
+            ! $releasedByStaff && $this->quietHours->inQuietHours($now), // FR-16 live (step 9): the tenant-timezone window, or the calendar's closed hours
         );
     }
 
@@ -119,7 +124,8 @@ final class LiveFacts
     {
         return new ModuleFacts(
             Feature::active('sms.enabled'),
-            (bool) $this->settings->get('sms.hold_all_sends'),
+            $this->settings->get('sms.hold_all_sends') === true || $this->settings->get('messaging.hold_all_sends') === true
+                || ! $this->outbound->isOpen(), // the last: Doc 01 FR-05
             $this->gateways->exists(),
         );
     }
@@ -127,7 +133,7 @@ final class LiveFacts
     /** EC-10's window is DB-time on the row's own index (tenant, event, ticket_id, phone, queued_at). */
     private function lastSameSendAt(SendRequest $request, ?string $phone, ?string $excludeSmsMessageId = null): ?\DateTimeImmutable
     {
-        if ($phone === null) {
+        if ($phone === null || $request->isNoticeToStaff()) {
             return null;
         }
         $last = DB::table('sms_messages')

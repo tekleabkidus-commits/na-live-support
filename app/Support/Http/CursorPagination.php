@@ -99,13 +99,30 @@ final class CursorPagination
      */
     public function paginate(Builder $query, string $column = 'id'): CursorPage
     {
+        return $this->window($query, $column, newestFirst: false);
+    }
+
+    /**
+     * The same page over the same column from the newest row to the oldest.
+     *
+     * @param  string  $column  a UUIDv7 (or otherwise monotonic) column
+     * @return CursorPage<stdClass>
+     */
+    public function paginateNewestFirst(Builder $query, string $column = 'id'): CursorPage
+    {
+        return $this->window($query, $column, newestFirst: true);
+    }
+
+    /** @return CursorPage<stdClass> */
+    private function window(Builder $query, string $column, bool $newestFirst): CursorPage
+    {
         if ($this->afterId !== null && str_contains($this->afterId, '|')) {
             throw new InvalidPaginationRequest('The cursor does not belong to this collection.');
         }
 
         $rows = $query
-            ->when($this->afterId !== null, fn (Builder $q): Builder => $q->where($column, '>', $this->afterId))
-            ->orderBy($column)
+            ->when($this->afterId !== null, fn (Builder $q): Builder => $q->where($column, $newestFirst ? '<' : '>', $this->afterId))
+            ->orderBy($column, $newestFirst ? 'desc' : 'asc')
             ->limit($this->limit + 1)
             ->get();
 

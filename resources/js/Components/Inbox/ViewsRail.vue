@@ -9,7 +9,10 @@
 // the Doc 11 SEAM fixture only — membership/config stay Doc 11's.
 // §13: every count carries an accessible label ("My Open, 12 tickets").
 import { computed, ref } from 'vue';
+import { useReportNav } from '../Reports/shell/nav';
 
+// Doc 15 §8: the way into the reports, for people who may open them; also in the phone's Views sheet.
+const reports = useReportNav();
 const props = defineProps<{
     views: { key: string; hash: string; count: number }[];
     savedViews: { id: string; name: string; own: boolean; shared: boolean }[];
@@ -434,5 +437,18 @@ function onDrop(section: string, token: string): void {
                 {{ t.views.new_saved_view }}
             </button>
         </template>
+        <a
+            v-if="reports"
+            :href="reports.entry.href"
+            data-testid="rail-reports"
+            class="mt-auto flex items-center gap-2 rounded-md px-2 py-2 text-sm"
+            :class="collapsed ? 'justify-center' : 'mx-2'"
+            :style="{ color: 'var(--ds-text-primary)' }"
+            :aria-label="collapsed ? reports.entry.label : undefined"
+            :title="collapsed ? reports.entry.label : undefined"
+        >
+            <span aria-hidden="true" :style="{ color: 'var(--ds-text-muted)' }">▤</span>
+            <span v-if="!collapsed">{{ reports.entry.label }}</span>
+        </a>
     </nav>
 </template>

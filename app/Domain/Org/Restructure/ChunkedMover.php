@@ -54,9 +54,10 @@ final class ChunkedMover
      *                                         in it go to THIS queue (the wizard-validated replacement) and nowhere else
      * @param  ?string  $deletedDepartmentId  the delete-department wizard names its department: a ticket of it that lies in an
      *                                        is_rg queue of ANOTHER department keeps that queue and gets only the new department
+     * @param  array<string, string>  $perQueue  the queues whose tickets go somewhere of their own (B5-J18); the others go to `$targetQueueId`
      * @return array{moved: int, chunks: int}
      */
-    public function move(string $wizard, string $targetId, \Illuminate\Database\Query\Builder $tickets, string $targetQueueId, User $actor, string $requiredPermission, ?callable $betweenChunks = null, ?string $rgReplacementQueueId = null, ?string $deletedDepartmentId = null): array
+    public function move(string $wizard, string $targetId, \Illuminate\Database\Query\Builder $tickets, string $targetQueueId, User $actor, string $requiredPermission, ?callable $betweenChunks = null, ?string $rgReplacementQueueId = null, ?string $deletedDepartmentId = null, array $perQueue = []): array
     {
         /** @var object{id: string, department_id: string}|null $target */
         $target = DB::table('queues')->where('id', $targetQueueId)->whereNull('deleted_at')->where('is_active', true)->first(['id', 'department_id']);
@@ -68,6 +69,15 @@ final class ChunkedMover
         $replacement = $rgReplacementQueueId === null ? null : DB::table('queues')->where('id', $rgReplacementQueueId)->whereNull('deleted_at')->where('is_active', true)->first(['id', 'department_id']);
         if ($rgReplacementQueueId !== null && $replacement === null) {
             throw new RestructureRefused('target_queue_invalid', 'the replacement queue must be live and active');
+        }
+        $own = [];
+        foreach ($perQueue as $fromQueueId => $toQueueId) {
+            /** @var object{id: string, department_id: string}|null $to */
+            $to = DB::table('queues')->where('id', $toQueueId)->whereNull('deleted_at')->where('is_active', true)->first(['id', 'department_id']);
+            if ($to === null) {
+                throw new RestructureRefused('target_queue_invalid', 'the target queue must be live and active');
+            }
+            $own[$fromQueueId] = $to;
         }
         $total = (clone $tickets)->count();
         $chunkTotal = max(1, (int) ceil($total / self::CHUNK));
@@ -90,7 +100,7 @@ final class ChunkedMover
 
                 break;
             }
-            $movedInChunk = DB::transaction(function () use ($ids, $ordinaryTarget, $replacement, $actor, $deletedDepartmentId): int {
+            $movedInChunk = DB::transaction(function () use ($ids, $ordinaryTarget, $own, $replacement, $actor, $deletedDepartmentId): int {
                 $n = 0;
                 foreach ($ids as $id) {
                     $ticket = Ticket::query()->find($id);
@@ -115,7 +125,7 @@ final class ChunkedMover
                     }
                     // N-11: a ticket that lies in the deleted is_rg queue goes to the replacement is_rg queue — the one system case the guard allows.
                     $special = $replacement !== null && $inRgQueue;
-                    $target = $special ? $replacement : $ordinaryTarget;
+                    $target = $special ? $replacement : ($own[$from ?? ''] ?? $ordinaryTarget);
                     $move = $special ? Move::QueueReplacement : Move::Restructure;
                     // A ticket of ANOTHER department that lies in the deleted is_rg queue keeps its department: only its queue is replaced.
                     $takesDepartment = $deletedDepartmentId === null || $ticket->department_id === $deletedDepartmentId;

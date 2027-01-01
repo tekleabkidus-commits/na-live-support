@@ -7,6 +7,7 @@ namespace App\Domain\Kb\Translation;
 use App\Domain\Ai\KillSwitch\KillSwitches;
 use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Kb\Articles\ArticleWriter;
+use App\Domain\Translations\Languages;
 use App\Jobs\Kb\KbTranslateVariantJob;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -15,7 +16,7 @@ use InvalidArgumentException;
 
 /**
  * Doc 10 §14 / FR-06 "Translate variant" / BR-02 (S10 step 8) — one-click "AI-translate all":
- * for every ACTIVE platform language (Doc 01 FR-10: `ref_languages`, not deprecated — tenants
+ * for every language the company works in (Doc 16 FR-07 — tenants
  * select from reference data, never define it; no per-tenant active-language set exists in
  * Doc 01's schema, so the reference set IS the active set until Doc 16 says otherwise — filed
  * as interpretation A-47) that the article has NO variant in yet, this door creates a DRAFT
@@ -51,7 +52,7 @@ final class TranslateAll
         /** @var list<string> $existing */
         $existing = DB::table('kb_article_variants')->where('article_id', $articleId)->pluck('language')->all();
         /** @var list<string> $targets */
-        $targets = DB::table('ref_languages')->whereNull('deprecated_at')->whereNotIn('code', $existing)->orderBy('code')->pluck('code')->all();
+        $targets = array_values(array_diff(app(Languages::class)->enabled(), $existing));
 
         $queued = DB::transaction(function () use ($articleId, $actorId, $source, $targets): array {
             $queued = [];

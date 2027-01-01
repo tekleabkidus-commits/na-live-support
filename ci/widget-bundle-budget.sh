@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # widget-bundle-budget gate (Doc 13 NFR-01 / R-05 / AC-09's CI half; ADR 0020).
 #
-# The loader ≤ 5 KB gzipped, the core panel bundle ≤ 50 KB gzipped, and the Help
-# and forms chunks are LAZY (separate files the core never imports statically) —
+# The loader ≤ 5 KB gzipped, the core panel bundle ≤ 50 KB gzipped, and the Help,
+# forms and voice recorder chunks are LAZY (separate files the core never imports statically) —
 # read from the widget's OWN Vite manifest (public/w/.vite/manifest.json), never from
 # a hand-kept number. Sizes are measured with gzip -9 on the emitted files, the
 # same bytes the CDN would serve. A budget miss is a red build (R-05: bundle
@@ -50,7 +50,7 @@ printf '  core    %6d B gz (budget %d)\n' "$CORE_GZ" "$CORE_BUDGET"
 [ "$LAUNCHER_GZ" -le "$LAUNCHER_BUDGET" ] || { echo "  launcher document over its own 2 KB budget" >&2; FAIL=1; }
 [ "$CORE_GZ" -le "$CORE_BUDGET" ] || { echo "  core over budget" >&2; FAIL=1; }
 
-# Lazy chunks: Help and forms must be DYNAMIC imports of the core — read from the
+# Lazy chunks: Help, forms and the voice recorder must be DYNAMIC imports of the core — read from the
 # manifest's own `dynamicImports` (present) and `imports` (absent) lists, never a grep.
 lazy_check() { # $1 = manifest key suffix (the chunk's src path), $2 = label
   node -e '
@@ -63,7 +63,7 @@ lazy_check() { # $1 = manifest key suffix (the chunk's src path), $2 = label
     console.log(m[key].file);
   ' "$MANIFEST" "$1"
 }
-for pair in "src/panel/tabs/Help.tsx:help" "src/panel/forms/FormRenderer.tsx:forms"; do
+for pair in "src/panel/tabs/Help.tsx:help" "src/panel/forms/FormRenderer.tsx:forms" "src/panel/components/VoiceRecorder.tsx:voice"; do
   suffix="${pair%%:*}"; label="${pair##*:}"
   if f=$(lazy_check "$suffix"); then
     printf '  lazy    %-6s %6d B gz (dynamic import of the core)\n' "$label" "$(gz "$ROOT/public/w/$f")"
@@ -73,4 +73,4 @@ for pair in "src/panel/tabs/Help.tsx:help" "src/panel/forms/FormRenderer.tsx:for
 done
 
 if [ "$FAIL" -ne 0 ]; then echo "widget-bundle-budget: FAIL (Doc 13 NFR-01)" >&2; exit 1; fi
-echo "widget-bundle-budget: PASS (loader ${LOADER_GZ} B, core ${CORE_GZ} B gz; help/forms lazy)"
+echo "widget-bundle-budget: PASS (loader ${LOADER_GZ} B, core ${CORE_GZ} B gz; help/forms/voice lazy)"

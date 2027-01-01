@@ -9,10 +9,10 @@ use App\Domain\Inbox\Realtime\ViewDeltaPusher;
 use App\Domain\Inbox\Views\SavedViewFilters;
 use App\Domain\Inbox\Views\SavedViews;
 use App\Domain\Inbox\Views\ViewVariants;
+use App\Domain\Notifications\NotificationGate;
 use App\Domain\Routing\Rescue\RescueFlags;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * The list-projector (Doc 07 T-01, R-01's "hardest engineering in the
@@ -59,6 +59,7 @@ final class ListProjector
         private readonly \App\Support\Rbac\CapabilityMapProvider $verdicts,
         private readonly FailedReplies $failedReplies,
         private readonly RescueFlags $rescueFlags,
+        private readonly NotificationGate $gate,
     ) {}
 
     /**
@@ -125,6 +126,18 @@ final class ListProjector
             foreach (array_unique([...$marked, ...$this->failedReplies->ticketsIn($conversationId)]) as $ticketId) {
                 $this->recomputeTicket($ticketId);
             }
+
+            return;
+        }
+
+        // Doc 04 FR-21/FR-22, BR-03: every row of the chat shows its last message, and search holds the words.
+        if (in_array($name, ['message.edited', 'message.deleted'], true)) {
+            foreach (DB::table('ticket_list_items')->where('conversation_id', self::str($payload, 'conversation_id'))->pluck('ticket_id')->all() as $ticketId) {
+                if (is_string($ticketId)) {
+                    $this->recomputeTicket($ticketId);
+                }
+            }
+            dispatch(new \App\Jobs\Inbox\RefreshMessageDocument($event->tenant_id, self::str($payload, 'message_id')));
 
             return;
         }
@@ -450,9 +463,10 @@ final class ListProjector
             'message.failed' => ($f = $this->failedReplyOf($payload)) !== null && $f['bell_to'] !== null
                 ? [[$f['bell_to'], 'notify.inbox.reply_failed', $f['ticket_id'], []]]
                 : [],
-            // Window closing → the open ticket's assignee (Doc 05 FR-22;
-            // the per-category opt-in layer is Doc 16's surface).
-            'telegram.window.closing' => ($t = $this->windowClosingTarget($payload)) !== null
+            // Window closing → the open ticket's assignee (Doc 05 FR-22: an OPTIONAL notification, and
+            // telegram.window.closing_notify is the option; the per-category opt-in layer is Doc 16's surface).
+            'telegram.window.closing' => app(\App\Support\Settings\SettingsRepository::class)->get('telegram.window.closing_notify') !== false
+                && ($t = $this->windowClosingTarget($payload)) !== null
                 ? [[$t['user_id'], 'notify.inbox.window_closing', $t['ticket_id'], ['expires_at' => self::strOr($payload, 'expires_at')]]]
                 : [],
             // Doc 05 FR-09/SEC-04: a support account stopped working → the people who manage bots.
@@ -509,15 +523,8 @@ final class ListProjector
         };
 
         foreach ($rows as [$userId, $category, $ticketId, $extra]) {
-            DB::table('inbox_notifications')->insertOrIgnore([
-                'id' => (string) Str::uuid7(),
-                'tenant_id' => self::str($payload, 'tenant_id'),
-                'user_id' => $userId,
-                'category' => $category,
-                'ticket_id' => $ticketId !== null && $ticketId !== '' ? $ticketId : null,
-                'conversation_id' => ($c = self::strOr($payload, 'conversation_id')) !== '' ? $c : null,
-                'payload' => json_encode(['event_id' => $eventId] + $extra, JSON_THROW_ON_ERROR),
-            ]);
+            // Doc 16 T-05: what the person, their role and the company decided is asked in one place.
+            $this->gate->tell($category, $userId, $eventId, $extra, $ticketId !== null && $ticketId !== '' ? $ticketId : null, ($c = self::strOr($payload, 'conversation_id')) !== '' ? $c : null);
         }
     }
 
@@ -677,16 +684,9 @@ final class ListProjector
             return; // a mention in a conversation with no ticket has no list row to join
         }
 
-        // C-09 as physics: the event-dedupe index makes the second delivery a no-op.
-        DB::table('inbox_notifications')->insertOrIgnore([
-            'id' => (string) Str::uuid7(),
-            'tenant_id' => self::str($payload, 'tenant_id'),
-            'user_id' => self::str($payload, 'mentioned_user_id'),
-            'category' => 'notify.inbox.mention',
-            'ticket_id' => $ticketId,
-            'conversation_id' => self::str($payload, 'conversation_id'),
-            'payload' => json_encode(['event_id' => $eventId], JSON_THROW_ON_ERROR),
-        ]);
+        // C-09 as physics: the event-dedupe index makes the second delivery a no-op. The gate always stores this row,
+        // because the view "mentions" is made of it; whether the bell shows it is the person's choice (Doc 16 FR-09).
+        $this->gate->tell('notify.inbox.mention', self::str($payload, 'mentioned_user_id'), $eventId, [], $ticketId, self::str($payload, 'conversation_id'));
 
         /** @var object{created_at: string}|null $rowStamp */
         $rowStamp = DB::table('inbox_notifications')

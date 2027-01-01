@@ -6,6 +6,7 @@ namespace App\Domain\Customers\Merge;
 
 use App\Domain\Customers\Rg\RgFlagService;
 use App\Domain\Customers\Rollups\CustomerRollups;
+use App\Domain\Privacy\Erasure\ErasureRequests;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
@@ -117,6 +118,10 @@ final class UnmergeCustomer
         // profile that no longer stands on its own (D10's words).
         if (DB::table('customers')->where('id', $snapshot->survivor_id)->value('merged_into_id') !== null) {
             throw new InvalidArgumentException('undo runs outermost-first — separate the outer merge before this one (EC-04)');
+        }
+
+        if (ErasureRequests::stateOf($snapshot->survivor_id) !== null || ErasureRequests::stateOf($snapshot->merged_id) !== null) {
+            throw new InvalidArgumentException('the data of this customer is being erased, so the merge cannot be undone (Doc 17 EC-10)');
         }
 
         // ONE restoration machinery (the snapshot lists are the single

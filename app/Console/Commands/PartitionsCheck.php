@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Domain\Audit\Retention\AuditPartitions;
 use App\Domain\Conversations\Storage\MessagePartitions;
 use App\Support\Events\EventPartitions;
 use Carbon\CarbonImmutable;
@@ -35,7 +36,7 @@ final class PartitionsCheck extends Command
 
     protected $description = 'Assert future events + messages partitions exist and the DEFAULT partitions are empty (Doc 01 EC-10, Doc 04 FS-04)';
 
-    public function handle(EventPartitions $eventPartitions, MessagePartitions $messagePartitions): int
+    public function handle(EventPartitions $eventPartitions, MessagePartitions $messagePartitions, AuditPartitions $auditPartitions): int
     {
         $today = CarbonImmutable::now('UTC');
         $failures = [];
@@ -50,6 +51,12 @@ final class PartitionsCheck extends Command
                 'covered' => $messagePartitions->futureMonthsCovered($today),
                 'ahead' => MessagePartitions::MONTHS_AHEAD,
                 'strays' => $messagePartitions->defaultPartitionRows(),
+            ],
+            // Doc 17 FS-05. One month of slack, so that the monthly run can be a few days late.
+            'audit' => [
+                'covered' => $auditPartitions->futureMonthsCovered($today),
+                'ahead' => AuditPartitions::MONTHS_AHEAD - 1,
+                'strays' => $auditPartitions->defaultPartitionRows(),
             ],
         ];
 
@@ -87,9 +94,10 @@ final class PartitionsCheck extends Command
         }
 
         $this->info(sprintf(
-            'partitions:check: PASS (events %d, messages %d future month(s) covered; both DEFAULT partitions empty).',
+            'partitions:check: PASS (events %d, messages %d, audit %d future month(s) covered; all DEFAULT partitions empty).',
             $surfaces['events']['covered'],
             $surfaces['messages']['covered'],
+            $surfaces['audit']['covered'],
         ));
 
         return self::SUCCESS;

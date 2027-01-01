@@ -40,11 +40,14 @@ final class KbInsertLinkController extends Controller
         if ($link === null) {
             return new JsonResponse(['text' => '📄 '.$articleId, 'recorded' => false]); // a legacy ref — insert the bare ref, no event to mint
         }
+        if ($link['customer_url'] === null) {
+            return ProblemDetails::response(ErrorCode::ValidationFailed, 422, (string) __('kb.link_staff_only')); // Doc 10 FR-10
+        }
         DB::transaction(fn () => $this->events->publish('kb.article.inserted_by_agent', [
             'tenant_id' => $this->context->tenantId(), 'article_id' => $articleId, 'version_id' => $link['version_id'],
             'conversation_id' => $conversationId, 'agent_id' => $user->identifier(),
         ]));
 
-        return new JsonResponse(['text' => '📄 '.$link['title'].' '.$link['url'], 'recorded' => true]);
+        return new JsonResponse(['text' => '📄 '.$link['title'].' '.$link['customer_url'], 'recorded' => true]);
     }
 }

@@ -28,13 +28,17 @@ final class PageCapabilities
         'Admin/Rbac/PendingGrants' => [
             'admin.roles.view', 'admin.roles.manage', 'admin.overrides.manage',
         ],
-        // ADR 0022: the Staff screen — disabling a person has its own key (Doc 03 §4.1).
+        // ADR 0022: the Staff screen — disabling a person (Doc 03 §4.1) and clearing their
+        // two-step sign-in (Doc 02 FR-08) each have their own key.
         'Admin/Staff/Staff' => [
-            'admin.users.manage', 'admin.users.disable',
+            'admin.users.manage', 'admin.users.disable', 'admin.2fa.reset',
         ],
         // Doc 05 FR-01…FR-10: the bot registry and the confirm gate, and the tabs between them.
         'Admin/Telegram/Bots' => ['telegram.bots.view', 'telegram.bots.manage', 'telegram.connections.manage'],
         'Admin/Telegram/Connections' => ['telegram.bots.view', 'telegram.connections.manage'],
+        // Doc 05 FR-21/FR-22: the window is a setting (Doc 16's own key). FR-30: the tools of the health page write.
+        'Admin/Telegram/WindowSettings' => ['settings.edit', 'telegram.bots.manage'],
+        'Admin/Telegram/Health' => ['telegram.bots.manage'],
         // Doc 04 FS-05 (R-17 class-2 fill): the re-drive button renders only
         // for holders of the key that gates the re-drive route (A-6).
         // Doc 11 §8 (S11 step 12): Backoffice → Organization — the keys its controls render against.
@@ -49,6 +53,7 @@ final class PageCapabilities
         'Workflow/Hub' => ['automation.rules.view', 'sla.policies.view', 'forms.view', 'fields.manage', 'macros.personal.manage', 'settings.view'],
         'Workflow/Rules' => ['automation.rules.view', 'automation.rules.edit', 'automation.rules.activate'],
         'Workflow/RuleEditor' => ['automation.rules.view', 'automation.rules.edit', 'automation.rules.activate'],
+        'Workflow/Webhooks' => ['automation.rules.view', 'settings.edit'],
         'Workflow/Sla' => ['sla.policies.view', 'sla.policies.edit'],
         'Workflow/Hours' => ['sla.policies.view', 'sla.policies.edit'],
         'Workflow/Macros' => ['macros.personal.manage', 'macros.shared.manage'],
@@ -61,11 +66,39 @@ final class PageCapabilities
         'Admin/Widgets/Editor' => ['webchat.widgets.view', 'webchat.widgets.configure'],
         // Doc 14 (S14 step 13): the SMS pages — each page's buttons gate on the STOP-A keys it carries.
         'Admin/Sms/Templates' => ['sms.templates.view', 'sms.templates.create', 'sms.templates.edit', 'sms.templates.delete'],
-        'Admin/Sms/Gateways' => ['sms.gateways.view', 'sms.gateways.manage', 'reports.view'],
+        'Admin/Sms/Gateways' => ['sms.gateways.view', 'sms.gateways.manage', 'reports.view', 'settings.edit'],
         'Admin/Sms/Queue' => ['sms.send'],
         'Admin/Sms/OptOuts' => ['sms.optout.manage', 'customers.export'],
         'Admin/Sms/Broadcasts' => ['sms.send', 'sms.templates.view', 'sms.gateways.manage'],
         'Admin/Sms/Settings' => ['settings.view', 'settings.edit'],
+        // Doc 15: the report area. `reports.view` opens it; these switch single controls on.
+        'Reports/Home' => ['reports.dashboards.create', 'reports.export', 'reports.schedule', 'reports.supervisor.live'],
+        'Reports/Family' => ['reports.dashboards.create', 'reports.export', 'reports.schedule', 'reports.supervisor.live', 'reports.agents.individual', 'ai.providers.manage', 'sms.gateways.view'],
+        'Reports/Dashboards' => ['reports.dashboards.create', 'reports.dashboards.share', 'reports.supervisor.live'],
+        'Reports/Dashboard' => ['reports.dashboards.create', 'reports.dashboards.share', 'reports.export', 'reports.agents.individual', 'reports.supervisor.live'],
+        'Reports/Live' => ['reports.agents.individual', 'supervision.monitor', 'supervision.reassign', 'supervision.agent_status.force', 'supervision.broadcast', 'org.queues.pull_in', 'org.queues.manage', 'tickets.view', 'tickets.note', 'tickets.assign', 'reports.dashboards.create'],
+        'Reports/Exports' => ['reports.export', 'reports.schedule'],
+        'Reports/Schedules' => ['reports.export', 'reports.dashboards.create'],
+        // Doc 16 §8: the settings Backoffice. Reading is `settings.view`; every control asks for its own key.
+        'Admin/Settings/Group' => ['settings.view', 'settings.edit', 'admin.roles.manage'],
+        'Admin/Settings/Languages' => ['settings.view', 'settings.edit', 'languages.manage'],
+        'Admin/Settings/Texts' => ['settings.view', 'languages.manage'],
+        'Admin/Settings/Branding' => ['settings.view', 'branding.edit'],
+        'Admin/Settings/Notifications' => ['settings.view'],
+        'Admin/Settings/NotificationRoles' => ['settings.view', 'settings.edit'],
+        'Admin/Settings/Transfer' => ['settings.view', 'settings.edit', 'branding.edit'],
+        'Admin/Settings/Flags' => ['settings.view', 'features.toggle', 'admin.roles.view'],
+        'Admin/Settings/Stops' => ['features.toggle', 'ai.killswitch', 'settings.edit'],
+        // Doc 17: the audit log's pages.
+        'Admin/Audit/Log' => ['audit.export'],
+        'Admin/Audit/Investigations' => ['audit.export'],
+        'Admin/Audit/Holds' => ['audit.export'],
+        'Admin/Audit/Exports' => ['audit.export'],
+        'Admin/Audit/Integrity' => ['audit.export'],
+        // Doc 17: a customer's data, taken out or erased.
+        'Admin/Privacy/Erasures' => ['customers.delete', 'customers.export', 'audit.view'],
+        'Admin/Privacy/Erasure' => ['customers.delete', 'customers.export', 'audit.view'],
+        'Admin/Privacy/Exports' => ['customers.delete', 'customers.export'],
         'Conversations/DeadLetters' => [
             'tickets.reply',
         ],

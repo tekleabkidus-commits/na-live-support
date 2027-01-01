@@ -56,7 +56,8 @@ final class VariableResolver
             $value = $this->valueFor($name, $ticket, $customer, $custom, $agentId, $language);
             $variables[$name] = $value;
             if ($value !== null) {
-                $text = (string) preg_replace('/\{\{\s*'.preg_quote($name, '/').'\s*\}\}/i', $value, $text);
+                // A callback: the value goes in as it is (a customer may be called "$1").
+                $text = (string) preg_replace_callback('/\{\{\s*'.preg_quote($name, '/').'\s*\}\}/i', static fn (): string => $value, $text);
             }
         }
         // (array keys: a purely-numeric name would come back int — restring them)

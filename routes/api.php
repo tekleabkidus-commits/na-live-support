@@ -183,9 +183,26 @@ Route::group([], function (): void {
             Route::post('admin/telegram/bots/{botId}/re-register', [App\Http\Controllers\Telegram\BotAdminController::class, 'reRegister'])
                 ->middleware(['permission:telegram.bots.manage', 'audit:telegram.bot_webhook_reregistered'])
                 ->name('telegram.bots.re_register');
+            Route::put('admin/telegram/bots/{botId}/mode', [App\Http\Controllers\Telegram\BotAdminController::class, 'changeMethod'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.bot_mode_changed'])
+                ->name('telegram.bots.mode');
             Route::delete('admin/telegram/bots/{botId}', [App\Http\Controllers\Telegram\BotAdminController::class, 'destroy'])
                 ->middleware(['permission:telegram.bots.manage', 'audit:telegram.bot_archived'])
                 ->name('telegram.bots.archive');
+
+            // Doc 05 FR-27/FR-28: the menu designer and the bot's messages (B6-S04, B6-S05).
+            Route::put('admin/telegram/bots/{botId}/menu/draft', [App\Http\Controllers\Telegram\MenuAdminController::class, 'saveDraft'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.menu_draft_saved'])
+                ->name('telegram.menu.draft');
+            Route::post('admin/telegram/bots/{botId}/menu/publish', [App\Http\Controllers\Telegram\MenuAdminController::class, 'publish'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.menu_published'])
+                ->name('telegram.menu.publish');
+            Route::post('admin/telegram/bots/{botId}/menu/restore', [App\Http\Controllers\Telegram\MenuAdminController::class, 'restore'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.menu_restored'])
+                ->name('telegram.menu.restore');
+            Route::post('admin/telegram/bots/{botId}/templates', [App\Http\Controllers\Telegram\TemplateAdminController::class, 'publish'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.templates_published'])
+                ->name('telegram.templates.publish');
 
             // Doc 05 FR-07/SEC-04/EC-01: connection confirm/reject
             // (telegram.connections.manage; B6-S02's server side).
@@ -196,10 +213,9 @@ Route::group([], function (): void {
                 ->middleware(['permission:telegram.connections.manage', 'audit:telegram.connection_rejected'])
                 ->name('telegram.connections.reject');
 
-            // FR-08: the admin reset — permission DECLARED from Doc 03's
-            // catalog (admin.2fa.reset, high risk), enforced when its resolver
-            // lands.
+            // FR-08: an admin clears a colleague's two-step sign-in (the Staff screen).
             Route::delete('admin/users/{userId}/two-factor', [TwoFactorAdminResetController::class, 'destroy'])
+                ->whereUuid('userId')
                 ->middleware(['permission:admin.2fa.reset', 'audit:auth.2fa.reset_by_admin'])
                 ->name('auth.2fa.admin_reset');
 
@@ -294,13 +310,13 @@ Route::group([], function (): void {
             //    the controller; AC-04's single-source law binds preview and
             //    execute to UnlinkMoveSet.
             Route::post('customers/{customerId}/identities', [App\Http\Controllers\Customers\IdentityController::class, 'link'])
-                ->middleware(['permission:customers.identity.link', 'audit:customer.identity.linked'])
+                ->middleware(['permission:customers.identity.link', 'audit:customer.identity.linked', 'customer.present'])
                 ->name('customers.identities.link');
             Route::get('customers/{customerId}/identities/{identityId}/unlink-preview', [App\Http\Controllers\Customers\IdentityController::class, 'unlinkPreview'])
                 ->middleware('permission:customers.identity.unlink')
                 ->name('customers.identities.unlink_preview');
             Route::post('customers/{customerId}/identities/{identityId}/unlink', [App\Http\Controllers\Customers\IdentityController::class, 'unlink'])
-                ->middleware(['permission:customers.identity.unlink', 'audit:customer.identity.unlinked'])
+                ->middleware(['permission:customers.identity.unlink', 'audit:customer.identity.unlinked', 'customer.present'])
                 ->name('customers.identities.unlink');
 
             // ── Doc 08 FR-20/T-04 (S08 step 8): the customer search door —
@@ -340,13 +356,13 @@ Route::group([], function (): void {
             Route::get('customers/{customerId}/panel/files/{messageId}/url', [App\Http\Controllers\Customers\PanelController::class, 'fileUrl'])
                 ->middleware('permission:customers.view')->name('customers.panel.file_url');
             Route::patch('customers/{customerId}/profile', [App\Http\Controllers\Customers\ProfileController::class, 'update'])
-                ->middleware(['permission:customers.edit', 'audit:customer.updated'])->name('customers.profile.update');
+                ->middleware(['permission:customers.edit', 'audit:customer.updated', 'customer.present'])->name('customers.profile.update');
             Route::post('customers/{customerId}/profile/apply-detected', [App\Http\Controllers\Customers\ProfileController::class, 'applyDetected'])
-                ->middleware(['permission:customers.edit', 'audit:customer.updated'])->name('customers.profile.apply_detected');
+                ->middleware(['permission:customers.edit', 'audit:customer.updated', 'customer.present'])->name('customers.profile.apply_detected');
             Route::post('customers/{customerId}/notes', [App\Http\Controllers\Customers\NotesController::class, 'add'])
-                ->middleware(['permission:customers.notes.add', 'audit:customer.note.added'])->name('customers.notes.add');
+                ->middleware(['permission:customers.notes.add', 'audit:customer.note.added', 'customer.present'])->name('customers.notes.add');
             Route::post('customers/{customerId}/export', [App\Http\Controllers\Customers\ExportController::class, 'request'])
-                ->middleware(['permission:customers.export', 'audit:customer.export_requested'])->name('customers.export.request');
+                ->middleware(['permission:customers.export', 'audit:customer.export_requested', 'customer.present'])->name('customers.export.request');
             Route::get('customers/{customerId}/export/{exportId}', [App\Http\Controllers\Customers\ExportController::class, 'url'])
                 ->middleware('permission:customers.export')->name('customers.export.url');
             Route::post('customers/{customerId}/erasure', [App\Http\Controllers\Customers\ExportController::class, 'initiateErasure'])
@@ -362,7 +378,7 @@ Route::group([], function (): void {
             Route::get('customers/tab-badge', [App\Http\Controllers\Customers\TabBadgeController::class, 'show'])
                 ->middleware('permission:customers.view')->name('customers.tab_badge');
             Route::patch('customers/{customerId}/fields', [App\Http\Controllers\Customers\FieldsController::class, 'update'])
-                ->middleware(['permission:customers.edit', 'audit:customer.fields_changed'])->name('customers.fields.update');
+                ->middleware(['permission:customers.edit', 'audit:customer.fields_changed', 'customer.present'])->name('customers.fields.update');
 
             // ── Doc 08 FR-11/12/13, FR-14/15, FR-18 (S08 step 11): the merge
             //    flow's FIRST HUMAN REACH (every guard falsified first —
@@ -371,21 +387,21 @@ Route::group([], function (): void {
             Route::post('customers/{customerId}/merge-preview', [App\Http\Controllers\Customers\MergeController::class, 'preview'])
                 ->middleware('permission:customers.merge')->name('customers.merge.preview');
             Route::post('customers/{customerId}/merge', [App\Http\Controllers\Customers\MergeController::class, 'merge'])
-                ->middleware(['permission:customers.merge', 'audit:customer.merged'])->name('customers.merge.execute');
+                ->middleware(['permission:customers.merge', 'audit:customer.merged', 'customer.present'])->name('customers.merge.execute');
             Route::get('customers/{customerId}/unmerge/{snapshotId}', [App\Http\Controllers\Customers\MergeController::class, 'unmergePreview'])
                 ->middleware('permission:customers.merge')->name('customers.unmerge.preview');
             Route::post('customers/{customerId}/unmerge/{snapshotId}', [App\Http\Controllers\Customers\MergeController::class, 'unmerge'])
-                ->middleware(['permission:customers.merge', 'audit:customer.unmerged'])->name('customers.unmerge.execute');
+                ->middleware(['permission:customers.merge', 'audit:customer.unmerged', 'customer.present'])->name('customers.unmerge.execute');
             Route::get('customers/{customerId}/rg-flag', [App\Http\Controllers\Customers\RgController::class, 'show'])
                 ->middleware('permission:customers.rg_flag.view')->name('customers.rg.show');
             Route::post('customers/{customerId}/rg-flag', [App\Http\Controllers\Customers\RgController::class, 'set'])
-                ->middleware(['permission:customers.rg_flag.set', 'audit:customer.rg_flag.set'])->name('customers.rg.set');
+                ->middleware(['permission:customers.rg_flag.set', 'audit:customer.rg_flag.set', 'customer.present'])->name('customers.rg.set');
             Route::post('customers/{customerId}/rg-flag/clear', [App\Http\Controllers\Customers\RgController::class, 'clear'])
-                ->middleware(['permission:customers.rg_flag.set', 'audit:customer.rg_flag.cleared'])->name('customers.rg.clear');
+                ->middleware(['permission:customers.rg_flag.set', 'audit:customer.rg_flag.cleared', 'customer.present'])->name('customers.rg.clear');
             Route::post('customers/{customerId}/block', [App\Http\Controllers\Customers\BlockController::class, 'block'])
-                ->middleware(['permission:customers.block', 'audit:customer.blocked'])->name('customers.block');
+                ->middleware(['permission:customers.block', 'audit:customer.blocked', 'customer.present'])->name('customers.block');
             Route::post('customers/{customerId}/unblock', [App\Http\Controllers\Customers\BlockController::class, 'unblock'])
-                ->middleware(['permission:customers.block', 'audit:customer.unblocked'])->name('customers.unblock');
+                ->middleware(['permission:customers.block', 'audit:customer.unblocked', 'customer.present'])->name('customers.unblock');
 
             // ── Doc 08 FR-20 (S08 step 12): the directory table door — the
             //    ONE scope brain; G03's rg-filter absence is query-level.
@@ -411,15 +427,17 @@ Route::group([], function (): void {
      | integrations stop sending). Permission enforcement is per-route via
      | `permission:<key>`, whose token branch is the T-05 intersection.
      |
-     | PROBE-ONLY IN PRODUCTION (step-9 ruling Q-A): no document makes any
-     | product API token-accessible yet, so the only real route is the context
-     | probe. Docs 04/06 mount the first real endpoints on THIS stack; AC-05's
-     | permission-gated routes mount on it in tests today.
+     | Step-9 ruling Q-A kept it probe-only until a document makes a product API
+     | token-accessible. Doc 15 FR-18 is the first: GET v1/reports/{key}, a read.
+     | AC-05's permission-gated routes still mount on it in tests.
      */
     Route::middleware(['tenant.bearer', 'auth:api', 'tenant.state:outbound'])
         ->prefix('v1')
         ->group(function (): void {
             Route::get('token/context', [IngressProbeController::class, 'show'])->name('auth.token.context');
+            // Doc 15 FR-18: one number of the dictionary by its key. The first product door on this stack.
+            Route::get('reports/{key}', [App\Http\Controllers\Reports\ReportApiController::class, 'show'])
+                ->middleware(['permission:reports.view', App\Http\Middleware\RefuseUnreadableText::class])->name('reports.api.show');
         });
 
     /*
@@ -572,6 +590,7 @@ Route::group([], function (): void {
                         ->name('widget.messages.index');
                     // Doc 13 SEC-06 (S13 step 12): the visitor's OWN transcript, text download; notes structurally absent; rate-limited per visitor.
                     Route::get('transcript', [App\Http\Controllers\Widget\WidgetTranscriptController::class, 'show'])->name('widget.transcript');
+                    Route::post('transcript', [App\Http\Controllers\Widget\WidgetTranscriptController::class, 'email'])->middleware('audit:conversation.transcript_emailed')->name('widget.transcript.email'); // Doc 16 T-02: the same, by email
                     Route::post('messages', [App\Http\Controllers\Widget\WidgetMessagesController::class, 'store'])
                         ->middleware(App\Http\Middleware\ThrottleVisitorToken::class.':messages')
                         ->name('widget.messages.store');

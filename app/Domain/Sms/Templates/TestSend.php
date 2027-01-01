@@ -8,6 +8,8 @@ use App\Domain\Sms\Catalog\Lane;
 use App\Domain\Sms\Catalog\SendableEvent;
 use App\Domain\Sms\Catalog\TemplateEvents;
 use App\Domain\Sms\Encoding\Segmenter;
+use App\Domain\Sms\Pipeline\EnqueueSms;
+use App\Domain\Sms\Rendering\LinkTarget;
 use App\Domain\Sms\Rendering\RenderContext;
 use App\Domain\Sms\Rendering\TemplateRenderer;
 use App\Models\SmsMessage;
@@ -26,7 +28,8 @@ use Illuminate\Support\Facades\DB;
  * `+251-90000xxxx` fixture number (the 0l / §14 law) — anything else is
  * refused before a row exists. The message is rendered with the SAMPLE values
  * (what the editor estimated with) and queued on the transactional lane; the
- * pipeline (step 5) sends it like any other row — the tag rides with it.
+ * pipeline (step 5) sends it like any other row — the tag rides with it. A
+ * {{link}} is a real one that opens the page and is not counted (N-14).
  */
 final class TestSend
 {
@@ -36,6 +39,7 @@ final class TestSend
         private readonly TemplateRenderer $renderer,
         private readonly Segmenter $segmenter,
         private readonly AuditLogger $audit,
+        private readonly EnqueueSms $enqueue,
     ) {}
 
     public function send(SmsTemplateVersion $version, string $phone, string $actorId): SmsMessage
@@ -45,7 +49,13 @@ final class TestSend
         }
         /** @var \App\Models\SmsTemplate $template */
         $template = $version->template()->firstOrFail();
-        $rendered = $this->renderer->render($version, $template, RenderContext::samples($template->language));
+        $rendered = $this->renderer->render($version, $template, RenderContext::samples(
+            $template->language,
+            $version->link_article_id === null ? null : new LinkTarget('kb_article', $version->link_article_id, $template->language, test: true),
+        ));
+        if (in_array('link', $rendered->unresolved, true)) {
+            throw new TemplateRefused('link_article_missing', 'the link of this version opens nothing any more (SEC-05)');
+        }
         $text = $rendered->text ?? TemplatePublisher::withSamples($version->body);
         $segmentation = $this->segmenter->segment($text);
         $event = $template->event;
@@ -67,6 +77,7 @@ final class TestSend
                 'lane' => $lane->value,
                 'is_test' => true,
             ]);
+            $this->enqueue->handToLane($message);
             $this->audit->record('sms.template.test_sent', 'sms_template', $template->identifier(), AuditActor::Staff, [
                 'template_id' => $template->identifier(), 'is_test' => true, 'sms_message_id' => $message->identifier(),
             ], $actorId);

@@ -9,7 +9,9 @@
 // posture applied to this surface): the C-04 stable detail, in place,
 // never a toast that outlives the context.
 import { computed, ref, watch } from 'vue';
+import { moduleOn } from '../../lib/modules';
 import TicketTimeline from './TicketTimeline.vue';
+import StaffFace from '../Branding/StaffFace.vue';
 
 type PanelTicket = {
     id: string;
@@ -26,6 +28,8 @@ type PanelTicket = {
     reopened_count?: number;
     channel_unreachable?: boolean;
     department_id?: string | null;
+    department_name?: string | null;
+    queue_name?: string | null;
     sla_state?: string | null;
     sla_due_at?: string | null;
     window_expires_at?: string | null;
@@ -59,6 +63,8 @@ const emit = defineEmits<{
     (e: 'open-operation', payload: { kind: 'escalate' | 'spam'; ticketId: string }): void;
     // B1-S04 split + C7 unmerge (the dialogs live at the workspace root).
     (e: 'open-split'): void;
+    // B1-S04 transfer (FR-22): the panel's department row leads to it.
+    (e: 'open-transfer'): void;
     (e: 'open-unmerge'): void;
     // D12: the merged banner opens the FINAL survivor.
     (e: 'open-survivor', conversationId: string, ticketId: string | null): void;
@@ -164,6 +170,7 @@ watch(
     () => props.ticket?.id,
     () => {
         pendingOpen.value = false;
+        assignPickerOpen.value = false; // the list was opened for the ticket before
         refusal.value = '';
         claimLost.value = false;
         noopStrip.value = false;
@@ -264,6 +271,7 @@ function setPending(): void {
 }
 
 // ── The property rows (priority, tags, assignee picker) ────────────────
+const ENDED = ['resolved', 'closed', 'spam']; // nothing is left to route
 const PRIORITIES = ['urgent', 'high', 'normal', 'low'] as const;
 async function doorPost(path: string, body: Record<string, unknown> | null): Promise<boolean> {
     refusal.value = '';
@@ -348,31 +356,12 @@ async function toggleFollow(): Promise<void> {
     const ok = await doorPost(`/inbox/t/${props.ticket.id}/${path}`, null);
     if (ok) void loadFollowers();
 }
-function nameInitials(name: string): string {
-    return name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part[0] ?? '')
-        .join('');
-}
-
 function timeShort(iso: string | null | undefined): string {
     if (!iso) return '';
     return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(
         new Date(iso),
     );
 }
-
-const initials = computed(() => {
-    const name = props.ticket?.assignee_name ?? '';
-    return name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part[0] ?? '')
-        .join('');
-});
 </script>
 
 <template>
@@ -755,12 +744,11 @@ const initials = computed(() => {
                 class="flex items-center gap-2"
                 data-testid="panel-assignee"
             >
-                <span
-                    aria-hidden="true"
-                    class="inline-flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold"
-                    :style="{ background: 'var(--ds-row-hover)' }"
-                    >{{ initials }}</span
-                >
+                <StaffFace
+                    :user="ticket.assignee_id ?? null"
+                    :name="ticket.assignee_name"
+                    :size="24"
+                />
                 <span class="text-xs">{{ ticket.assignee_name }}</span>
                 <button
                     v-if="can.tickets_assign"
@@ -768,9 +756,29 @@ const initials = computed(() => {
                     data-testid="panel-assign-change"
                     class="text-[11px] underline"
                     :style="{ color: 'var(--ds-text-secondary)' }"
+                    :aria-expanded="assignPickerOpen"
                     @click="void openAssignPicker()"
                 >
                     {{ t.change }}
+                </button>
+            </div>
+            <div v-else class="flex items-center gap-2" data-testid="panel-unassigned">
+                <p
+                    class="border-b border-dashed text-xs"
+                    :style="{ color: 'var(--ds-text-muted)', borderColor: 'var(--ds-border)' }"
+                >
+                    {{ t.unassigned }}
+                </p>
+                <button
+                    v-if="can.tickets_assign_self"
+                    type="button"
+                    data-testid="panel-assign-me"
+                    class="text-[11px] underline"
+                    :style="{ color: 'var(--ds-text-secondary)' }"
+                    :disabled="claiming"
+                    @click="void assignToMe()"
+                >
+                    {{ t.assign_to_me }}
                 </button>
             </div>
             <!-- B2-S06: the inline directory picker — refusals render in the
@@ -790,25 +798,6 @@ const initials = computed(() => {
                     @click="pickAssignee(candidate.id)"
                 >
                     {{ candidate.name }}
-                </button>
-            </div>
-            <div v-else class="flex items-center gap-2">
-                <p
-                    class="border-b border-dashed text-xs"
-                    :style="{ color: 'var(--ds-text-muted)', borderColor: 'var(--ds-border)' }"
-                >
-                    {{ t.unassigned }}
-                </p>
-                <button
-                    v-if="can.tickets_assign_self"
-                    type="button"
-                    data-testid="panel-assign-me"
-                    class="text-[11px] underline"
-                    :style="{ color: 'var(--ds-text-secondary)' }"
-                    :disabled="claiming"
-                    @click="void assignToMe()"
-                >
-                    {{ t.assign_to_me }}
                 </button>
             </div>
         </div>
@@ -835,7 +824,10 @@ const initials = computed(() => {
         <!-- SLA + reply-window chips, from the projection's own columns. -->
         <div class="flex flex-wrap gap-2">
             <span
-                v-if="ticket.sla_state === 'breached' || ticket.sla_state === 'warned'"
+                v-if="
+                    moduleOn('sla') &&
+                    (ticket.sla_state === 'breached' || ticket.sla_state === 'warned')
+                "
                 data-testid="panel-sla-chip"
                 class="rounded px-1.5 py-0.5 text-[11px] font-semibold"
                 :style="{
@@ -856,18 +848,35 @@ const initials = computed(() => {
             >
         </div>
 
-        <!-- Department / queue: Doc 11's seam, stated honestly. -->
+        <!-- Department / queue (B2-S03 "Support › Payments ▾"): the change is the transfer dialog. -->
         <div>
             <p class="mb-1 text-xs" :style="{ color: 'var(--ds-text-muted)' }">
                 {{ t.department_label }}
             </p>
-            <p
-                class="text-xs"
-                data-testid="panel-department"
-                :style="{ color: 'var(--ds-text-muted)' }"
-            >
-                {{ t.department_seam }}
-            </p>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span
+                    data-testid="panel-department"
+                    :style="{
+                        color: ticket.department_name
+                            ? 'var(--ds-text-primary)'
+                            : 'var(--ds-text-muted)',
+                    }"
+                    >{{ ticket.department_name ?? t.department_none
+                    }}<template v-if="ticket.queue_name">
+                        <span aria-hidden="true"> › </span>{{ ticket.queue_name }}</template
+                    ></span
+                >
+                <button
+                    v-if="can.tickets_department_change && !ENDED.includes(ticket.status)"
+                    type="button"
+                    data-testid="op-transfer"
+                    class="min-h-8 underline max-md:min-h-11"
+                    :style="{ color: 'var(--ds-text-secondary)' }"
+                    @click="emit('open-transfer')"
+                >
+                    {{ t.transfer_action }}
+                </button>
+            </div>
         </div>
 
         <!-- Tags: chips with ✕ and an add field — the step-13 split doors. -->
@@ -929,15 +938,15 @@ const initials = computed(() => {
                 {{ t.followers_label }}
             </p>
             <div class="flex items-center gap-1">
-                <span
+                <StaffFace
                     v-for="follower in followers"
                     :key="follower.id"
+                    :user="follower.id"
+                    :name="follower.name"
                     :title="follower.name"
                     :data-follower="follower.name"
-                    class="inline-flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-semibold"
-                    :style="{ background: 'var(--ds-row-hover)' }"
-                    >{{ nameInitials(follower.name) }}</span
-                >
+                    :size="20"
+                />
                 <button
                     type="button"
                     data-testid="panel-follow-toggle"
@@ -953,7 +962,11 @@ const initials = computed(() => {
         <!-- B1-S04 (step 14): the operation entries — render-gated by the
              viewer's own keys (BR-01/N-19), the dialogs at the root. -->
         <div
-            v-if="(can.tickets_escalate || can.tickets_spam_mark) && ticket.status !== 'spam' && ticket.status !== 'closed'"
+            v-if="
+                (can.tickets_escalate || can.tickets_split || can.tickets_spam_mark) &&
+                ticket.status !== 'spam' &&
+                ticket.status !== 'closed'
+            "
             data-testid="panel-operations"
             class="flex flex-wrap gap-2"
         >
@@ -982,7 +995,10 @@ const initials = computed(() => {
                 type="button"
                 data-testid="op-spam"
                 class="min-h-[32px] rounded-md border px-2.5 text-xs"
-                :style="{ borderColor: 'var(--ds-border-strong)', color: 'var(--ds-danger-strong)' }"
+                :style="{
+                    borderColor: 'var(--ds-border-strong)',
+                    color: 'var(--ds-danger-strong)',
+                }"
                 @click="emit('open-operation', { kind: 'spam', ticketId: ticket.id })"
             >
                 {{ t.spam_action }}

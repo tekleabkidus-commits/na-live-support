@@ -7,17 +7,18 @@ namespace App\Jobs\Telegram;
 use App\Domain\Conversations\Adapters\AdapterRegistry;
 use App\Domain\Conversations\Inbound\DeadLetterLineClosed;
 use App\Domain\Conversations\Inbound\DeadLetters;
+use App\Domain\Conversations\Inbound\InboundDedupeStore;
 use App\Domain\Conversations\Inbound\InboundEntryPoints;
 use App\Domain\Conversations\Revisions\MessageEditing;
 use App\Domain\Conversations\Storage\ConversationRepository;
-use App\Domain\Telegram\Api\TelegramApi;
-use App\Domain\Telegram\Api\TelegramApiError;
-use App\Domain\Telegram\Api\TelegramTransportError;
 use App\Domain\Telegram\Connections\AccountLines;
 use App\Domain\Telegram\Connections\ConnectionLifecycle;
-use App\Domain\Telegram\Direct\CallbackNonce;
+use App\Domain\Telegram\Direct\ButtonPress;
 use App\Domain\Telegram\Direct\DeepLinkResolver;
 use App\Domain\Telegram\Inbound\ContentLine;
+use App\Domain\Telegram\Inbound\EarlyDeletions;
+use App\Domain\Telegram\Inbound\WhileSwitchedOff;
+use App\Domain\Telegram\ModePolicy;
 use App\Jobs\Conversations\NormalizeInbound;
 use App\Models\Message;
 use App\Models\TelegramBot;
@@ -29,6 +30,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -47,11 +49,9 @@ use Throwable;
  *    04's and is re-proven, not rebuilt).
  *  - deleted_business_messages → MessageEditing::customerDeleted per id
  *    (FR-12 tombstones through the existing revision door).
- *  - callback_query → SEC-06 first: nonce validated single-use, ACK via
- *    answerCallbackQuery within its 1 s budget (FR-14) — first act of this
- *    job; invalid/replayed answers the neutral toast and logs. Flow-target
- *    EXECUTION is Docs 09/10/12's (pre-agreed bucket); the designer arrives
- *    at step 9.
+ *  - callback_query → ButtonPress (FR-14): nonce, flow target, ACK within its
+ *    1 s budget, then the act. An invalid, replayed or unknown one gets the
+ *    neutral toast and a log line (SEC-06).
  *  - my_chat_member → FR-15: telegram.bot_blocked|unblocked through the
  *    outbox (closed payloads), once per {bot}:{update_id} (FR-11's dedupe key, C-09).
  *  - business_connection → the FR-07…10 lifecycle machinery (S23 step 6);
@@ -93,12 +93,13 @@ final class RouteTelegramUpdate implements ShouldQueue
     public function handle(
         AdapterRegistry $registry,
         MessageEditing $editing,
-        CallbackNonce $nonces,
-        TelegramApi $api,
+        ButtonPress $buttons,
+        InboundDedupeStore $dedupe,
         EventPublisher $events,
         ConnectionLifecycle $connections,
         DeepLinkResolver $deepLinks,
         ConversationRepository $conversations,
+        ModePolicy $modes,
     ): void {
         $update = $this->update;
 
@@ -110,6 +111,11 @@ final class RouteTelegramUpdate implements ShouldQueue
             'UPDATE telegram_bots SET last_inbound_at = clock_timestamp() WHERE id = ?',
             [$this->botId],
         );
+
+        // Doc 16 FR-12: a module that is off keeps the update until it is on again.
+        if (app(WhileSwitchedOff::class)->parks($this->botId, $update, $this->receivedAt)) {
+            return;
+        }
 
         // business_connection is the lifecycle's input (FR-07…10) — handled
         // BEFORE messages so a same-batch connect is applied first.
@@ -148,6 +154,8 @@ final class RouteTelegramUpdate implements ShouldQueue
                 return;
             }
 
+            $this->flagUnconfiguredSource($update, $modes);
+
             // FR-26: a DIRECT /start with a deep-link payload records
             // acquisition metadata (first-wins, write-once). Adapter-side —
             // keyed by the conversation's own (bot, chat) identity, so it
@@ -171,7 +179,7 @@ final class RouteTelegramUpdate implements ShouldQueue
         }
 
         if (is_array($update['callback_query'] ?? null)) {
-            $this->callback($update['callback_query'], $nonces, $api);
+            $this->callback($update['callback_query'], $buttons, $dedupe);
 
             return;
         }
@@ -243,6 +251,25 @@ final class RouteTelegramUpdate implements ShouldQueue
         return app(AccountLines::class)->takesInMessages($this->botId, $connectionId);
     }
 
+    /**
+     * FR-05: a direct-mode bot is not set up for a support account. Its messages are stored and
+     * reach the team like before; the admins hear of the wrong setting.
+     *
+     * @param  array<string, mixed>  $update
+     */
+    private function flagUnconfiguredSource(array $update, ModePolicy $modes): void
+    {
+        $message = $update['business_message'] ?? null;
+        if (! is_array($message)) {
+            return;
+        }
+        $mode = TelegramBot::query()->whereKey($this->botId)->value('mode');
+        if (is_string($mode) && $modes->classifyInbound($mode, 'business') === 'unconfigured_source') {
+            $connectionId = $message['business_connection_id'] ?? null;
+            $modes->flagUnconfiguredSource($this->botId, is_string($connectionId) ? $connectionId : null);
+        }
+    }
+
     /** @param array<string, mixed> $update */
     private function isServiceMessage(array $update): bool
     {
@@ -280,25 +307,36 @@ final class RouteTelegramUpdate implements ShouldQueue
     {
         $ids = is_array($payload['message_ids'] ?? null) ? $payload['message_ids'] : [];
         $chatId = is_array($payload['chat'] ?? null) ? ($payload['chat']['id'] ?? null) : null;
-        $conversation = is_scalar($chatId) ? $conversations->find('telegram', $this->botId, (string) $chatId) : null;
-        if ($conversation === null) {
-            return; // Telegram numbers messages per chat: without the chat the number means nothing
-        }
         $connectionId = $payload['business_connection_id'] ?? null;
-        $lines = is_string($connectionId) ? app(AccountLines::class)->idsOf($this->botId, $connectionId) : [];
+        if (! is_scalar($chatId) || ! is_string($connectionId)) {
+            return; // Telegram numbers messages per chat and account: without them the number means nothing
+        }
+        $lines = app(AccountLines::class)->idsOf($this->botId, $connectionId);
+        $early = app(EarlyDeletions::class);
+        $find = function (string $externalId) use ($conversations, $chatId, $lines): ?Message {
+            $conversation = $conversations->find('telegram', $this->botId, (string) $chatId);
+
+            return $conversation === null ? null : Message::query()
+                ->where('conversation_id', $conversation->identifier())
+                ->where('external_message_id', $externalId)
+                ->where('direction', 'in')
+                ->whereIn(DB::raw("channel_meta->>'connection_id'"), $lines)
+                ->first();
+        };
 
         foreach ($ids as $externalId) {
             if (! is_scalar($externalId)) {
                 continue;
             }
-            $message = Message::query()
-                ->where('conversation_id', $conversation->identifier())
-                ->where('external_message_id', (string) $externalId)
-                ->where('direction', 'in')
-                ->whereIn(DB::raw("channel_meta->>'connection_id'"), $lines)
-                ->first();
-
-            if ($message !== null && $message->getAttribute('deleted_at') === null) {
+            $message = $find((string) $externalId);
+            if ($message === null) {
+                // It may still be on its way here: noted first, then looked for once more (Doc 16 EC-06).
+                $early->note($this->botId, (string) $chatId, (string) $externalId, $connectionId);
+                $message = $find((string) $externalId);
+                if ($message !== null) {
+                    $early->apply($this->botId, (string) $chatId, (string) $externalId, $connectionId, static fn (): Message => $editing->customerDeleted($message));
+                }
+            } elseif ($message->getAttribute('deleted_at') === null) {
                 $editing->customerDeleted($message); // FR-12: the existing door
             }
         }
@@ -371,45 +409,23 @@ final class RouteTelegramUpdate implements ShouldQueue
         return $payload;
     }
 
-    /** @param array<array-key, mixed> $callback */
-    private function callback(array $callback, CallbackNonce $nonces, TelegramApi $api): void
+    /**
+     * FR-14. The same update delivered twice is one press: the dedupe place belongs to this job, so
+     * its own later try passes and a redelivery does not (C-09).
+     *
+     * @param  array<array-key, mixed>  $callback
+     */
+    private function callback(array $callback, ButtonPress $buttons, InboundDedupeStore $dedupe): void
     {
-        $callbackId = is_string($callback['id'] ?? null) ? $callback['id'] : '';
-        $data = is_string($callback['data'] ?? null) ? $callback['data'] : '';
+        $updateId = $this->update['update_id'] ?? null;
+        $press = $this->botId.':'.(is_int($updateId) ? $updateId : '');
+        $uuid = $this->job?->uuid();
 
-        $verdict = $nonces->validate($this->botId, $data, time());
+        $firstSight = $dedupe->firstSight('telegram', $press, is_string($uuid) ? $uuid : (string) Str::uuid7());
 
-        // FR-14: the ACK is this job's FIRST outward act either way; an
-        // invalid/replayed callback gets the NEUTRAL toast (SEC-06 — the
-        // answer leaks nothing about why).
-        $bot = TelegramBot::query()->find($this->botId);
-        $token = $bot?->bot_token;
-        if (is_string($token) && $callbackId !== '') {
-            try {
-                $api->call($token, 'answerCallbackQuery', $verdict['valid']
-                    ? ['callback_query_id' => $callbackId]
-                    : ['callback_query_id' => $callbackId, 'text' => __('telegram.callback.neutral_toast')]);
-            } catch (TelegramApiError|TelegramTransportError) {
-                // Best-effort ACK: the 1 s budget means we never retry-loop here.
-            }
+        if ($firstSight) {
+            $buttons->handle($this->botId, $callback, $press);
         }
-
-        if (! $verdict['valid']) {
-            Log::info('telegram callback refused', [
-                'metric' => 'telegram.callback.rejected',
-                'reason' => $verdict['reason'],
-                'bot_id' => $this->botId,
-            ]);
-
-            return;
-        }
-
-        // Valid: the flow target resolves through the indirection table when
-        // the designer lands (step 9); until then the acceptance is logged.
-        Log::info('telegram callback accepted', [
-            'bot_id' => $this->botId,
-            'flow_key' => $verdict['flow_key'],
-        ]);
     }
 
     /** @param array<array-key, mixed> $member */

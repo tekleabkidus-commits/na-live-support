@@ -11,6 +11,7 @@ import ConnectionAlerts, {
     type ConnectionAlert,
 } from '../../../Components/Telegram/ConnectionAlerts.vue';
 import HealthRollupPill from '../../../Components/Telegram/HealthRollupPill.vue';
+import MethodDialog from '../../../Components/Telegram/MethodDialog.vue';
 import TelegramScreen from '../../../Components/Telegram/TelegramScreen.vue';
 import { useTelegramAdmin } from '../../../Components/Telegram/telegramAdmin';
 
@@ -31,6 +32,7 @@ const props = defineProps<{
     loading?: boolean;
     t: Record<string, string>; // server-localized strings (en/am)
     nav: Record<string, string>;
+    tabs: { key: string; href: string; label: string; active: boolean }[];
     can: Record<string, boolean>;
     mode: 'direct' | 'business' | 'hybrid';
 }>();
@@ -38,26 +40,14 @@ const props = defineProps<{
 const token = ref('');
 const selectedMode = ref(props.mode);
 const connectedAccountBot = ref(false); // FR-07: a business/hybrid bot has a second step
+const redirectMissing = ref(false); // BR-06: a business bot without its redirect message
 const archiving = ref<Bot | null>(null);
+const changing = ref<Bot | null>(null);
 const { busy, notice, problem, errors, send } = useTelegramAdmin(() => text('failed'));
 
 const isEmpty = computed(() => props.bots.length === 0);
 const canManage = computed(() => props.can['telegram.bots.manage'] ?? false);
 const canConnections = computed(() => props.can['telegram.connections.manage'] ?? false);
-const tabs = computed(() => [
-    { key: 'bots', href: '/admin/telegram/bots', label: text('tab'), active: true },
-    ...(canConnections.value
-        ? [
-              {
-                  key: 'connections',
-                  href: '/admin/telegram/connections',
-                  label: text('tab_connections'),
-                  active: false,
-              },
-          ]
-        : []),
-]);
-
 function text(key: string, username = ''): string {
     return (props.t[key] ?? '').replaceAll(':name', username);
 }
@@ -66,8 +56,13 @@ function finish(message: string): void {
     router.reload();
 }
 
-async function connect(): Promise<void> {
+function forgetNextSteps(): void {
     connectedAccountBot.value = false;
+    redirectMissing.value = false;
+}
+
+async function connect(): Promise<void> {
+    forgetNextSteps();
     const answer = await send('connect', 'POST', 'bots', {
         bot_token: token.value.trim(),
         mode: selectedMode.value,
@@ -83,7 +78,7 @@ async function connect(): Promise<void> {
     );
 }
 async function reRegister(bot: Bot): Promise<void> {
-    connectedAccountBot.value = false;
+    forgetNextSteps();
     const answer = await send(bot.id, 'POST', `bots/${bot.id}/re-register`);
     if (answer)
         finish(
@@ -94,10 +89,28 @@ function openArchive(bot: Bot): void {
     problem.value = '';
     archiving.value = bot;
 }
+function openMethod(bot: Bot): void {
+    problem.value = '';
+    changing.value = bot;
+}
+async function changeMethod(method: Bot['mode'], confirmed: boolean): Promise<void> {
+    const bot = changing.value;
+    if (!bot) return;
+    forgetNextSteps();
+    const answer = await send('method', 'PUT', `bots/${bot.id}/mode`, { mode: method, confirmed });
+    if (answer) {
+        changing.value = null;
+        connectedAccountBot.value = method !== 'direct' && bot.connections === 0;
+        redirectMissing.value = answer.redirect_missing ?? false;
+        finish(text('method_saved', bot.username).replaceAll(':method', text('mode_' + method)));
+    } else {
+        router.reload(); // an account may have connected while the box was open
+    }
+}
 async function archive(cascade: boolean): Promise<void> {
     const bot = archiving.value;
     if (!bot) return;
-    connectedAccountBot.value = false;
+    forgetNextSteps();
     const answer = await send('archive', 'DELETE', `bots/${bot.id}`, {
         cascade_acknowledged: cascade,
     });
@@ -117,7 +130,7 @@ async function archive(cascade: boolean): Promise<void> {
         :subtitle="text('subtitle')"
         :tabs="tabs"
         :notice="notice"
-        :problem="archiving || errors.bot_token || errors.mode ? '' : problem"
+        :problem="archiving || changing || errors.bot_token || errors.mode ? '' : problem"
     >
         <template #notice-more>
             <template v-if="connectedAccountBot && canConnections">
@@ -127,6 +140,15 @@ async function archive(cascade: boolean): Promise<void> {
                     data-testid="next-connections"
                     class="font-semibold underline"
                     >{{ text('open_connections') }}</a
+                >
+            </template>
+            <template v-if="redirectMissing">
+                {{ text('redirect_missing') }}
+                <a
+                    href="/admin/telegram/templates"
+                    data-testid="next-redirect"
+                    class="font-semibold underline"
+                    >{{ text('open_messages') }}</a
                 >
             </template>
         </template>
@@ -253,6 +275,16 @@ async function archive(cascade: boolean): Promise<void> {
                                         @click="reRegister(bot)"
                                     >
                                         {{ busy === bot.id ? t.reregistering : t.reregister }}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        data-action="method"
+                                        :disabled="busy !== ''"
+                                        class="min-h-[44px] rounded-lg border px-3 text-xs font-medium disabled:opacity-60"
+                                        :style="{ borderColor: 'var(--ds-border-strong)' }"
+                                        @click="openMethod(bot)"
+                                    >
+                                        {{ t.method_change }}
                                     </button>
                                     <button
                                         type="button"
@@ -431,6 +463,17 @@ async function archive(cascade: boolean): Promise<void> {
             :problem="problem"
             @confirm="archive"
             @cancel="archiving = null"
+        />
+        <MethodDialog
+            v-if="changing"
+            :t="t"
+            :username="changing.username"
+            :current="changing.mode"
+            :connections="changing.connections"
+            :busy="busy === 'method'"
+            :problem="problem"
+            @confirm="changeMethod"
+            @cancel="changing = null"
         />
     </TelegramScreen>
 </template>

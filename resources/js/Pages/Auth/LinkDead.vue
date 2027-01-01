@@ -5,6 +5,7 @@
 // self-service resend, which posts from right here and shows the same uniform
 // answer as every other request path.
 import { ref } from 'vue';
+import AuthCard from '../../Components/Auth/AuthCard.vue';
 
 const props = defineProps<{
     purpose: string;
@@ -51,50 +52,36 @@ async function resend(): Promise<void> {
 </script>
 
 <template>
-    <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center p-6">
-        <h1 class="text-xl font-semibold">{{ copy.title }}</h1>
-        <p class="mt-2 text-sm text-gray-600">{{ copy.body }}</p>
+    <AuthCard>
+        <h1>{{ copy.title }}</h1>
+        <p class="door-lead">{{ copy.body }}</p>
 
-        <a
-            v-if="requestAgainUrl"
-            :href="requestAgainUrl"
-            class="mt-6 inline-block rounded bg-gray-900 p-2 px-4 text-center text-white"
-        >
+        <a v-if="requestAgainUrl" :href="requestAgainUrl" class="door-btn mt-6">
             {{ copy.requestAgain }}
         </a>
 
         <template v-if="resendUrl">
-            <p
-                v-if="sent"
-                class="mt-6 rounded bg-green-50 p-4 text-sm text-green-800"
-                role="status"
-            >
+            <p v-if="sent" class="door-note good" role="status">
                 {{ copy.resent }}
             </p>
 
-            <form v-else class="mt-6 space-y-4" @submit.prevent="resend">
+            <form v-else class="door-form" @submit.prevent="resend">
                 <div>
-                    <label class="block text-sm font-medium" for="resend-email">{{
-                        copy.emailLabel
-                    }}</label>
+                    <label class="door-label" for="resend-email">{{ copy.emailLabel }}</label>
                     <input
                         id="resend-email"
                         v-model="email"
                         type="email"
                         autocomplete="email"
                         required
-                        class="mt-1 w-full rounded border border-gray-300 p-2"
+                        class="door-input"
                     />
                 </div>
 
-                <button
-                    type="submit"
-                    :disabled="busy"
-                    class="w-full rounded bg-gray-900 p-2 text-white disabled:opacity-50"
-                >
+                <button type="submit" :disabled="busy" class="door-btn">
                     {{ copy.requestAgain }}
                 </button>
             </form>
         </template>
-    </main>
+    </AuthCard>
 </template>

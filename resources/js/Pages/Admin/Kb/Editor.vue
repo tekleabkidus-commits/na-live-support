@@ -12,6 +12,7 @@
 // 375 READ-ONLY with the notice. Every mutation rides an existing door. Tokens only.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import BackofficeShell from '@/Components/Backoffice/BackofficeShell.vue';
+import { moduleOn } from '../../../lib/modules';
 import { KbCallError, kbCall } from './kbApi';
 
 type Block = {
@@ -77,6 +78,7 @@ const props = defineProps<{
         override_kept: boolean;
     } | null;
     languages: string[];
+    checklist: string[];
     lock: { holder_id: string | null; holder_name: string | null; mine: boolean };
     can: { publish: boolean; stats: boolean };
 }>();
@@ -90,6 +92,8 @@ const BLOCK_TYPES = [
     'callout',
     'anchor',
 ] as const;
+// A picture is an upload: with uploads off there is nothing to put in the block.
+const offered = BLOCK_TYPES.filter((ty) => ty !== 'image' || moduleOn('uploads'));
 function fill(template: string | undefined, vars: Record<string, string | number>): string {
     let out = template ?? '';
     for (const [k, v] of Object.entries(vars)) out = out.split(':' + k).join(String(v));
@@ -452,7 +456,7 @@ async function addLanguage(language: string): Promise<void> {
 }
 
 // ── review: the checklist (tenant-configured rows — fixture content, Doc 16 owns the config), comments anchored to blocks ──
-const checklist = ref([false, false, false]);
+const ticked = ref<Record<number, boolean>>({});
 const commentBody = ref('');
 const openComments = computed(() => props.comments.filter((c) => !c.resolved_at));
 const commentsFor = (id: string): Comment[] =>
@@ -1126,7 +1130,7 @@ const publishedSiblingCodes = computed(() =>
                         </button>
                         <span v-if="insertOpen" class="kb-menu" role="menu">
                             <button
-                                v-for="ty in BLOCK_TYPES"
+                                v-for="ty in offered"
                                 :key="ty"
                                 type="button"
                                 role="menuitem"
@@ -1142,7 +1146,7 @@ const publishedSiblingCodes = computed(() =>
                     </span>
                     <span class="sep" aria-hidden="true"></span>
                     <button
-                        v-for="ty in BLOCK_TYPES"
+                        v-for="ty in offered"
                         :key="ty"
                         type="button"
                         class="tb"
@@ -1610,6 +1614,7 @@ const publishedSiblingCodes = computed(() =>
                         ><small>{{ t.ai_faq_desc }}</small>
                     </button>
                     <button
+                        v-if="moduleOn('translation')"
                         type="button"
                         class="tool"
                         :class="{ on: aiRunning === 'translate_all', off: aiOff }"
@@ -1772,19 +1777,9 @@ const publishedSiblingCodes = computed(() =>
                     </div>
                     <div class="cb">
                         <div class="kb-chk">
-                            <label
-                                v-for="(row, i) in [
-                                    'review_check_accuracy',
-                                    'review_check_tone',
-                                    'review_check_links',
-                                ]"
-                                :key="row"
-                                ><input
-                                    v-model="checklist[i]"
-                                    type="checkbox"
-                                    :disabled="!editable"
-                                />
-                                {{ t[row] }}</label
+                            <label v-for="(line, i) in checklist" :key="line"
+                                ><input v-model="ticked[i]" type="checkbox" :disabled="!editable" />
+                                {{ line }}</label
                             >
                         </div>
                         <div v-if="editable" class="kb-verbs">

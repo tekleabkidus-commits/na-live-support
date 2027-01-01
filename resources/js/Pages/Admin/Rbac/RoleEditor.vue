@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import EmbeddedTimeline from '../../../Components/Audit/EmbeddedTimeline.vue';
+import type { Copy } from '../../../Components/Audit/audit';
 import BackofficeShell from '../../../Components/Rbac/BackofficeShell.vue';
 import RiskBadge from '../../../Components/Rbac/RiskBadge.vue';
 import ScopeSegment from '../../../Components/Rbac/ScopeSegment.vue';
@@ -41,6 +43,7 @@ const props = defineProps<{
         users_count: number;
     };
     catalog: CatalogModule[];
+    history: Copy;
 }>();
 
 const chromeProps = computed(() => ({
@@ -413,10 +416,7 @@ const totalKeyCount = computed(() => props.catalog.reduce((n, m) => n + m.keys.l
                                 >
                                     {{ entry.label }}
                                 </span>
-                                <RiskBadge
-                                    v-if="entry.high"
-                                    :label="copy.high_risk_badge ?? 'high-risk'"
-                                />
+                                <RiskBadge v-if="entry.high" :label="copy.high_risk_badge ?? ''" />
                                 <span
                                     class="ms-auto font-mono text-[10px]"
                                     :style="{ color: 'var(--ds-text-faint)' }"
@@ -481,6 +481,8 @@ const totalKeyCount = computed(() => props.catalog.reduce((n, m) => n + m.keys.l
         </div>
 
         <!-- The impact modal (§8): diff + affected count, focus-trapped (§13) -->
+        <EmbeddedTimeline class="mt-6" type="role" :id="role.id" :t="history" heading />
+
         <div
             v-if="showImpact"
             class="fixed inset-0 z-10 flex items-center justify-center p-4"

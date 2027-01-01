@@ -334,13 +334,13 @@ onBeforeUnmount(() => {
             v-if="toastVisible"
             role="alert"
             data-testid="timeout-toast"
-            class="fixed bottom-4 inset-inline-4 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg border border-amber-800 bg-amber-950 p-4 text-sm text-amber-100 shadow-lg sm:inset-inline-auto sm:end-4"
+            class="fixed bottom-4 inset-inline-4 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg border border-(--ds-warn-border) bg-(--ds-warn-bg) p-4 text-sm text-(--ds-warn-text) shadow-lg sm:inset-inline-auto sm:end-4"
         >
             <span>{{ copy.timeoutWarning }}</span>
             <button
                 type="button"
                 data-testid="stay-signed-in"
-                class="min-h-11 shrink-0 rounded border border-amber-700 px-3 py-1 font-medium text-amber-100 hover:bg-amber-900"
+                class="min-h-11 shrink-0 rounded border border-(--ds-warn-border) px-3 py-1 font-medium text-(--ds-warn-text) hover:bg-(--ds-warn-bg)"
                 @click="staySignedIn()"
             >
                 {{ copy.staySignedIn }}
@@ -358,7 +358,7 @@ onBeforeUnmount(() => {
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="relogin-title"
-                class="w-full max-w-sm rounded-lg border border-slate-800 bg-slate-900 p-6 text-slate-100"
+                class="w-full max-w-sm rounded-lg border border-(--ds-border) bg-(--ds-panel-bg) p-6 text-(--ds-text-primary)"
             >
                 <h2
                     id="relogin-title"
@@ -368,14 +368,14 @@ onBeforeUnmount(() => {
                 >
                     {{ copy.reloginTitle }}
                 </h2>
-                <p class="mt-2 text-sm text-slate-400">{{ copy.reloginIntro }}</p>
+                <p class="mt-2 text-sm text-(--ds-text-muted)">{{ copy.reloginIntro }}</p>
 
                 <p
                     v-if="error"
                     id="relogin-error"
                     role="alert"
                     data-testid="relogin-error"
-                    class="mt-4 rounded border border-red-800 bg-red-950 p-3 text-sm text-red-200"
+                    class="mt-4 rounded border border-(--ds-danger-border) bg-(--ds-danger-bg) p-3 text-sm text-(--ds-danger-text)"
                 >
                     {{ error }}
                 </p>
@@ -400,7 +400,7 @@ onBeforeUnmount(() => {
                         :disabled="busy"
                         :aria-busy="busy"
                         data-testid="relogin-submit"
-                        class="min-h-11 w-full rounded bg-slate-100 p-3 font-medium text-slate-900 disabled:opacity-60"
+                        class="min-h-11 w-full rounded bg-(--ds-accent) p-3 font-medium text-(--ds-accent-contrast) disabled:opacity-60"
                     >
                         {{ busy ? copy.submitting : copy.submit }}
                     </button>
@@ -417,7 +417,7 @@ onBeforeUnmount(() => {
                     />
                     <button
                         type="button"
-                        class="mt-4 min-h-11 text-sm text-slate-300 underline"
+                        class="mt-4 min-h-11 text-sm text-(--ds-text-secondary) underline"
                         @click="challengeMode = 'recovery'"
                     >
                         {{ copy.useRecovery }}
@@ -430,7 +430,10 @@ onBeforeUnmount(() => {
                     @submit.prevent="submitChallenge({ recovery_code: recoveryCode })"
                 >
                     <div>
-                        <label class="block text-sm text-slate-300" for="relogin-recovery">
+                        <label
+                            class="block text-sm text-(--ds-text-secondary)"
+                            for="relogin-recovery"
+                        >
                             {{ copy.recoveryLabel }}
                         </label>
                         <input
@@ -441,20 +444,20 @@ onBeforeUnmount(() => {
                             spellcheck="false"
                             required
                             :aria-describedby="error ? 'relogin-error' : undefined"
-                            class="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-3 font-mono text-slate-100"
+                            class="mt-1 w-full rounded border border-(--ds-border-strong) bg-(--ds-page-bg) p-3 font-mono text-(--ds-text-primary)"
                         />
                     </div>
                     <button
                         type="submit"
                         :disabled="busy"
                         :aria-busy="busy"
-                        class="min-h-11 w-full rounded bg-slate-100 p-3 font-medium text-slate-900 disabled:opacity-60"
+                        class="min-h-11 w-full rounded bg-(--ds-accent) p-3 font-medium text-(--ds-accent-contrast) disabled:opacity-60"
                     >
                         {{ copy.recoverySubmit }}
                     </button>
                     <button
                         type="button"
-                        class="min-h-11 text-sm text-slate-300 underline"
+                        class="min-h-11 text-sm text-(--ds-text-secondary) underline"
                         @click="challengeMode = 'totp'"
                     >
                         {{ copy.useTotp }}

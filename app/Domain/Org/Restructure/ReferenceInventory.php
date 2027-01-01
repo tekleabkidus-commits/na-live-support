@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Org\Restructure;
 
+use App\Domain\Automation\Rules\RuleTargets;
 use App\Domain\Org\Structure\QueueWriter;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -12,9 +13,9 @@ use Illuminate\Support\Facades\DB;
  * Doc 11 FR-18 / AC-07 / SEC-04 / R-05 — the REFERENCE INVENTORY, inventory-first: everything a
  * delete would break, discovered from the rows and the seams BEFORE any choice is offered.
  *
- *   rules        — Doc 12's ([D12] fixture-shaped seam, QueueWriter::rulesTargeting)
+ *   rules        — REAL: Doc 12's running rules that name the queue or the department (QueueWriter::rulesTargeting, RuleTargets)
  *   bots         — Doc 05 connection routing tags matching the queue's tags / department ([D12]-shaped seam)
- *   sla_policies — Doc 12's ([D12] seam; the fixture's `sla_policies` slice, empty until Doc 12)
+ *   sla_policies — REAL (department only): Doc 12's active policies that match the department
  *   views        — REAL: inbox_saved_views whose filters name the queue/department
  *   tickets      — REAL: open-family + total counts, from ONE query object reused by the wizards
  *                  (AC-07 "typed confirmation computed from the SAME query that acts")
@@ -29,6 +30,7 @@ final class ReferenceInventory
 
     public function __construct(
         private readonly QueueWriter $queues,
+        private readonly RuleTargets $ruleTargets,
     ) {}
 
     /**
@@ -66,7 +68,7 @@ final class ReferenceInventory
     }
 
     /**
-     * @return array{target: array{type: string, id: string, default_queue_id: ?string, holds_rg_queue: bool}, queues: list<array{id: string, name: string, is_rg: bool, is_active: bool}>, rules: list<array{id: string, name: string, target_queue_id: string}>, bots: list<array{id: string, name: string, tag: string}>, sla_policies: list<array{id: string, name: string, target: string}>, views: array{count: int, items: list<array{id: string, name: ?string, redacted: bool}>}, tickets: array{open: int, total: int}, checks: array<string, array{ok: bool, reason: ?string}>}
+     * @return array{target: array{type: string, id: string, default_queue_id: ?string, holds_rg_queue: bool}, queues: list<array{id: string, name: string, is_rg: bool, is_active: bool, open: int}>, rules: list<array{id: string, name: string, target_queue_id: string}>, bots: list<array{id: string, name: string, tag: string}>, sla_policies: list<array{id: string, name: string, target: string}>, views: array{count: int, items: list<array{id: string, name: ?string, redacted: bool}>}, tickets: array{open: int, total: int}, checks: array<string, array{ok: bool, reason: ?string}>}
      */
     public function forDepartment(string $departmentId, User $viewer): array
     {
@@ -82,14 +84,22 @@ final class ReferenceInventory
         foreach ($queues as $q) {
             $tags = array_merge($tags, $this->pgArray($q->routing_tags));
         }
-        $rules = $this->section($checks, 'rules', function () use ($queues): array {
+        // One rule can name several queues of the department, or the department itself: it is listed once.
+        $rules = $this->section($checks, 'rules', function () use ($queues, $departmentId): array {
             $out = [];
             foreach ($queues as $q) {
-                $out = array_merge($out, $this->queues->rulesTargeting($q->id));
+                foreach ($this->queues->rulesTargeting($q->id) as $rule) {
+                    $out[$rule['id']] ??= $rule;
+                }
+            }
+            foreach ($this->ruleTargets->toDepartment($departmentId) as $rule) {
+                $out[$rule['id']] ??= ['id' => $rule['id'], 'name' => $rule['name'], 'target_queue_id' => ''];
             }
 
-            return $out;
+            return array_values($out);
         });
+        $held = DB::table('tickets')->whereIn('queue_id', array_column($queues, 'id'))->whereIn('status', self::OPEN_FAMILY)
+            ->selectRaw('queue_id, count(*) AS n')->groupBy('queue_id')->pluck('n', 'queue_id');
         $bots = $this->section($checks, 'bots', fn (): array => $this->botsMatching(array_values(array_unique($tags)), $departmentId));
         $hasRg = false;
         foreach ($queues as $q) {
@@ -98,7 +108,7 @@ final class ReferenceInventory
 
         return [
             'target' => ['type' => 'department', 'id' => $departmentId, 'default_queue_id' => $department->default_queue_id, 'holds_rg_queue' => $hasRg],
-            'queues' => array_map(static fn (object $q): array => ['id' => $q->id, 'name' => $q->name, 'is_rg' => (bool) $q->is_rg, 'is_active' => (bool) $q->is_active], $queues),
+            'queues' => array_map(static fn (object $q): array => ['id' => $q->id, 'name' => $q->name, 'is_rg' => (bool) $q->is_rg, 'is_active' => (bool) $q->is_active, 'open' => is_numeric($held[$q->id] ?? null) ? (int) $held[$q->id] : 0], $queues),
             'rules' => $rules,
             'bots' => $bots,
             'sla_policies' => $this->section($checks, 'sla_policies', fn (): array => $this->slaPolicies(null, $departmentId)),
@@ -134,6 +144,21 @@ final class ReferenceInventory
 
             return $default;
         }
+    }
+
+    /**
+     * How many open tickets stand in each queue: the number the Queues tab and the wizard both speak of.
+     *
+     * @return array<string, int>
+     */
+    public function openByQueue(): array
+    {
+        $out = [];
+        foreach (DB::table('tickets')->whereNotNull('queue_id')->whereIn('status', self::OPEN_FAMILY)->selectRaw('queue_id, count(*) AS n')->groupBy('queue_id')->pluck('n', 'queue_id') as $id => $n) {
+            $out[(string) $id] = is_numeric($n) ? (int) $n : 0;
+        }
+
+        return $out;
     }
 
     /** THE ONE QUERY the wizards act on (queue). */

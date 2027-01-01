@@ -32,7 +32,11 @@ final readonly class SendRequest
         public ?string $phoneE164Override = null,
         public ?string $code = null,
         public ?string $broadcastId = null,
+        public ?string $language = null,
     ) {
+        if ($language !== null && ($customerId !== null || preg_match('/^[a-z]{2,3}$/', $language) !== 1)) {
+            throw new \InvalidArgumentException('a language is named only for somebody who is no customer, and it is a code');
+        }
         if ($code !== null && preg_match('/^\d{4,10}$/', $code) !== 1) {
             throw new \InvalidArgumentException('a verification code is 4–10 digits minted by the platform (BR-06) — nothing else rides this field');
         }
@@ -45,6 +49,16 @@ final readonly class SendRequest
         if ($customerId === null && $phoneE164Override === null) {
             throw new \InvalidArgumentException('a send needs a customer or an explicit E.164 override (the OTP door)');
         }
+    }
+
+    /**
+     * A notice to a colleague (Doc 16 FR-09). Two of them within ten minutes are two things that
+     * happened, not one that is sent twice: the sender's own table already lets each event out once
+     * (`notification_deliveries_once`), and the words are the same every time on purpose.
+     */
+    public function isNoticeToStaff(): bool
+    {
+        return $this->customerId === null && $this->event === SendableEvent::SecurityNotification;
     }
 
     public function lane(): Lane

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Telegram;
 
+use App\Domain\Notifications\NotificationGate;
+use App\Domain\Telegram\Bots\BotRefused;
 use App\Domain\Telegram\Direct\TemplateResolver;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +26,7 @@ use Illuminate\Support\Facades\Log;
  */
 final class ModePolicy
 {
-    public function __construct(private readonly TemplateResolver $templates) {}
+    public function __construct(private readonly TemplateResolver $templates, private readonly NotificationGate $notices) {}
 
     /** Whether an update of the given line (business|direct) is CONFIGURED for this mode. */
     public function classifyInbound(string $mode, string $line): string
@@ -44,8 +46,7 @@ final class ModePolicy
             'bot_id' => $botId,
             'connection_id' => $connectionId,
         ]);
-        // The admin notification rides notify.telegram.misconfigured_source
-        // (registered step 1); its producer is this signal.
+        $this->notices->tellHoldersOnceADay('telegram.bots.manage', 'notify.telegram.misconfigured_source', $botId, ['bot_id' => $botId]);
     }
 
     /**
@@ -55,14 +56,13 @@ final class ModePolicy
      */
     public function assertRedirectHasLink(string $body): void
     {
-        // A tappable link = a t.me/@ mention or an inline URL (Markdown/HTML)
-        // or a bare https link. A redirect with none is a dead end.
-        $hasTme = (bool) preg_match('~(?:https?://)?t\.me/\S+~i', $body);
-        $hasAt = (bool) preg_match('/@\w{3,}/', $body);
-        $hasUrl = (bool) preg_match('~https?://\S+~i', $body);
-        $hasMdLink = (bool) preg_match('/\[[^\]]+\]\([^)]+\)/', $body);
+        // What Telegram makes tappable in plain text: t.me/name, an @name, an https address. Messages are sent
+        // without a parse mode, so "[text](link)" is no link by itself, and "help@brand.com" names no account.
+        $hasTme = preg_match('~\bt\.me/\w{4,}~i', $body) === 1;
+        $hasAt = preg_match('/(?<![\w.])@[a-z]\w{3,31}\b/i', $body) === 1;
+        $hasUrl = preg_match('~\bhttps?://\S+\.\S+~i', $body) === 1;
 
-        if (! ($hasTme || $hasAt || $hasUrl || $hasMdLink)) {
+        if (! ($hasTme || $hasAt || $hasUrl)) {
             throw new DomainException('BR-06: the business-mode redirect must include a tappable account link — dead ends are prohibited.');
         }
     }
@@ -78,28 +78,43 @@ final class ModePolicy
         return $body;
     }
 
-    /** FR-06: leaving `business` with active connections needs a typed confirm; it does NOT disconnect. */
-    public function changeMode(string $botId, string $newMode, bool $typedConfirmation): void
+    /**
+     * FR-06: whether a change takes something away from accounts that are connected: what arrives through them is handled
+     * differently from that moment. Leaving `business` does, and so does `direct`, which expects no account at all.
+     */
+    public static function needsTypedConfirmation(string $current, string $new, int $connections): bool
     {
-        $current = DB::table('telegram_bots')->where('id', $botId)->value('mode');
-        $leavingBusiness = $current === 'business' && $newMode !== 'business';
+        return $connections > 0 && $new !== $current && ($current === 'business' || $new === 'direct');
+    }
 
-        if ($leavingBusiness) {
-            $active = DB::table('telegram_business_connections')
-                ->where('bot_id', $botId)
-                ->whereIn('state', ['pending', 'active', 'paused'])
-                ->count();
-
-            if ($active > 0 && ! $typedConfirmation) {
-                throw new DomainException('leaving business mode with active connections requires typed confirmation (FR-06); this does NOT disconnect them.');
+    /**
+     * FR-06: the change is immediate and is about HANDLING only: no connection is touched (disconnecting is its own
+     * action) and Telegram is not asked. Two changes at once wait for each other on the bot's row.
+     *
+     * @return string the method the bot had before
+     *
+     * @throws BotRefused
+     */
+    public function changeMode(string $botId, string $newMode, bool $typedConfirmation): string
+    {
+        return DB::transaction(function () use ($botId, $newMode, $typedConfirmation): string {
+            $current = DB::table('telegram_bots')->where('id', $botId)->where('status', 'active')->lockForUpdate()->value('mode');
+            if (! is_string($current)) {
+                throw new DomainException('no active bot with this id.'); // the doors look first; this is the archive that came between
             }
-        }
 
-        // Mode change is immediate; it changes HANDLING only, never the
-        // connections (disconnect is its own explicit action).
-        DB::table('telegram_bots')->where('id', $botId)->update([
-            'mode' => $newMode,
-            'updated_at' => DB::raw('clock_timestamp()'),
-        ]);
+            if (! $typedConfirmation) {
+                $connections = DB::table('telegram_business_connections')
+                    ->where('bot_id', $botId)->whereIn('state', ['pending', 'active', 'paused'])->count();
+
+                if (self::needsTypedConfirmation($current, $newMode, $connections)) {
+                    throw new BotRefused(BotRefused::METHOD_CONFIRM, "changing {$current} to {$newMode} with {$connections} live connection(s) requires typed confirmation (FR-06); this does NOT disconnect them.");
+                }
+            }
+
+            DB::table('telegram_bots')->where('id', $botId)->update(['mode' => $newMode, 'updated_at' => DB::raw('clock_timestamp()')]);
+
+            return $current;
+        });
     }
 }

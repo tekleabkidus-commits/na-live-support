@@ -1,0 +1,276 @@
+{
+    "note": "Every page of the platform (Doc 16 T-08). SurfaceInventoryTest keeps this list complete: a page that is not here fails the build. `from` and `find` say where an id for the address comes from: the first match of `find` in the answer of `from`. `optional`: looked at when the test company has one.",
+    "pages": {
+        "Admin/Ai/Decisions": {
+            "path": "/admin/ai/decisions"
+        },
+        "Admin/Ai/Guardrails": {
+            "path": "/admin/ai/guardrails"
+        },
+        "Admin/Ai/KillSwitches": {
+            "path": "/admin/ai/kill-switches"
+        },
+        "Admin/Ai/Persona": {
+            "path": "/admin/ai/persona"
+        },
+        "Admin/Ai/Providers": {
+            "path": "/admin/ai/providers"
+        },
+        "Admin/Ai/Supervisor": {
+            "path": "/admin/ai/supervisor"
+        },
+        "Admin/Ai/Thresholds": {
+            "path": "/admin/ai/thresholds"
+        },
+        "Admin/Audit/Exports": {
+            "path": "/admin/audit/exports"
+        },
+        "Admin/Audit/Holds": {
+            "path": "/admin/audit/holds"
+        },
+        "Admin/Audit/Integrity": {
+            "path": "/admin/audit/integrity"
+        },
+        "Admin/Audit/Investigations": {
+            "path": "/admin/audit/investigations"
+        },
+        "Admin/Audit/Log": {
+            "path": "/admin/audit/log"
+        },
+        "Admin/Kb/Editor": {
+            "path": "/admin/kb/variants/{id}/edit",
+            "from": "/admin/kb",
+            "find": "\"variants\":\\[\\{\"id\":\"([0-9a-f-]{36})",
+            "optional": true
+        },
+        "Admin/Kb/History": {
+            "path": "/admin/kb/variants/{id}/history-page",
+            "from": "/admin/kb",
+            "find": "\"variants\":\\[\\{\"id\":\"([0-9a-f-]{36})",
+            "optional": true
+        },
+        "Admin/Kb/Manager": {
+            "path": "/admin/kb"
+        },
+        "Admin/Org/Organization": {
+            "path": "/admin/organization"
+        },
+        "Admin/Org/RestructureWizard": {
+            "path": "/admin/organization/departments/{id}/delete-wizard",
+            "from": "/admin/organization",
+            "find": "\"departments\":\\[\\{\"id\":\"([0-9a-f-]{36})",
+            "optional": true
+        },
+        "Admin/Privacy/Erasure": {
+            "path": "/admin/privacy/erasures/{id}",
+            "from": "/admin/privacy/erasures/list",
+            "find": "\"id\":\"([0-9a-f-]{36})\"",
+            "optional": true
+        },
+        "Admin/Privacy/Erasures": {
+            "path": "/admin/privacy/erasures"
+        },
+        "Admin/Privacy/Exports": {
+            "path": "/admin/privacy/exports"
+        },
+        "Admin/Rbac/PendingGrants": {
+            "path": "/admin/pending-grants"
+        },
+        "Admin/Rbac/RoleEditor": {
+            "path": "/admin/roles/{id}/edit",
+            "from": "/admin/roles",
+            "find": "\"id\":\"([0-9a-f-]{36})\",\"name\""
+        },
+        "Admin/Rbac/RolesList": {
+            "path": "/admin/roles"
+        },
+        "Admin/Rbac/UserOverrides": {
+            "path": "/admin/users/{id}/overrides",
+            "from": "/inbox",
+            "find": "\"userId\":\"([0-9a-f-]{36})\""
+        },
+        "Admin/Settings/Branding": {
+            "path": "/admin/settings/branding/colors",
+            "looks": "shows drafts beside the platform's own look: colors are not judged here"
+        },
+        "Admin/Settings/Flags": {
+            "path": "/admin/settings/flags"
+        },
+        "Admin/Settings/Group": {
+            "path": "/admin/settings/security"
+        },
+        "Admin/Settings/Languages": {
+            "path": "/admin/settings/languages"
+        },
+        "Admin/Settings/NotificationRoles": {
+            "path": "/admin/settings/notifications/roles"
+        },
+        "Admin/Settings/Notifications": {
+            "path": "/admin/settings/notifications"
+        },
+        "Admin/Settings/Stops": {
+            "path": "/admin/settings/stops"
+        },
+        "Admin/Settings/Texts": {
+            "path": "/admin/settings/texts"
+        },
+        "Admin/Settings/Transfer": {
+            "path": "/admin/settings/transfer"
+        },
+        "Admin/Sms/Broadcasts": {
+            "path": "/admin/sms/broadcasts"
+        },
+        "Admin/Sms/Gateways": {
+            "path": "/admin/sms/gateways"
+        },
+        "Admin/Sms/OptOuts": {
+            "path": "/admin/sms/optouts"
+        },
+        "Admin/Sms/Queue": {
+            "path": "/admin/sms/queue"
+        },
+        "Admin/Sms/Settings": {
+            "path": "/admin/sms/settings"
+        },
+        "Admin/Sms/Templates": {
+            "path": "/admin/sms/templates"
+        },
+        "Admin/Staff/Staff": {
+            "path": "/admin/staff"
+        },
+        "Admin/Tags/TagManager": {
+            "path": "/admin/tags"
+        },
+        "Admin/Telegram/Bots": {
+            "path": "/admin/telegram/bots"
+        },
+        "Admin/Telegram/Connections": {
+            "path": "/admin/telegram/connections"
+        },
+        "Admin/Telegram/Health": {
+            "path": "/admin/telegram/health"
+        },
+        "Admin/Telegram/MenuDesigner": {
+            "path": "/admin/telegram/menu"
+        },
+        "Admin/Telegram/Templates": {
+            "path": "/admin/telegram/templates"
+        },
+        "Admin/Telegram/WindowSettings": {
+            "path": "/admin/telegram/reply-window"
+        },
+        "Admin/Widgets/Editor": {
+            "path": "/admin/widgets/{id}/edit",
+            "from": "/admin/widgets",
+            "find": "\"widgets\":\\[\\{\"id\":\"([0-9a-f-]{36})",
+            "optional": true
+        },
+        "Admin/Widgets/Index": {
+            "path": "/admin/widgets"
+        },
+        "Auth/ForgotPassword": {
+            "path": "/forgot-password",
+            "guest": true
+        },
+        "Auth/LinkDead": {
+            "path": "/reset-password?token=none&email=nobody@fixture.example",
+            "guest": true
+        },
+        "Auth/Login": {
+            "path": "/login",
+            "guest": true
+        },
+        "Conversations/DeadLetters": {
+            "path": "/conversations/dead-letters"
+        },
+        "Customers/Directory": {
+            "path": "/customers"
+        },
+        "Customers/Profile": {
+            "path": "/customers/{id}",
+            "from": "/inbox/list?view=unassigned",
+            "find": "\"customer_id\":\"([0-9a-f-]{36})\""
+        },
+        "Inbox/NotFoundPattern": {
+            "path": "/inbox/t/01900000-0000-7000-8000-000000000000"
+        },
+        "Inbox/Workspace": {
+            "path": "/inbox/c/{id}",
+            "from": "/inbox/list?view=unassigned",
+            "find": "\"conversation_id\":\"([0-9a-f-]{36})\""
+        },
+        "Reports/Dashboard": {
+            "path": "/reports/dashboards/new"
+        },
+        "Reports/Dashboards": {
+            "path": "/reports/dashboards"
+        },
+        "Reports/Exports": {
+            "path": "/reports/exports"
+        },
+        "Reports/Family": {
+            "path": "/reports/agent"
+        },
+        "Reports/Home": {
+            "path": "/reports"
+        },
+        "Reports/Live": {
+            "path": "/reports/live"
+        },
+        "Reports/Schedules": {
+            "path": "/reports/schedules"
+        },
+        "Security/Devices": {
+            "path": "/security"
+        },
+        "Workflow/Csat": {
+            "path": "/admin/workflow/csat"
+        },
+        "Workflow/Fields": {
+            "path": "/admin/workflow/fields"
+        },
+        "Workflow/FormBuilder": {
+            "path": "/admin/workflow/forms/{id}",
+            "from": "/admin/workflow/forms",
+            "find": "\"forms\":\\[\\{\"id\":\"([0-9a-f-]{36})",
+            "optional": true
+        },
+        "Workflow/Forms": {
+            "path": "/admin/workflow/forms"
+        },
+        "Workflow/Hours": {
+            "path": "/admin/workflow/hours"
+        },
+        "Workflow/Hub": {
+            "path": "/admin/workflow"
+        },
+        "Workflow/Macros": {
+            "path": "/admin/workflow/macros"
+        },
+        "Workflow/RuleEditor": {
+            "path": "/admin/workflow/rules/{id}",
+            "from": "/admin/workflow/rules",
+            "find": "\"rules\":\\[\\{\"id\":\"([0-9a-f-]{36})",
+            "optional": true
+        },
+        "Workflow/Rules": {
+            "path": "/admin/workflow/rules"
+        },
+        "Workflow/Sla": {
+            "path": "/admin/workflow/sla"
+        },
+        "Workflow/Webhooks": {
+            "path": "/admin/workflow/webhook-destinations"
+        }
+    },
+    "elsewhere": {
+        "Admin/Settings/ModuleOff": "needs a switched-off module",
+        "Auth/Invitation": "needs a living invitation",
+        "Auth/ResetPassword": "needs a living link",
+        "Auth/SetPasswordForm": "is a part of two pages",
+        "Customers/Tombstone": "needs a merged customer",
+        "Kb/Tombstone": "needs an archived article",
+        "Reports/Tv": "needs the address of an open wall screen",
+        "Workflow/Execution": "needs a rule that ran"
+    }
+}

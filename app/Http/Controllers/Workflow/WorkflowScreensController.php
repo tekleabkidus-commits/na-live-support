@@ -13,8 +13,6 @@ use App\Domain\Automation\ExecutionLog\LogReader;
 use App\Domain\Automation\Rules\KeywordSets;
 use App\Domain\Automation\Rules\RuleWriter;
 use App\Domain\Automation\Rules\SystemActorFloor;
-use App\Domain\Automation\Webhooks\WebhookDestinationRefused;
-use App\Domain\Automation\Webhooks\WebhookDestinations;
 use App\Domain\Fields\DefinitionWriter;
 use App\Domain\Fields\WhereUsed;
 use App\Domain\Forms\FormPublisher;
@@ -26,6 +24,7 @@ use App\Domain\Macros\PaletteReader;
 use App\Domain\Sla\ExampleSentence;
 use App\Domain\Sla\Policies\PolicyWriter;
 use App\Domain\Tickets\Storage\TicketScope;
+use App\Domain\Translations\Languages;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Database\OwnRow;
@@ -180,7 +179,7 @@ final class WorkflowScreensController extends Controller
             'action_fields' => ActionCards::forEditor(),
             'ai_tasks' => RunAiTaskAction::TASKS,
             'keyword_sets' => DB::table('automation_keyword_sets')->orderBy('name')->get(['id', 'name', 'active'])->all(),
-            'destinations' => DB::table('automation_webhook_destinations')->orderBy('name')->get(['id', 'name', 'url', 'active', 'auto_disabled_at'])->all(),
+            'destinations' => DB::table('automation_webhook_destinations')->whereNull('deleted_at')->orderBy('name')->get(['id', 'name', 'url', 'active', 'auto_disabled_at'])->all(),
             'macros' => DB::table('macros')->where('active', true)->orderBy('name')->get(['id', 'name', 'scope'])->all(),
             'departments' => DB::table('departments')->where('is_active', true)->orderBy('position')->get(['id', 'name'])->all(),
             'queues' => DB::table('queues')->where('is_active', true)->orderBy('name')->get(['id', 'name', 'department_id'])->all(),
@@ -305,33 +304,6 @@ final class WorkflowScreensController extends Controller
         });
     }
 
-    public function createDestination(Request $request, WebhookDestinations $destinations): JsonResponse
-    {
-        return $this->door(function () use ($request, $destinations): array {
-            $id = $destinations->create(self::s($request->input('name', '')), self::s($request->input('url', '')), $this->user($request)->identifier());
-
-            return ['ok' => true, 'id' => $id];
-        });
-    }
-
-    public function updateDestination(Request $request, string $destinationId, WebhookDestinations $destinations): JsonResponse
-    {
-        OwnRow::orNotFound('automation_webhook_destinations', $destinationId);
-
-        return $this->door(function () use ($request, $destinationId, $destinations): array {
-            $changes = [];
-            if ($request->has('name')) {
-                $changes['name'] = self::s($request->input('name'));
-            }
-            if ($request->has('active')) {
-                $changes['active'] = (bool) $request->input('active');
-            }
-            $destinations->update($destinationId, $changes, $this->user($request)->identifier());
-
-            return ['ok' => true];
-        });
-    }
-
     // ── SLA ──────────────────────────────────────────────────────────────
 
     public function sla(Request $request): Response
@@ -393,9 +365,9 @@ final class WorkflowScreensController extends Controller
             $target = max(60, self::i($request->input('target_seconds', 2400)));
             $createdAt = new DateTimeImmutable(self::s($request->input('created_at', '2026-09-01T17:00:00+03:00')));
             $tz = new DateTimeZone($this->tenantTimezone());
-            // SESSION-F1 [B12] G03: the editor asks for both launch languages; the locale is
+            // SESSION-F1 [B12] G03: the editor asks for each language of the company; the locale is
             // an optional, closed input — anything else falls back to the request locale.
-            $locale = in_array($request->input('locale'), ['en', 'am'], true) ? self::s($request->input('locale')) : app()->getLocale();
+            $locale = in_array($request->input('locale'), app(Languages::class)->enabled(), true) ? self::s($request->input('locale')) : app()->getLocale();
             $sentence = $example->render($calendar, $target, $createdAt, $tz, $locale);
 
             return ['ok' => true, 'sentence' => $sentence, 'reachable' => $sentence !== Lang::get('workflow.sla.example_unreachable', [], $locale)];
@@ -898,7 +870,7 @@ final class WorkflowScreensController extends Controller
             if ($t !== null) {
                 $ticket = [
                     'id' => $t->id, 'number' => self::i($t->number), 'channel' => is_string($t->source) ? $t->source : null,
-                    'department' => is_string($t->department_id) ? DB::table('departments')->where('id', $t->department_id)->value('name') : null,
+                    'department' => is_string($t->department_id) ? $this->departmentName($user, $t->department_id) : null,
                 ];
             }
         }
@@ -937,8 +909,6 @@ final class WorkflowScreensController extends Controller
     {
         try {
             return new JsonResponse($work());
-        } catch (WebhookDestinationRefused $e) {
-            return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage(), errors: ['url' => [\App\Domain\Automation\Webhooks\SsrfRules::CODE]]);
         } catch (ActionCardRefused $e) {
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage(), errors: $e->errors());
         } catch (InvalidArgumentException|DomainException $e) {
@@ -949,6 +919,18 @@ final class WorkflowScreensController extends Controller
 
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, 'invalid input', errors: $errors);
         }
+    }
+
+    /** The department's own name, for the people who may know it (Doc 08 BR-03). */
+    private function departmentName(User $viewer, string $departmentId): ?string
+    {
+        if (! app(\App\Domain\Tickets\Placement\PlaceVisibility::class)->mayNameDepartment($viewer, $departmentId)) {
+            return null;
+        }
+        $names = json_decode(self::s(DB::table('departments')->where('id', $departmentId)->value('name'), '{}'), true);
+        $name = is_array($names) ? ($names[app()->getLocale()] ?? $names['en'] ?? null) : null;
+
+        return is_string($name) ? $name : null;
     }
 
     private function user(Request $request): User

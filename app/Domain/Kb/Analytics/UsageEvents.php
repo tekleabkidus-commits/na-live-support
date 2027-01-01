@@ -14,11 +14,11 @@ use InvalidArgumentException;
  * RENDER of a published variant on a surface; conversation_id (nullable) is the key Doc 15's
  * deflection formula joins on ("a view/citation followed by no ticket in that conversation within
  * 24 h") — the FORMULA is Doc 15's ([D15]); this module produces the facts. cited_by_ai and
- * inserted_by_agent are produced at their doors (step 7b).
+ * inserted_by_agent are produced at their doors (step 7b). `link` = the page a customer opens from a link we sent (ADR 0086).
  */
 final class UsageEvents
 {
-    public const SURFACES = ['widget', 'telegram', 'staff', 'copilot'];
+    public const SURFACES = ['widget', 'telegram', 'staff', 'copilot', 'link'];
 
     public function __construct(private readonly TenantContext $context, private readonly EventPublisher $events) {}
 

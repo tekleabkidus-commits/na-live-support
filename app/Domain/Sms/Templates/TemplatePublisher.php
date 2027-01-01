@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace App\Domain\Sms\Templates;
 
+use App\Domain\Kb\Reader\PublicArticle;
 use App\Domain\Sms\Catalog\TemplateEvents;
 use App\Domain\Sms\Encoding\Segmentation;
 use App\Domain\Sms\Encoding\Segmenter;
-use App\Support\Settings\SettingsRepository;
+use App\Domain\Sms\Rendering\LinkDomain;
 
 /**
  * Doc 14 FR-05 / SEC-05 / AC-10 / NFR-06 — THE publish-time validation and the
@@ -20,7 +21,9 @@ use App\Support\Settings\SettingsRepository;
  *  - SEC-05: a literal URL in the body fails publish (smishing-shape
  *    prevention); `{{link}}` is the ONLY way a link enters a message and it
  *    resolves at send to a platform short URL on `sms.link.domain` — using
- *    `{{link}}` while that setting is empty is refused too;
+ *    `{{link}}` while that setting is empty, while the domain does not lead to
+ *    this installation, or without a published public article is refused too
+ *    (ADR 0086: a link that opens nothing never leaves);
  *  - the segment ESTIMATE (A-66): the body with SAMPLE values for its
  *    variables (the editor's figure; NFR-06 binds it within one segment of the
  *    accrual on the rendered text — EstimateVsAccrualParityTest);
@@ -38,12 +41,13 @@ final class TemplatePublisher
         'brand.name' => 'NA BET Support',
         'queue.wait_band' => 'about 20 minutes',
         'code' => '482913',
-        'link' => 'https://s.example.et/s/AbCdEf12',
+        'link' => 'https://support.example.et/s/a.en.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAA', // as long as a real one (ShortLink)
     ];
 
     public function __construct(
         private readonly Segmenter $segmenter,
-        private readonly SettingsRepository $settings,
+        private readonly LinkDomain $linkDomain,
+        private readonly PublicArticle $articles,
     ) {}
 
     /**
@@ -51,7 +55,7 @@ final class TemplatePublisher
      *
      * @return array{variables_used: list<string>, encoding: string, segments_estimate: int, units: int, per_segment: int, boundaries: list<int>}
      */
-    public function validate(string $event, string $body): array
+    public function validate(string $event, string $body, ?string $linkArticleId = null): array
     {
         if (! TemplateEvents::isTemplateEvent($event)) {
             throw new TemplateRefused('unknown_event', 'not a template event', ['event' => $event]);
@@ -61,9 +65,7 @@ final class TemplatePublisher
         }
 
         // SEC-05 / AC-10: no arbitrary URL, ever — the only link is {{link}}.
-        if (preg_match('~(?:https?://|www\.)[^\s]+~i', $body) === 1) {
-            throw new TemplateRefused('arbitrary_url', 'a template may not carry a URL; use {{link}} (SEC-05)');
-        }
+        $this->refuseUrl($body);
 
         $used = self::variablesIn($body);
         $allowed = TemplateEvents::allowedVariables($event);
@@ -73,9 +75,14 @@ final class TemplatePublisher
         }
 
         if (in_array('link', $used, true)) {
-            $domain = $this->settings->get('sms.link.domain');
-            if (! is_string($domain) || trim($domain) === '') {
+            if ($this->linkDomain->configured() === null) {
                 throw new TemplateRefused('link_domain_unset', '{{link}} needs sms.link.domain (SEC-05)');
+            }
+            if ($this->linkDomain->usable() === null) {
+                throw new TemplateRefused('link_domain_not_connected', 'sms.link.domain does not lead to this installation (ADR 0086)');
+            }
+            if ($linkArticleId === null || ! $this->articles->readable($linkArticleId)) {
+                throw new TemplateRefused('link_article_missing', '{{link}} needs a published public article (SEC-05)');
             }
         }
 
@@ -89,6 +96,26 @@ final class TemplatePublisher
             'per_segment' => $estimate->perSegment,
             'boundaries' => $estimate->boundaries,
         ];
+    }
+
+    /** The fallback text is sent as it stands (FR-06), so the same two walls hold for it: no typed URL, no unknown variable. */
+    public function validateFallback(string $event, ?string $text): void
+    {
+        if ($text === null || $text === '') {
+            return;
+        }
+        $this->refuseUrl($text);
+        $notAllowed = array_values(array_diff(self::variablesIn($text), TemplateEvents::allowedVariables($event)));
+        if ($notAllowed !== []) {
+            throw new TemplateRefused('variable_not_allowed', 'a variable the event does not provide', ['variables' => $notAllowed]);
+        }
+    }
+
+    private function refuseUrl(string $text): void
+    {
+        if (preg_match('~(?:https?://|www\.)[^\s]+~i', $text) === 1) {
+            throw new TemplateRefused('arbitrary_url', 'a template may not carry a URL; use {{link}} (SEC-05)');
+        }
     }
 
     /** The editor's estimate: the body with SAMPLE values substituted, through the ONE segmenter. */

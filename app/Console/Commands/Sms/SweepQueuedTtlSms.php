@@ -39,8 +39,8 @@ final class SweepQueuedTtlSms extends Command
         foreach ($timers->due('sms_queued_ttl', $nowMicros) as $member) {
             [$tenantId, $smsMessageId] = DueSet::parseMember($member);
 
-            $moved = $this->withinTenant($tenantId, function () use ($smsMessageId, $machine, $nowMicros): bool {
-                return DB::transaction(function () use ($smsMessageId, $machine, $nowMicros): bool {
+            $moved = $this->withinTenant($tenantId, function () use ($smsMessageId, $machine, $nowMicros): bool|int {
+                return DB::transaction(function () use ($smsMessageId, $machine, $nowMicros): bool|int {
                     $row = SmsMessage::query()->find($smsMessageId);
                     if ($row === null || $row->state !== 'queued') {
                         return false; // queued_at is NOT NULL by physics (the DB default stamps it)
@@ -48,7 +48,7 @@ final class SweepQueuedTtlSms extends Command
                     $ttlHours = app(SettingsRepository::class)->get('sms.queued_ttl_hours');
                     $deadline = (int) $row->queued_at->format('Uu') + (is_int($ttlHours) ? $ttlHours : 24) * 3600 * 1_000_000;
                     if ($nowMicros < $deadline) {
-                        return false;
+                        return $deadline; // the candidate's clock ran ahead of the row's: ask again then
                     }
                     $row->fail_reason = 'no_route_available';
                     $row->state = $machine->transition(SmsDeliveryState::Queued, SmsDeliveryState::Failed)->value;
@@ -59,6 +59,11 @@ final class SweepQueuedTtlSms extends Command
                 });
             });
 
+            if (is_int($moved)) {
+                $timers->schedule('sms_queued_ttl', $member, $moved);
+
+                continue;
+            }
             $timers->cancel('sms_queued_ttl', $member);
             if ($moved) {
                 $failed++;

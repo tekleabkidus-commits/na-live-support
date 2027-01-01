@@ -112,23 +112,16 @@ final class KbHelpController extends Controller
      */
     public function media(string $articleId, string $file): \Symfony\Component\HttpFoundation\Response
     {
-        $servable = DB::table('kb_articles as a')
-            ->join('kb_article_variants as v', 'v.article_id', '=', 'a.id')
-            ->where('a.id', $articleId)->where('a.audience', 'public')->whereNull('a.deleted_at')
-            ->where('v.status', 'published')->exists();
-        if (! $servable) {
+        $open = $this->help->mediaFile($articleId, $file);
+        if ($open === null) {
             return ProblemDetails::response(ErrorCode::ResourceNotFound, 404, 'not found');
         }
-        try {
-            $key = app(\App\Domain\Kb\Media\ArticleMedia::class)->key($articleId, $file);
-            if (! app(\App\Domain\Kb\Media\ArticleMedia::class)->exists($key)) {
-                return ProblemDetails::response(ErrorCode::ResourceNotFound, 404, 'not found');
-            }
 
-            return new \Illuminate\Http\RedirectResponse(app(\App\Domain\Conversations\Media\MediaStore::class)->signedUrl($key, 'clean'), 302);
-        } catch (Throwable) {
-            return ProblemDetails::response(ErrorCode::ResourceNotFound, 404, 'not found');
-        }
+        // Streamed and not sent on: the panel fetches it, and the store answers no page of another origin.
+        return new \Symfony\Component\HttpFoundation\StreamedResponse(static function () use ($open): void {
+            fpassthru($open['stream']);
+            fclose($open['stream']);
+        }, 200, ['Content-Type' => $open['mime'], 'Cache-Control' => 'private, max-age=3600']);
     }
 
     /** @return list<string> C-08: requested language → tenant default → en. */

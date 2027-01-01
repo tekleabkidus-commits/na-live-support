@@ -80,7 +80,7 @@ final class DirectoryController
         $input = $request->validate($rules);
 
         $signature = $scope->signature($viewer);
-        $base = static fn (): \Illuminate\Database\Query\Builder => DB::table('customers')->whereNull('merged_into_id');
+        $base = static fn (): \Illuminate\Database\Query\Builder => DB::table('customers')->whereNull('merged_into_id')->whereNull('erased_at');
 
         // The scope total — same base, NO filters, so G01's header count and
         // G03's count-parity are one derivation.

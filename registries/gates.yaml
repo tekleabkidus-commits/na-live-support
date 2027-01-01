@@ -73,6 +73,15 @@ gates:
     added_date: "2026-07-27"
     blocking: true
 
+  - gate_id: audit-matrix
+    name: Every audited action is classified, phrased, written and tested; permissions, settings and notifications are tied to it
+    command: php ci/audit-matrix.php
+    owning_doc: Doc17
+    owning_ac: AC-01
+    owner: platform-engineering
+    added_date: "2027-01-01"
+    blocking: true
+
   - gate_id: traceability
     name: Every AC in /docs maps to a test entry
     command: php ci/traceability.php
@@ -134,6 +143,15 @@ gates:
     owning_ac: NFR-03
     owner: platform-engineering
     added_date: "2026-08-07"
+    blocking: true
+
+  - gate_id: metric-registry
+    name: Every number of a report surface resolves through the metric registry (no formula of its own)
+    command: php ci/metric-registry.php
+    owning_doc: Doc15
+    owning_ac: BR-01
+    owner: platform-engineering
+    added_date: "2026-12-31"
     blocking: true
 
   - gate_id: bundle-budget

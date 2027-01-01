@@ -3688,3 +3688,35 @@ the RG key.
 nobody's page (the shipped Super Admin role has it). Below the tickets scope All the decision log does not show the chats
 that the bot answered without a ticket: no department and no person holds them. Whoever judges the bot's quality needs the
 tickets scope All.
+
+## SESSION 15 FILINGS — what Document 15 adds to shared things (2027-01-01; Doc 15, ADR 0065 / 0066)
+
+Filed for the record by the building session. No advisor has countersigned them; the owner's own decisions are marked as open.
+
+**Tables.** Fourteen of its own (migrations `2027_01_01_0015xx`): `report_touches`, `report_facts`, `reports_aggregates`,
+`report_state`, `report_checks`, `report_team_memberships`, `report_calendars`, `report_wait_estimates`, `report_preferences`,
+`report_dashboards`, `report_tv_screens`, `report_schedules`, `report_exports`, `report_deliveries`. All carry a tenant and row
+security; the app role has only the rights the code uses (`ReportGrantPhysicsTest`). Added to others: two counters on
+`widget_health_counters`, a trigger that keeps the history of `team_members`, one index each on `events` and `sla_instance_stages`.
+
+**Events.** Three new events. `telegram.window.calibrated` (Doc 05 FR-08): nothing in production calls its producer
+`WindowCalibration::tightenOnEarlyExpiry` yet; that gap belongs to Doc 05. `sla.stage.changed` (Doc 12 FR-09, FR-11): a clock that
+was met, paused or let run again by a listener says so in the same transaction. `sms.receipt.noted` (Doc 14 EC-04): a receipt that
+is kept but changes no state says so. Both are for the reports only, which may have counted the object before the change. `ticket.waiting` names the department before
+and after the place (`old_department_id`, `new_department_id`), for the day a place takes the ticket to another one. Twenty-odd events gained the consumer
+`Doc15/Reporting`; one class hears them all. Twenty-two events were promised to the reports long ago and are not needed:
+`tests/Contract/Reports/EventsHeardTest.php` lists each with its reason, and turns red when the list and the catalog part.
+
+**Readings of the text.**
+
+| Text | Reading |
+|---|---|
+| T-02 "ON CONFLICT accumulate with event-id dedupe sets" | The object is derived again instead (ADR 0065). It gives what the sentence is for: late and repeated events change nothing twice. |
+| T-05 Browsershot, Laravel Excel | The PDF library that is in the lock file already, and an XLSX writer of our own (ADR 0066). No new package. |
+| FR-02 "response time" of an agent | From the first customer message that nobody had answered. What the channel's own self-service answers (`channel_meta.self_service`, without `for_staff`) waits for nobody, as with the reply clocks of Doc 12. |
+| FR-02 "contacts per resolution" | Repeat contact within 30 days, the window of Doc 08's `contacts_30d_count`. |
+| FR-02 AI resolution, handoff and reopen rates | For the whole company only. A chat the assistant solved alone has no department, so a rate by department would leave out what it counts. |
+| SEC-06 costs | They need `reports.view`; the closed permission catalog has no key for costs. |
+
+**Open for the owner:** a key of its own for costs · AI costs at the price of their day instead of today's price · a filter in the
+inbox address, so that a whole list can be opened there · the new number `kb.inserts` (articles put into a reply by an agent).

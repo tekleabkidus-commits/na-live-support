@@ -116,7 +116,9 @@
         "tenant_id",
         "ticket_id",
         "conversation_id",
-        "queue"
+        "queue",
+        "old_department_id",
+        "new_department_id"
       ]
     },
     {
@@ -158,6 +160,26 @@
         "ticket_id",
         "conversation_id",
         "queue_id"
+      ]
+    },
+    {
+      "event": "queue.temporary_grant.created",
+      "consumer": "Doc15/Reporting",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "queue_id",
+        "user_id"
+      ]
+    },
+    {
+      "event": "queue.temporary_grant.expired",
+      "consumer": "Doc15/Reporting",
+      "schema_version": 1,
+      "reads": [
+        "tenant_id",
+        "queue_id",
+        "user_id"
       ]
     }
   ]

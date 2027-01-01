@@ -9,14 +9,20 @@ namespace App\Domain\Kb\Tombstones;
  * the chatbot showed on May 3 resolves in ONE lookup to exactly what the customer read
  * (kb_article_versions is immutable). Article/variant URLs are keyed by stable ids + a
  * per-language slug; slug history keeps old URLs alive (EC-06). The shapes are the
- * contract Doc 13 (widget) and Doc 05/12 (Telegram flows) render; staff resolve doors
- * serve them today.
+ * contract Doc 13 (widget) and Doc 05/12 (Telegram flows) render; the citation is served to
+ * customers by CustomerPageController and to staff by the resolve doors.
  */
 final class CitationUrls
 {
     public static function citation(string $articleId, string $versionId): string
     {
         return sprintf('/kb/cite/%s/%s', $articleId, $versionId);
+    }
+
+    /** The same address as a customer can open it, outside this platform's own pages (ADR 0086). */
+    public static function forCustomer(string $articleId, string $versionId): string
+    {
+        return rtrim(config()->string('app.url'), '/').self::citation($articleId, $versionId);
     }
 
     public static function article(string $language, string $slug): string

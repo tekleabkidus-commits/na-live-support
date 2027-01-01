@@ -1,9 +1,11 @@
 // ADR 0018 — local embeddings sidecar. OpenAI-compatible POST /v1/embeddings
 // (so ADR 0016's thin client reaches it as just another provider), GET /healthz,
 // GET /v1/models. Runtime is OFFLINE by mechanism: env.allowRemoteModels=false
-// and the model was baked into the image at build (prefetch.mjs). No auth —
-// the service is private to the compose network; the app's fixtures-only
+// and the model was baked into the image at build (prefetch.mjs). No auth in
+// the compose network; when it stands at an address of its own (ADR 0087),
+// EMBEDDINGS_KEY must be set, and /v1 asks for it. The app's fixtures-only
 // egress guard still applies to every payload sent here (ADR 0018).
+import { createHash, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import { env, pipeline } from '@huggingface/transformers';
 import { CACHE_DIR, DIMS, MAX_CHARS, MAX_INPUTS, MODEL_DTYPE, MODEL_ID, MODEL_REVISION } from './model.mjs';
@@ -13,8 +15,13 @@ env.allowRemoteModels = false;
 env.allowLocalModels = true;
 
 const PORT = Number(process.env.PORT ?? 8081);
+const KEY = process.env.EMBEDDINGS_KEY ?? '';
 let extractor = null;
 let ready = false;
+
+// Compared as hashes: equal length, no early end.
+const hash = (text) => createHash('sha256').update(text).digest();
+const allowed = (req) => KEY === '' || timingSafeEqual(hash(String(req.headers.authorization ?? '')), hash(`Bearer ${KEY}`));
 
 function json(res, status, body) {
     const payload = JSON.stringify(body);
@@ -54,6 +61,9 @@ const server = http.createServer(async (req, res) => {
     try {
         if (req.method === 'GET' && req.url === '/healthz') {
             return json(res, ready ? 200 : 503, { ok: ready, model: MODEL_ID, revision: MODEL_REVISION, dtype: MODEL_DTYPE, dims: DIMS });
+        }
+        if (!allowed(req)) {
+            return json(res, 401, { error: { message: 'unauthorized', type: 'invalid_request_error' } });
         }
         if (req.method === 'GET' && req.url === '/v1/models') {
             return json(res, 200, { object: 'list', data: [{ id: 'bge-m3', object: 'model', owned_by: 'local', dims: DIMS }] });

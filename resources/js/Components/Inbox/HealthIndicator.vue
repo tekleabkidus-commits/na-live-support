@@ -37,19 +37,21 @@ const endpoints = computed(() =>
 </script>
 
 <template>
-    <div class="relative">
+    <div class="relative min-w-0">
         <button
             type="button"
             data-testid="health-indicator"
             :data-health-worst="worst"
-            class="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold"
+            class="flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold"
             :style="{ color: 'var(--ds-text-primary)' }"
             :aria-expanded="open"
             :aria-label="t.label + ': ' + label"
             @click="open = !open"
         >
             <HealthRollupPill v-if="worst !== 'unknown'" :status="worst" :label="label" />
-            <span v-else :style="{ color: 'var(--ds-text-muted)' }">◌ {{ label }}</span>
+            <span v-else class="truncate" :style="{ color: 'var(--ds-text-muted)' }"
+                >◌ {{ label }}</span
+            >
         </button>
 
         <!-- FR-03: degraded/down shows the banner ON OPEN. R-25: neutral ink

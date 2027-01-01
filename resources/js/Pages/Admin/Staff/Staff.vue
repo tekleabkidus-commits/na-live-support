@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // ADR 0022 (owner ruling): Backoffice → People → Users. No frozen frame draws this screen,
 // so it is assembled from what the RBAC frames already use: their shell, list, dialog and
-// tokens. Unlock, disable and role change call the doors that already existed.
+// tokens. Unlock, disable, role change and clearing two-factor (drawn in B7-S04 §B, Doc 02
+// FR-08) call the doors that already existed.
 import { computed, nextTick, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import BackofficeShell from '../../../Components/Rbac/BackofficeShell.vue';
@@ -21,6 +22,7 @@ interface Person {
     role: RoleOption | null;
     status: Status;
     is_self: boolean;
+    can_clear_two_factor: boolean;
 }
 const props = defineProps<{
     can: Record<string, boolean>;
@@ -46,9 +48,11 @@ const chromeProps = computed(() => ({
 }));
 const assignable = computed(() => props.roles.filter((role) => role.assignable));
 
-const dialog = ref<'add' | 'role' | 'disable' | null>(null);
+type DialogKind = 'add' | 'role' | 'disable' | 'clear2fa';
+const dialog = ref<DialogKind | null>(null);
 const target = ref<Person | null>(null);
 const form = ref({ name: '', email: '', locale: '', role_id: '' });
+const typedName = ref('');
 const errors = ref<Record<string, string>>({});
 const problem = ref('');
 const notice = ref('');
@@ -67,18 +71,29 @@ const statusStyle: Record<Status, Record<string, string>> = {
 function text(key: string, person?: string): string {
     return (props.copy[key] ?? '').replaceAll(':name', person ?? '');
 }
+const titleKey: Record<DialogKind, string> = {
+    add: 'add_title',
+    role: 'role_title',
+    disable: 'disable_title',
+    clear2fa: 'clear_2fa_title',
+};
 const dialogTitle = computed(() =>
-    dialog.value === 'add'
-        ? text('add_title')
-        : text(dialog.value === 'role' ? 'role_title' : 'disable_title', target.value?.name),
+    dialog.value ? text(titleKey[dialog.value], target.value?.name) : '',
+);
+/** What keeps the dialog's main button off: no role chosen, or (FR-08) the name not typed yet. */
+const incomplete = computed(() =>
+    dialog.value === 'clear2fa'
+        ? typedName.value !== target.value?.name
+        : dialog.value !== 'disable' && form.value.role_id === '',
 );
 
-async function open(kind: 'add' | 'role' | 'disable', person: Person | null = null): Promise<void> {
+async function open(kind: DialogKind, person: Person | null = null): Promise<void> {
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.value = kind;
     target.value = person;
     errors.value = {};
     problem.value = '';
+    typedName.value = '';
     form.value = {
         name: '',
         email: '',
@@ -115,7 +130,7 @@ interface Problem {
     invitation_sent?: boolean;
 }
 async function send(
-    method: 'POST' | 'PUT',
+    method: 'POST' | 'PUT' | 'DELETE',
     url: string,
     body: Record<string, string> = {},
 ): Promise<Problem | null> {
@@ -176,6 +191,22 @@ async function submitDisable(): Promise<void> {
     const person = target.value;
     if (person && (await send('POST', `/api/staff/admin/users/${person.id}/disable`)))
         finish(text('done_disabled', person.name));
+}
+async function submitClear2fa(): Promise<void> {
+    const person = target.value;
+    if (
+        person &&
+        (await send('DELETE', `/api/staff/admin/users/${person.id}/two-factor`, {
+            confirm_name: typedName.value,
+        }))
+    )
+        finish(text('done_2fa', person.name));
+}
+function submit(): Promise<void> | void {
+    if (dialog.value === 'add') return submitAdd();
+    if (dialog.value === 'role') return submitRole();
+    if (dialog.value === 'disable') return submitDisable();
+    return submitClear2fa();
 }
 async function resend(person: Person): Promise<void> {
     if (await send('POST', `/api/staff/admin/users/${person.id}/invitation`))
@@ -324,6 +355,18 @@ const rowButton =
                         {{ text('change_role') }}
                     </button>
                     <button
+                        v-if="person.can_clear_two_factor"
+                        type="button"
+                        :class="rowButton"
+                        :style="{ color: 'var(--ds-danger-text)' }"
+                        :disabled="busy"
+                        :aria-label="`${text('clear_2fa')}: ${person.name}`"
+                        data-action="clear-2fa"
+                        @click="open('clear2fa', person)"
+                    >
+                        {{ text('clear_2fa') }}
+                    </button>
+                    <button
                         v-if="
                             can['admin.users.disable'] &&
                             person.status !== 'disabled' &&
@@ -372,18 +415,27 @@ const rowButton =
                     class="mt-1.5 text-[12px]"
                     :style="{ color: 'var(--ds-text-muted)' }"
                 >
-                    {{ text(dialog === 'add' ? 'add_hint' : 'disable_body') }}
+                    {{
+                        text(
+                            dialog === 'add'
+                                ? 'add_hint'
+                                : dialog === 'disable'
+                                  ? 'disable_body'
+                                  : 'clear_2fa_body',
+                        )
+                    }}
+                </p>
+                <p
+                    v-if="dialog === 'clear2fa'"
+                    class="mt-1.5 text-[12px]"
+                    :style="{ color: 'var(--ds-text-muted)' }"
+                >
+                    {{ text('clear_2fa_body_more') }}
                 </p>
                 <form
                     class="mt-3 flex flex-col gap-3 text-[12px]"
                     novalidate
-                    @submit.prevent="
-                        dialog === 'add'
-                            ? submitAdd()
-                            : dialog === 'role'
-                              ? submitRole()
-                              : submitDisable()
-                    "
+                    @submit.prevent="submit"
                 >
                     <template v-if="dialog === 'add'">
                         <div v-for="key in ['name', 'email'] as const" :key="key">
@@ -425,7 +477,33 @@ const rowButton =
                             </select>
                         </div>
                     </template>
-                    <div v-if="dialog !== 'disable'">
+                    <div v-if="dialog === 'clear2fa'">
+                        <label for="staff-confirm-name" class="mb-1 block font-semibold">{{
+                            text('clear_2fa_type', target?.name)
+                        }}</label>
+                        <input
+                            id="staff-confirm-name"
+                            v-model="typedName"
+                            type="text"
+                            autocomplete="off"
+                            spellcheck="false"
+                            :class="field"
+                            :style="fieldStyle"
+                            :aria-invalid="Boolean(errors.confirm_name)"
+                            :aria-describedby="
+                                errors.confirm_name ? 'staff-confirm-name-error' : undefined
+                            "
+                        />
+                        <p
+                            v-if="errors.confirm_name"
+                            id="staff-confirm-name-error"
+                            class="mt-1"
+                            :style="{ color: 'var(--ds-danger-text)' }"
+                        >
+                            {{ errors.confirm_name }}
+                        </p>
+                    </div>
+                    <div v-if="dialog === 'add' || dialog === 'role'">
                         <label for="staff-role" class="mb-1 block font-semibold">{{
                             text('field_role')
                         }}</label>
@@ -469,12 +547,12 @@ const rowButton =
                             class="min-h-9 rounded-md px-3 font-semibold disabled:opacity-50"
                             :style="{
                                 background:
-                                    dialog === 'disable'
+                                    dialog === 'disable' || dialog === 'clear2fa'
                                         ? 'var(--ds-danger-text)'
                                         : 'var(--ds-accent)',
                                 color: 'var(--ds-accent-contrast)',
                             }"
-                            :disabled="busy || (dialog !== 'disable' && form.role_id === '')"
+                            :disabled="busy || incomplete"
                             data-testid="staff-submit"
                         >
                             {{
@@ -484,7 +562,9 @@ const rowButton =
                                       ? text('send')
                                       : dialog === 'role'
                                         ? text('role_save')
-                                        : text('disable_confirm', target?.name)
+                                        : dialog === 'disable'
+                                          ? text('disable_confirm', target?.name)
+                                          : text('clear_2fa')
                             }}
                         </button>
                     </div>

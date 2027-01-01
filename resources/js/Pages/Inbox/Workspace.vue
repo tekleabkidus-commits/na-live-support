@@ -19,7 +19,7 @@
 // R2 and R3 render REGION CHROME with honest placeholders here: the list's
 // anatomy is step 9, the thread is step 10. The shell must stand before its
 // organs arrive; the placeholders are t-keys, not lorem.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import ActionPalette, { type PaletteItem } from '../../Components/Inbox/ActionPalette.vue';
 import BulkConfirmDialog from '../../Components/Inbox/BulkConfirmDialog.vue';
@@ -36,11 +36,13 @@ import TicketPanel from '../../Components/Inbox/TicketPanel.vue';
 import SavedViewEditor from '../../Components/Inbox/SavedViewEditor.vue';
 import ShortcutOverlay from '../../Components/Inbox/ShortcutOverlay.vue';
 import ListPane from '../../Components/Inbox/List/ListPane.vue';
+import MonitorBanner, { type Supervision } from '../../Components/Inbox/MonitorBanner.vue';
 import ThreadPane from '../../Components/Inbox/Thread/ThreadPane.vue';
 // S09 step 12 (the countersigned Doc 07 slot-fill packet): Doc 09's two slot fills.
 import CopilotTab from '../../Components/Ai/CopilotTab.vue';
 import ComposerAiActions from '../../Components/Ai/ComposerAiActions.vue';
 import TopBar from '../../Components/Inbox/TopBar.vue';
+import type { PageLink } from '../../Components/Inbox/PageLinks.vue';
 import ConnectionAlerts, {
     type ConnectionAlert,
 } from '../../Components/Telegram/ConnectionAlerts.vue';
@@ -63,7 +65,6 @@ import {
     initOfflineMachine,
     recoverStore,
     refreshQueueMirror,
-    removeKept,
     setAutoRetry,
     setJitterMax,
     setRetrySteps,
@@ -72,7 +73,8 @@ import {
     signalDrop,
     signalUp,
 } from '../../lib/offline';
-import { storedIds, type QueuedSend } from '../../lib/sendQueue';
+import { discardKept } from '../../lib/replyFiles';
+import { keptWords, storedIds, type QueuedSend } from '../../lib/sendQueue';
 import {
     anchorServerNow,
     serverClockOffsetMs,
@@ -88,6 +90,14 @@ import {
     LIST_WIDTH_MIN,
     useInboxPrefs,
 } from '../../stores/inbox/prefs';
+
+// Loaded when they are first opened (NFR-04): most page loads never need them.
+const NewTicketDialog = defineAsyncComponent(
+    () => import('../../Components/Inbox/NewTicketDialog.vue'),
+);
+const TransferDialog = defineAsyncComponent(
+    () => import('../../Components/Inbox/TransferDialog.vue'),
+);
 
 type ViewRow = { key: string; hash: string; count: number };
 
@@ -114,6 +124,7 @@ const props = defineProps<{
         shortcuts: Record<string, string>;
         coach: Record<string, string>;
         ticket_panel: Record<string, string>;
+        ticket_dialogs: Record<string, string>;
         action_palette: Record<string, string>;
         mobile: Record<string, string>;
     };
@@ -123,6 +134,7 @@ const props = defineProps<{
     views: ViewRow[];
     savedViews: { id: string; name: string; own: boolean; shared: boolean }[];
     prefs: Record<string, unknown>;
+    mutedUntil?: string | null;
     health: { states: Record<string, string>; worst: 'healthy' | 'degraded' | 'down' | 'unknown' };
     projectorStaleSeconds: number | null;
     tenantId: string;
@@ -143,6 +155,8 @@ const props = defineProps<{
         tickets_escalate: boolean;
         tickets_spam_mark: boolean;
         tickets_split: boolean;
+        tickets_department_change: boolean;
+        tickets_note: boolean;
         tickets_close: boolean;
         // S09 step 12 (countersigned packet): Doc 09 render-gates; absent props → the slot fallbacks render as before.
         ai_copilot_use?: boolean;
@@ -161,11 +175,14 @@ const props = defineProps<{
         }[];
     };
     transitions: Record<string, string[]>;
+    links: PageLink[];
     queueViews: { id: string; name: string; count: number }[];
     agentStatus: { status: string; reason: string | null; set_by_name: string | null };
     awayIdleMinutes: number;
     bellUnread: number;
     initialThread: { conversation_id: string; ticket_id: string | null } | null;
+    // Doc 15 FR-11: a supervisor came here to watch.
+    supervision?: Supervision | null;
     // FR-04/FR-29: told by the server at run time, never built in.
     realtime: SocketAddress | null;
     syncCursor: string;
@@ -213,7 +230,10 @@ function aiBannerText(): string {
     for (const [k, v] of Object.entries(vars)) out = out.replaceAll(':' + k, v);
     return out;
 }
-prefsStore.hydrate(props.prefs as Parameters<typeof prefsStore.hydrate>[0]);
+prefsStore.hydrate(
+    props.prefs as Parameters<typeof prefsStore.hydrate>[0],
+    props.mutedUntil ?? null,
+);
 const connection = useInboxConnection();
 // The server's answer of this page load; from here on the live feed and the catch-ups keep it.
 connection.$patch({
@@ -279,7 +299,8 @@ watch(
 const deleteAsk = ref<string | null>(null);
 async function deleteKept(id: string): Promise<void> {
     deleteAsk.value = null;
-    await removeKept(id);
+    const send = connection.kept.find((row) => row.id === id);
+    if (send) await discardKept(send);
 }
 /** The two translated sentences of the sign-out warning (lib/offline.ts signOutWarning). */
 function signOutSentences(): { signout_warning: string; signout_warning_one: string } {
@@ -521,7 +542,10 @@ const contextSheetOpen = ref(false);
 const drawerOpen = ref(false);
 
 // The ACTIVE view (rail clicks set it; EC-09's fallback returns to My Open).
-const activeView = ref('my_open');
+// Doc 15 FR-10: "Open Rescue" on the live floor comes with ?view=rescue.
+const activeView = ref(
+    new URLSearchParams(window.location.search).get('view') === 'rescue' ? 'rescue' : 'my_open',
+);
 
 // FR-15: the open thread — deep links arrive resolved (initialThread),
 // list rows open it in place. Only openChat() writes this, so the chat, the ticket it was
@@ -543,6 +567,12 @@ const openedChat = ref<{
 let seenTicketIds: Set<string> | null = null;
 const activeThread = computed(() => openedChat.value?.conversationId ?? null);
 const activeAnchor = computed(() => openedChat.value?.messageId ?? null);
+// Watching ends with the chat it began in.
+const watching = computed(() =>
+    props.supervision && activeThread.value === props.initialThread?.conversation_id
+        ? props.supervision
+        : null,
+);
 
 /** EVERY way to open a chat: a row, the keyboard, the bell, the search, the merged banner. */
 function openChat(
@@ -661,12 +691,13 @@ function onPaletteMessage(payload: { conversationId: string; messageId: string }
 // on the active thread; Away rides the FR-28 status door.
 async function onPaletteAction(id: string): Promise<void> {
     paletteOpen.value = false;
-    if (id === 'open-kb') {
-        window.location.href = '/admin/kb'; // P8 (S10 countersigned): the KB manager
+    const link = props.links.find((one) => 'open-' + one.key === id);
+    if (link) {
+        window.location.href = link.href;
         return;
     }
-    if (id === 'open-workflow') {
-        window.location.href = '/admin/workflow'; // P-NAV (S12 countersigned): the Workflow hub
+    if (id === 'new-ticket') {
+        openNewTicket();
         return;
     }
     if (id === 'toggle-density') {
@@ -873,6 +904,35 @@ function openOperation(payload: { kind: 'escalate' | 'spam'; ticketId: string })
     operationKind.value = payload.kind;
     operationTicketId.value = payload.ticketId;
     operationOpen.value = true;
+}
+// Doc 07 FR-03 / Doc 06 FR-12: "+ New ticket" is about the chat that is open, else about one the agent finds.
+const newTicketOpen = ref(false);
+const newTicketFor = ref<string | null>(null);
+function openNewTicket(): void {
+    newTicketFor.value = conversationOnScreen.value;
+    newTicketOpen.value = true;
+}
+function showTicketOf(conversationId: string, ticketId: string): void {
+    newTicketOpen.value = false;
+    openChat(conversationId, ticketId);
+}
+function onTicketCreated(ticketId: string, conversationId: string, message: string): void {
+    // Made, but for another team or for routing to give out: this agent has nothing to open.
+    if (ticketId === '') newTicketOpen.value = false;
+    else showTicketOf(conversationId, ticketId);
+    toast(message);
+    onPanelChanged();
+}
+// B1-S04 transfer (Doc 06 FR-22).
+const transferTicket = ref<{ id: string; number: number | string } | null>(null);
+function openTransfer(): void {
+    const ticket = panelTicket.value as PanelTicketRow | null;
+    if (ticket !== null) transferTicket.value = { id: ticket.id, number: ticket.number };
+}
+function onTransferred(message: string): void {
+    transferTicket.value = null;
+    toast(message);
+    onPanelChanged();
 }
 // B1-S04 split + C7 unmerge (step 14): selection arms in the thread, the
 // dialog lives here; the cap card opens DIRECTLY when 3 are already live.
@@ -1477,7 +1537,7 @@ function dismissCoach(): void {
 
 <template>
     <div
-        class="flex h-screen flex-col"
+        class="flex h-[calc(100vh-var(--standing-h,0px))] flex-col"
         data-testid="inbox-workspace"
         :data-density="density"
         :data-build-id="buildId"
@@ -1511,6 +1571,8 @@ function dismissCoach(): void {
             :saved-views="paletteSaved"
             :recent-searches="prefsStore.recentSearches"
             :active-ticket="activeTicketMeta"
+            :can-create-ticket="can.tickets_create"
+            :links="links"
             :t="t.palette"
             @close="paletteOpen = false"
             @select-view="onPaletteView"
@@ -1585,6 +1647,27 @@ function dismissCoach(): void {
             @close="operationOpen = false"
             @done="onPanelChanged"
         />
+        <NewTicketDialog
+            v-if="newTicketOpen"
+            :conversation-id="newTicketFor"
+            :can="can"
+            :t="t.ticket_dialogs"
+            :priorities="t.ticket_panel"
+            :xsrf="workspaceXsrf"
+            @close="newTicketOpen = false"
+            @open-ticket="(id, conversationId) => showTicketOf(conversationId, id)"
+            @created="onTicketCreated"
+        />
+        <TransferDialog
+            v-if="transferTicket !== null"
+            :ticket-id="transferTicket.id"
+            :ticket-number="transferTicket.number"
+            :can-note="can.tickets_note"
+            :t="t.ticket_dialogs"
+            :xsrf="workspaceXsrf"
+            @close="transferTicket = null"
+            @done="onTransferred"
+        />
         <SplitUnmergeDialog
             :open="splitUnmergeOpen"
             :kind="splitUnmergeKind"
@@ -1633,6 +1716,7 @@ function dismissCoach(): void {
             :muted-until="prefsStore.mutedUntil"
             :agent-status="agentStatus"
             :away-idle-minutes="awayIdleMinutes"
+            :links="links"
             :t="{
                 topbar: t.topbar,
                 health: t.health,
@@ -1644,8 +1728,9 @@ function dismissCoach(): void {
             @connection-alerts="(alerts) => (liveConnectionAlerts = alerts)"
             @set-density="setDensity"
             @open-thread="onBellThread"
-            @mute="(until) => prefsStore.setMutedUntil(until)"
+            @mute="(during) => void prefsStore.mute(during)"
             @open-palette="paletteOpen = true"
+            @new-ticket="openNewTicket"
         />
         <!-- Doc 05 FR-09/SEC-04: support accounts that do not work. -->
         <ConnectionAlerts :alerts="liveConnectionAlerts" :link-text="connectionAlertsLink ?? ''" />
@@ -1841,7 +1926,7 @@ function dismissCoach(): void {
                 class="mt-1 max-h-24 overflow-auto whitespace-pre-wrap rounded border p-2"
                 :style="{ borderColor: 'var(--ds-border)' }"
             >
-                {{ aside.body }}
+                {{ keptWords(aside) }}
             </p>
             <KeptDeleteAsk
                 v-if="deleteAsk === aside.id"
@@ -1888,7 +1973,7 @@ function dismissCoach(): void {
                 class="mt-1 max-h-24 overflow-auto whitespace-pre-wrap rounded border p-2"
                 :style="{ borderColor: 'var(--ds-border)' }"
             >
-                {{ lone.body }}
+                {{ keptWords(lone) }}
             </p>
             <KeptDeleteAsk
                 v-if="deleteAsk === 'stranded:' + lone.id"
@@ -2051,6 +2136,11 @@ function dismissCoach(): void {
                         <span aria-hidden="true">{{ contextCollapsed ? '◧' : '▐' }}</span>
                     </button>
                 </div>
+                <MonitorBanner
+                    v-if="watching"
+                    :supervision="watching"
+                    @whisper="composerCommand('note-mode')"
+                />
                 <ThreadPane
                     v-if="activeThread"
                     ref="threadPaneRef"
@@ -2118,6 +2208,7 @@ function dismissCoach(): void {
                             @changed="onPanelChanged"
                             @claim-next="onClaimNext"
                             @open-operation="openOperation"
+                            @open-transfer="openTransfer"
                             @open-split="onOpenSplit"
                             @open-unmerge="onOpenUnmerge"
                             @open-survivor="openChat"
@@ -2170,6 +2261,7 @@ function dismissCoach(): void {
                             @changed="onPanelChanged"
                             @claim-next="onClaimNext"
                             @open-operation="openOperation"
+                            @open-transfer="openTransfer"
                             @open-split="onOpenSplit"
                             @open-unmerge="onOpenUnmerge"
                             @open-survivor="openChat"
@@ -2370,6 +2462,11 @@ function dismissCoach(): void {
                     :style="{ background: 'var(--ds-canvas-bg)' }"
                     tabindex="-1"
                 >
+                    <MonitorBanner
+                        v-if="watching"
+                        :supervision="watching"
+                        @whisper="composerCommand('note-mode')"
+                    />
                     <ThreadPane
                         v-if="activeThread"
                         ref="threadPaneRef"
@@ -2454,6 +2551,7 @@ function dismissCoach(): void {
                                     @changed="onPanelChanged"
                                     @claim-next="onClaimNext"
                                     @open-operation="openOperation"
+                                    @open-transfer="openTransfer"
                                     @open-split="onOpenSplit"
                                     @open-unmerge="onOpenUnmerge"
                                     @open-survivor="openChat"

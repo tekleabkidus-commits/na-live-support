@@ -2,7 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Domain\Auth\Tokens\TokenMinter;
 use App\Models\User;
+use App\Support\Tenancy\RlsSession;
+use App\Support\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
@@ -30,6 +35,7 @@ function permissionDeclaredStaffRoutes(): array
                     'method' => $route->methods()[0],
                     'uri' => $route->uri(),
                     'permission' => substr($middleware, strlen('permission:')),
+                    'bearer' => in_array('tenant.bearer', $route->gatherMiddleware(), true),
                 ];
             }
         }
@@ -44,7 +50,8 @@ it('refuses EVERY permission-declared staff route to an under-privileged princip
     activateTenant($tenant);
     $logs = &capturedLogsRef();
 
-    $routes = permissionDeclaredStaffRoutes();
+    // A door for programs (`tenant.bearer`) knows no session; the test after this one asks it with a token.
+    $routes = array_values(array_filter(permissionDeclaredStaffRoutes(), static fn (array $route): bool => ! $route['bearer']));
     // The sweep must actually sweep: Doc 02's surface alone declares 10+.
     expect(count($routes))->toBeGreaterThanOrEqual(10);
 
@@ -64,6 +71,31 @@ it('refuses EVERY permission-declared staff route to an under-privileged princip
     );
     expect($denyLogs->count())->toBeGreaterThanOrEqual(count($routes))
         ->and($denyLogs->first()['context'])->toHaveKeys(['permission', 'actor_id', 'trace_id']);
+});
+
+it('refuses EVERY permission-declared door for programs to the token of an under-privileged person, naming the key (Doc 02 T-05, FR-20; Doc 15 FR-18)', function () {
+    $tenant = createTenant();
+    $user = asTenant($tenant, fn (): User => grantPermissions(User::factory()->create(), [], 'No Permissions Role'));
+    activateTenant($tenant);
+
+    $routes = array_values(array_filter(permissionDeclaredStaffRoutes(), static fn (array $route): bool => $route['bearer']));
+    expect(array_column($routes, 'uri'))->toContain('api/v1/reports/{key}');
+
+    foreach ($routes as $route) {
+        // The token itself carries the ability: what is missing is the person's own right, which no token can lend.
+        $token = asTenant($tenant, fn () => app(TokenMinter::class)->mint(owner: $user, name: 'sweep', abilities: [$route['permission']], expiryDays: 90, now: CarbonImmutable::now()));
+        app(TenantContext::class)->clear();
+        app(RlsSession::class)->clear();
+        app('auth')->forgetGuards();
+
+        $uri = preg_replace('/\{[^}]+\}/', (string) Str::uuid7(), $route['uri']);
+        $response = test()->json($route['method'], 'https://localhost/'.$uri, [], ['Authorization' => 'Bearer '.$token->plaintext]);
+
+        expect($response->status())->toBe(403, "{$route['method']} {$route['uri']} did not deny")
+            ->and($response->json('code'))->toBe('insufficient_scope', "{$route['method']} {$route['uri']} wrong code")
+            ->and($response->json('missing_permission'))->toBe($route['permission'], "{$route['method']} {$route['uri']} did not name its key");
+    }
+    expect(asTenant($tenant, fn (): int => DB::table('audit_log')->where('action_key', 'auth.token.scope_denied')->count()))->toBe(count($routes));
 });
 
 it('POSITIVE CONTROL: a holder passes the same middleware on the same surface', function () {

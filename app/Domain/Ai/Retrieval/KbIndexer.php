@@ -137,7 +137,7 @@ final class KbIndexer
 
             return $result[0] ?? null;
         } catch (Throwable) {
-            return null; // keyword half still serves; the nightly re-embed fills it
+            return null; // keyword half still serves; kb:index-refresh fills it (ADR 0087)
         }
     }
 }

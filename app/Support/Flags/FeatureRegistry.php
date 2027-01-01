@@ -28,13 +28,12 @@ use RuntimeException;
  *      greps every migration for every registered key: a flag may guard rendering and
  *      routing, never schema or deletes.
  *
- * Persistence is deliberately absent — see config/pennant.php: the array store resolves
- * defaults per process, and the tenant-scoped persistent store is Doc 16's task because
- * Pennant's stock schema has no tenant_id (C-02).
+ * Where the positions are kept: TenantFlagStore, Doc 16's tenant-scoped table under row
+ * security. A write goes through App\Domain\Modules\ModuleSwitches, which audits it.
  */
 final class FeatureRegistry
 {
-    /** @var array<string, array{key: string, label_i18n_key: string, default: bool, tenant_toggleable: bool, owning_doc: string}> */
+    /** @var array<string, array{key: string, label_i18n_key: string, default: bool, tenant_toggleable: bool, owning_doc: string, kind?: string, module?: string, order?: int, requires?: list<string>, channel?: string, customer_channel?: bool, routes?: list<string>, parks?: list<class-string>}> */
     private readonly array $entries;
 
     public function __construct(private readonly TenantContext $context)
@@ -45,7 +44,7 @@ final class FeatureRegistry
             throw new RuntimeException('registries/features.php is missing — registry #7 is not optional (ADR 0005).');
         }
 
-        /** @var list<array{key: string, label_i18n_key: string, default: bool, tenant_toggleable: bool, owning_doc: string}> $raw */
+        /** @var list<array{key: string, label_i18n_key: string, default: bool, tenant_toggleable: bool, owning_doc: string, kind?: string, module?: string, order?: int, requires?: list<string>, channel?: string, customer_channel?: bool, routes?: list<string>, parks?: list<class-string>}> $raw */
         $raw = require $path;
 
         $entries = [];
@@ -71,7 +70,7 @@ final class FeatureRegistry
      * The enumeration Doc 16 renders (FR-11): every flag, its label key, its default,
      * and whether an operator may touch it.
      *
-     * @return list<array{key: string, label_i18n_key: string, default: bool, tenant_toggleable: bool, owning_doc: string}>
+     * @return list<array{key: string, label_i18n_key: string, default: bool, tenant_toggleable: bool, owning_doc: string, kind?: string, module?: string, order?: int, requires?: list<string>, channel?: string, customer_channel?: bool, routes?: list<string>, parks?: list<class-string>}>
      */
     public function all(): array
     {
@@ -84,12 +83,19 @@ final class FeatureRegistry
     }
 
     /**
-     * Resolve a flag for the BOUND tenant.
+     * Resolve a flag for the BOUND tenant. A part is only on while its module is on (Doc 16
+     * FR-12): switching Voice off takes every recording button with it, and each one stands
+     * where it stood when the module comes back (BR-04).
      */
     public function active(string $key): bool
     {
         if (! $this->isRegistered($key)) {
             throw UnregisteredFeature::forKey($key);
+        }
+
+        $entry = $this->entries[$key];
+        if (($entry['kind'] ?? null) === 'part' && isset($entry['module']) && ! $this->active($entry['module'])) {
+            return false;
         }
 
         return (bool) Feature::for($this->context->tenantId())->active($key);

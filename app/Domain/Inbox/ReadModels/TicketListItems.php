@@ -74,7 +74,7 @@ final class TicketListItems
     /** Columns the upsert may write — exactly the granted UPDATE column list. */
     private const UPDATABLE = [
         'conversation_id', 'number', 'status', 'priority', 'pending_reason', 'source',
-        'assignee_id', 'department_id', 'customer_id', 'customer_display_name',
+        'assignee_id', 'department_id', 'queue_id', 'customer_id', 'customer_display_name',
         'channel', 'channel_unreachable', 'subject', 'snippet', 'snippet_kind',
         'language', 'ticket_created_at', 'last_activity_at', 'last_message_created_at',
         'window_expires_at', 'updated_at', 'tags', 'reply_failed',
@@ -165,6 +165,7 @@ final class TicketListItems
             'source' => $t->source,
             'assignee_id' => $t->assignee_id,
             'department_id' => $t->department_id,
+            'queue_id' => $truth->queueId,
             'customer_id' => $t->customer_id,
             'customer_display_name' => $truth->customerName,
             'channel' => $truth->conversation->channel ?? 'unknown',

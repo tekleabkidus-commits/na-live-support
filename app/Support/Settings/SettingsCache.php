@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Settings;
 
+use App\Support\Cache\ChangeMark;
 use Illuminate\Redis\Connections\Connection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
@@ -88,6 +89,8 @@ final class SettingsCache
 
                 return $decoded;
             }
+            // Before the table is read: an answer older than the last write is not kept (ChangeMark).
+            $mark = ChangeMark::now($this->connection(), $key);
         } catch (Throwable $e) {
             $this->reportDegraded('read', $e);
 
@@ -101,9 +104,7 @@ final class SettingsCache
                 ? ['__empty__' => '1']
                 : array_map(static fn (mixed $value): string => json_encode($value, JSON_THROW_ON_ERROR), $fresh);
 
-            $connection = $this->connection();
-            $connection->hmset($key, $payload);
-            $connection->expire($key, self::TTL_SECONDS);
+            ChangeMark::keepHash($this->connection(), $key, $mark, $payload, self::TTL_SECONDS);
         } catch (Throwable $e) {
             // The read already succeeded from the database; failing to cache it is not a
             // reason to fail the request.
@@ -116,7 +117,7 @@ final class SettingsCache
     public function forget(string $tenantId): void
     {
         try {
-            $this->connection()->del($this->key($tenantId));
+            ChangeMark::change($this->connection(), $this->key($tenantId));
         } catch (Throwable $e) {
             // The TTL bounds the damage. Logged so a persistent inability to invalidate
             // is visible rather than showing up as operators reporting stale settings.

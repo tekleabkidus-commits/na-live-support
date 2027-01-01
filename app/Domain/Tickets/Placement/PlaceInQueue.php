@@ -23,6 +23,10 @@ use Illuminate\Support\Facades\DB;
  *
  * N-11 / Doc 11 BR-02: every placement names its Move and passes the bound MoveGuard first.
  *
+ * THE DEPARTMENT COMES WITH THE QUEUE (Doc 11 FR-03: a queue belongs to exactly one department).
+ * Without it a ticket that waits in a queue belongs to nobody's department: Team and Dept scope
+ * (Doc 03 FR-03) never show it, and FR-15's check never lets routing give it to such a person.
+ *
  * actor null = routing (system); a User = a staff queue change (Doc 06 FR-22's queue
  * half, called by TransferTicket when a transfer names a queue).
  */
@@ -37,10 +41,14 @@ final class PlaceInQueue
             // N-11: the one queue_id writer asks the one guard, every time, whoever calls.
             $this->guard->permit($ticket, $move, $actor, $queueId);
 
-            Ticket::query()->whereKey($ticket->identifier())->update([
-                'queue_id' => $queueId,
-                'updated_at' => DB::raw('clock_timestamp()'),
-            ]);
+            /** @var object{department_id: string, is_rg: bool}|null $queue */
+            $queue = DB::table('queues')->where('id', $queueId)->first(['department_id', 'is_rg']);
+            $before = Ticket::query()->whereKey($ticket->identifier())->lock('FOR NO KEY UPDATE')->value('department_id');
+            $place = ['queue_id' => $queueId, 'updated_at' => DB::raw('clock_timestamp()')];
+            if ($before === null || ! $move->keepsDepartment($queue->is_rg ?? false)) {
+                $place['department_id'] = $queue?->department_id;
+            }
+            Ticket::query()->whereKey($ticket->identifier())->update($place);
             $ticket->refresh();
 
             // FR-19: "ticket.waiting {queue, position}" — position null = placed, not yet
@@ -51,6 +59,9 @@ final class PlaceInQueue
                 'conversation_id' => $ticket->conversation_id,
                 'queue' => $queueId,
                 'position' => null,
+                // Whoever counts by department needs the one it had: a placement can change it (Doc 15 EC-04).
+                'old_department_id' => $before,
+                'new_department_id' => $ticket->department_id,
             ]);
 
             // The reason and the actor travel on the routing record / the transfer audit,
@@ -59,5 +70,19 @@ final class PlaceInQueue
 
             return $ticket;
         });
+    }
+
+    /**
+     * For a ticket that was placed before a placement took the department along: it gets the
+     * department of the queue it already lies in. Nothing moves, so there is no Move to permit;
+     * a department that somebody chose is left alone.
+     *
+     * @return bool whether the ticket had none
+     */
+    public function completeDepartment(string $ticketId): bool
+    {
+        return Ticket::query()->whereKey($ticketId)->whereNotNull('queue_id')->whereNull('department_id')->update([
+            'department_id' => DB::table('queues')->whereColumn('queues.id', 'tickets.queue_id')->select('department_id'),
+        ]) === 1;
     }
 }

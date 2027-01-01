@@ -25,12 +25,13 @@ use Monolog\LogRecord;
  */
 final class WidgetHealth
 {
-    public const KINDS = ['load', 'open', 'blocked_origin', 'mount_fail', 'panel_error', 'double_install', 'message', 'invalid_signature'];
+    public const KINDS = ['load', 'open', 'blocked_origin', 'mount_fail', 'panel_error', 'double_install', 'message', 'invalid_signature', 'proactive_shown', 'proactive_accepted'];
 
     private const COUNTER = [
         'load' => 'loads', 'open' => 'opens', 'message' => 'messages', 'panel_error' => 'errors',
         'invalid_signature' => 'invalid_signatures', 'blocked_origin' => 'blocked_origin_attempts',
         'mount_fail' => 'mount_fail_csp', 'double_install' => 'double_install',
+        'proactive_shown' => 'proactive_shown', 'proactive_accepted' => 'proactive_accepted', // Doc 15 FR-02: invitations accepted
     ];
 
     public function __construct(

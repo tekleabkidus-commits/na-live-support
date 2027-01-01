@@ -1277,11 +1277,56 @@ test.describe('P-F1 packets — BUBBLE · BANNER · TOPBAR (countersigned, lande
         await expect(line).toBeVisible();
         await expect(line).toContainText('Transcript unavailable');
         await expect(line).toContainText('The audio plays as normal');
+        await expect(line).not.toContainText('retrying'); // nothing is tried again for an unclear recording (ADR 0088)
         await page.locator('[data-testid="thread-pane"]').screenshot({
             path: `${SHOTS}/B8-S03-bubble-anatomy-build-1440-light.jpg`,
             type: 'jpeg',
             quality: 70,
         });
+    });
+
+    test('ADR 0088 (Doc 09 EC-03, FR-19c): what the AI read from a receipt and a voice message stands under the file, marked as read by AI', async ({
+        page,
+    }) => {
+        await login(page);
+        // The stored thread, with two files on its first customer message.
+        await page.route('**/inbox/thread/**', async (route) => {
+            const response = await route.fetch();
+            const body = (await response.json()) as { messages?: Record<string, unknown>[] };
+            const target = body.messages?.find(
+                (m) => m.author_type === 'customer' && !m.deleted_at,
+            );
+            if (target) {
+                const field = (value: string, confidence = 0.95) => ({ value, confidence });
+                target.media = [
+                    {
+                        kind: 'photo',
+                        scan_status: 'clean',
+                        ocr_ref: {
+                            receipt: true,
+                            fields: {
+                                reference: field('TB-88412', 0.4),
+                                amount: field('2,500'),
+                                currency: field('ETB'),
+                            },
+                        },
+                    },
+                    {
+                        kind: 'voice',
+                        scan_status: 'clean',
+                        transcript_ref: { text: '[FIXTURE] where is my deposit' },
+                    },
+                ];
+            }
+            await route.fulfill({ response, json: body });
+        });
+        await openCopilotThread(page);
+        const receipt = page.locator('[data-role="receipt-reading"]').first();
+        await expect(receipt).toContainText('not verified');
+        await expect(receipt).toContainText('2,500 · ETB · TB-88412 (hard to read)');
+        await expect(page.locator('[data-role="transcript"]').first()).toContainText(
+            '[FIXTURE] where is my deposit',
+        );
     });
 
     test('P-F1-BANNER: the inbox kill-switch mirror carries the link to the grid ("Details in Settings → AI → Kill switches") while a switch is off; gone with the flip back', async ({

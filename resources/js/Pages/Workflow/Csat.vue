@@ -307,13 +307,17 @@ const saveLabel = computed(() =>
                             </thead>
                             <tbody>
                                 <tr v-for="key in Object.keys(labels.en ?? {})" :key="key">
-                                    <th scope="row" class="bo-mono">{{ key }}</th>
+                                    <th scope="row">
+                                        <code class="bo-mono">{{ key }}</code>
+                                    </th>
                                     <td>{{ labels.en?.[key] }}</td>
                                     <td lang="am">{{ labels.am?.[key] }}</td>
                                 </tr>
                             </tbody>
                         </table>
-                        <p class="bo-hint">{{ c.csat.overrides_note }}</p>
+                        <a class="underline" href="/admin/settings/texts">{{
+                            c.csat.overrides_note
+                        }}</a>
                     </div>
                 </div>
 
@@ -400,7 +404,7 @@ const saveLabel = computed(() =>
                         ><span class="bo-tag">{{ c.forms.tg_direct }}</span>
                     </div>
                     <p class="bo-hint">
-                        <b data-testid="wf-csat-not-sent">{{ c.csat.telegram_not_sent }}</b>
+                        <b data-testid="wf-csat-telegram-switch">{{ c.csat.telegram_switch }}</b>
                     </p>
                     <p class="bot">✓ {{ c.csat.resolved_line }}</p>
                     <p class="bot">{{ L('prompt') }}</p>
@@ -427,7 +431,7 @@ const saveLabel = computed(() =>
                         ><span class="bo-tag">{{ c.forms.tg_business }}</span>
                     </div>
                     <p class="bo-hint">
-                        <b data-testid="wf-csat-not-sent">{{ c.csat.telegram_not_sent }}</b>
+                        <b data-testid="wf-csat-telegram-switch">{{ c.csat.telegram_switch }}</b>
                     </p>
                     <p class="bot">✓ {{ c.csat.resolved_line }}</p>
                     <p class="bot">{{ L('prompt') }}</p>

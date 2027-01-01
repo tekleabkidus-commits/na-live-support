@@ -55,7 +55,8 @@ the register's wording implied more than existed (honest trail, no blame row).
 - Compose service `embeddings` under the **`embeddings` profile**: `make up` enables it
   locally; CI's raw `docker compose up --build` never names the profile, so **CI stays on
   the deterministic fake driver** (the ruling). The app tolerates the sidecar's absence
-  (`KbIndexer` stores a null vector; the keyword half serves).
+  (`KbIndexer` stores a null vector; the keyword half serves). *Since ADR 0087 this is true for publishing too: before, an
+  article without vectors was never swapped into retrieval.*
 - Proof: `tests/Integration/EmbeddingsSidecarProbeTest.php`, LIVE-GATED by
   `AI_EMBEDDINGS_LIVE=1` (real text → 1024-dim unit vectors; cross-language paraphrase
   closer than an unrelated sentence; index → retrieve through the built seam with no fixture

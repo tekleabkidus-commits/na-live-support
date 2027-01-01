@@ -111,6 +111,32 @@ final class GatewayCredentials
         return $secret === null ? null : $base.'/api/webhooks/sms/dlr/'.$key.'/'.$secret;
     }
 
+    /** Does this gateway sign its reports (body_hmac), or is the address itself the secret (url_secret)? */
+    public function signs(SmsGateway $gateway): bool
+    {
+        return $gateway->webhook_credential_id !== null
+            && WebhookCredential::query()->whereKey($gateway->webhook_credential_id)->whereNotNull('hmac_secret')->exists();
+    }
+
+    /**
+     * What the vendor has to be given, for the ONE answer that shows it (ADR 0092).
+     *
+     * @return array{report_address: ?string, stop_address: ?string, signing_key: ?string}
+     */
+    public function forVendor(SmsGateway $gateway): array
+    {
+        $signing = $this->signs($gateway);
+        $address = $this->callbackUrl($gateway, $signing);
+        $inboundStop = GatewayConfig::fromStored($gateway->config)->capabilities()->inboundStop;
+
+        return [
+            'report_address' => $address,
+            // FR-15: the door for a customer's STOP takes the address secret only, so a signing gateway has none.
+            'stop_address' => $address !== null && ! $signing && $inboundStop ? str_replace('/webhooks/sms/dlr/', '/webhooks/sms/mo/', $address) : null,
+            'signing_key' => $signing && $gateway->dlr_secret_ref !== null ? $this->vault->reveal($gateway->dlr_secret_ref) : null,
+        ];
+    }
+
     public function retire(?string ...$refs): void
     {
         foreach ($refs as $ref) {

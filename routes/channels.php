@@ -145,3 +145,17 @@ Broadcast::channel('tenant.{tenantId}.inbox', function (
     return app(ChannelTenantBinding::class)->authorize($user, $tenantId)
         && app(App\Domain\Inbox\Realtime\ViewChannelGate::class)->authorizeInbox($user);
 }, ['guards' => ['staff']]);
+
+/*
+|------------------------------------------------------------------------------
+| The supervisor channel (Doc 15 T-03, SEC-05)
+|------------------------------------------------------------------------------
+|
+| "The live floor changed, version N": a number and nothing else, so nothing on it needs hiding.
+| What a supervisor may see is decided at the door each screen then asks. The right is asked
+| again at every subscription; a role change closes the connection (Doc 07 SEC-01).
+*/
+Broadcast::channel('tenant.{tenantId}.supervisor', function (User $user, string $tenantId): bool {
+    return app(ChannelTenantBinding::class)->authorize($user, $tenantId)
+        && app(App\Support\Rbac\CapabilityMapProvider::class)->verdictFor($user, 'reports.supervisor.live')->allowed;
+}, ['guards' => ['staff']]);

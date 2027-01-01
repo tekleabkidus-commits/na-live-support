@@ -25,9 +25,6 @@ type PrefsBlob = {
     density?: 'comfortable' | 'compact';
     view_order?: string[];
     sort_overrides?: Record<string, string>;
-    // FR-26's quick mute (step 12): an ISO stamp or null. A per-user comfort
-    // preference — client wall time is in R-19's scope exemption.
-    mute_until?: string | null;
     // FR-23: recent searches, newest first, capped at 8.
     recent_searches?: string[];
     // §8 first-run (step 13): true = dismissed forever (the key the prefs
@@ -64,7 +61,8 @@ export const useInboxPrefs = defineStore('inbox-prefs', {
         sessionLocal: false,
     }),
     actions: {
-        hydrate(server: PrefsBlob): void {
+        hydrate(server: PrefsBlob, mutedUntil: string | null = null): void {
+            this.mutedUntil = mutedUntil;
             // Session-local overlay wins WITHIN the session (the rider's
             // "remembers its choices for the session" shape); the server
             // blob is the cross-session truth for everyone else.
@@ -74,7 +72,6 @@ export const useInboxPrefs = defineStore('inbox-prefs', {
             this.density = merged.density ?? 'comfortable';
             this.viewOrder = merged.view_order ?? [];
             this.sortOverrides = merged.sort_overrides ?? {};
-            this.mutedUntil = merged.mute_until ?? null;
             this.recentSearches = merged.recent_searches ?? [];
             this.coachDismissed = merged.coach_marks ?? false;
         },
@@ -98,10 +95,26 @@ export const useInboxPrefs = defineStore('inbox-prefs', {
             void this.persist({ view_order: order });
         },
 
-        // FR-26: the bell's quick mute.
-        setMutedUntil(until: string | null): void {
-            this.mutedUntil = until;
-            void this.persist({ mute_until: until });
+        // FR-26, Doc 16 FR-09: the bell's quick mute lands where the notification page keeps it, and
+        // email and SMS are quiet as well. "For today" ends at midnight where the person is, so the
+        // server says until when. Answers false when it could not be saved.
+        async mute(during: '1h' | '2h' | 'today' | null): Promise<boolean> {
+            try {
+                const response = await fetch('/admin/settings/notifications/mute', {
+                    method: 'POST',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-XSRF-TOKEN': xsrf(),
+                    },
+                    body: JSON.stringify({ for: during }),
+                });
+                if (!response.ok) return false;
+                this.mutedUntil = ((await response.json()) as { until: string | null }).until;
+                return true;
+            } catch {
+                return false;
+            }
         },
 
         setRegions(patch: RegionPrefs): void {

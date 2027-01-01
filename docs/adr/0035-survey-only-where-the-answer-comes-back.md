@@ -1,6 +1,6 @@
 # ADR 0035 — The satisfaction survey goes out only where the answer can come back
 
-**Status:** accepted
+**Status:** accepted; for Telegram replaced by ADR 0082 (the survey is built there, 2027-01-01)
 **Date:** 2026-12-29
 **Owner trigger:** repair job of 2026-12-28, given and approved by the "main" session in the owner's name.
 **Touches:** Doc 12 FR-24, FR-25, T-08, EC-11, US-07, AC-08; Doc 09 FR-09; Doc 15 BR-05.

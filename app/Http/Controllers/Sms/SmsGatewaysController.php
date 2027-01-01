@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Sms;
 
 use App\Domain\Sms\Failover\CircuitBreaker;
 use App\Domain\Sms\Gateways\GatewayConfig;
+use App\Domain\Sms\Gateways\GatewayCredentials;
 use App\Domain\Sms\Gateways\GatewayRefused;
 use App\Domain\Sms\Gateways\GatewayWriter;
 use App\Domain\Sms\Routing\RouteWriter;
@@ -14,11 +15,15 @@ use App\Http\Controllers\Controller;
 use App\Models\SmsGateway;
 use App\Models\SmsRoute;
 use App\Models\User;
+use App\Support\Egress\EgressGuard;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
 use App\Support\Rbac\CapabilityMapProvider;
+use App\Support\Settings\SettingsRepository;
+use GuzzleHttp\Psr7\Uri;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -27,9 +32,10 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * routing JSON doors. Reads under `sms.gateways.view`; every mutation under
  * `sms.gateways.manage` (high) with its registered audit key; the rate card
  * (a slice of the mapping) is READ under `reports.view` (SEC-06) — the
- * gateway summary omits it for a viewer without that key. A credential is
- * WRITE-ONLY (SEC-01): it enters on create/replace and no response ever
- * carries it, its ref, or the callback URL. The "test a number" resolver
+ * gateway summary omits it for a viewer without that key, and a save by such
+ * a person that leaves it out keeps the stored card. A credential is WRITE-ONLY
+ * (SEC-01): it enters on create/replace and no response ever carries it or its
+ * ref. The report address is in the ONE answer that makes it (ADR 0092). The "test a number" resolver
  * answers the exact chain (§8).
  */
 final class SmsGatewaysController extends Controller
@@ -40,6 +46,9 @@ final class SmsGatewaysController extends Controller
         private readonly RoutingTable $table,
         private readonly CircuitBreaker $breaker,
         private readonly CapabilityMapProvider $verdicts,
+        private readonly GatewayCredentials $credentials,
+        private readonly EgressGuard $egress,
+        private readonly SettingsRepository $settings,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -54,7 +63,7 @@ final class SmsGatewaysController extends Controller
             $routes[] = $this->routeSummary($route);
         }
 
-        return new JsonResponse(['gateways' => $gateways, 'routes' => $routes, 'overlaps' => $this->table->overlaps()]);
+        return new JsonResponse(['gateways' => $gateways, 'routes' => $routes, 'overlaps' => $this->table->overlaps(), 'no_match' => $this->noMatchNow()]);
     }
 
     public function show(Request $request, string $gatewayId): JsonResponse
@@ -70,18 +79,19 @@ final class SmsGatewaysController extends Controller
             'config' => ['required', 'array'],
             'credential' => ['sometimes', 'nullable', 'string', 'max:512'],
             'signing_dlr' => ['sometimes', 'boolean'],
+            'active' => ['sometimes', 'boolean'],
         ]);
         if ($input instanceof JsonResponse) {
             return $input;
         }
-        /** @var array{name: string, driver: string, config: array<string, mixed>, credential?: ?string, signing_dlr?: bool} $input */
+        /** @var array{name: string, driver: string, config: array<string, mixed>, credential?: ?string, signing_dlr?: bool, active?: bool} $input */
         try {
-            $gateway = $this->writer->create($input['name'], $input['driver'], $input['config'], $input['credential'] ?? null, $this->actor($request), (bool) ($input['signing_dlr'] ?? false));
+            $gateway = $this->writer->create($input['name'], $input['driver'], $input['config'], $input['credential'] ?? null, $this->actor($request), (bool) ($input['signing_dlr'] ?? false), active: (bool) ($input['active'] ?? true));
         } catch (GatewayRefused $e) {
             return $this->refused($e);
         }
 
-        return new JsonResponse($this->summary($gateway, true), 201);
+        return new JsonResponse($this->summary($gateway, $this->can($request, 'reports.view')), 201);
     }
 
     public function update(Request $request, string $gatewayId): JsonResponse
@@ -97,8 +107,13 @@ final class SmsGatewaysController extends Controller
             return $input;
         }
         /** @var array{name?: string, config?: array<string, mixed>, sender_id?: ?string, active?: bool} $input */
+        $withRateCard = $this->can($request, 'reports.view');
+        if (isset($input['config']) && ! $withRateCard) {
+            // SEC-06: the read left the card out for this person, so its absence here is not a wish to remove it.
+            $input['config'] += array_intersect_key($gateway->config, ['rate_card' => true]);
+        }
         try {
-            return new JsonResponse($this->summary($this->writer->update($gateway, $input, $this->actor($request)), true));
+            return new JsonResponse($this->summary($this->writer->update($gateway, $input, $this->actor($request)), $withRateCard));
         } catch (GatewayRefused $e) {
             return $this->refused($e);
         }
@@ -127,9 +142,10 @@ final class SmsGatewaysController extends Controller
             return $input;
         }
         /** @var array{signing_dlr?: bool} $input */
-        $this->writer->rotateDlrCredentials($gateway, $this->actor($request), (bool) ($input['signing_dlr'] ?? false));
+        $gateway = $this->writer->rotateDlrCredentials($gateway, $this->actor($request), $input['signing_dlr'] ?? null);
 
-        return new JsonResponse(['dlr_rotated' => true]);
+        // Shown once: nothing on the way may keep it.
+        return new JsonResponse(['dlr_rotated' => true] + $this->credentials->forVendor($gateway), headers: ['Cache-Control' => 'no-store']);
     }
 
     /** SEC-04: the manual circuit reset — high-visibility, reason required. */
@@ -143,7 +159,7 @@ final class SmsGatewaysController extends Controller
         /** @var array{reason: string} $input */
         $this->breaker->reset($gateway, $this->actor($request), $input['reason']);
 
-        return new JsonResponse($this->summary($gateway->refresh(), true));
+        return new JsonResponse($this->summary($gateway->refresh(), $this->can($request, 'reports.view')));
     }
 
     public function destroy(Request $request, string $gatewayId): JsonResponse
@@ -208,11 +224,12 @@ final class SmsGatewaysController extends Controller
             'fallback_gateway_ids' => ['sometimes', 'array', 'max:5'],
             'fallback_gateway_ids.*' => ['uuid'],
             'sender_id_override' => ['sometimes', 'nullable', 'string', 'max:20'],
+            'active' => ['sometimes', 'boolean'],
         ]);
         if ($input instanceof JsonResponse) {
             return $input;
         }
-        /** @var array{country_prefix?: string, primary_gateway_id?: string, fallback_gateway_ids?: list<string>, sender_id_override?: ?string} $input */
+        /** @var array{country_prefix?: string, primary_gateway_id?: string, fallback_gateway_ids?: list<string>, sender_id_override?: ?string, active?: bool} $input */
         try {
             return new JsonResponse($this->routeSummary($this->routes->update($route, $input, $this->actor($request))) + ['overlaps' => $this->table->overlaps()]);
         } catch (GatewayRefused $e) {
@@ -235,6 +252,25 @@ final class SmsGatewaysController extends Controller
     public function deactivateRoute(Request $request, string $routeId): JsonResponse
     {
         return new JsonResponse($this->routeSummary($this->routes->deactivate($this->route($routeId), $this->actor($request))));
+    }
+
+    /** FR-08: a number that no route serves goes to the default gateway, or is not sent at all. */
+    public function noMatch(Request $request): JsonResponse
+    {
+        $input = $this->input($request, ['gateway_id' => ['present', 'nullable', 'uuid']]);
+        if ($input instanceof JsonResponse) {
+            return $input;
+        }
+        $gatewayId = is_string($input['gateway_id'] ?? null) ? $input['gateway_id'] : '';
+        if ($gatewayId !== '' && ! SmsGateway::query()->whereNull('deleted_at')->whereKey($gatewayId)->exists()) {
+            return $this->refused(new GatewayRefused('gateway_not_found', 'the default gateway does not exist in this tenant'));
+        }
+        DB::transaction(function () use ($request, $gatewayId): void {
+            $this->settings->set('sms.default_gateway_id', $gatewayId, actorId: $this->actor($request));
+            $this->settings->set('sms.route.no_match', $gatewayId === '' ? 'skip' : 'default_gateway', actorId: $this->actor($request));
+        });
+
+        return new JsonResponse($this->noMatchNow());
     }
 
     // ── helpers ────────────────────────────────────────────────────────────
@@ -260,7 +296,7 @@ final class SmsGatewaysController extends Controller
     }
 
     /**
-     * The summary: NEVER the credential, its ref, the DLR refs or the callback URL (SEC-01).
+     * The summary: NEVER the credential, its ref, the DLR refs or the report address (SEC-01).
      *
      * @return array<string, mixed>
      */
@@ -279,6 +315,8 @@ final class SmsGatewaysController extends Controller
             'config' => $public,
             'has_credential' => $gateway->credential_ref !== null,
             'has_dlr_credentials' => $gateway->dlr_key_ref !== null,
+            'signs_reports' => $this->credentials->signs($gateway),
+            'way_out' => $this->wayOut($gateway),
             'sender_id' => $gateway->sender_id,
             'health' => $gateway->health,
             'circuit_state' => $gateway->circuit_state,
@@ -287,6 +325,30 @@ final class SmsGatewaysController extends Controller
             'is_fixture' => $gateway->is_fixture,
             'throughput_per_second' => GatewayConfig::fromStored($config)->throughputPerSecond(),
         ];
+    }
+
+    /** @return array{gateway_id: ?string, sends: bool} where a number without a route goes now */
+    private function noMatchNow(): array
+    {
+        $id = $this->settings->get('sms.default_gateway_id');
+        $gateway = $this->settings->get('sms.route.no_match') === 'skip' || ! is_string($id) || $id === ''
+            ? null
+            : SmsGateway::query()->whereNull('deleted_at')->find($id);
+
+        return ['gateway_id' => $gateway?->identifier(), 'sends' => $gateway !== null && $gateway->active];
+    }
+
+    /** Does the platform let anything out to this gateway (ADR 0030)? `unknown` where the egress proxy decides, not the app. */
+    private function wayOut(SmsGateway $gateway): string
+    {
+        $base = GatewayConfig::fromStored($gateway->config)->baseUrl();
+
+        return match (true) {
+            ! $this->egress->enforced() => 'unknown',
+            $this->egress->switchedOff($base) => 'switched_off',
+            $this->egress->refusal(new Uri($base)) !== null => 'not_listed',
+            default => 'open',
+        };
     }
 
     /** @return array<string, mixed> */

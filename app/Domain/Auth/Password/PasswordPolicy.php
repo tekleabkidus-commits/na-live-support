@@ -49,7 +49,7 @@ final class PasswordPolicy
     {
         $errors = [];
 
-        $minLength = $this->intSetting('auth.password.min_length', 12);
+        $minLength = $this->minLength();
         if (mb_strlen($candidate) < $minLength) {
             $errors['length'] = [__('auth.password.rule_length', ['min' => $minLength])];
         }
@@ -73,6 +73,29 @@ final class PasswordPolicy
         if ($errors !== []) {
             throw new PasswordPolicyViolation($errors);
         }
+    }
+
+    /**
+     * The same rules in words, for the page to show BEFORE somebody types (Doc 02 FR-16).
+     * Call with the person's tenant bound.
+     *
+     * @return list<string>
+     */
+    public function inWords(): array
+    {
+        $history = $this->intSetting('auth.password.history', 5);
+
+        return array_values(array_filter([
+            (string) __('auth.password.rule_length', ['min' => $this->minLength()]),
+            $this->boolSetting('auth.password.require_classes') ? (string) __('auth.password.rule_classes') : null,
+            $history > 0 ? (string) __('auth.password.need_history', ['count' => $history]) : null,
+            $this->boolSetting('auth.password.breach_check') ? (string) __('auth.password.need_not_breached') : null,
+        ]));
+    }
+
+    public function minLength(): int
+    {
+        return $this->intSetting('auth.password.min_length', 12);
     }
 
     private function meetsClassRequirement(string $candidate): bool

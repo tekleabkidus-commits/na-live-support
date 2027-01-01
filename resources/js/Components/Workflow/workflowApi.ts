@@ -52,4 +52,3 @@ export function tr(
     }
     return value;
 }
-

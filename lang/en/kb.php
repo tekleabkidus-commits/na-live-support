@@ -22,6 +22,21 @@ return [
         'unknown' => 'This article is no longer available.',
         'read_current' => 'Read the current version',
     ],
+    'link_staff_only' => 'This article is internal, so it cannot be sent to a customer.',
+    // The page a customer opens from a link we sent (ADR 0086); the words of B9-S03 §C and B3-S04.
+    'page' => [
+        'article' => 'Help article',
+        'updated' => 'This article was updated. The current version has what you need.',
+        'removed' => 'This article was updated or removed.',
+        'unknown' => 'This article is no longer available.',
+        'busy' => 'Many pages were opened from your connection. Please try again in a minute.',
+        'updated_on' => 'Updated :date',
+        'older_version' => 'Older version',
+        'older_version_on' => 'Older version · the current one was updated :date',
+        'read_current' => 'Read the current version',
+        'other_language' => 'This article is not in your language yet, so you see it in another one.',
+        'still_need' => 'Still need help? Write to us in the chat you use with us.',
+    ],
     'blocks' => [
         'also_asked' => 'Also asked', // FR-06 FAQ variants — the appended block's label (step 9)
     ],
@@ -413,9 +428,6 @@ return [
         'popover_keyboard' => 'Popovers open from the keyboard: focus the underlined sentence, press Enter (§13).',
         'review_word' => 'Review',
         'checklist_note' => 'checklist · tenant-configured',
-        'review_check_accuracy' => 'Accuracy — the times match the payments policy',
-        'review_check_tone' => 'Tone — plain, no blame, no promises',
-        'review_check_links' => 'Links — every link resolves, no dead anchors',
         'perm_publish_note' => 'You hold edit + publish: a direct publish collapses the review step and is audited as self-published (FR-07).',
         'perm_no_publish_note' => 'You can request changes. Approving needs kb.articles.publish — that button is absent for you.',
         'n_open' => ':n open',

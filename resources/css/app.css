@@ -5,8 +5,94 @@
 @source '../../storage/framework/views/*.php';
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    /* The pair the company chose (Doc 16 FR-01); without one, the device's own font. Both write Ethiopic. */
+    --font-sans:
+        var(--brand-font, ui-sans-serif, system-ui, 'Noto Sans Ethiopic', sans-serif),
+        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
+/* Behind every page, so that no edge of it is white in a dark look. */
+body {
+    background: var(--ds-page-bg);
+}
+
+/* Loaded only on a page that has a letter of it. */
+@font-face {
+    font-family: 'Noto Sans Ethiopic';
+    src: url('../fonts/NotoSansEthiopic-Regular.ttf') format('truetype');
+    font-display: swap;
+    unicode-range: U+1200-139F, U+2D80-2DDF, U+AB00-AB2F;
+}
+
+/* B7-S18: the strip over a page in the draft look. Its two pairs of colors belong to light and dark and are
+   written out here, so that no draft can reach them. */
+.preview-strip {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 2147483000;
+    min-height: 40px;
+    padding: 4px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    background: #22211d;
+    color: #ffffff;
+    font:
+        13px/1.4 ui-sans-serif,
+        system-ui,
+        'Noto Sans Ethiopic',
+        sans-serif;
+}
+.preview-strip strong {
+    letter-spacing: 0.04em;
+}
+.preview-saved {
+    opacity: 0.8;
+}
+.preview-strip form {
+    margin-inline-start: auto;
+}
+.preview-strip button {
+    min-height: 30px;
+    padding: 0 14px;
+    border: 1px solid currentColor;
+    border-radius: 7px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+[data-theme='dark'] .preview-strip {
+    background: #eceae4;
+    color: #22211d;
+}
+.preview-strip button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+/* Below the strip the page has its whole height again: its own box is the screen for what is fixed in it. */
+body.previewing #app {
+    position: fixed;
+    inset: 40px 0 0;
+    overflow: auto;
+    transform: translateZ(0);
+}
+@media (max-width: 767px) {
+    .preview-strip {
+        min-height: 60px;
+    }
+    .preview-strip button {
+        min-height: 44px;
+    }
+    .preview-more,
+    .preview-saved {
+        display: none;
+    }
+    body.previewing #app {
+        inset-block-start: 60px;
+    }
 }
 
 /* SESSION-F1 — the frozen batches' motion law (B8-S12 L05, B9-S13 M06): under a

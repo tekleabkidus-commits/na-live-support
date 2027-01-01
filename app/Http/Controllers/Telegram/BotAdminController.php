@@ -8,6 +8,9 @@ use App\Domain\Telegram\Api\TelegramApiError;
 use App\Domain\Telegram\Api\TelegramTransportError;
 use App\Domain\Telegram\Bots\BotProvisioner;
 use App\Domain\Telegram\Bots\BotRefused;
+use App\Domain\Telegram\Direct\TemplateResolver;
+use App\Domain\Telegram\ModePolicy;
+use App\Domain\Translations\Languages;
 use App\Models\TelegramBot;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
@@ -15,12 +18,13 @@ use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
- * FR-01/FR-03/FR-04's server side, behind the B6-S01 screen. Permission:
+ * FR-01/FR-03/FR-04/FR-06's server side, behind the B6-S01 screen. Permission:
  * telegram.bots.manage. Every success is audited here; the `audit:` route
  * middleware only checks that it happened.
  *
@@ -79,6 +83,41 @@ final class BotAdminController
         return new JsonResponse(['webhook_verified' => $result['verified']]);
     }
 
+    /** FR-06: another connection method for a bot that is live. Nothing is disconnected and Telegram is not asked. */
+    public function changeMethod(Request $request, string $botId, ModePolicy $modes, TemplateResolver $templates): JsonResponse
+    {
+        $bot = $this->activeBot($botId);
+
+        /** @var array{mode: string, confirmed?: bool} $input */
+        $input = $request->validate([
+            'mode' => ['required', Rule::in(['direct', 'business', 'hybrid'])],
+            'confirmed' => ['sometimes', 'boolean'],
+        ], ['mode' => (string) __('telegram.error.mode')]);
+
+        try {
+            DB::transaction(function () use ($request, $bot, $input, $modes): void {
+                $before = $modes->changeMode($bot->id, $input['mode'], (bool) ($input['confirmed'] ?? false));
+                if ($before === $input['mode']) {
+                    $request->attributes->set('audit.noop', true); // a second press: nothing changed, nothing to write down
+
+                    return;
+                }
+                $this->record($request, 'telegram.bot_mode_changed', $bot->refresh(), ['mode_before' => $before]);
+            });
+        } catch (BotRefused $e) {
+            return $this->invalid($e->reason, 'confirmed');
+        }
+
+        return new JsonResponse([
+            'mode' => $input['mode'],
+            // BR-06: a business bot answers who writes to it directly with this message. Without it they get no answer.
+            'redirect_missing' => $input['mode'] === 'business' && array_any(
+                app(Languages::class)->forCustomers(),
+                static fn (string $language): bool => in_array('redirect', $templates->missing($bot->id, $language), true),
+            ),
+        ]);
+    }
+
     public function destroy(Request $request, string $botId): JsonResponse
     {
         $bot = $this->activeBot($botId);
@@ -110,7 +149,7 @@ final class BotAdminController
         return TelegramBot::query()->where('status', 'active')->findOrFail($botId);
     }
 
-    /** @param array<string, bool> $extra */
+    /** @param array<string, bool|string> $extra */
     private function record(Request $request, string $action, TelegramBot $bot, array $extra): void
     {
         $actorId = $request->user()?->getAuthIdentifier();

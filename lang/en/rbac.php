@@ -67,6 +67,7 @@ return [
             'phone_notice' => 'Editing requires a larger screen',
         ],
         'editor' => [
+            'high_risk_badge' => 'high-risk',
             'breadcrumb' => 'People · Roles',
             'scope_title' => 'What can they see?',
             'scope_own' => 'Own',
@@ -121,6 +122,7 @@ return [
             'pending_note' => 'High-risk allow — waiting for a second admin.',
         ],
         'pending' => [
+            'high_risk_badge' => 'high-risk',
             'title' => 'Waiting for approval',
             'breadcrumb' => 'People · Roles',
             'waiting_chip' => 'Awaiting approval',

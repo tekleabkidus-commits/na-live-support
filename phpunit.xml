@@ -45,7 +45,8 @@
             a leak in the product. Raising the TEST process's limit is the fix;
             nothing about the application's own memory posture changes.
         -->
-        <ini name="memory_limit" value="512M"/>
+        <!-- The suite is one process: PHPUnit keeps about 30 KB of each of its 4,500 tests to the end. 512M was full at the last of them. -->
+        <ini name="memory_limit" value="1G"/>
     </php>
     <source>
         <include>

@@ -44,6 +44,7 @@ const MERGE_WRITERS = [
 const DEPARTMENT_WRITERS = [
     'app/Domain/Sla/Instances/InstanceArmer.php',                   // names the key in a comparison map; writes SLA rows only
     'app/Domain/Tickets/Creation/CreateTicket.php',                 // the INSERT of a new ticket: nothing is moved; routing places it afterwards
+    'app/Domain/Tickets/Placement/PlaceInQueue.php',                // the department comes with the queue, behind the same guard
     'app/Domain/Tickets/Transfer/TransferTicket.php',               // THE department mover (guarded)
     'app/Http/Controllers/Inbox/TicketOperationsController.php',    // names the key in validation and the response; the write is TransferTicket
     'app/Http/Controllers/Workflow/WorkflowScreensController.php',  // names the key in a screen payload; no ticket write

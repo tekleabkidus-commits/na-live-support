@@ -9,6 +9,7 @@ use App\Models\PendingGrant;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserPermissionOverride;
+use App\Support\Audit\HistoryCopy;
 use App\Support\Rbac\PageCapabilities;
 use App\Support\Rbac\PermissionCatalog;
 use App\Support\Settings\SettingsRepository;
@@ -78,6 +79,7 @@ final class RbacScreensController extends Controller
                 'scopes' => $role->scopes,
                 'users_count' => $role->users()->count(),
             ],
+            'history' => HistoryCopy::strings(), // Doc 17 FR-07
             'catalog' => $this->catalogPayload(),
         ]);
     }
@@ -108,6 +110,7 @@ final class RbacScreensController extends Controller
                     'granted_by' => $override->granted_by,
                     'reason' => $override->reason,
                 ]),
+            'history' => HistoryCopy::strings(), // Doc 17 FR-07
             'catalog' => $this->catalogPayload(),
         ]);
     }

@@ -15,6 +15,8 @@ declare(strict_types=1);
 |   action_key      string  dot-namespaced, e.g. "ticket.status_changed"
 |   entity          string  the audited aggregate, e.g. "ticket"
 |   actor_types     list<string>  non-empty subset of: "staff" | "customer" | "system" | "platform_admin"
+|                             (Doc 17 adds "ai" and "api_key"; a service account's own actions are
+|                             recorded as staff by the caller and stored as api_key)
 |   required_fields list<string>  payload fields the audit entry must carry,
 |                                 e.g. ["old_status", "new_status"]
 |   owning_doc      string  "DocNN"
@@ -105,8 +107,9 @@ return [
         'entity' => 'customer',
         // FR-01/EC-11: every profile-attribute edit, old/new pairs in the
         // entry (the event carries NAMES only, Q7). Both EC-11 writers land
-        // here — the LWW trail holds the full story.
-        'actor_types' => ['staff'],
+        // here — the LWW trail holds the full story. The customer: Doc 05 FR-25,
+        // the language chosen with /language.
+        'actor_types' => ['staff', 'customer'],
         'required_fields' => ['old', 'new'],
         'owning_doc' => 'Doc08',
     ],
@@ -182,6 +185,14 @@ return [
         // admin cannot suspend or archive their tenant.
         'actor_types' => ['system', 'platform_admin'],
         'required_fields' => ['old_state', 'new_state'],
+        'owning_doc' => 'Doc01',
+    ],
+    [
+        // Doc 01 FS-03: the emergency read-only mode, moved by the platform owner only.
+        'action_key' => 'tenant.read_only_changed',
+        'entity' => 'tenant',
+        'actor_types' => ['platform_admin'],
+        'required_fields' => ['old', 'new', 'reason'],
         'owning_doc' => 'Doc01',
     ],
     [
@@ -645,6 +656,29 @@ return [
         'owning_doc' => 'Doc04',
     ],
     [
+        // Doc 07 FR-18 (ADR 0083): a file added to a reply box; the message that carries it has its own trail.
+        'action_key' => 'conversation.file_uploaded',
+        'entity' => 'message_upload',
+        'actor_types' => ['staff'],
+        'required_fields' => ['conversation_id', 'upload_id', 'mime', 'bytes'],
+        'owning_doc' => 'Doc04',
+    ],
+    [
+        'action_key' => 'conversation.file_removed',
+        'entity' => 'message_upload',
+        'actor_types' => ['staff'],
+        'required_fields' => ['conversation_id', 'upload_id'],
+        'owning_doc' => 'Doc04',
+    ],
+    [
+        // SEC-04: an agent's own file failed the virus scan. Nothing was stored.
+        'action_key' => 'conversation.file_blocked',
+        'entity' => 'conversation',
+        'actor_types' => ['staff'],
+        'required_fields' => ['conversation_id', 'signature'],
+        'owning_doc' => 'Doc04',
+    ],
+    [
         // AC-06: ACCESS to preserved history is itself the audited mutation of
         // record — who read the disputed content, and when.
         'action_key' => 'conversation.history_viewed',
@@ -661,6 +695,14 @@ return [
         'actor_types' => ['staff'],
         'required_fields' => ['conversation_id', 'format', 'notes_included'],
         'owning_doc' => 'Doc04',
+    ],
+    [
+        // Doc 13 SEC-06, Doc 16 T-02: a visitor had their own chat sent to an address they typed. The address is not kept.
+        'action_key' => 'conversation.transcript_emailed',
+        'entity' => 'conversation',
+        'actor_types' => ['system'],
+        'required_fields' => ['conversation_id', 'lines'],
+        'owning_doc' => 'Doc16',
     ],
     [
         // FR-03: blocking changes what every pipeline does with this thread —
@@ -954,6 +996,13 @@ return [
         'owning_doc' => 'Doc05',
     ],
     [
+        'action_key' => 'telegram.bot_mode_changed',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'mode_before', 'mode'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
         'action_key' => 'telegram.bot_archived',
         'entity' => 'telegram_bot',
         'actor_types' => ['staff'],
@@ -973,6 +1022,39 @@ return [
         'entity' => 'telegram_business_connection',
         'actor_types' => ['staff'],
         'required_fields' => ['route'],
+        'owning_doc' => 'Doc05',
+    ],
+
+    [
+        // FR-27: the draft of a bot's menu; nothing changed for customers.
+        'action_key' => 'telegram.menu_draft_saved',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'buttons'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
+        // FR-27: what customers see from their next message on.
+        'action_key' => 'telegram.menu_published',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'version'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
+        // FR-27: rollback to an earlier version.
+        'action_key' => 'telegram.menu_restored',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'version'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
+        // FR-28: each changed message with its old and its new words.
+        'action_key' => 'telegram.templates_published',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'changes'],
         'owning_doc' => 'Doc05',
     ],
 
@@ -1766,7 +1848,7 @@ return [
         'owning_doc' => 'Doc12',
     ],
     [
-        // S12 step 13 (RIDER 5): the SEC-02 destination allowlist — created|updated|activated|deactivated by staff, auto_disabled by the system (EC-13).
+        // SEC-02: the destination allowlist — created|updated|activated|deactivated|secret_rotated|tested|removed by staff, auto_disabled by the system (EC-13). Never a secret, never its reference.
         'action_key' => 'automation.webhook_destination.changed',
         'entity' => 'automation_webhook_destination',
         'actor_types' => ['staff', 'system'],
@@ -2108,5 +2190,564 @@ return [
         'actor_types' => ['staff'],
         'required_fields' => ['hold_all_sends'],
         'owning_doc' => 'Doc14',
+    ],
+
+    // ── Doc 16 (White-label, settings, switches) ─────────────────────────────
+    [
+        // FR-12/SEC-01: one entry for each switch that moved, also for those that moved with another one.
+        'action_key' => 'features.toggled',
+        'entity' => 'feature_flag',
+        'actor_types' => ['staff'],
+        'required_fields' => ['key', 'old_value', 'new_value'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-03/SEC-01: a publish and a rollback are the same act; `kind` says which, `changes` lists the fields.
+        'action_key' => 'branding.published',
+        'entity' => 'theme',
+        'actor_types' => ['staff'],
+        'required_fields' => ['version', 'kind', 'changes'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-03: the draft is thrown away; the published look is untouched.
+        'action_key' => 'branding.draft_discarded',
+        'entity' => 'theme',
+        'actor_types' => ['staff'],
+        'required_fields' => ['base_version'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // EC-07: taking the draft from somebody who holds it.
+        'action_key' => 'branding.draft_taken_over',
+        'entity' => 'theme',
+        'actor_types' => ['staff'],
+        'required_fields' => ['previous_holder_id'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // SEC-06: what was taken in, and by its fingerprint.
+        'action_key' => 'branding.asset_uploaded',
+        'entity' => 'brand_asset',
+        'actor_types' => ['staff'],
+        'required_fields' => ['kind', 'sha256'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FS-02: one email goes back to an earlier version by itself.
+        'action_key' => 'branding.email_template_pinned',
+        'entity' => 'email_template',
+        'actor_types' => ['staff'],
+        'required_fields' => ['template', 'pinned_version'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FS-02: the email follows the published look again.
+        'action_key' => 'branding.email_template_released',
+        'entity' => 'email_template',
+        'actor_types' => ['staff'],
+        'required_fields' => ['template', 'pinned_version'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // EC-11: what the address book of the internet says about the sender.
+        'action_key' => 'branding.sender_state_changed',
+        'entity' => 'sender_domain',
+        'actor_types' => ['staff', 'system'],
+        'required_fields' => ['domain', 'old_state', 'new_state'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-07: on, off, or offered to customers.
+        'action_key' => 'languages.changed',
+        'entity' => 'tenant_language',
+        'actor_types' => ['staff'],
+        'required_fields' => ['language', 'old_value', 'new_value'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-06: `new_value` null is the way back to the shipped text.
+        'action_key' => 'translation.override_changed',
+        'entity' => 'translation_override',
+        'actor_types' => ['staff'],
+        'required_fields' => ['key', 'language', 'old_value', 'new_value'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-06b: a text of the company's own, saved from the text page through its module's door.
+        'action_key' => 'translation.own_text_changed',
+        'entity' => 'operator_text',
+        'actor_types' => ['staff'],
+        'required_fields' => ['kind', 'which', 'language', 'old_value', 'new_value'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // EC-03: changes for texts a release took away, cleaned by a person.
+        'action_key' => 'translation.orphans_removed',
+        'entity' => 'translation_override',
+        'actor_types' => ['staff'],
+        'required_fields' => ['count', 'keys'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-06: the file of a translator. Each text that changed has its own entry beside this one.
+        'action_key' => 'translation.imported',
+        'entity' => 'translation_override',
+        'actor_types' => ['staff'],
+        'required_fields' => ['rows', 'applied', 'refused'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-06: the file for a translator left the platform.
+        'action_key' => 'translation.exported',
+        'entity' => 'translation_override',
+        'actor_types' => ['staff'],
+        'required_fields' => ['language', 'rows'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-09: a colleague gave or took back their consent to SMS. Two digits, so that a wrong number can be recognised and not read.
+        'action_key' => 'notification.sms_consent_changed',
+        'entity' => 'user',
+        'actor_types' => ['staff'],
+        'required_fields' => ['consent', 'number_ends_with'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-09: the middle layer.
+        'action_key' => 'notification.role_default_changed',
+        'entity' => 'notification_default',
+        'actor_types' => ['staff'],
+        'required_fields' => ['role_id', 'family', 'channel', 'old_value', 'new_value'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-09/SEC-01/BR-06: who made it compulsory, and why.
+        'action_key' => 'notification.mandate_changed',
+        'entity' => 'notification_default',
+        'actor_types' => ['staff'],
+        'required_fields' => ['role_id', 'family', 'channel', 'mandated', 'reason'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // R-D10-2: a person took their own picture down. Putting one up is branding.asset_uploaded with its kind.
+        'action_key' => 'staff.picture_removed',
+        'entity' => 'user',
+        'actor_types' => ['staff'],
+        'required_fields' => ['asset_id'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-13, BR-07: one field of the look came into the draft from a file. A picture is named by its number.
+        'action_key' => 'branding.draft_imported',
+        'entity' => 'theme',
+        'actor_types' => ['staff'],
+        'required_fields' => ['field', 'old_value', 'new_value'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-13: the configuration left the platform (never a secret, T-07).
+        'action_key' => 'config.exported',
+        'entity' => 'config_transfer',
+        'actor_types' => ['staff'],
+        'required_fields' => ['file_name', 'counts'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-13/SEC-01: the run as one act. Each row that was applied has its own entry beside this one (BR-07).
+        'action_key' => 'config.imported',
+        'entity' => 'config_transfer',
+        'actor_types' => ['staff'],
+        'required_fields' => ['file_name', 'source', 'counts'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // SEC-01, four eyes: the change waits for a second person.
+        'action_key' => 'change.requested',
+        'entity' => 'pending_change',
+        'actor_types' => ['staff'],
+        'required_fields' => ['action', 'summary'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // SEC-01, four eyes: the second person's yes or no.
+        'action_key' => 'change.decided',
+        'entity' => 'pending_change',
+        'actor_types' => ['staff'],
+        'required_fields' => ['action', 'decision'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // B6-S16: "Hold all sends", with the reason the person gave. The setting's own entry stands beside it.
+        'action_key' => 'messaging.hold_all.changed',
+        'entity' => 'stop_control',
+        'actor_types' => ['staff'],
+        'required_fields' => ['held', 'reason'],
+        'owning_doc' => 'Doc16',
+    ],
+
+    // ── Doc 15 (Reports): dashboards and walls (FR-12, FR-13; Doc 17 BR-05).
+    [
+        'action_key' => 'report.dashboard.created',
+        'entity' => 'report_dashboard',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'widgets'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.dashboard.updated',
+        'entity' => 'report_dashboard',
+        'actor_types' => ['staff'],
+        // part: widgets (name, layout, range) | tv (how it stands on a wall)
+        'required_fields' => ['name', 'widgets', 'part'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.dashboard.shared',
+        'entity' => 'report_dashboard',
+        'actor_types' => ['staff'],
+        'required_fields' => ['from', 'to', 'team_ids'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.dashboard.deleted',
+        'entity' => 'report_dashboard',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'sharing'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // SEC-04: a link that shows company numbers without a sign-in; the token itself is never written here
+        'action_key' => 'report.tv.opened',
+        'entity' => 'report_tv_screen',
+        'actor_types' => ['staff'],
+        'required_fields' => ['label', 'expires_at'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.tv.revoked',
+        'entity' => 'report_tv_screen',
+        'actor_types' => ['staff'],
+        'required_fields' => ['label'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // Doc 15 FR-11: a supervisor opened a conversation that somebody else is working on, to watch or to whisper
+        'action_key' => 'supervision.monitor_opened',
+        'entity' => 'ticket',
+        'actor_types' => ['staff'],
+        'required_fields' => ['ticket_id', 'agent_id'],
+        'owning_doc' => 'Doc15',
+    ],
+    // ── Doc 15 FR-16/FR-17, SEC-03: files and standing orders, with everything that was asked.
+    [
+        // system = a schedule asked for it (schedule_id names it)
+        'action_key' => 'report.export.requested',
+        'entity' => 'report_export',
+        'actor_types' => ['staff', 'system'],
+        'required_fields' => ['target', 'format', 'params', 'scope', 'reference'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // the moment a number leaves the platform
+        'action_key' => 'report.export.downloaded',
+        'entity' => 'report_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['target', 'format', 'params', 'reference'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.export.failed',
+        'entity' => 'report_export',
+        'actor_types' => ['system'],
+        'required_fields' => ['target', 'format', 'params', 'reference', 'reason', 'attempts'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // EC-10: the right was lost between the request and the writing
+        'action_key' => 'report.export.refused',
+        'entity' => 'report_export',
+        'actor_types' => ['system'],
+        'required_fields' => ['target', 'format', 'params', 'reference', 'reason'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.export.canceled',
+        'entity' => 'report_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['target', 'reference'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // scope = what the owner could see at this moment, frozen (FR-17)
+        'action_key' => 'report.schedule.created',
+        'entity' => 'report_schedule',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'target', 'filters', 'format', 'cadence', 'recipients', 'scope'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // whoever saves becomes the owner, and the scope is theirs
+        'action_key' => 'report.schedule.updated',
+        'entity' => 'report_schedule',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'target', 'filters', 'format', 'cadence', 'recipients', 'scope', 'owner_before'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.schedule.paused',
+        'entity' => 'report_schedule',
+        'actor_types' => ['staff', 'system'],
+        'required_fields' => ['name', 'reason', 'owner_id'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.schedule.resumed',
+        'entity' => 'report_schedule',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'was', 'taken', 'swapped'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.schedule.deleted',
+        'entity' => 'report_schedule',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'target', 'owner_id'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.schedule.sent_now',
+        'entity' => 'report_schedule',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name', 'export_id'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        // FR-17: each delivery, with who got it and who was left out
+        'action_key' => 'report.delivery.sent',
+        'entity' => 'report_schedule',
+        'actor_types' => ['system'],
+        'required_fields' => ['delivery_id', 'export_id', 'due_at', 'recipients', 'left_out', 'params', 'scope'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.delivery.failed',
+        'entity' => 'report_schedule',
+        'actor_types' => ['system'],
+        'required_fields' => ['delivery_id', 'due_at', 'reason'],
+        'owning_doc' => 'Doc15',
+    ],
+    [
+        'action_key' => 'report.delivery.missed',
+        'entity' => 'report_schedule',
+        'actor_types' => ['system'],
+        'required_fields' => ['delivery_id', 'due_at', 'reason'],
+        'owning_doc' => 'Doc15',
+    ],
+
+    // ── Doc 17 (Audit Logging & Compliance): the log records itself (BR-02, FR-18).
+    [
+        // FR-17: asking for an export is itself on the record, with its parameters.
+        'action_key' => 'audit.export_requested',
+        'entity' => 'audit_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['export_id', 'source', 'formats'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-17/SEC-03: the entry names the manifest, so a changed package is detectable.
+        'action_key' => 'audit.exported',
+        'entity' => 'audit_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['export_id', 'source', 'params', 'entry_count', 'manifest_sha256'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'audit.export_downloaded',
+        'entity' => 'audit_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['export_id'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-06: one entry per reader and day, in place of one per row read.
+        'action_key' => 'audit.access_summary',
+        'entity' => 'user',
+        'actor_types' => ['system'],
+        'required_fields' => ['day', 'high_entries', 'requests'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-10.
+        'action_key' => 'audit.hold.created',
+        'entity' => 'audit_hold',
+        'actor_types' => ['staff'],
+        'required_fields' => ['scope', 'reason'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'audit.hold.released',
+        'entity' => 'audit_hold',
+        'actor_types' => ['staff'],
+        'required_fields' => ['scope', 'reason'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-13: a check that somebody asked for.
+        'action_key' => 'audit.verified',
+        'entity' => 'audit_verification',
+        'actor_types' => ['staff', 'platform_admin', 'system'],
+        'required_fields' => ['day_from', 'day_to', 'status'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-18: the top alert this document owns.
+        'action_key' => 'audit.verify.mismatch',
+        'entity' => 'audit_verification',
+        'actor_types' => ['system'],
+        'required_fields' => ['day', 'position', 'kind'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-10/FR-11: what the retention run removed, per company.
+        'action_key' => 'audit.retention.executed',
+        'entity' => 'partition',
+        'actor_types' => ['system'],
+        'required_fields' => ['before', 'entries_removed', 'entries_held'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // BR-01: an entry is corrected by a later one that points to it.
+        'action_key' => 'audit.corrected',
+        'entity' => 'audit_entry',
+        'actor_types' => ['staff', 'system', 'platform_admin'],
+        'required_fields' => ['corrects', 'reason'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-09.
+        'action_key' => 'audit.investigation.saved',
+        'entity' => 'audit_investigation',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'audit.investigation.shared',
+        'entity' => 'audit_investigation',
+        'actor_types' => ['staff'],
+        'required_fields' => ['shared'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'audit.investigation.deleted',
+        'entity' => 'audit_investigation',
+        'actor_types' => ['staff'],
+        'required_fields' => ['name'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-15: every step of an erasure has its own entry; the log records its own surgery.
+        'action_key' => 'erasure.requested',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference', 'source', 'scope'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.review_updated',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // SEC-04: a second person, always.
+        'action_key' => 'erasure.approved',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference', 'requested_by'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.rejected',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference', 'reason'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.canceled',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference', 'reason'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-16: the responsible-gaming history went too. Seen only by who could see that history.
+        'action_key' => 'erasure.rg_history_erased',
+        'entity' => 'customer',
+        'actor_types' => ['system'],
+        'required_fields' => ['reference', 'entries'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.stage_completed',
+        'entity' => 'erasure_request',
+        'actor_types' => ['system'],
+        'required_fields' => ['reference', 'stage', 'erased'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FS-03.
+        'action_key' => 'erasure.stage_failed',
+        'entity' => 'erasure_request',
+        'actor_types' => ['system'],
+        'required_fields' => ['reference', 'stage', 'error_reference'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.retried',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference', 'stage'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.executed',
+        'entity' => 'erasure_request',
+        'actor_types' => ['system'],
+        'required_fields' => ['reference', 'erased'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // BR-03: residuals and backup delay are part of the record.
+        'action_key' => 'erasure.verified',
+        'entity' => 'erasure_request',
+        'actor_types' => ['system'],
+        'required_fields' => ['reference', 'residuals', 'backups_expired_by'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'erasure.report_downloaded',
+        'entity' => 'erasure_request',
+        'actor_types' => ['staff'],
+        'required_fields' => ['reference'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        // FR-14.
+        'action_key' => 'subject_export.generated',
+        'entity' => 'subject_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['export_id', 'counts', 'manifest_sha256'],
+        'owning_doc' => 'Doc17',
+    ],
+    [
+        'action_key' => 'subject_export.downloaded',
+        'entity' => 'subject_export',
+        'actor_types' => ['staff'],
+        'required_fields' => ['export_id'],
+        'owning_doc' => 'Doc17',
     ],
 ];

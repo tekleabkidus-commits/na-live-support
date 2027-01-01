@@ -15,7 +15,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 final class OwnRow
 {
     /** Tables whose rows are marked as deleted; a deleted one is not there either. */
-    private const SOFT_DELETED = ['departments', 'queues', 'teams'];
+    private const SOFT_DELETED = ['departments', 'queues', 'teams', 'automation_webhook_destinations'];
 
     public static function exists(string $table, mixed $id): bool
     {

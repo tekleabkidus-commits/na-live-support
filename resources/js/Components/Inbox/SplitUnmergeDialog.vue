@@ -65,7 +65,10 @@ const unmergeAvailable = computed(
 );
 const unmergeRemaining = computed(() => {
     if (!unmergeAvailable.value || props.unmergeUntil === null) return '';
-    const hours = Math.max(1, Math.floor((new Date(props.unmergeUntil).getTime() - Date.now()) / 3_600_000));
+    const hours = Math.max(
+        1,
+        Math.floor((new Date(props.unmergeUntil).getTime() - Date.now()) / 3_600_000),
+    );
     return label('unmerge_window_in', { hours: String(hours) });
 });
 
@@ -73,7 +76,10 @@ async function execute(): Promise<void> {
     if (busy.value) return;
     busy.value = true;
     refusal.value = '';
-    const path = props.kind === 'split' ? `/inbox/t/${props.ticketId}/split` : `/inbox/t/${props.ticketId}/unmerge`;
+    const path =
+        props.kind === 'split'
+            ? `/inbox/t/${props.ticketId}/split`
+            : `/inbox/t/${props.ticketId}/unmerge`;
     const payload =
         props.kind === 'split'
             ? { message_ids: props.messageIds, subject: subject.value.trim() || null }
@@ -310,7 +316,10 @@ async function execute(): Promise<void> {
                             type="button"
                             data-testid="unmerge-split-instead"
                             class="min-h-[44px] rounded-md px-3 text-xs font-semibold"
-                            :style="{ background: 'var(--ds-text-ink)', color: 'var(--ds-page-bg)' }"
+                            :style="{
+                                background: 'var(--ds-text-ink)',
+                                color: 'var(--ds-page-bg)',
+                            }"
                             @click="emit('split-instead')"
                         >
                             {{ t.split_instead }}

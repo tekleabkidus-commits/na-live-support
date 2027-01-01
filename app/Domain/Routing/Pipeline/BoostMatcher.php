@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Routing\Pipeline;
 
 use Illuminate\Support\Facades\DB;
+use Laravel\Pennant\Feature;
 
 /**
  * Doc 11 FR-12 — which boosts a ticket MATCHES (the queue's ordered list decides which
@@ -46,7 +47,8 @@ final class BoostMatcher
         // state — a live warned/breached stage (Doc 12 FR-10) — instead of the
         // fixture-fed projection field. The projection's chip feed is packet
         // P-CHIP's (Doc 07 render side).
-        $atRisk = is_string($ticketId) && DB::table('sla_instance_stages')
+        // With the SLA module off no clock counts, so a mark from before gives no head start either (Doc 16 FR-12).
+        $atRisk = is_string($ticketId) && Feature::active('sla.enabled') && DB::table('sla_instance_stages')
             ->join('sla_instances', 'sla_instances.id', '=', 'sla_instance_stages.instance_id')
             ->where('sla_instances.ticket_id', $ticketId)
             ->whereNull('sla_instance_stages.cleared_at')

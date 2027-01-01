@@ -105,7 +105,7 @@ async function decide(row: PendingRow, action: 'approve' | 'reject'): Promise<vo
                 data-testid="pending-dashed"
             >
                 <div class="flex items-center gap-2">
-                    <RiskBadge :label="'high-risk'" />
+                    <RiskBadge :label="copy.high_risk_badge ?? ''" />
                     <span class="font-mono text-[11.5px] font-semibold">{{ row.permission }}</span>
                 </div>
                 <p class="mt-1.5 text-[11.5px]" :style="{ color: 'var(--ds-text-secondary)' }">

@@ -14,17 +14,102 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 05 | Telegram Channel (Business + Direct) | **CLOSED — ACCEPTED by the owner on the advisor's recount at `e62f204` (2026-08-10): 101 rows exact, families matching the independent enumeration, 84/17/0 verified, the PARTIAL set matching the bucket key id-for-id with every cite sanctioned, ledger 20/20 item-by-item; one recount correction (the second step-6 ruling line restored verbatim to RISKS) applied in the acceptance SHA itself. Rulings A-28/A-29 filed. Final 101-id self-audit: 84 DONE / 17 PARTIAL (every PARTIAL a pre-agreed bucket or an owner-assisted blocker) / 0 NOT DONE; sabotage ledger 20/20 reconciled item-by-item. The step-12 recount caught and CLOSED two silent drops and one untested edge (FR-26 deep links never built despite the step-5 plan row; FR-25's setMyCommands registration half; EC-06's compound convergence). Both interpretations RULED at the close-out review: A-28 countersigned (FR-30 write tools on telegram.bots.manage); A-29 approved with its three conditions discharged (FR-26 acquisitions table). Canonical suites 116/675; full suite 971/12,965; gates 13/13; browser 63/63; perf strict PASS ×2 — see the S23 step-12 section** | S23 | AC-01/02/05/06/09 covered; AC-03 + AC-08's live halves owner-assisted-BLOCKED (dedicated staging Business account, §21); AC-04/07 partial (pre-agreed Doc 07/12/14 buckets) | staging bot @nasupportstagingbot + Business account proven live (step 0); token interim storage per A-19; **token rotation MANDATORY before any reconnection or production traffic (owner ruling, verbatim in the close-out RISKS)**; dev has no public ingress — A-24 capture-replay strategy with the Doc 18 handoff row; Stage-4 first-attempt “flake” DIAGNOSED by the step-12 harness fix as a REAL seeder defect (random-uuid published_by, FK violation on fresh DBs, retry-masked) and FIXED; **CI-proven on `da335a8`: run [31382257865](https://github.com/tekleabkidus-commits/na-live-support/actions/runs/31382257865), all stages green, Stage 4 zero flakes** |
 | 07 | Unified Inbox & Agent Workspace | **CLOSED — ACCEPTED by the owner on the advisor's recount at `429a754` (2026-08-14): 101/101 family-exact, 92 DONE / 9 PARTIAL / 0 NOT DONE with no false DONE and every PARTIAL bucket-sanctioned, ledger 22/22 item-by-item, closing sets and core-edit enumeration verified. CI verdict of record: run [31772609440](https://github.com/tekleabkidus-commits/na-live-support/actions/runs/31772609440) GREEN on `a58b42f` — the first green run since the relay service landed, closing the four-cause relay saga (crash-loop vs --wait; getCode vs errorInfo[0]; fresh-initdb 57P03/3D000; the tool-less healthcheck floor). Was: steps 1–15 complete; close-out (the incident-#13 gate: the owner grounds the close-out SHA before the recount recommendation issues). Final 101-id self-audit: 92 DONE / 9 PARTIAL / 0 NOT DONE — every PARTIAL a pre-agreed §12/Doc 19 or staging-operational bucket; sabotage ledger 22/22 reconciled item-by-item (+ the beyond-plan pairs); Doc 05 closing set 6/6 and Doc 06 closing set 6/6 CLOSED; B12-A01 nine/nine executed; rulings A-30…A-37 + the 2026-08-13 five-item stop ruling filed; ruled core edits #6 (retro-countersigned) and #7 (escalate-first) on the record. See the S07 STEP-15 CLOSE-OUT section** | S07 | AC-01…09 covered (functional-state + a11y, no pixel baselines — inherited row 12); AC-10 PARTIAL (Doc 19 halves stated) | plan `docs/SESSION-07-APPROVED-PLAN.md` (101/101 family-exact); canonical suites command defined below |
 | 08 | Customer Profiles & Identity | **CLOSED — ACCEPTED by the owner on the advisor's recount at `7e69094` (2026-08-17): 91/91 family-exact, no false DONE, ledger 16/16 item-by-item, closing rows + core edits verified. Final 91-id self-audit: 78 DONE / 11 PARTIAL / 2 NOT DONE — every PARTIAL a pre-agreed bucket cited BY NAME; the 2 NOT DONE are SANCTIONED CARRIES (owner's closure ruling at acceptance): SEC-03 (Doc 02 scrubber extension — the filed escalation is the inter-document window's FIRST item) and EC-03's heuristic-chip half (named debt), both riding at the TOP of PROJECT-HANDOFF-v8 §4 as inherited rows. Governance incidents #14 AND #15 caught at this close by verify-before-building (a transit-mangled SHA, then transit-mangled figures — both advisor-side, both stopped). Was: BUILT —** Final 91-id self-audit: **78 DONE / 11 PARTIAL / 2 NOT DONE** — every PARTIAL a pre-agreed bucket cited BY NAME; the 2 NOT DONE are recount catches (SEC-03 scrubber extension — a Doc 02 core edit, escalated; EC-03's heuristic-chip half), filed honestly with proposals. Sabotage ledger **16/16 item-by-item**; close-out battery 1239/18,806 zero reds + strict §12 legs green except 0d's own leg (host-bound RECORDED on the tripwire's terms); 0j fixed and 7/7 in the close-out run; governance incident #14 filed (advisor-side phantom SHA, caught by the tree check). Steps 11+12 accepted at `b649704` (incl. the fold-kept dirty start, owned; FR-01's DisplayName derivation find; G03 proven at the SQL). Plan approved+committed `8f85b3c` (91/91 family-exact); SCHEMA AMENDMENT 2 countersigned with four rulings | S08 | AC-01…09 ALL covered (traceability automated rows; AC-08/AC-B4-03 browser-proven both viewports) | canonical DOC 08 SUITES command defined below; traceability rows seeded at 1a (AC-09 automated same-commit; AC-01…08 planned-manual, flipping as their suites land) |
-| 09 | AI System (Chatbot, Copilot, Supervisor) | **CLOSED/ACCEPTED — advisor closure ruling filed at `docs/S09-ACCEPTANCE.md` (8e82a7a; register 71/23/0 recounted from rows; CI 32951395795 green on 4ab1135; post-close fix folded). Was: BUILT — S09 close-out below (steps 1–14, commits `b5feecf`…`78349a1`). Final 94-id self-audit: 71 DONE / 23 PARTIAL / 0 NOT DONE — every PARTIAL a pre-agreed bucket cited BY NAME ([D10]/[D11]/[D12]/[D13]/[D15]/[D18]/[D19]/[B8]/[OA]); sabotage ledger 16/16 item-by-item; [D09] Doc 08 FR-14 + EC-06 CLOSED, SEC-03 + EC-03 carries DISCHARGED; FR-21 family 7→9 by filed amendment; five countersigned core-edit packets landed (SEC-03 scrubber, SCHEMA AMENDMENT 3, QuotaMeter::headroom, FR-15 metadata, Doc 07 slot fills + Doc 08 chip + Doc 07 bell arms). `ai.providers.manage` NOT seeded — awaits the owner's sign-off row (this section).** | S09 | **AC-01 PARTIAL [D12/D19]; AC-02/03/04/05/06/07/08/09 COVERED; AC-10 PARTIAL [OA]** (traceability rows, all automated) | canonical DOC 09 SUITES command below; governance incident #16 (key stays in service by owner ruling; ROTATE before production — standing row) |
+| 09 | AI System (Chatbot, Copilot, Supervisor) | **CLOSED/ACCEPTED — advisor closure ruling filed at `docs/S09-ACCEPTANCE.md` (8e82a7a; register 71/23/0 recounted from rows; CI 32951395795 green on 4ab1135; post-close fix folded). Was: BUILT — S09 close-out below (steps 1–14, commits `b5feecf`…`78349a1`). Final 94-id self-audit: 71 DONE / 23 PARTIAL / 0 NOT DONE (**corrected 2027-01-01: FR-05 was counted as DONE and is PARTIAL, ADR 0088, so one less and one more**) — every PARTIAL a pre-agreed bucket cited BY NAME ([D10]/[D11]/[D12]/[D13]/[D15]/[D18]/[D19]/[B8]/[OA]); sabotage ledger 16/16 item-by-item; [D09] Doc 08 FR-14 + EC-06 CLOSED, SEC-03 + EC-03 carries DISCHARGED; FR-21 family 7→9 by filed amendment; five countersigned core-edit packets landed (SEC-03 scrubber, SCHEMA AMENDMENT 3, QuotaMeter::headroom, FR-15 metadata, Doc 07 slot fills + Doc 08 chip + Doc 07 bell arms). `ai.providers.manage` NOT seeded — awaits the owner's sign-off row (this section).** | S09 | **AC-01 PARTIAL [D12/D19]; AC-02/03/04/05/06/07/08/09 COVERED; AC-10 PARTIAL [OA]** (traceability rows, all automated) | canonical DOC 09 SUITES command below; governance incident #16 (key stays in service by owner ruling; ROTATE before production — standing row) |
 | 10 | Knowledge Base | **CLOSED/ACCEPTED — advisor closure ruling filed at `docs/S10-ACCEPTANCE.md` (this row's commit; recount 89/89 family-exact, 78/8/0 to the digit, no false DONE; FR-18 + US-04 [D13] flipped DONE at S13's P-KB-VIEWED landing → 80/6/0; ledger 13/13; [D10] 7/7; core edits all countersigned-before-landing; the two owed CI verdicts read once and DISCHARGED under the Option-A ruling — green on Doc 10's own terms, the Doc 07 retry-green 0i pair handed to Doc 07's window as a named finding). Was: BUILT — the S10 STEP 14 close-out section below (steps 0–13b, batches A–D, close-out `03cdfea`)** | S10 | AC-01/02/04/05/06/07/09/10 COVERED; AC-03 PARTIAL [D19]; AC-08 PARTIAL [D15] (traceability rows, all automated) | canonical DOC 10 SUITES command below; standing owner rows 0c (key rotation) + 0d (Addis AI DPA) restated in the acceptance |
 | 11 | Departments, Teams, Queues & Routing | **CLOSED AND ACCEPTED — advisor acceptance at docs/S11-ACCEPTANCE.md (1dc3620); verdict of record CI run 33440243050 on 6492dc9, all stages green. Final register 87 DONE / 3 PARTIAL [D19] / 0 NOT DONE, recounted from rows** | S11 | 10 PLANNED traceability rows (Doc11 AC-01…AC-10, status partial, each naming its flipping step) | canonical DOC 11 SUITES command in the plan §8 |
 | 12 | Automation, SLA, Forms & Custom Fields | **CLOSED AND ACCEPTED — advisor acceptance at docs/S12-ACCEPTANCE.md (f037bc8); final CI verdict of record run 33641590086 GREEN on a86d022, all seven stages. Final register 97 ids: 88 DONE / 9 PARTIAL-with-bucket / 0 NOT DONE, recounted from rows (since 2026-12-29: 86 DONE / 11 PARTIAL, the survey on Telegram is not built); ledger 10/10; closing set 12/12; core edits 7-for-7 countersigned-before-landing + P-CLS/P-NAV landed under countersign; riders 1-5 + event-family amendments 1-2 confirmed. Was: BUILT — S12 close-out below (close 121a10b, final tree a86d022).** | S12 | 9 PLANNED traceability rows (AC-01…AC-09, flipping per step) | canonical DOC 12 SUITES command in the plan §8 |
 | 13 | Web Chat Widget | **CLOSED AND ACCEPTED — advisor acceptance at docs/S13-ACCEPTANCE.md (this row's commit); verdicts of record: Batch C run 33990000043 (f72da6d), 13b run 34155857302, 13c run 34180127974 (#320), all green on Doc 13's own terms (S10 Option-A), billing annotation none. Final registers recounted from rows by the advisor: 96 ids 72 DONE / 24 PARTIAL / 0 NOT DONE (every PARTIAL bucketed); 75 frames 69 PROVEN / 4 PARTIAL / 1 BUILT / 1 NOT BUILT; ledger 12/12; closing set 15/15; ten core-edit packets under countersign, P-STREAM refused, zero landed-then-escalated. Named findings carried by owner window (D07-N1/N2, D09-N1/N2 + risk row, F-13b-5/6, the AC-03 soak class, F-C4); Doc 13's own: two 0i-class sightings (threshold 3-in-10). Detail below.** |
 | 14 | SMS Notification Module | **BUILT — S14 close-out below (steps 1–14, four batches, commits `54a1cb2`…the close SHA). Final 90-id self-audit: 64 DONE / 26 PARTIAL / 0 NOT DONE — every PARTIAL in a pre-agreed bucket BY NAME ([OA]/[B14-batch]/[D15]/[D16]/[D17]/[D18]/[D19]); sabotage ledger 14/14; the [D14] closing set 16/16 dispositioned; six countersigned core-edit packets landed (P-DLR-AUTH, P-SCRUB-LIVE, P-EXPIRED-CARD, P-TIMELINE-SMS, P-NAV-SMS, P-QUOTA-SMS) + the three filed amendments. R-D14-1 stands: GeezSMS is the gateway of record as an `http_generic` mapping; the rows only a real gateway can prove ride [OA] (unblocker = GeezSMS credentials + a public callback URL); everything else proven against `docker/mocks/sms` named as a FIXTURE, never called the gateway. The full local browser battery is WAIVED by R-D14-8 (it restarts the owner's PC) — CI Stage 4 on the close SHA is its verdict-bearer** | S14 | AC-01…AC-06, AC-08…AC-10 covered; AC-07 PARTIAL [D19] (dev-scale drill in scope, 8,000 at L2 is Doc 19's) | was "NOT STARTED — needs Ethiopian gateway sandbox" since S0; CLOSED/ACCEPTED at acceptance (R-D14-4.16) |
-| 15 | Reporting, Analytics & Dashboards | NOT STARTED | — | — | |
-| 16 | White-Label, Settings & Feature Flags | NOT STARTED | — | — | |
-| 17 | Audit Logging & Compliance | NOT STARTED | — | — | |
+| 15 | Reporting, Analytics & Dashboards | **BUILT on `claude/doc15-reports`, not joined and not live — session 15 below. 286 checklist lines (89 requirements, 31 handed-over duties, 166 design rows): 264 done, 21 partly, 1 from session 11; each names its code and its proof in `docs/SESSION-15-CHECKLIST.md`** | S15 | AC-01 … AC-06, AC-08, AC-09 COVERED; AC-07 PARTIAL (50 real browsers, Doc 19 L2); AC-10 PARTIAL (seven days without drift on staging) | plan and decisions P15-1 … P15-19 in `docs/SESSION-15-PLAN.md`; ADR 0065, 0066; runbook `docs/RUNBOOK-REPORTS.md` |
+| 16 | White-Label, Settings & Feature Flags | **BUILT, waits for the owner to join and put it live.** Every requirement, every duty other documents handed over and every row of the two frozen designs is in [SESSION-16-CHECKLIST.md](SESSION-16-CHECKLIST.md), one line each; the decisions are in [SESSION-16-PLAN.md](SESSION-16-PLAN.md) | S16 (2027-01-01) | 8 covered, AC-02 and AC-07 partial | Open for the owner: font files for Latin letters, the mail service's DNS values, one key for configuration files on test and live, a native reader for the Amharic texts |
+| 17 | Audit Logging & Compliance | **BUILT on `claude/doc17-audit-privacy`, waits for the owner to see it; not merged, not live.** The 88 ids: 80 DONE / 8 PARTIAL / 0 NOT DONE; with the duties from other documents, sections 8 to 14 and the screens 152 lines: 135 done / 16 partly / 1 not done, each with its reason in docs/SESSION-17-CHECKLIST.md | S17 | AC-02/03/04/06/07/09/10 covered; AC-01 PARTIAL (the exact content of an entry is compared for some actions, not for all 264); AC-05 PARTIAL (backup date from a setting until Doc 18); AC-08 PARTIAL (5 million entries, not 100 million) | Plan and 31 decisions: docs/SESSION-17-PLAN.md; ADR 0071, 0072. See the S17 section below |
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
+
+## DOCUMENTS 15, 16 AND 17 AND THE REPAIRS ON ONE BRANCH (2027-01-01; branch `claude/all-documents-joined`, not merged, not live)
+
+Four lines of work that were built side by side, joined and tested together. Which builder stayed where two lines had the same thing, what only
+the join needed, and how the database moves: [JOINED-DOCUMENTS-15-16-17.md](JOINED-DOCUMENTS-15-16-17.md). "Waits for the owner" in the rows
+above still holds: nothing of this is on `main`.
+
+## SESSION 17 — AUDIT LOGGING & COMPLIANCE (2027-01-01; Doc 17, first build; branch `claude/doc17-audit-privacy`, not merged)
+
+```
+BUILT:        The audit log: one entry model with who, for whom, what, before, after, why, from where and what class; an
+              entry stands in the transaction of its action (ADR 0071). 264 actions with a class, a phrase in English and
+              Amharic, a writer and a test; the 18th gate, `audit-matrix`, stops the build without them, and the full test run
+              stops when no test of that run wrote one of them.
+              Proof that nothing was changed: each company's entries are linked in order, each UTC day gets a seal, a
+              sample is checked every night, `audit:verify` prints a signed report, seals can go to an outside anchor.
+              Five pages: audit log, investigations, legal holds, exports, integrity. Histories on the pages of
+              customers, roles, staff and articles.
+              Customer packages (JSON, CSV, PDF) and erasure: one person asks, another approves what they saw, the work runs
+              in stages, everything is counted again at the end, and a report says what went, what stays and why.
+              Two switches for the automatic deletion of old data. Both are OFF.
+PROVEN:       On GitHub (c811ea98, two full runs): the whole PHP suite, the soak and all 18 gates green, twice. Browser: 945 tests,
+              1 skipped as designed, 943 passed at once and 1 at its second try in each run; the job is red
+              for that on purpose (failOnFlakyTests): widget-frames "row 69" in one, inbox-offline "REFUSES on flush" in the
+              other. Row 69 failed at the same line in four runs on 30 December, two of them on main: it asks that no waiting
+              ticket moves ahead while it looks, and tickets of earlier files wait in the same queue. The inbox one passed 25
+              of 25 on the build machine; its cause is not known. Neither file nor the code behind it is changed here.
+              An erasure of a customer with something in every table and in every event field that can hold words, then a look
+              through every table: nothing is left but the opt-out list and the entries of the audit log, which are masked.
+              Nine kinds of tampering, each found at its place.
+              Own browser files (audit, privacy, three of customers): 31 of 31, with axe in light and dark and phone width.
+              Upgrade of a database with 10,000 old entries, with and without details: 0.5 seconds, no entry lost or changed.
+              Speed on this machine: a write 0.7 ms (p99) and every page under 35 ms (p99) with 5,000,000 entries (one run;
+              the standing test uses 100,000). A customer with 10,000 messages: package 4 s, erasure 0.7 s.
+              Two reviewers who had not built it found 29 weak points, and a later fresh check four more; each is repaired and
+              has a test (decisions D-29 to D-31).
+NOT DONE:     A11Y-3: PDFs without accessibility tags (the PDF tool cannot write them; the web page of the report has them).
+              Sixteen lines are partly done, with the reason beside each: docs/SESSION-17-CHECKLIST.md.
+BLOCKERS:     none for the build. The owner decides: going live; who besides the first Super Admin may erase customers;
+              the two deletion switches; an outside anchor.
+RISKS:        OctaneWorkerTenantTest, "the page that says the web server answers", failed once in four runs on GitHub (8 seconds
+              without an answer) and failed on other branches on 30 December; cause not known.
+              Speed was measured with 5 million entries, not with 100 million. The S3 anchor was tried against a stand-in server.
+              What staff wrote about a customer somewhere else, for example in another customer's ticket, is not found by an erasure.
+              The Amharic was not read by a native speaker. The screens have no approved design to compare with.
+              The migrations of the audit log cannot be rolled back; the old release keeps working on the new tables.
+NEXT SESSION: join after Docs 15 and 16; section 6 of docs/SESSION-17-PLAN.md lists what the gates will ask for.
+```
+
+## SESSION 15 — REPORTING, ANALYTICS & DASHBOARDS (2027-01-01; Doc 15, design batch 5; ADR 0065, 0066)
+
+```
+BUILT:        One dictionary (app/Domain/Reports/Registry) and one way from a key to a number (Query/MetricQuery). A page, a
+              dashboard, a file, a wall, a scheduled report and the API all ask it. An event only says which object changed;
+              the object's facts are derived again and the hours, days and months above them are added up anew. A late,
+              repeated or reordered event therefore ends in the same numbers (ADR 0065).
+              Pages: home, nine report families, the list behind every number, the card with its formula, filters, comparison.
+              Live floor: tiles, queues, agents, alerts, and the steps a supervisor takes from there.
+              Dashboards: builder, sharing, preview as a role, wall screens with a link of their own.
+              Files: PDF, Excel, CSV; scheduled reports by bell and email. No new package (ADR 0066).
+              Organization screens (B5-J, Doc 11): create, rename, order, switch off and on, strategy, tags, delete wizard that
+              repoints real rules and policies. BUILD-STATUS called them complete before; several buttons did nothing.
+              Nightly check with a trust badge; reports:rebuild puts a spoiled month right. Runbook: docs/RUNBOOK-REPORTS.md.
+              A new gate, metric-registry, refuses a formula outside the dictionary (BR-01).
+PROVEN:       Of 286 lines 264 are done, 21 partly, 1 was built in session 11. Each line of docs/SESSION-15-CHECKLIST.md names its test.
+              A week worked out on paper gives every number its exact value (MetricFixturesTest), on every surface
+              (FourSurfacesTest); the shared fixtures of Docs 06, 10, 12 and 14 give theirs (SharedCorporaTest).
+              Measured on a development machine, 24,000 tickets and 13 months: a report page 0.86 s p75 (budget 1.5), first page
+              of a list 310 ms p95 (800), event to number 7 to 10 s p95 (60), event to live tile 1.15 s p95 (2), 100,000 rows
+              of Excel 9.3 s (60).
+NOT DONE:     50 real browsers on the live floor; real relay, queue and socket; seven days without drift on staging (Doc 19, staging).
+              500 events a second (§12): one company reaches about 75 tickets or 250 messages a second. The repair is a ticket
+              column on `events`, a release of its own (ADR 0065).
+              Exports on the real S3 store. A native reader for the Amharic texts. A real wall screen.
+              "Open in Inbox" for a whole list (the inbox takes no filter from its address). Another source for the VIP boost
+              than the customer tag. The notification centre (Doc 16) and the alert rules (Doc 18).
+BLOCKERS:     none for reading the branch. Joining it with Docs 16 and 17 needs a hand-made merge of the shared files.
+RISKS:        AI costs are worked out with today's prices, so a price change also changes past months.
+              The first count of a company with a long history takes a while (see NOT DONE, events a second).
+NEXT SESSION: the owner looks at it; then the join, the migrations 2027_01_01_0015xx, and reports:rebuild per company.
+```
+
+Rows of earlier documents that waited for this one ([D15]): Doc 14 FR-20, EC-04 and R-02, Doc 13 SS-02 and R-04, Doc 10 FR-12, SS-02 and AC-08,
+Doc 09 FR-20 and SS-04 are met; Doc 14 US-05 and SS-02 and Doc 09 SS-01 now wait only for live time. Doc 14 US-04 (the morning digest
+names a gateway outage) stays open, and so does the part of Doc 09 FR-17 that Doc 16 delivers.
 
 ## REPAIR — BROWSER TESTS THAT LOOKED BEFORE THE PAGE WAS DRAWN, AND A SWIPE MADE WITH A MOUSE (2026-12-31; Doc 12 FR-20, Doc 07 §8; tests only, not a document close-out)
 
@@ -82,6 +167,38 @@ RISKS:        none known.
 NEXT SESSION: decided by the lead session.
 ```
 
+## REPAIR — A LINK WE SEND TO A CUSTOMER OPENS A PAGE; WHAT THE FIRST REAL SMS WOULD MEET (2027-01-01; Doc 14 FR-04 / FR-05 / FR-06 / FR-11 / FR-13 / FR-17 / EC-12 / SEC-05, Doc 10 FR-10 / FR-12 / FR-16 / FR-19, Doc 09 FR-27; ADR 0086; not a document close-out)
+
+**Now**
+- **`{{link}}` in an SMS opens an article.** The editor asks which published public article it is, the SMS settings ask for the name the address
+  stands on. The page is public, signed, without a session, in the language of the link. Before, nothing answered `/s/…`, and no template could
+  say what its link means: every message with `{{link}}` would have been skipped.
+- **An article cited in a chat, or put in by Copilot, is a whole address that a customer can open** (`/kb/cite/…`): the version they were shown,
+  or "updated" with the way to the current one, or "updated or removed". Before, the address had no host, and its page asked for a staff sign-in.
+- **An internal article never becomes a line for a customer.** Copilot shows it as internal, without the button; the server refuses it too.
+- **No SMS with a dead link:** a name that does not lead to this platform is refused in the settings and at publishing, and is asked again when the
+  message is written. The fallback text may not carry a typed address either.
+- **The send path, read against the notes about GeezSMS:** a test-send is really sent (it only wrote a row). A message that waits for its gateway
+  waits as long as Doc 14 says; before, its job died after 40 looks, for a long broadcast after about a minute, and the message ended as failed a day
+  later. A cancel also stops what already waits in the lane. An "error" inside a 200 answer is a failure, never "sent". A delivery report finds a message that
+  got no number when it was sent. A customer without a known language gets the company's language, not English. On Laravel Cloud the reports come to
+  the platform's own address, not to `https://app`.
+- **"Release now" sends a message that quiet hours hold.** Before, the check at the send held it again until morning. Opt-out and the other guards are asked as
+  always, and while the company holds every SMS the button says so. Two presses, or a press beside the sweep, send it once.
+- **The gateway form** (section "An SMS gateway can be set up on its screen") offers the field in which a vendor says inside an "OK" that it refused.
+
+**Known limits**
+- SMS stays switched off (`EGRESS_OFF`, the feature flag). Nothing here was tried with a real gateway.
+- The figures of a broadcast (sent, failed, cost) are counted when the last recipients are put into the lane, not when they are sent.
+- The answer of GeezSMS to a send is not documented: the field `error` is a guess that a real answer must confirm.
+- The page is light only and carries the company's name, not its colours (Doc 16).
+
+**Proven:** `CustomerPageTest` (9), `LinkInSmsTest` (6), `SendPathTest` (14), new cases in `QuietHoursTest`, `TemplateValidationTest` and `KbInsertLinkTest`; all of
+`tests/Feature/Sms`, `Kb`, `Webchat`, `Widget`, `Foundation`, `Database`, `tests/Security`, `tests/Contract`, `tests/Unit/Sms`. Twelve rules were taken out one by
+one, and each time a test turned red. PHPStan and Pint clean, vue-tsc and ESLint without errors. `customer-page.spec` is written, not run here.
+Changed tests: `RenderingTest` (its link case moved to `LinkInSmsTest`), `TemplateValidationTest`, `KbCitationRenderTest`, `KbInsertLinkTest`,
+`TelegramFlowContractTest`: they had asked for the addresses that opened nothing; `NotFoundDoorsTest` knows the three new doors.
+
 ## REPAIR — A GATEWAY'S MESSAGE IS SPENT WHEN IT IS TAKEN (2026-12-30; Doc 02 FR-24, Doc 14 FR-13/FR-15; ADR 0049; not a document close-out)
 
 **Now**
@@ -128,6 +245,38 @@ RISKS:        At least one person needs the RG key, or the alerts of such a case
               scope All the log does not show the chats that the bot answered without a ticket.
 NEXT SESSION: decided by the lead session.
 ```
+
+## REPAIR — A TICKET TAKES THE DEPARTMENT OF ITS QUEUE (2027-01-01; Doc 11 FR-03/FR-15, Doc 03 FR-03, Doc 07 FR-06, Doc 08 BR-03; not a document close-out)
+
+**Before:** routing put a ticket in a queue and left its department empty. Team and Department scope go by the
+department, so the leads of that department did not see the waiting ticket, and routing could not give it to an agent
+who works in such a scope. A saved view that filters by queue was always empty: the list row never held the queue.
+
+**Now:**
+- `PlaceInQueue`, the one writer of `tickets.queue_id`, writes the queue's department in the same statement. One
+  exception: where a queue is only replaced by another (`Move::QueueReplacement`, ADR 0038), the department stays.
+- `ticket.waiting` now also reaches the list projector and the customer search indexer: list, scope and search follow.
+- The list row holds the queue, so a saved view by queue works.
+- `PlaceVisibility`: the thread, the timeline and the page of a rule's run name a queue or department only where the
+  reader may know it (Doc 08 BR-03). A saved view is one list for everybody it is shared with, so its queue and
+  department filters leave those tickets out for everyone; the people who work on them have their own queue view.
+- A rule that transfers to a department and names a queue of another one: the queue decides. Whether the assignee stays, the
+  event and the audit entry go by the department where the ticket really lands.
+- The rule action "assign" goes the same way: a named queue brings its own department, whatever department that is, and a rule that names
+  only a person leaves the ticket where it waits. The run's log says `queue_not_used` when the queue was closed since, and
+  `person_not_available` when somebody else, or nobody yet, got the ticket.
+- After a fault of the routing engine (FS-04) the ticket waits in the default queue and keeps the department somebody chose, so the next
+  routing brings it back. In the responsible-gaming queue it takes that queue's department.
+- `ticket.waiting` says the department before and after, for whoever counts by department (Doc 15 EC-04).
+- `tickets:places-refresh` completes the tickets of before; once after the deploy (`docs/DEPLOY-LARAVEL-CLOUD.md`). When it
+  is stopped, the next run goes on with what is left.
+
+**Known limits:** a ticket created with a department that somebody chose, and placed by a rule in a queue of another
+department, now carries the department of the queue; the choice stays readable in the routing record.
+
+**Proven:** `AssignPlacesTest` (6 cases, never with the default queue: with that one each would be right by accident), `TicketTakesQueueDepartmentTest` (10 cases), `RgGuardWizardTest` for the exception. Taken out once, each
+turned a test red: the department in the placement, the exception, the new consumer, each of the two visibility
+checks, the shielded part of each form of the filter.
 
 ## LAUNCH PREP — OPS:DOCTOR ALSO WATCHES THE GAMBLING-HELP DECISIONS; TWO CLEARER LOG LINES (2026-12-30; Doc 18 FR-18 / NFR-03, Doc 09 FR-13, Doc 08 BR-03, C-08, C-13)
 
@@ -376,6 +525,36 @@ head: median 1.7 ms, p95 2.4 ms; with 500 (the bound): median 7.2 ms, p95 8.2 ms
 person" mark on the list row.
 **Limits:** after a short fault up to 3 tickets per run stay parked until a person or a ticket event moves them; they
 are visible in their queue and in Unassigned. The accepted limits of the pass-over design are in ADR 0036.
+
+## REPAIR — FOUR ENGINES GET THEIR SWITCH: OWN PASSWORD, A COLLEAGUE'S TWO-FACTOR, STOPPING A COMPANY, READ-ONLY MODE (2027-01-01; Doc 02 FR-08 / FR-09 / FR-14 / FR-15 / BR-02, Doc 01 FR-05 / FS-03 / US-02 / EC-03 / §8; ADR 0089, ADR 0090; not a document close-out)
+
+**Now**
+- **Change your own password** (Security page, `PasswordCard`): current, new, repeat; the company's rules in words before typing; the strength
+  word of the reset page; each refusal of the server at its field; afterwards the other devices are signed out and the list shows it.
+- **An expired password** leads to this card, which is then the only thing on the page, because no other door answers; after the change a link
+  goes on to work. Somebody who also owed two-step sign-in could not get out before: each rule closed the door the other one wanted.
+- **An admin clears a colleague's two-factor** on the Staff screen, with the typed name (B7-S04 §B): only for holders of `admin.2fa.reset`, only
+  for people who have it on. One's own is turned off on the Security page, with a code.
+- **`tenant:suspend`, `tenant:reactivate`, `tenant:archive`:** the lifecycle service had no caller. A reason is always wanted, the typed name for
+  suspend and archive; both are in the audit trail.
+- **A suspended company now really sends nothing** (ADR 0090): a round of replies that is under way, SMS (also the answer to STOP), automation
+  webhooks, AI, and the numbers on a waiting visitor's screen stop; all of it waits and goes on after the reactivation. Everybody is signed out, live
+  connections end, an open page goes to the sign-in card with the full-width banner.
+- **Emergency read-only mode** (`tenant:read-only`, ADR 0089), for one company or all: every staff door that writes answers
+  `503 emergency_read_only`; reading, signing in and out, webhooks and the chat widget work; a full-width banner says it, also on a page that was already open.
+  Two stops stay in reach, because the work in the background goes on: switching the AI off (not on again) and cancelling a group SMS.
+
+**Known limits**
+- The platform console with its list of companies (Doc 01 §8/§9) is still to come; the commands stand in for it.
+- The read-only mode stops people, not the background work (ADR 0089). A company created while it is on for all starts without it.
+- While a company is suspended, the reading of its messages for gambling signs, of photos and of voice messages goes on and costs AI tokens.
+- There is no email survey in the product yet; when one comes it has to ask `OutboundGate` too.
+- "Read-only export for platform admins" of an archived company (FR-05) is not built: Doc 17's export does not exist yet.
+
+**Proven:** `PasswordCardTest`, `StaffTwoFactorClearTest`, `TenantStateCommandsTest`, `SuspendedCompanyHoldsTest`, `EmergencyReadOnlyTest`,
+`ReadOnlySweepTest` (walks the route list). Taken out once, each turned a test red: the way out of the two closed doors, the permission on the Staff screen, the gate in the lanes,
+in the SMS job, in the SMS facts, in the release of held SMS and in the AI switch, the end of the session, the read-only check, an open door more or less
+in its list, the flag's own source. `tests/Browser/staff-security.spec.ts` is written and runs on GitHub, not here.
 
 ## LAUNCH PREP — ONE GUARD BEHIND EVERY DOOR THAT MOVES A TICKET (2026-12-29; CLAUDE.md N-11, Doc 11 BR-02/FR-08 step 2/SEC-06/FR-18, Doc 06 FR-15/FR-16/FR-20/FR-22/FR-25, Doc 12 FR-03, Doc 08 BR-03; ADR 0038; not a document close-out)
 
@@ -838,6 +1017,81 @@ fail on main without this change when the file runs alone on a fresh database.
 - `automation:schedule-sweep` writes the next run first and starts the rule then: a process that dies between the two leaves that one run out.
 - The machine Amharic of the new sentences waits for a native reader.
 
+## AN SMS GATEWAY CAN BE SET UP ON ITS SCREEN (2027-01-01; Doc 14 FR-07 / FR-08 / §8 / SEC-01 / SEC-06; ADR 0092; not a document close-out)
+
+**Before.** The doors for gateways and routes existed. The screen could replace a credential, reset a circuit, and move or switch off a route. It
+could not add a gateway or a route, change one, show or take a price, a sender rule or a limit, switch a gateway on or off, or remove it.
+
+**SMS stays switched off.** Nothing here turns it on: `EGRESS_OFF` is unchanged, and the screen adds a gateway switched off.
+
+**Now** (Backoffice > Channels > SMS gateways)
+- **Add a gateway:** GeezSMS with its technical fields filled in, another HTTP company, or the SMPP sidecar. Name, address, credential (enters once,
+  never shown again), messages per second, longest message, sender names per country, prices per country. A refusal stands beside its field.
+- **The card** shows the last minute against the limit, today's sent, delivered and failed with the hours of the day, and the cost of this month. Days
+  and months are the company's own. Test messages do not count. Cost and prices need `reports.view`.
+- **A gateway lists what it still misses:** the credential, a route, a price, the platform's own switch, its place on the list of allowed addresses,
+  its own switch. Switching on, switching off, a new report address and removing are asked twice; the last ones name the numbers they touch.
+- **The report address** is shown once, when it is made, with "I have stored it". For a vendor that gets it with every message the screen says that
+  there is nothing to give.
+- **Routes** can be added, changed, switched off and on again. One line says where a number without a route goes. "Test a number" shows the
+  order, the sender at each gateway and an open circuit, and says in words when such a number gets no SMS.
+
+**Put right on the way**
+- A new report address could not be read anywhere, and it turned a vendor that signs its reports into one that does not.
+- A save by a person who may not see the prices could remove them, and three answers showed prices to such a person.
+- A second route for the same prefix, and a price that cannot be read, were server errors. An incomplete price was left out without a word.
+- The warning about overlapping prefixes printed "undefined".
+- A message that a gateway refused did not carry the gateway's name, so its card said "0 failed" while it refused everything.
+
+**Known limits**
+- Before the first real SMS: `EGRESS_OFF` without `sms`, the vendor's host on the platform's list, and the vendor's account (`[OA]`).
+- SMS counts as on only with a gateway that has a credential. A sidecar needs none to send, but one has to be saved for this.
+- A route cannot be deleted, only switched off and changed: the table holds one per prefix, and the application has no DELETE there.
+- After a new report address, reports about messages already sent to the old one are lost; those messages end as "unconfirmed" after 48 hours.
+- Doc 14's screens have no frozen frame ([B14-batch]). Forms need a screen of 1024 pixels or more; the switches and the circuit do not.
+- The Amharic is machine-written and waits for a native reader; first the questions before switching on, a new address and removing.
+
+**Proven.** `GatewaySetupTest` (24, new). With the SMS, unit and role suites, `SmsCredentialWriteOnlyTest`, `SmsRateCardGateTest`, `EgressGuardTest`,
+`SmsGrantPhysicsTest`, `NotFoundDoorsTest` and `BodyIdDoorsTest`: 368 passed. Ten rules were taken out one by one, and a test turned red each time.
+PHPStan, Pint, ESLint and vue-tsc clean.
+`tests/Browser/sms-gateway-setup.spec.ts` (4 tests: a gateway from the first field to its removal, the form in both colours with
+accessibility, Amharic) is written and runs on GitHub.
+
+## THE WEBHOOK DESTINATIONS HAVE A SCREEN (2027-01-01; Doc 12 SEC-02 / EC-13 / FR-03 / FR-06; ADR 0091; not a document close-out)
+
+**Before.** The engine could send a signed message to a listed address, and the rule editor could choose one. Two doors, for adding
+and for pausing, existed without a screen. Nothing could set the secret except the settings API, so every message ended as
+"no secret to sign with". Nobody could read what became of a delivery.
+
+**Now** (Backoffice > Workflow > Automation > Webhook destinations; the link stands on the rules list and on the "Webhook out" card)
+- **An admin adds, tests, pauses, renames and removes an address.** A change takes `settings.edit`; who writes rules reads the list and picks
+  from it (SEC-02, "admin-managed"). Before, the key for writing rules was enough to add an address.
+- **Each destination has its own secret,** made by the platform, kept in the vault, shown once. After "New secret" both secrets sign for 24 hours
+  (`X-Webhook-Signature-Previous`). A destination from before goes on with the shared company secret until someone gives it its own.
+- **The row says what is going on** (frozen B9-S13 M05): active, paused or switched off by itself, the last delivery, the last error in plain words,
+  the rules that use it. The remove dialog names the rules that will skip their step.
+- **A test** is one message, also to a paused destination, and never counts as one of the eight failures.
+- **The list of deliveries,** newest first, in pages, with a filter: when, by which rule (with a link to the run), result, tries, answer. It shows no
+  ticket. Finished deliveries end after 90 days together with the execution log (FR-06); before, they stayed for ever.
+- **On the way out:** a redirect is not followed. An address with another port is refused when it is added. The log keeps one word for a failure, not
+  the text of the HTTP library, which repeated the whole address.
+- **The rule editor** marks a paused or removed destination, no longer offers it, and links to the list. A new rule cannot name a removed one.
+
+**Known limits**
+- **The platform sends only to hosts on its own list** (ADR 0030, `config/egress.php`). A new host is one reviewed line and a deployment (deploy
+  guide). On a managed host the screen says so at the destination; in Docker a test shows it.
+- When a destination switches itself off, the event `automation.webhook.disabled` goes out, but no consumer turns it into a notice for
+  a person yet (Doc 16). The amber row is the place where it shows.
+- A failed delivery cannot be sent again by hand; the eight tries of EC-13 are automatic.
+- Adding, testing, a new secret and removing have no frozen frame. They use the dialogs of the Workflow pages and the show-once box of B7-S07 G04.
+- The Amharic is machine-written and waits for a native reader; first the texts for removing and for the new secret.
+
+**Proven.** `WebhookDestinationsTest` (21, new), `WebhookEgressTest` (9; 4 before), `ExternalArmsTest` (7), `AutomationEveryJobTest`,
+`AutomationGrantPhysicsTest`, `BodyIdDoorsTest`, `NotFoundDoorsTest`. The refusal of an unlisted host was seen with the real proxy of the stack and
+with the guard of ADR 0030. Eight rules were taken out one by one, and a test turned red each time. PHPStan, Pint, ESLint and vue-tsc clean.
+`tests/Browser/workflow-webhooks.spec.ts` (3 tests: the whole life of a destination, the log and the rule editor, the amber row with
+375 pixels and Amharic; accessibility in both colours) is written and runs on GitHub.
+
 ## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
 
 **Built**
@@ -874,6 +1128,63 @@ scope while this was running" in the progress list; for assign and transfer only
 
 **Open** — three new Amharic sentences need a native reader (`reason_group_not_changed`, `left_out`, `nothing_changed`
 in `lang/am/inbox.php`).
+
+## REPAIR — THE CONNECTION METHOD OF A LIVE BOT CAN BE CHANGED (2027-01-01; Doc 05 FR-05 / FR-06 / BR-06, B6-S01 B06; not a document close-out)
+
+The rule of FR-06 stood in `ModePolicy` and nothing called it. An admin had to archive the bot, which disconnects every support account, and
+connect it again.
+
+**Now** each bot has "Change method". The dialog says first that nothing is disconnected and shows the three explanations side by side. Where
+connected accounts are handled differently from then on (leaving "Business account", or going to "Direct bot"), it asks for a typed word, and the
+server asks the same. The change holds from the next message, Telegram is not asked, no connection and no key is touched, and the audit trail keeps
+who changed what into what. A bot that goes to "Business account" without its redirect message says so and leads to the Messages page (BR-06).
+
+**Different from the drawing:** the frame says that agents can no longer reply in the name of the accounts. No rule of the document takes that away, so
+the dialog does not say it. "Changed by" under the method is not shown; the audit trail has it.
+
+**Proven:** `BotAdminScreenTest` (17 tests); three deliberate breaks each turned it red. `telegram-screens.spec.ts` presses the real door (written, not
+run here). The new Amharic sentences (`method_*`, `redirect_missing` in `lang/am/telegram.php`) need a native reader.
+
+## REPAIR — A VISITOR CAN RECORD A VOICE NOTE (2027-01-01; Doc 13 FR-16 / FR-19 / T-02 / NFR-01 / §13, Doc 04 FR-05 / FR-06 / T-05 / §8; ADR 0093; not a document close-out)
+
+Row FR-16 of Doc 13 and frame 42 (B3-S06, "voice flag on") stood as NOT BUILT: with the platform flag on, the menu row opened a file
+picker. Now there is a recorder behind it. **The platform flag `widget.voice_recording` is still off, as the document says; no visitor
+sees any of this until the owner switches it on.**
+
+**Now**
+- **The recorder** (`VoiceRecorder.tsx`, a lazy file of 2 KB): press to record, the elapsed time, stop, listen, send or discard. The
+  recording stays on the device until Send. Discard, Esc, leaving the Messages tab and closing the panel close the microphone
+  and drop it. It stops by itself just before the size limit (`media.max_mb`) and keeps what was said. A send that did not get through keeps
+  the recording, and the upload can be cancelled.
+- **An honest line for each obstacle**, in English and Amharic: permission refused, no microphone, microphone busy, a browser that cannot
+  record, a page that is not secure, a page that keeps the microphone from the chat. Writing works all the time.
+- **The server knows a recording from a video** (`SoundFile`). Chrome writes WebM and Safari MP4, and both were taken for a video. It reads
+  which tracks the file names. A voice note carries its length; the type is what the server found, not what the page says.
+- **Listening:** the visitor's own voice note plays in the thread. Staff open it as before; the button shows the length, and the
+  scrubber also works for a Chrome recording, which does not carry its length. The visitor's media door answers parts of a file (`Range`),
+  because Safari plays nothing without that.
+- **The widget's own switch** (Designer, Behavior) is real now: `behavior.voice`, on by default, and it counts only under the platform
+  flag. Before, it mirrored "File upload" and could not be used; and the page asked for the flag of the person, not of the company,
+  so it would never have appeared.
+- **The microphone goes to one frame, and only where voice notes are offered.** Before, the loader gave it to both frames of every widget. The
+  panel answers `Permissions-Policy: microphone=(self)` then and `microphone=()` otherwise; `blob:` in `media-src` likewise.
+- **Found on the way:** the visitor's media door named the size of the upload, not of the cleaned copy that it sends. For a photo the two
+  differ. It names the real size now.
+
+**Known limits**
+- The flag can only be switched on in `registries/features.php` (a deployment, for every company at once) until Doc 16 brings the flag store.
+- No document names a time limit for a voice note, so there is none; the size limit ends it.
+- A site that sends its own `Permissions-Policy` has to let our frame use the microphone. The Install tab does not say so yet.
+- The Designer's preview does not show the recorder.
+- On a real iPhone and in the Android app's WebView: not tried (NFR-05 device lab, [OA]).
+- The new Amharic sentences (`voice` in `lang/am/widget.php`) need a native reader.
+
+**Proven**
+- `tests/Feature/Widget/WidgetVoiceTest.php`: 25 tests, 175 assertions, with recordings in the containers of Chrome, Firefox and Safari, through the
+  real store and the real virus scanner. 13 of the first 18 tests were red on the old code. 14 deliberate breaks of the new code each turned a test red.
+- Gate `widget-bundle-budget`: core 27,152 B of 51,200, loader 3,573 B of 5,120, the recorder lazy. The gate now checks the last one too.
+- `tests/Browser/widget-voice.spec.ts` (9 tests for each of the two widget projects, with Chromium's fake microphone): written, not run here.
+  Because the flag has no store, it answers three doors the way the server does with the flag on; `WidgetVoiceTest` proves those answers.
 
 ## LAUNCH PREP — THE INBOX UPDATES BY ITSELF (2026-12-28; Doc 07 FR-04, FR-29, T-02, T-07, EC-08; ADR 0033; not a document close-out)
 
@@ -953,6 +1264,47 @@ the marks as they are.
 were red on the old code, and each part of the check that is taken out turns its test red.
 
 **For the reader of the code** — after "Deselect" the action covers the tickets loaded on the page, not the whole list.
+
+## REPAIR — NEW TICKET, TRANSFER AND READY ANSWERS DO WHAT THEY PROMISE (2027-01-01; Doc 06 FR-12/FR-22/FR-23/SEC-01, Doc 07 FR-03/FR-19/FR-23, Doc 11 FR-08, Doc 12 FR-14..FR-16/BR-04/EC-09; frames B1-S04, B2-S01, B2-S03, B12-S03; ADR 0085; not a document close-out)
+
+**Before.** "+ New ticket" had no action behind it. The transfer door was never called by the page, and the panel said "The department is not
+shown here yet". The palette behind "/" always said "No macros yet". Only ⌘K led to other pages, to two of them, one of them also for people who may not open it.
+
+**Now**
+- **New ticket** (`NewTicketDialog.vue`, `NewTicketController`, `CreateByHand`). About the open chat, or about a customer found with the scoped
+  search and one of their chats. Subject, department and queue, priority, tags and a first internal note, each with the permission it has on a ticket that exists.
+  For one chat the dialog makes one ticket, however often the button is pressed. A chat with an open ticket says so and leads there (B1-S04); a person who may not see that ticket
+  hears only that there is one. The ticket is made by `CreateTicket`, so number, event, audit entry and routing are those of every ticket.
+- **Transfer** (`TransferDialog.vue`, `TransferTicket::destinations`). The list holds only departments the person's scope reaches. It says before the press whether the
+  assignee keeps the ticket, asked of the rule that then acts. A queue and a note are optional. A second press changes nothing and writes nothing. A ticket that is not moved is refused
+  in the one sentence of N-11. No answer from the server is said as such. The panel names the department and the queue; the special
+  department and its queue only to people who may see that flag (Doc 08 BR-03).
+- **A queue a person chose stays.** Routing used to put the department's own queue in its place (`TicketCreatedRouter`, `TicketTransferredRouter`).
+- **Escalation** can name a department (FR-23) and any active person, not the first eight. The banner names the department. The ticket stays where it is.
+- **Ready answers** (`MacroPalette.vue`, `MacroStrip.vue`, `useMacros.ts`, `MacroPaletteController`). "/" on an empty line opens them: personal first, letters in any place,
+  a preview for this ticket, all of it from the keyboard, a sheet on a phone. An insertion never sends. An open placeholder is selected, holds the send, and is refused by the server
+  before anything changes. What a macro does beside its words is shown, can be taken out, and is done after the reply; what was not done is said (ADR 0085).
+- **Links to the other staff pages** in the profile menu and in ⌘K, only those the person may open (`WorkspaceLinks`).
+
+**Choices the documents leave open**
+- A ticket is made only in a conversation (Doc 06 FR-12, Doc 05 BR-02). A customer who has never written has none, and the dialog says it. A chat without any ticket is offered only to scope All.
+- A person who sees only their own tickets chooses no department; routing does.
+- The group bar has no transfer: B1-S02 draws none. Doc 07 FR-31 names no key for it.
+- For a customer of the special team the ticket is made, and a queue chosen by hand is not taken (N-11).
+
+**Known limits**
+- Nobody is told of an escalation to a department yet: notifications are Doc 16.
+- "Used … times" counts all uses, not those of the month as in the frame: no table keeps the month.
+- The steps of a macro that wait in the reply box do not survive a reload of the page; its words do.
+- The office pages have no link back to the inbox.
+
+**Proven.** `NewTicketDoorTest` (10), `TransferDialogDoorsTest` (11), `MacroPaletteDoorsTest` (8), `WorkspaceLinksTest` (3). Each of 22 rules was taken out alone and turned its test red;
+the rules that a second reader added were red before they were written.
+The suites Inbox, Tickets, Routing, Org, Workflow, Macros, Rbac, Foundation, Security, Contract and Isolation: 2141 run, 2122 passed, 9 skipped by their own rules, 10 failed. All ten pass on
+their own files: other test runs on the same machine empty the shared Redis while a test looks at it (the same failures on the code before this change), and two need a helper of a file outside the chosen folders.
+Gates: 14 of 17 pass in the last joined run. The two bundle gates pass on their own (no node or python in that container). The isolation gate had one or two red tests, other ones
+each time, while other test runs used the same Redis and processor; run alone, the same suite once gave 326 passed, 1 skipped, and once one red. The first page load of the inbox is 159.0 of 350 KB, and the three new windows are loaded when they are first opened.
+Browser specs written and not run here: `inbox-new-ticket.spec.ts` (5), `inbox-transfer.spec.ts` (5), `inbox-macros.spec.ts` (9).
 
 ## LAUNCH PREP — THE INBOX ACTS ON THE OPEN CHAT (2026-12-29; Doc 07 US-01, FR-23, FR-31; Doc 08 FR-21; Doc 09 FR-14)
 
@@ -1359,6 +1711,64 @@ began without one. **Now** all four also sort by id, which grows with time, and 
 **Proven.** One test each, with two entries in the same second: red before, green after. Output:
 `docs/evidence/latest-entry-same-second/`.
 
+## REPAIR — THE TELEGRAM SCREENS SAVE WHAT THEY SHOW (2027-01-01; Doc 05 FR-03, FR-05, FR-21, FR-22, FR-27, FR-28, FR-30, NFR-05, BR-05, BR-06, EC-06, EC-14; not a document close-out)
+
+**The fault.** The menu designer, the messages and the reply-window page were drawn and shown, and saved nothing. "Publish"
+closed its window. `MenuDesigner::publish`, `rollback` and `bindTarget` had no route and no caller outside the tests, the
+templates had no way to be written, and the numbers on the reply-window page were constants in the code.
+
+**Now**
+- **Menu designer** (B6-S04): one menu for each bot with a label in English and Amharic. Save draft, publish under a new
+  version with a name, see the last 20 versions and restore one. Each button opens a help topic or article, a form, the AI
+  chat, a person or an https link. 12 buttons and 3 in a row, refused by the server too. Rows and buttons move by dragging, by arrow
+  buttons and by keyboard. Under 1024 px the page is read-only. A company without a bot is told what to do first.
+- **Messages** (B6-S05): six texts in two languages for each bot, with shipped wording for all of them. Each one says when it is
+  sent and whether it is on. The off-hours text, the survey and the redirect are off until the company publishes them, as proposed or in
+  its own words, and "Stop sending" ends them: a deploy writes to nobody by itself. Edit, publish, reset. Only `{{first_name}}` and `{{queue_wait}}`; Telegram's 4,096 characters hold for the filled text.
+  A redirect that names no account a customer can tap is refused, also one that names the bot itself.
+- **Reply window** (B6-S03): the hours (1 to 24) and the "closing soon" bell are saved through the settings engine. The page
+  shows what Telegram has really allowed. When Telegram refuses a reply earlier than expected, that account's window is
+  shortened from then on, and no larger number is accepted when every connected account has such a limit.
+- **Health** (B6-S06): Re-register, Send test, the update viewer, Copy and Simulate expiry work. Simulate is for staging only
+  and says so on production.
+- All six pages have a tab. If a colleague changed something since the page was opened, nothing is overwritten.
+
+**Also found and fixed**
+- `WindowCalibration` (EC-14) had no caller, and Telegram's own word for a closed window, `BUSINESS_PEER_USAGE_MISSING`,
+  was not recognised.
+- `telegram.window.closing_hours` and `telegram.window.closing_notify` were registered settings that no code read.
+- The test message was sent as the text "telegram.health.test_message".
+- A published menu could stay old in the cache for up to 10 minutes when a reader wrote it back late (NFR-05: 10 seconds).
+- The form page could never name the menu that opens a form (Doc 12 FR-22).
+- A malformed bot id in the address of the Health page gave an error page instead of "not found".
+
+Decisions: ADR 0080. New table `telegram_window_observations`, new column `telegram_menu_versions.note`.
+
+**Known limits**
+- Nothing here was tried against the real Telegram (AC-08's live half stays open, as before).
+- The Amharic texts were written by a machine. A native speaker has to read them before launch, above all the shipped messages.
+- One wrong early refusal shortens an account's window for good. The page shows the record; no button removes it.
+- A chat that is open now keeps its end until the customer's next message.
+- The numbers under "sending speed" and the names of the commands are shown and cannot be changed here.
+- The column "blocked sends" of a connection is always 0: no code counts them yet.
+- The mode of a live bot still cannot be changed on the screen (FR-06).
+
+**Together with the bot's answers** (section "THE TELEGRAM BOT ANSWERS…"): `WordsInUseTest` (9) presses the doors of the screens and then writes as
+the customer: what the page calls on, off or shipped is what the customer gets, and the menu preview has the bot's own lines.
+The survey page of Workflow says where the survey is switched on for Telegram; it still said "not sent on Telegram yet".
+
+**Proven** — `tests/Feature/Telegram/DesignerDoorsTest.php` (30) and `ReplyWindowSettingsTest.php` (11), and one new test in
+`tests/Feature/Inbox/ListProjectorTest.php`: 39 of these 42 are red on the old code. With any one of 22 rules taken out (limits,
+targets, both "a colleague changed it" checks, dead-end redirect, permission, "not found", cache, learned limit, its guard and
+others) a test turns red. Two wide server runs on the new code: 774 and 1,517 tests green. 11 were red, none through this
+change: a widget test writes to a folder that is read-only on the build machine; two smoke tests saw the private Redis of
+this run and are green without it; seven line-cut tests share one container with other work and fail on the old code too, as does
+`OpsDoctorTest` when the Rbac tests run before it. PHPStan, Pint, string-lint, vue-tsc and ESLint have no errors. 15 of 17 gates pass there; the two bundle budgets
+need node and pass on the host (inbox start 159.0 of 350 KB).
+The browser tests in `tests/Browser/telegram-screens.spec.ts` (seven new, four changed) are written and have NOT run yet; CI runs them.
+Three existing tests were changed because they held the old gap: the tabs were expected to be missing, a language was
+"incomplete" only through a message that now ships, and Simulate expiry was enabled with no chat chosen.
+
 ## LAUNCH PREP — CONNECT A TELEGRAM BOT FROM THE SCREEN (2026-12-27; Doc 05; not a document close-out)
 
 Owner ruling: launch blocker. The Bots page had a token box and no submit, Confirm and Reject did nothing, and no
@@ -1391,7 +1801,8 @@ real Telegram.
 **Owner ruling (2026-12-27):** the archive box asks for ARCHIVE (Amharic ማህደር) where the drawn frame A08 says DELETE.
 Recorded in `docs/ANSWERS-FROM-DOC-AUTHOR.md`.
 
-**Buttons that do nothing — after launch. The menu and tabs do not link to these pages**
+**Buttons that did nothing on 2026-12-27.** All of these work since 2027-01-01, and the tabs lead to the pages: see
+"THE TELEGRAM SCREENS SAVE WHAT THEY SHOW" above.
 - Health: Re-register now, Send test, Open viewer, Simulate expiry, Copy.
 - Menu designer: Publish, Add row, Add, Suggestions, Restore version. Nothing on the page is saved.
 - Templates: Send test, Publish changes, Use instead. Nothing on the page is saved.
@@ -1621,6 +2032,59 @@ last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 sk
 browser `inbox-realtime.spec.ts` (live and opened again) and `inbox-thread.spec.ts`. Evidence: `docs/evidence/reply-memory/`.
 Whole server suite without soak, joined with `main` c1f61df0: 3708 listed and run, 3692 passed, 12 skipped, 4 failed because the machine
 has no PHP `zip`; gates 17 of 17. The two browser files: 25 passed, 1 failed on this machine only (the file download, `:249`).
+
+## REPAIR — AN AGENT SENDS PHOTOS AND FILES, AND CHANGES OR TAKES BACK A SENT REPLY (2027-01-01; Doc 07 FR-18, FR-29; Doc 04 FR-12, FR-15, FR-21, FR-22, FR-23, SEC-01, SEC-04, BR-03, BR-06, T-03, T-04; Doc 05 FR-16, FR-18, T-07; Doc 13 FR-10; ADR 0083, 0084; not a document close-out)
+
+Before: the reply box took text only, and the Telegram adapter sent only text. The rules for changing a sent reply existed
+in the domain, without a door and without a button.
+
+**Now**
+
+- **Files in the reply box.** The paper clip (photo or video, document), a file dropped on the conversation, a picture pasted. Each file
+  shows its name, its progress, what is wrong with it in words, "Try again" and a way to take it out. With or without a text, ten at most.
+- **Scanned before it is kept.** The door looks at the size, at what the bytes are (not at the name) and asks the virus scanner; only
+  a clean file is stored. An infected one is refused and recorded. A silent scanner: not taken, try again. A second gate
+  stands in front of the channel. A photo loses its place, camera and time, and is not compressed again.
+- **Each file is a message of its own** in the lane of the chat, in the order of the box, with its own state and "Send again". A short text
+  goes under the first file, a longer one in front. One press of "Send" is one send, however often it is repeated.
+- **A large file holds up its own chat only.** It goes up in a process beside the company's lane worker, three at once; everybody else has
+  the answer within two seconds (Doc 04 NFR-02). `FilesBesideTheLaneTest` runs the real programs against a Telegram on a slow line.
+- **Telegram gets the bytes** (photo, video, audio, voice, document) through the egress proxy, with the name, the caption and the business
+  connection. Photos over 10 MB go as documents; 50 MB is the most. No token and no address of a file is in a log.
+- **The web chat** shows the file with its name to its own visitor only, and only when it is clean. A document is saved, not opened.
+- **Nothing is lost.** The files wait on the server: after a reload, in another tab or on another device they are there again. A reply that waits
+  for the connection goes out with its files. A file that could not be uploaded says so, holds the reply back, and goes on by itself.
+  Files that nobody sent are deleted after 7 days.
+- **A note has no files** (the documents give it none). The files stay in the reply.
+- **Edit and delete.** The menu "⋯" on a sent reply: only its writer can change the words; "Delete for everyone" needs
+  `telegram.message.delete`. The channel is asked first: when it says no, nothing changes here either. Telegram: 48 hours. Never a
+  message of the AI. The bubble says "edited · 2 versions" (they open only with `conversations.history.full`) or "Message deleted by" with the name.
+  The list of conversations and search follow: they hold the words a message has now, and nothing of a deleted one. That is so for
+  a customer's own edit and delete as well.
+
+**Known limits**
+
+- Several photos arrive one by one, not as an album (ADR 0083). A caption is possible for the first file only.
+- The largest file is the smallest of `media.max_mb`, the scanner (hosted: 10 MB), the channel and PHP. The paper clip shows it. On Laravel
+  Cloud PHP's own limit has to be looked at (docs/DEPLOY-LARAVEL-CLOUD.md).
+- Doc 16 FR-11's flag for file uploads is not registered yet (Doc 16 is not built): files are on for every company whose channel takes them.
+- HEIC photos are refused: their place and camera data cannot be cut out here.
+- A file that is not uploaded yet is only in the open page. The browser asks before the page is closed.
+- The list of conversations has no draft mark for a reply that holds only files. On a phone the menu opens with "⋯", not with a long press.
+- The line "Message edited" in the ticket's timeline (B12-S02) is not built. The button for voice recording has no function yet.
+
+**Proven**
+
+- `tests/Feature/Inbox/ReplyFilesTest.php` (27; the real scanner and the real store), `SentMessageTest.php` (15),
+  `tests/Feature/Telegram/SendFileTest.php` (26; what goes over the wire), `tests/Feature/Widget/AgentFileToVisitorTest.php` (1),
+  `tests/Isolation/MessageUploadGrantPhysicsTest.php` (3), and a file with a caption in the adapter conformance suite.
+- Red first: 20 rules were taken out one at a time, and each time a test turned red: the scan, the silent scanner, the size, both "clean only" gates and the
+  two of the web chat, the owner of a file, its chat, the other files under one key, the order, a used file stays, hidden photo details, half
+  an upload, exact times, the channel's "no", only the writer, the permission to delete, never the AI, versions by permission, a message of this chat.
+- One fault of this work was found that way: the new table kept its times in whole seconds, so files could change places.
+- Run here: Inbox, Conversations, Telegram, Widget and Contract: 1,094 tests, 1,092 green. The two others are of this machine: a
+  folder that is read only here, and a worker that ended too late in the long run (green when it was run again). The gates: 15 of 17; the two for the size of the pages need Node and are green outside the container.
+- Written, not run here: `tests/Browser/inbox-files.spec.ts` (9) and `inbox-edit-delete.spec.ts` (5). They run on GitHub.
 
 ## LAUNCH PREP — A CUSTOMER'S FILE THAT WAITS IS FETCHED AGAIN (2026-12-31; Doc 04 FR-10, NFR-05, EC-02, EC-11, FS-02; Doc 05 EC-07; not a document close-out)
 
@@ -2209,6 +2673,45 @@ PHP 8.4.29, phpredis 6.4.0): full suite again (same command, alone): 2961 run ag
 - `pipeline()` and `transaction()` without a callback, `subscribe()` and `psubscribe()` hand out or use the raw
   client; the application calls none of them (a test holds the blocking and listening calls).
 
+## REPAIR — THE TELEGRAM BOT ANSWERS ITS COMMANDS, ITS MENU, ITS BUTTONS AND ITS SURVEY (2027-01-01; Doc 05 FR-05, FR-14, FR-25, FR-27, FR-28, SEC-05, SEC-06, BR-06; Doc 12 FR-21, FR-24, FR-25; Doc 10 FR-19; Doc 09 FR-12, FR-13; ADR 0081, ADR 0082; not a document close-out)
+
+The parts existed and nobody called them: `CommandHandler`, `MenuDesigner::activeDefinition`, `KbFlowRenderer`, `TelegramFlowEngine`, most of
+`ModePolicy` and of the templates. A valid button press was only logged. `/status` opened a ticket, or opened a solved one again.
+
+**Now**
+- **The five commands in the bot's own chat.** `/start` greets with the operator's text, the assistant's or the shipped one, and the menu. `/menu` shows the published keyboard. `/status` lists
+  the customer's own requests in plain words. `/human` makes one ticket, or opens the ended one again, and answers with the handoff text; with an open ticket the
+  customer hears its number. `/language` offers only complete languages and keeps the choice on the profile (`language_source = customer`).
+- **A command opens no ticket and starts no reply clock.** The message stays in the thread. The mark is `channel_meta.self_service`.
+- **Menu buttons go to their target**: a category or article of the knowledge base, a form, the assistant, a person, a link (https only). A press on an old keyboard
+  still works. A gone article, an unbound button and a wrong link are answered with words.
+- **A business account shows no buttons**: the menu comes when the customer writes `/menu` and a menu is published, as numbered text. A number is a choice only while
+  the bot's message is the newest one. Nothing is sent there unasked.
+- **Forms run in the chat**, one question for each message, and end in one ticket with department, priority, tags and answers. `/human` in the middle keeps
+  what was filled in. Three faults of the engine that nobody could meet before are repaired: a choice that may be left out could not be left out, a tick was a free text, and
+  a custom field asked with its raw key.
+- **Buttons** are acknowledged first, work once and for 15 minutes, and only for a key this bot has. Everything else gets the neutral toast and a log line.
+- **The operator's texts at their moment**: greeting, handoff, off-hours (instead of the handoff text, never both), survey, redirect, each only when it is switched on (ADR 0080); `window_guidance` is
+  read by the agent in the closed composer. Missing language: customer, company, English.
+- **The survey on Telegram**: five buttons in the bot's own chat, a number to type on a business account. Publishing the text `resolved_csat` is the switch: without
+  it the bot asks nobody. Not asked: blocked customer, closed 24-hour window, an account that may not send, gambling-help mark, spam.
+- **A support account that sends through a direct-only bot** (FR-05): the admins get a bell, once a day.
+- **A company that set up no menu and published no texts sees no change** in ordinary messages, in every mode of a bot. Who presses Start is greeted.
+- The inbox no longer receives the bot's own notes on a message; the thread door leaves them out.
+
+**Proven.** 83 new tests in `BotCommandsTest`, `BotMenuTest`, `BotFormsTest`, `BotSurveyTest`, `BotTextsTest` (from the webhook to the sent message,
+through the real consumers and lane, with mock-telegram) and `OutboundButtonsTest`. On the old code 50 of the 71 written first are red; the "nothing new"
+tests are green on both. 25 rules taken out one by one: each turns a test red (the survey's chat has two guards; both must go).
+Telegram, survey, sweep and reopen suites on the last state: 478 passed, 0 failed. A second reader then added five of the 83, each red first: harm is heard in a
+redirected message, the menu button for a person starts the reply clock, a form goes on after a job that died, and a question in two parts can be answered.
+
+**Known limits**
+- An article is title and summary. "Read more" is left out: no page answers a customer at that address yet (Doc 10 FR-16, FR-18). An article without a summary shows its title and asks for the question.
+- A pressed inline button leaves no line in the thread; the bot's answer does.
+- The deep-link context of `/start` (FR-26) is stored, and not given to the assistant's first answer.
+- The actions `run_form` and `continue_flow` of the assistant do not start these forms (Doc 09 FR-08). "Was this helpful?" after an article (Doc 10 FR-11) is not asked on Telegram.
+- Not tried against real Telegram. The browser test of the closed composer is written, not run here.
+
 ## FIRST LIVE DAY — A CUSTOMER'S TELEGRAM MESSAGE IS NOT LOST ON THE WAY IN (2026-12-29; Doc 05 FR-07…FR-12, EC-03, SEC-04, FS-04; Doc 04 FR-08, FR-21, FS-05; not a document close-out)
 
 **Now**
@@ -2260,6 +2763,31 @@ Output: `docs/evidence/telegram-inbound/`.
 - The banner of a disconnected account stays until the account is connected again or its bot is archived.
 - An open inbox learns a change within half a minute, on the page's own 30-second question about the agent's status.
 
+## THE AI READS THE CUSTOMER'S FILE, OR SAYS THAT NOBODY DID (2027-01-01; Doc 09 FR-05 / FR-06 / FR-08 / FR-12 / FR-14 / FR-19b / EC-03 / FS-03 / T-03 / T-07 / T-09 / SEC-02, Doc 04 T-05, N-07; ADR 0088; not a document close-out)
+
+**What was wrong:** the row of FR-05 said DONE. The two jobs gave the provider the name of a file, never the file, so an amount could only be made up; and what they stored was used nowhere.
+
+**Now**
+- **The file goes out:** a receipt photo inside the chat request, a voice message as a form with a file. Only a clean, stored file of the customer; once; within the daily budget.
+- **What was read is used, as the customer's claim:** by the classification and the gambling-help detection, the chatbot, the Copilot, the ticket subject, the summary and the handoff packet
+  (`attachments`, `verified: false`). The agent sees it under the file, marked as read by AI.
+- **A field that does not look like a field is dropped,** and the words of a voice message are cleaned like other text from outside.
+- **A file that nobody has read is called that.** Alone, it goes to a person and no model is asked. Beside words, a number that nobody wrote is stopped before the customer.
+- **The message waits for the reading,** 45 seconds at most, and only where somebody can read.
+- **It is said in words** that photos or voice messages cannot be read: `ops:doctor`, AI > Providers & status, and under a voice message without a transcript, where the old sentence promised a retry that nobody made.
+
+**Known limits**
+- **No provider is chosen: on every system nothing is read today.** ADR 0088 lists what the owner has to give: a provider or a driver for Addis AI, a contract about the data, a key. No real provider was asked.
+- How well a real model reads Amharic receipts and voices is not known. The tests use invented answers.
+- What was read appears in an open thread when it is loaded again, not live.
+- The page of a customer's files, the search, the automation rules, the QA score and the nightly ticket summaries do not use it.
+- A video, a document and a sound file that is no voice message are never read; Doc 09 does not ask for it.
+- The new Amharic sentences wait for the native review (the two of the AI page stand in the R-14 queue).
+
+**Proven:** `NormalizeTest` (23), `FilesInAnswersTest` (25), the golden suite with 5 new dialogs (a receipt, a voice message, three traps; English and Amharic). AI, golden, security, contracts and tickets 1,000 passed, 7 skipped,
+2 more need helpers of another test file; conversations, inbox, foundation, automation and unit tests 1,124 passed. `AiReadsFilesMockTest` (2) passed against the new mock-ai started beside the shared one; the shared one is older and answers 404.
+Fourteen rules were taken out one at a time, and each time a test turned red. The browser test of the thread is written, not run here.
+
 ## THE AI SWITCHES ARE ASKED BY THE SERVER FOR EVERY SURFACE (2026-12-30; Doc 09 FR-18, AC-08; not a document close-out)
 
 **One question, one place.** Every call of a model says whose work it is: the surface, and the channel and bot of
@@ -2302,6 +2830,30 @@ and knowledge base tests 306 passed, isolation 266, gates 17 of 17, browser 37 (
 - A page that is already open learns of a flip at its next action or when another conversation is opened.
 - The switches know no scope for the web chat alone (D09-N2, below): only the all-channels switch reaches it.
 - The rule editor shows its "AI is unavailable" note for any switch that is off, also one that does not reach the rule.
+
+## AN ARTICLE IS FOUND WITHOUT AN EMBEDDINGS SERVICE (2027-01-01; Doc 10 FR-13 / FS-01, Doc 09 T-05 / FS-02, C-13; ADR 0087; not a document close-out)
+
+**Now**
+- **The managed host has no embeddings service, and the code knows it.** The default address there is empty. Before, it named a container of our
+  Docker stack: every publish ended as a failed job, no article came into the index, and the AI would have found nothing.
+- **An article goes into the index with its words only,** and is found by any word of a question, the best match first. Nobody is called,
+  nothing is tried again. A service that is set and away still means what FS-01 says: no swap, the old version serves.
+- **`kb:index-refresh`, once an hour,** indexes what an outage left waiting, and gives the articles their vectors when a service is set.
+  It also brings in the articles that were published before this repair.
+- **It is said in words:** `ops:doctor`, line `AI: search by meaning`, and a note on AI > Providers & status, in English and Amharic.
+- **A hosted service** needs `AI_EMBEDDINGS_BASE_URL`, `AI_EMBEDDINGS_KEY` and the model with 1024 numbers; other sizes are refused.
+  The allowlist opens for exactly this address under `.laravel.cloud`. `sidecars/embeddings` asks for the key when it has one.
+- **No vector, no paid summary:** the nightly summaries for "similar tickets" are not made without the service.
+
+**Known limits**
+- By words, a question in other words or in the other language does not find the article; the AI then hands over (BR-02).
+- The embeddings service was never run on Laravel Cloud. Another company's service needs an owner decision and a line in `config/egress.php`.
+- The Amharic of the two new sentences waits for the native review (R-14 queue).
+- The page that a citation in an AI answer opens for a customer is the one of ADR 0086.
+
+**Proven:** `IndexWithoutEmbeddingsTest` (10), `EgressGuardTest`, `ManagedHostConfigTest`. AI, knowledge base and security 746 passed, 7 skipped, 3 more need helpers of other test files.
+Foundation, scheduler, contracts and isolation 830 passed; the tests that cut the shared test line to the database fail by chance here, also without this change.
+Eleven rules were taken out one at a time, and each time a test turned red. The key of the sidecar was tried by hand with a stand-in for the model: 401 without it, 200 with it, `/healthz` open.
 
 ## THE SUPERVISOR PAGE SAYS WHAT THE CODE DOES (2026-12-30; Doc 09 FR-17, FR-18, FS-01, CLAUDE.md C-03; not a document close-out)
 
@@ -2405,7 +2957,7 @@ out, because it could show gambling-help tickets to staff without the permission
 - The widget's switch for the survey (`behavior.csat`) does nothing.
 - After a failed "send and resolve" the reply clocks go on.
 - The number on the bell changes only when the page is loaded or the bell is opened.
-- No bell asks the notification preferences of Doc 16 T-05 yet, the new one neither.
+- ~~No bell asks the notification preferences of Doc 16 T-05 yet, the new one neither.~~ Done in S16: every bell row goes through `NotificationGate`.
 - "Send again" on a resolved ticket does not ask whether to open it (Doc 06 EC-08 asks this for new replies only).
 
 ## SEVEN UNSTABLE BROWSER TESTS — THE CAUSES, REPAIRED (2026-12-28; Doc 02 FR-10, Doc 07 FR-12/FR-16/FR-21/FR-29/T-01/T-04/T-07/SEC-01, Doc 12 FR-25/K05, Doc 13 T-08; ADR 0033 changed, ADR 0034; not a document close-out)
@@ -2612,7 +3164,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | FR-02 | DONE | ConsumersTest · ManualDoorsTest · SmsNoFreeTextTest (every producer a closed SendRequest) |
 | FR-03 | DONE | GuardTruthTableTest (ordered six + A-67 pre-guards, RED first) |
 | FR-04 | DONE | TemplateLifecycleTest (draft→publish→rollback, versions, active) |
-| FR-05 | DONE | SegmenterCorpusTest · TemplateValidationTest · sms-templates.spec (the step-13 editor: live counter, UCS-2 announce, palette) |
+| FR-05 | DONE | SegmenterCorpusTest · TemplateValidationTest · sms-templates.spec (the step-13 editor: live counter, UCS-2 announce, palette) — **corrected 2027-01-01:** until then a test-send only wrote its row; nothing sent it (SendPathTest) |
 | FR-06 | DONE | RenderingTest (on_missing, no blank send) |
 | FR-07 | PARTIAL **[OA]** | GatewayWriterTest · SmsCredentialWriteOnlyTest; the LIVE send leg needs GeezSMS credentials |
 | FR-08 | DONE | RoutingTrieTest (longest prefix, the +251 seed, no_match setting) |
@@ -2624,10 +3176,10 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | FR-14 | DONE | OptOutAbsolutenessTest · OptOutRestorationAuditTest (+ table physics) |
 | FR-15 | PARTIAL **[OA]** | StopParsingTest (per-language, configurable, optout_confirmation); inbound STOP from a REAL gateway [OA] (no MO documented) |
 | FR-16 | DONE | QuietHoursTest · CalendarLinkedQuietHoursTest · HeldReleaseSweepTest (tenant timezone; EC-05 both directions; the settings screen) |
-| FR-17 | DONE | BroadcastLifecycleTest · SmsBroadcastRgExclusionTest (the audience is a QUERY; typed confirm; cap) |
+| FR-17 | DONE | BroadcastLifecycleTest · SmsBroadcastRgExclusionTest (the audience is a QUERY; typed confirm; cap) — **corrected 2027-01-01:** until then a cancel did not reach the rows already in the lane (SendPathTest) |
 | FR-18 | DONE | BroadcastLiveGuardsTest · BroadcastQuotaPauseTest (500/chunk, live guards per recipient, progress, cancel-cold) |
 | FR-19 | DONE | CostAccrualTest · QuotaSmsMonthlyTest · CostThresholdTest (P-QUOTA-SMS; FS-04 forward-only) |
-| FR-20 | PARTIAL **[D15]** | SmsEventConsumerContractsTest + OutboxPayloadMinimizationTest (all 17 producers live, closed payloads); the REPORT CONSUMPTION is Doc 15's |
+| FR-20 | DONE | SmsEventConsumerContractsTest + OutboxPayloadMinimizationTest (all 17 producers live, closed payloads); the REPORT CONSUMPTION is Doc 15's · **S15:** the SMS report counts the same facts as the feed (SharedCorporaTest) |
 | NFR-01 | PARTIAL **[D19]** | SmsBudgetsTest (event→queued ≤ 2 s, queued→sent ≤ 5 s, in-shape dev-scale, wall-power leg green on AC); L2 is Doc 19's |
 | NFR-02 | PARTIAL **[D19]** | TokenBucketTest · SmsLaneIsolationDrillTest (four lanes, mirrored Lua, the reserve); 50 msgs/s is Doc 19's |
 | NFR-03 | PARTIAL **[D19]** | DlrIngestionTest (≤ 1 s dev-scale; the N=30 duplicate burst); 200/s is Doc 19's |
@@ -2638,7 +3190,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | US-02 | DONE | inbox-expired-sms.spec + inbox-sms-timeline.spec (P-EXPIRED-CARD + the chip truth) |
 | US-03 | PARTIAL **[B14-batch]** | sms-templates.spec am leg (the editor works in Amharic: counter, UCS-2 flip, publish); the frame-fidelity half awaits the Docs 14+17 design track |
 | US-04 | PARTIAL **[OA]/[D15]** | FailoverTest + CircuitBreakerTest (the midnight failover ON THE FIXTURE); the production night [OA]; the morning digest [D15] |
-| US-05 | PARTIAL **[OA]/[D15]** | ReportFeedTest (the spend feed per gateway); invoice reconciliation [OA]; the rendered report [D15] |
+| US-05 | PARTIAL **[OA]** | ReportFeedTest (the spend feed per gateway); invoice reconciliation [OA]; the rendered report [D15] · **S15:** the report is rendered (reports/sms; EveryNumberOpensTest) |
 | US-06 | DONE | SmsBroadcastRgExclusionTest + GuardTruthTableTest (RG never reached; skips on the books) |
 | US-07 | PARTIAL **[D19]** | BroadcastLifecycleTest + sms-broadcasts.spec (capped rate, live progress, cancel); 8,000 at scale is Doc 19's |
 | BR-01 | DONE | SmsNoFreeTextTest · SmsMoNoConversationTest (+ the `sms-no-free-text` CI gate) — notification-only by PHYSICS (N-15) |
@@ -2660,12 +3212,12 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | SEC-02 | DONE | SmsPhoneMaskingTest (the B4-S08 drawn form byte-exact) + OutboxPayloadMinimizationTest (events carry ids only) |
 | SEC-03 | DONE | SmsBroadcastRgExclusionTest (the launcher's LIVE scope; the RG WHERE structural — RED capture on file) |
 | SEC-04 | DONE | OptOutRestorationAuditTest · CircuitBreakerTest audit leg · ScreensTest (export gating `customers.export`) |
-| SEC-05 | DONE | TemplateValidationTest AC-10 (an arbitrary URL never publishes; `{{link}}` resolves platform pages only) |
+| SEC-05 | DONE | TemplateValidationTest AC-10 (an arbitrary URL never publishes; `{{link}}` resolves platform pages only) — **corrected 2027-01-01:** until then no template could name a page and no page answered the link (ADR 0086, LinkInSmsTest, CustomerPageTest) |
 | SEC-06 | DONE | SmsRateCardGateTest (rate cards + spend under `reports.view`, both ways) |
 | EC-01 | DONE | RoutingTrieTest (longest prefix; overlap warning) |
 | EC-02 | DONE | LiveGuardsTest (guards AGAIN at send, against real Doc 08 facts) |
 | EC-03 | DONE | DlrIngestionTest (unknown provider_id logged, dropped, counted) |
-| EC-04 | PARTIAL **[D15]** | StateMachineMatrixTest · DlrIngestionTest (precedence holds delivered; contradiction retained + FLAGGED in raw_dlrs); the gateway-quality REPORT is Doc 15's |
+| EC-04 | DONE | StateMachineMatrixTest · DlrIngestionTest (precedence holds delivered; contradiction retained + FLAGGED in raw_dlrs); the gateway-quality REPORT is Doc 15's · **S15:** `sms.contradictions` per gateway on the SMS report |
 | EC-05 | DONE | QuietHoursTest (release recomputed against the setting AT RELEASE, both directions, injected clock) |
 | EC-06 | DONE | BroadcastLifecycleTest · sms-broadcasts.spec (the pin + the republish notice; repin deliberate) |
 | EC-07 | DONE | BroadcastLiveGuardsTest (STOP mid-run: later chunks skip; timestamps ordered) |
@@ -2680,7 +3232,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | FS-04 | DONE | CostAccrualTest (threshold + pre-publish divergence; the forward-only correction — the original accrual never rewritten) |
 | FS-05 | DONE | TokenBucketTest (bucket loss → half-capacity rebuild, ramp) |
 | SS-01 | PARTIAL **[OA]** | inbox-sms-timeline.spec (the Doc 05 loop with truthful chips, locally); the production loop [OA] |
-| SS-02 | PARTIAL **[OA]/[D15]** | ReportFeedTest (the month-end feed); reconciliation [OA]; the ROI report [D15] |
+| SS-02 | PARTIAL **[OA]** | ReportFeedTest (the month-end feed); reconciliation [OA]; the ROI report [D15] · **S15:** cost per template and delivery are on the SMS report |
 | SS-03 | PARTIAL **[OA]** | FailoverTest (degrade → carry → self-heal ON THE FIXTURE); the production midnight [OA] |
 | SS-04 | PARTIAL **[D19]** | SmsLaneIsolationDrillTest (dev-scale N=40+12, Δ −4.7 % ≤ 5 %, live opt-out skips); 8,000 is Doc 19's |
 | AC-01 | DONE | GuardTruthTableTest (+ LiveGuardsTest + OptOutAbsolutenessTest — the live halves) |
@@ -2694,7 +3246,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | AC-09 | DONE | inbox-sms-timeline.spec (the Doc 07 fixture; live chips) + TimelineSmsRowsTest + SmsTimelineFactsShapeTest |
 | AC-10 | DONE | SmsCredentialWriteOnlyTest · SmsPhoneMaskingTest · TemplateValidationTest |
 | R-01 | PARTIAL **[OA]** | the AC-03/FS-03 suites (fallback routing, circuits, the missing-DLR signal, sidecar isolation); the live half [OA] |
-| R-02 | PARTIAL **[D15]** | sms-templates.spec (the plain-words encoding education: badge, counter, segment rules) + QuotaSmsMonthlyTest; ROI visibility [D15] |
+| R-02 | DONE | sms-templates.spec (the plain-words encoding education: badge, counter, segment rules) + QuotaSmsMonthlyTest; ROI visibility [D15] · **S15:** cost per template is a number of the dictionary (`sms.cost`) |
 | R-03 | DONE | BroadcastLifecycleTest (non-announcement refused) + SmsNoFreeTextTest (the documented answer to "can we just…" is the walls) |
 | R-04 | PARTIAL **[OA]/[D18]** | RoutingTrieTest (sender overrides) · StopParsingTest (configurable words) · QuietHoursTest; the per-market checklist's live half [OA]/[D18] |
 | R-05 | PARTIAL **[D18]** | SmsGrantPhysicsTest (append-only sourcing legs) + OptOutRestorationAuditTest; the backup tier [D18] |
@@ -3245,7 +3797,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | FS-04 | DONE | `widget-bot-down.spec` (straight to queue, no AI error) |
 | FS-05 | DONE | `widget-help.spec` E06/K05 |
 | SS-01 | PARTIAL [OA] | the real install on the support subdomain + the Android WebView |
-| SS-02 | PARTIAL [D15] | the deposit-page trigger fires (H01); the measurement is Doc 15's |
+| SS-02 | DONE | the deposit-page trigger fires (H01); the measurement is Doc 15's · **S15:** `kb.deflection_rate` and the widget numbers (MetricFixturesTest) |
 | SS-03 | DONE | `widget-hostile-host.spec` in every battery |
 | SS-04 | PARTIAL [D18]/[D19] | the 500-chat socket-kill drill was not run at any scale (no staging); the AC-08 drill covers one visitor — stated plainly |
 | AC-01 | DONE | conformance on the real adapter (zero core edits) + the truthful ✓✓ DOM half (`widget-thread.spec`, sabotage (h)) |
@@ -3261,7 +3813,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | R-01 | DONE | hostile host + beacons |
 | R-02 | PARTIAL [OA] | the Install tab's notes; the white-label subdomain path is [OA] |
 | R-03 | PARTIAL [OA] | below-matrix no-mount; the device lab |
-| R-04 | PARTIAL [D15] | BR-06 guards; the deflection report is Doc 15's |
+| R-04 | DONE | BR-06 guards; the deflection report is Doc 15's · **S15:** `kb.deflection_rate` with its two sides (MetricFixturesTest, EveryNumberOpensTest) |
 | R-05 | DONE | the bundle gate from the first build (falsified at step 6) |
 
 **SABOTAGE LEDGER — 12/12, item by item (the plan §7's twelve; every red captured, every restore captured; invalid attempts kept under honest names):** (a) capability lie `supports_edit: true` → conformance RED (`S13-step1/conformance-lie-red-01`) → restored `conformance-green-01` · (b) visitor scope widened → AC-04 RED (`S13-step3/sabotage-b-scope-widened-red-01`) → `-restored-01` · (c) one `document.querySelector` outside the iframes → footprint audit RED (`S13-step7/sabotage-c-red-02`; the first attempt `-red-01-INVALID-audit-unpatched` kept as invalid) → `-restored-02` · (d) two origin layers disabled AND the third weakened → AC-03 RED (`S13-step3/sabotage-d-server-layer-weakened-red-01`) → `-restored-01` · (e) wildcard boundary relaxed → EC-12 RED (`sabotage-e-wildcard-relaxed-red-01`) → `-restored-01` · (f) shell customer on first LOAD → FR-05 RED (`sabotage-f-ghost-on-load-red-01`) → `-restored-01` · (g) `hash_equals` → `===` AND the replay window dropped → SEC-03 RED twice (`S13-step4/sabotage-g-nonconstant-time-red-01`, `-replay-window-dropped-red-01`) → `-restored-01` · (h) ✓✓ without the receipt → AC-01 DOM RED (`S13-step8/sabotage-h-red-02`; `-red-01-INVALID-not-planted` kept) → `-restored-02` · (i) the queue number allowed to rise → EC-06 RED (`sabotage-i-red-02`; `-red-01-INVALID-not-planted` kept) → `-restored-02` · (j) `Notification.requestPermission` on load → BR-03 RED (`sabotage-j-red`) → `-restored` · (k) an undeclared capture() key persisted → FR-24 RED (`S13-step3/sabotage-k-undeclared-key-persisted-red-01`) → `-restored-01` · (l) a failure word in a `widget.*` string → the vocabulary gate RED (`S13-step6/sabotage-l-red`) → `-restored`. Twelve named, twelve red-then-restored, three invalid attempts filed under their own names.
@@ -4506,12 +5058,12 @@ The command names files later steps create (the record-note precedent): figures 
 | FR-02 | DONE | ProviderRegistry + drivers + published provider_routing zero-deploy (OrchestratorTest FR-02); `ai.providers.manage` REGISTERED + the switch DOOR bound at S10 step 0.4 (ProviderSwitchDoorTest; R-D10-1 as amended); the B8-S08 provider SCREEN is the [B8] pass's. Was: PARTIAL [OA] awaiting sign-off — **FLIPPED at SESSION-F1 (was: PARTIAL **[B8]**):** the B8-S08 provider screen redrawn to the frozen record at SESSION-F1 [B8] (0dfda21; `docs/evidence/F1-B8/register.md`) |
 | FR-03 | DONE | ai / ai-background families (ADR 0017), TenantSemaphore (AiQueueTest), pre-call quota (QuotaEnforcementTest); every task a queued job |
 | FR-04 | DONE | ConfigVersions publish/rollback + config_version on decisions — ConfigVersioningTest; Backoffice doors (BackofficeConfigTest) |
-| FR-05 | DONE | NormalizeTest (transcript_ref, OCR fields + confidences, language persist) |
+| FR-05 | PARTIAL **[OA]** (the row said DONE until 2027-01-01, and that was not true: the provider got the name of the file, never the file) | The file is sent, read once and used since ADR 0088: NormalizeTest, FilesInAnswersTest, AiReadsFilesMockTest. **Missing: a provider that sees and hears** — the owner's choice; until then nothing is read and the AI says so |
 | FR-06 | DONE | ClassifyPipelineTest (taxonomy, batch-tail, persist-first) |
 | FR-07 | DONE | TurnDecision — ClassifyPipelineTest incl. the step-14 filed interpretation (any open ticket → no second handoff) |
 | FR-08 | DONE | ChatbotTurnTest + ActionSchemaTest (closed enum, context layers, FR-27 render) |
 | FR-09 | PARTIAL | **2026-12-29 (ADR 0035): on Telegram the survey half is NOT BUILT.** resolve + 24 h post_resolution (ChatbotTurnTest); the 1-tap CSAT survey LANDED S12 step 12 — armed on ai.resolved, conversation-anchored (RIDER 4), token-bound capture, csat_scored on the resolving decision (tests/Feature/Csat/TriggerMatrixTest.php + CaptureTest; closing row 2 FLIPPED) |
-| FR-10 | DONE ([D10] CLOSED at S10 step 6) | RetrievalTest + AC-02 over fixture-seeded chunks (published-only, AI-usable, language chain, internal = Copilot-only); LIVE Doc 10 articles feed retrieval through the publish-event consumer — PublishPipelineTest (publish → chunks → swap → the chatbot serves the new version with its version pin; unpublish retires) |
+| FR-10 | DONE ([D10] CLOSED at S10 step 6) | RetrievalTest + AC-02 over fixture-seeded chunks (published-only, AI-usable, language chain, internal = Copilot-only); on a host without the embeddings service nothing was ever swapped in until ADR 0087 (2027-01-01: by words there, IndexWithoutEmbeddingsTest); LIVE Doc 10 articles feed retrieval through the publish-event consumer — PublishPipelineTest (publish → chunks → swap → the chatbot serves the new version with its version pin; unpublish retires) |
 | FR-11 | DONE | SimulationParityTest (AC-03) + ThresholdPublisher (BR-07) + the Backoffice sliders/simulation (BackofficeConfigTest, ai-backoffice.spec) |
 | FR-12 | DONE — **[D11] FLIPPED at S11 step 8 (P-C4 countersigned):** the handoff template interpolates Doc 11's live band phrase (`QueueWaitVariable`, bands only — SEC-05; ONE line in `HandoffDecision`, the six ChatbotTurnTest pins moved with the interpolation named) | every trigger (ChatbotTurnTest) + the FR-11 packet via createFromHandoff + FR-28 template + decision_id |
 | FR-13 | DONE — **[D11] FLIPPED at the S11 close: live RG-queue delivery is REAL since S11 step 5 (988f628 — RgIntake from `customer.rg_flag.set`/`ai.handoff.created`, BR-02 finality, `routing.rg_routed` audited; RgFinalityTest + sabotage #3 red)** | RgOverrideAlwaysLandsTest + RgOverrideTest + RgDistressAuditTest (template byte-verified, flag source=ai, suppression via the event path); delivery: tests/Feature/Routing/RgFinalityTest.php |
@@ -4521,7 +5073,7 @@ The command names files later steps create (the record-note precedent): figures 
 | FR-17 | PARTIAL **[D15]/[D12]/[D16]** | SupervisorTest (anomaly arithmetic, sentiment watch, advisory qa_prescore on the fixture rubric, localized 6-bullet digest); notifications delivered via the three bell arms (AiBellDeliveryTest); dashboards render in Doc 15; rubric content Doc 12/16 — S12 step 12 landed the low-CSAT review item AS a qa_prescore supervisor row (kind=low_csat_review, CaptureTest); the rubric CONTENT half completes at S12 step 14's sweep or stays [D16] |
 | FR-18 | DONE (pixel) / [OA] | BackofficeConfigTest + ai-backoffice.spec (persona w/ 5-conversation preview, guardrails, thresholds+scope, kill-switch grid + confirmation, decisions); provider switch DOOR landed at S10 step 0.4 (`ai.providers.manage`, R-D10-1); the B8-S08 screen + pixel fidelity [B8] — **FLIPPED at SESSION-F1 (was: PARTIAL **[B8]/[OA]**):** the B8-S08 screen + pixel fidelity landed at SESSION-F1 [B8] (0dfda21); the [OA] half (owner sign-off) stands as before |
 | FR-19 | DONE | HonestyTest (a: gate + first greeting; b: trap fixtures; c: author_type=ai + the AI marker DOM in ai-honesty.spec; d: Doc 04 FR-23 re-asserted) |
-| FR-20 | PARTIAL **[D15]** — [D10] half CLOSED at S10 step 9 (was BS:67 at plan time; this row re-located by text) | DecisionLogTest + OutcomeEnrichment + WeeklyOutputsTest (top-10 unanswerable ids-only seam, calibration curve, RG queue); the one-click KB draft is BUILT: `POST admin/kb/drafts/from-conversations` consumes `WeeklyOutputs::topUnanswerable()` ids-only (AiAuthoringTest cluster e2e); rendering Doc 15's |
+| FR-20 | DONE | DecisionLogTest + OutcomeEnrichment + WeeklyOutputsTest (top-10 unanswerable ids-only seam, calibration curve, RG queue); the one-click KB draft is BUILT: `POST admin/kb/drafts/from-conversations` consumes `WeeklyOutputs::topUnanswerable()` ids-only (AiAuthoringTest cluster e2e); rendering Doc 15's · **S15:** calibration, unanswered questions and cost are on the AI report |
 | FR-21 | DONE | AiEventConsumerContractsTest — the family CLOSED at NINE after the filed amendments (ai.provider.health_changed at step 8; ai.anomaly.detected + ai.digest.ready at step 11b) |
 | NFR-01 | PARTIAL **[D19]/[OA]** | provider-bound; streaming landed (StreamingTest); STEP 0.2's live p50 ≈ 2.4 s is the standing §9 row; the nightly live leg observes real tokens |
 | NFR-02 | PARTIAL **[D19]** | persist-first proven (ClassifyPipelineTest); pipeline OVERHEAD p99 38.9 ms dev-indicative (AiBudgetsTest) — the spec's 1.2 s contains the provider's own latency |
@@ -4567,13 +5119,13 @@ The command names files later steps create (the record-note precedent): figures 
 | EC-12 | DONE | QuotaEnforcementTest + ChatbotTurnTest quota_exhausted |
 | FS-01 | DONE | FailoverDrillTest + ChatbotTurnTest (bypass) + CopilotPanelTest (degraded card) + SupervisorTest (pause/resume) |
 | FS-02 | DONE ([D10] rebuild half CLOSED at S10 step 7) | ChatbotTurnTest no_grounding mode (retrieval failure → no answer) — the IndexCorruption name was folded there; the REBUILD-FROM-ROWS machinery = Doc 10 FS-04's `kb:index-rebuild` (REINDEX CONCURRENTLY of both partitions' hnsw + gin under the migrator — IndexRebuildTest) |
-| FS-03 | DONE | NormalizeTest (outage leaves the item untouched; retry path) |
+| FS-03 | DONE | NormalizeTest (outage leaves the item untouched; retry path); the message goes on without the file after 45 seconds, FilesInAnswersTest (ADR 0088) |
 | FS-04 | DONE | DecisionLogTest async batching (completion unaffected); the staleness pattern is Doc 15's rendering |
 | FS-05 | DONE | ConfigVersioningTest rollback + BR-07 prevention + the digest surfaces anomalies (SupervisorTest) |
-| SS-01 | PARTIAL **[D15]/[OA]** | the data products exist (decision log, WeeklyOutputs); the 60-day KPI needs live time |
+| SS-01 | PARTIAL **[OA]** | the data products exist (decision log, WeeklyOutputs); the 60-day KPI needs live time · **S15:** the numbers are on the AI report; 60 days of live time are still needed |
 | SS-02 | DONE — [D10] CLOSED at S10 step 9 (was BS:117 at plan time; re-located by text) | top-10 unanswerable → the one-click draft, end-to-end against a cluster fixture (AiAuthoringTest: three no_grounding handoffs → intent cluster → 202 → accented draft with the questions as headings) |
 | SS-03 | DONE | RgDistressAuditTest — 50 dialogs |
-| SS-04 | PARTIAL **[D15]** | FailoverDrillTest (zero stranded; evented); the events-only post-incident REPORT is Doc 15's |
+| SS-04 | DONE | FailoverDrillTest (zero stranded; evented); the events-only post-incident REPORT is Doc 15's · **S15:** provider changes, answer time and handoffs are on the AI report (MetricFixturesTest) |
 | AC-01 | PARTIAL **[D19]** | Golden suite en+am at pinned configs; the [D12] half FLIPPED S12 steps 11-12 (run_form execution = the flow engine + ActiveFlowProvider seam, TelegramFlowTest; the CSAT join = CaptureTest); [D19] load half stays |
 | AC-02 … AC-09 | COVERED | traceability rows (all automated, every one flipped in its step) |
 | AC-10 | PARTIAL **[OA]** | metering + quota proven (QuotaEnforcementTest); the monthly invoice reconciliation is the owner's calendar |
@@ -5266,7 +5818,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | 2 (Doc 07 slot + real badge) | CLOSED at escalation #3 part 2 (`74a76d4`); doc08 seam fixture retired, doc09's kept |
 | 3 (search customer section deepened) | CLOSED at part 1's landing (step 8 packet, rulings D1–D4) |
 | 4a (avatar seam SERVE half) | CLOSED at step 9 — FR-19 signs through `MediaStore::signedUrl`, one guard |
-| 4b (avatar STORE half) | **NOT BUILT — REASSIGNED to Doc 16 by owner ruling R-D10-2 (2026-08-27, `docs/ADVISOR-RULINGS-D10.md`): staff-avatar STORE lands in Doc 16's session (staff-profile/branding territory); this row stops being inherited by future kits. Was: owner-reassignment flag, Doc 02/16 territory** |
+| 4b (avatar STORE half) | **BUILT in S16** (`app/Domain/Branding/Assets/StaffPictures.php`, StaffPictureTest). Before: **NOT BUILT — REASSIGNED to Doc 16 by owner ruling R-D10-2 (2026-08-27, `docs/ADVISOR-RULINGS-D10.md`): staff-avatar STORE lands in Doc 16's session (staff-profile/branding territory); this row stops being inherited by future kits. Was: owner-reassignment flag, Doc 02/16 territory** |
 
 ### Inherited rows 0–11 (PROJECT-HANDOFF-v7 §4, disposed explicitly)
 
@@ -9533,7 +10085,7 @@ brand-new `tenant_cold_summaries` table and an NFR-08 violation in scaffold `fai
 | EC-10 | DONE | `PartitionMaintenanceTest` + `PartitionMonitorTest` — window rolls, monitor red on thin future OR non-empty DEFAULT, healed through maintain |
 | FS-01 | PARTIAL | Settings fallback + quota postures proven against a real closed port; presence/poll degrade is Doc 07's |
 | FS-02 | PARTIAL | No-loss/no-dup/resume proven (`OutboxChaosTest`); lag metric exists, ALERTING channel is Doc 18's |
-| FS-03 | PARTIAL | Deploy-blocking isolation gate is LIVE in CI; emergency read-only FLAG registered (#7) but read-only enforcement unbuilt |
+| FS-03 | PARTIAL | Deploy-blocking isolation gate is LIVE in CI; emergency read-only mode built 2027-01-01 (ADR 0089) |
 | FS-04 | DONE | `ConcurrentProvisioningTest` — failed step recorded with error_ref, never partially active, Retry via `tenant:provision-retry` |
 | FS-05 | DONE | `QuotaTest` — flushed counter restored from ledger, drift recorded and logged |
 | AC-01 | PARTIAL | SQL half complete+schema-generated; endpoint half grows with every module's endpoints (5 probes exist) |

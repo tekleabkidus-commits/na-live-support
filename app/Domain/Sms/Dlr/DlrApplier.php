@@ -85,6 +85,7 @@ final class DlrApplier
                 $this->audit->record('sms.dlr.applied', 'sms_message', $row->identifier(), AuditActor::System, ['sms_message_id' => $row->identifier(), 'status' => $row->state, 'raw' => $parsed->raw]);
             } else {
                 $row->save();
+                $this->lifecycle->publish('sms.receipt.noted', $row, $outcome->annotation);
             }
 
             if ($outcome->contradiction) {
@@ -105,11 +106,26 @@ final class DlrApplier
     private function match(SmsGateway $gateway, GatewayConfig $config, ?string $providerId, array $payload): ?SmsMessage
     {
         if ($providerId !== null) {
-            // an id that matches nothing is UNKNOWN (EC-03) — the fallback never
-            // second-guesses a present-but-wrong id into somebody else's message
-            return SmsMessage::query()->where('gateway_id', $gateway->identifier())->where('provider_id', $providerId)->first();
+            $byId = SmsMessage::query()->where('gateway_id', $gateway->identifier())->where('provider_id', $providerId)->first();
+            if ($byId !== null) {
+                return $byId;
+            }
+            // An id we do not know. It may only belong to a message for which the vendor named no id when it took it
+            // (GeezSMS documents no answer to a send): one that has another id is never touched (EC-03).
+            $unnamed = $this->byPhoneAndText($gateway, $config, $payload, unnamedOnly: true);
+            if ($unnamed !== null) {
+                $unnamed->provider_id = $providerId;
+            }
+
+            return $unnamed;
         }
 
+        return $this->byPhoneAndText($gateway, $config, $payload);
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function byPhoneAndText(SmsGateway $gateway, GatewayConfig $config, array $payload, bool $unnamedOnly = false): ?SmsMessage
+    {
         // The GeezSMS profile's documented fallback (§4): phone + message text, in memory only.
         $rawTo = $config->dlrString('phone_key') !== null ? ($payload[$config->dlrString('phone_key')] ?? null) : ($payload['phone'] ?? null);
         $sent = $payload['message'] ?? null;
@@ -122,6 +138,7 @@ final class DlrApplier
             ->where('gateway_id', $gateway->identifier())
             ->where('phone', $e164)
             ->where('rendered_body', $sent)
+            ->when($unnamedOnly, static fn ($q) => $q->whereNull('provider_id')->whereNotNull('sent_at'))
             ->orderByDesc('queued_at')
             ->first();
     }

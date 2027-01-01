@@ -56,6 +56,21 @@ final class SettingsRegistry
         ];
     }
 
+    /**
+     * What the settings page is told beyond the six fields (Doc 16 T-04): group, order, control,
+     * unit, floor, consequence … Everything is optional, see registries/settings.php.
+     *
+     * @return array{group?: string, order?: int, control?: string, unit?: string, floor?: string, high_risk?: bool, added?: string, note?: string, consequence?: string, typed?: string}
+     */
+    public function ui(string $key): array
+    {
+        $this->definition($key); // an unregistered key is refused here too
+        $ui = $this->entries()[$key]['ui'] ?? [];
+
+        /** @var array{group?: string, order?: int, control?: string, unit?: string, floor?: string, high_risk?: bool, added?: string, note?: string, consequence?: string, typed?: string} */
+        return is_array($ui) ? $ui : [];
+    }
+
     public function has(string $key): bool
     {
         return array_key_exists($key, $this->entries());

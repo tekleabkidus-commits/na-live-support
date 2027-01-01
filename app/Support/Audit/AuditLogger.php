@@ -4,33 +4,34 @@ declare(strict_types=1);
 
 namespace App\Support\Audit;
 
+use App\Domain\Audit\Masking\PayloadMasker;
+use App\Domain\Audit\Registry\AuditMatrix;
+use App\Domain\Audit\Registry\ObjectLabels;
+use App\Domain\Audit\Registry\PayloadDiff;
 use App\Support\Tenancy\TenantContext;
+use Closure;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
- * The foundation's audit sink (Doc 01 FR-06, FR-07; invariant N-13).
+ * The one door into the audit log (Doc 01 FR-06, FR-07; Doc 17 FR-01, FR-02; invariant N-13).
  *
- * SCOPE, SO NOBODY MISTAKES THIS FOR THE AUDIT SYSTEM. Doc 17 owns the audit
- * engine: hash-chaining per tenant-day, anchors, the coverage harness, the
- * immutability-physics test, export and erasure. This class writes rows. Doc 01
- * needs two audit entries to exist — `tenant.provisioned` (FR-06) and the old→new
- * settings trail (FR-07) — and it needs them written somewhere that Doc 17 can
- * later harden without rewriting history. Deferral is recorded in
- * docs/BUILD-STATUS.md.
+ * THE ENTRY IS PART OF THE ACTION'S OWN TRANSACTION (ADR 0071): it commits with the action or not
+ * at all, so there is no moment in which a committed action has no entry. Everything that may be
+ * slow or may fail (the hash chain, the security feed, the alerts) happens after the commit and
+ * reads from a queue table that a trigger fills in the same transaction.
  *
- * WHAT IS ALREADY REAL, because it cannot be retrofitted: the app role holds no
- * UPDATE or DELETE privilege on audit_log (see the RLS migration). So these rows
- * are immutable now, before there is a chain to prove it. Adding integrity proofs
- * on top of mutable rows would be pointless; adding them on top of immutable rows
- * is Doc 17's job and it will start from a trustworthy base.
+ * WHAT THIS CLASS ADDS to what the caller gives: the class of the action (audit-matrix.php), the
+ * names of the actor and the object as they are now, the related objects, old and new as two maps,
+ * the reason, IP and browser of a staff request, and for a queued job the person it works for.
+ * Phone numbers, e-mail addresses and message texts in the payload are masked (FR-04).
  *
- * REGISTRY-ENFORCED. Every action key must appear in registries/audit-coverage.php
- * with its required payload fields, and this class refuses anything else. A
- * mutation whose audit entry was never registered is a build failure at the gate
- * and a runtime error here — CLAUDE.md §2's rule made mechanical rather than
- * reviewed.
+ * REGISTRY-ENFORCED. An action key that registries/audit-coverage.php does not know, a missing
+ * payload field or a wrong actor type is an exception in development and in tests. In production
+ * the entry is written with `schema_violation` and an alert, because an imperfect entry beats a
+ * missing one (EC-09).
  */
 final class AuditLogger
 {
@@ -52,12 +53,26 @@ final class AuditLogger
      */
     private static array $recorded = [];
 
+    /** The entry written last in this process: how a list of changes names the entry of each one (Doc 16 BR-07). */
+    private static ?string $last = null;
+
+    /** @var (Closure(string): void)|null told of every key that is written; the test suite's ledger (FR-03a) */
+    private static ?Closure $observer = null;
+
     public function __construct(private readonly TenantContext $context) {}
+
+    public static function last(): ?string
+    {
+        return self::$last;
+    }
 
     /**
      * Append one audit entry.
      *
      * @param  array<string, mixed>  $payload
+     * @param  bool  $high  raise this one entry to high visibility (BR-06: up, never down)
+     * @param  list<array{type: string, id: string}>  $secondary  related objects the payload does not name
+     * @return string the entry's id
      */
     public function record(
         string $actionKey,
@@ -68,28 +83,106 @@ final class AuditLogger
         ?string $actorId = null,
         ?string $actorLabel = null,
         ?string $tenantId = null,
-    ): void {
-        $entry = $this->registryEntry($actionKey);
+        bool $high = false,
+        ?string $objectLabel = null,
+        array $secondary = [],
+        ?string $corrects = null,
+    ): string {
+        $problem = $this->problem($actionKey, $actorType, $payload);
+        if ($problem !== null && app()->environment(['local', 'testing'])) {
+            throw new InvalidArgumentException($problem);
+        }
 
-        $this->assertRequiredFields($actionKey, $entry, $payload);
-        $this->assertActorAllowed($actionKey, $entry, $actorType);
+        $id = (string) Str::uuid7();
+        $tenant = $tenantId ?? $this->context->tenantId();
+        $payload = PayloadMasker::payload($payload, AuditMatrix::identityFields($actionKey));
+        $diff = PayloadDiff::of($payload);
+        $related = array_values(array_unique([...AuditMatrix::secondaryObjects($payload, $entity, $entityId), ...$secondary], SORT_REGULAR));
+        $reason = $payload['reason'] ?? null;
+        $objectLabel ??= $entity === 'tenant_setting' && is_string($payload['key'] ?? null) ? $payload['key'] : null; // its name is its key
 
-        DB::table('audit_log')->insert([
-            'id' => (string) Str::uuid7(),
-            'tenant_id' => $tenantId ?? $this->context->tenantId(),
-            'action_key' => $actionKey,
-            'entity' => $entity,
-            'entity_id' => $entityId,
-            'actor_type' => $actorType->value,
-            'actor_id' => $actorId,
-            'actor_label' => $actorLabel,
-            'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
-            'correlation_id' => $this->context->correlationId(),
-            // occurred_at and created_at default to now() IN THE DATABASE (EC-08):
-            // an app-server wall clock must never order audit history.
+        // A queued job is the system working for somebody (BR-05): both are named.
+        $inJob = $actorType === AuditActor::Staff && AuditOrigin::inJob();
+        $behalf = AuditOrigin::onBehalfOf() ?? ($inJob ? ['type' => AuditActor::Staff->value, 'id' => $actorId, 'label' => $actorLabel] : null);
+        if ($inJob) {
+            [$actorType, $actorId, $actorLabel] = [AuditActor::System, null, null];
+        }
+        [$ip, $agent] = $actorType === AuditActor::Customer ? [null, null] : AuditOrigin::client();
+
+        [$labelSql, $labelBindings] = ObjectLabels::sql($entity, $entityId, $objectLabel);
+        $user = '(SELECT name FROM users WHERE id = ?::uuid)';
+
+        DB::insert(<<<SQL
+            insert into "audit_log" (
+                id, tenant_id, action_key, module, visibility, entity, entity_id, object_label, secondary_objects,
+                actor_type, actor_id, actor_label, on_behalf_of_type, on_behalf_of_id, on_behalf_of_label,
+                payload, old, new, reason, ip, user_agent, correlation_id, corrects, schema_violation)
+            VALUES (?, ?, ?, ?, ?, ?, ?, {$labelSql}, ?,
+                CASE WHEN ? = 'staff' AND EXISTS (SELECT 1 FROM users WHERE id = ?::uuid AND service_account_at IS NOT NULL) THEN 'api_key' ELSE ? END,
+                ?, COALESCE(?, {$user}), ?, ?, COALESCE(?, {$user}),
+                ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            SQL, [
+            $id, $tenant, $actionKey, AuditMatrix::module($actionKey),
+            $high || $problem !== null ? AuditMatrix::HIGH : AuditMatrix::visibility($actionKey, $payload),
+            $entity, $entityId, ...$labelBindings, $related === [] ? null : json_encode($related, JSON_THROW_ON_ERROR),
+            $actorType->value, $actorId, $actorType->value,
+            $actorId, $actorLabel, $actorId, $behalf['type'] ?? null, $behalf['id'] ?? null, $behalf['label'] ?? null, $behalf['id'] ?? null,
+            json_encode($payload, JSON_THROW_ON_ERROR), self::json($diff['old']), self::json($diff['new']),
+            is_string($reason) && $reason !== '' ? $reason : null, $ip, $agent, $this->context->correlationId(), $corrects, $problem !== null,
+            // occurred_at and created_at are now() IN THE DATABASE (EC-08), and the
+            // application role holds no right to name them.
         ]);
 
+        self::$last = $id;
         self::$recorded[$actionKey] = (self::$recorded[$actionKey] ?? 0) + 1;
+        if (self::$observer !== null) {
+            (self::$observer)($actionKey);
+        }
+        if ($problem !== null) {
+            Log::critical('audit entry written with a schema violation', ['metric' => 'audit.schema_violation', 'audit_id' => $id, 'action_key' => $actionKey, 'problem' => $problem]);
+        }
+
+        return $id;
+    }
+
+    /**
+     * BR-01: the only correction there is. The wrong entry stays; this one points to it.
+     *
+     * @param  array<string, mixed>  $right  what the entry should have said
+     */
+    public function correct(string $entryId, string $reason, array $right, AuditActor $actorType, ?string $actorId = null): string
+    {
+        // As closed as the entry it is about, and as absent for whoever may not know of that one.
+        /** @var object{action_key: string, visibility: string}|null $wrong */
+        $wrong = DB::table('audit_log')->where('id', $entryId)->first(['action_key', 'visibility']);
+        if ($wrong === null) {
+            throw new InvalidArgumentException('There is no such audit entry to correct.');
+        }
+        if (in_array($wrong->action_key, AuditMatrix::absentKeys(), true)) {
+            throw new InvalidArgumentException('An entry about responsible gaming is corrected by a new entry of its own kind.');
+        }
+
+        return $this->record('audit.corrected', 'audit_entry', $entryId, $actorType, ['corrects' => $entryId, 'reason' => $reason, 'new' => $right], actorId: $actorId, high: $wrong->visibility === AuditMatrix::HIGH, corrects: $entryId);
+    }
+
+    /** @param array<string, mixed>|null $value */
+    private static function json(?array $value): ?string
+    {
+        return $value === null ? null : json_encode($value, JSON_THROW_ON_ERROR);
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function problem(string $actionKey, AuditActor $actorType, array $payload): ?string
+    {
+        try {
+            $entry = $this->registryEntry($actionKey);
+            $this->assertRequiredFields($actionKey, $entry, $payload);
+            $this->assertActorAllowed($actionKey, $entry, $actorType);
+        } catch (InvalidArgumentException $e) {
+            return $e->getMessage();
+        }
+
+        return null;
     }
 
     /**
@@ -177,6 +270,16 @@ final class AuditLogger
     public static function forgetRegistry(): void
     {
         self::$registry = null;
+    }
+
+    /**
+     * @internal Test seam: which actions the suite really writes.
+     *
+     * @param  (Closure(string): void)|null  $observer
+     */
+    public static function observe(?Closure $observer): void
+    {
+        self::$observer = $observer;
     }
 
     /**

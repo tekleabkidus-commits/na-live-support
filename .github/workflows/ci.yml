@@ -108,7 +108,12 @@ jobs:
       # below makes the comment true. The soak has its own job (Stage 3b) — it
       # is not skipped, it is OWNED.
       - name: Full Pest suite inside the stack (parity with local `make test`)
-        run: docker compose -f docker/compose.yaml exec -T app ./vendor/bin/pest --exclude-group=soak
+        run: |
+          docker compose -f docker/compose.yaml exec -T app mkdir -p /tmp/audit-ledger
+          docker compose -f docker/compose.yaml exec -T -e AUDIT_LEDGER=/tmp/audit-ledger app ./vendor/bin/pest --exclude-group=soak
+      # Doc 17 FR-03: each test wrote down the audit actions that it caused. One that no test caused stops the build.
+      - name: Every audit action was written by a test of this run
+        run: docker compose -f docker/compose.yaml exec -T app php ci/audit-matrix.php --proven=/tmp/audit-ledger
       - name: Stack teardown
         if: always()
         run: docker compose -f docker/compose.yaml down -v

@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Support\Operations\AlertMail;
 use App\Support\Operations\Alerts;
+use App\Support\Operations\AuditChecks;
 use App\Support\Operations\Check;
 use App\Support\Operations\DatabaseChecks;
 use App\Support\Operations\Finding;
@@ -217,6 +218,7 @@ final class OpsDoctor extends Command
         $groups = [
             $this->laravel->make(SafetyChecks::class)->all(), $this->laravel->make(DatabaseChecks::class)->all(), $services,
             $this->laravel->make(ProcessChecks::class)->all(), $this->laravel->make(MessageChecks::class)->all(),
+            $this->laravel->make(AuditChecks::class)->all(),
         ];
         foreach (array_merge(...$groups) as $check) {
             $this->examine($check);

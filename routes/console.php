@@ -30,6 +30,14 @@ use Illuminate\Support\Facades\Schedule;
 |   sms:missing-dlr-rate          the same end state; the change can be written down twice
 |   conversations:ticketless-sweep  each message has a lock of its own (MessageTurnLock); a chat has one slot for an open ticket
 |   conversations:media-sweep     one worker at a time has a file (MediaPipeline); a second job finds nothing to do
+|   kb:index-refresh              only asks for the work; a second job for the same company ends at once (RefreshKbIndex)
+|   audit:chain                   each company's chain has a lock of its own (AuditChain)
+|   audit:verify-sample           reads only; a check can be written down twice
+|   audit:anchor                  the same seal written twice is the same seal
+|   audit:access-summary          marks what it has told in the same transaction
+|   erasures:resume               one run at a time holds the lock of its request (ErasureRunner)
+|   exports:tidy                  a package that is gone is not there for the second run
+|   audit:retention, messages:retention  a month that is gone is not there for the second run
 |   ops:doctor                    it ends itself after 90 seconds (operations.limits)
 | The other nine would do harm, so they run alone (App\Support\Operations\RunsAlone).
 |
@@ -46,6 +54,12 @@ Schedule::command('partitions:check')->dailyAt('02:30')->timezone('UTC');
 
 // FS-05: Redis quota counters reconciled against the durable ledger.
 Schedule::command('quota:reconcile')->hourly();
+Schedule::command('quota:thresholds')->everyFifteenMinutes()->withoutOverlapping(10);
+Schedule::command('modules:release-parked')->everyMinute()->withoutOverlapping(5); // Doc 16 FR-12: what waited behind a switch
+Schedule::command('modules:release-parked --tidy')->dailyAt('03:40')->timezone('UTC');
+Schedule::command('branding:check-senders')->hourlyAt(20)->withoutOverlapping(30); // Doc 16 EC-11
+Schedule::command('translations:count-hits')->everyFiveMinutes()->withoutOverlapping(10); // Doc 16 US-07
+Schedule::command('translations:count-hits --forget')->dailyAt('03:50')->timezone('UTC');
 
 // Doc 02 FS-05: expired API tokens pruned nightly (platform role — the app
 // role cannot DELETE on that table, by grant). 03:00, after the partition
@@ -123,6 +137,7 @@ Schedule::command('customers:consistency-check')->weekly()->withoutOverlapping(7
 Schedule::command('ai:partitions-maintain')->monthlyOn(1, '02:10')->timezone('UTC'); // Doc 09 (SCHEMA AMENDMENT 3): the ai_decisions window
 Schedule::job(new App\Jobs\Ai\ReduceAiDecisionPayloads)->dailyAt('03:10')->timezone('UTC'); // Doc 09 SEC-06: the 30-day payload reduction (privacy by schedule)
 Schedule::command('ai:embed-ticket-summaries')->dailyAt('02:40')->timezone('UTC');
+Schedule::command('kb:index-refresh')->hourlyAt(25)->withoutOverlapping(30); // Doc 10 FS-01, ADR 0087: what an outage left pending, and articles without vectors
 Schedule::command('kb:chunks-prune')->dailyAt('03:40')->timezone('UTC'); // Doc 10 T-01 (SCHEMA AMENDMENT 4, STOP-A): superseded generations pruned under the PLATFORM role — app never deletes // Doc 09 T-05: nightly resolved-ticket summary embeddings (Copilot similar tickets)
 Schedule::command('ai:supervisor-hourly')->hourlyAt(5)->timezone('UTC'); // Doc 09 FR-17: anomaly scan + sentiment watch
 Schedule::command('ai:supervisor-daily')->dailyAt('04:10')->timezone('UTC'); // Doc 09 FR-17: qa_prescore sample + daily digest
@@ -151,6 +166,41 @@ Schedule::command('conversations:ticketless-sweep')->everyMinute()->withoutOverl
 // Doc 04 FR-10 step 5 / FS-02: a customer's file whose job was lost is sent in again. A deadline check on
 // rows, not a poll of a queue. Two runs at once send one job too many; the pipeline lets only one work.
 Schedule::command('conversations:media-sweep')->everyMinute()->withoutOverlapping(5);
+
+// ADR 0083: files that were added to a reply and never sent go after seven days, with their object in the store.
+Schedule::command('conversations:reply-files-sweep')->hourly()->withoutOverlapping(30);
+// Doc 15 FR-04, T-02: what the projection jobs left is counted, a new company's store is filled. One writer at a time by a
+// lock in the database, so two runs at once only take turns.
+Schedule::command('reports:project')->everyMinute()->withoutOverlapping(5);
+// Doc 15 FR-04: the numbers that change because time passes. It names things to be counted again; twice is once.
+Schedule::command('reports:look')->hourlyAt(7)->withoutOverlapping(55);
+// Doc 15 NFR-06: a sample of the numbers is compared with the events behind them. A non-zero exit IS the alarm.
+Schedule::command('reports:check')->dailyAt('01:20')->timezone('UTC')->withoutOverlapping(180);
+
+// Doc 15 FR-17, T-05: due report schedules become exports, missed due times are written down, lost export jobs are started
+// again. A deadline check on rows under a row lock: two runs at once start nothing twice.
+Schedule::command('reports:run-schedules')->everyMinute()->withoutOverlapping(5);
+// Doc 15 FR-16: exported files live for a week.
+Schedule::command('reports:exports-prune')->hourly()->withoutOverlapping(55);
+// Doc 17 FR-12, NFR-03: link new audit entries and seal closed days, a job per company. A deadline
+// check on rows, not a poll of a queue. Two runs at once find the company's lane taken.
+Schedule::command('audit:chain')->everyMinute()->withoutOverlapping(5);
+// FR-12: the nightly sample. After midnight's seals, before the working day.
+Schedule::command('audit:verify-sample')->dailyAt('01:15')->timezone('UTC')->withoutOverlapping(60);
+// FR-12, FS-04: waiting seals to the outside anchor; nothing waits while no anchor is configured.
+Schedule::command('audit:anchor')->everyFiveMinutes()->withoutOverlapping(10);
+// FR-06: who looked at the audit log yesterday, one entry per reader.
+Schedule::command('audit:access-summary')->dailyAt('00:20')->timezone('UTC')->withoutOverlapping(30);
+// FR-14, FR-17: a finished export can be downloaded for three days; this removes the copy after that.
+Schedule::command('exports:tidy')->hourlyAt(25)->withoutOverlapping(30);
+// FR-15, FS-03: an approved erasure whose worker was lost goes on.
+Schedule::command('erasures:resume')->everyFiveMinutes()->withoutOverlapping(10);
+// FR-10 and Doc 04 T-08. These two DELETE old data for good, so they are OFF until the owner
+// switches them on (docs/runbooks/retention-switches.md). `--dry-run` shows what would go.
+Schedule::command('audit:retention')->monthlyOn(2, '04:30')->timezone('UTC')->withoutOverlapping(120)
+    ->when(static fn (): bool => config()->boolean('audit.retention.scheduled'));
+Schedule::command('messages:retention')->dailyAt('04:50')->timezone('UTC')->withoutOverlapping(120)
+    ->when(static fn (): bool => config()->boolean('audit.retention.messages_scheduled'));
 
 // ADR 0026: the scheduler's sign of life for `ops:doctor` (it runs on another machine there).
 Schedule::call(static fn () => App\Support\Operations\Heartbeat::beat(App\Support\Operations\Heartbeat::SCHEDULER))->everyMinute()->name('platform:heartbeat');

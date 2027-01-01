@@ -49,6 +49,7 @@ final class TicketActionsController extends Controller
         private readonly TicketTags $tags,
         private readonly ListProjector $projector,
         private readonly ScopeSets $scopes,
+        private readonly \App\Domain\Tickets\Placement\PlaceVisibility $places,
     ) {}
 
     /**
@@ -202,9 +203,12 @@ final class TicketActionsController extends Controller
         // expandable fetches the record by id through its own SEC-02 door), ticket.waiting its queue/position.
         // P-TIMELINE-SMS: the SMS keys are ids and enums (SEC-02 — never a phone, never a body).
         $detailKeys = ['old_status', 'new_status', 'old_assignee_id', 'new_assignee_id', 'by', 'old_priority', 'new_priority', 'subject_source', 'source', 'reason', 'path', 'record_id', 'queue', 'position', 'sms_message_id', 'event', 'lane', 'template_version_id'];
-        $decoded = array_map(function (object $row) use ($detailKeys): array {
+        $decoded = array_map(function (object $row) use ($detailKeys, $user): array {
             /** @var array<string, mixed> $payload */
             $payload = json_decode($row->payload, true, 8, JSON_THROW_ON_ERROR);
+            if (is_string($payload['queue'] ?? null) && ! $this->places->mayNameQueue($user, $payload['queue'])) {
+                unset($payload['queue']);
+            }
 
             return [
                 'id' => $row->id,
@@ -249,8 +253,14 @@ final class TicketActionsController extends Controller
                 if (is_string($detail['sms_message_id'] ?? null) && isset($smsFacts[$detail['sms_message_id']])) {
                     $detail['sms'] = $smsFacts[$detail['sms_message_id']];
                 }
-                $detail['old_assignee_name'] = is_string($detail['old_assignee_id'] ?? null) ? ($names[$detail['old_assignee_id']] ?? null) : null;
-                $detail['new_assignee_name'] = is_string($detail['new_assignee_id'] ?? null) ? ($names[$detail['new_assignee_id']] ?? null) : null;
+                // Only an event that is about the assignee names one: null means "nobody", and an
+                // event without the key (resolved, reopened, a follower) says nothing about it.
+                foreach (['old_assignee', 'new_assignee'] as $who) {
+                    if (array_key_exists($who.'_id', $detail)) {
+                        $id = $detail[$who.'_id'];
+                        $detail[$who.'_name'] = is_string($id) ? ($names[$id] ?? null) : null;
+                    }
+                }
                 unset($detail['old_assignee_id'], $detail['new_assignee_id']);
 
                 return [

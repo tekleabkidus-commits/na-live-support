@@ -96,6 +96,7 @@ final class VisitorConversation
                 'kind' => $item['kind'] ?? null,
                 'mime' => $item['mime'] ?? null,
                 'bytes' => $item['bytes'] ?? null,
+                'name' => is_string($item['name'] ?? null) ? $item['name'] : null, // a file that staff sent
                 'width' => $item['width'] ?? null,
                 'height' => $item['height'] ?? null,
                 'duration_seconds' => $item['duration_seconds'] ?? null,

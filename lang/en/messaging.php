@@ -28,6 +28,7 @@ return [
         'channel_unavailable' => 'The channel is currently unavailable; delivery will retry automatically.',
         'delivery_unknown' => 'We could not confirm whether this message reached the customer. Check the chat before you send it again.',
         'credentials_unavailable' => 'Channel credentials are temporarily unavailable; delivery will retry automatically.',
+        'file_unavailable' => 'The file could not be read from our storage; sending will retry automatically.',
         'too_large' => 'The attachment exceeds the configured limit of :max_mb MB.',
         'unknown' => 'Delivery failed for an unrecognized reason.',
     ],

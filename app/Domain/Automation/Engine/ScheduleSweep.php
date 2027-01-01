@@ -97,8 +97,8 @@ final class ScheduleSweep
             return [0, 0];
         }
 
-        if (Feature::active('automation.rules_pause')) {
-            return [0, 1]; // R-04: re-armed, silenced.
+        if (Feature::active('automation.rules_pause') || ! Feature::active('automation.enabled')) {
+            return [0, 1]; // R-04 and Doc 16 FR-12: re-armed, silenced.
         }
         if ($rule->active_revision_id === null) {
             return [0, 1];

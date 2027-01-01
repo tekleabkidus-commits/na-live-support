@@ -33,13 +33,19 @@ it('P-MEDIA-URL: the media disk wires AWS_TEMPORARY_URL and a signed URL resolve
         bindTenant($tenant);
         $key = sprintf('t/%s/conversations/fixture/msg-1/0.jpg', $tenant->identifier());
 
+        $asked = time();
         $url = app(MediaStore::class)->signedUrl($key, 'clean');
+        $signed = time();
         $parts = parse_url($url);
         parse_str((string) ($parts['query'] ?? ''), $query);
 
         expect($parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : ''))->toBe($public, 'the signed URL does not resolve on the media host')
             ->and($query)->toHaveKey('X-Amz-Signature')
-            ->and((int) ($query['X-Amz-Expires'] ?? 0))->toBe(600, 'T-04: a 10-minute TTL');
+            ->and($query)->toHaveKeys(['X-Amz-Date', 'X-Amz-Expires']);
+        // The moment it ends, not its length: a second may pass between asking and signing, and the length is then 599.
+        $ends = (int) strtotime((string) $query['X-Amz-Date']) + (int) $query['X-Amz-Expires'];
+        expect($ends)->toBeGreaterThanOrEqual($asked + 600, 'T-04: a 10-minute TTL')
+            ->toBeLessThanOrEqual($signed + 600, 'T-04: a 10-minute TTL');
     } finally {
         // Leave the process as the bootstrap set it: no public base for later tests.
         $_SERVER['AWS_TEMPORARY_URL'] = '';

@@ -6,9 +6,11 @@
 // Knowledge base its own row (P8); Workflow with its seven rows as an indented sub-group;
 // the breadcrumb "Backoffice › Workflow › {page}"; sub / actions / banner slots for the
 // pages' headers. Tokens only; RTL-safe; no animation.
+import { useBackofficeNav } from '../Backoffice/backofficeNav';
 import { computed } from 'vue';
 import BackofficeShell from '../Backoffice/BackofficeShell.vue';
 
+const { shows } = useBackofficeNav();
 const props = defineProps<{
     copy: Record<string, unknown>;
     active: 'rules' | 'sla' | 'hours' | 'macros' | 'fields' | 'forms' | 'csat' | 'hub';
@@ -56,7 +58,7 @@ const crumb = computed(() => {
     <BackofficeShell :t="t" active="workflow" :title="title" :crumb="crumb" :read-note="readNote">
         <template #nav-sub>
             <a
-                v-for="link in links"
+                v-for="link in links.filter((l) => shows(l.key))"
                 :key="link.key"
                 :href="link.href"
                 :data-testid="`wf-nav-${link.key}`"

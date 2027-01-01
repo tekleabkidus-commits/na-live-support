@@ -1,241 +1,402 @@
 <script setup lang="ts">
-// B6-S04 — Menu designer (FR-27; rows E01–E06, E12, E13, §K). Builder +
-// dual preview (button render / numbered business text — neither is "the
-// real one"); per-language tabs with completeness badges; versioned publish
-// naming affected bots; E13: <1024px is READ-ONLY behind the explicit
-// notice (owner ruling, Doc 05 §9 holds). §K: every drag has a keyboard
-// equivalent — Space picks up, arrows move, Esc restores, live region
-// announces position. Tokens only, both colourways.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-
-type MenuButton = { label: string; label_am: string | null; target_key: string };
-type MenuRow = { row: number; buttons: MenuButton[] };
+// B6-S04 — Menu designer (FR-27; rows E01–E06, E12, E13, §K). One layout with a label for each
+// language; the draft is saved on the server and reaches nobody until Publish; every version can
+// be made live again. Dragging is never the only way: rows and buttons have arrow buttons, and §K's
+// keys work on every button (Space picks up, arrows move, Esc puts back, a live region announces).
+// Under 1024 px the page is read-only (E13).
+import { computed, nextTick, ref, watch } from 'vue';
+import { router } from '@inertiajs/vue3';
+import BotPicker from '../../../Components/Telegram/BotPicker.vue';
+import MenuButtonPanel from '../../../Components/Telegram/MenuButtonPanel.vue';
+import MenuPreviews from '../../../Components/Telegram/MenuPreviews.vue';
+import TelegramDialog from '../../../Components/Telegram/TelegramDialog.vue';
+import TelegramScreen from '../../../Components/Telegram/TelegramScreen.vue';
+import {
+    isTranslated,
+    kindOf,
+    optionOf,
+    shown,
+    toPage,
+    toSend,
+    uid,
+    type BotLines,
+    type Language,
+    type MenuButton,
+    type MenuRow,
+    type Options,
+    type SentRow,
+    type Version,
+} from '../../../Components/Telegram/menu';
+import {
+    fill,
+    useLeaveGuard,
+    useWide,
+    when,
+    type BotChoice,
+} from '../../../Components/Telegram/designer';
+import { useTelegramAdmin } from '../../../Components/Telegram/telegramAdmin';
 
 const props = defineProps<{
-    bot: { username: string };
-    definition: MenuRow[];
-    versions: { version: number; live: boolean; at: string }[];
-    targets: { key: string; type: string; ref: string | null }[];
-    buttonsUsed: number;
-    amComplete: number;
-    amTotal: number;
+    bot: BotChoice | null;
+    bots: BotChoice[];
+    menu: {
+        rows: SentRow[];
+        live: SentRow[];
+        has_draft: boolean;
+        seen: string;
+        versions: Version[];
+    } | null;
+    options: Options;
+    suggestions: SentRow[];
+    botLines: BotLines;
+    limits: { buttons: number; row: number; label: number; note: number };
     t: Record<string, string>;
+    nav: Record<string, string>;
+    shared: Record<string, string>;
+    tabs: { key: string; href: string; label: string; active: boolean }[];
 }>();
 
-const rows = ref<MenuRow[]>(JSON.parse(JSON.stringify(props.definition)));
-const lang = ref<'en' | 'am'>('en');
-const selected = ref<{ row: number; idx: number } | null>(
-    props.definition.length ? { row: 0, idx: 0 } : null,
-);
-const publishOpen = ref(false);
-const historyOpen = ref(false);
-const announcement = ref('');
+type Place = { row: number; idx: number };
 
-// E13 — the ≥1024 rule (Doc 05 §9; owner ruling: 375 is read-only).
-const wide = ref(true);
-let mq: MediaQueryList | null = null;
-const onMq = (e: MediaQueryListEvent | MediaQueryList): void => {
-    wide.value = e.matches;
-};
-onMounted(() => {
-    mq = window.matchMedia('(min-width: 1024px)');
-    onMq(mq);
-    mq.addEventListener('change', onMq);
-});
-onBeforeUnmount(() => mq?.removeEventListener('change', onMq));
-
+const wide = useWide();
 const readonly = computed(() => !wide.value);
+const lang = ref<Language>('en');
+const rows = ref<MenuRow[]>(toPage(props.menu?.rows ?? []));
+const selected = ref<Place | null>(rows.value[0]?.buttons.length ? { row: 0, idx: 0 } : null);
+const historyOpen = ref(false);
+const publishing = ref(false);
+const restoring = ref<Version | null>(null);
+const note = ref('');
+const announcement = ref('');
+const { busy, notice, problem, send } = useTelegramAdmin(() => props.shared.failed ?? '');
 
-const totalButtons = computed(() => rows.value.reduce((n, r) => n + r.buttons.length, 0));
-const fullRows = computed(() => rows.value.filter((r) => r.buttons.length >= 3).map((r) => r.row));
-const missingAm = computed(
-    () => rows.value.flatMap((r) => r.buttons).filter((b) => !b.label_am).length,
+const saved = computed(() => JSON.stringify(toSend(toPage(props.menu?.rows ?? []))));
+const unsaved = computed(() => JSON.stringify(toSend(rows.value)) !== saved.value);
+useLeaveGuard(unsaved);
+// The server's answer is the new truth of this page, but a restore changes only what is live: work that
+// was not saved yet stays on the screen.
+let keepRows = false;
+watch(
+    () => props.menu?.seen,
+    () => {
+        if (keepRows) {
+            keepRows = false;
+            return;
+        }
+        rows.value = toPage(props.menu?.rows ?? []);
+        if (!at(selected.value)) selected.value = null;
+    },
 );
 
-const targetType = (key: string): string => {
-    const target = props.targets.find((x) => x.key === key);
-    const map: Record<string, string> = {
-        kb_flow: props.t.target_kb_flow ?? '',
-        form: props.t.target_form ?? '',
-        ai_chat: props.t.target_ai_chat ?? '',
-        human_handoff: props.t.target_human_handoff ?? '',
-        url: props.t.target_url ?? '',
-    };
-    return target ? (map[target.type] ?? target.type) : '';
-};
+const live = computed(() => props.menu?.versions.find((v) => v.live) ?? null);
+const state = computed(() => {
+    if (unsaved.value) return props.t.draft_unsaved;
+    if (props.menu?.has_draft) return props.t.draft_saved;
+    return live.value
+        ? fill(props.t.state_live, { version: live.value.version })
+        : props.t.state_none;
+});
+const all = computed(() => rows.value.flatMap((r) => r.buttons));
+const done = computed<Record<Language, number>>(() => ({
+    en: all.value.filter((b) => b.label.trim() !== '').length,
+    am: all.value.filter(isTranslated).length,
+}));
+const missingAm = computed(() => all.value.length - done.value.am);
+const full = computed(() => all.value.length >= props.limits.buttons);
 
-const label = (b: MenuButton): string => (lang.value === 'am' && b.label_am ? b.label_am : b.label);
-const untranslated = (b: MenuButton): boolean => lang.value === 'am' && !b.label_am;
+const at = (place: Place | null): MenuButton | null =>
+    place ? (rows.value[place.row]?.buttons[place.idx] ?? null) : null;
+const chosen = computed(() => at(selected.value));
+const untranslated = (b: MenuButton): boolean => lang.value === 'am' && !isTranslated(b);
+const labelOf = (b: MenuButton): string => shown(b, lang.value) || (props.t.new_button ?? '');
 
-const selectedButton = computed(() =>
-    selected.value ? (rows.value[selected.value.row]?.buttons[selected.value.idx] ?? null) : null,
-);
+/** "Form · Withdrawal check", or what is still open about this button. */
+function opens(b: MenuButton): string {
+    const kind = kindOf(b.target);
+    if (!kind) return props.t.no_target ?? '';
+    const word = props.t[`target_${kind}`] ?? '';
+    if (kind === 'ai_chat' || kind === 'human_handoff') return word;
+    if (!b.target?.ref) return props.t.no_target ?? '';
+    const detail =
+        kind === 'url'
+            ? b.target.ref.replace(/^https:\/\//, '')
+            : (optionOf(b.target, props.options)?.name ?? props.t.gone ?? '');
+    return `${word} · ${detail}`;
+}
 
-const flatButtons = computed(() => rows.value.flatMap((r) => r.buttons.map((b) => label(b))));
+// ── building ───────────────────────────────────────────────────────────────
+function addRow(): void {
+    if (full.value) return;
+    rows.value.push({ uid: uid(), buttons: [] });
+    addButton(rows.value.length - 1);
+}
+function addButton(row: number): void {
+    const target = rows.value[row];
+    if (!target || full.value || target.buttons.length >= props.limits.row) return;
+    target.buttons.push({ uid: uid(), label: '', label_am: null, target: null });
+    selected.value = { row, idx: target.buttons.length - 1 };
+    void nextTick(() => document.querySelector<HTMLElement>('[data-testid="label-en"]')?.focus());
+}
+function removeButton(): void {
+    if (!selected.value) return;
+    const { row, idx } = selected.value;
+    rows.value[row]?.buttons.splice(idx, 1);
+    if (!rows.value[row]?.buttons.length) rows.value.splice(row, 1);
+    selected.value = null;
+}
+function suggest(): void {
+    rows.value = toPage(props.suggestions);
+    selected.value = { row: 0, idx: 0 };
+}
 
-// §14/C4: numbered menus respect locale digits — the number formats through
-// the MENU language's own locale (am-ET renders Western digits by Ethiopian
-// standard usage; a future locale with native digits inherits them here
-// without a code change).
-const localeDigit = (n: number): string =>
-    new Intl.NumberFormat(lang.value === 'am' ? 'am-ET' : 'en').format(n);
-
-// ── §K keyboard reorder (row E12) ─────────────────────────────────────────
-const grabbed = ref<{ row: number; idx: number } | null>(null);
-
-const fill = (template: string, values: Record<string, string | number>): string =>
-    Object.entries(values).reduce((s, [k, v]) => s.replaceAll(`:${k}`, String(v)), template);
-
-function announcePosition(key: string, row: number, idx: number): void {
-    const b = rows.value[row]?.buttons[idx];
-    if (!b) return;
-    announcement.value = fill(props.t[key] ?? '', {
-        label: label(b),
-        row: row + 1,
-        position: idx + 1,
-        count: rows.value[row]?.buttons.length ?? 0,
+// ── moving: arrow buttons, §K keys and the pointer all end here ───────────────
+function moveButton(from: Place, to: Place): Place | null {
+    const source = rows.value[from.row];
+    const target = rows.value[to.row];
+    if (!source || !target) return null;
+    if (from.row !== to.row && target.buttons.length >= props.limits.row) return null;
+    const [button] = source.buttons.splice(from.idx, 1);
+    if (!button) return null;
+    const idx = Math.max(0, Math.min(to.idx, target.buttons.length));
+    target.buttons.splice(idx, 0, button);
+    selected.value = { row: to.row, idx };
+    return selected.value;
+}
+function moveRow(from: number, to: number): void {
+    if (readonly.value || to < 0 || to >= rows.value.length || from === to) return;
+    const [row] = rows.value.splice(from, 1);
+    if (!row) return;
+    rows.value.splice(to, 0, row);
+    selected.value = null;
+    announcement.value = fill(props.t.sr_row_moved, {
+        from: from + 1,
+        to: to + 1,
+        count: rows.value.length,
     });
 }
 
-let restore: MenuRow[] | null = null;
+const grabbed = ref<Place | null>(null);
+let before: MenuRow[] | null = null;
 
-function toggleGrab(row: number, idx: number): void {
-    if (readonly.value) return;
-    if (grabbed.value && grabbed.value.row === row && grabbed.value.idx === idx) {
-        grabbed.value = null;
-        restore = null;
-        announcePosition('sr_dropped', row, idx);
-        return;
-    }
-    grabbed.value = { row, idx };
-    restore = JSON.parse(JSON.stringify(rows.value));
-    announcePosition('sr_grabbed', row, idx);
+function announce(key: string, place: Place): void {
+    const button = at(place);
+    if (!button) return;
+    announcement.value = fill(props.t[key], {
+        label: labelOf(button),
+        row: place.row + 1,
+        position: place.idx + 1,
+        count: rows.value[place.row]?.buttons.length ?? 0,
+    });
 }
-
-function moveGrabbed(dRow: number, dIdx: number): void {
-    if (!grabbed.value) return;
-    const { row, idx } = grabbed.value;
-    const src = rows.value[row];
-    if (!src) return;
-    const targetRow = row + dRow;
-    if (dRow !== 0) {
-        const dst = rows.value[targetRow];
-        if (!dst || dst.buttons.length >= 3) return; // FR-27: rows of ≤3
-        const [b] = src.buttons.splice(idx, 1);
-        if (!b) return;
-        const at = Math.min(idx, dst.buttons.length);
-        dst.buttons.splice(at, 0, b);
-        grabbed.value = { row: targetRow, idx: at };
-        announcePosition('sr_moved', targetRow, at);
-        return;
-    }
-    const to = idx + dIdx;
-    if (to < 0 || to >= src.buttons.length) return;
-    const [b] = src.buttons.splice(idx, 1);
-    if (!b) return;
-    src.buttons.splice(to, 0, b);
-    grabbed.value = { row, idx: to };
-    announcePosition('sr_moved', row, to);
+function step(from: Place, dRow: number, dIdx: number): Place | null {
+    const to = { row: from.row + dRow, idx: from.idx + dIdx };
+    const inRow = rows.value[from.row]?.buttons.length ?? 0;
+    if (dIdx !== 0 && (to.idx < 0 || to.idx >= inRow)) return null;
+    const moved = moveButton(from, to);
+    if (moved) announce('sr_moved', moved);
+    return moved;
 }
-
-function cancelGrab(): void {
-    if (!grabbed.value || !restore) return;
-    const b = rows.value[grabbed.value.row]?.buttons[grabbed.value.idx];
-    rows.value = restore;
-    restore = null;
-    grabbed.value = null;
-    announcement.value = fill(props.t.sr_cancelled ?? '', { label: b ? label(b) : '' });
-}
+const focusGrip = (place: Place): void =>
+    void nextTick(() =>
+        document.querySelector<HTMLElement>(`[data-grip="${place.row}-${place.idx}"]`)?.focus(),
+    );
 
 function onGripKey(e: KeyboardEvent, row: number, idx: number): void {
-    if (e.key === ' ' || e.key === 'Space') {
+    if (readonly.value) return;
+    if (e.key === ' ') {
         e.preventDefault();
-        toggleGrab(row, idx);
-    } else if (grabbed.value) {
-        if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            moveGrabbed(-1, 0);
-        } else if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            moveGrabbed(1, 0);
-        } else if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            moveGrabbed(0, -1);
-        } else if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            moveGrabbed(0, 1);
-        } else if (e.key === 'Escape') {
-            e.preventDefault();
-            cancelGrab();
+        if (grabbed.value) {
+            announce('sr_dropped', grabbed.value);
+            grabbed.value = null;
+            before = null;
+        } else {
+            before = copyOfRows();
+            grabbed.value = { row, idx };
+            selected.value = { row, idx };
+            announce('sr_grabbed', { row, idx });
         }
+        return;
+    }
+    if (!grabbed.value) return;
+    if (e.key === 'Escape') {
+        e.preventDefault();
+        letGo();
+        return;
+    }
+    const steps: Record<string, [number, number]> = {
+        ArrowUp: [-1, 0],
+        ArrowDown: [1, 0],
+        ArrowLeft: [0, -1],
+        ArrowRight: [0, 1],
+    };
+    const delta = steps[e.key];
+    if (!delta) return;
+    e.preventDefault();
+    const moved = step(grabbed.value, delta[0], delta[1]);
+    if (moved) {
+        grabbed.value = moved;
+        focusGrip(moved);
+    }
+}
+const copyOfRows = (): MenuRow[] => JSON.parse(JSON.stringify(rows.value)) as MenuRow[];
+function letGo(): void {
+    const button = at(grabbed.value);
+    if (!button || !before) return;
+    rows.value = before;
+    before = null;
+    grabbed.value = null;
+    const row = rows.value.findIndex((r) => r.buttons.some((b) => b.uid === button.uid));
+    const idx = rows.value[row]?.buttons.findIndex((b) => b.uid === button.uid) ?? 0;
+    selected.value = { row, idx };
+    announcement.value = fill(props.t.sr_cancelled, { label: labelOf(button) });
+    focusGrip({ row, idx });
+}
+
+// The pointer: a button is dropped on a row or on another button, a row on another row.
+const dragged = ref<{ kind: 'row' | 'button'; row: number; idx: number } | null>(null);
+function drag(e: DragEvent, kind: 'row' | 'button', row: number, idx = 0): void {
+    if (readonly.value) return e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer?.setData('text/plain', '');
+    dragged.value = { kind, row, idx };
+}
+function mayDrop(row: number): boolean {
+    const d = dragged.value;
+    return (
+        !!d &&
+        (d.kind === 'row' ||
+            d.row === row ||
+            (rows.value[row]?.buttons.length ?? 0) < props.limits.row)
+    );
+}
+function drop(row: number, idx: number): void {
+    const d = dragged.value;
+    dragged.value = null;
+    if (!d) return;
+    if (d.kind === 'row') moveRow(d.row, row);
+    else {
+        const moved = moveButton({ row: d.row, idx: d.idx }, { row, idx });
+        if (moved) announce('sr_dropped', moved);
     }
 }
 
-function moveRow(index: number, delta: number): void {
-    if (readonly.value) return;
-    const to = index + delta;
-    if (to < 0 || to >= rows.value.length) return;
-    const [r] = rows.value.splice(index, 1);
-    if (!r) return;
-    rows.value.splice(to, 0, r);
+// ── the server ─────────────────────────────────────────────────────────────
+async function act(
+    what: string,
+    method: 'PUT' | 'POST',
+    body: Record<string, unknown>,
+): Promise<number | null> {
+    const answer = await send(what, method, `bots/${props.bot?.id}/menu/${what}`, {
+        ...body,
+        seen: props.menu?.seen,
+    });
+    if (!answer) return null;
+    router.reload({ only: ['menu'] });
+    return answer.version ?? 0;
 }
+async function saveDraft(): Promise<void> {
+    if ((await act('draft', 'PUT', { rows: toSend(rows.value) })) !== null)
+        notice.value = props.t.saved_notice ?? '';
+}
+async function publish(): Promise<void> {
+    const version = await act('publish', 'POST', { rows: toSend(rows.value), note: note.value });
+    if (version === null) return;
+    publishing.value = false;
+    note.value = '';
+    notice.value = fill(props.t.published_notice, { version, bot: props.bot?.username ?? '' });
+}
+async function restore(): Promise<void> {
+    keepRows = unsaved.value;
+    const version = await act('restore', 'POST', { version: restoring.value?.version });
+    if (version === null) {
+        keepRows = false;
+        return;
+    }
+    restoring.value = null;
+    notice.value = fill(props.t.restored_notice, { version });
+}
+function open(dialog: Version | 'publish'): void {
+    problem.value = '';
+    if (dialog === 'publish') publishing.value = true;
+    else restoring.value = dialog;
+}
+
+const quiet = { borderColor: 'var(--ds-border-strong)', color: 'var(--ds-text-secondary)' };
+const strong = { background: 'var(--ds-accent)', color: 'var(--ds-accent-contrast)' };
+const pane = { borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' };
+const warn = {
+    borderColor: 'var(--ds-warn-text)',
+    background: 'var(--ds-warn-bg)',
+    color: 'var(--ds-warn-text)',
+};
 </script>
 
 <template>
-    <div
-        class="min-h-screen"
-        :style="{ background: 'var(--ds-page-bg)', color: 'var(--ds-text-primary)' }"
+    <TelegramScreen
+        :nav="nav"
+        :title="t.title ?? ''"
+        :subtitle="bot ? `@${bot.username} · ${t[`mode_${bot.mode}`] ?? ''}` : ''"
+        :tabs="tabs"
+        :notice="notice"
+        :problem="publishing || restoring ? '' : problem"
     >
-        <div class="mx-auto max-w-[1180px] px-4 py-6 sm:px-6">
-            <!-- §13: reorder announcements -->
-            <div aria-live="polite" class="sr-only" data-testid="reorder-live">
-                {{ announcement }}
-            </div>
+        <template v-if="bot && menu && !readonly" #actions>
+            <span
+                data-testid="menu-state"
+                class="rounded-full border px-3 py-1 text-xs"
+                :style="{
+                    borderColor: 'var(--ds-border)',
+                    background: 'var(--ds-inset-bg)',
+                    color: 'var(--ds-text-secondary)',
+                }"
+                >{{ state }}</span
+            >
+            <button
+                type="button"
+                data-action="history"
+                :aria-expanded="historyOpen"
+                class="min-h-[44px] rounded-lg border px-4 text-sm font-medium"
+                :style="quiet"
+                @click="historyOpen = !historyOpen"
+            >
+                {{ t.version_history }}
+            </button>
+            <button
+                type="button"
+                data-action="save-draft"
+                :disabled="!unsaved || busy !== ''"
+                class="min-h-[44px] rounded-lg border px-4 text-sm font-medium"
+                :style="
+                    unsaved && !busy
+                        ? quiet
+                        : {
+                              borderColor: 'var(--ds-border)',
+                              color: 'var(--ds-text-muted)',
+                              background: 'var(--ds-inset-bg)',
+                          }
+                "
+                @click="saveDraft"
+            >
+                {{ busy === 'draft' ? t.working : t.save_draft }}
+            </button>
+            <button
+                type="button"
+                data-action="publish"
+                class="min-h-[44px] rounded-lg px-4 text-sm font-semibold"
+                :style="strong"
+                @click="open('publish')"
+            >
+                {{ t.publish }}
+            </button>
+        </template>
 
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <p class="text-xs" :style="{ color: 'var(--ds-text-muted)' }">
-                        @{{ bot.username }}
-                    </p>
-                    <h1 class="text-lg font-semibold">{{ t.title }}</h1>
-                </div>
-                <div v-if="!readonly" class="flex items-center gap-2">
-                    <span
-                        class="rounded-full border px-3 py-1 text-xs"
-                        :style="{
-                            borderColor: 'var(--ds-border)',
-                            background: 'var(--ds-inset-bg)',
-                            color: 'var(--ds-text-secondary)',
-                        }"
-                        >{{ t.draft_unsaved }}</span
-                    >
-                    <button
-                        type="button"
-                        class="min-h-[44px] rounded-lg border px-4 text-sm font-medium"
-                        :style="{
-                            borderColor: 'var(--ds-border-strong)',
-                            color: 'var(--ds-text-secondary)',
-                        }"
-                        @click="historyOpen = !historyOpen"
-                    >
-                        {{ t.version_history }}
-                    </button>
-                    <button
-                        type="button"
-                        data-action="publish"
-                        class="min-h-[44px] rounded-lg px-4 text-sm font-semibold"
-                        :style="{
-                            background: 'var(--ds-accent)',
-                            color: 'var(--ds-accent-contrast)',
-                        }"
-                        @click="publishOpen = true"
-                    >
-                        {{ t.publish }}
-                    </button>
-                </div>
-            </div>
+        <!-- §13: every move is said in words -->
+        <div aria-live="polite" class="sr-only" data-testid="reorder-live">{{ announcement }}</div>
 
-            <!-- E13 — read-only notice below 1024 (owner ruling) -->
+        <BotPicker page="menu" :bots="bots" :current="bot?.id ?? null" :words="shared" />
+
+        <template v-if="bot && menu">
+            <!-- E13 -->
             <p
                 v-if="readonly"
                 data-frame="E13"
@@ -243,7 +404,7 @@ function moveRow(index: number, delta: number): void {
                 :style="{
                     borderColor: 'var(--ds-border-strong)',
                     background: 'var(--ds-inset-bg)',
-                    color: 'var(--ds-text-muted)',
+                    color: 'var(--ds-text-secondary)',
                 }"
             >
                 <span class="font-medium" :style="{ color: 'var(--ds-text-primary)' }">{{
@@ -252,47 +413,39 @@ function moveRow(index: number, delta: number): void {
                 {{ t.readonly_body }}
             </p>
 
-            <!-- E04 — language tabs with completeness badges -->
-            <div data-frame="E04" class="mt-4 flex items-center gap-2" role="tablist">
+            <!-- E04 — language tabs with completeness -->
+            <div
+                data-frame="E04"
+                class="mt-4 flex flex-wrap items-center gap-2"
+                role="group"
+                :aria-label="t.title"
+            >
                 <button
                     v-for="l in ['en', 'am'] as const"
                     :key="l"
-                    role="tab"
                     type="button"
-                    :aria-selected="lang === l"
+                    :aria-pressed="lang === l"
+                    :data-language="l"
                     class="min-h-[44px] rounded-lg border px-4 text-sm font-medium"
-                    :style="
-                        lang === l
-                            ? {
-                                  background: 'var(--ds-accent)',
-                                  color: 'var(--ds-accent-contrast)',
-                                  borderColor: 'var(--ds-accent)',
-                              }
-                            : {
-                                  borderColor: 'var(--ds-border-strong)',
-                                  color: 'var(--ds-text-secondary)',
-                              }
-                    "
+                    :style="lang === l ? { ...strong, borderColor: 'var(--ds-accent)' } : quiet"
                     @click="lang = l"
                 >
                     {{ l === 'en' ? 'English' : 'አማርኛ' }}
                     <span
                         class="ms-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
                         :style="
-                            (l === 'am' ? amComplete < amTotal : false)
+                            done[l] < all.length
                                 ? { background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }
                                 : {
                                       background: 'var(--ds-inset-bg)',
-                                      color: 'var(--ds-text-muted)',
+                                      color: 'var(--ds-text-secondary)',
                                   }
                         "
-                        >{{
-                            l === 'am' ? `${amComplete}/${amTotal}` : `${amTotal}/${amTotal}`
-                        }}</span
+                        >{{ done[l] }}/{{ all.length }}</span
                     >
                 </button>
-                <span class="ms-auto text-xs" :style="{ color: 'var(--ds-text-muted)' }">{{
-                    fill(t.buttons_used ?? '', { used: totalButtons })
+                <span class="ms-auto text-xs" :style="{ color: 'var(--ds-text-secondary)' }">{{
+                    fill(t.buttons_used, { used: all.length })
                 }}</span>
             </div>
             <p
@@ -300,35 +453,16 @@ function moveRow(index: number, delta: number): void {
                 class="mt-2 text-xs"
                 :style="{ color: 'var(--ds-warn-text)' }"
             >
-                {{ fill(t.am_fallback_note ?? '', { count: missingAm }) }}
+                {{ fill(t.am_fallback_note, { count: missingAm }) }}
             </p>
-
-            <!-- E01 limits-reached banners (drawn states) -->
             <div
-                v-if="totalButtons >= 12"
+                v-if="full && !readonly"
                 role="status"
+                data-frame="E01-full"
                 class="mt-3 rounded-lg border px-3 py-2 text-xs"
-                :style="{
-                    borderColor: 'var(--ds-warn-text)',
-                    background: 'var(--ds-warn-bg)',
-                    color: 'var(--ds-warn-text)',
-                }"
+                :style="warn"
             >
                 <strong>{{ t.limit_buttons_title }}</strong> {{ t.limit_buttons_body }}
-            </div>
-            <div
-                v-for="fullRow in fullRows"
-                :key="`full-${fullRow}`"
-                role="status"
-                class="mt-2 rounded-lg border px-3 py-2 text-xs"
-                :style="{
-                    borderColor: 'var(--ds-warn-text)',
-                    background: 'var(--ds-warn-bg)',
-                    color: 'var(--ds-warn-text)',
-                }"
-            >
-                <strong>{{ fill(t.limit_row_title ?? '', { row: fullRow }) }}</strong>
-                {{ fill(t.limit_row_body ?? '', { row: fullRow, next: fullRow + 1 }) }}
             </div>
 
             <div class="mt-4 grid gap-5" :class="wide ? 'grid-cols-[1.25fr_1fr]' : 'grid-cols-1'">
@@ -336,25 +470,24 @@ function moveRow(index: number, delta: number): void {
                 <section
                     v-if="rows.length"
                     data-frame="E01"
-                    class="rounded-xl border p-4"
-                    :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
+                    class="min-w-0 rounded-xl border p-4"
+                    :style="pane"
                 >
                     <div class="flex items-center justify-between">
                         <div>
                             <h2 class="text-sm font-semibold">{{ t.buttons_title }}</h2>
-                            <p class="text-[11px]" :style="{ color: 'var(--ds-text-muted)' }">
+                            <p class="text-[11px]" :style="{ color: 'var(--ds-text-secondary)' }">
                                 {{ t.rows_hint }}
                             </p>
                         </div>
                         <button
                             v-if="!readonly"
                             type="button"
-                            :disabled="totalButtons >= 12"
+                            data-action="add-row"
+                            :disabled="full"
                             class="min-h-[44px] rounded-lg border px-3 text-xs font-medium disabled:opacity-50"
-                            :style="{
-                                borderColor: 'var(--ds-border-strong)',
-                                color: 'var(--ds-text-secondary)',
-                            }"
+                            :style="quiet"
+                            @click="addRow"
                         >
                             {{ t.add_row }}
                         </button>
@@ -362,199 +495,216 @@ function moveRow(index: number, delta: number): void {
 
                     <div
                         v-for="(row, ri) in rows"
-                        :key="`row-${ri}`"
+                        :key="row.uid"
+                        :data-row="ri"
                         class="mt-3 rounded-lg border p-3"
                         :style="{
                             borderColor: 'var(--ds-border)',
                             background: 'var(--ds-panel-soft)',
                         }"
+                        @dragover="mayDrop(ri) && $event.preventDefault()"
+                        @drop.prevent="drop(ri, row.buttons.length)"
                     >
                         <div class="flex items-center justify-between">
                             <span
                                 class="text-[10px] font-semibold uppercase tracking-wide"
-                                :style="{ color: 'var(--ds-text-muted)' }"
-                                >{{ fill(t.row_label ?? '', { row: ri + 1 }) }}</span
+                                :class="{ 'cursor-grab': !readonly }"
+                                :draggable="!readonly"
+                                :style="{ color: 'var(--ds-text-secondary)' }"
+                                @dragstart="drag($event, 'row', ri)"
+                                @dragend="dragged = null"
                             >
-                            <!-- E12 — move buttons beside every row -->
+                                <span v-if="!readonly" aria-hidden="true">⠿ </span
+                                >{{ fill(t.row_label, { row: ri + 1 }) }}</span
+                            >
+                            <!-- E12 — a button for every move of a row -->
                             <span v-if="!readonly" class="flex gap-1">
                                 <button
                                     type="button"
-                                    :aria-label="fill(t.move_row_up ?? '', { row: ri + 1 })"
+                                    data-action="row-up"
+                                    :aria-label="fill(t.move_row_up, { row: ri + 1 })"
                                     :disabled="ri === 0"
                                     class="min-h-[44px] min-w-[44px] rounded-lg border text-sm disabled:opacity-40"
-                                    :style="{
-                                        borderColor: 'var(--ds-border-strong)',
-                                        color: 'var(--ds-text-secondary)',
-                                    }"
-                                    @click="moveRow(ri, -1)"
+                                    :style="quiet"
+                                    @click="moveRow(ri, ri - 1)"
                                 >
                                     ↑
                                 </button>
                                 <button
                                     type="button"
-                                    :aria-label="fill(t.move_row_down ?? '', { row: ri + 1 })"
+                                    data-action="row-down"
+                                    :aria-label="fill(t.move_row_down, { row: ri + 1 })"
                                     :disabled="ri === rows.length - 1"
                                     class="min-h-[44px] min-w-[44px] rounded-lg border text-sm disabled:opacity-40"
-                                    :style="{
-                                        borderColor: 'var(--ds-border-strong)',
-                                        color: 'var(--ds-text-secondary)',
-                                    }"
-                                    @click="moveRow(ri, 1)"
+                                    :style="quiet"
+                                    @click="moveRow(ri, ri + 1)"
                                 >
                                     ↓
+                                </button>
+                                <button
+                                    v-if="!row.buttons.length"
+                                    type="button"
+                                    data-action="remove-row"
+                                    :aria-label="fill(t.remove_row, { row: ri + 1 })"
+                                    class="min-h-[44px] min-w-[44px] rounded-lg border text-sm"
+                                    :style="quiet"
+                                    @click="rows.splice(ri, 1)"
+                                >
+                                    ✕
                                 </button>
                             </span>
                         </div>
 
+                        <p
+                            v-if="!row.buttons.length"
+                            class="mt-2 text-xs"
+                            :style="{ color: 'var(--ds-text-secondary)' }"
+                        >
+                            {{ t.row_empty }}
+                        </p>
                         <div
+                            v-else
                             class="mt-2 grid gap-2"
                             :style="{
-                                gridTemplateColumns: `repeat(${Math.max(row.buttons.length, 1)}, minmax(0, 1fr))`,
+                                gridTemplateColumns: `repeat(${row.buttons.length}, minmax(0, 1fr))`,
                             }"
                         >
-                            <!-- E02 target subtext; E04 untranslated treatment; §K grip -->
+                            <!-- E02 what it opens; E04 untranslated treatment; §K grip -->
                             <button
                                 v-for="(b, bi) in row.buttons"
-                                :key="`b-${ri}-${bi}`"
+                                :key="b.uid"
                                 type="button"
                                 :data-grip="`${ri}-${bi}`"
-                                class="rounded-lg border p-2 text-start"
+                                :draggable="!readonly"
+                                :aria-pressed="chosen === b"
+                                class="min-w-0 rounded-lg border p-2 text-start"
                                 :style="{
                                     borderColor:
-                                        selected && selected.row === ri && selected.idx === bi
+                                        chosen === b
                                             ? 'var(--ds-accent)'
                                             : untranslated(b)
                                               ? 'var(--ds-warn-text)'
                                               : 'var(--ds-border-strong)',
-                                    borderWidth:
-                                        selected && selected.row === ri && selected.idx === bi
-                                            ? '2px'
-                                            : '1px',
+                                    borderWidth: chosen === b ? '2px' : '1px',
                                     borderStyle: untranslated(b) ? 'dashed' : 'solid',
                                     background: untranslated(b)
                                         ? 'var(--ds-warn-bg)'
                                         : 'var(--ds-panel-bg)',
                                     outline:
-                                        grabbed && grabbed.row === ri && grabbed.idx === bi
+                                        grabbed && at(grabbed) === b
                                             ? '2px solid var(--ds-focus-ring)'
                                             : undefined,
                                     outlineOffset: '3px',
                                 }"
                                 @click="selected = { row: ri, idx: bi }"
-                                @keydown="(e) => onGripKey(e, ri, bi)"
+                                @keydown="onGripKey($event, ri, bi)"
+                                @dragstart="drag($event, 'button', ri, bi)"
+                                @dragend="dragged = null"
+                                @drop.prevent.stop="drop(ri, bi)"
                             >
                                 <span class="flex items-center gap-1.5 text-sm font-medium">
-                                    <span aria-hidden="true" class="cursor-grab select-none"
+                                    <span
+                                        v-if="!readonly"
+                                        aria-hidden="true"
+                                        class="cursor-grab select-none"
                                         >⠿</span
                                     >
-                                    {{ untranslated(b) ? b.label : label(b) }}
+                                    <span class="min-w-0 break-words">{{ labelOf(b) }}</span>
                                     <span
-                                        v-if="grabbed && grabbed.row === ri && grabbed.idx === bi"
+                                        v-if="grabbed && at(grabbed) === b"
                                         class="rounded-full px-1.5 text-[10px] font-semibold"
-                                        :style="{
-                                            background: 'var(--ds-accent)',
-                                            color: 'var(--ds-accent-contrast)',
-                                        }"
+                                        :style="strong"
                                         >{{ t.moving_badge }}</span
                                     >
                                 </span>
                                 <span
-                                    class="mt-0.5 block text-[11px]"
+                                    class="mt-0.5 block truncate text-[11px]"
                                     :style="{
                                         color: untranslated(b)
                                             ? 'var(--ds-warn-text)'
-                                            : 'var(--ds-text-muted)',
+                                            : 'var(--ds-text-secondary)',
                                     }"
-                                    >{{
-                                        untranslated(b)
-                                            ? t.untranslated_badge
-                                            : targetType(b.target_key)
-                                    }}</span
+                                    >{{ untranslated(b) ? t.untranslated_badge : opens(b) }}</span
                                 >
                             </button>
                         </div>
+
+                        <div v-if="!readonly" class="mt-2 flex flex-wrap items-center gap-2">
+                            <button
+                                v-if="row.buttons.length < limits.row"
+                                type="button"
+                                data-action="add-button"
+                                :disabled="full"
+                                class="min-h-[44px] rounded-lg border border-dashed px-3 text-xs font-medium disabled:opacity-50"
+                                :style="quiet"
+                                @click="addButton(ri)"
+                            >
+                                {{ t.add_button }}
+                            </button>
+                            <span
+                                v-else
+                                data-frame="E01-row-full"
+                                class="text-[11px]"
+                                :style="{ color: 'var(--ds-text-secondary)' }"
+                                ><strong>{{ fill(t.limit_row_title, { row: ri + 1 }) }}</strong>
+                                {{ fill(t.limit_row_body, { row: ri + 1, next: ri + 2 }) }}</span
+                            >
+                            <template v-if="selected?.row === ri && row.buttons.length > 1">
+                                <button
+                                    type="button"
+                                    data-action="button-back"
+                                    :aria-label="t.button_earlier"
+                                    :disabled="selected.idx === 0"
+                                    class="ms-auto min-h-[44px] min-w-[44px] rounded-lg border text-sm disabled:opacity-40"
+                                    :style="quiet"
+                                    @click="step(selected, 0, -1)"
+                                >
+                                    ←
+                                </button>
+                                <button
+                                    type="button"
+                                    data-action="button-on"
+                                    :aria-label="t.button_later"
+                                    :disabled="selected.idx === row.buttons.length - 1"
+                                    class="min-h-[44px] min-w-[44px] rounded-lg border text-sm disabled:opacity-40"
+                                    :style="quiet"
+                                    @click="step(selected, 0, 1)"
+                                >
+                                    →
+                                </button>
+                            </template>
+                        </div>
                     </div>
 
-                    <!-- selected-button panel (E02) -->
-                    <div
-                        v-if="selectedButton"
-                        class="mt-4 rounded-lg border p-3"
-                        :style="{
-                            borderColor: 'var(--ds-border)',
-                            background: 'var(--ds-panel-bg)',
-                        }"
-                    >
-                        <h3
-                            class="text-xs font-semibold"
-                            :style="{ color: 'var(--ds-text-secondary)' }"
-                        >
-                            {{ t.selected_button }} · {{ label(selectedButton) }}
-                        </h3>
-                        <div class="mt-2 grid grid-cols-2 gap-3 text-xs">
-                            <div>
-                                <span :style="{ color: 'var(--ds-text-muted)' }">{{
-                                    t.label_en
-                                }}</span>
-                                <p class="font-medium">{{ selectedButton.label }}</p>
-                            </div>
-                            <div>
-                                <span :style="{ color: 'var(--ds-text-muted)' }">{{
-                                    t.label_am
-                                }}</span>
-                                <p class="font-medium">{{ selectedButton.label_am ?? '—' }}</p>
-                            </div>
-                        </div>
-                        <p class="mt-2 text-[11px]" :style="{ color: 'var(--ds-text-muted)' }">
-                            {{ t.what_it_does }}
-                        </p>
-                        <div class="mt-1 flex flex-wrap gap-1.5">
-                            <span
-                                v-for="type in [
-                                    'kb_flow',
-                                    'form',
-                                    'ai_chat',
-                                    'human_handoff',
-                                    'url',
-                                ]"
-                                :key="type"
-                                class="rounded-full border px-2.5 py-1 text-[11px] font-medium"
-                                :style="
-                                    targetType(selectedButton.target_key) === t[`target_${type}`]
-                                        ? {
-                                              background: 'var(--ds-accent)',
-                                              color: 'var(--ds-accent-contrast)',
-                                              borderColor: 'var(--ds-accent)',
-                                          }
-                                        : {
-                                              borderColor: 'var(--ds-border-strong)',
-                                              color: 'var(--ds-text-secondary)',
-                                          }
-                                "
-                                >{{ t[`target_${type}`] }}</span
-                            >
-                        </div>
-                    </div>
+                    <MenuButtonPanel
+                        v-if="chosen && !readonly"
+                        :key="chosen.uid"
+                        :button="chosen"
+                        :options="options"
+                        :max-label="limits.label"
+                        :language="lang"
+                        :t="t"
+                        @change="Object.assign(chosen, $event)"
+                        @remove="removeButton"
+                    />
 
                     <!-- §K key map (drawn) -->
-                    <dl
-                        v-if="!readonly"
-                        class="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]"
-                        :style="{ color: 'var(--ds-text-muted)' }"
-                    >
-                        <dt class="font-mono">Space</dt>
-                        <dd>{{ t.key_pickup }}</dd>
-                        <dt class="font-mono">← → ↑ ↓</dt>
-                        <dd>{{ t.key_move }}</dd>
-                        <dt class="font-mono">Esc</dt>
-                        <dd>{{ t.key_cancel }}</dd>
-                    </dl>
-                    <p
-                        v-if="!readonly"
-                        class="mt-1 text-[11px]"
-                        :style="{ color: 'var(--ds-text-faint)' }"
-                    >
-                        {{ t.drag_note }}
-                    </p>
+                    <template v-if="!readonly">
+                        <dl
+                            class="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]"
+                            :style="{ color: 'var(--ds-text-secondary)' }"
+                        >
+                            <dt class="font-mono">Space</dt>
+                            <dd>{{ t.key_pickup }}</dd>
+                            <dt class="font-mono">← → ↑ ↓</dt>
+                            <dd>{{ t.key_move }}</dd>
+                            <dt class="font-mono">Esc</dt>
+                            <dd>{{ t.key_cancel }}</dd>
+                        </dl>
+                        <p class="mt-1 text-[11px]" :style="{ color: 'var(--ds-text-secondary)' }">
+                            {{ t.drag_note }}
+                        </p>
+                    </template>
                 </section>
 
                 <!-- E06 — empty menu -->
@@ -562,142 +712,70 @@ function moveRow(index: number, delta: number): void {
                     v-else
                     data-frame="E06"
                     class="rounded-xl border p-6 text-center"
-                    :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
+                    :style="pane"
                 >
                     <h2 class="text-sm font-semibold">{{ t.empty_title }}</h2>
-                    <p class="mt-1 text-xs" :style="{ color: 'var(--ds-text-muted)' }">
+                    <p class="mt-1 text-xs" :style="{ color: 'var(--ds-text-secondary)' }">
                         {{ t.empty_body }}
                     </p>
-                    <div v-if="!readonly" class="mt-3 flex justify-center gap-2">
+                    <div v-if="!readonly" class="mt-3 flex flex-wrap justify-center gap-2">
                         <button
                             type="button"
+                            data-action="empty-add"
                             class="min-h-[44px] rounded-lg px-4 text-sm font-semibold"
-                            :style="{
-                                background: 'var(--ds-accent)',
-                                color: 'var(--ds-accent-contrast)',
-                            }"
+                            :style="strong"
+                            @click="addRow"
                         >
                             {{ t.empty_add }}
                         </button>
                         <button
                             type="button"
+                            data-action="empty-suggestions"
                             class="min-h-[44px] rounded-lg border px-4 text-sm font-medium"
-                            :style="{
-                                borderColor: 'var(--ds-border-strong)',
-                                color: 'var(--ds-text-secondary)',
-                            }"
+                            :style="quiet"
+                            @click="suggest"
                         >
                             {{ t.empty_suggestions }}
                         </button>
                     </div>
                 </section>
 
-                <!-- E03 — the dual preview, each frame labelled for SR -->
-                <div class="space-y-4">
-                    <section
-                        data-frame="E03-buttons"
-                        role="group"
-                        :aria-label="t.preview_button_title"
-                        class="rounded-xl border p-4"
-                        :style="{
-                            borderColor: 'var(--ds-border)',
-                            background: 'var(--ds-panel-bg)',
-                        }"
-                    >
-                        <h2 class="text-sm font-semibold">{{ t.preview_button_title }}</h2>
-                        <p class="text-[11px]" :style="{ color: 'var(--ds-text-muted)' }">
-                            {{ t.preview_button_sub }}
-                        </p>
-                        <div
-                            class="mt-3 rounded-lg border p-3"
-                            :style="{
-                                borderColor: 'var(--ds-border)',
-                                background: 'var(--ds-inset-bg)',
-                            }"
-                        >
-                            <div
-                                v-for="(row, ri) in rows"
-                                :key="`pv-${ri}`"
-                                class="mt-1.5 grid gap-1.5 first:mt-0"
-                                :style="{
-                                    gridTemplateColumns: `repeat(${Math.max(row.buttons.length, 1)}, minmax(0, 1fr))`,
-                                }"
-                            >
-                                <span
-                                    v-for="(b, bi) in row.buttons"
-                                    :key="`pvb-${ri}-${bi}`"
-                                    class="truncate rounded-md border px-2 py-1.5 text-center text-[11px] font-medium"
-                                    :style="{
-                                        borderColor: 'var(--ds-border-strong)',
-                                        background: 'var(--ds-panel-bg)',
-                                        color: 'var(--ds-text-primary)',
-                                    }"
-                                    >{{ untranslated(b) ? b.label : label(b) }}</span
-                                >
-                            </div>
-                        </div>
-                    </section>
-
-                    <section
-                        data-frame="E03-text"
-                        role="group"
-                        :aria-label="t.preview_text_title"
-                        class="rounded-xl border p-4"
-                        :style="{
-                            borderColor: 'var(--ds-border)',
-                            background: 'var(--ds-panel-bg)',
-                        }"
-                    >
-                        <h2 class="text-sm font-semibold">{{ t.preview_text_title }}</h2>
-                        <p class="text-[11px]" :style="{ color: 'var(--ds-text-muted)' }">
-                            {{ t.preview_text_sub }}
-                        </p>
-                        <div
-                            class="mt-3 rounded-lg border p-3 text-xs leading-5"
-                            :style="{
-                                borderColor: 'var(--ds-border)',
-                                background: 'var(--ds-inset-bg)',
-                                color: 'var(--ds-text-primary)',
-                            }"
-                        >
-                            <p v-for="(l, i) in flatButtons" :key="`line-${i}`">
-                                {{ localeDigit(i + 1) }}. {{ l }}
-                            </p>
-                            <p class="mt-1" :style="{ color: 'var(--ds-text-secondary)' }">
-                                {{ t.preview_text_footer }}
-                            </p>
-                        </div>
-                        <p class="mt-2 text-[11px]" :style="{ color: 'var(--ds-text-faint)' }">
-                            {{ t.preview_text_note }}
-                        </p>
-                    </section>
-
+                <div class="min-w-0 space-y-4">
                     <!-- E05 — version history -->
                     <section
                         v-if="historyOpen || readonly"
                         data-frame="E05-history"
                         class="rounded-xl border p-4"
-                        :style="{
-                            borderColor: 'var(--ds-border)',
-                            background: 'var(--ds-panel-bg)',
-                        }"
+                        :style="pane"
                     >
                         <h2 class="text-sm font-semibold">{{ t.version_history }}</h2>
+                        <p
+                            v-if="!menu.versions.length"
+                            class="mt-2 text-xs"
+                            :style="{ color: 'var(--ds-text-secondary)' }"
+                        >
+                            {{ t.history_empty }}
+                        </p>
                         <ul class="mt-2 divide-y" :style="{ borderColor: 'var(--ds-border)' }">
                             <li
-                                v-for="v in versions"
+                                v-for="v in menu.versions"
                                 :key="v.version"
-                                class="flex items-center justify-between py-2 text-xs"
+                                :data-version="v.version"
+                                class="flex items-center justify-between gap-3 py-2 text-xs"
                             >
-                                <span class="font-medium"
-                                    >v{{ v.version }}
-                                    <span v-if="v.live" :style="{ color: 'var(--ds-text-muted)' }"
-                                        >· {{ t.live_now }}</span
-                                    ></span
-                                >
+                                <span class="min-w-0">
+                                    <span class="block break-words font-medium"
+                                        >v{{ v.version }}{{ v.live ? ` · ${t.live_now}` : ''
+                                        }}{{ v.note ? ` · ${v.note}` : '' }}</span
+                                    >
+                                    <span :style="{ color: 'var(--ds-text-secondary)' }"
+                                        >{{ v.by ? `${v.by} · ` : '' }}{{ when(v.at) }} ·
+                                        {{ fill(t.button_count, { count: v.buttons }) }}</span
+                                    >
+                                </span>
                                 <span
                                     v-if="v.live"
-                                    class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                                    class="flex-none rounded-full px-2 py-0.5 text-[10px] font-semibold"
                                     :style="{
                                         background: 'var(--ds-success-bg)',
                                         color: 'var(--ds-success-text)',
@@ -707,101 +785,107 @@ function moveRow(index: number, delta: number): void {
                                 <button
                                     v-else-if="!readonly"
                                     type="button"
-                                    class="min-h-[44px] rounded-lg border px-3 text-xs font-medium"
-                                    :style="{
-                                        borderColor: 'var(--ds-border-strong)',
-                                        color: 'var(--ds-text-secondary)',
-                                    }"
+                                    data-action="restore"
+                                    class="min-h-[44px] flex-none rounded-lg border px-3 text-xs font-medium"
+                                    :style="quiet"
+                                    @click="open(v)"
                                 >
                                     {{ t.restore }}
                                 </button>
                             </li>
                         </ul>
                         <p
-                            v-if="readonly"
+                            v-if="readonly && menu.versions.length > 1"
                             class="mt-2 text-[11px]"
-                            :style="{ color: 'var(--ds-text-faint)' }"
+                            :style="{ color: 'var(--ds-text-secondary)' }"
                         >
                             {{ t.readonly_versions_note }}
                         </p>
                     </section>
+
+                    <MenuPreviews :rows="rows" :language="lang" :lines="botLines" :t="t" />
                 </div>
             </div>
 
-            <!-- E05 — publish confirmation naming affected bots -->
-            <div
-                v-if="publishOpen"
-                data-frame="E05-publish"
-                role="dialog"
-                aria-modal="true"
-                :aria-label="t.publish_title"
-                class="fixed inset-0 z-40 flex items-center justify-center p-4"
-                style="background: rgba(0, 0, 0, 0.4)"
+            <!-- E05 — the confirmation names the bot it changes; a rollback is a publish too -->
+            <TelegramDialog
+                v-if="publishing || restoring"
+                :data-frame="publishing ? 'E05-publish' : 'E05-restore'"
+                :title="
+                    publishing
+                        ? (t.publish_title ?? '')
+                        : fill(t.restore_title, { version: restoring?.version ?? '' })
+                "
+                :cancel="t.keep_editing ?? ''"
+                :confirm="
+                    busy
+                        ? (t.working ?? '')
+                        : publishing
+                          ? (t.publish_confirm ?? '')
+                          : fill(t.restore_confirm, { version: restoring?.version ?? '' })
+                "
+                :action="publishing ? 'publish-confirm' : 'restore-confirm'"
+                :disabled="busy !== ''"
+                :problem="problem"
+                @confirm="publishing ? publish() : restore()"
+                @cancel="
+                    publishing = false;
+                    restoring = null;
+                "
             >
+                <p class="mt-1 text-xs" :style="{ color: 'var(--ds-text-secondary)' }">
+                    {{ t.publish_sub }}
+                </p>
                 <div
-                    class="w-full max-w-md rounded-xl border p-5"
-                    :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
+                    class="mt-3 rounded-lg border p-3 text-xs"
+                    :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-inset-bg)' }"
                 >
-                    <h2 class="text-base font-semibold">{{ t.publish_title }}</h2>
-                    <p class="mt-1 text-xs" :style="{ color: 'var(--ds-text-muted)' }">
-                        {{ t.publish_sub }}
-                    </p>
-                    <div
-                        class="mt-3 rounded-lg border p-3 text-xs"
-                        :style="{
-                            borderColor: 'var(--ds-border)',
-                            background: 'var(--ds-inset-bg)',
-                        }"
+                    <p class="font-medium">{{ t.publish_bots_title }}</p>
+                    <p
+                        data-testid="affected-bot"
+                        class="mt-1 text-[11px]"
+                        :style="{ color: 'var(--ds-text-secondary)' }"
                     >
-                        <p class="font-medium">{{ t.publish_bots_title }}</p>
-                        <p
-                            class="mt-1 font-mono text-[11px]"
-                            :style="{ color: 'var(--ds-text-secondary)' }"
-                        >
-                            @{{ bot.username }}
-                        </p>
-                    </div>
+                        <span class="font-mono">@{{ bot.username }}</span> ·
+                        {{ t[`mode_${bot.mode}`] }}
+                    </p>
+                </div>
+                <template v-if="publishing">
                     <p
                         v-if="missingAm > 0"
                         role="status"
                         class="mt-3 rounded-lg border px-3 py-2 text-xs"
-                        :style="{
-                            borderColor: 'var(--ds-warn-text)',
-                            background: 'var(--ds-warn-bg)',
-                            color: 'var(--ds-warn-text)',
-                        }"
+                        :style="warn"
                     >
-                        {{
-                            fill(t.publish_incomplete ?? '', {
-                                complete: amComplete,
-                                total: amTotal,
-                            })
-                        }}
+                        {{ fill(t.publish_incomplete, { complete: done.am, total: all.length }) }}
                     </p>
-                    <div class="mt-4 flex justify-end gap-2">
-                        <button
-                            type="button"
-                            class="min-h-[44px] rounded-lg px-4 text-sm"
-                            :style="{ color: 'var(--ds-text-secondary)' }"
-                            @click="publishOpen = false"
-                        >
-                            {{ t.keep_editing }}
-                        </button>
-                        <button
-                            type="button"
-                            data-action="publish-confirm"
-                            class="min-h-[44px] rounded-lg px-4 text-sm font-semibold"
-                            :style="{
-                                background: 'var(--ds-accent)',
-                                color: 'var(--ds-accent-contrast)',
-                            }"
-                            @click="publishOpen = false"
-                        >
-                            {{ t.publish_confirm }}
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
+                    <label class="mt-3 block text-xs font-medium" for="menu-note">{{
+                        t.note_label
+                    }}</label>
+                    <input
+                        id="menu-note"
+                        v-model="note"
+                        :maxlength="limits.note"
+                        aria-describedby="menu-note-help"
+                        class="mt-1 min-h-[44px] w-full rounded-lg border px-3 text-sm"
+                        :style="{
+                            borderColor: 'var(--ds-border-strong)',
+                            background: 'var(--ds-panel-bg)',
+                            color: 'var(--ds-text-primary)',
+                        }"
+                    />
+                    <p
+                        id="menu-note-help"
+                        class="mt-1 text-xs"
+                        :style="{ color: 'var(--ds-text-secondary)' }"
+                    >
+                        {{ t.note_help }}
+                    </p>
+                </template>
+                <p v-else-if="menu.has_draft || unsaved" class="mt-3 text-xs">
+                    {{ t.restore_keeps_draft }}
+                </p>
+            </TelegramDialog>
+        </template>
+    </TelegramScreen>
 </template>

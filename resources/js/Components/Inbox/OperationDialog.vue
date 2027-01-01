@@ -4,11 +4,9 @@
 // weights: the verb on the primary (never OK/Confirm), the consequence in
 // nouns BEFORE the action, inline refusals in place, 375 full-screen.
 //
-// Escalate paths: supervisor review and a NAMED person (the assignees
-// directory — the same read the A-palette uses). The DEPARTMENT path is a
-// DEFERRED seam: departments are opaque ids until Doc 11's structures land
-// (TransferTicket's own recorded posture), so no target directory exists
-// to draw — deferred, not invented.
+// Escalate paths (Doc 06 FR-23): supervisor review, a department, a named
+// person — the drawn three, their names from the escalation's own door (a
+// person who may escalate need not be one who may assign).
 import { computed, ref, watch } from 'vue';
 
 const props = defineProps<{
@@ -25,12 +23,16 @@ const emit = defineEmits<{
 }>();
 
 const reason = ref('');
-const path = ref<'supervisor_review' | 'named'>('supervisor_review');
+const path = ref<'supervisor_review' | 'department' | 'named'>('supervisor_review');
 const targetId = ref('');
 const blockConversation = ref(false);
 const busy = ref(false);
 const refusal = ref('');
-const directory = ref<{ id: string; name: string }[]>([]);
+type Target = { id: string; name: string };
+const directory = ref<{ departments: Target[]; people: Target[] }>({ departments: [], people: [] });
+const targets = computed(() =>
+    path.value === 'department' ? directory.value.departments : directory.value.people,
+);
 
 watch(
     () => [props.open, props.kind] as const,
@@ -41,23 +43,21 @@ watch(
         targetId.value = '';
         blockConversation.value = false;
         refusal.value = '';
-        if (props.kind === 'escalate' && directory.value.length === 0) {
-            const response = await fetch('/inbox/assignees', {
+        if (props.kind === 'escalate' && directory.value.people.length === 0) {
+            const response = await fetch(`/inbox/t/${props.ticketId}/escalation-targets`, {
                 headers: { Accept: 'application/json' },
             }).catch(() => null);
-            if (response?.ok) {
-                const body = (await response.json()) as { assignees: { id: string; name: string }[] };
-                directory.value = body.assignees ?? [];
-            }
+            if (response?.ok) directory.value = (await response.json()) as typeof directory.value;
         }
     },
     { immediate: true },
 );
+watch(path, () => (targetId.value = ''));
 
 const confirmBlocked = computed(
     () =>
         reason.value.trim().length < 10 ||
-        (props.kind === 'escalate' && path.value === 'named' && targetId.value === ''),
+        (props.kind === 'escalate' && path.value !== 'supervisor_review' && targetId.value === ''),
 );
 
 async function execute(): Promise<void> {
@@ -68,7 +68,7 @@ async function execute(): Promise<void> {
         props.kind === 'escalate'
             ? {
                   path: path.value,
-                  target_id: path.value === 'named' ? targetId.value : null,
+                  target_id: path.value === 'supervisor_review' ? null : targetId.value,
                   reason: reason.value.trim(),
               }
             : { reason: reason.value.trim(), block_conversation: blockConversation.value };
@@ -122,16 +122,26 @@ async function execute(): Promise<void> {
                 <fieldset class="mt-3">
                     <legend class="text-xs font-medium">{{ t.escalate_path_label }}</legend>
                     <label class="mt-1.5 flex items-center gap-2 text-sm">
-                        <input v-model="path" type="radio" value="supervisor_review" data-testid="path-supervisor" />
+                        <input
+                            v-model="path"
+                            type="radio"
+                            value="supervisor_review"
+                            data-testid="path-supervisor"
+                        />
                         {{ t.path_supervisor }}
+                    </label>
+                    <label class="mt-1 flex items-center gap-2 text-sm">
+                        <input v-model="path" type="radio" value="department" data-testid="path-department" />
+                        {{ t.path_department }}
                     </label>
                     <label class="mt-1 flex items-center gap-2 text-sm">
                         <input v-model="path" type="radio" value="named" data-testid="path-named" />
                         {{ t.path_named }}
                     </label>
                     <select
-                        v-if="path === 'named'"
+                        v-if="path !== 'supervisor_review'"
                         v-model="targetId"
+                        :aria-label="path === 'department' ? t.pick_department : t.pick_target"
                         data-testid="escalate-target"
                         class="mt-1.5 w-full rounded-md border px-2 py-1.5 text-sm"
                         :style="{
@@ -139,14 +149,19 @@ async function execute(): Promise<void> {
                             background: 'var(--ds-panel-soft)',
                         }"
                     >
-                        <option value="" disabled>{{ t.pick_target }}</option>
-                        <option v-for="person in directory" :key="person.id" :value="person.id">
-                            {{ person.name }}
+                        <option value="" disabled>
+                            {{ path === 'department' ? t.pick_department : t.pick_target }}
+                        </option>
+                        <option v-for="target in targets" :key="target.id" :value="target.id">
+                            {{ target.name }}
                         </option>
                     </select>
-                    <!-- Doc 11 seam: the department path awaits a directory. -->
-                    <p class="mt-1.5 text-[11px]" :style="{ color: 'var(--ds-text-faint)' }">
-                        {{ t.path_department_deferred }}
+                    <p
+                        v-if="path === 'department'"
+                        class="mt-1.5 text-[11px]"
+                        :style="{ color: 'var(--ds-text-faint)' }"
+                    >
+                        {{ t.path_department_hint }}
                     </p>
                 </fieldset>
                 <p class="mt-2 text-[11px]" :style="{ color: 'var(--ds-text-faint)' }">
@@ -220,7 +235,8 @@ async function execute(): Promise<void> {
                     data-testid="operation-confirm"
                     class="min-h-[44px] rounded-md px-3 text-xs font-semibold"
                     :style="{
-                        background: kind === 'spam' ? 'var(--ds-danger-strong)' : 'var(--ds-text-ink)',
+                        background:
+                            kind === 'spam' ? 'var(--ds-danger-strong)' : 'var(--ds-text-ink)',
                         color: 'var(--ds-page-bg)',
                         opacity: confirmBlocked || busy ? 0.4 : 1,
                     }"

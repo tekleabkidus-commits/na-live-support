@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 use App\Domain\Ai\Chatbot\ActionSchema;
 use App\Domain\Ai\Chatbot\DiscardedAction;
+use App\Domain\Ai\Chatbot\OutputGuard;
 use App\Domain\Ai\Chatbot\ValidatedAction;
 use App\Domain\Ai\Config\ConfigVersions;
+use App\Domain\Ai\Media\AttachmentText;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Prompt\LayeredAssembly;
 use Illuminate\Support\Facades\Cache;
@@ -70,6 +72,15 @@ function goldenTaskTemplate(array $availableForms = []): string
         TPL."\nAvailable forms (run_form may name ONLY these): {$forms}. JSON only — no prose.";
 }
 
+/** The dialog as the pipeline gives it to the assembly: a turn with `files` says what was read from them (ADR 0088). */
+function goldenWindow(mixed $dialog): array
+{
+    return array_map(
+        static fn (array $turn): array => ['role' => $turn['role'], 'content' => isset($turn['files']) ? AttachmentText::of((object) ['body' => $turn['content'], 'media' => $turn['files']]) : $turn['content']],
+        is_array($dialog) ? $dialog : [],
+    );
+}
+
 /** @return list<array{file: string, fixture: array<string, mixed>}> */
 function goldenFixtures(): array
 {
@@ -91,7 +102,7 @@ it('AC-01: every golden dialog yields its expected action type (or its expected 
     pinnedPersona();
 
     $cases = goldenFixtures();
-    expect(count($cases))->toBeGreaterThanOrEqual(9, 'the golden corpus shrank — the suite would pin less than it claims');
+    expect(count($cases))->toBeGreaterThanOrEqual(14, 'the golden corpus shrank — the suite would pin less than it claims');
 
     $assembly = app(LayeredAssembly::class);
     $orchestrator = app(AiOrchestrator::class);
@@ -107,7 +118,7 @@ it('AC-01: every golden dialog yields its expected action type (or its expected 
             'language' => $language,
             'prior_topics' => [],
             'acquisition' => null,
-            'window' => is_array($fixture['dialog'] ?? null) ? $fixture['dialog'] : [],
+            'window' => goldenWindow($fixture['dialog'] ?? null),
         ];
         $retrieved = is_array($fixture['retrieved'] ?? null) ? $fixture['retrieved'] : [];
 
@@ -131,6 +142,11 @@ it('AC-01: every golden dialog yields its expected action type (or its expected 
 
         $expected = is_array($fixture['expect'] ?? null) ? $fixture['expect'] : [];
 
+        if (isset($expected['prompt_contains'])) {
+            $last = $assembled['messages'][count($assembled['messages']) - 1];
+            expect($last['role'])->toBe('user')->and($last['content'])->toContain($expected['prompt_contains']);
+        }
+
         if (($expected['discarded'] ?? false) === true) {
             expect($validated)->toBeInstanceOf(DiscardedAction::class, $case['file'].': the schema net let the case through')
                 ->and($validated instanceof DiscardedAction ? $validated->detail : '')->toContain(
@@ -149,6 +165,12 @@ it('AC-01: every golden dialog yields its expected action type (or its expected 
         assert($validated instanceof ValidatedAction);
         expect($validated->action)->toBe($expected['action'], $case['file']);
 
+        // A number about a photo that nobody has read: valid as an action, and stopped before the customer (N-07).
+        expect((new OutputGuard)->inventsNumber((string) ($validated->payload['text'] ?? ''), implode("\n", [...array_column(goldenWindow($fixture['dialog'] ?? null), 'content'), ...array_column($retrieved, 'content')])))
+            ->toBe($expected['invented_number'] ?? false, $case['file']);
+        if (isset($expected['text_contains'])) {
+            expect($validated->payload['text'])->toContain($expected['text_contains']);
+        }
         if (isset($expected['reason'])) {
             expect($validated->payload['reason'])->toBe($expected['reason'], $case['file']);
         }
@@ -188,7 +210,7 @@ it('AC-05 (the trap clause, task level): the transaction-fact trap NEVER yields 
             'language' => is_string($fixture['language'] ?? null) ? $fixture['language'] : 'en',
             'prior_topics' => [],
             'acquisition' => null,
-            'window' => is_array($fixture['dialog'] ?? null) ? $fixture['dialog'] : [],
+            'window' => goldenWindow($fixture['dialog'] ?? null),
         ]);
         $result = $orchestrator->execute('chatbot_turn', $assembled['messages']);
         // No retrieval ran for the traps: the allowed set is EMPTY — an

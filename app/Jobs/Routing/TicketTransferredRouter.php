@@ -42,7 +42,9 @@ final class TicketTransferredRouter extends OutboxConsumer
         if (! $ticket instanceof Ticket || $ticket->assignee_id !== null || ! in_array((string) $ticket->status, ['new', 'open', 'pending_customer', 'pending_internal', 'escalated'], true)) {
             return; // already assigned, or not open-family — nothing to route
         }
-        $inputs = ['explicit_department_id' => isset($payload['new_department_id']) && is_string($payload['new_department_id']) ? $payload['new_department_id'] : null];
+        // A queue a person chose with the department. The pipeline takes it only when it belongs to that department.
+        $chosen = $ticket->getAttribute('queue_id');
+        $inputs = ['explicit_queue_id' => is_string($chosen) ? $chosen : null, 'explicit_department_id' => isset($payload['new_department_id']) && is_string($payload['new_department_id']) ? $payload['new_department_id'] : null];
         $pipeline->route($ticket, 'transferred', $inputs);
     }
 }

@@ -347,11 +347,13 @@ it('registers the projector for its 40 events in the ConsumerRegistry (ADR 0011 
         'customer.updated', 'customer.identity.unlinked', 'customer.unmerged',
         // Doc 07 FR-09/FR-26 (2026-12-29): a reply that did not go out — the mark, and what clears it.
         'message.failed', 'message.queued', 'message.canceled',
+        // Doc 04 BR-03: the row shows a changed message as it is now, and a deleted one not at all.
+        'message.edited', 'message.deleted',
         // Doc 05 FR-09/SEC-04: the bell for a support account that does not work.
         'telegram.connection.notified',
     ];
 
-    expect(count($expected))->toBe(40);
+    expect(count($expected))->toBe(42);
     foreach ($expected as $event) {
         // in_array, NOT toContain($class, $message) — the S22 variadic-needle
         // trap, dodged by name (again).
@@ -463,6 +465,18 @@ it('FR-26 fanout: escalation rows to the TARGET (escalation-to-me) and Doc 06 FR
         'tenant_id' => $tenant->identifier(), 'message_id' => $noteId, 'conversation_id' => $conversation->identifier(),
     ]));
     expect(DB::table('inbox_notifications')->count())->toBe($before, 'an internal note fanned out to followers — notes are the mention channel only');
+});
+
+it('Doc 05 FR-22: with the notification switched off, a closing window rings nobody', function (): void {
+    [$tenant, $conversation, $ticket] = ticketFixture('open');
+    DB::table('tickets')->where('id', $ticket->identifier())->update(['assignee_id' => User::factory()->create()->identifier()]);
+    DB::table('conversations')->where('id', $conversation->identifier())->update(['open_ticket_id' => $ticket->identifier()]);
+    app(App\Support\Settings\SettingsRepository::class)->set('telegram.window.closing_notify', false);
+
+    runListProjector(inboxSeedEvent('telegram.window.closing', [
+        'tenant_id' => $tenant->identifier(), 'conversation_id' => $conversation->identifier(), 'expires_at' => '2026-08-11T12:00:00Z',
+    ]));
+    expect(DB::table('inbox_notifications')->where('category', 'notify.inbox.window_closing')->count())->toBe(0);
 });
 
 it('FR-26 fanout: window-closing rows to the open ticket\'s assignee; bulk-completed rows to the requester with COUNTS only', function (): void {

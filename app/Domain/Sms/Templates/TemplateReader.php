@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Sms\Templates;
 
 use App\Domain\Sms\Catalog\TemplateEvents;
+use App\Domain\Translations\Languages;
 use App\Models\SmsTemplate;
 use App\Models\SmsTemplateVersion;
 use App\Support\Settings\SettingsRepository;
@@ -20,8 +21,6 @@ use App\Support\Settings\SettingsRepository;
 final class TemplateReader
 {
     /** The launch languages (C-08: en + am at launch); the tenant default joins the set. */
-    public const LANGUAGES = ['en', 'am'];
-
     public function __construct(private readonly SettingsRepository $settings) {}
 
     /**
@@ -127,13 +126,7 @@ final class TemplateReader
     /** @return list<string> */
     public function languages(): array
     {
-        $default = $this->settings->get('tenant.default_language');
-        $languages = self::LANGUAGES;
-        if (is_string($default) && $default !== '' && ! in_array($default, $languages, true)) {
-            $languages[] = $default;
-        }
-
-        return $languages;
+        return app(Languages::class)->forCustomers(); // Doc 16 FR-07: an SMS goes to a customer
     }
 
     /**

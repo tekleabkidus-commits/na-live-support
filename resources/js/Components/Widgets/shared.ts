@@ -49,6 +49,7 @@ export interface WidgetConfig {
     behavior: {
         hours_source: string;
         file_upload: boolean;
+        voice: boolean;
         sound: boolean | null;
         csat: boolean;
         proactive: ProactiveRule[];
@@ -73,7 +74,7 @@ function xsrf(): string {
     return decodeURIComponent(document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? '');
 }
 export async function door(
-    method: 'GET' | 'POST' | 'PUT' | 'PATCH',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     url: string,
     body?: unknown,
 ): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {

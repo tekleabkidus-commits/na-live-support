@@ -15,6 +15,8 @@ export interface Message {
         bytes: number | null;
         scan: string | null;
         url: string | null;
+        name?: string | null; // a file that staff sent keeps its name
+        duration_seconds?: number | null;
     }>;
     delivery_state: string | null;
     external_message_id: string | null;
@@ -23,6 +25,13 @@ export interface Message {
     /** client-side only: the visitor's own pending sends */
     local?: DeliveryState;
     client_id?: string;
+}
+
+/** A file that the intake took (`POST media`), as it goes along with a message. */
+export interface SentMedia {
+    reference: string;
+    mime: string;
+    duration_seconds?: number; // a voice note's length
 }
 
 export interface MessagesPage {
@@ -65,7 +74,8 @@ export interface ConfigEnvelope {
             theme: 'light' | 'dark' | 'auto';
             font: string;
             launcher_icon: string;
-            brand: { accent: string } | null;
+            /** accent_dark: the shade of the same color that reads on the dark chat (an older server sends none). */
+            brand: { accent: string; accent_dark?: string } | null;
         };
         content: {
             welcome: Record<string, string>;
@@ -106,6 +116,9 @@ export interface ConfigEnvelope {
     hours: { open: boolean; opens_at: string | null; timezone: string };
     language: string;
     languages: string[];
+    language_names?: Record<string, string>;
+    /** Doc 16 FR-01: the company's footer links, in this language. */
+    links?: { label: string; url: string }[];
     strings: Record<string, unknown>;
     settings: {
         agent_identity: string;

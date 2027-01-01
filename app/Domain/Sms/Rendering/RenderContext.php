@@ -26,8 +26,9 @@ final readonly class RenderContext
         public array $samples = [],
     ) {}
 
-    public static function samples(string $language): self
+    /** The editor's samples; the link is never one of them, because this text reaches a real phone. */
+    public static function samples(string $language, ?LinkTarget $link = null): self
     {
-        return new self(language: $language, samples: \App\Domain\Sms\Templates\TemplatePublisher::SAMPLE_VALUES);
+        return new self(language: $language, link: $link, samples: array_diff_key(\App\Domain\Sms\Templates\TemplatePublisher::SAMPLE_VALUES, ['link' => true]));
     }
 }

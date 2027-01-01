@@ -5,11 +5,10 @@ declare(strict_types=1);
 namespace App\Domain\Sms\Rendering;
 
 use App\Domain\Macros\VariableResolver;
+use App\Domain\Settings\CompanyName;
 use App\Domain\Sms\Templates\TemplatePublisher;
 use App\Models\SmsTemplate;
 use App\Models\SmsTemplateVersion;
-use App\Support\Tenancy\TenantContext;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Doc 14 FR-06 — the server-side resolver. It shares Doc 12's macro engine's
@@ -31,7 +30,7 @@ final class TemplateRenderer
     public function __construct(
         private readonly VariableResolver $variables,
         private readonly LinkResolver $links,
-        private readonly TenantContext $context,
+        private readonly CompanyName $company,
     ) {}
 
     public function render(SmsTemplateVersion $version, SmsTemplate $template, RenderContext $context): RenderResult
@@ -85,7 +84,7 @@ final class TemplateRenderer
             $values[$name] = match ($name) {
                 'brand.name' => $this->brandName($context),
                 'code' => $context->samples['code'] ?? $context->code,
-                'link' => $context->samples['link'] ?? $this->links->resolve($context->link),
+                'link' => $this->links->resolve($context->link),
                 default => $context->samples[$name] ?? null,
             };
         }
@@ -110,8 +109,8 @@ final class TemplateRenderer
         if (isset($context->samples['brand.name'])) {
             return $context->samples['brand.name'];
         }
-        $name = DB::table('tenants')->where('id', $this->context->tenantId())->value('name');
+        $name = $this->company->now();
 
-        return is_string($name) && $name !== '' ? $name : null;
+        return $name !== '' ? $name : null;
     }
 }

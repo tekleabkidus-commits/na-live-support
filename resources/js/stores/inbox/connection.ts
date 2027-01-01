@@ -4,6 +4,7 @@
 // the inbox never lies about state — one source, visibly reconciled).
 import { defineStore } from 'pinia';
 import type { LeftTexts } from '../../lib/leftTexts';
+import type { InsertedMacro, MacroOutcome } from '../../lib/macros';
 import type { SyncedState } from '../../lib/offline';
 import type { QueuedSend } from '../../lib/sendQueue';
 import type { SendSeries } from '../../lib/sendSeries';
@@ -141,6 +142,10 @@ export const useInboxConnection = defineStore('inbox-connection', {
         preservedText: {} as Record<string, string>,
         // Texts an agent left behind that the server does not hold (lib/leftTexts.ts).
         leftTexts: {} as Record<string, LeftTexts>,
+        // Doc 12 FR-14: the macros in the reply of a chat that do more than write, and what those of
+        // the last reply did not do. This tab's memory only: what is not shown is not done.
+        insertedMacros: {} as Record<string, InsertedMacro[]>,
+        macroOutcomes: {} as Record<string, MacroOutcome[]>,
     }),
     getters: {
         readOnly: (state): boolean => state.state !== 'online',
@@ -210,6 +215,12 @@ export const useInboxConnection = defineStore('inbox-connection', {
                 this.refusedTransitions[conversationId] ?? [],
                 refused,
             );
+        },
+        /** EC-09: what went as announced needs no words; the rest is said beside the reply box. */
+        macrosDone(conversationId: string, outcomes: MacroOutcome[] | undefined): void {
+            const open = (outcomes ?? []).filter((one) => one.outcome !== 'applied');
+            if (open.length > 0) this.macroOutcomes[conversationId] = open;
+            else delete this.macroOutcomes[conversationId];
         },
     },
 });

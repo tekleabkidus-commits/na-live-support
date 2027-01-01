@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace App\Domain\Conversations\Outbound;
 
+use App\Domain\Conversations\Adapters\AdapterError;
 use App\Domain\Conversations\Adapters\AdapterRegistry;
 use App\Domain\Conversations\Adapters\ChannelContext;
-use App\Domain\Conversations\Adapters\DeliverablePayload;
+use App\Domain\Conversations\Adapters\DeliveryFailureReason;
 use App\Domain\Conversations\Adapters\OutboundMessage;
+use App\Domain\Conversations\Adapters\SendResult;
 use App\Domain\Conversations\Adapters\SendState;
 use App\Domain\Conversations\Storage\MessageRepository;
 use App\Domain\Customers\Blocking\CustomerSendGuard;
+use App\Domain\Foundation\Tenancy\OutboundGate;
+use App\Domain\Modules\ModuleGate;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Support\Audit\AuditActor;
@@ -48,16 +52,20 @@ use Illuminate\Support\Facades\DB;
  *    time first, Doc 05 FR-18), or failed_final
  *    (non-retryable class, or all five retries used).
  *
+ * A reply with a file can need most of a minute, and the other customers of the company must not wait for it (NFR-02). With a
+ * FileSends the row goes to `sending` here, in its turn, and the upload runs beside this loop: see finishSend(). `sending`
+ * holds the lane, so the order inside the chat is the same.
+ *
  * `$now` is always a parameter (§8 no-clock rule) — the lanes:work loop passes
  * wall time; every test passes a derived instant.
- *
- * Step-4 scope: text payloads. Outbound MEDIA payloads arrive with step 5's
- * media chain (OutboundMedia exists; nothing composes it yet).
  */
 final class LaneWorker
 {
     /** FR-15: a blocked lane head holds the lane at most this long. */
     public const HEAD_BLOCK_CAP_SECONDS = 600;
+
+    /** A handed-over send that has not begun by then is not begun: with the upload's own limit it ends long before it counts as stuck. */
+    private const START_WITHIN_SECONDS = 30;
 
     /** In delivery_error: this reply held its lane for the whole cap once, and that was announced. */
     private const SKIPPED_AT = 'lane_skipped_at';
@@ -82,6 +90,8 @@ final class LaneWorker
         private readonly ChannelHealthTracker $health,
         private readonly CustomerSendGuard $customerGuard,
         private readonly LaneRepair $repair,
+        private readonly OutboundGate $gate,
+        private readonly ModuleGate $modules,
     ) {}
 
     /**
@@ -93,23 +103,34 @@ final class LaneWorker
      *                                                  before the next chat
      * @param  (Closure(): CarbonImmutable)|null  $clock  the time of an answer: a round can take long, and a wait
      *                                                    counts from the answer. Without it `$now` is that time.
+     * @param  FileSends|null  $files  who sends the replies with a file. Without it they go out here, one after the other
      */
-    public function processOnce(CarbonImmutable $now, ?Closure $beforeEachLane = null, ?Closure $clock = null): int
+    public function processOnce(CarbonImmutable $now, ?Closure $beforeEachLane = null, ?Closure $clock = null, ?FileSends $files = null): int
     {
         $attempts = 0;
+
+        // B6-S16: "Hold all sends". Every reply stays in its lane, in order, and goes when the hold ends.
+        if ($this->modules->sendsHeld()) {
+            return 0;
+        }
 
         foreach ($this->lanes->activeLanes() as $conversationId) {
             if ($beforeEachLane !== null && ! $beforeEachLane()) {
                 break;
             }
-            $attempts += $this->processLane($conversationId, $now, $clock ?? static fn (): CarbonImmutable => $now) ? 1 : 0;
+            // Doc 01 FR-05: the company was suspended meanwhile. Its replies stay in their lanes, in order,
+            // and go when it is active again. Asked before each chat, because one round can take long.
+            if (! $this->gate->isOpen()) {
+                break;
+            }
+            $attempts += $this->processLane($conversationId, $now, $clock ?? static fn (): CarbonImmutable => $now, $files) ? 1 : 0;
         }
 
         return $attempts;
     }
 
     /** @param Closure(): CarbonImmutable $clock */
-    private function processLane(string $conversationId, CarbonImmutable $now, Closure $clock): bool
+    private function processLane(string $conversationId, CarbonImmutable $now, Closure $clock, ?FileSends $files): bool
     {
         $before = null; // the time of the next try, when it is tried before that
         $headId = $this->lanes->peekHead($conversationId);
@@ -168,6 +189,11 @@ final class LaneWorker
             return false;
         }
 
+        // Doc 16 FR-12: the channel's module is off. What was written before that waits in its lane.
+        if (! $this->modules->channelOn((string) $conversation->channel)) {
+            return false;
+        }
+
         $older = $this->repair->olderOneThatWaits($message, $now);
 
         if ($older instanceof Message) {
@@ -189,8 +215,6 @@ final class LaneWorker
             $message = $earlier;
             $state = (string) $earlier->delivery_state;
         }
-
-        $isHead = $message->identifier() === $headId;
 
         if ($state === 'sending') {
             return false; // the earlier part: the same as for the head above
@@ -214,12 +238,46 @@ final class LaneWorker
             }
         }
 
+        $beside = $message->media === [] ? null : $files;
+
+        if ($beside !== null && ! $beside->free()) {
+            return false; // as many files as may go at once are on their way: not this cycle
+        }
+
         // FR-16: over-limit waits in queued — not this cycle, nothing changes.
         if (! $this->rateGate->allowSend($conversation->channel, $conversation->channel_ref_id, $now)) {
             return false;
         }
 
-        $this->attemptSend($conversation, $message, $now, $isHead, $before, $clock);
+        // Before the row says "sending": when this read fails, the channel was not asked.
+        $recoveries = $this->recoveriesOf($conversation);
+        $priorError = $message->delivery_error ?? [];
+        $this->machine->transition($message, DeliveryState::Sending, $priorError === [] ? null : $priorError);
+
+        if ($beside === null || ! $beside->start($message, $now, $before)) {
+            $this->deliver($conversation, $message, $now, $before, $clock, $recoveries);
+        }
+
+        return true;
+    }
+
+    /**
+     * The second half of a send that processOnce() gave to a FileSends: the row says `sending`, and this process alone asks
+     * the channel. A row that is older was left behind by somebody; SendingReconciler decides it, and nothing goes out here.
+     *
+     * @param  CarbonImmutable|null  $before  the time of the next try, when it is tried before that (FS-01)
+     */
+    public function finishSend(string $messageId, CarbonImmutable $now, ?CarbonImmutable $before): bool
+    {
+        $message = Message::query()->whereKey($messageId)->where('delivery_state', DeliveryState::Sending->value)
+            ->where('updated_at', '>', DB::raw("clock_timestamp() - interval '".self::START_WITHIN_SECONDS." seconds'"))->first();
+        $conversation = $message === null ? null : Conversation::query()->find($message->conversation_id);
+
+        if ($message === null || $conversation === null) {
+            return false;
+        }
+
+        $this->deliver($conversation, $message, $now, $before, static fn (): CarbonImmutable => CarbonImmutable::now('UTC'), $this->recoveriesOf($conversation));
 
         return true;
     }
@@ -238,27 +296,31 @@ final class LaneWorker
     {
         $seen = $error[self::RECOVERIES_SEEN] ?? null;
 
-        return is_int($seen) && ! isset($error[self::WOKEN_AT]) && $this->health->recoveries($conversation->channel, $conversation->channel_ref_id) > $seen;
+        return is_int($seen) && ! isset($error[self::WOKEN_AT]) && $this->recoveriesOf($conversation) > $seen;
+    }
+
+    /** How often the channel came back. Read before a send: when it comes back while this one is failing, that is news. */
+    private function recoveriesOf(Conversation $conversation): int
+    {
+        return $this->health->recoveries($conversation->channel, $conversation->channel_ref_id);
     }
 
     /** @param Closure(): CarbonImmutable $clock */
-    private function attemptSend(Conversation $conversation, Message $message, CarbonImmutable $now, bool $isHead, ?CarbonImmutable $before, Closure $clock): void
+    private function deliver(Conversation $conversation, Message $message, CarbonImmutable $now, ?CarbonImmutable $before, Closure $clock, int $recoveries): void
     {
         $priorError = $message->delivery_error ?? [];
-        // Read before the send: when the channel comes back while this one is failing, that is news.
-        // And before the row says "sending": when this read fails, the channel was not asked.
-        $recoveries = $this->health->recoveries($conversation->channel, $conversation->channel_ref_id);
-
-        $this->machine->transition($message, DeliveryState::Sending, $priorError === [] ? null : $priorError);
-
         $adapter = $this->registry->adapter($conversation->channel);
 
-        $result = $adapter->send(new OutboundMessage(
-            externalChatId: $conversation->external_chat_id,
-            payload: DeliverablePayload::text((string) $message->body),
-            channelMeta: ChannelContext::for($conversation, $now),
-            idempotencyKey: $message->client_idempotency_key,
-        ));
+        $payload = MessagePayload::of($message);
+
+        $result = $payload === null
+            ? SendResult::failed(new AdapterError(DeliveryFailureReason::InvalidContent))
+            : $adapter->send(new OutboundMessage(
+                externalChatId: $conversation->external_chat_id,
+                payload: $payload,
+                channelMeta: ChannelContext::for($conversation, $now),
+                idempotencyKey: $message->client_idempotency_key,
+            ));
 
         $answeredAt = $clock();
 
@@ -268,7 +330,7 @@ final class LaneWorker
             }
 
             $this->machine->transition($message, DeliveryState::Sent);
-            $this->takeOutIf($isHead, $conversation->identifier(), $message);
+            $this->takeOutIfHead($conversation->identifier(), $message);
 
             // FS-01: first success after a down transition announces recovery.
             $this->health->observeSuccess($conversation->channel, $conversation->channel_ref_id);
@@ -296,8 +358,8 @@ final class LaneWorker
                 'reason' => $reason,
                 'attempts' => $attempts,
                 'failed_at' => $now->toIso8601String(),
-            ] + $kept, $reason);
-            $this->takeOutIf($isHead, $conversation->identifier(), $message);
+            ] + ($error?->foreseen === true ? ['foreseen' => true] : []) + $kept, $reason);
+            $this->takeOutIfHead($conversation->identifier(), $message);
 
             return;
         }
@@ -381,9 +443,9 @@ final class LaneWorker
     }
 
     /** The lane entry goes only when it is the row that was just decided. */
-    private function takeOutIf(bool $isHead, string $conversationId, Message $message): void
+    private function takeOutIfHead(string $conversationId, Message $message): void
     {
-        if ($isHead) {
+        if ($this->lanes->peekHead($conversationId) === $message->identifier()) {
             $this->lanes->remove($conversationId, $message->identifier());
         }
     }

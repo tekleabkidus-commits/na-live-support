@@ -30,7 +30,8 @@ abstract class MediaHookConsumer extends OutboxConsumer
         }
 
         $message = Message::query()->find($payload['message_id']);
-        if ($message === null) {
+        // Only what a customer sent and did not take back; a blocked customer's message goes nowhere (Doc 04 FR-11).
+        if ($message === null || $message->author_type !== 'customer' || $message->quarantined || $message->deleted_at !== null) {
             return null;
         }
 
@@ -47,16 +48,8 @@ abstract class MediaHookConsumer extends OutboxConsumer
             return null;
         }
 
-        /** @var array<string, mixed> $stringKeyed */
-        $stringKeyed = [];
-        foreach ($item as $key => $value) {
-            if (is_string($key)) {
-                $stringKeyed[$key] = $value;
-            }
-        }
-        $stringKeyed['storage_key'] = $payload['storage_key'] ?? null;
-
-        return [$message, $index, $stringKeyed];
+        /** @var array<string, mixed> $item */
+        return [$message, $index, $item];
     }
 
     protected function queueFamily(): string

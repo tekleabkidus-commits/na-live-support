@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Jobs\Ai;
 
+use App\Domain\Ai\Media\ReadingWait;
 use App\Domain\Ai\Pipeline\InboundClassification;
 use App\Domain\Ai\Pipeline\TicketlessSweep;
 use App\Domain\Ai\Rg\RgLanding;
 use App\Domain\Conversations\Inbound\CustomerBurst;
 use App\Domain\Conversations\Inbound\MessageTurnLock;
+use App\Domain\Conversations\Inbound\SelfService;
 use App\Jobs\OutboxConsumer;
 use Illuminate\Support\Facades\DB;
 
@@ -33,6 +35,8 @@ use Illuminate\Support\Facades\DB;
 final class ClassifyInboundMessage extends OutboxConsumer
 {
     private const BUSY_RETRY_SECONDS = 10;
+
+    private const LOOK_FOR_READING_SECONDS = 5;
 
     /**
      * Set by TicketlessSweep only: this copy is a second try for a message that had no
@@ -62,9 +66,31 @@ final class ClassifyInboundMessage extends OutboxConsumer
             return;
         }
 
+        // The channel's self-service answers this message. Only the customer's own words are read
+        // on, for gambling harm (FR-13); InboundClassification carries out no other route for them.
+        $mark = SelfService::markOf($messageId);
+        if ($mark !== null) {
+            if ($this->onlyIfStillWaiting && ($mark['done'] ?? false) !== true) {
+                app(SelfService::class)->answer($messageId);
+            }
+            if (($mark['words'] ?? false) !== true) {
+                return;
+            }
+        }
+
+        // FR-05 comes before FR-06: a receipt or a voice message is read first. A new copy, because a wait is not a
+        // failed try; it finds the decision that is there already, or makes it (C-09).
+        if ($this->job !== null && app(ReadingWait::class)->isOn($messageId)) {
+            $next = new self($this->eventId);
+            $next->onlyIfStillWaiting = $this->onlyIfStillWaiting;
+            dispatch($next->delay(self::LOOK_FOR_READING_SECONDS));
+
+            return;
+        }
+
         // One worker at a time per message: "is it decided?" and "decide it" are one step.
         $unfinished = null;
-        $ran = MessageTurnLock::run($messageId, function () use ($classification, $messageId, &$unfinished): void {
+        $ran = MessageTurnLock::run($messageId, function () use ($classification, $messageId, $mark, &$unfinished): void {
             // C-09: a redelivered event whose message already produced a
             // classification decision changes nothing. A rule's refresh row (P-CLS)
             // is not that decision: it executed no route, so it answered nobody.
@@ -86,7 +112,7 @@ final class ClassifyInboundMessage extends OutboxConsumer
                 return;
             }
 
-            if (! $this->onlyIfStillWaiting || TicketlessSweep::stillWaits($messageId)) {
+            if (! $this->onlyIfStillWaiting || $mark !== null || TicketlessSweep::stillWaits($messageId)) {
                 $classification->classify($messageId);
             }
         });
