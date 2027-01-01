@@ -7,7 +7,7 @@ namespace App\Http\Controllers\Inbox;
 use App\Domain\Conversations\Revisions\HistoryReader;
 use App\Domain\Customers\Profile\CustomerNames;
 use App\Domain\Inbox\ReadModels\ListReadModel;
-use App\Domain\Tickets\Placement\PlaceVisibility;
+use App\Domain\Inbox\ReadModels\TicketPlaces;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -42,7 +42,7 @@ final class ThreadController extends Controller
     public function __construct(
         private readonly ScopeSets $scopes,
         private readonly HistoryReader $history,
-        private readonly PlaceVisibility $places,
+        private readonly TicketPlaces $places,
     ) {}
 
     public function show(Request $request, string $conversationId): JsonResponse
@@ -113,7 +113,7 @@ final class ThreadController extends Controller
         // FULL property set rides the same read the boundary markers use.
         // Reads only; the literal status KEY never appears as an assignment
         // in this file (the ticket-status-writer gate's design constraint).
-        /** @var list<object{id: string, number: int|string, status: string, created_at: string, source: string, priority: string, pending_reason: string|null, assignee_id: string|null, tags: string|null, subject: string|null, subject_source: string|null, reopened_count: int, channel_unreachable: bool, department_id: string|null, merged_into: string|null, origin_ticket_id: string|null, auto_close_at: string|null, closed_at: string|null, resolved_at: string|null, spam_marked_at: string|null, spam_marked_by: string|null, escalation: string|null, previous_ticket_id: string|null}> $tickets */
+        /** @var list<object{id: string, number: int|string, status: string, created_at: string, source: string, priority: string, pending_reason: string|null, assignee_id: string|null, tags: string|null, subject: string|null, subject_source: string|null, reopened_count: int, channel_unreachable: bool, department_id: string|null, queue_id: string|null, merged_into: string|null, origin_ticket_id: string|null, auto_close_at: string|null, closed_at: string|null, resolved_at: string|null, spam_marked_at: string|null, spam_marked_by: string|null, escalation: string|null, previous_ticket_id: string|null}> $tickets */
         $tickets = DB::table('tickets')
             ->where('conversation_id', $conversation->identifier())
             ->orderBy('created_at')
@@ -121,7 +121,7 @@ final class ThreadController extends Controller
                 'id', 'number', 'status', 'created_at', 'source',
                 'priority', 'pending_reason', 'assignee_id', 'tags',
                 'subject', 'subject_source', 'reopened_count', 'channel_unreachable',
-                'department_id', 'merged_into', 'origin_ticket_id',
+                'department_id', 'queue_id', 'merged_into', 'origin_ticket_id',
                 // B2-S04 (step 14): the state banners render from these —
                 // C8's auto-close countdown, C9's reopen window boundary,
                 // C10's spam window + marker, C11's escalation record, C13's
@@ -152,6 +152,8 @@ final class ThreadController extends Controller
             ->whereIn('id', array_values(array_filter($nameIds)))
             ->pluck('name', 'id')
             ->all();
+
+        $places = $this->places->of($tickets, $user);
 
         // D11 (step 14): the linked-work list rides EVERY ticket row and is
         // CONVERSATION-scoped — FR-21's own cap arithmetic ("capped at 3 per
@@ -231,12 +233,9 @@ final class ThreadController extends Controller
                 return $data;
             })->all(),
             'prev_cursor' => $hasMore ? $oldest : null,
-            'tickets' => array_map(function (object $ticket) use ($assigneeNames, $reopenDays, $conversationMessageCount, $conversationLinkedWork, $user): array {
+            'tickets' => array_map(function (object $ticket) use ($assigneeNames, $places, $reopenDays, $conversationMessageCount, $conversationLinkedWork): array {
                 /** @var array<string, mixed> $row */
                 $row = (array) $ticket;
-                if (is_string($ticket->department_id) && ! $this->places->mayNameDepartment($user, $ticket->department_id)) {
-                    $row['department_id'] = null;
-                }
                 $row['tags'] = is_string($ticket->tags ?? null)
                     ? array_values(array_filter(explode(',', trim((string) $ticket->tags, '{}'))))
                     : [];
@@ -296,7 +295,7 @@ final class ThreadController extends Controller
                         'reason' => $escalation['reason'] ?? null,
                         'at' => $escalation['at'] ?? null,
                         'by_name' => is_string($escalation['by'] ?? null) ? ($assigneeNames[$escalation['by']] ?? null) : null,
-                        'target_name' => is_string($escalation['target'] ?? null) ? ($assigneeNames[$escalation['target']] ?? null) : null,
+                        'target_name' => is_string($escalation['target'] ?? null) ? ($assigneeNames[$escalation['target']] ?? $places['departments'][$escalation['target']] ?? null) : null,
                     ];
                 } else {
                     $row['escalation'] = null;
@@ -321,7 +320,7 @@ final class ThreadController extends Controller
                     'unmerge_until' => $snapshot !== null ? $this->boundary($snapshot->created_at, 1) : null,
                     'merged_message_count' => is_string($ticket->merged_into ?? null) ? $conversationMessageCount : null,
                     'linked_work' => $conversationLinkedWork,
-                ]);
+                ], $places['tickets'][$ticket->id]);
                 $row['subject_was_ai'] = ($ticket->subject_source ?? null) === 'ai'
                     || DB::table('events')->where('name', 'ticket.subject_changed')
                         ->where('payload->ticket_id', $ticket->id)

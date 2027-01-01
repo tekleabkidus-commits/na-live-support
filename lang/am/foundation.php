@@ -79,6 +79,8 @@ return [
         'message_not_failed' => 'ይህ ያልተላከ መልእክት አይደለም',
         'already_claimed' => 'ሌላ ሰው ይህን ቲኬት ቀድሞ ወስዷል',
         'operation_refused' => 'ይህ እርምጃ ለዚህ ትኬት አይገኝም።',
+        'open_ticket_exists' => 'ይህ ውይይት ክፍት ትኬት አለው',
+        'blank_variable' => 'በመልሱ ውስጥ ያልተሞላ ቦታ አለ — ምንም አልተላከም',
     ],
 
     'provisioning' => [

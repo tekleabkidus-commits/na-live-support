@@ -2687,6 +2687,10 @@ entries:
       per-capability honesty (BundledActionHonestyTest); NFR-05 budget leg
       dev-scale WITHIN 50 ms p95 at 1k macros (PaletteBudgetTest; load-hardware
       p-value is [D19]); B12-S03 seam contract (MacroPaletteContractTest).
+      2027-01-01: the reply box asks this contract (tests/Feature/Inbox/MacroPaletteDoorsTest.php):
+      who is offered which macro, one use for one insertion, the refusal of an open placeholder
+      before a resolved ticket is opened again, EC-09 said to the agent (ADR 0085). The browser half
+      is tests/Browser/inbox-macros.spec.ts.
   - ac_ref: "Doc12 AC-06"
     suite_path: tests/Feature/Fields/DefinitionMatrixTest.php
     type: automated

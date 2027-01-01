@@ -10,6 +10,7 @@ import { ref } from 'vue';
 import NotificationBell from './NotificationBell.vue';
 import HealthIndicator from './HealthIndicator.vue';
 import StatusControl from './StatusControl.vue';
+import PageLinks, { type PageLink } from './PageLinks.vue';
 import type { ConnectionAlert } from '../Telegram/ConnectionAlerts.vue';
 
 defineProps<{
@@ -21,6 +22,7 @@ defineProps<{
     mutedUntil: string | null;
     agentStatus: { status: string; reason: string | null; set_by_name: string | null };
     awayIdleMinutes: number;
+    links: PageLink[];
     t: {
         topbar: Record<string, string>;
         health: Record<string, string>;
@@ -37,6 +39,7 @@ const emit = defineEmits<{
     (e: 'open-thread', payload: { ticketId: string; conversationId: string | null }): void;
     (e: 'mute', until: string | null): void;
     (e: 'open-palette'): void;
+    (e: 'new-ticket'): void;
 }>();
 
 const profileOpen = ref(false);
@@ -88,8 +91,10 @@ function toggleDensity(value: 'comfortable' | 'compact'): void {
             data-testid="new-ticket"
             class="shrink-0 rounded-md px-3 py-1.5 text-sm font-semibold"
             :style="{ background: 'var(--ds-accent)', color: 'var(--ds-accent-contrast)' }"
+            :aria-label="t.topbar.new_ticket"
+            @click="emit('new-ticket')"
         >
-            + {{ t.topbar.new_ticket }}
+            +<span class="max-sm:sr-only"> {{ t.topbar.new_ticket }}</span>
         </button>
 
         <HealthIndicator :worst="health.worst" :states="health.states" :t="t.health" />
@@ -124,9 +129,10 @@ function toggleDensity(value: 'comfortable' | 'compact'): void {
             </button>
             <div
                 v-if="profileOpen"
-                class="absolute end-0 top-full z-40 mt-2 w-56 rounded-lg border p-3 shadow-lg"
+                class="absolute end-0 top-full z-40 mt-2 max-h-[calc(100vh-4rem)] w-56 overflow-y-auto rounded-lg border p-3 shadow-lg"
                 :style="{ background: 'var(--ds-panel-bg)', borderColor: 'var(--ds-border)' }"
             >
+                <PageLinks :links="links" :label="t.topbar.go_to ?? ''" />
                 <!-- §9 density toggle: 64/52 px rows, persisted (prefs). -->
                 <fieldset data-testid="density-toggle">
                     <legend

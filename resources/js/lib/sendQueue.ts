@@ -28,6 +28,8 @@
 // The new rows live under a NEW database name: an inbox tab that still runs the
 // old page (FR-30's skew) keeps opening the old name and cannot harm them.
 
+import type { InsertedMacro } from './macros';
+
 export type SendState = 'waiting' | 'set_aside' | 'refused' | 'needs_decision';
 
 export type QueuedSend = {
@@ -57,6 +59,7 @@ export type QueuedSend = {
     staleDraft?: string | null;
     customer?: string; // the customer's name as the agent saw it — for a notice about this send
     said?: string | null; // refused: the server's own words (its translated title)
+    macros?: InsertedMacro[]; // the macros in this reply that do more than write (Doc 12 FR-14)
 };
 
 const DB_NAME = 'inbox-send-queue-2';
@@ -107,7 +110,8 @@ function isQueuedSend(row: unknown): row is QueuedSend {
         (r.notBefore === null || typeof r.notBefore === 'number') &&
         (r.staleDraft === undefined || r.staleDraft === null || typeof r.staleDraft === 'string') &&
         (r.customer === undefined || typeof r.customer === 'string') &&
-        (r.said === undefined || r.said === null || typeof r.said === 'string')
+        (r.said === undefined || r.said === null || typeof r.said === 'string') &&
+        (r.macros === undefined || Array.isArray(r.macros))
     );
 }
 
@@ -123,6 +127,14 @@ function done(tx: IDBTransaction): Promise<void> {
 const plain = (send: QueuedSend): QueuedSend => ({
     ...send,
     previousKeys: [...send.previousKeys],
+    ...(send.macros === undefined
+        ? {}
+        : {
+              macros: send.macros.map(({ id, actions }) => ({
+                  id,
+                  actions: actions.map((action) => ({ ...action })),
+              })),
+          }),
 });
 
 /** Writes a row. The same id overwrites: one key is one row, however often it is queued. */

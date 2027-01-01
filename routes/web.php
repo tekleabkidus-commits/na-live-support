@@ -546,6 +546,13 @@ Route::middleware([
         ->middleware([App\Http\Middleware\RefuseForeignQueuedSend::class, 'permission:tickets.reply'])->name('inbox.composer.draft');
     Route::post('thread/{conversationId}/transition', [App\Http\Controllers\Inbox\ComposerController::class, 'transition'])
         ->middleware(['permission:tickets.status.change', 'audit:ticket.status_changed'])->name('inbox.composer.transition');
+    // Doc 07 FR-19 / Doc 12 FR-16: the ready answers behind "/" in the reply box.
+    Route::get('thread/{conversationId}/macros', [App\Http\Controllers\Inbox\MacroPaletteController::class, 'index'])
+        ->middleware('permission:tickets.reply')->name('inbox.macros.index');
+    Route::get('thread/{conversationId}/macros/{macroId}', [App\Http\Controllers\Inbox\MacroPaletteController::class, 'show'])
+        ->middleware('permission:tickets.reply')->name('inbox.macros.show');
+    Route::post('thread/{conversationId}/macros/{macroId}/insert', [App\Http\Controllers\Inbox\MacroPaletteController::class, 'insert'])
+        ->middleware('permission:tickets.reply')->name('inbox.macros.insert');
     // ── Doc 09 FR-14/15/16 (S09 step 10): the Copilot's doors — the Doc 07
     // Copilot-tab + composer-AI-slot fills. Generation is QUEUED (202 +
     // request id; the card streams to the agent's user channel) — no
@@ -590,6 +597,13 @@ Route::middleware([
         ->middleware(['permission:tickets.tags.manage', 'audit:ticket.untagged'])->name('inbox.ticket.tags.remove');
     Route::post('t/{ticketId}/subject', [App\Http\Controllers\Inbox\TicketActionsController::class, 'subject'])
         ->middleware(['permission:tickets.edit', 'audit:ticket.subject_changed'])->name('inbox.ticket.subject');
+    // Doc 06 FR-12 / Doc 07 FR-03: "+ New ticket", from a conversation.
+    Route::get('new-ticket/options', [App\Http\Controllers\Inbox\NewTicketController::class, 'options'])
+        ->middleware('permission:tickets.create')->name('inbox.new_ticket.options');
+    Route::get('new-ticket/conversations', [App\Http\Controllers\Inbox\NewTicketController::class, 'conversations'])
+        ->middleware('permission:tickets.create')->name('inbox.new_ticket.conversations');
+    Route::post('new-ticket', [App\Http\Controllers\Inbox\NewTicketController::class, 'store'])
+        ->middleware(['permission:tickets.create', 'audit:ticket.created'])->name('inbox.new_ticket.store');
     Route::get('merge/preview', [App\Http\Controllers\Inbox\MergeController::class, 'preview'])
         ->middleware('permission:tickets.merge')->name('inbox.merge.preview');
     Route::post('merge', [App\Http\Controllers\Inbox\MergeController::class, 'merge'])
@@ -618,6 +632,10 @@ Route::middleware([
         ->middleware(['permission:tickets.escalate', 'audit:ticket.deescalated'])->name('inbox.ticket.deescalate');
     Route::post('t/{ticketId}/split', [App\Http\Controllers\Inbox\TicketOperationsController::class, 'split'])
         ->middleware(['permission:tickets.split', 'audit:ticket.split'])->name('inbox.ticket.split');
+    Route::get('t/{ticketId}/transfer-options', [App\Http\Controllers\Inbox\TicketOperationsController::class, 'transferOptions'])
+        ->middleware('permission:tickets.department.change')->name('inbox.ticket.transfer_options');
+    Route::get('t/{ticketId}/escalation-targets', [App\Http\Controllers\Inbox\TicketOperationsController::class, 'escalationTargets'])
+        ->middleware('permission:tickets.escalate')->name('inbox.ticket.escalation_targets');
     Route::post('t/{ticketId}/transfer', [App\Http\Controllers\Inbox\TicketOperationsController::class, 'transfer'])
         ->middleware(['permission:tickets.department.change', 'audit:ticket.transferred'])->name('inbox.ticket.transfer');
     Route::post('t/{ticketId}/reopen', [App\Http\Controllers\Inbox\TicketOperationsController::class, 'reopen'])

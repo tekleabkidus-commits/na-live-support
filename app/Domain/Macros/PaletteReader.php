@@ -8,7 +8,9 @@ use App\Domain\Tickets\Storage\TicketScope;
 use App\Models\User;
 use App\Support\Events\EventPublisher;
 use App\Support\Rbac\CapabilityMapProvider;
+use App\Support\Rbac\Scopes\MembershipSource;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -29,11 +31,19 @@ final class PaletteReader
     /** No ticket has this id: the resolver then leaves every ticket value unresolved. */
     private const NO_TICKET = '00000000-0000-0000-0000-000000000000';
 
+    /** Nobody reads further than this; the search finds the rest. */
+    private const OFFER_MAX = 50;
+
+    /** Longer than any retry of one press. */
+    private const INSERTION_TTL_SECONDS = 86_400;
+
     public function __construct(
         private readonly VariableResolver $resolver,
         private readonly EventPublisher $events,
         private readonly TicketScope $tickets,
         private readonly CapabilityMapProvider $capabilities,
+        private readonly MembershipSource $membership,
+        private readonly BundledActions $bundled,
     ) {}
 
     /** The macros this person may read: the shared ones and their own (Doc 12 FR-14). */
@@ -73,6 +83,87 @@ final class PaletteReader
     }
 
     /**
+     * The macros the reply box offers a person: their own, the ones of the whole company, and the
+     * ones of a team they are in (Doc 12 FR-14's three scopes).
+     */
+    private function usable(User $agent): Builder
+    {
+        $teams = $this->membership->teamIdsFor($agent);
+
+        return DB::table('macros')->where('active', true)->where(static function (Builder $q) use ($agent, $teams): void {
+            $q->where('scope', 'tenant')
+                ->orWhere(static fn (Builder $own): Builder => $own->where('scope', 'personal')->where('owner_id', $agent->identifier()))
+                ->orWhere(static fn (Builder $team): Builder => $team->where('scope', 'team')->whereIn('team_id', $teams));
+        });
+    }
+
+    /**
+     * The list in the reply box: personal first, then the most used. `matched` counts all that fit the
+     * search, `total` all there are ("2 of 7"); the rows stop at a length a person can read.
+     *
+     * @return array{total: int, matched: int, macros: list<array{id: string, name: string, kind: string, scope: string, team: string|null, actions: list<array{type: string, label: string, allowed: bool}>}>}
+     */
+    public function offer(User $agent, string $query = ''): array
+    {
+        /** @var list<object{id: string, name: string, kind: string, scope: string, team_id: ?string, bundled_actions: ?string}> $rows */
+        $rows = $this->usable($agent)->orderByRaw("(scope = 'personal') DESC")->orderByDesc('usage_count')->orderBy('name')
+            ->get(['id', 'name', 'kind', 'scope', 'team_id', 'bundled_actions'])->all();
+        $needle = mb_strtolower(trim($query));
+        $matched = $needle === '' ? $rows : array_values(array_filter($rows, fn (object $row): bool => $this->fuzzyMatches($needle, mb_strtolower($row->name))));
+        $shown = array_slice($matched, 0, self::OFFER_MAX);
+        /** @var array<string, string> $teams */
+        $teams = DB::table('teams')->whereIn('id', array_filter(array_column($shown, 'team_id')))->pluck('name', 'id')->all();
+
+        return ['total' => count($rows), 'matched' => count($matched), 'macros' => array_map(fn (object $row): array => [
+            'id' => $row->id, 'name' => $row->name, 'kind' => $row->kind, 'scope' => $row->scope,
+            'team' => $row->team_id === null ? null : ($teams[$row->team_id] ?? null),
+            'actions' => $this->bundled->describe($row->bundled_actions, $agent),
+        ], $shown)];
+    }
+
+    /**
+     * One macro for the reply box: its words for THIS ticket, and what it does beside them. Null when
+     * this person has no such macro (C-10).
+     *
+     * @return array{id: string, name: string, scope: string, usage_count: int, updated_at: string|null, body: string, text: string, variables: array<string, ?string>, unresolved: list<string>, actions: list<array{type: string, label: string, allowed: bool}>}|null
+     */
+    public function card(User $agent, string $macroId, ?string $ticketId): ?array
+    {
+        /** @var object{id: string, name: string, scope: string, usage_count: int|string, updated_at: ?string, body: string, bundled_actions: ?string}|null $macro */
+        $macro = Str::isUuid($macroId) ? $this->usable($agent)->where('id', $macroId)->first() : null;
+        if ($macro === null) {
+            return null;
+        }
+
+        return [
+            'id' => $macro->id, 'name' => $macro->name, 'scope' => $macro->scope,
+            'usage_count' => (int) $macro->usage_count, 'updated_at' => $macro->updated_at,
+            'body' => $macro->body,
+            ...$this->resolver->resolve($macro->body, $ticketId ?? self::NO_TICKET, $agent->identifier()),
+            'actions' => $this->bundled->describe($macro->bundled_actions, $agent),
+        ];
+    }
+
+    /**
+     * What these macros do beside their words, in the order they were put in. An id this person cannot
+     * use adds nothing.
+     *
+     * @param  list<string>  $macroIds
+     * @return list<array{type: string, value: mixed}>
+     */
+    public function actionsOf(User $agent, array $macroIds): array
+    {
+        $byId = $this->usable($agent)->whereIn('id', $macroIds)->pluck('bundled_actions', 'id')->all();
+        $out = [];
+        foreach ($macroIds as $id) {
+            $json = $byId[$id] ?? null;
+            array_push($out, ...BundledActions::decode(is_string($json) ? $json : null));
+        }
+
+        return $out;
+    }
+
+    /**
      * The preview pane: live resolution against the ticket (B12-S03's per-variable states).
      * A ticket outside the person's scope resolves like one that does not exist (C-10).
      *
@@ -91,12 +182,18 @@ final class PaletteReader
         return $this->resolver->resolve($body, $visible ? $ticketId : self::NO_TICKET, $agent->identifier());
     }
 
-    /** FR-16: an insertion records usage (ranking + Doc 15's macro.used). */
-    public function recordUse(string $macroId, string $ticketId): void
+    /**
+     * FR-16: an insertion records usage (ranking + Doc 15's macro.used). One insertion is one use: the
+     * page names it, and a second press of the same one counts nothing.
+     */
+    public function recordUse(string $macroId, ?string $ticketId, ?string $insertionId = null): void
     {
         $tenantId = DB::table('macros')->where('id', $macroId)->value('tenant_id');
         if (! is_string($tenantId)) {
             throw new \InvalidArgumentException('unknown macro');
+        }
+        if ($insertionId !== null && ! Cache::add("t:{$tenantId}:macro-insertion:{$insertionId}", 1, self::INSERTION_TTL_SECONDS)) {
+            return;
         }
         DB::transaction(function () use ($macroId, $ticketId, $tenantId): void {
             DB::table('macros')->where('id', $macroId)->increment('usage_count');

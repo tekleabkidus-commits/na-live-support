@@ -26,6 +26,8 @@ type PanelTicket = {
     reopened_count?: number;
     channel_unreachable?: boolean;
     department_id?: string | null;
+    department_name?: string | null;
+    queue_name?: string | null;
     sla_state?: string | null;
     sla_due_at?: string | null;
     window_expires_at?: string | null;
@@ -59,6 +61,8 @@ const emit = defineEmits<{
     (e: 'open-operation', payload: { kind: 'escalate' | 'spam'; ticketId: string }): void;
     // B1-S04 split + C7 unmerge (the dialogs live at the workspace root).
     (e: 'open-split'): void;
+    // B1-S04 transfer (FR-22): the panel's department row leads to it.
+    (e: 'open-transfer'): void;
     (e: 'open-unmerge'): void;
     // D12: the merged banner opens the FINAL survivor.
     (e: 'open-survivor', conversationId: string, ticketId: string | null): void;
@@ -264,6 +268,7 @@ function setPending(): void {
 }
 
 // ── The property rows (priority, tags, assignee picker) ────────────────
+const ENDED = ['resolved', 'closed', 'spam']; // nothing is left to route
 const PRIORITIES = ['urgent', 'high', 'normal', 'low'] as const;
 async function doorPost(path: string, body: Record<string, unknown> | null): Promise<boolean> {
     refusal.value = '';
@@ -856,18 +861,35 @@ const initials = computed(() => {
             >
         </div>
 
-        <!-- Department / queue: Doc 11's seam, stated honestly. -->
+        <!-- Department / queue (B2-S03 "Support › Payments ▾"): the change is the transfer dialog. -->
         <div>
             <p class="mb-1 text-xs" :style="{ color: 'var(--ds-text-muted)' }">
                 {{ t.department_label }}
             </p>
-            <p
-                class="text-xs"
-                data-testid="panel-department"
-                :style="{ color: 'var(--ds-text-muted)' }"
-            >
-                {{ t.department_seam }}
-            </p>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span
+                    data-testid="panel-department"
+                    :style="{
+                        color: ticket.department_name
+                            ? 'var(--ds-text-primary)'
+                            : 'var(--ds-text-muted)',
+                    }"
+                    >{{ ticket.department_name ?? t.department_none
+                    }}<template v-if="ticket.queue_name">
+                        <span aria-hidden="true"> › </span>{{ ticket.queue_name }}</template
+                    ></span
+                >
+                <button
+                    v-if="can.tickets_department_change && !ENDED.includes(ticket.status)"
+                    type="button"
+                    data-testid="op-transfer"
+                    class="min-h-8 underline max-md:min-h-11"
+                    :style="{ color: 'var(--ds-text-secondary)' }"
+                    @click="emit('open-transfer')"
+                >
+                    {{ t.transfer_action }}
+                </button>
+            </div>
         </div>
 
         <!-- Tags: chips with ✕ and an add field — the step-13 split doors. -->
@@ -953,7 +975,7 @@ const initials = computed(() => {
         <!-- B1-S04 (step 14): the operation entries — render-gated by the
              viewer's own keys (BR-01/N-19), the dialogs at the root. -->
         <div
-            v-if="(can.tickets_escalate || can.tickets_spam_mark) && ticket.status !== 'spam' && ticket.status !== 'closed'"
+            v-if="(can.tickets_escalate || can.tickets_split || can.tickets_spam_mark) && ticket.status !== 'spam' && ticket.status !== 'closed'"
             data-testid="panel-operations"
             class="flex flex-wrap gap-2"
         >

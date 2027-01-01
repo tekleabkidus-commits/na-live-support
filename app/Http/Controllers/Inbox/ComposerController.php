@@ -15,6 +15,9 @@ use App\Domain\Conversations\Storage\MessageRepository;
 use App\Domain\Conversations\Storage\OpenTicketExists;
 use App\Domain\Inbox\ReadModels\ListProjector;
 use App\Domain\Inbox\ReadModels\ListReadModel;
+use App\Domain\Macros\BundledActions;
+use App\Domain\Macros\MacroGuard;
+use App\Domain\Macros\PaletteReader;
 use App\Domain\Tickets\Transitions\TicketStatus;
 use App\Domain\Tickets\Transitions\TicketTransitionService;
 use App\Domain\Tickets\Transitions\TransitionContext;
@@ -79,11 +82,13 @@ final class ComposerController extends Controller
         // FR-15's original-in-metadata + FR-16's verdict ride the agent's send.
         private readonly \App\Domain\Ai\Copilot\CopilotSendMeta $copilot,
         private readonly \App\Domain\Tickets\Storage\TicketScope $ticketScope,
+        private readonly PaletteReader $palette,
+        private readonly BundledActions $bundled,
     ) {}
 
     public function reply(Request $request, string $conversationId): JsonResponse
     {
-        /** @var array{body: string, idempotency_key?: string, queued_by?: string, stale_draft?: string|null, supersedes?: string|list<string>, then?: string, ticket_id?: string|null, confirm_reopen?: bool, ai_artifact_id?: string}|JsonResponse $input */
+        /** @var array{body: string, idempotency_key?: string, queued_by?: string, stale_draft?: string|null, supersedes?: string|list<string>, then?: string, ticket_id?: string|null, confirm_reopen?: bool, ai_artifact_id?: string, macros?: list<string>}|JsonResponse $input */
         $input = $this->validInput($request, [
             'body' => ['required', 'string', 'max:16384'],
             'idempotency_key' => ['sometimes', 'string', 'max:64'],
@@ -103,6 +108,9 @@ final class ComposerController extends Controller
             'confirm_reopen' => ['sometimes', 'boolean'],
             // Doc 09 FR-15/FR-16 (countersigned packet): the Copilot artifact this body came from.
             'ai_artifact_id' => ['sometimes', 'uuid'],
+            // Doc 12 FR-14: the macros in this text whose extra steps go with the send.
+            'macros' => ['sometimes', 'array', 'max:10'],
+            'macros.*' => ['uuid'],
         ]);
         if ($input instanceof JsonResponse) {
             return $input;
@@ -124,7 +132,14 @@ final class ComposerController extends Controller
         // refuse or change — the message is in the thread whatever happened since.
         $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
         if ($known !== null) {
-            return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $about, $supersedes, $input['stale_draft'] ?? null);
+            return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $about, $supersedes, $input['stale_draft'] ?? null, $input['macros'] ?? []);
+        }
+
+        // Doc 12 BR-04, asked before anything changes: a reply with an open placeholder must not reopen
+        // the ticket and then stay unsent. ComposeOutbound refuses it as well.
+        $blank = MacroGuard::unresolvedIn($input['body']);
+        if ($blank !== []) {
+            return ProblemDetails::response(ErrorCode::BlankVariable, 422, (string) __(ErrorCode::BlankVariable->titleI18nKey()), extra: ['unresolved' => $blank]);
         }
 
         // ADR 0045: the ticket on the page, else the newest live one — inside the person's scope. A
@@ -144,7 +159,7 @@ final class ComposerController extends Controller
             // before asking a question about (or reopening for) the agent's own reply.
             $known = $key === null ? null : $this->messages->findByIdempotencyKey($conversation, $key);
             if ($known !== null) {
-                return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $about, $supersedes, $input['stale_draft'] ?? null);
+                return $this->replayedReply($conversation, $user, $known, $input['body'], $then, $about, $supersedes, $input['stale_draft'] ?? null, $input['macros'] ?? []);
             }
             if (($input['confirm_reopen'] ?? false) !== true) {
                 return ProblemDetails::response(ErrorCode::ReopenConfirmationRequired, 409, 'the ticket is resolved — confirm to reopen and send');
@@ -181,7 +196,7 @@ final class ComposerController extends Controller
         // Two requests with one key at the same moment: this one waited for the
         // other and found its row. It is a repeat like any other.
         if (! $composed->created) {
-            return $this->replayedReply($conversation, $user, $message, $input['body'], $then, $about, $supersedes, $input['stale_draft'] ?? null);
+            return $this->replayedReply($conversation, $user, $message, $input['body'], $then, $about, $supersedes, $input['stale_draft'] ?? null, $input['macros'] ?? []);
         }
 
         // FR-22: a successful send clears the sender's draft (tombstone). A page that
@@ -217,6 +232,8 @@ final class ComposerController extends Controller
             }
         }
 
+        $macroActions = $this->macroActions($user, $conversationId, $about, $input['macros'] ?? [], $then !== null);
+
         // FR-21: the transition half, IN ORDER, after the send — a refusal
         // leaves the reply SENT and reports for the one-tap retry.
         $transition = null;
@@ -240,6 +257,7 @@ final class ComposerController extends Controller
             'message_id' => $message->identifier(),
             'delivery_state' => $message->getAttribute('delivery_state'),
             'transition' => $transition,
+            'macro_actions' => $macroActions,
             // BR-01: the claim that rode this reply is visible, not implied.
             'implicit_claim' => $implicitClaim,
             'replayed' => false,
@@ -248,13 +266,59 @@ final class ComposerController extends Controller
     }
 
     /**
+     * Doc 12 FR-14 / EC-09: what the macros in this reply do beside their words — after the reply, on the
+     * ticket the page shows, each through its own door as this person. What was not done is said. With
+     * "Send and resolve" the person has named the status themselves: the macro's own is left out.
+     *
+     * @param  list<string>  $macroIds
+     * @return list<array{label: string, outcome: string}>
+     */
+    private function macroActions(User $user, string $conversationId, ?string $about, array $macroIds, bool $statusNamed): array
+    {
+        $actions = $this->macroSteps($user, $macroIds, $statusNamed);
+        if ($actions === []) {
+            return [];
+        }
+        $ticket = $this->ticketFor($user, $conversationId, $about);
+        $results = $ticket === null ? [] : $this->bundled->applyOnSend($ticket, $actions, $user);
+        if ($ticket !== null) {
+            $this->projector->recomputeTicket($ticket->identifier());
+        }
+
+        return array_map(static fn (array $action, int $i): array => [
+            'label' => BundledActions::label($action),
+            'outcome' => match ($results[$i]['notice_key'] ?? ($ticket === null ? 'workflow.macros.bundled_failed' : null)) {
+                null => 'applied',
+                'workflow.macros.bundled_skipped' => 'not_permitted',
+                default => 'failed',
+            },
+        ], $actions, array_keys($actions));
+    }
+
+    /**
+     * @param  list<string>  $macroIds
+     * @return list<array{type: string, value: mixed}>
+     */
+    private function macroSteps(User $user, array $macroIds, bool $statusNamed): array
+    {
+        $actions = $macroIds === [] ? [] : $this->palette->actionsOf($user, $macroIds);
+
+        return $statusNamed
+            ? array_values(array_filter($actions, static fn (array $action): bool => $action['type'] !== 'set_status'))
+            : $actions;
+    }
+
+    /**
      * The answer to a send whose key the server already knows (FR-29): the stored
      * message. No message, event or status change is written; only the draft of this
      * very text is cleared. Refused when the key was used by another author or for
      * another text — "sent" would be a lie about the text the page holds.
      */
-    /** @param  list<string>  $supersedes */
-    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, ?string $then, ?string $about, array $supersedes, ?string $staleDraft = null): JsonResponse
+    /**
+     * @param  list<string>  $supersedes
+     * @param  list<string>  $macroIds
+     */
+    private function replayedReply(Conversation $conversation, User $user, \App\Models\Message $known, string $body, ?string $then, ?string $about, array $supersedes, ?string $staleDraft = null, array $macroIds = []): JsonResponse
     {
         if ($known->getAttribute('author_id') !== $user->identifier() || ! $this->compose->carriesText($conversation, $known, $body)) {
             return ProblemDetails::response(ErrorCode::IdempotencyKeyReused, 422, (string) __(ErrorCode::IdempotencyKeyReused->titleI18nKey()));
@@ -275,6 +339,11 @@ final class ComposerController extends Controller
             'message_id' => $known->identifier(),
             'delivery_state' => $known->getAttribute('delivery_state'),
             'transition' => $this->transitionTruth($user, $conversation->identifier(), $then, $about),
+            // The first attempt did these, or did not: nobody knows here, and nothing is done twice.
+            'macro_actions' => array_map(
+                static fn (array $action): array => ['label' => BundledActions::label($action), 'outcome' => 'check'],
+                $this->macroSteps($user, $macroIds, $then !== null),
+            ),
             'implicit_claim' => false,
             'replayed' => true,
             'superseded' => $this->superseded($conversation, $user, $supersedes, false),

@@ -252,7 +252,8 @@ function timeShort(iso: string | null | undefined): string {
                 class="font-semibold"
                 :style="{ color: 'var(--ds-warn-strong, var(--ds-text-primary))' }"
             >
-                <span aria-hidden="true">▲</span> {{ t.escalated_title }}
+                <span aria-hidden="true">▲</span>
+                {{ t['escalated_title_' + ticket.escalation.path] ?? t.escalated_title }}
             </p>
             <p class="mt-0.5" :style="{ color: 'var(--ds-text-muted)' }">
                 {{ label('escalated_by', { name: ticket.escalation.by_name ?? '' }) }}

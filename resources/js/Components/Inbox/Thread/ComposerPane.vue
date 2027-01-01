@@ -21,15 +21,22 @@
 // refusal with B12-A01 AC-05's ONE-TAP RETRY.
 //
 // FR-18: live caps per channel capability + the rich-lite downgrade hint.
-// FR-19: "/" opens the palette (macros are Doc 12's — the seam renders its
-// empty truth until then) + the AI-ACTIONS SLOT (Doc 09's; violet accent
-// law, disabled cluster naming its owner).
+// FR-19: "/" opens the ready answers (MacroPalette.vue, frame B12-S03; the box's
+// side of them is useMacros.ts) + the AI-ACTIONS SLOT (Doc 09's; violet accent law).
 // FR-22: draft autosave (LWW), draft chip, >20-char discard/keep guard.
 // FR-16: the collision strip ("X is replying…") and the send-race
 // confirm — driven by the same entry points the realtime feed will call
 // (window.__inboxComposer, the scripted-stream discipline); sabotage #8
 // suppresses the strip and the dual-surface proof goes red.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+    computed,
+    defineAsyncComponent,
+    nextTick,
+    onBeforeUnmount,
+    onMounted,
+    ref,
+    watch,
+} from 'vue';
 import {
     currentUserId,
     flushQueue,
@@ -61,6 +68,9 @@ import {
     without,
     type DraftNews,
 } from '../../../lib/draftNews';
+import { useMacros } from '../../../lib/useMacros';
+import type { InsertedMacro, MacroOutcome } from '../../../lib/macros';
+import MacroStrip from './MacroStrip.vue';
 import { mintIdempotencyKey, supersedesField, type QueuedSend } from '../../../lib/sendQueue';
 import {
     adoptSeries,
@@ -81,6 +91,9 @@ import {
     withRefusal,
     type RefusedTransition,
 } from '../../../stores/inbox/connection';
+
+// Loaded with the first "/": the reply box does not carry it.
+const MacroPalette = defineAsyncComponent(() => import('./MacroPalette.vue'));
 
 const props = defineProps<{
     conversationId: string;
@@ -121,7 +134,6 @@ const body = ref('');
 
 const sending = ref(false);
 const connection = useInboxConnection();
-const paletteOpen = ref(false);
 const splitOpen = ref(false);
 const reopenPrompt = ref(false);
 // The reply the reopen question is about: "send" sends THIS text, whatever the box holds.
@@ -257,6 +269,7 @@ type Flight = {
     reply: boolean;
     below?: string; // left behind without it when the chat was left
     away?: boolean; // a note that left the box when Reply was pressed: nothing of it is in there
+    macros?: InsertedMacro[]; // whose extra steps go with it (Doc 12 FR-14)
     draft?: boolean; // a note whose words were saved as a reply draft before
     late?: boolean; // a save was without its answer when it went out: it may arrive after this
 };
@@ -309,6 +322,7 @@ function continues(before: string, value: string): boolean {
 // Doc 06 EC-08's question is about ONE reply: the earlier draft that reply's own first
 // attempt named. A newer text written under the question is not that reply's draft.
 let reopenStale: string | null = null;
+let reopenMacros: InsertedMacro[] = []; // … and what its macros do beside their words
 // The box is being filled by the page itself (the saved draft, a kept text, the other tab):
 // that text comes BACK and keeps its key. Everything else that fills an empty box is the
 // agent beginning a text — typing, a paste, a macro, a Copilot insert.
@@ -1062,6 +1076,16 @@ function composed(): void {
 function boxFree(): Promise<void> {
     return when(() => !composing.value);
 }
+// Doc 07 FR-19 / Doc 12 FR-14..FR-16: the ready answers, as far as this box is concerned.
+const macros = useMacros({
+    conversationId: props.conversationId,
+    t: () => props.t,
+    box: () => inputEl.value,
+    body,
+    mode,
+    ready: draftChecked,
+    free: boxFree,
+});
 /** The note that was not saved while the box was in Reply: added once more, it is the same note. */
 let failedNote: { text: string; series: ReturnType<typeof seriesFor> } | null = null;
 /** Into a note box only (N-04). */
@@ -1343,6 +1367,7 @@ function afterSend(
     // Only this send's own key: a later text of the conversation keeps the one it has.
     dropSeriesOf(currentUserId(), props.conversationId, sendMode, series);
     if (sendMode === 'reply') {
+        macros.gone(sent.macros ?? []);
         // Only the Copilot text that was sent: one inserted meanwhile keeps its reference.
         if (aiArtifactId.value === artifact) aiArtifactId.value = null;
         reopenPrompt.value = false;
@@ -1434,6 +1459,7 @@ watch(
             pendingAbout = failed.ticketId;
             reopenText.value = failed.text;
             reopenStale = null;
+            reopenMacros = macros.going();
             reopenPrompt.value = true; // Doc 06 EC-08's dialog
             return;
         }
@@ -1460,6 +1486,8 @@ async function send(
     settleSent();
     if ((fixed ?? body.value).trim() === '') return;
     if (fixed === null && justLanded()) return;
+    // Doc 12 BR-04: a placeholder nobody filled in stops the send here; the server refuses it too.
+    if (fixed === null && macros.stopsSend()) return;
 
     // FR-16: a colleague replied since typing began → non-blocking confirm. Asked BEFORE the
     // queue below: a queued reply goes out by itself, so later there is nobody left to ask.
@@ -1485,6 +1513,7 @@ async function send(
     const ticketId = about; // ADR 0045: also a plain reply says which ticket the page shows
     const begun = body.value.startsWith(text);
     const flight: Flight = { text, kind: sendMode, intact: begun, reply: begun };
+    flight.macros = sendMode === 'reply' ? (fixed !== null ? reopenMacros : macros.going()) : [];
     flight.late = openSaves > 0;
     flight.draft =
         sendMode === 'note' &&
@@ -1620,6 +1649,7 @@ async function send(
         previousKeys: series.previousKeys,
         staleDraft,
         customer: props.customerName,
+        ...(flight.macros.length > 0 ? { macros: flight.macros } : {}),
     };
     try {
         // FR-29: offline/reconnecting → the send WAITS, visibly, under its key; the
@@ -1660,6 +1690,9 @@ async function send(
                           // came from — FR-15's original-in-metadata + FR-16's verdict ride the
                           // agent's own send (the 10b contract). Absent when nothing was inserted.
                           ...(artifact ? { ai_artifact_id: artifact } : {}),
+                          ...(flight.macros.length > 0
+                              ? { macros: flight.macros.map((macro) => macro.id) }
+                              : {}),
                       }
                     : {}),
             }),
@@ -1670,6 +1703,7 @@ async function send(
             title?: unknown;
             transition?: { ok: boolean; to: string; detail?: string } | null;
             superseded?: { arrived?: boolean; waiting?: boolean } | null;
+            macro_actions?: MacroOutcome[];
         } | null;
 
         if (payload?.code === 'queued_send_owner_mismatch') {
@@ -1683,6 +1717,9 @@ async function send(
         }
         if (response.status === 201 && typeof payload?.message_id === 'string') {
             emit('sent', payload.message_id);
+            if (sendMode === 'reply') {
+                connection.macrosDone(props.conversationId, payload.macro_actions);
+            }
             const overtaken = openSaves > 0 || flight.late === true;
             if (overtaken && (sendMode === 'reply' || flight.draft === true)) {
                 void dropSentDraft(text, series.key, staleDraft, sendMode === 'note');
@@ -1765,6 +1802,7 @@ async function send(
                 pendingAbout = ticketId;
                 reopenText.value = text;
                 reopenStale = staleDraft;
+                reopenMacros = flight.macros;
                 reopenPrompt.value = true; // Doc 06 EC-08's dialog
                 return;
             }
@@ -1917,6 +1955,7 @@ async function restoreKept(send: QueuedSend): Promise<boolean> {
         }
         mode.value = send.mode;
         putBack(empty ? send.body : body.value + '\n\n' + send.body);
+        macros.back(send.macros ?? []);
         adoptSeries(currentUserId(), props.conversationId, {
             // The kept text alone is still the same send. Joined to other text it is a new
             // one — not tried yet — that names the kept send, so the server can say if THAT
@@ -2066,7 +2105,7 @@ onMounted(() => {
         data-testid="composer"
         :data-mode="mode"
         :data-state="composerState"
-        class="border-t"
+        class="relative border-t"
         :style="{ borderColor: 'var(--ds-border)' }"
     >
         <!-- FR-29: the offline-queue strip + the queued chips (B1-S02's drawn
@@ -2360,6 +2399,17 @@ onMounted(() => {
             {{ t.blocked_conversation_card }}
         </p>
 
+        <MacroStrip
+            v-if="canType"
+            :unfilled="macros.unfilled.value"
+            :going="mode === 'reply' ? macros.going() : []"
+            :outcomes="connection.macroOutcomes[conversationId] ?? []"
+            :t="macros.t.value"
+            @fill="macros.fillNext()"
+            @drop="macros.drop"
+            @close-outcomes="delete connection.macroOutcomes[conversationId]"
+        />
+
         <!-- The input surface (FR-17's hard differentiation lives HERE). -->
         <div
             v-if="canType"
@@ -2451,12 +2501,11 @@ onMounted(() => {
                         : label('placeholder_reply', { name: customerName })
                 "
                 @compositionstart="composing = true"
-                @compositionend="composed"
-                @keydown="
-                    (e: KeyboardEvent) => {
-                        if (e.key === '/' && body.length === 0) paletteOpen = true;
-                    }
+                @compositionend="
+                    composed();
+                    macros.onComposed();
                 "
+                @beforeinput="macros.onBeforeInput($event as InputEvent)"
             ></textarea>
 
             <div class="flex items-center gap-2">
@@ -2466,7 +2515,8 @@ onMounted(() => {
                     data-testid="palette-trigger"
                     class="text-xs underline"
                     :style="{ color: 'var(--ds-text-muted)' }"
-                    @click="paletteOpen = !paletteOpen"
+                    :aria-expanded="macros.open.value"
+                    @click="macros.toggle()"
                 >
                     {{ t.palette_hint }}
                 </button>
@@ -2522,6 +2572,11 @@ onMounted(() => {
                                   }
                         "
                         :disabled="sending"
+                        :aria-disabled="macros.unfilled.value.length > 0"
+                        :aria-describedby="
+                            macros.unfilled.value.length > 0 ? 'macro-unfilled' : undefined
+                        "
+                        :class="macros.unfilled.value.length > 0 ? 'opacity-60' : ''"
                         @click="send()"
                     >
                         {{ mode === 'note' ? t.add_note : t.send_reply }}
@@ -2592,25 +2647,20 @@ onMounted(() => {
             >
                 {{ t.caps_downgrade }}
             </p>
-
-            <!-- FR-19: the palette (macros = Doc 12's seam, honest empty). -->
-            <div
-                v-if="paletteOpen"
-                data-testid="macro-palette"
-                class="mt-2 rounded-md border p-2"
-                :style="{ background: 'var(--ds-panel-soft)', borderColor: 'var(--ds-border)' }"
-            >
-                <p
-                    class="text-[10px] font-semibold uppercase"
-                    :style="{ color: 'var(--ds-text-label)' }"
-                >
-                    {{ t.palette_title }}
-                </p>
-                <p class="mt-1 text-xs" :style="{ color: 'var(--ds-text-muted)' }">
-                    {{ t.palette_empty }}
-                </p>
-            </div>
         </div>
+
+        <!-- FR-19: the ready answers. They hand words to the box; nothing in there sends. -->
+        <MacroPalette
+            v-if="macros.open.value && canType"
+            :conversation-id="conversationId"
+            :ticket-id="panelTicketId"
+            :mode="mode"
+            :by-slash="macros.bySlash.value"
+            :t="macros.t.value"
+            :xsrf="xsrf"
+            @close="macros.close"
+            @insert="macros.insert"
+        />
 
         <!-- Doc 06 EC-08: the reopen prompt dialog. -->
         <div
