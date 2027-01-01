@@ -153,6 +153,26 @@ it('C-09: a message that comes twice is one answer; two messages at once do not 
     expect(formData()['answers'])->toBe(['a' => 'one', 'b' => 'two']);
 });
 
+it('C-09: the job dies after the answer was understood and before it was saved — the second try still asks the next question', function (): void {
+    [$scene] = sceneWithForm('direct', [
+        ['key' => 'a', 'type' => 'text', 'required' => true, 'label' => ['en' => 'First?', 'am' => '1?']],
+        ['key' => 'b', 'type' => 'text', 'required' => true, 'label' => ['en' => 'Second?', 'am' => '2?']],
+    ]);
+    $scene->says('My deposit');
+    $scene->loses('one');
+    $answer = DB::table('messages')->where('body', 'one')->value('id');
+    $turn = app(App\Domain\Telegram\Direct\BotTurn::class);
+
+    DB::beginTransaction();
+    $turn->answer($answer);
+    DB::rollBack();
+    $turn->answer($answer);
+
+    expect(DB::table('messages')->where('direction', 'out')->orderBy('created_at')->pluck('body')->all())->toBe(['First?', 'Second?']);
+    $scene->says('two');
+    expect(formData()['answers'])->toBe(['a' => 'one', 'b' => 'two']);
+});
+
 it('FR-07: the job of the newer message runs first — what came before is answered first, and once', function (): void {
     [$scene] = sceneWithForm('direct', [
         ['key' => 'a', 'type' => 'text', 'required' => true, 'label' => ['en' => 'First?', 'am' => '1?']],

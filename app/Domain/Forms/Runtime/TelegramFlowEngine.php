@@ -75,20 +75,21 @@ final class TelegramFlowEngine
 
     /**
      * The field the running flow waits for. `alive` is false when the working copy is gone (FS-04):
-     * then only handle() can say, and it asks again from the checkpoint.
+     * then only handle() can say, and it asks again from the checkpoint. `last` names the input that
+     * handle() took last: its job may run again, and gets the same question again (C-09).
      *
-     * @return array{alive: bool, field: string|null}
+     * @return array{alive: bool, field: string|null, last: string|null}
      */
     public function waitsFor(string $conversationId): array
     {
         $state = $this->cache->get('flow:'.$conversationId);
         if (! is_array($state)) {
-            return ['alive' => false, 'field' => null];
+            return ['alive' => false, 'field' => null, 'last' => null];
         }
-        /** @var array{version_id: string, answers: array<string, mixed>} $state */
+        /** @var array{version_id: string, answers: array<string, mixed>, last?: array{id: string, result: array<string, mixed>}} $state */
         $slot = $this->nextField($this->versions->widgetContract($state['version_id'])['schema'], $state['answers']);
 
-        return ['alive' => true, 'field' => $slot === null ? null : ConditionEval::keyOf($slot[1])];
+        return ['alive' => true, 'field' => $slot === null ? null : ConditionEval::keyOf($slot[1]), 'last' => $state['last']['id'] ?? null];
     }
 
     /** The customer went on to something else: the flow ends by outcome, never by delete. */

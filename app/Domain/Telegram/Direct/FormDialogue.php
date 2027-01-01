@@ -49,7 +49,7 @@ final class FormDialogue
             return null;
         }
         $waits = $this->engine->waitsFor($conversation->identifier());
-        if ($waits['alive'] && $waits['field'] !== ($form['field'] ?? null)) {
+        if ($waits['alive'] && $waits['field'] !== ($form['field'] ?? null) && $waits['last'] !== $inputId) {
             return null;
         }
 
