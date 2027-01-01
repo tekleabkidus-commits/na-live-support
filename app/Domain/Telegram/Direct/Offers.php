@@ -23,12 +23,20 @@ final class Offers
     /** @return Offer|null */
     public function latest(Conversation $conversation): ?array
     {
-        return $this->from($this->rows($conversation)
+        $newest = $this->rows($conversation)
             ->where('kind', '<>', 'system')->where('kind', '<>', 'note')->where('is_internal', false)
             ->where(static fn (Builder $ours): Builder => $ours
                 ->where(static fn (Builder $out): Builder => $out->where('direction', 'out')->whereNotIn('delivery_state', ['failed_final', 'canceled']))
                 ->orWhere('author_type', 'agent'))
-            ->orderByDesc('created_at')->orderByDesc('id'));
+            ->orderByDesc('created_at')->orderByDesc('id')->first(['id', DB::raw("channel_meta->'split'->>'id' AS split")]);
+        if ($newest === null) {
+            return null;
+        }
+
+        // A long text left in parts (FR-16), and the first part holds what was offered.
+        return is_string($newest->split)
+            ? $this->from($this->rows($conversation)->whereRaw("channel_meta->'split'->>'id' = ?", [$newest->split])->whereRaw("channel_meta->'split'->>'index' = '1'"))
+            : $this->byId($conversation, is_string($newest->id) ? $newest->id : '');
     }
 
     /** @return Offer|null */

@@ -83,6 +83,15 @@ it('on a business account: a number to type, no buttons; the number is the score
     expect($ticket->refresh()->status)->toBe('open');
 });
 
+it('on a business account: a text that Telegram gets in two messages is still one question, and the number answers it', function (): void {
+    $scene = BotScene::open('business')->templates(['resolved_csat' => 'Solved.'.str_repeat(' How did we do?', 270)]);
+    $ticket = solvedOn($scene, true);
+    expect($scene->sent())->toHaveCount(3);
+
+    $scene->says('5', business: true);
+    expect(answerOfSurvey()?->score)->toBe(5)->and($ticket->refresh()->status)->toBe('resolved');
+});
+
 it('a comment is a REPLY to the thank-you; it lands on the survey and opens no ticket', function (): void {
     $scene = BotScene::open('direct')->templates(['resolved_csat' => 'Solved.']);
     $ticket = solvedOn($scene, false);
