@@ -63,7 +63,7 @@ function supervisor(string $scope, array $departments = [], array $more = [], ?s
 }
 
 /** @return array<string, mixed> the floor as this person gets it, read anew */
-function floorOf(User $user, ?string $department = null): array
+function floorSeenBy(User $user, ?string $department = null): array
 {
     FloorPoke::changed();
     usleep(1_050_000 - (int) (microtime(true) * 1e6) % 1_000_000); // the next second: the store reads the truth once a second

@@ -182,7 +182,7 @@ it('refuses a number of the whole company to whoever sees a part of it, on every
         $company = array_values(array_filter(app(MetricRegistry::class)->all(), static fn (Metric $metric): bool => in_array('company_wide', $metric->notes, true)));
         expect(count($company))->toBeGreaterThan(25);
         foreach ($company as $i => $metric) {
-            $panel = test()->actingAs($lead, 'staff')->postJson('https://localhost/reports/data/panel', ['spec' => ['type' => 'kpi_card', 'metrics' => [$metric->key]], 'ask' => goldenAsk($scene)])->json('panel');
+            $panel = test()->actingAs($lead, 'staff')->postJson('https://localhost/reports/data/panel', ['spec' => ['type' => 'kpi_card', 'metrics' => [$metric->key, ...$metric->companions]], 'ask' => goldenAsk($scene)])->json('panel');
             expect($panel['state'])->toBe('company_only', $metric->key)->and(array_key_exists('metrics', $panel))->toBeFalse();
             test()->getJson('https://localhost/reports/data/list?'.http_build_query(goldenAsk($scene, ['metric' => $metric->key])))->assertStatus(403)->assertJsonPath('reason', 'company_wide');
             $i > 9 || test()->postJson('https://localhost/reports/exports', ['target' => ['kind' => 'list', 'key' => $metric->key], 'format' => 'csv', 'ask' => goldenAsk($scene)])->assertStatus(403)->assertJsonPath('reason', 'company_wide'); // the door takes twenty a minute

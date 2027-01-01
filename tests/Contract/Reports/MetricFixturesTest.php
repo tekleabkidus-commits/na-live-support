@@ -3,9 +3,12 @@
 declare(strict_types=1);
 
 use App\Domain\Reports\Query\MetricQuery;
+use App\Domain\Reports\Query\MetricRow;
 use App\Domain\Reports\Query\ReportFilters;
+use App\Domain\Reports\Query\ReportRange;
 use App\Domain\Reports\Registry\Metric;
 use App\Domain\Reports\Registry\MetricRegistry;
+use App\Domain\Reports\Store\Aggregator;
 use Database\Seeders\Support\GoldenWeek;
 use Tests\Support\GoldenScene;
 
@@ -32,6 +35,32 @@ it('gives every number of the dictionary its exact value over the golden week', 
         }
 
         expect($wrong)->toBe([]);
+    });
+})->group('golden');
+
+it('says the same day by day when whole closed months are asked for (NFR-01)', function (): void {
+    GoldenScene::run(function (GoldenScene $scene): void {
+        app(Aggregator::class)->closeMonths(); // from here on a closed month is answered from its own row
+        $query = app(MetricQuery::class);
+        $week = $scene->range();
+        $months = ReportRange::preset('custom', $scene->week->world->zone, $query->now(), $week->start->modify('first day of this month')->format('Y-m-d'), $week->end->modify('-1 second')->modify('last day of this month')->format('Y-m-d'));
+        $bare = static fn (array $rows): array => array_column(array_map(static fn (MetricRow $row): array => [(string) $row->at, $row->value === null ? null : round($row->value, 5)], $rows), 1, 0);
+        $busy = $odd = [];
+        foreach (array_keys(GoldenWeek::expected()) as $key) {
+            $short = $bare($query->series($key, $week, 'day', ReportFilters::none(), $scene->viewer()));
+            $long = $bare($query->series($key, $months, 'day', ReportFilters::none(), $scene->viewer()));
+            if (array_intersect_key($long, $short) !== $short) {
+                $odd[$key] = ['week' => $short, 'month' => array_intersect_key($long, $short)];
+            }
+            $busy[] = count(array_filter($short)) > 1 ? $key : null;
+            foreach ($query->series($key, $months, 'month', ReportFilters::none(), $scene->viewer()) as $row) {
+                $from = new DateTimeImmutable((string) $row->at);
+                $one = ReportRange::preset('custom', $scene->week->world->zone, $query->now(), $from->format('Y-m-d'), $from->format('Y-m-t'));
+                expect($row->value)->toEqualWithDelta($query->total($key, $one, ReportFilters::none(), $scene->viewer())->value, 0.00001, $key.' by the month');
+            }
+        }
+
+        expect($odd)->toBe([])->and(count(array_filter($busy)))->toBeGreaterThan(40); // enough numbers on more than one day to mean something
     });
 })->group('golden');
 

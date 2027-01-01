@@ -27,7 +27,7 @@ function goldenKeys(?string $family = null): array
 }
 
 /** @return array<string, string> key → what the panels of an answer say as their total */
-function saidBy(array $panels): array
+function numbersOn(array $panels): array
 {
     $said = [];
     foreach ($panels as $panel) {
@@ -53,7 +53,7 @@ it('says the same on the page, on a dashboard, in the file and in the API', func
 
         foreach (ReportBook::families() as $family) {
             // the page: its own doors, all panels
-            $page = saidBy(test()->actingAs($scene->boss, 'staff')->getJson('https://localhost/reports/'.$family.'/panels?'.http_build_query($ask))->assertOk()->json('panels'));
+            $page = numbersOn(test()->actingAs($scene->boss, 'staff')->getJson('https://localhost/reports/'.$family.'/panels?'.http_build_query($ask))->assertOk()->json('panels'));
             expect($page)->not->toBe([], $family);
 
             // a dashboard with every number of the family, four to a widget
@@ -63,7 +63,7 @@ it('says the same on the page, on a dashboard, in the file and in the API', func
                 $widgets[] = ['id' => 'w'.$i, 'x' => ($i % 2) * 6, 'y' => intdiv($i, 2) * 5, 'w' => 6, 'h' => 5, 'spec' => ['type' => 'kpi_card', 'metrics' => array_values(array_unique([...$keys, ...$companions]))]];
             }
             $id = test()->postJson('https://localhost/reports/dashboards', ['name' => 'Golden '.$family, 'widgets' => $widgets, 'ask' => $ask])->assertCreated()->json('id');
-            $board = saidBy(test()->getJson('https://localhost/reports/dashboards/'.$id.'/panels?'.http_build_query($ask))->assertOk()->json('panels'));
+            $board = numbersOn(test()->getJson('https://localhost/reports/dashboards/'.$id.'/panels?'.http_build_query($ask))->assertOk()->json('panels'));
 
             // the file of that dashboard
             $file = $scene->fileOf(['kind' => 'dashboard', 'key' => $id], $ask);

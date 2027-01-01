@@ -247,7 +247,7 @@ final class MetricQuery
      */
     private function measure(Measure $measure, ReportRange $range, ?string $grain, array $by, ReportFilters $filters, ReportViewer $viewer): array
     {
-        $segments = Segments::cover($range->start, $range->end, $grain ?? 'day', $this->monthsUntil());
+        $segments = Segments::cover($range->start, $range->end, $grain ?? 'total', $this->monthsUntil());
         $spread = in_array($measure->op, ['median', 'p90'], true);
         $groups = $this->groups($by, $grain, $range->zone, $viewer);
 
@@ -297,7 +297,7 @@ final class MetricQuery
         $until = $grain === null ? $range->end : $range->start;
         $groups = $this->groups($by, null, $range->zone, $viewer);
         $sql = (new Sql)->add('SELECT ')->append($groups['select'])->add('sum(a.total) AS n, sum(a.total) AS value FROM reports_aggregates a')->append($groups['join'])
-            ->append($this->where($sum, Segments::cover($begin, $until, 'day', $this->monthsUntil()), $filters, $viewer))
+            ->append($this->where($sum, Segments::cover($begin, $until, 'total', $this->monthsUntil()), $filters, $viewer))
             ->add($groups['names'] === [] ? '' : ' GROUP BY '.implode(', ', $groups['names']));
         $base = $this->read($sql, $by, null, $range->zone);
         if ($grain === null) {

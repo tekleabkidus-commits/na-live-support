@@ -8,11 +8,15 @@ use DateTimeImmutable;
 
 /**
  * Which stored rows cover a stretch of time without a gap or an overlap: whole closed months from the month rows, whole
- * days from the day rows, the rest from the hours (NFR-01). A request for hours or weeks uses no coarser rows.
+ * days from the day rows, the rest from the hours (NFR-01). Month rows answer only a total or a
+ * series by the month: a series by the day read from them would put the whole month on its first day.
  */
 final class Segments
 {
-    /** @return list<array{grain: 'hour'|'day'|'month', from: string, until: string}> */
+    /**
+     * @param  string  $grain  'total', or the step of the series: hour, day, week, month
+     * @return list<array{grain: 'hour'|'day'|'month', from: string, until: string}>
+     */
     public static function cover(DateTimeImmutable $start, DateTimeImmutable $end, string $grain, ?DateTimeImmutable $monthsUntil): array
     {
         if ($start >= $end) {
@@ -35,7 +39,7 @@ final class Segments
         if ($monthsUntil !== null && $monthsUntil < $lastMonth) {
             $lastMonth = $monthsUntil->setTimezone($start->getTimezone());
         }
-        if ($grain !== 'week' && $monthsUntil !== null && $firstMonth < $lastMonth) {
+        if (in_array($grain, ['total', 'month'], true) && $monthsUntil !== null && $firstMonth < $lastMonth) {
             if ($firstDay < $firstMonth) {
                 $out[] = self::piece('day', $firstDay, $firstMonth);
             }

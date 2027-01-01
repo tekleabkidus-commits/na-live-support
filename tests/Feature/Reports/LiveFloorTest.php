@@ -42,7 +42,7 @@ afterEach(function (): void {
 
 it('FR-10: the six tiles, the queues and the people show exactly what is written in the scene', function () {
     ['scene' => $s, 'boss' => $boss] = liveScene();
-    $floor = floorOf($boss);
+    $floor = floorSeenBy($boss);
 
     // A, B, C and D wait; the spam ticket and the one from a test chat never count (BR-02)
     expect($floor['tiles']['waiting'])->toMatchArray(['key' => 'live.waiting', 'state' => 'ok', 'value' => 4])
@@ -78,7 +78,7 @@ it('Doc 11 §8: the row of a queue agrees with the contract Doc 11 wrote for it'
     $sets = app(WaitingSets::class);
     $sets->remove($s->deposits, $s->tickets['Test']->id); // the router waits for test chats too, the numbers do not (N-14)
     $contract = app(QueueTableRow::class)->row($s->deposits);
-    $row = floorOf($boss)['queues'][0];
+    $row = floorSeenBy($boss)['queues'][0];
 
     foreach (['queue_id', 'depth', 'eligible', 'online'] as $key) {
         expect($row[$key])->toBe($contract[$key], $key);
@@ -116,7 +116,7 @@ it('BR-03: a stored number is refused by the live reader', function () {
 it('SEC-01: each scope sees its own part of the floor', function () {
     ['scene' => $s] = liveScene();
 
-    $dept = floorOf(supervisor('Dept', [$s->bonuses]));
+    $dept = floorSeenBy(supervisor('Dept', [$s->bonuses]));
     expect(array_column($dept['queues'], 'name'))->toBe(['Bonuses'])
         ->and($dept['tiles']['waiting']['value'])->toBe(1)->and($dept['tiles']['active_chats']['value'])->toBe(1)
         ->and($dept['tiles']['breaches_today']['value'])->toBe(0)->and($dept['tiles']['sla_at_risk']['value'])->toBe(0)
@@ -124,22 +124,22 @@ it('SEC-01: each scope sees its own part of the floor', function () {
         ->and(array_column($dept['departments'], 'id'))->toBe([$s->bonuses]);
 
     // the team of Sara: her work, and nobody else's
-    $team = floorOf(supervisor('Team', team: $s->team));
+    $team = floorSeenBy(supervisor('Team', team: $s->team));
     expect($team['tiles']['active_chats']['value'])->toBe(1)->and($team['tiles']['sla_at_risk']['value'])->toBe(1)->and($team['tiles']['breaches_today']['value'])->toBe(0)
         ->and(array_column($team['agents'], 'name'))->toBe(['Sara Fixture']);
 
-    $own = floorOf(supervisor('Own'));
+    $own = floorSeenBy(supervisor('Own'));
     expect($own['queues'])->toBe([])->and($own['tiles']['waiting']['value'])->toBe(0)->and($own['tiles']['active_chats']['value'])->toBe(0)->and($own['agents'])->toBe([]);
 
     // one department chosen on the screen narrows the tiles too; a foreign one is not taken
     $boss = supervisor('All', more: ['customers.rg_flag.view']);
-    expect(floorOf($boss, $s->payments)['tiles']['waiting']['value'])->toBe(2)
-        ->and(floorOf(supervisor('Dept', [$s->bonuses]), $s->payments)['department'])->toBeNull();
+    expect(floorSeenBy($boss, $s->payments)['tiles']['waiting']['value'])->toBe(2)
+        ->and(floorSeenBy(supervisor('Dept', [$s->bonuses]), $s->payments)['department'])->toBeNull();
 });
 
 it('Doc 08 BR-03: without the right to such cases the responsible-gaming queue is absent, in the table and in every number', function () {
     ['scene' => $s] = liveScene();
-    $floor = floorOf(supervisor('All'));
+    $floor = floorSeenBy(supervisor('All'));
 
     expect(array_column($floor['queues'], 'name'))->toBe(['Deposits', 'Bonuses'])
         ->and($floor['tiles']['waiting']['value'])->toBe(3)
@@ -148,8 +148,8 @@ it('Doc 08 BR-03: without the right to such cases the responsible-gaming queue i
 
 it('BR-04, AC-04: without the individual-metrics right no personal result is anywhere in the answer; names, status and load stay', function () {
     liveScene();
-    $floor = floorOf(supervisor('All'));
-    $entitled = floorOf(supervisor('All', more: ['reports.agents.individual']));
+    $floor = floorSeenBy(supervisor('All'));
+    $entitled = floorSeenBy(supervisor('All', more: ['reports.agents.individual']));
 
     expect($floor['people'])->toBeFalse()->and(array_column($floor['agents'], 'name'))->toContain('Sara Fixture');
     foreach ($floor['agents'] as $agent) {
@@ -167,7 +167,7 @@ it('Doc 07 FR-28: a status says who set it, and a person with a limit of their o
     app(AgentStatus::class)->force($boss, $s->people['hana']->identifier(), 'away');
     DB::connection('pgsql_platform')->table('user_routing_capacity')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenant, 'user_id' => $s->people['abel']->identifier(), 'capacity' => 2, 'set_by' => $boss->identifier()]);
     Redis::connection('volatile')->command('del', [sprintf('t:%s:agent_heartbeat:%s', $tenant, $s->people['sara']->identifier())]);
-    $agents = array_column(floorOf($boss)['agents'], null, 'name');
+    $agents = array_column(floorSeenBy($boss)['agents'], null, 'name');
 
     expect($agents['ሃና Fixture'])->toMatchArray(['status' => 'away', 'origin' => 'forced', 'set_by' => 'Marta Fixture'])
         ->and($agents['Sara Fixture'])->toMatchArray(['status' => 'away', 'origin' => 'lost', 'set_by' => null])
@@ -277,7 +277,7 @@ it('B5-B17: a part that cannot be read takes its own tiles down and nothing else
             throw new RuntimeException('[FIXTURE] broken');
         }
     });
-    $floor = floorOf($boss);
+    $floor = floorSeenBy($boss);
 
     expect($floor['alerts'])->toBeNull()->and($floor['failed'])->toBe(['alerts'])->and($floor['tiles']['waiting']['value'])->toBe(4);
     expect(app(LiveNumbers::class)->value('live.alerts', ReportViewer::of($boss))['state'])->toBe('error');

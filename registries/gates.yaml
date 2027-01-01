@@ -136,6 +136,15 @@ gates:
     added_date: "2026-08-07"
     blocking: true
 
+  - gate_id: metric-registry
+    name: Every number of a report surface resolves through the metric registry (no formula of its own)
+    command: php ci/metric-registry.php
+    owning_doc: Doc15
+    owning_ac: BR-01
+    owner: platform-engineering
+    added_date: "2026-12-31"
+    blocking: true
+
   - gate_id: bundle-budget
     name: Inbox route initial JS <= 350 KB gz from Vite's own manifest; dynamic imports are the lazy set (R-03)
     command: bash ci/bundle-budget.sh

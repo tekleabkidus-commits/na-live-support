@@ -198,7 +198,7 @@ it('FR-11: somebody pulled in stands on the floor as temporary with the end, and
     knockAs($boss, 'POST', "/inbox/queues/{$s->bonusQueue}/pull-in", ['user_id' => $sara, 'expires_at' => $until, 'reason' => 'Help from the live floor'])->assertCreated();
     rebind($tenant);
     expect(audited('routing.pull_in.created')['actor'])->toBe($boss->identifier());
-    $row = fn (): array => collect(floorOf($boss)['queues'])->firstWhere('queue_id', $s->bonusQueue);
+    $row = fn (): array => collect(floorSeenBy($boss)['queues'])->firstWhere('queue_id', $s->bonusQueue);
     $visit = $row()['temporary'];
     expect($visit)->toHaveCount(1)->and($visit[0]['name'])->toBe('Sara Fixture')->and(strtotime($visit[0]['until']))->toBe(strtotime($until));
 
@@ -213,7 +213,7 @@ it('B5-C06: a forced status is on the floor with the name of who set it, and in 
     knockAs($boss, 'POST', "/inbox/status/{$hana}/force", ['status' => 'away'])->assertOk();
     rebind($tenant);
 
-    expect(collect(floorOf($boss)['agents'])->firstWhere('id', $hana))->toMatchArray(['status' => 'away', 'origin' => 'forced', 'set_by' => 'Marta Fixture'])
+    expect(collect(floorSeenBy($boss)['agents'])->firstWhere('id', $hana))->toMatchArray(['status' => 'away', 'origin' => 'forced', 'set_by' => 'Marta Fixture'])
         ->and(audited('agent.status_forced'))->toMatchArray(['actor' => $boss->identifier(), 'status' => 'away']);
 });
 

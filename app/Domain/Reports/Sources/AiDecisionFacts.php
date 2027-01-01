@@ -43,15 +43,17 @@ final class AiDecisionFacts implements FactSource
 
     public function facts(string $sourceId): array
     {
+        // The copilot writes for the agent on the ticket of that moment, and its log names only the conversation.
+        $writtenFor = '(SELECT w.id FROM tickets w WHERE w.conversation_id = d.conversation_id AND w.origin_ticket_id IS NULL AND w.created_at <= d.created_at ORDER BY w.created_at DESC LIMIT 1)';
         $included = $this->exclusion->includedSql("coalesce(t.status, 'open')", 'd.conversation_id');
         /** @var object{surface: string, task: string, provider: string, action: ?string, outcome: ?string, intent: ?string, confidence: string|float|null, tokens_in: int|string, tokens_out: int|string, latency_ms: int|string, conversation_id: ?string, ticket_id: ?string, endpoint_ref: ?string, us: int|string, rg: bool, reason: ?string, message_id: ?string, sent_message_id: ?string, channel: ?string, language: ?string, author_id: ?string, sent_us: int|string|null}|null $row */
-        $row = DB::selectOne('SELECT d.surface, d.task, d.provider, d.action, d.outcome, d.intent, d.confidence, d.tokens_in, d.tokens_out, d.latency_ms, d.conversation_id, d.ticket_id, d.endpoint_ref,
+        $row = DB::selectOne('SELECT d.surface, d.task, d.provider, d.action, d.outcome, d.intent, d.confidence, d.tokens_in, d.tokens_out, d.latency_ms, d.conversation_id, t.id AS ticket_id, d.endpoint_ref,
                     '.EventTime::us('d.created_at').' AS us, NOT '.$this->scope->rgAbsent('d')." AS rg, d.message_id, d.outcome_meta->>'message_id' AS sent_message_id,
                     coalesce(d.response_payload->>'handoff_reason', d.outcome_meta->>'handoff_reason') AS reason, c.channel, coalesce(d.language, cu.language) AS language, m.author_id, ".EventTime::us('m.created_at')." AS sent_us
                FROM ai_decisions d
                LEFT JOIN conversations c ON c.id = d.conversation_id
                LEFT JOIN customers cu ON cu.id = c.customer_id
-               LEFT JOIN tickets t ON t.id = d.ticket_id
+               LEFT JOIN tickets t ON t.id = coalesce(d.ticket_id, CASE WHEN d.surface = 'copilot' THEN {$writtenFor} END)
                LEFT JOIN messages m ON m.id = (d.outcome_meta->>'message_id')::uuid AND m.conversation_id = d.conversation_id
               WHERE d.id = ? AND (d.conversation_id IS NULL OR {$included})", [$sourceId]);
         if ($row === null) {

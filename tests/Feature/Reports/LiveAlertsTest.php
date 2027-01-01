@@ -47,7 +47,7 @@ function flagged(LiveScene $s, array $names, string $reason, bool $returned = fa
 
 it('FR-10: newest first, each with its own words, its time and the one place to go to', function () {
     ['scene' => $s, 'boss' => $boss] = liveScene();
-    $alerts = floorOf($boss)['alerts'];
+    $alerts = floorSeenBy($boss)['alerts'];
 
     expect(array_column($alerts, 'kind'))->toBe(['sla_warned', 'sla_breached', 'starved'])
         ->and(array_column($alerts, 'hidden'))->toBe([false, false, false])
@@ -69,7 +69,7 @@ it('a target that was answered in the end is said to be over, and does not count
     ['scene' => $s, 'boss' => $boss] = liveScene();
     DB::connection('pgsql_platform')->table('sla_instance_stages')->whereIn('instance_id', DB::connection('pgsql_platform')->table('sla_instances')->where('ticket_id', $s->tickets['F']->id)->pluck('id'))
         ->update(['cleared_at' => DB::raw('clock_timestamp()')]);
-    $floor = floorOf($boss);
+    $floor = floorSeenBy($boss);
 
     expect(alertOf($floor, 'sla_breached')['over'])->toBeTrue()
         ->and(alertOf($floor, 'sla_breached')['text'])->toContain('it is answered now')
@@ -79,7 +79,7 @@ it('a target that was answered in the end is said to be over, and does not count
 it('B5-B10, SEC-05: outside the scope an alert says that something happened and where, never which ticket or whose', function () {
     ['scene' => $s] = liveScene();
     $leader = supervisor('Dept', [$s->bonuses]);
-    $alerts = floorOf($leader)['alerts'];
+    $alerts = floorSeenBy($leader)['alerts'];
 
     expect(array_column($alerts, 'hidden'))->toBe([true, true, true])
         ->and(array_column($alerts, 'text'))->toBe(['A ticket in Payments — outside your scope, so the details stay hidden', 'A ticket in Payments — outside your scope, so the details stay hidden', 'A queue in Payments — outside your scope, so the details stay hidden'])
@@ -95,7 +95,7 @@ it('B5-C12, B5-C13: a lost agent is one alert with the number of tickets, and sa
     $abel = $s->people['abel']->identifier();
     flagged($s, ['G'], 'heartbeat_lost');
 
-    $lost = alertOf(floorOf($boss), 'heartbeat_lost');
+    $lost = alertOf(floorSeenBy($boss), 'heartbeat_lost');
     expect($lost['text'])->toBe('Abel Fixture cannot be reached. 1 open ticket is flagged.')
         ->and($lost['auto_return'])->toBeFalse()
         ->and($lost['note'])->toBe('Auto-return is off: the tickets stay with this agent until you act.')
@@ -103,7 +103,7 @@ it('B5-C12, B5-C13: a lost agent is one alert with the number of tickets, and sa
         ->and($lost['link'])->toBe(['href' => '/inbox?view=rescue', 'label' => 'Open Rescue']);
 
     app(SettingsRepository::class)->set('routing.rescue.auto', true);
-    expect(alertOf(floorOf($boss), 'heartbeat_lost')['note'])->toBe('Auto-return is on: the tickets go back to the queue by themselves.');
+    expect(alertOf(floorSeenBy($boss), 'heartbeat_lost')['note'])->toBe('Auto-return is on: the tickets go back to the queue by themselves.');
 });
 
 it('B5-C13: tickets that went back already ask nothing of anybody', function () {
@@ -114,7 +114,7 @@ it('B5-C13: tickets that went back already ask nothing of anybody', function () 
     DB::connection('pgsql_platform')->table('tickets')->where('id', $s->tickets['G']->id)->update(['assignee_id' => null]);
     flagged($s, ['G'], 'heartbeat_lost', returned: true);
 
-    $back = alertOf(floorOf($boss), 'heartbeat_lost');
+    $back = alertOf(floorSeenBy($boss), 'heartbeat_lost');
     expect($back['text'])->toBe('Abel Fixture could not be reached. 1 ticket went back to the queue.')
         ->and($back['note'])->toBe('Auto-return is on: you have nothing to do.')
         ->and($back['over'])->toBeTrue()->and($back['link'])->toBeNull();
@@ -125,7 +125,7 @@ it('Doc 11 EC-03: tickets whose queue is gone are one alert that leads to the pl
     DB::connection('pgsql_platform')->table('tickets')->whereIn('id', [$s->tickets['A']->id, $s->tickets['B']->id])->update(['queue_id' => null, 'department_id' => $s->payments]);
     flagged($s, ['A', 'B'], 'orphaned');
 
-    $alert = alertOf(floorOf($boss), 'orphaned');
+    $alert = alertOf(floorSeenBy($boss), 'orphaned');
     expect($alert['text'])->toBe('A queue in Payments was deleted while 2 tickets were open. They are not routed until you place them.')
         ->and($alert['link']['label'])->toBe('Place these tickets');
 });
@@ -137,11 +137,11 @@ it('Doc 05: a reply window that closes counts down to its end, and is gone when 
     DB::connection('pgsql_platform')->table('conversations')->where('id', $chat)->update(['reply_window_expires_at' => $ends]);
     $s->world->event($s->ago(1), 'telegram.window.closing', ['conversation_id' => $chat]);
 
-    $alert = alertOf(floorOf($boss), 'window_closing');
+    $alert = alertOf(floorSeenBy($boss), 'window_closing');
     expect(strtotime($alert['until']))->toBe(strtotime($ends))->and($alert['text'])->toContain('the time to reply on Telegram is running out');
 
     $s->world->event($s->ago(0), 'telegram.window.reopened', ['conversation_id' => $chat]);
-    expect(alertOf(floorOf($boss), 'window_closing'))->toBeNull();
+    expect(alertOf(floorSeenBy($boss), 'window_closing'))->toBeNull();
 });
 
 it('Doc 05, Doc 14: a line that is not well stays in the feed until it is well; the newest state alone is shown', function () {
@@ -151,14 +151,14 @@ it('Doc 05, Doc 14: a line that is not well stays in the feed until it is well; 
     $s->world->event($s->ago(200), 'channel.health.changed', ['channel' => 'telegram_direct', 'channel_ref_id' => $line, 'status' => 'down']);
     $gateway = $s->world->insert('sms_gateways', ['name' => '[FIXTURE] gateway', 'driver' => 'http_generic', 'health' => 'down', 'circuit_state' => 'open']);
     $s->world->event($s->ago(100), 'sms.gateway.health_changed', ['gateway_id' => $gateway, 'old_health' => 'healthy', 'new_health' => 'down']);
-    $floor = floorOf($boss);
+    $floor = floorSeenBy($boss);
 
     expect(collect($floor['alerts'])->where('kind', 'channel_health')->values()->all())->toHaveCount(1)
         ->and(alertOf($floor, 'channel_health'))->toMatchArray(['tone' => 'bad', 'over' => false, 'text' => 'Telegram is down: nothing is sent or received'])
         ->and(alertOf($floor, 'gateway'))->toMatchArray(['tone' => 'bad', 'text' => '[FIXTURE] gateway is switched off for now after repeated failures. 0 messages wait.']);
 
     $s->world->event($s->ago(1), 'channel.health.changed', ['channel' => 'telegram_direct', 'channel_ref_id' => $line, 'status' => 'healthy']);
-    expect(alertOf(floorOf($boss), 'channel_health'))->toMatchArray(['tone' => 'good', 'over' => true, 'text' => 'Telegram is well again']);
+    expect(alertOf(floorSeenBy($boss), 'channel_health'))->toMatchArray(['tone' => 'good', 'over' => true, 'text' => 'Telegram is well again']);
 });
 
 it('Doc 09 FR-17: an anomaly carries its size; one that rests on responsible-gaming talk is absent without that right', function () {
@@ -168,10 +168,10 @@ it('Doc 09 FR-17: an anomaly carries its size; one that rests on responsible-gam
     $risky = $s->world->insert('ai_decisions', ['surface' => 'supervisor', 'task' => 'anomaly_scan', 'provider' => 'fixture', 'model' => 'm', 'layer_hashes' => '{}', 'intent' => 'rg_risk', 'response_payload' => ['alerts' => [['kind' => 'sentiment', 'delta_pct' => -30]]], 'created_at' => $s->world->at($s->ago(6))]);
     $s->world->event($s->ago(6), 'ai.anomaly.detected', ['decision_id' => $risky, 'kind' => 'sentiment']);
 
-    $all = collect(floorOf($boss)['alerts'])->where('kind', 'ai_anomaly');
+    $all = collect(floorSeenBy($boss)['alerts'])->where('kind', 'ai_anomaly');
     expect($all->pluck('text')->all())->toBe(['New messages are 80% above their usual level', 'The mood of incoming messages fell clearly below its average'])
         ->and($all->first()['link']['href'])->toBe('/reports/customer?preset=today');
-    expect(collect(floorOf(supervisor('All'))['alerts'])->where('kind', 'ai_anomaly')->pluck('text')->all())->toBe(['New messages are 80% above their usual level']);
+    expect(collect(floorSeenBy(supervisor('All'))['alerts'])->where('kind', 'ai_anomaly')->pluck('text')->all())->toBe(['New messages are 80% above their usual level']);
 });
 
 it('B5-B09: "today" reaches back past the hour the board shows', function () {
