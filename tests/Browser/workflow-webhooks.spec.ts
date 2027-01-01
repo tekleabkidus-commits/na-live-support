@@ -184,9 +184,10 @@ test('a test message stands in the list of deliveries; the rule editor offers th
     const saved = page.waitForResponse(
         (r) => r.request().method() === 'POST' && /\/rules\/[0-9a-f-]+$/.test(r.url()),
     );
+    const anew = page.waitForEvent('load');
     await page.getByTestId('wf-save-draft').click();
     expect((await saved).ok()).toBe(true);
-    await page.waitForLoadState('networkidle'); // the editor loads itself anew after a save
+    await anew; // the editor loads itself anew after a save
 
     await page.goto(PAGE);
     await expect(row(page, name).getByTestId('wf-webhook-used')).toContainText(
