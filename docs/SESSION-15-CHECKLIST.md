@@ -2,7 +2,7 @@
 
 One line for every numbered requirement of Document 15, for every duty another document hands to it, and for every row of the approved design checklist `B5-S00-checklist-v3`. Each line names the code and the test that proves it. “Partly” always says what is missing and what it waits for.
 
-**Count: 89 requirements + 31 handed-over duties + 166 design rows = 286 lines.** ◐ partly: 22 · ✓ done: 263 · ✓ earlier session: 1
+**Count: 89 requirements + 31 handed-over duties + 166 design rows = 286 lines.** ◐ partly: 21 · ✓ done: 264 · ✓ earlier session: 1
 
 
 ## Functional requirements (§4)
@@ -122,7 +122,7 @@ One line for every numbered requirement of Document 15, for every duty another d
 | SS-01 | The Doc 06 SS-01 lifecycle reconciles end-to-end: the golden fixture’s ticket produces exactly the FRT/resolution/SLA/CSAT values in every surface — page, dashboard, export, API — in CI and in staging. | ◐ partly | TicketFacts, PanelReader | SharedCorporaTest › deposit dispute on page, dashboard, file, API. Missing: the same on staging, which waits for the join |
 | SS-02 | Match-night on the live board: depth spikes, two pull-ins, one breach saved at the warning (the warned→save metric ticks), and the next morning’s historical report tells the same story the supervisors lived — no gaslighting gap between live and historical. | ◐ partly | FloorTruth and TicketFacts from the same events | EdgeCasesTest › tells the next morning what the floor showed. Missing: the two pull-ins are not in that comparison |
 | SS-03 | A number dispute (“your FRT is wrong”) dies in five minutes: hover-formula → drill-down → three tickets with odd timestamps → one was a merged duplicate behaving per EC-02 — explained, documented, closed. | ✓ done | FormulaButton.vue, ListBehind.vue | ExplainedNumbersTest › takes a disputed number apart line by line |
-| SS-04 | The operator runs their monthly business review entirely off two shared dashboards and one scheduled PDF — no spreadsheet archaeology. | ◐ partly | dashboards, schedules, PdfWriter | DashboardSharingTest, ScheduleTest each prove a part. Missing: one test that runs the monthly review as a story |
+| SS-04 | The operator runs their monthly business review entirely off two shared dashboards and one scheduled PDF — no spreadsheet archaeology. | ✓ done | dashboards, schedules, PdfWriter | MonthlyReviewTest › two shared dashboards, one file that comes by itself, all say the same |
 
 ## Acceptance criteria (§18)
 
