@@ -9,6 +9,7 @@ use App\Domain\Reports\Registry\Metric;
 use App\Domain\Reports\Registry\MetricRegistry;
 use App\Domain\Reports\Registry\MetricUnknown;
 use App\Domain\Reports\Support\Cast;
+use Throwable;
 
 /**
  * One panel, whoever drew it: a part of a report page and a widget of somebody's dashboard have the same shape (FR-13),
@@ -27,6 +28,9 @@ final readonly class PanelSpec
         'leaderboard' => ['tier' => 'historical', 'metrics' => 5, 'by' => [1, 1]],
         'activity_feed' => ['tier' => 'realtime', 'metrics' => 0, 'by' => [0, 0]],
     ];
+
+    /** The fault of a number whose own class fails: an error of ours, never a reason to change the panel (FS-05). */
+    public const BROKEN = 'metric_broken';
 
     /** Other ways to draw the same data: a strip of states per day, steps from low to high. */
     public const DRAW = ['strip', 'steps'];
@@ -113,6 +117,11 @@ final readonly class PanelSpec
                 $faults[] = ['code' => 'metric_unknown', 'metric' => $key];
 
                 continue;
+            } catch (Throwable) {
+                $registry->find($key); // says so in the log
+                $faults[] = ['code' => self::BROKEN, 'metric' => $key];
+
+                continue;
             }
             $tiers[$metric->tier] = true;
             $units[$metric->unit] = true;
@@ -157,7 +166,7 @@ final readonly class PanelSpec
     public function isTriad(MetricRegistry $registry): bool
     {
         foreach ($this->metrics as $key) {
-            if ($registry->has($key) && $registry->get($key)->companions !== []) {
+            if (($registry->find($key)->companions ?? []) !== []) {
                 return true;
             }
         }
@@ -167,7 +176,7 @@ final readonly class PanelSpec
 
     public function live(MetricRegistry $registry): bool
     {
-        return $this->type === 'activity_feed' || ($this->metrics !== [] && $registry->has($this->metrics[0]) && $registry->get($this->metrics[0])->live());
+        return $this->type === 'activity_feed' || ($this->metrics !== [] && $registry->find($this->metrics[0])?->live() === true);
     }
 
     /** @return array<string, mixed> */
@@ -181,7 +190,7 @@ final readonly class PanelSpec
     /** @return list<Metric> those of its numbers that the registry still knows */
     public function known(MetricRegistry $registry): array
     {
-        return array_values(array_map($registry->get(...), array_filter($this->metrics, $registry->has(...))));
+        return array_values(array_filter(array_map($registry->find(...), $this->metrics)));
     }
 
     /** A dimension whose values have a name of their own, so a deleted one can be told apart (EC-11). */

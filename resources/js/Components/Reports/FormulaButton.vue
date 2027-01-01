@@ -212,7 +212,7 @@ const calendarNote = computed(() => {
         font-size: 11px;
     }
     .formula-button::after {
-        inset: -12px;
+        inset: -14px;
     }
 }
 .formula-button:hover,

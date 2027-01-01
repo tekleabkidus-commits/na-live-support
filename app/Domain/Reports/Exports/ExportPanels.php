@@ -96,6 +96,9 @@ final class ExportPanels
         $out = [];
         foreach ($this->of($target, $user, $swaps)['panels'] as $panel) {
             foreach ($panel['spec']?->faults($this->registry) ?? [['code' => 'filter_unknown']] as $fault) {
+                if ($fault['code'] === PanelSpec::BROKEN) {
+                    continue; // our fault for a while, not an order that has grown old: the file names the panel it lacks (FS-05)
+                }
                 $out[] = ['panel' => $panel['title'], 'code' => $fault['code'], 'metric' => $fault['metric'] ?? null, 'instead' => $fault['code'] === 'metric_deprecated' ? ($fault['needs'][0] ?? null) : null];
             }
         }

@@ -316,7 +316,7 @@ const signIn = (): void => window.location.assign('/login');
             <a
                 v-if="can['reports.dashboards.create'] && !phone"
                 class="rp-btn"
-                href="/reports/dashboards"
+                href="/reports/dashboards#walls"
                 data-testid="tv"
                 ><span aria-hidden="true">▣</span> {{ say('tv') }}</a
             >

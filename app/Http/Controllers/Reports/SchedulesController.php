@@ -189,7 +189,7 @@ final class SchedulesController extends Controller
         }
         $chosen = [];
         foreach ($ask->filters->chosen as $dimension => $values) {
-            foreach (app(Names::class)->of($dimension, $values, $viewer, app()->getLocale()) as $id => $name) {
+            foreach (app(Names::class)->chosen($dimension, $values, $viewer, app()->getLocale()) as $id => $name) {
                 $chosen[] = ['dimension' => $dimension, 'id' => (string) $id] + $name;
             }
         }

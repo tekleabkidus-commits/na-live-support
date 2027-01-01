@@ -38,9 +38,10 @@ final class AlertFeed
     /**
      * @param  list<array<string, mixed>>  $raw  AlertTruth's rows
      * @param  Picture  $picture
+     * @param  bool  $wall  read by whoever walks past (SEC-04): what happened and in which queue, never whose ticket or which person, and nothing to press
      * @return list<array<string, mixed>>
      */
-    public function write(array $raw, array $picture, FloorScope $scope, User $user): array
+    public function write(array $raw, array $picture, FloorScope $scope, User $user, bool $wall = false): array
     {
         $map = $this->maps->mapFor($user);
         $zone = new DateTimeZone($this->clock->timezone());
@@ -52,7 +53,7 @@ final class AlertFeed
         }
         /** @var list<Alert> $rows */
         $rows = array_values(array_filter($raw, static fn (array $alert): bool => self::belongs($alert, $scope)));
-        $known = $this->ticketsOf($user, $map, array_values(array_unique(array_filter(array_column($rows, 'ticket')))));
+        $known = $wall ? [] : $this->ticketsOf($user, $map, array_values(array_unique(array_filter(array_column($rows, 'ticket')))));
 
         $out = [];
         foreach ($rows as $alert) {
@@ -64,6 +65,7 @@ final class AlertFeed
             $ticket = $alert['ticket'] === null ? null : ($known[$alert['ticket']] ?? null);
             $agent = $alert['agent'] === null ? null : ($agents[$alert['agent']] ?? null);
             $seen = match (true) {
+                $wall => $scope->reaches($alert['department']) || ($alert['department'] === null && $alert['ticket'] === null && $alert['agent'] === null),
                 $alert['ticket'] !== null => $ticket !== null && $scope->seesWork($alert['department'], $alert['queue'], $alert['agent']),
                 $alert['agent'] !== null => $agent !== null && $scope->seesAgent($agent),
                 $alert['department'] !== null => $scope->reaches($alert['department']),
@@ -79,6 +81,11 @@ final class AlertFeed
                 continue;
             }
             $fill = ['ticket' => $ticket['label'] ?? '', 'queue' => $queues[$alert['queue'] ?? ''] ?? '', 'agent' => $agent['name'] ?? '', 'department' => $departments[$alert['department'] ?? ''] ?? '', 'count' => Cast::int($data['count'] ?? 0)];
+            if ($wall) {
+                // The words of the feed, written without the ticket, the person and the name of an account; the id would name them too.
+                $fill['ticket'] = $fill['agent'] = '';
+                $data = array_diff_key($data, in_array($kind, ['channel_unreachable', 'channel_health', 'connection'], true) ? ['line' => 1] : []);
+            }
             $out[] = array_replace($line, match ($kind) {
                 'sla_breached' => $this->targetMissed($data, $fill, $alert),
                 'sla_warned' => $this->targetClose($data, $fill, $alert),
@@ -94,10 +101,33 @@ final class AlertFeed
                 'gateway' => $this->gateway($data, $fill, $alert, $map),
                 'ai_anomaly' => $this->anomaly($data, $fill, $alert, $map),
                 default => ['text' => ''],
-            });
+            }, $wall ? ['id' => 'wall:'.substr(hash('sha256', $alert['id']), 0, 24), 'link' => null] + $this->plain($kind, $data, $fill) : []);
+        }
+        if ($wall) { // there is room for a few: what is still open and most urgent comes first, the newest of its kind before the older
+            usort($out, static fn (array $a, array $b): int => [$a['over'], $a['urgency']] <=> [$b['over'], $b['urgency']]);
         }
 
         return $out;
+    }
+
+    /**
+     * The kinds whose sentence begins with a ticket, a person or an account, said again for a wall; and the one that is too
+     * long to be read in passing.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, string|int>  $fill
+     * @return array{text?: string}
+     */
+    private function plain(string $kind, array $data, array $fill): array
+    {
+        if (! in_array($kind, ['sla_breached', 'sla_warned', 'window_closing', 'window_expired', 'heartbeat_lost', 'channel_unreachable', 'starved'], true)) {
+            return [];
+        }
+        $where = $fill['queue'] !== '' ? $fill['queue'] : $fill['department'];
+        $fill = ['where' => $where, 'stage' => self::say('stage.'.(Cast::str($data['stage'] ?? null) ?? 'resolution')), 'channel' => self::channel($data['channel'] ?? null), 'minutes' => Cast::int($data['minutes'] ?? 30)] + $fill;
+        $over = ($data['over'] ?? false) === true || ($data['returned'] ?? false) === true;
+
+        return ['text' => self::say('alert.wall.'.($where === '' && in_array($kind, ['sla_breached', 'sla_warned', 'window_closing', 'window_expired'], true) ? 'nowhere' : $kind.($over ? '_over' : '').($fill['count'] === 1 && in_array($kind, ['heartbeat_lost', 'channel_unreachable', 'starved'], true) ? '_one' : '')), $fill)];
     }
 
     /** @param array<string, mixed> $alert */

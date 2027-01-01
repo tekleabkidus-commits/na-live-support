@@ -156,7 +156,7 @@ final class TicketFacts implements FactSource
     /**
      * A duration from the opening of the ticket, on both clocks (FR-01: two distinct keys, never swapped).
      *
-     * @param  array{departmentId: ?string, queueId: ?string, teamIds: list<string>, agentId: ?string, channel: ?string, language: ?string, priority: ?string, tags: list<string>, ticketId: string, conversationId: string, refType: string, refId: string}  $dims
+     * @param  array{departmentId: ?string, queueId: ?string, teamIds: list<string>, agentId: ?string, channel: ?string, language: ?string, priority: ?string, tags: list<string>, rg: bool, ticketId: string, conversationId: string, refType: string, refId: string}  $dims
      * @param  array<string, string|int|bool|null>  $extra
      * @return list<Fact>
      */

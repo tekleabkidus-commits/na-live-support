@@ -60,14 +60,14 @@
 <div class="rule"></div>
 
 @foreach($sections as $section)
-    <h2>{{ $section['title'] }}</h2>
+    @if($section['title'] !== null)<h2>{{ $section['title'] }}</h2>@endif
     @php($data = $section['data'])
     @if($section['kind'] === 'cards')
         <table class="cards">
             @foreach($data['rows'] as $row)
                 <tr>
                     @foreach($row as $card)
-                        <td><div class="l">{{ $card['label'] }}</div><div class="v">{{ $card['value'] }}</div>@if($card['delta'] !== null)<div class="d">{{ $card['delta'] }}</div>@endif</td>
+                        <td><div class="l">{{ $card['label'] }}</div><div class="v">{{ $card['value'] }}</div>@if($card['delta'] !== null)<div class="d">{{ $card['delta'] }}</div>@endif @if(isset($card['note']))<div class="d">{{ $card['note'] }}</div>@endif</td>
                     @endforeach
                     @for($i = count($row); $i < 4; $i++)<td></td>@endfor
                 </tr>

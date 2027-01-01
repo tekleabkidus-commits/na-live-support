@@ -56,7 +56,7 @@ final class ReportBook
             'kpis' => ['tickets.created', 'tickets.closed', 'customers.repeat_rate', 'csat.avg', 'kb.deflection_rate'],
             'panels' => [
                 'repeat' => ['type' => 'line', 'metrics' => ['customers.repeat_rate'], 'role' => 'primary'],
-                'intents' => ['type' => 'table', 'metrics' => ['customers.intents'], 'by' => ['intent'], 'role' => 'breakdown'],
+                'intents' => ['type' => 'bar', 'metrics' => ['customers.intents'], 'by' => ['intent'], 'role' => 'breakdown'],
                 'satisfaction' => ['type' => 'bar', 'metrics' => ['csat.distribution'], 'by' => ['score'], 'role' => 'extra', 'options' => ['draw' => 'steps']],
                 'created' => ['type' => 'line', 'metrics' => ['tickets.created', 'tickets.closed'], 'role' => 'extra'],
                 'sources' => ['type' => 'pie', 'metrics' => ['tickets.created'], 'by' => ['source'], 'role' => 'extra'],
@@ -87,8 +87,8 @@ final class ReportBook
             'panels' => [
                 'traffic' => ['type' => 'line', 'metrics' => ['telegram.messages_in', 'telegram.messages_out'], 'role' => 'primary'],
                 'by_connection' => ['type' => 'table', 'metrics' => ['telegram.messages_in', 'telegram.messages_out', 'telegram.delivery_rate', 'telegram.failures', 'telegram.active_chats', 'telegram.line_availability', 'telegram.windows_calibrated'], 'by' => ['connection'], 'role' => 'breakdown'],
-                'health' => ['type' => 'line', 'metrics' => ['telegram.line_availability'], 'by' => ['connection'], 'role' => 'extra', 'options' => ['draw' => 'strip']],
-                'bots' => ['type' => 'line', 'metrics' => ['telegram.line_availability'], 'by' => ['endpoint'], 'role' => 'extra', 'options' => ['draw' => 'strip']],
+                'health' => ['type' => 'line', 'metrics' => ['telegram.line_availability'], 'by' => ['connection'], 'filters' => ['line' => ['account']], 'role' => 'extra', 'options' => ['draw' => 'strip']],
+                'bots' => ['type' => 'line', 'metrics' => ['telegram.line_availability'], 'by' => ['endpoint'], 'filters' => ['line' => ['bot']], 'role' => 'extra', 'options' => ['draw' => 'strip']],
                 'failures' => ['type' => 'bar', 'metrics' => ['telegram.failures'], 'by' => ['reason'], 'role' => 'extra'],
                 'media' => ['type' => 'pie', 'metrics' => ['telegram.media'], 'by' => ['kind'], 'role' => 'extra'],
                 'active' => ['type' => 'line', 'metrics' => ['telegram.active_chats'], 'role' => 'extra'],
@@ -166,6 +166,28 @@ final class ReportBook
         return $this->page($family)['head'];
     }
 
+    /**
+     * The filter bar of a page: the global filters and the family's own. One that no number of the page can follow is not
+     * offered, because it would only empty the page (a sign-in has no queue).
+     *
+     * @return list<string>
+     */
+    public function bar(string $family): array
+    {
+        $registry = app(MetricRegistry::class);
+        $keys = array_merge($this->page($family)['kpis'], ...array_map(static fn (array $panel): array => $panel['spec']->metrics, array_values($this->panels($family))));
+
+        return array_values(array_filter([...self::FILTERS, ...$this->filters($family)], static function (string $dimension) use ($registry, $keys): bool {
+            foreach ($keys as $key) {
+                if ($registry->find($key)?->allows($dimension) === true) {
+                    return true;
+                }
+            }
+
+            return false;
+        }));
+    }
+
     /** @return list<string> the filters that belong to this family beside the global ones */
     public function filters(string $family): array
     {
@@ -181,7 +203,7 @@ final class ReportBook
     {
         $out = [];
         foreach ($this->page($family)['kpis'] as $key) {
-            $companions = app(MetricRegistry::class)->has($key) ? app(MetricRegistry::class)->get($key)->companions : [];
+            $companions = app(MetricRegistry::class)->find($key)->companions ?? [];
             $out['kpi:'.$key] = PanelSpec::read(['type' => 'kpi_card', 'metrics' => [$key, ...$companions]]);
         }
 

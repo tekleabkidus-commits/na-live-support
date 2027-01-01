@@ -2,11 +2,12 @@
 import { computed } from 'vue';
 import DeltaChip from '../DeltaChip.vue';
 import FormulaButton from '../FormulaButton.vue';
-import { formatValue, say } from '../format';
+import { formatValue, say, wholeMinutes } from '../format';
 import LiveMark from '../LiveMark.vue';
 import type { ChartCopy, Drill, Head, TargetBand } from '../types';
 import FigureValue from './FigureValue.vue';
 import SparkLine from './SparkLine.vue';
+import SpendMark from './SpendMark.vue';
 import { written } from './words';
 
 // B5-A05: one number with its difference, its line and, where somebody set them, the bands it is measured against. A band
@@ -21,19 +22,27 @@ const props = defineProps<{
     /** What stands in place of the number when nothing was counted. */
     missing?: string;
     live?: boolean;
+    /** A filter that names something deleted: it is said, or the number would look like everybody's (EC-11). */
+    gone?: string;
     compact?: boolean;
     tv?: boolean;
     drill?: boolean;
 }>();
 defineEmits<{ drill: [payload: Drill]; clock: [payload: { key: string }] }>();
 
-const value = computed(() => props.head.total?.value ?? null);
+const cell = computed(() => {
+    const total = props.head.total;
+    return props.live && total?.value != null && props.head.unit === 'seconds'
+        ? { ...total, value: wholeMinutes(total.value) }
+        : total;
+});
+const value = computed(() => cell.value?.value ?? null);
 const text = (one: number): string => written(props.head, one, props.copy);
 
 /** An average or a rate of a few things is worth less than one of many: the count is said for scores and for small ones. */
 const counted = computed(() => {
     const n = props.head.total?.n ?? 0;
-    if (value.value === null || n <= 0) return '';
+    if (props.live || value.value === null || n <= 0) return '';
     const calculated = !['count', 'money', 'tokens'].includes(props.head.unit);
     return props.head.unit === 'score' || (calculated && n < 30)
         ? say(props.copy.n, { count: formatValue(n, 'count', { locale: props.copy.locale }) })
@@ -82,10 +91,14 @@ const shows = computed(
 <template>
     <div
         class="kpi"
-        :class="[band ? `is-${band.tone}` : '', { 'is-tv': tv, 'is-compact': compact }]"
+        :class="[
+            band ? `is-${band.tone}` : head.alarm ? `is-${head.alarm}` : '',
+            { 'is-tv': tv, 'is-compact': compact },
+        ]"
     >
         <div class="top">
             <span class="label">{{ label ?? head.label }}</span>
+            <SpendMark v-if="head.spend && head.unit === 'money'" :copy="copy" />
             <FormulaButton
                 v-if="!tv"
                 :formula="head.formula"
@@ -99,11 +112,13 @@ const shows = computed(
             <span v-if="value !== null || !missing" class="value" :style="{ '--letters': letters }">
                 <FigureValue
                     :head="head"
-                    :cell="head.total"
+                    :cell="cell"
                     :copy="copy"
                     :drill="drill"
                     @drill="$emit('drill', $event)"
-                />
+                /><span v-if="live && head.total?.of != null" class="whole">
+                    / {{ formatValue(head.total.of, 'count', { locale: copy.locale }) }}</span
+                >
             </span>
             <span v-else class="missing">{{ missing }}</span>
             <DeltaChip :delta="head.delta" :copy="copy" />
@@ -135,7 +150,12 @@ const shows = computed(
                 >
             </div>
         </template>
-        <p v-if="live && value === null" class="small">{{ copy.live_wait }}</p>
+        <p v-if="gone" class="small"><span class="glyph" aria-hidden="true">⌫</span>{{ gone }}</p>
+        <p v-if="live && head.note" class="small note">
+            <span v-if="head.alarm" class="glyph" aria-hidden="true">{{ GLYPHS[head.alarm] }}</span
+            >{{ head.note }}
+        </p>
+        <p v-else-if="live && value === null" class="small">{{ copy.live_wait }}</p>
         <p v-if="head.other_currencies?.length" class="small other">
             {{
                 say(copy.other_currency, {
@@ -184,7 +204,7 @@ const shows = computed(
     flex-wrap: wrap;
     align-items: baseline;
     gap: 2px 8px;
-    margin-top: 3px;
+    margin-top: 5px;
 }
 .value {
     /* As large as drawn, and smaller where a long amount would leave its card. */
@@ -211,7 +231,13 @@ const shows = computed(
 .other {
     margin-top: 4px;
 }
-.is-warning .value {
+.whole {
+    font-size: 0.55em;
+    font-weight: 500;
+    color: var(--ds-text-muted);
+}
+.is-warning .value,
+.is-warning .note {
     color: var(--ds-warn-text);
 }
 .is-bad .value {
@@ -266,17 +292,26 @@ const shows = computed(
 .is-compact .value {
     --most: 20px;
 }
-.is-tv .label,
+/* B5-S03 §A: read from four metres. Labels at 30, nothing under 24. */
+.is-tv .label {
+    font-size: 30px;
+    line-height: 1.2;
+    letter-spacing: -0.012em;
+}
+.is-tv .glyph {
+    margin-inline-end: 8px;
+}
 .is-tv .small,
 .is-tv .band {
-    font-size: 20px;
+    font-size: 24px;
+    line-height: 1.25;
 }
 .is-tv .value {
-    --most: 72px;
-    line-height: 1.1;
+    --most: var(--tv-most, 92px);
+    line-height: 1.08;
 }
 .is-tv :deep(.delta-chip) {
-    font-size: 20px;
+    font-size: 24px;
 }
 .is-tv .scale {
     height: 10px;

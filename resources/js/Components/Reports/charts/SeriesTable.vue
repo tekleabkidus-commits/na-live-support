@@ -62,8 +62,9 @@ const lines = computed<Line[]>(() => {
                     key: String(day),
                     head: first,
                     cell: { value: cell?.value ?? null, n: cell?.n ?? 0 },
-                    opens: false,
-                    of: '',
+                    group: { weekday: String(day), hour: String(hour) },
+                    opens: (cell?.n ?? 0) > 0,
+                    of: `${formatWeekday(day, props.copy.locale, 'long')}, ${hourSpan(hour)}`,
                 };
             }),
         }));
@@ -192,5 +193,11 @@ thead .first {
 }
 .more {
     margin-top: 8px;
+}
+/* a row is as high as a finger */
+@media (pointer: coarse) {
+    td {
+        height: 44px;
+    }
 }
 </style>

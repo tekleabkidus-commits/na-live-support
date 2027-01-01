@@ -20,6 +20,15 @@ final class ReportWorld
 
     private int $number = 1000;
 
+    /** Written in this order, so that a row always finds the one it points to. */
+    private const MANY = ['customers', 'conversations', 'messages', 'tickets', 'sla_instances', 'sla_instance_stages', 'ai_decisions', 'report_wait_estimates', 'surveys', 'survey_responses', 'kb_feedback', 'audit_log', 'events', 'sms_messages'];
+
+    /** @var array<string, array<string, list<array<string, mixed>>>>|null rows that wait, by table and by their columns; null = write each at once */
+    private ?array $waiting = null;
+
+    /** @var array<string, string> the customer of each chat that was made here */
+    private array $customers = [];
+
     public function __construct(public readonly string $tenantId, public readonly string $zone = 'Africa/Addis_Ababa') {}
 
     /**
@@ -48,10 +57,57 @@ final class ReportWorld
                 $row[$key] = json_encode($value === [] ? [] : $value, JSON_THROW_ON_ERROR);
             }
         }
-        DB::connection('pgsql_platform')->table($table)->insert($row);
+        if ($this->waiting !== null && in_array($table, self::MANY, true)) {
+            ksort($row);
+            $this->waiting[$table][implode(',', array_keys($row))][] = $row;
+        } else {
+            DB::connection('pgsql_platform')->table($table)->insert($row);
+        }
         $id = $row['id'];
 
         return is_string($id) ? $id : '';
+    }
+
+    /**
+     * Tens of thousands of rows, one statement for many of them. Everything the closure writes stands there when this
+     * method ends, or nothing does; the SMS come last, on the connection that may set their trigger aside.
+     */
+    public function atOnce(\Closure $write): void
+    {
+        $this->waiting = [];
+        DB::connection('pgsql_platform')->transaction(function () use ($write): void {
+            $write();
+            $this->flush();
+        });
+        $sms = array_merge([], ...array_values($this->waiting['sms_messages'] ?? []));
+        $this->waiting = null;
+        $this->writeSms($sms);
+    }
+
+    private function flush(): void
+    {
+        foreach (self::MANY as $table) {
+            if ($table === 'tickets' && isset($this->waiting[$table])) { // merged into another: that one has to be there
+                uksort($this->waiting[$table], static fn (string $a, string $b): int => str_contains($a, 'merged_into') <=> str_contains($b, 'merged_into'));
+            }
+            foreach ($table === 'sms_messages' ? [] : $this->waiting[$table] ?? [] as $columns => $rows) {
+                // Postgres takes 65,535 values in one statement.
+                foreach (array_chunk($rows, max(1, intdiv(60_000, 1 + substr_count($columns, ',')))) as $chunk) {
+                    DB::connection('pgsql_platform')->table($table)->insert($chunk);
+                }
+                unset($this->waiting[$table][$columns]);
+            }
+        }
+    }
+
+    public function customerOf(string $chatId): string
+    {
+        if (! isset($this->customers[$chatId])) {
+            $id = DB::connection('pgsql_platform')->table('conversations')->where('id', $chatId)->value('customer_id');
+            $this->customers[$chatId] = is_string($id) ? $id : '';
+        }
+
+        return $this->customers[$chatId];
     }
 
     /** @param array<string, mixed> $payload */
@@ -105,7 +161,10 @@ final class ReportWorld
 
     public function chat(string $customerId, string $channel = 'telegram', string $endpoint = 'bot-1', ?string $connection = null): string
     {
-        return $this->insert('conversations', ['customer_id' => $customerId, 'channel' => $channel, 'channel_ref_id' => $endpoint, 'business_connection_id' => $connection, 'external_chat_id' => 'fixture-'.Str::random(12), 'state' => 'active']);
+        $id = $this->insert('conversations', ['customer_id' => $customerId, 'channel' => $channel, 'channel_ref_id' => $endpoint, 'business_connection_id' => $connection, 'external_chat_id' => 'fixture-'.Str::random(12), 'state' => 'active']);
+        $this->customers[$id] = $customerId;
+
+        return $id;
     }
 
     /** @param array<string, mixed> $more */
@@ -153,7 +212,7 @@ final class ReportWorld
 
     /**
      * One SMS as it ended up. The table writes its times itself (Doc 14, a trigger), which is right for the living system
-     * and wrong for an invented past, so the trigger rests for this one row, inside this one transaction.
+     * and wrong for an invented past, so the trigger rests while it is written, inside that one transaction.
      *
      * @param  array<string, mixed>  $row
      */
@@ -163,16 +222,38 @@ final class ReportWorld
         foreach ($row as $key => $value) {
             $row[$key] = is_array($value) ? json_encode($value, JSON_THROW_ON_ERROR) : $value;
         }
-        $owner = DB::connection('pgsql_migrator');
-        $owner->transaction(function () use ($owner, $row): void {
-            $owner->select("SELECT set_config('app.tenant_id', ?, true)", [$this->tenantId]);
-            $owner->statement('ALTER TABLE sms_messages DISABLE TRIGGER sms_messages_states');
-            $owner->table('sms_messages')->insert($row);
-            $owner->statement('ALTER TABLE sms_messages ENABLE TRIGGER sms_messages_states');
-        });
+        if ($this->waiting === null) {
+            $this->writeSms([$row]);
+        } else {
+            ksort($row);
+            $this->waiting['sms_messages'][implode(',', array_keys($row))][] = $row;
+        }
         $this->event($local, 'sms.'.$state, ['sms_message_id' => $row['id'], 'event' => $row['event']]);
 
         return is_string($row['id']) ? $row['id'] : '';
+    }
+
+    /** @param list<array<string, mixed>> $rows */
+    private function writeSms(array $rows): void
+    {
+        if ($rows === []) {
+            return;
+        }
+        $alike = [];
+        foreach ($rows as $row) {
+            $alike[implode(',', array_keys($row))][] = $row;
+        }
+        $owner = DB::connection('pgsql_migrator');
+        $owner->transaction(function () use ($owner, $alike): void {
+            $owner->select("SELECT set_config('app.tenant_id', ?, true)", [$this->tenantId]);
+            $owner->statement('ALTER TABLE sms_messages DISABLE TRIGGER sms_messages_states');
+            foreach ($alike as $same) {
+                foreach (array_chunk($same, 1000) as $chunk) {
+                    $owner->table('sms_messages')->insert($chunk);
+                }
+            }
+            $owner->statement('ALTER TABLE sms_messages ENABLE TRIGGER sms_messages_states');
+        });
     }
 
     /** A rating of a resolution by the AI or a person. */

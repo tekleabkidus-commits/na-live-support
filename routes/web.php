@@ -169,6 +169,19 @@ Route::middleware([
         ->middleware(['permission:org.departments.manage', 'audit:org.department.access_granted'])->name('org.screens.department.access');
     Route::post('organization/queues', [App\Http\Controllers\Admin\OrgScreensController::class, 'createQueue'])
         ->middleware(['permission:org.queues.manage', 'audit:org.queue.created'])->name('org.screens.queue.create');
+    // Doc 11 FR-01/FR-02/FR-03 (B5-S09): a department and a team are made here, and a team joins a queue.
+    Route::post('organization/departments', [App\Http\Controllers\Admin\OrgScreensController::class, 'createDepartment'])
+        ->middleware(['permission:org.departments.manage', 'audit:org.department.created'])->name('org.screens.department.create');
+    Route::post('organization/teams', [App\Http\Controllers\Admin\OrgScreensController::class, 'createTeam'])
+        ->middleware(['permission:org.teams.manage', 'audit:org.team.created'])->name('org.screens.team.create');
+    Route::post('organization/teams/{teamId}', [App\Http\Controllers\Admin\OrgScreensController::class, 'updateTeam'])
+        ->middleware(['permission:org.teams.manage', 'audit:org.team.updated'])->name('org.screens.team.update');
+    Route::post('organization/teams/{teamId}/delete', [App\Http\Controllers\Admin\OrgScreensController::class, 'deleteTeam'])
+        ->middleware(['permission:org.teams.manage', 'audit:org.team.deleted'])->name('org.screens.team.delete');
+    Route::post('organization/queues/{queueId}/teams/add', [App\Http\Controllers\Admin\OrgScreensController::class, 'queueTeamAdd'])
+        ->middleware(['permission:org.queues.manage', 'audit:org.queue.updated'])->name('org.screens.queue.team.add');
+    Route::post('organization/queues/{queueId}/teams/remove', [App\Http\Controllers\Admin\OrgScreensController::class, 'queueTeamRemove'])
+        ->middleware(['permission:org.queues.manage', 'audit:org.queue.updated'])->name('org.screens.queue.team.remove');
     Route::post('organization/queues/{queueId}', [App\Http\Controllers\Admin\OrgScreensController::class, 'updateQueue'])
         ->middleware(['permission:org.queues.manage', 'audit:org.queue.updated'])->name('org.screens.queue.update');
     // add/remove are SEPARATE doors: each declares the exact audit action its writer records.

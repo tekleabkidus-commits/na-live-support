@@ -74,7 +74,7 @@ final class ReportDashboardsBrowserSeeder extends Seeder
             [3, 0, 3, 2, ['type' => 'kpi_card', 'metrics' => ['tickets.resolved'], 'compare' => 'previous']],
             [6, 0, 3, 2, ['type' => 'kpi_card', 'metrics' => ['tickets.frt.median'], 'compare' => 'previous', 'options' => ['targets' => [['upto' => 600, 'tone' => 'good', 'text' => 'Target ≤ 10m'], ['upto' => null, 'tone' => 'bad', 'text' => 'Above target']]]]],
             [9, 0, 3, 6, ['type' => 'leaderboard', 'metrics' => ['agent.handled'], 'by' => ['agent'], 'title' => 'Agent leaderboard']],
-            [0, 2, 9, 5, ['type' => 'line', 'metrics' => ['queue.volume_in', 'queue.volume_out']]],
+            [0, 2, 9, 5, ['type' => 'line', 'metrics' => ['queue.volume_in', 'queue.volume_out'], 'compare' => 'previous']],
             [0, 7, 4, 4, ['type' => 'kpi_card', 'metrics' => ['tickets.created'], 'filters' => ['queue' => [$gone]], 'title' => 'Promotions backlog']],
             [4, 7, 8, 6, ['type' => 'table', 'metrics' => ['queue.volume_in', 'queue.volume_out', 'sla.attainment'], 'by' => ['queue']]],
         ], ['preset' => 'last_30_days']);

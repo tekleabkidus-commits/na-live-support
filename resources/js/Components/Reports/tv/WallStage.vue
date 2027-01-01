@@ -4,14 +4,17 @@
 // field in the markup (SEC-04). A widget with people's figures leaves a lock and nothing else (US-05).
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import ReportPanel from '../ReportPanel.vue';
+import { emptied } from '../builder/panels';
 import type { ChartCopy, Panel } from '../types';
+import { formatRange } from '../format';
 import { sayer, type Copy } from '../shell/words';
-import type { WallView, WallWidget } from './types';
+import type { WallPanel, WallView, WallWidget } from './types';
+import WallQueues from './WallQueues.vue';
 
 const props = defineProps<{
     wall: WallView;
     page: number;
-    panels: Record<string, Panel | undefined>;
+    panels: Record<string, WallPanel | undefined>;
     charts: ChartCopy;
     copy: Copy;
     clock: string;
@@ -88,19 +91,52 @@ const lockedText = (one: WallWidget): string => {
     return name ? say.value('locked', { name }) : say.value('locked_plain');
 };
 
+const heightOf = (one: WallWidget): number => row.value * one.h + 18 * (one.h - 1);
+/** A card says its number as large as its height allows, with a line under it where there is room for one. */
+const sizes = (one: WallWidget): Record<string, string> => {
+    const height = heightOf(one);
+    const panel = props.panels[one.id];
+    const under = panel?.options?.targets?.length ? 64 : height < 190 ? 0 : 34; // a target has its bar and its words
+    const most = (height - 32 - 38 - under) / 1.1;
+    return { '--tv-most': `${Math.round(Math.max(44, Math.min(108, most)))}px` };
+};
+/** B5-D01: an alarm fills its card, so that it is seen before it is read; the sign and the words say it too. */
+const alarm = (one: WallWidget): string => {
+    const panel = props.panels[one.id];
+    return panel?.state === 'live' && panel.metrics?.length === 1
+        ? (panel.metrics[0]?.alarm ?? '')
+        : '';
+};
+/** What the board says beside such a card, the wall says too: an empty card without a word would look broken. */
+const amiss = (one: WallWidget): string => {
+    const panel = props.panels[one.id];
+    if (emptied(panel)) return say.value('gone_filter');
+    return panel?.state === 'needs_update' ? say.value('old_metric') : '';
+};
+const titleOf = (one: WallWidget): string | undefined =>
+    props.panels[one.id]?.title ??
+    (props.panels[one.id]?.type === 'activity_feed' ? say.value('attention') : undefined);
+/** The days the counted numbers of this page are about. A page of live numbers is about now. */
+const days = computed(() => {
+    const counted = (here.value?.widgets ?? []).some((one) =>
+        ['ok', 'empty'].includes(props.panels[one.id]?.state ?? ''),
+    );
+    return counted ? formatRange(props.wall.range, props.charts.locale, true) : '';
+});
+
 /** Nobody scrolls a wall: a list ends where its card ends, and says how much is missing. */
 function fitted(one: WallWidget): Panel | null {
     const panel = props.panels[one.id];
     if (!panel) return null;
     if (panel.type !== 'table' && panel.type !== 'leaderboard' && panel.type !== 'activity_feed')
         return panel;
-    const height = row.value * one.h + 18 * (one.h - 1);
-    const most = Math.max(1, Math.floor((height - 170) / 62));
+    const height = heightOf(one);
+    const most = Math.max(1, Math.floor((height - 200) / 66));
     if (panel.type === 'activity_feed')
         return {
             ...panel,
             feed: panel.feed
-                ?.slice(0, Math.max(1, Math.floor((height - 90) / 118)))
+                ?.slice(0, Math.max(1, Math.floor((height - 100) / 104)))
                 .map((entry) => ({ ...entry, href: null, action: null })),
         };
     return panel.rows && panel.rows.length > most
@@ -138,6 +174,7 @@ const updated = computed(() =>
                     ><i aria-hidden="true"></i>{{ say('live') }}</span
                 >
                 <span class="wall-scope">{{ say(`scope.${wall.scope}`) }}</span>
+                <span v-if="days" class="wall-scope">{{ days }}</span>
                 <span class="wall-at">{{ updated }}</span>
                 <span class="wall-clock">{{ clock }}</span>
             </header>
@@ -152,7 +189,11 @@ const updated = computed(() =>
                         v-for="one in here.widgets"
                         :key="one.id"
                         class="wall-w"
-                        :style="place(one)"
+                        :class="[
+                            alarm(one) ? `is-${alarm(one)}` : '',
+                            { 'is-low': heightOf(one) < 190 },
+                        ]"
+                        :style="[place(one), sizes(one)]"
                         :data-widget="one.id"
                     >
                         <div
@@ -163,8 +204,22 @@ const updated = computed(() =>
                             <span aria-hidden="true">🔒</span>
                             <p>{{ lockedText(one) }}</p>
                         </div>
+                        <WallQueues
+                            v-else-if="panels[one.id]?.queues"
+                            :queues="panels[one.id]?.queues ?? []"
+                            :cap="panels[one.id]?.cap_minutes ?? 30"
+                            :height="heightOf(one)"
+                            :locale="charts.locale"
+                            :say="say"
+                        />
+                        <div v-else-if="amiss(one)" class="wall-amiss" data-testid="wall-amiss">
+                            <h2>{{ panels[one.id]?.title ?? '' }}</h2>
+                            <p><span aria-hidden="true">◌</span> {{ amiss(one) }}</p>
+                        </div>
                         <ReportPanel
                             v-else
+                            fit
+                            :title="titleOf(one)"
                             :panel="fitted(one)"
                             :copy="charts"
                             :timezone="wall.timezone"
@@ -353,6 +408,42 @@ const updated = computed(() =>
     outline-width: 3px;
     outline-offset: -3px;
 }
+.wall-w.is-warning {
+    background: var(--ds-warn-bg);
+    outline: 2px solid var(--ds-warn-border);
+    outline-offset: -2px;
+}
+.wall-w.is-bad {
+    background: var(--ds-danger-bg);
+    outline: 2px solid var(--ds-danger-border);
+    outline-offset: -2px;
+}
+.wall-w.is-warning > *,
+.wall-w.is-bad > * {
+    background: none;
+}
+.wall .wall-w.is-warning .label,
+.wall .wall-w.is-warning .note {
+    color: var(--ds-warn-text);
+}
+.wall .wall-w.is-bad .label,
+.wall .wall-w.is-bad .note {
+    color: var(--ds-danger-text);
+}
+.wall-amiss {
+    padding: 22px 26px;
+    color: var(--ds-text-muted);
+    font-size: 26px;
+}
+.wall-amiss h2 {
+    margin: 0 0 10px;
+    font-size: 30px;
+    font-weight: 600;
+    color: var(--ds-text-primary);
+}
+.wall-amiss p {
+    margin: 0;
+}
 .wall-w > * {
     height: 100%;
     box-sizing: border-box;
@@ -360,7 +451,33 @@ const updated = computed(() =>
 }
 /* Read from across the room: nothing on a wall is set smaller than this. The unit stands in the line above the chart. */
 .wall .wall-w .metric-keys {
-    font-size: 20px;
+    gap: 6px 34px;
+    font-size: 24px;
+}
+.wall .wall-w .delta-chip {
+    font-size: 24px;
+}
+.wall .wall-w .series-mark {
+    zoom: 1.7;
+}
+.wall .wall-w .is-card {
+    padding-block: 16px;
+}
+/* a low card: the number and its name, nothing that would be cut in half */
+.wall .wall-w.is-low .note,
+.wall .wall-w.is-low .scale,
+.wall .wall-w.is-low .band {
+    display: none;
+}
+.wall .wall-w .live-mark:not(.is-bare) {
+    display: none; /* the mark stands in the head of the wall */
+}
+.wall .wall-w .live-mark .dot {
+    width: 14px;
+    height: 14px;
+}
+.wall .wall-w .spark {
+    zoom: 1.8;
 }
 .wall .wall-w .missing {
     font-size: 28px;

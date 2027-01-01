@@ -55,7 +55,7 @@ const broken = computed(() => trouble.value === 'home.card_failed');
 <template>
     <article
         class="rp-card rp-fam"
-        :class="{ provisional }"
+        :class="{ provisional, 'is-triad': family === 'ai' }"
         :data-testid="'card-' + family"
         :aria-busy="panel === null && !failed"
     >
@@ -102,10 +102,21 @@ const broken = computed(() => trouble.value === 'home.card_failed');
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-content: start;
+    /* The lines of one row of cards stand on one height, also beside the taller card of the AI. */
+    grid-template-rows: auto auto auto 1fr;
     gap: 2px 8px;
     min-height: 128px;
     padding: 13px 14px 14px;
+}
+/* the companions of the AI's rate take a line or two more, also while they are on their way */
+.rp-fam.is-triad {
+    min-height: 164px;
+}
+.rp-fam > .spark {
+    align-self: end;
+}
+.rp-fam > .delta-chip {
+    align-self: start;
 }
 .rp-fam:hover {
     border-color: var(--ds-border-strong);

@@ -3,14 +3,14 @@
 // away; a rate shows its two halves first, because the argument is nearly always about the denominator (BR-06); it says
 // where it stops (EC-07); and without the right to people's figures the names of colleagues are absent, not the work.
 import { computed, onBeforeUnmount, ref, toRef, useId, watch } from 'vue';
-import { formatNumber, formatRange, formatValue } from '../format';
+import { formatBucket, formatNumber, formatRange, formatValue } from '../format';
 import type { Head, Panel, Side } from '../types';
 import type { Ask } from '../shell/ask';
 import { askQuery } from '../shell/ask';
 import { DoorError, knock, wasStopped } from '../shell/doors';
 import { useDialog } from '../shell/useDialog';
 import type { Say } from '../shell/words';
-import { askOf, cellOf, isRate, type ListPage, type ListState } from './list';
+import { NONE, askOf, cellOf, isRate, type ListPage, type ListState } from './list';
 import LineRow from './LineRow.vue';
 
 const props = defineProps<{
@@ -130,6 +130,7 @@ onBeforeUnmount(() => stop?.abort());
 const label = computed(() => {
     const it = head.value;
     if (!it) return '';
+    if (it.formula.list && props.state?.side) return it.formula.list;
     if (props.state?.side === 'of') return it.formula.of ?? it.label;
     if (props.state?.side === 'per') return it.formula.per ?? it.label;
     return it.label;
@@ -163,19 +164,25 @@ const chips = computed(() => {
         key: '@range',
         text:
             state.at !== null && panel?.grain === 'hour'
-                ? `${range} · ${props.say('drill.whole_day')}`
+                ? formatBucket(
+                      panel.buckets?.find((one) => one.at === state.at) ?? { at: state.at },
+                      'hour',
+                      props.timezone,
+                  )
                 : range,
         aria: props.say('range.label'),
         drop: state.at === null ? null : () => ({ ...state, at: null }),
     });
     const names = main.value.page?.chosen ?? halves.value.of.page?.chosen ?? [];
     for (const [dimension, values] of Object.entries(ask.value.filters)) {
+        if (dimension === 'moment') continue; // said with the range
         const labels = values.map(
             (value) =>
                 names.find((one) => one.dimension === dimension && one.id === value)?.label ??
                 panel?.rows
                     ?.flatMap((row) => row.group)
-                    .find((one) => one.dimension === dimension && one.id === value)?.label,
+                    .find((one) => one.dimension === dimension && (one.id ?? NONE) === value)
+                    ?.label,
         );
         const known = labels.filter((one): one is string => one !== undefined);
         out.push({
@@ -194,8 +201,6 @@ const chips = computed(() => {
     }
     return out;
 });
-const unlisted = computed(() => Object.values(props.state?.group ?? {}).includes(null));
-
 const reason = (error: Error | null): string =>
     error instanceof DoorError && error.status < 500 && error.message !== ''
         ? error.message
@@ -323,7 +328,6 @@ function sendOut(): void {
                                 {{ say('drill.export_all') }}
                             </button>
                         </div>
-                        <p v-if="unlisted" class="rp-slide-n">{{ say('drill.unlisted') }}</p>
                         <p
                             v-if="!main.page.agents"
                             class="rp-slide-n"

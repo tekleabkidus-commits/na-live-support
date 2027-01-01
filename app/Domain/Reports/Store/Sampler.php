@@ -199,7 +199,7 @@ final class Sampler
     private function families(array $facts): array
     {
         $families = [];
-        foreach ($this->registry->all() as $metric) {
+        foreach ($this->registry->working() as $metric) {
             if (! $metric->live() && array_intersect($metric->facts(), $facts) !== []) {
                 $families[$metric->family] = true;
             }

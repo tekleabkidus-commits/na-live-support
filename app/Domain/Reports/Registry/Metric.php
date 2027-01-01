@@ -13,6 +13,9 @@ final readonly class Metric
     /** kinds: value = one measure · rate = of/per × 100 · share = of/(of+per) × 100 · rest = 100 − of/per × 100 · ratio = of/per · per_day = value ÷ days · pace = value ÷ hours that passed · per_hour = of ÷ hours of work · load = open work ÷ capacity · balance = most ÷ least · live = now-state */
     public const KINDS = ['value', 'rate', 'share', 'rest', 'ratio', 'per_day', 'pace', 'per_hour', 'load', 'balance', 'live'];
 
+    /** Two sides, but one list (BR-06): room is a setting, and the fullest and the emptiest desk are both in the same work. */
+    public const ONE_LIST = ['load', 'balance'];
+
     /**
      * @param  string  $key  never renamed, never used again for something else (FR-03)
      * @param  string  $base  the group of keys that differ in their aggregation only; carries the label and the formula sentence

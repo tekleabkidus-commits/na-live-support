@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import type { ChartCopy, Drill, Head, Panel, Row } from '../types';
 import FigureValue from './FigureValue.vue';
-import { looksFor, SLOTS } from './look';
+import { looksFor, slotsOf, SLOTS } from './look';
 import SeriesMark from './SeriesMark.vue';
 import { dimensionName, nameOf, written } from './words';
 
@@ -38,7 +38,10 @@ const parts = computed<Part[]>(() => {
         for (const row of props.panel.rows ?? [])
             names.set(idOf(row, 1), row.group[1]?.label ?? NONE);
         const ids = [...names.keys()].slice(0, SLOTS);
-        const slots = looksFor(props.panel.by[1] ?? '', ids);
+        const slots = looksFor(
+            slotsOf({ by: props.panel.by.slice(1), metrics: props.panel.metrics }),
+            ids,
+        );
         const first = heads.value[0];
         return first
             ? ids.map((id, index) => ({
@@ -87,7 +90,7 @@ const lines = computed(() => {
     if (parts.value.length === 1) {
         // One bar per row: the row itself is the category and carries the look (B5-A01).
         const slots = looksFor(
-            props.panel.by[0] ?? '',
+            slotsOf(props.panel),
             out.map((one) => idOf(one.row, 0)),
         );
         out.forEach((one, index) => one.bars.forEach((bar) => (bar.slot = slots[index] ?? 0)));
@@ -274,6 +277,9 @@ const total = computed(() => {
     min-width: 2px;
     border-radius: 2px;
 }
+.is-many .bar {
+    min-height: 21px;
+}
 .is-many .fill {
     height: 10px;
 }
@@ -323,10 +329,10 @@ const total = computed(() => {
 .is-tv .row,
 .is-tv .total,
 .is-tv .figure {
-    font-size: 18px;
+    font-size: 24px;
 }
 .is-tv .fill,
 .is-tv .track {
-    height: 24px;
+    height: 28px;
 }
 </style>

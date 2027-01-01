@@ -12,6 +12,11 @@ final readonly class ReportFilters
 {
     private const MAX_VALUES = 50;
 
+    /** The value for "none": no queue, nobody, topic not known. It can be chosen like any other. */
+    public const NONE = '(none)';
+
+    private const CLOCK = ['weekday' => '/^[1-7]$/', 'hour' => '/^(1?\d|2[0-3])$/', 'moment' => '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/'];
+
     /** @param array<string, list<string>> $chosen */
     private function __construct(public array $chosen) {}
 
@@ -40,10 +45,13 @@ final readonly class ReportFilters
             }
             if (isset(Dimensions::COLUMNS[$dimension]) && in_array($dimension, Dimensions::NAMED, true)) {
                 foreach ($list as $value) {
-                    if (preg_match('/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i', $value) !== 1) {
+                    if ($value !== self::NONE && preg_match('/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i', $value) !== 1) {
                         throw new InvalidArgumentException(sprintf('"%s" takes identifiers', $dimension));
                     }
                 }
+            }
+            if (in_array($dimension, Dimensions::CLOCK, true) && preg_grep(self::CLOCK[$dimension], $list, PREG_GREP_INVERT) !== []) {
+                throw new InvalidArgumentException(sprintf('"%s" takes weekdays 1 to 7, hours 0 to 23 or an instant', $dimension));
             }
             if ($list !== []) {
                 $chosen[$dimension] = $list;
@@ -52,6 +60,18 @@ final readonly class ReportFilters
         ksort($chosen);
 
         return new self($chosen);
+    }
+
+    /**
+     * The cuts by the clock apart from the others: only a list can follow them.
+     *
+     * @return array{0: self, 1: array<string, list<string>>}
+     */
+    public function withoutClock(): array
+    {
+        $clock = array_intersect_key($this->chosen, array_flip(Dimensions::CLOCK));
+
+        return [new self(array_diff_key($this->chosen, $clock)), $clock];
     }
 
     /** @param list<string> $values */

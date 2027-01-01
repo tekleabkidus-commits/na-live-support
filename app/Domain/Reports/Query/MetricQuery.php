@@ -61,6 +61,16 @@ final class MetricQuery
         foreach ($this->rows($key, $range, $grain, [], $filters, $viewer) as $row) {
             $found[(string) $row->at] = $row;
         }
+
+        return $this->filled($metric, $range, $grain, $found);
+    }
+
+    /**
+     * @param  array<string, MetricRow>  $found  by the beginning of the bucket
+     * @return list<MetricRow>
+     */
+    private function filled(Metric $metric, ReportRange $range, string $grain, array $found): array
+    {
         $now = $this->now();
         $out = [];
         $running = null;
@@ -92,6 +102,25 @@ final class MetricQuery
         usort($rows, static fn (MetricRow $a, MetricRow $b): int => ($b->value ?? -INF) <=> ($a->value ?? -INF) ?: strcmp(implode('|', $a->group), implode('|', $b->group)));
 
         return array_slice($rows, 0, $limit);
+    }
+
+    /**
+     * series() of every value of one dimension at once, for the lines and the small lines of a ranking.
+     *
+     * @return array<string, list<MetricRow>> by value; '' = none
+     */
+    public function seriesBy(string $key, ReportRange $range, string $grain, string $dimension, ReportFilters $filters, ReportViewer $viewer): array
+    {
+        $metric = $this->registry->get($key);
+        if ($metric->daily && $grain === 'hour') {
+            $grain = 'day';
+        }
+        $found = [];
+        foreach ($this->rows($key, $range, $grain, [$dimension], $filters, $viewer) as $row) {
+            $found[$row->group[$dimension] ?? ''][(string) $row->at] = $row;
+        }
+
+        return array_map(fn (array $rows): array => $this->filled($metric, $range, $grain, $rows), $found);
     }
 
     /**
@@ -220,7 +249,7 @@ final class MetricQuery
     {
         $segments = Segments::cover($range->start, $range->end, $grain ?? 'day', $this->monthsUntil());
         $spread = in_array($measure->op, ['median', 'p90'], true);
-        $groups = $this->groups($by, $grain, $range->zone);
+        $groups = $this->groups($by, $grain, $range->zone, $viewer);
 
         $inner = new Sql;
         if ($spread) {
@@ -261,18 +290,18 @@ final class MetricQuery
      * @param  list<string>  $by
      * @return list<MetricRow>
      */
-    private function running(Measure $measure, ReportRange $range, ?string $grain, array $by, ReportFilters $filters, ReportViewer $viewer): array
+    private function running(Measure $measure, ReportRange $range, ?string $grain, array $by, ReportFilters $filters, ReportViewer $viewer, bool $withZero = false): array
     {
         $sum = new Measure($measure->fact, 'sum', $measure->where);
         $begin = new DateTimeImmutable('2020-01-01 00:00:00', $range->zone);
         $until = $grain === null ? $range->end : $range->start;
-        $groups = $this->groups($by, null, $range->zone);
+        $groups = $this->groups($by, null, $range->zone, $viewer);
         $sql = (new Sql)->add('SELECT ')->append($groups['select'])->add('sum(a.total) AS n, sum(a.total) AS value FROM reports_aggregates a')->append($groups['join'])
             ->append($this->where($sum, Segments::cover($begin, $until, 'day', $this->monthsUntil()), $filters, $viewer))
             ->add($groups['names'] === [] ? '' : ' GROUP BY '.implode(', ', $groups['names']));
         $base = $this->read($sql, $by, null, $range->zone);
         if ($grain === null) {
-            return array_values(array_filter($base, static fn (MetricRow $row): bool => $by === [] || ($row->value ?? 0.0) > 0));
+            return array_values(array_filter($base, static fn (MetricRow $row): bool => $withZero || $by === [] || ($row->value ?? 0.0) > 0));
         }
 
         $changes = $this->measure($sum, $range, $grain, $by, $filters, $viewer);
@@ -316,9 +345,11 @@ final class MetricQuery
     {
         $capacity = $this->capacities();
         $groups = [];
-        foreach ($this->running($metric->of, $range, $grain, [...$by, 'agent'], $filters, $viewer) as $row) {
+        foreach ($this->running($metric->of, $range, $grain, [...$by, 'agent'], $filters, $viewer, withZero: true) as $row) {
             $agent = $row->group['agent'] ?? null;
-            if ($agent === null) {
+            // Whoever holds something counts, and whoever could: a member of a queue who has no ticket open has room. Without
+            // them a quiet hour would look as full as a busy one, and the line another number than its card.
+            if ($agent === null || (($row->value ?? 0.0) <= 0 && ! isset($capacity[$agent]))) {
                 continue;
             }
             $group = array_diff_key($row->group, ['agent' => 1]);
@@ -336,7 +367,9 @@ final class MetricQuery
             $value = $metric->kind === 'load'
                 ? $sum / max(1, $one['room']) * 100
                 : (count($open) > 1 ? max($open) / min($open) : null);
-            $out[] = new MetricRow($one['group'], $value, (int) $sum, (float) $sum, (float) $one['room'], $one['at']);
+            // The two sides are what their names say: tickets and room, or the fullest and the emptiest desk.
+            [$of, $per] = $metric->kind === 'load' || $open === [] ? [(float) $sum, (float) $one['room']] : [max($open), min($open)];
+            $out[] = new MetricRow($one['group'], $value, (int) $sum, $of, $per, $one['at']);
         }
 
         return $out;
@@ -403,7 +436,7 @@ final class MetricQuery
             $sql->add(" AND NOT {$as}.rg");
         }
 
-        return $sql;
+        return $viewer->within === null ? $sql : $sql->append(self::scope($viewer->within, $as));
     }
 
     /** @param list<string> $values */
@@ -413,6 +446,26 @@ final class MetricQuery
             return new Sql(' AND false');
         }
         $column = Dimensions::COLUMNS[$name] ?? null;
+        if (in_array(ReportFilters::NONE, $values, true)) {
+            $sql = new Sql(' AND (');
+            match (true) {
+                $column === null => $sql->add("{$as}.dims->>? IS NULL", $name),
+                in_array($column, ['team_ids', 'tags'], true) => $sql->add("cardinality({$as}.{$column}) = 0"),
+                default => $sql->add("{$as}.{$column} IS NULL"),
+            };
+            $others = array_values(array_diff($values, [ReportFilters::NONE]));
+
+            return $others === [] ? $sql->add(')') : $sql->add(' OR (true')->append(self::matches($name, $others, $as))->add('))');
+        }
+        if ($name === 'opened' && preg_grep('/\.\./', $values) !== []) { // "from..to", both days included: a step of the age of open work
+            $sql = new Sql(' AND (false');
+            foreach ($values as $value) {
+                [$from, $to] = [...explode('..', $value, 2), $value];
+                $sql->add(" OR ({$as}.dims->>'opened' >= ? AND {$as}.dims->>'opened' <= ?)", $from, $to);
+            }
+
+            return $sql->add(')');
+        }
         $list = Cast::toPgArray($values);
 
         return match (true) {
@@ -428,7 +481,7 @@ final class MetricQuery
      * @param  list<string>  $by
      * @return array{select: Sql, join: Sql, names: list<string>}
      */
-    private function groups(array $by, ?string $grain, DateTimeZone $zone): array
+    private function groups(array $by, ?string $grain, DateTimeZone $zone, ReportViewer $viewer): array
     {
         $select = new Sql;
         $join = new Sql;
@@ -436,7 +489,11 @@ final class MetricQuery
         foreach ($by as $i => $dimension) {
             $column = Dimensions::COLUMNS[$dimension] ?? null;
             $name = 'g'.$i;
-            if ($dimension === '@weekday' || $dimension === '@hour') {
+            if ($column === 'team_ids' && $viewer->scope === 'Team') {
+                // Somebody may be in two teams. The other team has a number of its own, and this viewer would see a part of it.
+                $join->add(" LEFT JOIN LATERAL (SELECT t.item FROM unnest(a.team_ids) t(item) WHERE t.item = ANY(?::uuid[])) u{$i} ON true", Cast::toPgArray($viewer->teamIds));
+                $select->add("u{$i}.item::text AS {$name}, ");
+            } elseif ($dimension === '@weekday' || $dimension === '@hour') {
                 $select->add($dimension === '@weekday' ? 'extract(isodow from a.bucket AT TIME ZONE ?)::text' : 'extract(hour from a.bucket AT TIME ZONE ?)::text', $zone->getName())->add(" AS {$name}, ");
             } elseif ($column === 'team_ids' || $column === 'tags') {
                 $join->add(" LEFT JOIN LATERAL unnest(a.{$column}) AS u{$i}(item) ON true");

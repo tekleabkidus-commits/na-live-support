@@ -307,6 +307,36 @@
     box-sizing: border-box;
     overflow: auto;
 }
+/* a card two rows high has room for the lock and its reason, not for a second frame and the long sentence */
+.rb-widget.is-low .notice.is-locked {
+    padding: 0;
+    border: 0;
+    background: none;
+}
+.rb-widget.is-low .notice .text {
+    display: none;
+}
+/* A low card that failed says so in one line, with the way to read it again beside it. */
+.rb-widget.is-low .notice.is-error {
+    padding: 7px 10px;
+}
+.rb-widget.is-low .notice.is-error .words {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.rb-widget.is-low .notice.is-error .keys {
+    display: none;
+}
+.rb-widget.is-low .notice.is-error .rc-button {
+    flex: none;
+    margin-top: 0;
+}
+.rb-widget.is-low .header {
+    margin-bottom: 6px;
+}
 .is-building .rb-widget > .rb-panel {
     overflow: hidden;
 }
@@ -675,7 +705,7 @@ button.rb-card.is-blank {
 }
 .rb-bands .rb-band {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) auto;
     align-items: center;
     gap: 6px;
     padding: 8px;
@@ -697,14 +727,17 @@ button.rb-card.is-blank {
 }
 .rb-band-u {
     display: flex;
-    flex-wrap: wrap;
     min-width: 0;
     align-items: center;
     gap: 4px;
     font-size: 11.5px;
 }
+.rb-band select {
+    padding: 0 4px;
+    min-width: 0;
+}
 .rb-band-u input {
-    width: 52px;
+    width: 46px;
     padding: 0 8px;
 }
 .rb-band-t {

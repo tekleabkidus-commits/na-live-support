@@ -26,6 +26,9 @@ final class EventTime
     /** @var array<string, list<array{id: string, from: int, snapshot: CalendarSnapshot}>> */
     private array $calendars = [];
 
+    /** @var array{queues: array<string, true>, tickets: array<string, true>}|null */
+    private ?array $rg = null;
+
     /** @var array<string, ?string>|null department id ('' = the company) → calendar id */
     private ?array $calendarOf = null;
 
@@ -35,6 +38,37 @@ final class EventTime
     {
         $this->teams = $this->queueDepartments = $this->calendars = [];
         $this->calendarOf = null;
+        $this->rg = null;
+    }
+
+    /**
+     * Is this a queue for responsible-gaming cases, or was it one (Doc 08 BR-03, P15-14)? A queue that was replaced or
+     * deleted loses its mark, and its old cases must not come to light by that; the audit log still knows.
+     */
+    public function rgQueue(?string $queueId): bool
+    {
+        return $queueId !== null && isset($this->rg()['queues'][$queueId]);
+    }
+
+    /** A case that had no such queue to go to (routing wrote that down). */
+    public function rgTicket(string $ticketId): bool
+    {
+        return isset($this->rg()['tickets'][$ticketId]);
+    }
+
+    /** @return array{queues: array<string, true>, tickets: array<string, true>} */
+    private function rg(): array
+    {
+        if ($this->rg === null) {
+            $tenant = $this->context->tenantId();
+            $queues = DB::select("SELECT id::text AS id FROM queues WHERE tenant_id = ? AND is_rg
+                UNION SELECT payload->>'rg_queue_id' FROM audit_log WHERE tenant_id = ? AND action_key = 'routing.rg_routed'
+                UNION SELECT entity_id::text FROM audit_log WHERE tenant_id = ? AND action_key = 'org.queue.updated' AND jsonb_exists(payload->'changed', 'is_rg')", [$tenant, $tenant, $tenant]);
+            $tickets = DB::select("SELECT DISTINCT entity_id::text AS id FROM audit_log WHERE tenant_id = ? AND action_key = 'routing.rg_queue_missing'", [$tenant]);
+            $this->rg = ['queues' => array_fill_keys(Cast::strings(array_column($queues, 'id')), true), 'tickets' => array_fill_keys(Cast::strings(array_column($tickets, 'id')), true)];
+        }
+
+        return $this->rg;
     }
 
     /** @return list<string> */

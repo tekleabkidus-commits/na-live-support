@@ -63,7 +63,7 @@ final class MessageFacts implements FactSource
         $agent = $row->author_type === 'agent' ? $row->author_id : null;
         $dims = $life?->dims($us, $agent) ?? [
             'departmentId' => null, 'queueId' => null, 'teamIds' => $this->time->teamsOf($agent, $us), 'agentId' => null, 'channel' => $row->channel,
-            'language' => $row->customer_language, 'priority' => null, 'tags' => [], 'ticketId' => null, 'conversationId' => $row->conversation_id,
+            'language' => $row->customer_language, 'priority' => null, 'tags' => [], 'rg' => false, 'ticketId' => null, 'conversationId' => $row->conversation_id,
         ];
         $dims['agentId'] = $agent;
         $dims['conversationId'] = $row->conversation_id;

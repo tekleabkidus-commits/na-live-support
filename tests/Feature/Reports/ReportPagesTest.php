@@ -56,6 +56,14 @@ function pagesMenu(array $props): array
     return $out;
 }
 
+test('a page offers only filters that at least one of its numbers can follow (B5-F02, B5-F03)', function (): void {
+    $book = app(ReportBook::class);
+    expect($book->bar('platform'))->toBe([])
+        ->and($book->bar('agent'))->toBe(ReportBook::FILTERS)
+        ->and($book->bar('sla'))->toBe([...ReportBook::FILTERS, 'policy', 'stage'])
+        ->and(array_slice($book->bar('sms'), -4))->toBe(['template', 'gateway', 'country', 'campaign']);
+});
+
 test('every family opens, with its panels, its filters and a title for each panel in both languages', function (string $family): void {
     $tenant = createTenant();
     $user = asTenant($tenant, fn (): User => pagesPerson('All', ['reports.view', 'reports.agents.individual']));
@@ -68,7 +76,7 @@ test('every family opens, with its panels, its filters and a title for each pane
     expect($props['family'])->toBe($family)
         ->and(array_keys($props['kpis']))->toBe(array_keys($book->kpis($family)))
         ->and(array_keys($props['panels']))->toBe(array_keys($book->panels($family)))
-        ->and($props['filters'])->toBe([...ReportBook::FILTERS, ...$book->filters($family)])
+        ->and($props['filters'])->toBe($book->bar($family))
         ->and($props['ask']['preset'])->toBe('last_30_days')->and($props['ask']['compare'])->toBe('previous')
         ->and($props['scope'])->toBe('All')->and($props['pinned'])->toBeFalse();
     foreach (['en', 'am'] as $language) {

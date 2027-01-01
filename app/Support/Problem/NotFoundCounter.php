@@ -26,6 +26,7 @@ final class NotFoundCounter
         'foundation.settings.reset' => 'the value is the name of a setting',
         'widget.shim' => 'a public script file; its 404 is empty on purpose',
         'widget.panel' => 'a public page file; its 404 is empty on purpose',
+        'reports.api.show' => 'the value is the key of a number in the dictionary (tickets.frt.median), the same for every company',
         'reports.tv.wall' => 'the value is the signed key of a wall screen, read before a company is known; the door has its own metric',
         'reports.tv.numbers' => 'the value is the signed key of a wall screen, read before a company is known; the door has its own metric',
         'foundation.webhook.telegram' => 'the caller is a machine with a secret (Doc 02 has its own metric)',

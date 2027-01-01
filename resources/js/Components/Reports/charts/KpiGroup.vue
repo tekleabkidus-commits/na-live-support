@@ -135,10 +135,16 @@ const said = computed(() =>
     line-height: 1.55;
     color: var(--ds-text-secondary);
 }
+.is-tv .card {
+    padding: 20px 24px;
+}
+.is-tv.group {
+    padding: 20px 24px;
+}
 .is-tv .heading {
-    font-size: 18px;
+    font-size: 24px;
 }
 .is-tv .heading strong {
-    font-size: 24px;
+    font-size: 30px;
 }
 </style>

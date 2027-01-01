@@ -54,7 +54,7 @@ const title = computed(() => {
 const href = computed(() => {
     if (shut.value) return null;
     if (props.line.ticket) return `/inbox/t/${props.line.ticket.id}`;
-    return props.line.chat ? `/inbox/c/${props.line.chat.id}` : null;
+    return props.line.chat?.open ? `/inbox/c/${props.line.chat.id}` : null; // the inbox has no page for a chat without a ticket
 });
 
 /** The second line: where it was counted, and what else was true of it. */

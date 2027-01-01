@@ -445,6 +445,7 @@ useDialog(menuOpen, drawer, () => (menuOpen.value = false));
         font-size: 15px;
     }
     .rp-sub {
+        min-height: 2lh; /* the compared days come with the numbers */
         margin: 0;
         font-size: 11.5px;
     }
@@ -455,6 +456,8 @@ useDialog(menuOpen, drawer, () => (menuOpen.value = false));
 }
 @media (max-width: 639px) {
     .rp-btn {
+        flex: none;
+        min-width: 44px;
         min-height: 44px;
     }
     .rp-wide-only {
@@ -475,5 +478,9 @@ useDialog(menuOpen, drawer, () => (menuOpen.value = false));
     .rp-narrow-only {
         display: inline;
     }
+}
+/* boxes and date fields that the browser draws follow the theme too */
+[data-theme='dark'] [class^='rp-'] input {
+    color-scheme: dark;
 }
 </style>

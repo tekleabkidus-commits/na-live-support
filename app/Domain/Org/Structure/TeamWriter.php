@@ -34,6 +34,7 @@ final class TeamWriter
         if (trim($name) === '') {
             throw new OrgRefused('team_name_required', 'a team needs a name (FR-02).');
         }
+        $this->freeName($name, null);
         $id = (string) Str::uuid7();
         DB::transaction(function () use ($id, $name, $description, $actorId): void {
             DB::table('teams')->insert(['id' => $id, 'tenant_id' => $this->context->tenantId(), 'name' => $name, 'description' => $description]);
@@ -54,6 +55,9 @@ final class TeamWriter
         }
         if (array_key_exists('name', $update) && (! is_string($update['name']) || trim($update['name']) === '')) {
             throw new OrgRefused('team_name_required', 'a team needs a name (FR-02).');
+        }
+        if (is_string($update['name'] ?? null)) {
+            $this->freeName($update['name'], $teamId);
         }
         $update['updated_at'] = DB::raw('clock_timestamp()');
         DB::transaction(function () use ($teamId, $update, $changes, $actorId): void {
@@ -113,6 +117,13 @@ final class TeamWriter
             }
             $this->connections->rightsChanged([$userId]); // Doc 07 SEC-01
         });
+    }
+
+    private function freeName(string $name, ?string $mine): void
+    {
+        if (DB::table('teams')->where('name', $name)->whereNull('deleted_at')->when($mine !== null, fn ($q) => $q->where('id', '!=', $mine))->exists()) {
+            throw new OrgRefused('team_name_taken', 'another team has this name');
+        }
     }
 
     private function live(string $teamId): void

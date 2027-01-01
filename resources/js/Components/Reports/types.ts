@@ -71,6 +71,8 @@ export interface Formula {
     per_agent: boolean;
     of: string | null;
     per: string | null;
+    /** The one list behind a number whose second side is no list of things (room, the emptiest desk). */
+    list?: string | null;
     sources: string[];
     dimensions: string[];
     companions: { key: string; label: string }[];
@@ -92,6 +94,10 @@ export interface Head {
     tier: Tier;
     aggregation: string;
     clock: 'business' | 'calendar' | null;
+    /** Money that was spent: marked, because not everybody may see a report (SEC-06). */
+    spend?: boolean;
+    /** How much there is at a moment (open work), not how much came in: a running day is then no smaller than a whole one. */
+    level?: boolean;
     formula: Formula;
     currency?: string;
     other_currencies?: { currency: string; amount: number }[];
@@ -99,12 +105,17 @@ export interface Head {
     before?: Cell | null;
     delta?: Delta | null;
     spark?: SparkPoint[];
+    /** A live number only: the line under it, and whether it is an alarm (LiveTier::note). */
+    note?: string;
+    alarm?: 'warning' | 'bad';
 }
 
 export interface Bucket {
     at: string;
     /** The hour that comes twice when the clock goes back (EC-01). */
     twice?: 'a' | 'b';
+    /** It is not over yet: what stands here is what happened so far. */
+    partial?: boolean;
 }
 
 export interface Series {
@@ -128,6 +139,8 @@ export interface GroupValue {
 export interface Row {
     group: GroupValue[];
     cells: Record<string, (Cell & { delta?: Delta | null }) | undefined>;
+    /** A ranking only: the leading number over the range. */
+    spark?: SparkPoint[];
 }
 
 export interface HeatCell {
@@ -183,6 +196,8 @@ export interface Panel {
     title?: string | null;
     options: PanelOptions;
     state: PanelState;
+    /** The numbers that a refused panel would have shown. */
+    named?: string[];
 
     tier?: Tier;
     grain?: Grain;
@@ -199,6 +214,8 @@ export interface Panel {
     rows?: Row[];
     count?: number;
     sorted_by?: string;
+    /** pie: what the parts too small to draw come to together. */
+    rest?: Cell;
     // heatmap
     cells?: HeatCell[];
     // activity feed, filled in by whoever holds the live door

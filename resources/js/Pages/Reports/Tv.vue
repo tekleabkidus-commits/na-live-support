@@ -4,9 +4,9 @@
 // line is down it says since when, and after five minutes it takes the numbers away: old ones would pass for new.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import WallStage from '../../Components/Reports/tv/WallStage.vue';
-import type { WallView } from '../../Components/Reports/tv/types';
+import type { WallPanel, WallView } from '../../Components/Reports/tv/types';
 import { sayer, type Copy } from '../../Components/Reports/shell/words';
-import type { ChartCopy, Panel } from '../../Components/Reports/types';
+import type { ChartCopy } from '../../Components/Reports/types';
 
 const props = defineProps<{
     state: 'on' | 'off' | 'gone';
@@ -21,7 +21,7 @@ const TOO_OLD = 300_000;
 const state = ref(props.state);
 const wall = ref<WallView | null>(props.wall ?? null);
 const page = ref(0);
-const panels = ref<Record<number, Record<string, Panel | undefined>>>({});
+const panels = ref<Record<number, Record<string, WallPanel | undefined>>>({});
 const readAt = ref<number | null>(null);
 const failedSince = ref<number | null>(null);
 const now = ref(Date.now());
@@ -74,7 +74,7 @@ async function read(which: number): Promise<void> {
             state: 'on' | 'off';
             page: number;
             wall: WallView;
-            panels: Record<string, Panel | undefined>;
+            panels: Record<string, WallPanel | undefined>;
         };
         failedSince.value = null;
         state.value = answer.state;

@@ -22,6 +22,9 @@ final class TicketTimeline
     /** @var list<array{us: int, status: string, priority: ?string, department: ?string, queue: ?string, assignee: ?string}> one state per change, oldest first */
     public array $states = [];
 
+    /** A responsible-gaming case: it lay in that queue at some time. Then all of it is one, from its first message on (Doc 08 BR-03). */
+    public bool $rg = false;
+
     /** @param object{id: string, conversation_id: string, customer_id: string, status: string, priority: string, source: string, department_id: ?string, assignee_id: ?string, queue_id: ?string, merged_into: ?string, tags: string, created_us: int|string, first_reply_us: int|string|null, resolved_us: int|string|null, channel: ?string, language: ?string, origin_ticket_id: ?string} $row */
     private function __construct(public readonly object $row, public readonly bool $excluded, private readonly EventTime $time) {}
 
@@ -39,6 +42,7 @@ final class TicketTimeline
         }
         $timeline = new self($row, ! $row->counts, $time);
         $timeline->read();
+        $timeline->rg = $time->rgTicket($ticketId) || $time->rgQueue($row->queue_id) || array_filter($timeline->states, static fn (array $state): bool => $time->rgQueue($state['queue'])) !== [];
 
         return $timeline;
     }
@@ -113,7 +117,7 @@ final class TicketTimeline
      * The dimensions every fact of this ticket carries at one instant.
      *
      * @param  array{us: int, status: string, priority: ?string, department: ?string, queue: ?string, assignee: ?string}|null  $state
-     * @return array{departmentId: ?string, queueId: ?string, teamIds: list<string>, agentId: ?string, channel: ?string, language: ?string, priority: ?string, tags: list<string>, ticketId: string, conversationId: string, refType: string, refId: string}
+     * @return array{departmentId: ?string, queueId: ?string, teamIds: list<string>, agentId: ?string, channel: ?string, language: ?string, priority: ?string, tags: list<string>, rg: bool, ticketId: string, conversationId: string, refType: string, refId: string}
      */
     public function dims(int $us, ?string $agentId = null, ?array $state = null): array
     {
@@ -129,6 +133,7 @@ final class TicketTimeline
             'language' => $this->row->language,
             'priority' => $state['priority'],
             'tags' => Cast::pgArray($this->row->tags),
+            'rg' => $this->rg,
             'ticketId' => $this->row->id,
             'conversationId' => $this->row->conversation_id,
             'refType' => 'ticket',

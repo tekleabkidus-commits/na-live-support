@@ -99,6 +99,8 @@ final class ScheduleGuard
 
     private function label(string $key): string
     {
-        return $this->registry->has($key) ? $this->formula->fullLabel($this->registry->get($key)) : $key;
+        $metric = $this->registry->find($key);
+
+        return $metric === null ? $key : $this->formula->fullLabel($metric);
     }
 }

@@ -139,11 +139,48 @@ test.describe('the list and the page', () => {
         await expect(failed.getByRole('button')).toHaveCount(1);
         await expect(failed).not.toContainText(/\d/);
         await expect(page.locator('[data-widget="w7"]')).toContainText('Fixture Payments');
+        const retry = await failed.getByRole('button').boundingBox();
+        const room = await failed.boundingBox();
+        expect(retry!.y + retry!.height).toBeLessThanOrEqual(room!.y + room!.height); // a low card, and still pressable
         await expectAxeClean(page, 'one widget failed');
 
         await page.unroute('**/reports/dashboards/*/panels?*');
         await failed.getByRole('button').click();
         await expect(failed).toContainText(/\d/);
+    });
+
+    test('every widget keeps its drawing inside its card, and a live number leads to the floor', async ({
+        page,
+    }) => {
+        await login(page, BOSS);
+        for (const width of [1440, 375]) {
+            await page.setViewportSize({ width, height: 900 });
+            await open(page, 'Night shift board');
+            const out = await page.evaluate(() =>
+                [...document.querySelectorAll<HTMLElement>('[data-widget]')]
+                    .filter((card) => {
+                        const room = card.getBoundingClientRect();
+                        return [...card.querySelectorAll('svg, .value, table, button')].some(
+                            (one) => {
+                                const box = one.getBoundingClientRect();
+                                return (
+                                    box.width > 0 &&
+                                    !one.closest('.sr-only, [class*="scroll"]') &&
+                                    (box.right > room.right + 1 ||
+                                        box.left < room.left - 1 ||
+                                        (/^(svg|BUTTON)$/.test(one.tagName) &&
+                                            box.bottom > room.bottom + 1))
+                                );
+                            },
+                        );
+                    })
+                    .map((card) => card.dataset.widget),
+            );
+            expect(out, `${width}`).toEqual([]);
+        }
+        // nothing counted stands behind a number of now: the floor itself does (BR-03)
+        await page.locator('[data-widget="w1"] .rc-open').click();
+        await page.waitForURL('**/reports/live');
     });
 
     test('a deleted queue is named and nothing is counted instead (EC-11); parts and total agree', async ({
@@ -474,6 +511,18 @@ test.describe('the wall', () => {
         return context.newPage();
     }
 
+    /** A wall is read from four metres: the words on it that are smaller than 24 px. */
+    const tiny = (wall: Page): Promise<string[]> =>
+        wall.evaluate(() =>
+            [...document.querySelectorAll('.wall *')]
+                .filter((one) =>
+                    [...one.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim()),
+                )
+                .filter((one) => !one.closest('.sr-only') && one.getClientRects().length > 0)
+                .filter((one) => parseFloat(getComputedStyle(one).fontSize) < 24)
+                .map((one) => one.textContent?.trim() ?? ''),
+        );
+
     test('needs no sign-in, has nothing to press, names nobody, turns its pages, and ends', async ({
         page,
         browser,
@@ -510,12 +559,15 @@ test.describe('the wall', () => {
         ).toBe('none');
         await expectAxeClean(wall, 'wall');
 
+        expect(await tiny(wall), 'page 1').toEqual([]);
+
         // the second page comes by itself and holds nothing to press either
         await expect(wall.locator('[data-widget="w7"]')).toBeVisible({ timeout: 25_000 });
         await expect(wall.locator('[data-widget="w1"]')).toHaveCount(0);
         await expect(wall.locator('[data-widget="w7"]')).toContainText('Fixture Payments');
         expect(await wall.locator(PRESSABLE).count()).toBe(0);
         await expectAxeClean(wall, 'wall page 2');
+        expect(await tiny(wall), 'page 2').toEqual([]);
 
         // ended in the list: the link is dead at once, and a wall that is opened with it says so
         await page.goto('/reports/dashboards');

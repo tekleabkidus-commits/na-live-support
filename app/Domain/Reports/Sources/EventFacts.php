@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Reports\Sources;
 
+use App\Domain\Ai\DecisionLog\DecisionLogScope;
 use App\Domain\Reports\Store\Fact;
 use App\Domain\Reports\Support\Cast;
 use App\Support\Tenancy\TenantContext;
@@ -44,7 +45,7 @@ final class EventFacts implements FactSource
         'retention.completed' => ['fact' => 'retention.ran', 'dims' => []],
     ];
 
-    public function __construct(private readonly EventTime $time, private readonly TenantContext $context, private readonly Countable $countable) {}
+    public function __construct(private readonly EventTime $time, private readonly TenantContext $context, private readonly Countable $countable, private readonly DecisionLogScope $decisions) {}
 
     public function type(): string
     {
@@ -84,9 +85,17 @@ final class EventFacts implements FactSource
         $queueId = $event->name === 'routing.no_skill_match' ? Cast::str($payload['queue_id'] ?? null) : null;
         $channel = $conversationId === null ? null : Cast::str(DB::table('conversations')->where('id', $conversationId)->value('channel'));
 
+        $rg = $this->time->rgQueue($queueId) || ($event->name === 'ai.anomaly.detected' && $this->restsOnRg(Cast::str($payload['decision_id'] ?? null)));
+
         return [new Fact(
-            $entry['fact'], $us, departmentId: $this->time->departmentOfQueue($queueId), queueId: $queueId, teamIds: $this->time->teamsOf($agent, $us), agentId: $agent, channel: $channel,
+            $entry['fact'], $us, departmentId: $this->time->departmentOfQueue($queueId), queueId: $queueId, teamIds: $this->time->teamsOf($agent, $us), agentId: $agent, channel: $channel, rg: $rg,
             dims: $dims, conversationId: $conversationId, refType: $conversationId === null ? null : 'conversation', refId: $conversationId,
         )];
+    }
+
+    /** An anomaly made of talk about responsible gaming says that there was such talk. */
+    private function restsOnRg(?string $decisionId): bool
+    {
+        return $decisionId !== null && DB::selectOne('SELECT 1 AS yes FROM ai_decisions d WHERE d.id = ? AND NOT '.$this->decisions->rgAbsent('d'), [$decisionId]) !== null;
     }
 }

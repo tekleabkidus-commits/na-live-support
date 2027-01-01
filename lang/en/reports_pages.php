@@ -161,6 +161,7 @@ return [
         'vs_previous' => 'vs previous period',
         'vs_year' => 'vs last year',
         'with' => 'compared with :range',
+        'vs_range' => 'vs :range',
     ],
     'zone' => 'company time zone (:zone)',
     'scope' => [
@@ -201,6 +202,7 @@ return [
             'policy' => 'Policy', 'stage' => 'Stage', 'template' => 'Template', 'gateway' => 'Gateway', 'country' => 'Country', 'campaign' => 'Campaign', 'connection' => 'Connection', 'endpoint' => 'Bot or widget', 'intent' => 'Intent',
             'reason' => 'Reason', 'score' => 'Score', 'source' => 'Source', 'path' => 'Path', 'step' => 'Confidence', 'result' => 'Result', 'kind' => 'Kind', 'by' => 'Handled by', 'article' => 'Article', 'surface' => 'Place', 'provider' => 'Provider',
             'macro' => 'Macro', 'rule' => 'Rule', 'opened' => 'Age', 'band' => 'Promised wait', 'event' => 'Event', 'permission' => 'Right', 'status' => 'Status', 'task' => 'Task', 'ended' => 'End', 'how' => 'How', 'line' => 'Line', 'currency' => 'Currency',
+            'weekday' => 'Weekday', 'hour' => 'Hour', 'moment' => 'Hour',
         ],
         'dim_family' => ['telegram' => ['endpoint' => 'Bot'], 'livechat' => ['endpoint' => 'Widget']],
     ],
@@ -228,6 +230,7 @@ return [
         'title' => 'Resolution, honestly',
         'sub' => 'these numbers are one component and cannot be shown apart',
         'say' => 'Read alone, the first number could be a success story. Satisfaction and reopening beside it say whether it is one.',
+        'part' => 'These rates cover only conversations that reached a person: what the assistant solves alone belongs to no department, queue, priority or tag. Look at the whole company to judge the assistant.',
     ],
     'kpis' => 'Key figures',
     'more_panels' => 'More about this',
@@ -389,8 +392,6 @@ return [
         'no_subject' => 'no subject',
         'no_customer' => 'Customer without a name',
         'merged_into' => 'merged into #:number',
-        'whole_day' => 'whole day',
-        'unlisted' => 'Records without a value here cannot be listed apart. The list shows them together with the others.',
         'status' => [
             'new' => 'New', 'open' => 'Open', 'pending_customer' => 'Waiting for customer', 'pending_internal' => 'Waiting internally', 'escalated' => 'Escalated', 'resolved' => 'Resolved', 'closed' => 'Closed', 'spam' => 'Spam',
         ],

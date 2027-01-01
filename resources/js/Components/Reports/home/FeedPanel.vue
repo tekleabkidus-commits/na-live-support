@@ -11,6 +11,8 @@ interface Anomaly {
     at_us: number;
     kind: string;
     intent: string | null;
+    /** The topic in the reader's language, as the charts name it. */
+    topic: string | null;
     delta_pct: number | null;
     current: number;
     baseline: number;
@@ -51,7 +53,7 @@ onBeforeUnmount(() => stop?.abort());
 const anomalies = computed(() =>
     (feed.value?.anomalies ?? []).map((one) => {
         const fill = {
-            intent: (one.intent ?? '').replaceAll('_', ' '),
+            intent: one.topic ?? '',
             pct: Math.abs(one.delta_pct ?? 0),
             current: formatNumber(one.current, undefined, 1),
             baseline: formatNumber(one.baseline, undefined, 1),

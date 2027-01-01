@@ -187,7 +187,11 @@ function pickValues(dimension: string, values: Chosen[]): void {
                     </button>
                 </div>
             </PopBox>
-            <span class="rp-bar-line" aria-hidden="true"></span>
+            <span
+                v-if="byDimension.size || free.length"
+                class="rp-bar-line"
+                aria-hidden="true"
+            ></span>
 
             <PopBox
                 v-for="[dimension, values] in byDimension"
@@ -217,7 +221,7 @@ function pickValues(dimension: string, values: Chosen[]): void {
                                 >◷</span
                             >
                             <b>{{ names(values) }}</b>
-                            <span>·{{ nameOf(dimension) }}</span>
+                            <span>· {{ nameOf(dimension) }}</span>
                             <em v-if="values.some((one) => one.deleted)">{{
                                 say('filter.gone')
                             }}</em>

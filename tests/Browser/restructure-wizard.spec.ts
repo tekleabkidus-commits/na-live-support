@@ -230,3 +230,96 @@ test('J16 four REAL steps: inventory → choices → the typed server phrase (mi
         timeout: 30_000,
     });
 });
+
+test('B5-J16, B5-J17: the numbers open into names, every rule and policy gets its own answer, and step 3 says what stops working by name', async ({
+    page,
+}) => {
+    artisan('db:seed', '--class=Database\\Seeders\\InboxBrowserSeeder', '--force');
+    let sent: { choices?: Record<string, unknown> } = {};
+    await page.route(`**/org/queues/${DEL_QUEUE}/delete`, async (route) => {
+        if (route.request().method() !== 'GET') {
+            sent = route.request().postDataJSON() as typeof sent;
+            await route.fulfill({ status: 422, json: { refusal_code: 'rule_choice_required' } });
+            return;
+        }
+        const response = await route.fetch();
+        const body = (await response.json()) as Record<string, unknown>;
+        body.rules = [
+            { id: 'r1', name: 'Bonus keyword' },
+            { id: 'r2', name: 'VIP bonus escalation' },
+        ];
+        body.sla_policies = [{ id: 's1', name: 'Payments in 15 minutes' }];
+        await route.fulfill({ response, json: body });
+    });
+    await openWizard(page);
+    await expect(page.getByTestId('inv-row-rules')).toContainText('will break');
+    await page.getByTestId('inv-see-rules').click();
+    await expect(page.getByTestId('inv-row-rules')).toContainText('VIP bonus escalation');
+    await page.getByTestId('wizard-next-1').click();
+    await expect(page.getByTestId('wizard-title')).toBeFocused();
+    await expect(page.getByTestId('wizard-title')).toHaveAccessibleDescription(/Step 2 of 4/);
+    await page.getByTestId('wizard-target-select').selectOption(SECOND_QUEUE);
+    await page.locator('[data-choice="r2"]').selectOption('off');
+    await page.getByTestId('wizard-next-2').click();
+    const list = page.getByTestId('wizard-confirm-list');
+    await expect(list).toContainText('1 automation rule points at the queue you chose.');
+    await expect(list).toContainText('The rule “VIP bonus escalation” is switched off');
+    await page.getByTestId('wizard-typed').fill('MOVE 2 TICKETS');
+    await page.getByTestId('wizard-execute').click();
+    await expect(page.getByTestId('wizard-post-error')).toContainText('Nothing was changed');
+    expect(sent.choices).toMatchObject({
+        target_queue_id: SECOND_QUEUE,
+        rules: [
+            { id: 'r1', new_target_queue_id: SECOND_QUEUE },
+            { id: 'r2', new_target_queue_id: null, switch_off: true },
+        ],
+        sla_policies: [{ id: 's1', new_target_queue_id: SECOND_QUEUE }],
+    });
+});
+
+test('B5-J18, B5-J19, B5-L06: a department asks per queue; while the checks run the page says so; on a phone every control of the steps is at least 44 px high', async ({
+    browser,
+}) => {
+    const phone = await browser.newContext({ viewport: { width: 375, height: 812 } });
+    const page = await phone.newPage();
+    await login(page);
+    let go = (): void => {};
+    const gate = new Promise<void>((resolve) => (go = resolve));
+    await page.route(`**/org/departments/${SECOND_DEPT}/delete`, async (route) => {
+        await gate;
+        await route.continue();
+    });
+    await page.goto(`/admin/organization/departments/${SECOND_DEPT}/delete-wizard`);
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await expect(page.getByTestId('wizard-checking')).toContainText('Checking what points at this');
+    go();
+    await expect(page.getByTestId('inv-row-tickets')).toBeVisible();
+    await expect(page.getByTestId('wizard-checking')).toHaveCount(0);
+    const clean = async () => {
+        const low = await page
+            .locator('main')
+            .locator('button, a, select, input[type="text"]')
+            .evaluateAll(
+                (all) =>
+                    all
+                        .map((one) => one.getBoundingClientRect())
+                        .filter((box) => box.height < 43.5 || box.right > 375).length,
+            );
+        expect(low).toBe(0);
+        expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    };
+    await clean();
+    await page.getByTestId('wizard-next-1').click();
+    await page.getByTestId('wizard-target-select').selectOption({ index: 1 });
+    await expect(page.getByTestId('choice-queues')).toContainText(
+        'Fixture deletable queue · 2 open tickets',
+    );
+    await page.getByTestId(`queue-to-${DEL_QUEUE}`).selectOption({ index: 1 });
+    await clean();
+    await page.getByTestId('wizard-next-2').click();
+    await expect(page.getByTestId('wizard-confirm-list')).toContainText(
+        '2 of them, from Fixture deletable queue',
+    );
+    await clean();
+    await phone.close();
+});

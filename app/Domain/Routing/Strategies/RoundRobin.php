@@ -70,11 +70,14 @@ final class RoundRobin implements AssignmentStrategy
         return is_string($checkpoint) ? $checkpoint : null;
     }
 
-    /** After a successful assignment: the pointer moves to the assigned agent (Redis + DB checkpoint). */
+    /**
+     * After a successful assignment: the pointer moves to the assigned agent (Redis + DB checkpoint). `updated_at` stays:
+     * it says when a PERSON last changed the queue, and the Organization screen compares it before it saves (B5-J20).
+     */
     public function advance(string $queueId, string $userId): void
     {
         Redis::connection(self::CONNECTION)->set($this->key($queueId), $userId);
-        DB::table('queues')->where('id', $queueId)->update(['rr_pointer_user_id' => $userId, 'updated_at' => DB::raw('clock_timestamp()')]);
+        DB::table('queues')->where('id', $queueId)->update(['rr_pointer_user_id' => $userId]);
     }
 
     private function key(string $queueId): string

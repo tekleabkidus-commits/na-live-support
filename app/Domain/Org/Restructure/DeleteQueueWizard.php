@@ -23,8 +23,8 @@ use Illuminate\Support\Facades\DB;
  * confirmation COMPUTED from the same query execute() acts on. execute() RECOMPUTES that phrase
  * from the same query and refuses `confirmation_stale` when the operator typed a phrase for a
  * count that is no longer true (sabotage #14's assertion) — then moves (ChunkedMover, per-chunk
- * live rights), redirects the rules/bots/SLA references by recording the operator's choices
- * (their tables are Doc 12/05's — the choices ride the audit until those documents land),
+ * live rights), points the rules at the chosen queue or switches them off (ReferenceRepointer; the bots' tags are
+ * Doc 05's and still ride the audit),
  * TOMBSTONES the queue (deleted_at, is_active false — never a row delete) and publishes
  * `org.queue.deleted` (the orphan net, FR-16c, is the terminal safety for anything still naming it).
  * A department's DEFAULT queue cannot be deleted (EC-10) — pick another default first; the RG queue
@@ -44,6 +44,7 @@ final class DeleteQueueWizard
         private readonly AuditLogger $audit,
         private readonly EffectiveMembers $members,
         private readonly LiveConnections $connections,
+        private readonly ReferenceRepointer $references,
     ) {}
 
     /** @return array<string, mixed> */
@@ -61,7 +62,7 @@ final class DeleteQueueWizard
                 'replacement_rg_queue_id' => ['required' => (bool) $inv['target']['is_rg']],
             ],
             'confirmation' => $confirmation,
-            'blocked' => $inv['target']['is_department_default'] ? 'queue_is_department_default' : null,
+            'blocked' => $inv['target']['is_department_default'] ? 'queue_is_department_default' : $this->references->blocked($inv['rules'], [], $operator),
         ];
     }
 
@@ -101,17 +102,8 @@ final class DeleteQueueWizard
             // N-11 / BR-02: the RG queue's tickets move to the queue that REPLACES it, and only there.
             throw new RestructureRefused('replacement_rg_target_required', 'this is the RG queue — its tickets move to the replacement RG queue: choose the same queue for both (N-11)');
         }
-        foreach ($inv['rules'] as $rule) {
-            $choice = null;
-            foreach ((array) ($choices['rules'] ?? []) as $c) {
-                if (is_array($c) && ($c['id'] ?? null) === $rule['id']) {
-                    $choice = $c['new_target_queue_id'] ?? null;
-                }
-            }
-            if (! is_string($choice)) {
-                throw new RestructureRefused('rule_choice_required', sprintf('rule "%s" targets this queue — choose where it goes (R-05: no silent breakage)', $rule['name']));
-            }
-        }
+        $this->references->assertChoices($inv['rules'], [], $choices, [$queueId], $target, $operator);
+        $this->references->apply($inv['rules'], [], $choices, [$queueId], null, $target, $operator);
 
         $moved = ['moved' => 0, 'chunks' => 0];
         if ($target !== null) {   // a target with nothing to move is a no-op move (the counts were checked above)

@@ -98,7 +98,7 @@ final class PanelTables
             });
         }
 
-        $columns = [$time, new FileColumn($by[0], $this->words->dimension($by[0])), ...array_values(array_map($this->column(...), $heads))];
+        $columns = [$time, new FileColumn($by[0], $this->words->heading($by[0])), ...array_values(array_map($this->column(...), $heads))];
         $groups = [];
         foreach ($series as $line) {
             $id = Cast::str($line['group'] ?? null) ?? '';
@@ -122,7 +122,7 @@ final class PanelTables
         $by = Cast::strings($panel['by'] ?? []);
         $heads = $this->heads($panel);
         $compared = ($panel['before'] ?? null) !== null;
-        $columns = array_map(fn (string $dimension): FileColumn => new FileColumn($dimension, $this->words->dimension($dimension)), $by);
+        $columns = array_map(fn (string $dimension): FileColumn => new FileColumn($dimension, $this->words->heading($dimension)), $by);
         foreach ($heads as $head) {
             $columns[] = $column = $this->column($head);
             if ($compared) {

@@ -67,6 +67,8 @@ final class FormulaCard
             'per_agent' => $metric->privacy === 'per_agent',
             'of' => $metric->per === null ? null : $this->text('metric.'.$metric->slug().'.of'),
             'per' => $metric->per === null ? null : $this->text('metric.'.$metric->slug().'.per'),
+            // BR-06: the name of the one list behind a number whose second side is no list of things.
+            'list' => in_array($metric->kind, Metric::ONE_LIST, true) ? $this->text('metric.team_utilisation.of') : null,
             'sources' => array_values(array_unique($events)),
             'dimensions' => $metric->dimensions,
             'companions' => array_map(fn (string $key): array => ['key' => $key, 'label' => $this->fullLabel($this->registry->get($key))], $metric->companions),

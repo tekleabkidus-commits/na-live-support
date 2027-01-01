@@ -55,36 +55,22 @@ interface Step {
     group?: Record<string, string | null>;
 }
 
-// ── the age of open work: the rows are the days on which it was opened ──
-const AGES: [string, number][] = [
-    ['age_under_1', 1],
-    ['age_1_3', 3],
-    ['age_3_7', 7],
-    ['age_7_30', 31],
-    ['age_over_30', Number.POSITIVE_INFINITY],
-];
-const day = (text: string): number => Date.parse(`${text.slice(0, 10)}T00:00:00Z`) / 86_400_000;
+// ── the age of open work: five steps from the server, the youngest first; the oldest one asks for something to be done ──
 const ages = computed<Step[]>(() => {
     const metric = lead.value;
-    const end = day(props.panel.range?.to ?? '');
-    if (!metric || Number.isNaN(end)) return [];
-    const sums = AGES.map(() => 0);
-    for (const row of props.panel.rows ?? []) {
-        const opened = day(row.group[0]?.id ?? '');
-        if (Number.isNaN(opened)) continue;
-        const at = AGES.findIndex(([, upto]) => end - opened < upto);
-        sums[at] = (sums[at] ?? 0) + (row.cells[metric.key]?.value ?? 0);
-    }
-    return AGES.map(([key], index) => {
-        const value = sums[index] ?? 0;
+    if (!metric) return [];
+    const rows = props.panel.rows ?? [];
+    return rows.map((row, index) => {
+        const cell = row.cells[metric.key];
         return {
-            key,
-            name: props.copy[key] ?? '',
-            cell: { value, n: value },
+            key: row.group[0]?.id ?? '—',
+            name: row.group[0]?.label ?? '',
+            cell: { value: cell?.value ?? null, n: cell?.n ?? 0 },
             claim: null,
             size: null,
-            risk: index === AGES.length - 1 && value > 0,
+            risk: index === rows.length - 1 && (cell?.value ?? 0) > 0,
             slot: index,
+            group: { [dimension.value]: row.group[0]?.id ?? null },
         };
     });
 });
@@ -216,7 +202,7 @@ const sized = (step: Step): string =>
 <style scoped>
 .list {
     display: grid;
-    gap: 8px;
+    gap: 9px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -305,7 +291,7 @@ const sized = (step: Step): string =>
 }
 .is-tv .step,
 .is-tv .figure {
-    font-size: 18px;
+    font-size: 24px;
 }
 .is-tv .track,
 .is-tv .fill {

@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { formatValue, say } from '../format';
 import type { ChartCopy, Drill, Panel } from '../types';
 import FigureValue from './FigureValue.vue';
-import { looksFor, SLOTS } from './look';
+import { looksFor, slotsOf, SLOTS } from './look';
 import SeriesMark from './SeriesMark.vue';
 import { written } from './words';
 
@@ -26,7 +26,7 @@ const parts = computed(() => {
     if (!metric) return [];
     const rows = (props.panel.rows ?? []).slice(0, SLOTS);
     const slots = looksFor(
-        props.panel.by[0] ?? '',
+        slotsOf(props.panel),
         rows.map((row) => row.group[0]?.id ?? '—'),
     );
     const values = rows.map((row) => Math.max(0, row.cells[metric.key]?.value ?? 0));
@@ -101,7 +101,13 @@ const share = (value: number | null | undefined): string =>
                     share(part.cell?.share)
                 }}</span>
             </li>
-            <li v-if="hidden" class="hidden-parts">{{ say(copy.not_drawn, { count: hidden }) }}</li>
+            <li v-if="hidden" class="hidden-parts">
+                {{ say(copy.not_drawn, { count: hidden }) }}
+                <span v-if="panel.rest" class="rc-num share"
+                    >{{ written(head, panel.rest.value, copy) }} ·
+                    {{ share(panel.rest.share) }}</span
+                >
+            </li>
         </ul>
     </div>
 </template>
@@ -147,6 +153,7 @@ circle {
     color: var(--ds-text-secondary);
 }
 .parts li {
+    min-height: 18px; /* with the gap 24 from one number to the next (WCAG 2.5.8) */
     display: flex;
     align-items: center;
     gap: 6px;
@@ -172,6 +179,7 @@ strong {
     height: 220px;
 }
 .is-tv .parts {
-    font-size: 20px;
+    gap: 12px;
+    font-size: 26px;
 }
 </style>

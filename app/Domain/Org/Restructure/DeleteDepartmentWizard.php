@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\DB;
  * (guided wizard listing every reference: rules, bot routing tags, SLA policies, views); RG
  * department special-case per FR-01" / AC-07 / SEC-04 / SS-03.
  *
- * Every ticket of the department moves to ONE target queue in another live department (Doc 06's
+ * Every ticket of the department moves to a target queue in another live department — one for all, or a queue's own (Doc 06's
  * TransferTicket door per ticket: department + queue in one act, the operator's live scope
  * re-checked per chunk); every queue of the department is tombstoned (each `org.queue.deleted`,
  * the orphan net behind it); the RG special-case: when the department holds the tenant's is_rg
@@ -43,6 +43,7 @@ final class DeleteDepartmentWizard
         private readonly AuditLogger $audit,
         private readonly EffectiveMembers $members,
         private readonly LiveConnections $connections,
+        private readonly ReferenceRepointer $references,
     ) {}
 
     /** @return array<string, mixed> */
@@ -59,7 +60,32 @@ final class DeleteDepartmentWizard
                 'replacement_rg_queue_id' => ['required' => (bool) $inv['target']['holds_rg_queue'], 'description' => 'the RG target queue outside this department (FR-01)'],
             ],
             'confirmation' => $this->inventory->confirmationFor($this->inventory->ticketsOfDepartment($departmentId)),
+            'blocked' => $this->references->blocked($inv['rules'], $inv['sla_policies'], $operator),
         ];
+    }
+
+    /**
+     * B5-J18: a queue of the department can send its tickets somewhere of its own; the others follow the one target.
+     *
+     * @param  list<string>  $going
+     * @return array<string, string> queue that goes => queue its tickets move to
+     */
+    private function perQueue(mixed $choices, array $going): array
+    {
+        $out = [];
+        foreach (is_array($choices) ? $choices : [] as $choice) {
+            $from = is_array($choice) ? ($choice['queue_id'] ?? null) : null;
+            $to = is_array($choice) ? ($choice['target_queue_id'] ?? null) : null;
+            if (! is_string($from) || ! is_string($to) || $to === '') {
+                continue;
+            }
+            if (! in_array($from, $going, true) || in_array($to, $going, true)) {
+                throw new RestructureRefused('target_queue_invalid', 'the tickets of a queue of this department move to a queue in ANOTHER department');
+            }
+            $out[$from] = $to;
+        }
+
+        return $out;
     }
 
     /**
@@ -95,25 +121,18 @@ final class DeleteDepartmentWizard
                 throw new RestructureRefused('replacement_rg_required', 'this department holds the RG queue — a replacement RG target queue in another department is required (FR-01)');
             }
         }
-        foreach ($inv['rules'] as $rule) {
-            $ok = false;
-            foreach ((array) ($choices['rules'] ?? []) as $c) {
-                if (is_array($c) && ($c['id'] ?? null) === $rule['id'] && is_string($c['new_target_queue_id'] ?? null)) {
-                    $ok = true;
-                }
-            }
-            if (! $ok) {
-                throw new RestructureRefused('rule_choice_required', sprintf('rule "%s" targets a queue of this department — choose where it goes (R-05)', $rule['name']));
-            }
-        }
+        $going = array_column($inv['queues'], 'id');
+        $perQueue = $this->perQueue($choices['queue_targets'] ?? null, $going);
+        $this->references->assertChoices($inv['rules'], $inv['sla_policies'], $choices, $going, $target, $operator);
+        $this->references->apply($inv['rules'], $inv['sla_policies'], $choices, $going, $departmentId, $target, $operator);
 
         $moved = ['moved' => 0, 'chunks' => 0];
         if ($target !== null) {   // a target with nothing to move is a no-op move (the counts were checked above)
-            $moved = $this->mover->move(self::WIZARD, $departmentId, $this->inventory->ticketsOfDepartment($departmentId), $target, $operator, 'org.departments.manage', $betweenChunks, $inv['target']['holds_rg_queue'] ? $replacementRg : null, $departmentId);
+            $moved = $this->mover->move(self::WIZARD, $departmentId, $this->inventory->ticketsOfDepartment($departmentId), $target, $operator, 'org.departments.manage', $betweenChunks, $inv['target']['holds_rg_queue'] ? $replacementRg : null, $departmentId, $perQueue);
         }
 
         $deletedQueues = [];
-        DB::transaction(function () use ($departmentId, $inv, $target, $moved, $replacementRg, $choices, $operator, &$deletedQueues): void {
+        DB::transaction(function () use ($departmentId, $inv, $target, $perQueue, $moved, $replacementRg, $choices, $operator, &$deletedQueues): void {
             /** @var list<string> $reached everyone whose reach this department was, read before the tombstones */
             $reached = DB::table('user_departments')->where('department_id', $departmentId)->whereNull('ended_at')->pluck('user_id')->all();
             foreach ($inv['queues'] as $q) {
@@ -121,7 +140,7 @@ final class DeleteDepartmentWizard
             }
             foreach ($inv['queues'] as $q) {
                 DB::table('queues')->where('id', $q['id'])->update(['is_active' => false, 'is_rg' => false, 'deleted_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
-                $this->audit->record('org.queue.deleted', 'queue', $q['id'], AuditActor::Staff, ['queue_id' => $q['id'], 'moved_to_queue_id' => $target, 'moved_count' => $moved['moved'], 'via' => self::WIZARD], actorId: $operator->identifier());
+                $this->audit->record('org.queue.deleted', 'queue', $q['id'], AuditActor::Staff, ['queue_id' => $q['id'], 'moved_to_queue_id' => $perQueue[$q['id']] ?? $target, 'moved_count' => $moved['moved'], 'via' => self::WIZARD], actorId: $operator->identifier());
                 $this->events->publish('org.queue.deleted', ['tenant_id' => $this->context->tenantId(), 'queue_id' => $q['id']]);
                 $deletedQueues[] = $q['id'];
             }
@@ -130,7 +149,7 @@ final class DeleteDepartmentWizard
             }
             DB::table('departments')->where('id', $departmentId)->update(['is_active' => false, 'deleted_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
             $this->audit->record('org.department.deleted', 'department', $departmentId, AuditActor::Staff, [
-                'department_id' => $departmentId, 'replacement_rg_queue_id' => $replacementRg, 'moved_to_queue_id' => $target, 'moved_count' => $moved['moved'],
+                'department_id' => $departmentId, 'replacement_rg_queue_id' => $replacementRg, 'moved_to_queue_id' => $target, 'moved_count' => $moved['moved'], 'queue_targets' => $perQueue,
                 'rule_choices' => $choices['rules'] ?? [], 'bot_choices' => $choices['bots'] ?? [], 'sla_choices' => $choices['sla_policies'] ?? [],
             ], actorId: $operator->identifier());
             $this->events->publish('org.department.deleted', ['tenant_id' => $this->context->tenantId(), 'department_id' => $departmentId]);

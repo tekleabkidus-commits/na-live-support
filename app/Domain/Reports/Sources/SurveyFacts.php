@@ -55,7 +55,7 @@ final class SurveyFacts implements FactSource
         $agent = $row->by === 'ai' ? null : ($life?->at($resolvedUs)['assignee'] ?? null);
         $dims = $life?->dims($resolvedUs, $agent) ?? [
             'departmentId' => null, 'queueId' => null, 'teamIds' => [], 'agentId' => null, 'channel' => $row->channel, 'language' => $row->language,
-            'priority' => null, 'tags' => [], 'ticketId' => null, 'conversationId' => $row->conversation_id, 'refType' => 'conversation', 'refId' => $row->conversation_id,
+            'priority' => null, 'tags' => [], 'rg' => false, 'ticketId' => null, 'conversationId' => $row->conversation_id, 'refType' => 'conversation', 'refId' => $row->conversation_id,
         ];
         if ($row->by === 'ai') {
             $dims['agentId'] = null;

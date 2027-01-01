@@ -82,7 +82,7 @@ final class ExportContent
                     if ($panel['card']) {
                         $cards[] = $answer; // the KPI row of a report is one table
                     } else {
-                        $sections[] = new FileSection($panel['title'], $this->tables->of($answer), $answer, $state === 'empty' ? $this->words->say('file.empty') : $this->more($answer));
+                        $sections[] = new FileSection($panel['title'], $this->tables->of($answer), $answer, $this->note($answer, $state));
                     }
                 }
                 $step($i + 1, count($panels));
@@ -163,6 +163,25 @@ final class ExportContent
         }
 
         return $this->words->say('skipped.'.$state);
+    }
+
+    /**
+     * The sentence under a table: nothing counted, a filter that names something deleted (EC-11), or rows that are not here.
+     *
+     * @param  array<string, mixed>  $answer
+     */
+    private function note(array $answer, string $state): ?string
+    {
+        $gone = [];
+        foreach (is_array($answer['gone'] ?? null) ? $answer['gone'] : [] as $one) {
+            $gone[] = Cast::str(Cast::map($one)['label'] ?? null) ?? '';
+        }
+        $said = array_filter([
+            $gone === [] ? null : $this->words->say('file.gone_filter', ['names' => implode(', ', $gone)]),
+            $state === 'empty' ? $this->words->say('file.empty') : $this->more($answer),
+        ], static fn (?string $one): bool => $one !== null);
+
+        return $said === [] ? null : implode(' ', $said);
     }
 
     /** @param array<string, mixed> $answer */

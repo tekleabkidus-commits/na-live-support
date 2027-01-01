@@ -123,39 +123,43 @@ test('an unknown, a forged, an ended and an expired link get one and the same an
     [$ended, $old, $good] = [openWall($boss, $board), openWall($boss, $board), openWall($boss, $board)];
     test()->deleteJson('https://localhost/reports/walls/'.$ended['id'])->assertOk();
     test()->deleteJson('https://localhost/reports/walls/'.$ended['id'])->assertNotFound();
-    bindTenant($tenant);
-    DB::table('report_tv_screens')->where('id', $old['id'])->update(['expires_at' => DB::raw("clock_timestamp() - interval '1 second'")]);
+    commitFixtures(); // when a link runs out was settled when it was made: the application cannot change it, so the test asks the platform
+    try {
+        DB::connection('pgsql_platform')->table('report_tv_screens')->where('id', $old['id'])->update(['expires_at' => DB::raw("clock_timestamp() - interval '1 second'")]);
 
-    $token = basename($good['url']);
-    $dead = [
-        'ended' => $ended['url'], 'expired' => $old['url'],
-        'never made, well signed' => 'https://localhost/reports/tv/'.TvToken::mint($tenant->identifier()),
-        'one letter changed' => 'https://localhost/reports/tv/'.($token[0] === 'A' ? 'B' : 'A').substr($token, 1),
-        'the last letter changed' => 'https://localhost/reports/tv/'.substr($token, 0, 60).($token[60] === 'A' ? 'B' : 'A').substr($token, 61),
-        'nonsense' => 'https://localhost/reports/tv/hello',
-        'a company nobody has' => 'https://localhost/reports/tv/'.TvToken::mint('01900000-0000-7000-8000-000000000000'),
-    ];
-    // a link nobody here made does not even say which company to look in
-    foreach (['one letter changed', 'the last letter changed', 'nonsense'] as $name) {
-        expect(TvToken::tenant(basename($dead[$name])))->toBeNull($name);
-    }
-    expect(TvToken::tenant($token))->toBe($tenant->identifier());
-    $counted = 0;
-    Event::listen(MessageLogged::class, static function (MessageLogged $log) use (&$counted, $token): void {
-        $counted += ($log->context['metric'] ?? null) === 'reports.tv.dead_link' && ! str_contains((string) json_encode($log->context), $token) ? 1 : 0;
-    });
-    $answers = [];
-    foreach ($dead as $name => $url) {
-        $answers[$name] = [deadPage(stranger($url)), deadPage(stranger($url.'/numbers'))];
-    }
-    foreach ($answers as $name => $answer) {
-        expect($answer)->toBe($answers['ended'], $name)->and($answer[0][0])->toBe(404)->and($answer[1][0])->toBe(404);
-    }
-    expect($answers['ended'][0][1]['state'])->toBe('gone')->and($counted)->toBe(2 * count($dead));
-    stranger($good['url'])->assertOk(); // the others did not take the good one with them
+        $token = basename($good['url']);
+        $dead = [
+            'ended' => $ended['url'], 'expired' => $old['url'],
+            'never made, well signed' => 'https://localhost/reports/tv/'.TvToken::mint($tenant->identifier()),
+            'one letter changed' => 'https://localhost/reports/tv/'.($token[0] === 'A' ? 'B' : 'A').substr($token, 1),
+            'the last letter changed' => 'https://localhost/reports/tv/'.substr($token, 0, 60).($token[60] === 'A' ? 'B' : 'A').substr($token, 61),
+            'nonsense' => 'https://localhost/reports/tv/hello',
+            'a company nobody has' => 'https://localhost/reports/tv/'.TvToken::mint('01900000-0000-7000-8000-000000000000'),
+        ];
+        // a link nobody here made does not even say which company to look in
+        foreach (['one letter changed', 'the last letter changed', 'nonsense'] as $name) {
+            expect(TvToken::tenant(basename($dead[$name])))->toBeNull($name);
+        }
+        expect(TvToken::tenant($token))->toBe($tenant->identifier());
+        $counted = 0;
+        Event::listen(MessageLogged::class, static function (MessageLogged $log) use (&$counted, $token): void {
+            $counted += ($log->context['metric'] ?? null) === 'reports.tv.dead_link' && ! str_contains((string) json_encode($log->context), $token) ? 1 : 0;
+        });
+        $answers = [];
+        foreach ($dead as $name => $url) {
+            $answers[$name] = [deadPage(stranger($url)), deadPage(stranger($url.'/numbers'))];
+        }
+        foreach ($answers as $name => $answer) {
+            expect($answer)->toBe($answers['ended'], $name)->and($answer[0][0])->toBe(404)->and($answer[1][0])->toBe(404);
+        }
+        expect($answers['ended'][0][1]['state'])->toBe('gone')->and($counted)->toBe(2 * count($dead));
+        stranger($good['url'])->assertOk(); // the others did not take the good one with them
 
-    bindTenant($tenant);
-    expect(DB::table('audit_log')->where('action_key', 'report.tv.revoked')->pluck('entity_id')->all())->toBe([$ended['id']]);
+        bindTenant($tenant);
+        expect(DB::table('audit_log')->where('action_key', 'report.tv.revoked')->pluck('entity_id')->all())->toBe([$ended['id']]);
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
 });
 
 test('the wall goes dark when its maker may not show it any more', function (Closure $change): void {

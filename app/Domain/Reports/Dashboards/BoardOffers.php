@@ -60,7 +60,7 @@ final class BoardOffers
         $first = [];
         $more = [];
         $now = $spec->faults($this->registry) === [];
-        foreach ($this->registry->all() as $metric) {
+        foreach ($this->registry->working() as $metric) {
             if (! $this->mayUse($metric, $viewer)) {
                 continue;
             }
@@ -97,7 +97,7 @@ final class BoardOffers
     private function ways(PanelSpec $spec, Metric $chosen): array
     {
         $out = [];
-        foreach ($this->registry->all() as $metric) {
+        foreach ($this->registry->working() as $metric) {
             $keys = $spec->metrics;
             $keys[0] = $metric->key;
             if ($metric->base === $chosen->base && $this->sound($spec, array_values(array_unique($keys)))) {
@@ -173,7 +173,7 @@ final class BoardOffers
      */
     private function known(array $keys): array
     {
-        return array_values(array_map($this->registry->get(...), array_filter($keys, $this->registry->has(...))));
+        return array_values(array_filter(array_map($this->registry->find(...), $keys)));
     }
 
     /**

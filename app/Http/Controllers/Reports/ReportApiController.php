@@ -9,13 +9,15 @@ use App\Domain\Reports\Query\PanelSpec;
 use App\Domain\Reports\Query\ReportAsk;
 use App\Domain\Reports\Query\ReportViewer;
 use App\Domain\Reports\Registry\MetricRegistry;
-use App\Domain\Reports\Registry\MetricUnknown;
 use App\Domain\Reports\Store\ReportHealth;
 use App\Domain\Reports\Support\Cast;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
+use App\Support\Quota\Quota;
+use App\Support\Quota\QuotaCheckUnavailable;
+use App\Support\Quota\QuotaMeter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -28,12 +30,18 @@ use InvalidArgumentException;
  */
 final class ReportApiController extends Controller
 {
-    public function show(Request $request, string $key, MetricRegistry $registry, PanelReader $panels): JsonResponse
+    public function show(Request $request, string $key, MetricRegistry $registry, PanelReader $panels, QuotaMeter $quota): JsonResponse
     {
         try {
-            $metric = $registry->get($key);
-        } catch (MetricUnknown) {
-            return ProblemDetails::response(ErrorCode::ResourceNotFound, 404, (string) __('reports.not_found'));
+            $quota->allow(Quota::ApiRequestsPerMinute); // Doc 01 NFR-06, SEC-05: before any work; 429 names the quota
+        } catch (QuotaCheckUnavailable) {
+            return ProblemDetails::response(ErrorCode::OperationRefused, 503, (string) __('reports.state.error'), extra: ['reason' => 'not_counted']);
+        }
+        $metric = $registry->find($key);
+        if ($metric === null) {
+            return $registry->has($key)
+                ? ProblemDetails::response(ErrorCode::OperationRefused, 503, (string) __('reports.state.error'), extra: ['reason' => 'error']) // FS-05
+                : ProblemDetails::response(ErrorCode::ResourceNotFound, 404, (string) __('reports.not_found'));
         }
         if ($metric->live()) {
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, (string) __('reports.refused.live_tier'), extra: ['reason' => 'live_tier']);

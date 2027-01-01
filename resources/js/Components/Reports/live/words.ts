@@ -1,6 +1,6 @@
 // The words of the live floor (lang/*/reports_live.php), and times as this board writes them.
 import { inject, type InjectionKey } from 'vue';
-import { formatDuration, formatInstant } from '../format';
+import { formatDuration, formatInstant, wholeMinutes } from '../format';
 import { sayer, type Copy, type Say } from '../shell/words';
 
 export type Words = {
@@ -14,10 +14,7 @@ export type Words = {
 export function wordsOf(copy: Copy, timezone: string): Words {
     return {
         say: sayer(copy),
-        time: (seconds) => {
-            const whole = Math.max(0, Math.floor(seconds));
-            return formatDuration(whole < 60 ? whole : whole - (whole % 60));
-        },
+        time: (seconds) => formatDuration(wholeMinutes(seconds)),
         clock: (iso) => formatInstant(iso, 'hour', timezone).split(', ').pop() ?? '',
         initials: (name) =>
             name

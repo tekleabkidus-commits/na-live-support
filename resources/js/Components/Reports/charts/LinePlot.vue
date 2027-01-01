@@ -16,7 +16,7 @@ import { usePoints, useWidth } from './points';
 import PointTip, { type TipLine } from './PointTip.vue';
 import { apart, scaleFor, spread } from './scale';
 import SeriesMark from './SeriesMark.vue';
-import { nameOf, written } from './words';
+import { endNameOf, nameOf, written } from './words';
 
 // B5-A03: one axis, one unit, one row of moments. A moment without data is a gap and never a zero; the earlier period lies
 // dashed on the same axis, place by place (B5-S05 §A).
@@ -46,6 +46,8 @@ interface Drawn {
     head: Head;
     slot: number;
     name: string;
+    /** What stands at the end of the line. */
+    short: string;
     dash: string;
     ink: string;
 }
@@ -71,6 +73,7 @@ const drawn = computed<Drawn[]>(() => {
             head,
             slot,
             name: props.dimension ? series.label : nameOf(head, props.heads),
+            short: props.dimension ? series.label : endNameOf(head, props.heads),
             dash: series.earlier ? '6 4' : compared ? '' : (DASHES[slot] ?? ''),
             ink: series.earlier ? 'var(--ds-chart-edge)' : `var(--ds-chart-${slot + 1})`,
         };
@@ -95,6 +98,12 @@ const scale = computed(() => {
         props.brief ? 2 : 4,
     );
 });
+/** The bucket that is not over yet, unless the numbers are levels, which are as true at noon as at midnight. */
+const partial = computed(() =>
+    props.heads.every((head) => head.level)
+        ? -1
+        : props.buckets.slice(0, count.value).findIndex((one) => one.partial),
+);
 const axisText = (value: number): string =>
     formatValue(value, unit.value, {
         axis: true,
@@ -103,7 +112,7 @@ const axisText = (value: number): string =>
     });
 
 // ── where everything stands ──
-const font = computed(() => (props.big ? 16 : 10));
+const font = computed(() => (props.big ? 24 : 10));
 const labelled = computed(() => !props.brief && width.value >= 520);
 const labels = computed(() => {
     if (!labelled.value) return [];
@@ -113,15 +122,16 @@ const labels = computed(() => {
         .filter((one) => !one.series.earlier || alone)
         .map((one) => {
             const values = one.series.values.slice(0, count.value);
-            let last = values.length - 1;
-            while (last >= 0 && (values[last] ?? null) === null) last--;
+            const filled = values.flatMap((value, at) => (value === null ? [] : [at]));
+            // The name at the end of a line stands at its last whole step: half a day is not a fall.
+            const last = filled.filter((at) => at !== partial.value).pop() ?? filled.pop() ?? -1;
             // Compared periods are named by their days and carry the figure of the whole period, as the summary does.
             const period = one.series.earlier ? props.before : props.range;
             const whole = one.series.earlier ? one.head.before : one.head.total;
             const [name, value] =
                 compared && alone && period
                     ? [formatRange(period, props.copy.locale), whole?.value ?? null]
-                    : [one.name, values[last] ?? null];
+                    : [one.short, values[last] ?? null];
             return { one, last, name, text: written(one.head, value, props.copy) };
         })
         .filter((label) => label.last >= 0);
@@ -134,7 +144,7 @@ const box = computed(() => {
         ...labels.value.map((one) => one.name.length + one.text.length + 1),
     );
     const right = labelled.value
-        ? Math.min(190, width.value * 0.3, longest * font.value * 0.66 + 34)
+        ? Math.min(props.big ? 420 : 190, width.value * 0.3, longest * font.value * 0.66 + 37)
         : 10;
     const days = props.grain === 'hour' && !props.brief;
     const tall = props.height ?? (props.brief ? 84 : 200);
@@ -172,20 +182,38 @@ const lines = computed(() =>
             if (piece.length > 1) pieces.push(`M${piece.join('L')}`);
             piece = [];
         };
+        let soFar = '';
         values.forEach((value, index) => {
-            if (value === null) close(index);
-            else piece.push(`${xOf(index).toFixed(1)},${yOf(value).toFixed(1)}`);
+            const spot = value === null ? '' : `${xOf(index).toFixed(1)},${yOf(value).toFixed(1)}`;
+            if (index === partial.value && index > 0 && value !== null) {
+                // What is still running hangs on the line by a thread and ends in an open mark.
+                const from = piece[piece.length - 1];
+                close(index);
+                if (from) soFar = `M${from}L${spot}`;
+            } else if (value === null) close(index);
+            else piece.push(spot);
         });
         close(values.length);
+        const open = partial.value > 0 ? (values[partial.value] ?? null) : null;
         if (!one.series.earlier && !props.brief) {
             for (const at of spread(values.length, values.length <= 14 ? 14 : 5)) {
                 if ((values[at] ?? null) !== null) dots.add(at);
             }
         }
+        dots.delete(partial.value);
         const marks = [...dots].map((at) =>
             markPath(one.slot, xOf(at), yOf(values[at] ?? 0), props.big ? 6 : 3.4),
         );
-        return { one, path: pieces.join(''), marks: marks.join('') };
+        return {
+            one,
+            path: pieces.join(''),
+            marks: marks.join(''),
+            soFar,
+            open:
+                open === null || props.brief
+                    ? ''
+                    : markPath(one.slot, xOf(partial.value), yOf(open), props.big ? 6 : 3.4),
+        };
     }),
 );
 
@@ -254,6 +282,13 @@ const { index, pinned, move, leave, press, key, focus, close } = usePoints(
 );
 watch(() => props.buckets, close);
 
+/** "1 Jan", and "1 Jan, so far" while it is not over. */
+function named(at: number): string {
+    const bucket = props.buckets[at];
+    if (!bucket) return '';
+    const text = formatBucket(bucket, props.grain, props.timezone, props.copy.locale);
+    return at === partial.value ? `${text}, ${props.copy.so_far}` : text;
+}
 /** The day of the earlier period that lies under this place; for longer steps "earlier" has to do. */
 function earlierDay(at: number): string {
     if (!props.before || props.grain !== 'day') return '';
@@ -285,23 +320,22 @@ const tip = computed(() => {
     }));
     return {
         x: xOf(at),
-        title: formatBucket(bucket, props.grain, props.timezone, props.copy.locale),
+        title: named(at),
         lines: tipLines,
     };
 });
 const spoken = computed(() => {
     const at = index.value ?? count.value - 1;
-    const bucket = props.buckets[at];
-    if (!bucket) return props.copy.no_value ?? '';
+    if (!props.buckets[at]) return props.copy.no_value ?? '';
     const said = drawn.value.map((one) => {
         const value = one.series.values[at] ?? null;
         const name = one.series.earlier ? `${one.name}, ${props.copy.earlier}` : one.name;
         return `${name}: ${value === null ? props.copy.no_value : written(one.head, value, props.copy)}`;
     });
-    return `${formatBucket(bucket, props.grain, props.timezone, props.copy.locale)}. ${said.join('; ')}`;
+    return `${named(at)}. ${said.join('; ')}`;
 });
 const unitText = computed(() =>
-    ['seconds', 'percent', 'money'].includes(unit.value)
+    ['count', 'seconds', 'percent', 'money'].includes(unit.value)
         ? ''
         : (props.copy[`unit_${unit.value}`] ?? ''),
 );
@@ -381,6 +415,14 @@ const legend = computed(() => (props.dimension && !labelled.value ? current.valu
                                 : line.one.ink
                         "
                     />
+                    <path v-if="line.soFar" :d="line.soFar" class="so-far" :stroke="line.one.ink" />
+                    <path
+                        v-if="line.open"
+                        :d="line.open"
+                        fill="var(--ds-panel-bg)"
+                        :stroke="line.one.ink"
+                        stroke-width="1.4"
+                    />
                 </g>
             </g>
             <g v-if="tip && index !== null">
@@ -411,7 +453,7 @@ const legend = computed(() => (props.dimension && !labelled.value ? current.valu
                 left: `${label.x}px`,
                 top: `${label.y}px`,
                 width: `${Math.max(40, width - label.x)}px`,
-                fontSize: `${big ? 16 : 10.5}px`,
+                fontSize: `${big ? 24 : 10.5}px`,
             }"
             :title="`${label.name} ${label.text}`"
             aria-hidden="true"
@@ -499,6 +541,12 @@ svg {
 .line.is-earlier {
     stroke-width: 1.8;
 }
+.so-far {
+    fill: none;
+    stroke-width: 1.6;
+    stroke-dasharray: 1.5 4;
+    stroke-linecap: round;
+}
 .edge {
     fill: none;
     stroke: var(--ds-chart-edge);
@@ -550,6 +598,7 @@ svg {
     text-overflow: ellipsis;
 }
 .direct .value {
+    margin-inline-start: 3px; /* a date at the end of the name never runs into the figure */
     font-variant-numeric: tabular-nums;
 }
 .reader {
@@ -566,5 +615,10 @@ svg {
 }
 .earlier-note {
     margin-top: 4px;
+}
+.is-big .earlier-note {
+    margin-top: 8px;
+    font-size: 24px;
+    line-height: 1.4;
 }
 </style>

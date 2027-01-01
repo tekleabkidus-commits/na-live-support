@@ -4,11 +4,28 @@ import type { ChartCopy, Grain, Head, HeatCell, Panel, Row, Series } from '../ty
 // B5-A12, Doc 15 §13: one written sentence for every picture. It repeats what the server said (total, earlier total,
 // difference) and picks the highest point; it works nothing out.
 
-/** The short name of a number, and the long one where two numbers on the panel share the short one. */
+/** The parts of a long name that tell it from the others with the same short name: "median" and "90th percentile". */
+function apartBy(head: Head, all: Head[]): string[] {
+    const alike = all.filter((other) => other.key !== head.key && other.label === head.label);
+    if (alike.length === 0) return [];
+    const parts = head.full_label.split(' · ').slice(1);
+    const own = parts.filter((part) =>
+        alike.some((other) => !other.full_label.split(' · ').includes(part)),
+    );
+    return own.length > 0 ? own : parts;
+}
+
+/** The short name of a number, with what tells it apart where two numbers on the panel share the short one. */
 export function nameOf(head: Head, all: Head[]): string {
-    return all.some((other) => other.key !== head.key && other.label === head.label)
-        ? head.full_label
-        : head.label;
+    return [head.label, ...apartBy(head, all)].join(' · ');
+}
+
+/** The same at the end of a line, where there is room for a word or two and the heading says the rest. */
+export function endNameOf(head: Head, all: Head[]): string {
+    const own = apartBy(head, all);
+    return own.length > 0 && all.every((other) => other.label === head.label)
+        ? own.join(' · ')
+        : nameOf(head, all);
 }
 
 export function written(head: Head, value: number | null | undefined, copy: ChartCopy): string {
@@ -20,7 +37,18 @@ export function trend(head: Head, all: Head[], copy: ChartCopy): string {
     const now = head.total?.value ?? null;
     const before = head.before?.value ?? null;
     const metric = nameOf(head, all);
-    const values = { metric, now: written(head, now, copy), before: written(head, before, copy) };
+    // Two values that look the same and differ are written out: "from 3.96 to 4.04", never "from 4.0 to 4.0".
+    const close =
+        now !== before && written(head, now, copy) === written(head, before, copy) && !!head.delta;
+    const write = (value: number | null): string =>
+        close && value !== null
+            ? formatValue(value, head.unit, {
+                  currency: head.currency,
+                  locale: copy.locale,
+                  exact: true,
+              })
+            : written(head, value, copy);
+    const values = { metric, now: write(now), before: write(before) };
     if (now === null) return before === null ? '' : say(copy.sum_gone, values);
     if (head.before === null || head.before === undefined || !head.delta)
         return say(copy.sum_now, values);
@@ -37,11 +65,15 @@ export function trend(head: Head, all: Head[], copy: ChartCopy): string {
     return say(copy[`sum_${delta.direction}`], { ...values, change });
 }
 
-function peak(series: Series[]): { series: Series; index: number; value: number } | null {
+/** The highest point; a step that is still running has not reached its height and is left out (`until`). */
+function peak(
+    series: Series[],
+    until = Number.POSITIVE_INFINITY,
+): { series: Series; index: number; value: number } | null {
     let best: { series: Series; index: number; value: number } | null = null;
     for (const one of series) {
         one.values.forEach((value, index) => {
-            if (value !== null && (best === null || value > best.value))
+            if (index < until && value !== null && (best === null || value > best.value))
                 best = { series: one, index, value };
         });
     }
@@ -55,8 +87,12 @@ export function summaryOf(panel: Panel, copy: ChartCopy, timezone: string): stri
 
     if (panel.type === 'line') return ofLine(panel, heads, first, copy, timezone);
     if (panel.type === 'heatmap') return ofHeat(panel.cells ?? [], first, copy);
-    if (panel.type === 'bar' || panel.type === 'pie')
-        return ofRows(panel.rows ?? [], heads, first, copy);
+    if (panel.type === 'bar' || panel.type === 'pie') {
+        // Steps have an order of their own; which rate among them is highest says nothing.
+        return panel.options.draw === 'steps' && first.unit === 'percent'
+            ? trend(first, heads, copy)
+            : ofRows(panel.rows ?? [], heads, first, copy);
+    }
     return '';
 }
 
@@ -69,7 +105,8 @@ function ofLine(
 ): string {
     const grain: Grain = panel.grain ?? 'day';
     const series = (panel.series ?? []).filter((one) => !one.earlier);
-    const top = peak(series);
+    const running = panel.buckets?.findIndex((one) => one.partial) ?? -1;
+    const top = peak(series, running > 0 && !first.level ? running : undefined);
     const when = (index: number): string => {
         const bucket = panel.buckets?.[index];
         return bucket ? formatBucket(bucket, grain, timezone, copy.locale) : '';

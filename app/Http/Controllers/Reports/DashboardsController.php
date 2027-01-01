@@ -147,7 +147,7 @@ final class DashboardsController extends Controller
             $viewer = ReportViewer::previewAs($role, $user);
         }
 
-        return $this->numbers(array_slice($this->widgets($request), 0, BoardLayout::WIDGETS), $ask, $viewer, $as === null);
+        return $this->numbers(array_slice($this->widgets($request), 0, BoardLayout::WIDGETS), $ask, $viewer, $as === null, $as === 'wall');
     }
 
     /** What the inspector may offer for a widget as it stands, and the widget made sound after a change (B5-H03). Reads only. */
@@ -251,9 +251,9 @@ final class DashboardsController extends Controller
     }
 
     /** @param list<BoardWidget> $widgets */
-    private function numbers(array $widgets, ReportAsk $ask, ReportViewer $viewer, bool $inPerson): JsonResponse
+    private function numbers(array $widgets, ReportAsk $ask, ReportViewer $viewer, bool $inPerson, bool $wall = false): JsonResponse
     {
-        return response()->json(['panels' => (object) $this->panels->read($widgets, $ask, $viewer, app()->getLocale(), $inPerson), 'ask' => $ask->toArray(), 'health' => app(ReportHealth::class)->now()]);
+        return response()->json(['panels' => (object) $this->panels->read($widgets, $ask, $viewer, app()->getLocale(), $inPerson, $wall), 'ask' => $ask->toArray(), 'health' => app(ReportHealth::class)->now()]);
     }
 
     /**
@@ -271,6 +271,11 @@ final class DashboardsController extends Controller
             $opening = ReportAsk::from(['preset' => 'last_7_days']);
         }
 
+        $teams = $this->boards->shareableTeams();
+        if (! $mine || ! $may->allows('reports.dashboards.share')) {
+            $teams = array_values(array_filter($teams, static fn (array $team): bool => in_array($team['id'], $board->teamIds ?? [], true))); // all of them are for the sharing dialog alone
+        }
+
         return Inertia::render('Reports/Dashboard', $this->base($user, 'Reports/Dashboard') + ($board !== null && $may->allows('reports.export') ? ['exports' => __('reports_exports')] : []) + [
             'board' => [
                 'id' => $board?->id, 'name' => $name, 'mine' => $mine, 'owner' => $board === null ? $user->name : $board->ownerName, 'version' => $board->version ?? 0,
@@ -280,12 +285,12 @@ final class DashboardsController extends Controller
             ],
             'opens' => $opening->toArray(),
             'shareHealth' => $board !== null && $mine && $board->sharing !== 'private' ? $this->audience->of($board->ownerId, $board->sharing, $board->teamIds, $board->widgets) : null,
-            'teams' => $this->boards->shareableTeams(),
+            'teams' => $teams,
             'roles' => $may->allows('reports.dashboards.create') ? Role::query()->orderBy('name')->get()->map(static fn (Role $role): array => ['id' => $role->identifier(), 'name' => $role->name])->values()->all() : [],
             'grid' => ['columns' => BoardLayout::COLUMNS, 'rows' => BoardLayout::ROWS, 'widgets' => BoardLayout::WIDGETS, 'sizes' => BoardLayout::SIZES, 'types' => PanelSpec::TYPES],
             'names' => (object) $this->filterNames($widgets, $viewer),
             'screens' => $board === null ? [] : $this->screens->of($user, $board->id),
-            'tvChoices' => ['rotation' => TvConfig::ROTATION, 'refresh' => TvConfig::REFRESH, 'life' => TvScreens::LIFE, 'pages' => TvConfig::PAGES],
+            'tvChoices' => ['rotation' => TvConfig::ROTATION, 'refresh' => TvConfig::REFRESH, 'life' => TvScreens::LIFE, 'pages' => TvConfig::PAGES, 'rows' => TvConfig::PAGE_ROWS],
             'starters' => $board === null && $widgets === [] ? BoardStarters::offer($may->allows('reports.supervisor.live')) : [],
         ]);
     }
@@ -310,7 +315,7 @@ final class DashboardsController extends Controller
         }
         $out = [];
         foreach ($ids as $dimension => $values) {
-            $out[$dimension] = app(Names::class)->of($dimension, $values, $viewer, app()->getLocale());
+            $out[$dimension] = app(Names::class)->chosen($dimension, $values, $viewer, app()->getLocale());
         }
 
         return $out;

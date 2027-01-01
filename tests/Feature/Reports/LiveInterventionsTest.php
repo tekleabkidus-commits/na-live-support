@@ -180,6 +180,17 @@ it('B5-C03 … C05: the pull-in offers whoever is not in the queue, the floor fi
     expect((new DateTimeImmutable($asked['default_expires_at']))->getTimestamp())->toBe((new DateTimeImmutable(app(PullInDialog::class)->payload($s->bonusQueue, 1, 0)['default_expires_at']))->getTimestamp());
 });
 
+it('B5-C03: who helps elsewhere since a second ago is offered as busy, although the picture of the floor is older', function () {
+    ['scene' => $s, 'boss' => $boss, 'tenant' => $tenant] = liveScene();
+    $hana = $s->people['hana']->identifier();
+    $busy = fn (): bool => knockAs($boss, 'GET', "/reports/live/queues/{$s->bonusQueue}/pull-in")->assertOk()->json("people.{$hana}.busy");
+    expect($busy())->toBeFalse();
+    rebind($tenant);
+    $s->member($s->saferQueue, 'hana', 30); // written without a word to the floor: nothing was announced, nothing forgotten
+
+    expect($busy())->toBeTrue();
+});
+
 it('FR-11: somebody pulled in stands on the floor as temporary with the end, and leaves it again; both are audited', function () {
     ['scene' => $s, 'boss' => $boss, 'tenant' => $tenant] = liveScene();
     $sara = $s->people['sara']->identifier();

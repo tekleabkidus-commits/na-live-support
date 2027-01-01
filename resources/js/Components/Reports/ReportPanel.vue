@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue';
 import ActivityFeed from './charts/ActivityFeed.vue';
 import BarChart from './charts/BarChart.vue';
 import './charts/charts.css';
@@ -42,6 +42,8 @@ const props = defineProps<{
     breakdown?: string;
     /** The frame without its border, for a widget that already has one. */
     bare?: boolean;
+    /** The place has a height of its own (a widget, a wall): the panel fills it, and a line chart takes what is left. */
+    fit?: boolean;
 }>();
 const emit = defineEmits<{
     drill: [payload: Drill];
@@ -55,6 +57,29 @@ const width = useWidth(root, 900);
 /** Below this a chart is a headline, a line and its table (B5-F17). */
 const narrow = computed(() => width.value < 372);
 const brief = computed(() => !props.tv && (narrow.value || props.compact === true));
+
+// ── a chart as high as its place ──
+const chart = ref<{ $el: HTMLElement } | null>(null);
+const room = ref(0);
+let ruler: ResizeObserver | null = null;
+watch(chart, (now) => {
+    ruler?.disconnect();
+    if (!now || !props.fit) return;
+    ruler = new ResizeObserver(([entry]) => {
+        if (entry) room.value = entry.contentRect.height;
+    });
+    ruler.observe(now.$el);
+});
+onBeforeUnmount(() => ruler?.disconnect());
+/** The line under a compared plot belongs to the plot and needs its own room. */
+const plotHeight = computed(() =>
+    props.fit && room.value > 0
+        ? Math.max(
+              props.tv ? 180 : 96,
+              Math.floor(room.value) - (compared.value ? (props.tv ? 44 : 24) : 0),
+          )
+        : undefined,
+);
 
 const table = ref(false);
 watch(
@@ -135,12 +160,24 @@ const pictured = computed(() => {
     );
 });
 const listed = computed(() => props.panel?.type === 'table' && drawnAs.value !== 'steps');
+const goneText = computed(() =>
+    (props.panel?.gone ?? [])
+        .map((one) =>
+            say(props.copy.gone_filter, {
+                label: one.label,
+                dimension: dimensionName(one.dimension, props.copy),
+            }),
+        )
+        .join(' · '),
+);
 /** A table on a phone is a list first; the whole table is one press away. */
 const switches = computed(
     () =>
         !props.tv &&
         (pictured.value || (listed.value && drawn.value && narrow.value && heads.value.length > 1)),
 );
+/** A narrow panel has its switch below the picture; one that must fit its card has no room there and keeps it on top. */
+const foot = computed(() => switches.value && narrow.value && !props.compact && !props.fit);
 const summary = computed(() =>
     pictured.value && props.panel && !props.tv && drawnAs.value !== 'strip'
         ? summaryOf(props.panel, props.copy, props.timezone)
@@ -226,6 +263,7 @@ const said = computed(() =>
         ref="root"
         role="group"
         class="whole"
+        :class="{ 'is-fit': fit }"
         :aria-label="titled"
     >
         <KpiGroup
@@ -245,15 +283,16 @@ const said = computed(() =>
         ref="root"
         role="group"
         class="panel is-card"
-        :class="{ 'is-tv': tv, 'is-bare': bare, 'is-compact': compact }"
+        :class="{ 'is-tv': tv, 'is-bare': bare, 'is-compact': compact, 'is-fit': fit }"
         :aria-label="titled"
     >
         <KpiCard
             :head="only"
             :label="title ?? panel.title ?? only.label"
             :targets="panel.options.targets"
-            :missing="state === 'empty' ? copy.empty_title : undefined"
+            :missing="only.total?.value == null && state !== 'live' ? copy.empty_title : undefined"
             :live="state === 'live'"
+            :gone="goneText"
             :copy="copy"
             :compact="compact"
             :tv="tv"
@@ -269,7 +308,13 @@ const said = computed(() =>
         ref="root"
         :role="pictured ? undefined : 'group'"
         class="panel"
-        :class="{ 'is-tv': tv, 'is-bare': bare, 'is-compact': compact, 'is-narrow': narrow }"
+        :class="{
+            'is-tv': tv,
+            'is-bare': bare,
+            'is-compact': compact,
+            'is-narrow': narrow,
+            'is-fit': fit,
+        }"
         :aria-labelledby="titled ? `${id}-title` : undefined"
     >
         <div v-if="titled || $slots.actions || switches" class="header">
@@ -303,7 +348,7 @@ const said = computed(() =>
                     >{{ say(copy.see_all, { all: cut.all }) }} <span aria-hidden="true">→</span></a
                 >
                 <button
-                    v-if="switches && !(narrow && !compact)"
+                    v-if="switches && !foot"
                     type="button"
                     class="rc-button"
                     :aria-pressed="table"
@@ -388,6 +433,9 @@ const said = computed(() =>
             />
             <LineChart
                 v-else-if="panel.type === 'line'"
+                ref="chart"
+                :class="{ 'fit-chart': fit && oneUnit }"
+                :height="oneUnit ? plotHeight : undefined"
                 :panel="panel"
                 :copy="copy"
                 :timezone="timezone"
@@ -428,6 +476,8 @@ const said = computed(() =>
                 :copy="copy"
                 :upright="width < 760"
                 :tv="tv"
+                :drill="drill"
+                @drill="emit('drill', $event)"
             />
             <KpiGroup
                 v-else-if="card"
@@ -471,7 +521,14 @@ const said = computed(() =>
                 @clock="emit('clock', $event)"
             />
         </template>
-        <PanelNotice v-else :panel="panel" :copy="copy" :tv="tv" @retry="emit('retry')" />
+        <PanelNotice
+            v-else
+            :panel="panel"
+            :copy="copy"
+            :tv="tv"
+            :card="card && compact"
+            @retry="emit('retry')"
+        />
 
         <component
             :is="pictured ? 'figcaption' : 'div'"
@@ -484,7 +541,7 @@ const said = computed(() =>
         </component>
 
         <button
-            v-if="switches && narrow && !compact"
+            v-if="foot"
             type="button"
             class="rc-button wide"
             :aria-pressed="table"
@@ -636,6 +693,31 @@ const said = computed(() =>
     color: var(--ds-text-primary);
 }
 
+/* a widget or a card on the wall: the place decides how high the panel is */
+.is-fit {
+    height: 100%;
+    box-sizing: border-box;
+}
+.panel.is-fit:not(.is-card) {
+    display: flex;
+    flex-direction: column;
+}
+.panel.is-fit > * {
+    flex: none;
+}
+.panel.is-fit > .fit-chart {
+    flex: 1 1 0;
+    min-height: 96px;
+}
+.is-card.is-fit {
+    padding-block: 8px;
+}
+.whole.is-fit > :deep(*) {
+    height: 100%;
+    box-sizing: border-box;
+    overflow: auto;
+}
+
 .is-loading {
     display: grid;
     gap: 8px;
@@ -683,10 +765,13 @@ const said = computed(() =>
     padding: 22px 26px;
 }
 .is-tv .title {
-    font-size: 26px;
+    font-size: 30px;
 }
 .is-tv .sub {
-    font-size: 18px;
+    font-size: 24px;
+}
+.is-tv .rc-chip {
+    font-size: 24px;
 }
 
 @media print {

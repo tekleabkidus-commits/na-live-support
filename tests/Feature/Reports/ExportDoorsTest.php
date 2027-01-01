@@ -132,12 +132,15 @@ test('the viewer of a run is what was frozen, cut to what is allowed today: neve
     $dept = new ReportViewer('u', 'Dept', ['a', 'b'], [], true, false);
     $less = new ReportViewer('u', 'Dept', ['b', 'c'], [], false, true);
     $team = new ReportViewer('u', 'Team', ['b'], ['t'], true, true);
-    expect(ExportRights::intersect($all, $dept)->toArray())->toBe($dept->toArray())->and(ExportRights::intersect($dept, $all)->toArray())->toBe($dept->toArray())
-        ->and(ExportRights::intersect($dept, $less)->toArray())->toBe((new ReportViewer('u', 'Dept', ['b'], [], false, false))->toArray())
-        ->and(ExportRights::intersect($less, $team)->toArray())->toBe((new ReportViewer('u', 'Team', ['b'], ['t'], false, true))->toArray())
-        ->and(ExportRights::intersect(new ReportViewer('u', 'Dept', ['a'], [], true, true), $less)->scope)->toBe('None')
-        ->and(ExportRights::intersect($all, new ReportViewer('somebody', 'All', [], [], true, true))->scope)->toBe('None')
-        ->and(ExportRights::covers($all, $dept))->toBeTrue()->and(ExportRights::covers($dept, $all))->toBeFalse()->and(ExportRights::covers($less, $dept))->toBeFalse();
+    expect($all->and($dept)->toArray())->toBe($dept->toArray())->and($dept->and($all)->toArray())->toBe($dept->toArray())
+        ->and($dept->and($less)->toArray())->toBe((new ReportViewer('u', 'Dept', ['b'], [], false, false))->toArray())
+        ->and((new ReportViewer('u', 'Dept', ['a'], [], true, true))->and($less)->scope)->toBe('None')
+        ->and($all->and(new ReportViewer('somebody', 'All', [], [], true, true))->scope)->toBe('None');
+    // A team also works in other departments, so both limits stay, and they survive being written down.
+    $both = $less->and($team);
+    expect($both->toArray())->toBe(['user_id' => 'u', 'scope' => 'Team', 'department_ids' => ['b'], 'team_ids' => ['t'], 'people' => false, 'rg' => true, 'within' => ['user_id' => 'u', 'scope' => 'Dept', 'department_ids' => ['b', 'c'], 'team_ids' => [], 'people' => false, 'rg' => true]])
+        ->and(ReportViewer::fromArray($both->toArray())->toArray())->toBe($both->toArray())->and(ExportRights::covers($dept, $team))->toBeFalse()->and(ExportRights::covers($all, $team))->toBeTrue()
+        ->and($both->and($team)->toArray())->toBe($both->toArray());
 });
 
 test('a file that cannot be made is tried three times, then says so with a reference, and can be asked for again (FS-04, B5-I06)', function (): void {

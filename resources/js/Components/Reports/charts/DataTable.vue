@@ -2,9 +2,11 @@
 import { computed, ref, useId, watch } from 'vue';
 import DeltaChip from '../DeltaChip.vue';
 import FormulaButton from '../FormulaButton.vue';
-import { formatDay, localeOf, say } from '../format';
+import { localeOf, say } from '../format';
 import type { ChartCopy, Drill, Panel, Row } from '../types';
 import FigureValue from './FigureValue.vue';
+import SpendMark from './SpendMark.vue';
+import SparkLine from './SparkLine.vue';
 import { dimensionName, nameOf, written } from './words';
 
 // B5-A06, B5-A11: the breakdown table, and the table every bar and ring can be read as. The columns can be sorted, every
@@ -46,14 +48,7 @@ function sort(key: string): void {
     }
 }
 
-const nameOfRow = (row: Row): string =>
-    row.group
-        .map((one) =>
-            one.dimension === 'opened' && one.id
-                ? formatDay(one.id, props.copy.locale, true)
-                : one.label,
-        )
-        .join(' · ');
+const nameOfRow = (row: Row): string => row.group.map((one) => one.label).join(' · ');
 const groupOf = (row: Row): Record<string, string | null> =>
     Object.fromEntries(row.group.map((one) => [one.dimension, one.id]));
 const keyOf = (row: Row): string => row.group.map((one) => one.id ?? '—').join('|');
@@ -92,6 +87,8 @@ const initials = (row: Row): string =>
         .join('')
         .toLocaleUpperCase();
 const people = computed(() => props.panel.by[0] === 'agent');
+const lined = computed(() => props.ranked && rows.value.some((row) => row.spark?.length));
+const sparkOf = (row: Row): (number | null)[] => (row.spark ?? []).map((point) => point.value);
 const total = computed(() => props.panel.count ?? rows.value.length);
 const things = computed(() => dimensionName(props.panel.by[0], props.copy, true));
 </script>
@@ -137,6 +134,7 @@ const things = computed(() => dimensionName(props.panel.by[0], props.copy, true)
                             ></small
                         >
                     </span>
+                    <SparkLine v-if="lined" :values="sparkOf(row)" :width="44" />
                     <span class="rc-num big">
                         <FigureValue
                             :head="leading"
@@ -169,8 +167,8 @@ const things = computed(() => dimensionName(props.panel.by[0], props.copy, true)
                             <span v-if="ranked || tv">{{ title }}</span>
                             <button v-else type="button" class="sort" @click="sort(NAME)">
                                 {{ title
-                                }}<span class="arrow" aria-hidden="true">{{
-                                    lead === NAME ? (down ? '▼' : '▲') : ''
+                                }}<span v-if="lead === NAME" class="arrow" aria-hidden="true">{{
+                                    down ? '▼' : '▲'
                                 }}</span>
                             </button>
                         </th>
@@ -181,6 +179,10 @@ const things = computed(() => dimensionName(props.panel.by[0], props.copy, true)
                             :aria-sort="ranked ? undefined : ariaSort(head.key)"
                         >
                             <span class="column">
+                                <SpendMark
+                                    v-if="head.spend && head.unit === 'money'"
+                                    :copy="copy"
+                                />
                                 <FormulaButton
                                     v-if="!tv"
                                     :formula="head.formula"
@@ -190,12 +192,16 @@ const things = computed(() => dimensionName(props.panel.by[0], props.copy, true)
                                 <span v-if="ranked || tv">{{ nameOf(head, heads) }}</span>
                                 <button v-else type="button" class="sort" @click="sort(head.key)">
                                     {{ nameOf(head, heads)
-                                    }}<span class="arrow" aria-hidden="true">{{
-                                        lead === head.key ? (down ? '▼' : '▲') : ''
-                                    }}</span>
+                                    }}<span
+                                        v-if="lead === head.key"
+                                        class="arrow"
+                                        aria-hidden="true"
+                                        >{{ down ? '▼' : '▲' }}</span
+                                    >
                                 </button>
                             </span>
                         </th>
+                        <th v-if="lined" scope="col" class="trend">{{ copy.trend }}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -227,6 +233,13 @@ const things = computed(() => dimensionName(props.panel.by[0], props.copy, true)
                             <span v-if="compared && row.cells[head.key]?.delta" class="under">
                                 <DeltaChip :delta="row.cells[head.key]?.delta" :copy="copy" plain />
                             </span>
+                        </td>
+                        <td v-if="lined" class="trend" aria-hidden="true">
+                            <SparkLine
+                                :values="sparkOf(row)"
+                                :width="tv ? 120 : 64"
+                                :height="tv ? 30 : 16"
+                            />
                         </td>
                     </tr>
                 </tbody>
@@ -301,6 +314,11 @@ td {
     background: var(--ds-panel-bg);
     border-bottom: 1px solid var(--ds-border-soft);
 }
+/* room for the arrow of the order, which stands behind the heading */
+th:last-child,
+td:last-child {
+    padding-inline-end: 14px;
+}
 tbody:last-child tr:last-child > *,
 tfoot tr:last-child > * {
     border-bottom: 0;
@@ -313,6 +331,11 @@ thead th {
     font-weight: 600;
     letter-spacing: 0.03em;
     color: var(--ds-text-label);
+}
+/* a narrow widget breaks its headings before it pushes a column out of sight */
+thead th:not(.first) {
+    min-width: 76px;
+    white-space: normal;
 }
 thead th:lang(en) {
     text-transform: uppercase;
@@ -368,6 +391,11 @@ tfoot td {
     position: absolute;
     inset: -7px -2px;
 }
+@media (pointer: coarse) {
+    .sort::after {
+        inset: calc(50% - max(50%, 22px));
+    }
+}
 .sort:hover {
     color: var(--ds-text-primary);
 }
@@ -377,10 +405,16 @@ select:focus-visible {
     outline: 2px solid var(--ds-focus-ring);
     outline-offset: 2px;
 }
+/* It hangs in the margin of its column: no heading grows, breaks or moves when the order changes. */
 .arrow {
-    display: inline-block;
-    width: 1.1em;
-    margin-inline-start: 2px;
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-start: 100%;
+    margin-inline-start: 1px;
+    font-size: 8px;
+}
+.trend {
+    width: 84px;
 }
 .under {
     display: block;
@@ -394,7 +428,6 @@ select:focus-visible {
 }
 .named {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 3px 8px;
 }
@@ -491,7 +524,7 @@ select:focus-visible {
 select {
     flex: 1;
     min-width: 0;
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 8px;
     border: 1px solid var(--ds-border-strong);
     border-radius: 7px;
@@ -500,18 +533,21 @@ select {
     font: inherit;
 }
 .is-tv {
-    font-size: 22px;
+    font-size: 28px;
+}
+.is-tv .rc-chip {
+    font-size: 24px;
 }
 .is-tv .foot,
 .is-tv .rule {
-    font-size: 16px;
+    font-size: 24px;
 }
 .is-tv thead th {
-    font-size: 16px;
+    font-size: 24px;
 }
 .is-tv .face {
-    width: 34px;
-    height: 34px;
-    font-size: 14px;
+    width: 42px;
+    height: 42px;
+    font-size: 24px;
 }
 </style>

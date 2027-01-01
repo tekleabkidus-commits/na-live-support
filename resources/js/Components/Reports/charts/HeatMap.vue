@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { formatValue, formatWeekday, say } from '../format';
-import type { ChartCopy, HeatCell, Panel } from '../types';
+import type { ChartCopy, Drill, HeatCell, Panel } from '../types';
 import { hourSpan, written } from './words';
 
 // B5-A04: a real table with real headers. Every cell carries its number, so the seven steps of ink are a second reading;
@@ -12,7 +12,10 @@ const props = defineProps<{
     /** Weekdays across and hours down: the form for a narrow place. */
     upright?: boolean;
     tv?: boolean;
+    /** A cell opens the list of its weekday and hour (BR-06). On a phone the cells are too small to hit; there the table does it. */
+    drill?: boolean;
 }>();
+const emit = defineEmits<{ drill: [payload: Drill] }>();
 
 const STEPS = 7;
 const head = computed(() => props.panel.metrics?.[0]);
@@ -52,6 +55,7 @@ function stepOf(value: number): number {
         ? STEPS
         : 1 + Math.round((place * (STEPS - 1)) / (ends.value.length - 1));
 }
+const zero = computed(() => (props.panel.cells ?? []).some((cell) => cell.value === 0));
 const legend = computed(() => {
     const metric = head.value;
     if (!metric) return [];
@@ -59,7 +63,7 @@ const legend = computed(() => {
         const start =
             index === 0
                 ? whole.value
-                    ? 0
+                    ? Math.min(end, zero.value ? 0 : 1) // an empty cell has no ink, so the first band starts at one
                     : null
                 : (ends.value[index - 1] ?? 0) + (whole.value ? 1 : 0);
         const last = written(metric, end, props.copy);
@@ -94,11 +98,54 @@ const full = (cell: HeatCell | undefined): string =>
         : (props.copy.no_value ?? '');
 const look = (cell: HeatCell | undefined): string =>
     cell === undefined || cell.value === null ? 'is-empty' : `step-${stepOf(cell.value)}`;
+
+// ── 168 cells are one stop of the Tab key; the arrows move inside (Doc 15 §13) ──
+const opens = computed(() => props.drill === true && !props.upright && !props.tv);
+const box = ref<HTMLElement | null>(null);
+const active = ref<[number, number] | null>(null);
+const openable = (cell: HeatCell | undefined): boolean =>
+    opens.value && cell !== undefined && cell.value !== null && cell.n > 0;
+const stop = computed<[number, number] | null>(() => {
+    if (active.value && openable(at(...active.value))) return active.value;
+    for (const day of days)
+        for (const hour of hours) if (openable(at(day, hour))) return [day, hour];
+    return null;
+});
+const MOVES: Record<string, [number, number]> = {
+    ArrowUp: [-1, 0],
+    ArrowDown: [1, 0],
+    ArrowLeft: [0, -1],
+    ArrowRight: [0, 1],
+};
+function move(event: KeyboardEvent, day: number, hour: number): void {
+    const step = MOVES[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const [down, right] = step;
+    for (let d = day + down, h = hour + right; d >= 1 && d <= 7 && h >= 0 && h <= 23;) {
+        if (openable(at(d, h))) {
+            active.value = [d, h];
+            box.value?.querySelector<HTMLElement>(`[data-cell="${d}-${h}"]`)?.focus();
+            return;
+        }
+        d += down;
+        h += right;
+    }
+}
+function open(day: number, hour: number): void {
+    if (!head.value) return;
+    active.value = [day, hour];
+    emit('drill', {
+        metric: head.value.key,
+        side: 'value',
+        group: { weekday: String(day), hour: String(hour) },
+    });
+}
 const two = (hour: number): string => String(hour).padStart(2, '0');
 </script>
 
 <template>
-    <div v-if="head" class="heat" :class="{ 'is-upright': upright, 'is-tv': tv }">
+    <div v-if="head" ref="box" class="heat" :class="{ 'is-upright': upright, 'is-tv': tv }">
         <table>
             <caption class="sr-only">
                 {{
@@ -156,7 +203,24 @@ const two = (hour: number): string => String(hour).padStart(2, '0');
                         :class="look(at(day, hour))"
                         :title="`${formatWeekday(day, copy.locale, 'long')}, ${hourSpan(hour)}: ${full(at(day, hour))}`"
                     >
-                        <span :aria-hidden="look(at(day, hour)) === 'is-empty'">{{
+                        <button
+                            v-if="openable(at(day, hour))"
+                            type="button"
+                            class="cell"
+                            :data-cell="`${day}-${hour}`"
+                            :tabindex="stop?.[0] === day && stop[1] === hour ? 0 : -1"
+                            :aria-label="
+                                say(copy.open_list, {
+                                    metric: `${formatWeekday(day, copy.locale, 'long')}, ${hourSpan(hour)}, ${head.full_label}`,
+                                    value: full(at(day, hour)),
+                                })
+                            "
+                            @click="open(day, hour)"
+                            @keydown="move($event, day, hour)"
+                        >
+                            {{ short(at(day, hour)) }}
+                        </button>
+                        <span v-else :aria-hidden="look(at(day, hour)) === 'is-empty'">{{
                             short(at(day, hour))
                         }}</span
                         ><span v-if="look(at(day, hour)) === 'is-empty'" class="sr-only">{{
@@ -216,8 +280,38 @@ tbody td {
 .is-upright tbody td {
     height: 21px;
 }
+.cell {
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 2px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.cell:hover {
+    box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.cell:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
 .is-tv table {
-    font-size: 15px;
+    font-size: 22px;
+}
+.is-tv tbody td {
+    height: 50px;
+}
+.is-tv thead td,
+.is-tv thead th:first-child,
+.is-tv tbody th {
+    width: 84px;
+}
+.is-tv .bands {
+    font-size: 24px;
 }
 .is-empty {
     color: var(--ds-text-faint);

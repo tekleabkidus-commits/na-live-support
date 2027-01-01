@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Domain\Reports\Pages;
 
 use App\Domain\Ai\DecisionLog\DecisionLogScope;
+use App\Domain\Reports\Query\Names;
+use App\Domain\Reports\Query\ReportViewer;
 use App\Domain\Reports\Sources\EventTime;
 use App\Domain\Reports\Store\ReportClock;
 use App\Domain\Reports\Support\Cast;
@@ -20,9 +22,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class ReportFeed
 {
-    public function __construct(private readonly CapabilityMapProvider $maps, private readonly DecisionLogScope $scope, private readonly ReportClock $clock) {}
+    public function __construct(private readonly CapabilityMapProvider $maps, private readonly DecisionLogScope $scope, private readonly ReportClock $clock, private readonly Names $names) {}
 
-    /** @return array{digest: ?array{at_us: int, day: string, bullets: list<string>, source: string, left_out: bool}, anomalies: list<array{at_us: int, kind: string, intent: ?string, delta_pct: ?int, current: float, baseline: float, report: string, query: array<string, mixed>}>} */
+    /** @return array{digest: ?array{at_us: int, day: string, bullets: list<string>, source: string, left_out: bool}, anomalies: list<array{at_us: int, kind: string, intent: ?string, topic: ?string, delta_pct: ?int, current: float, baseline: float, report: string, query: array<string, mixed>}>} */
     public function for(User $user): array
     {
         if (! $this->maps->verdictFor($user, 'reports.supervisor.live')->allowed) {
@@ -52,13 +54,14 @@ final class ReportFeed
         ];
     }
 
-    /** @return list<array{at_us: int, kind: string, intent: ?string, delta_pct: ?int, current: float, baseline: float, report: string, query: array<string, mixed>}> */
+    /** @return list<array{at_us: int, kind: string, intent: ?string, topic: ?string, delta_pct: ?int, current: float, baseline: float, report: string, query: array<string, mixed>}> */
     private function anomalies(User $user): array
     {
         $rows = DB::table('ai_decisions')->where('surface', 'supervisor')->where('action', 'anomaly_scan')
             ->unless($this->scope->seesRg($user), fn (\Illuminate\Database\Query\Builder $query) => $this->scope->withoutRg($query, page: true))
             ->whereRaw("created_at >= clock_timestamp() - interval '7 days'")->whereRaw("jsonb_array_length(coalesce(response_payload->'alerts', '[]'::jsonb)) > 0")
             ->orderByDesc('created_at')->limit(10)->selectRaw('response_payload, (extract(epoch from created_at) * 1000000)::bigint AS us')->get()->all();
+        $viewer = ReportViewer::of($user);
         $out = [];
         foreach ($rows as $row) {
             $row = (array) $row;
@@ -70,7 +73,7 @@ final class ReportFeed
                 $kind = Cast::str($alert['kind'] ?? null) ?? 'volume';
                 $intent = $kind === 'intent' ? Cast::str($alert['intent'] ?? null) : null;
                 $out[] = [
-                    'at_us' => $us, 'kind' => $kind, 'intent' => $intent, 'delta_pct' => isset($alert['delta_pct']) ? Cast::int($alert['delta_pct']) : null,
+                    'at_us' => $us, 'kind' => $kind, 'intent' => $intent, 'topic' => $intent === null ? null : ($this->names->of('intent', [$intent], $viewer, app()->getLocale())[$intent]['label'] ?? $intent), 'delta_pct' => isset($alert['delta_pct']) ? Cast::int($alert['delta_pct']) : null,
                     'current' => Cast::float($alert['current'] ?? 0), 'baseline' => Cast::float($alert['baseline'] ?? 0),
                     'report' => $kind === 'intent' ? 'ai' : 'customer',
                     'query' => ['preset' => 'custom', 'from' => $day, 'to' => $day, 'compare' => 'previous'] + ($intent === null ? [] : ['filters' => ['intent' => [$intent]]]),

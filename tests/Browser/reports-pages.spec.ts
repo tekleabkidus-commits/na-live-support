@@ -11,7 +11,9 @@ import { dismissCoachMarks } from './support/coach';
  *  - a number opens the list it was counted from, with as many lines as it says; a rate shows its two halves first;
  *    Back, Escape and the focus do what a reader expects;
  *  - without the right to people's figures the list is complete and nameless (SEC-02);
- *  - one panel that fails leaves the others alone (FS-05), and the feed of the home page likewise.
+ *  - one panel that fails leaves the others alone (FS-05), and the feed of the home page likewise;
+ *  - a cell of a heat map and an hour of a line open exactly their own list (BR-06);
+ *  - everything to press on a phone is 44 by 44, nothing jumps when the numbers come, and a sheet of paper cuts nothing off.
  */
 function artisan(...args: string[]): void {
     execFileSync('docker', [
@@ -43,12 +45,12 @@ const FAMILIES = [
 ];
 
 /** The first full week of the fixture: 4 tickets a day, 7 on the Friday, 31 in all. */
-function firstWeek(): string {
+function firstWeek(days = 7): string {
     const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Addis_Ababa' }).format();
     const monday = new Date(`${parts}T12:00:00Z`);
     monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7) - 42);
     const sunday = new Date(monday);
-    sunday.setUTCDate(sunday.getUTCDate() + 6);
+    sunday.setUTCDate(sunday.getUTCDate() + days - 1);
     const day = (at: Date): string => at.toISOString().slice(0, 10);
     return `preset=custom&from=${day(monday)}&to=${day(sunday)}&compare=none`;
 }
@@ -69,7 +71,9 @@ async function theme(page: Page, name: 'light' | 'dark'): Promise<void> {
 }
 
 async function expectAxeClean(page: Page, context: string): Promise<void> {
-    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    const results = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze();
     expect(
         results.violations.map((v) => `${v.id}: ${v.nodes[0]?.html ?? ''}`),
         context,
@@ -376,6 +380,140 @@ test.describe('the list behind a number (FR-08, BR-06)', () => {
         await expect(list.getByTestId('list-agents-hidden')).toBeVisible();
         await expect(list).not.toContainText('Sara Bekele');
         await expect(list.getByTestId('list-export')).toHaveCount(0);
+    });
+});
+
+test.describe('the numbers between the lines open their own list (BR-06)', () => {
+    test('a cell of the heat map: one stop for the Tab key, arrows inside, its weekday and hour in the list', async ({
+        page,
+    }) => {
+        await login(page, BOSS);
+        await page.goto(`/reports/team?${firstWeek()}`);
+        await settled(page);
+        const heat = page.getByTestId('panel-busy_hours');
+        await expect(heat.locator('[data-cell][tabindex="0"]')).toHaveCount(1);
+        await heat.locator('[data-cell="1-8"]').focus();
+        for (let day = 2; day <= 5; day++) await page.keyboard.press('ArrowDown');
+        await expect(heat.locator('[data-cell="5-8"]')).toBeFocused();
+        await page.keyboard.press('Enter');
+        const list = page.getByTestId('list-behind');
+        await expect(list.getByTestId('list-line')).toHaveCount(1); // Friday, 08:00
+        await expect(list.getByTestId('cut-weekday')).toContainText('Friday');
+        await expect(list.getByTestId('cut-hour')).toContainText('08:00');
+        await expectAxeClean(page, 'list of a cell');
+        await list.getByTestId('cut-hour').getByRole('button').click();
+        await expect(list.getByTestId('list-line')).toHaveCount(7); // the whole Friday
+        await page.keyboard.press('Escape');
+        await expect(list).toHaveCount(0);
+    });
+
+    test('an hour of a line is an hour in the list, not the whole day', async ({ page }) => {
+        await login(page, BOSS);
+        await page.goto(`/reports/team?${firstWeek(1)}`);
+        await settled(page);
+        await expect(page.getByTestId('report-sub')).toContainText('hourly');
+        await expect(figure(page, 'queue.volume_in')).toHaveText('4');
+        const flow = page.getByTestId('panel-flow');
+        await flow.getByRole('button', { name: 'Table view' }).click();
+        await flow.getByRole('row', { name: /09:00/ }).locator('.rc-open').first().click();
+        const list = page.getByTestId('list-behind');
+        await expect(list.getByTestId('list-line')).toHaveCount(1);
+        await expect(list.getByTestId('list-line')).toContainText('09:15');
+    });
+
+    test('without a comparison nothing is called new or changed (B5-F05)', async ({ page }) => {
+        await login(page, BOSS);
+        await page.goto(`/reports/team?${firstWeek()}`);
+        await settled(page);
+        await expect(figure(page, 'queue.volume_in')).toHaveText('31');
+        await expect(page.locator('.delta-chip')).toHaveCount(0);
+        await page.goto(`/reports/team?${firstWeek().replace('compare=none', 'compare=previous')}`);
+        await settled(page);
+        await expect(page.locator('.delta-chip').first()).toBeVisible();
+    });
+});
+
+test.describe('on the way from the server to the eye', () => {
+    for (const width of [1440, 375]) {
+        test(`nothing jumps when the numbers come, at ${width} (B5-F19)`, async ({ page }) => {
+            await login(page, BOSS);
+            await page.setViewportSize({ width, height: 900 });
+            await page.addInitScript(() => {
+                const shown = window as unknown as { moved: number };
+                shown.moved = 0;
+                new PerformanceObserver((list) => {
+                    for (const entry of list.getEntries()) {
+                        const shift = entry as unknown as {
+                            value: number;
+                            hadRecentInput: boolean;
+                        };
+                        if (!shift.hadRecentInput) shown.moved += shift.value;
+                    }
+                }).observe({ type: 'layout-shift', buffered: true });
+            });
+            for (const path of ['', '/agent', '/team', '/ai', '/sms']) {
+                await page.goto(`/reports${path}`);
+                await settled(page);
+                await page.waitForTimeout(300);
+                const moved = await page.evaluate(
+                    () => (window as unknown as { moved: number }).moved,
+                );
+                expect(moved, `/reports${path} at ${width}`).toBeLessThan(0.1); // "good" by Web Vitals
+            }
+        });
+    }
+
+    test('a sheet of paper cuts no line off and prints light (B5-F18)', async ({ page }) => {
+        await login(page, BOSS);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto(`/reports/agent?${firstWeek()}`);
+        await settled(page);
+        await theme(page, 'dark');
+        // The browser takes the picture for the paper right after the event, so it is measured in the same breath.
+        const look = (event: string | null) =>
+            page.evaluate((name) => {
+                if (name) window.dispatchEvent(new Event(name));
+                const drawings = [...document.querySelectorAll('.rp-content .line-plot > svg')];
+                return {
+                    widest: Math.max(...drawings.map((one) => one.getBoundingClientRect().width)),
+                    theme: document.documentElement.dataset.theme,
+                };
+            }, event);
+        expect((await look(null)).widest).toBeGreaterThan(900);
+        const paper = await look('beforeprint');
+        expect(paper.widest).toBeLessThanOrEqual(691); // A4 without its margins
+        expect(paper.theme).toBe('light');
+        await look('afterprint');
+        await expect.poll(async () => (await look(null)).widest).toBeGreaterThan(900);
+        expect((await look(null)).theme).toBe('dark');
+    });
+});
+
+test.describe('under a finger', () => {
+    test.use({ hasTouch: true, viewport: { width: 375, height: 812 } });
+
+    test('every place to press on a phone is 44 by 44 (WCAG 2.5.5, B5-F17)', async ({ page }) => {
+        await login(page, BOSS);
+        for (const path of ['', '/agent', '/team', '/ai']) {
+            await page.goto(`/reports${path}`);
+            await settled(page);
+            const small = await page.evaluate(() =>
+                [...document.querySelectorAll<HTMLElement>('.rp-main button, .rp-main select')]
+                    .filter((one) => one.getClientRects().length > 0)
+                    .map((one) => {
+                        const box = one.getBoundingClientRect();
+                        const after = getComputedStyle(one, '::after');
+                        const larger = after.content !== 'none' && after.position === 'absolute';
+                        return {
+                            what: one.className || one.tagName,
+                            wide: Math.max(box.width, larger ? parseFloat(after.width) : 0),
+                            high: Math.max(box.height, larger ? parseFloat(after.height) : 0),
+                        };
+                    })
+                    .filter((one) => one.wide < 43.5 || one.high < 43.5),
+            );
+            expect(small, `/reports${path}`).toEqual([]);
+        }
     });
 });
 

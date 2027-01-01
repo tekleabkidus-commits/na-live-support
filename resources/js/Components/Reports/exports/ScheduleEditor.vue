@@ -287,7 +287,9 @@ async function save(): Promise<void> {
                                 :aria-invalid="wrong?.field === 'target' ? 'true' : undefined"
                                 data-testid="schedule-target"
                             >
-                                <option value="" disabled>—</option>
+                                <option value="" disabled>
+                                    {{ say('editor.send_choose') }}
+                                </option>
                                 <optgroup
                                     v-for="group in groups"
                                     :key="group.kind"

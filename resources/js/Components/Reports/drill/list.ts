@@ -54,7 +54,9 @@ export function readState(given: string | null): ListState | null {
 
 /** A rate is two lists; the server gives both halves with its value. */
 export const isRate = (head: Head | null | undefined): boolean =>
-    head != null && (head.formula.per !== null || (head.total?.per ?? null) !== null);
+    head != null &&
+    !head.formula.list &&
+    (head.formula.per !== null || (head.total?.per ?? null) !== null);
 
 /** A click on a number becomes a list; a rate begins with its two halves. */
 export function openList(panel: string, drill: Drill, rate: boolean): ListState {
@@ -67,6 +69,9 @@ export function openList(panel: string, drill: Drill, rate: boolean): ListState 
         without: [],
     };
 }
+
+/** The server's word for "none": no queue, nobody, topic not known. */
+export const NONE = '(none)';
 
 const plus = (day: string, days: number): string => {
     const at = new Date(`${day}T12:00:00Z`);
@@ -96,7 +101,9 @@ export function askOf(state: ListState, page: Ask, grain: Grain): Ask {
         Object.entries(page.filters).filter(([name]) => !state.without.includes(name)),
     );
     const slice: Record<string, string[]> = {};
-    for (const [name, id] of Object.entries(state.group)) if (id !== null) slice[name] = [id];
+    for (const [name, id] of Object.entries(state.group)) slice[name] = [id ?? NONE];
+    // A point of an hourly line is that hour and not its day; the hour that comes twice is told apart by its instant.
+    if (state.at !== null && grain === 'hour') slice.moment = [state.at];
     const range = state.at === null ? page : daysOf(state.at, grain, page);
     return {
         preset: range.preset,
@@ -114,7 +121,26 @@ export function cellOf(state: ListState, panel: Panel): { cell: Cell | null; uni
     const slice = Object.entries(state.group);
     if (slice.length === 0 && state.at === null)
         return { cell: head.total ?? null, unit: head.unit };
-    if (state.at !== null) return null;
+    if (state.at !== null) {
+        const bucket = panel.buckets?.findIndex((one) => one.at === state.at) ?? -1;
+        const group = slice[0]?.[1];
+        const line = panel.series?.find(
+            (one) =>
+                one.metric === state.metric && !one.earlier && (one.group ?? undefined) === group,
+        );
+        const value = line?.values[bucket];
+        return value === undefined
+            ? null
+            : {
+                  cell: { value, n: line?.counts[bucket] ?? 0, of: null, per: null },
+                  unit: head.unit,
+              };
+    }
+    const spot = panel.cells?.find(
+        (one) =>
+            String(one.weekday) === state.group.weekday && String(one.hour) === state.group.hour,
+    );
+    if (spot) return { cell: { ...spot, of: null, per: null }, unit: head.unit };
     const row = panel.rows?.find((one) =>
         slice.every(([name, id]) =>
             one.group.some((group) => group.dimension === name && group.id === id),
@@ -143,7 +169,7 @@ export interface Line {
     department: string | null;
     queue: string | null;
     channel: string | null;
-    chat: { id: string; channel: string; customer: string | null } | null;
+    chat: { id: string; channel: string; customer: string | null; open: boolean } | null;
     details: { dimension: string; label: string; value: string }[];
     agent?: string | null;
     sms?: { phone: string; state: string; template: string | null; gateway: string | null } | null;

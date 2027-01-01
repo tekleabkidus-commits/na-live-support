@@ -300,7 +300,7 @@ test('building and sharing each need their own right', function (): void {
 
 test('a wall page keeps the widgets it was given; without own pages the board is cut to what a wall can show', function (): void {
     $widgets = array_map(fn (array $widget) => App\Domain\Reports\Dashboards\BoardWidget::from($widget), [
-        boardWidget(['type' => 'line'], 0, 0, 12, 6, 'top'), boardWidget(['type' => 'line'], 0, 12, 12, 6, 'low'), boardWidget(['type' => 'line'], 0, 6, 12, 6, 'middle'),
+        boardWidget(['type' => 'line'], 0, 0, 12, 4, 'top'), boardWidget(['type' => 'line'], 0, 8, 12, 4, 'low'), boardWidget(['type' => 'line'], 0, 4, 12, 4, 'middle'), // two of them fill a wall of eight rows
     ]);
     $ids = fn (array $pages): array => array_map(fn (array $page): array => [$page['name'], array_map(fn ($widget) => $widget->id, $page['widgets'])], $pages);
 

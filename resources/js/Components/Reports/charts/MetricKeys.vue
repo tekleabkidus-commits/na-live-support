@@ -63,13 +63,19 @@ defineEmits<{ drill: [payload: Drill]; clock: [payload: { key: string }] }>();
     color: var(--ds-text-secondary);
 }
 li {
+    min-height: 20px; /* with the gap 24 from one line to the next (WCAG 2.5.8) */
     display: inline-flex;
     align-items: center;
     gap: 6px;
 }
 strong {
+    margin-inline-start: 5px; /* 24 from the middle of the question mark to the middle of the number */
     font-weight: 600;
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
     color: var(--ds-text-primary);
+}
+strong :deep(.rc-open) {
+    min-width: 14px; /* a lone 0 can be hit too */
 }
 </style>

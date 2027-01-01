@@ -57,7 +57,7 @@ final class SmsFactSource implements FactSource
         $of = $life?->dims($us);
         $dims = [
             'departmentId' => $of['departmentId'] ?? null, 'queueId' => $of['queueId'] ?? null, 'channel' => 'sms', 'language' => $row->language, 'priority' => $of['priority'] ?? null,
-            'tags' => $of['tags'] ?? [], 'ticketId' => $row->ticket_id, 'conversationId' => $row->conversation_id, 'refType' => 'sms', 'refId' => $sourceId,
+            'tags' => $of['tags'] ?? [], 'rg' => $life?->rg === true || $row->skip_reason === 'rg_flagged', 'ticketId' => $row->ticket_id, 'conversationId' => $row->conversation_id, 'refType' => 'sms', 'refId' => $sourceId,
         ];
         $own = ['gateway' => $row->gateway_id, 'country' => $row->country, 'template' => $row->template_id, 'event' => $row->event, 'campaign' => $row->broadcast_id];
         $facts = [];

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Database\Seeders\Support;
 
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /** One ticket's life, told step by step; `save()` writes the row as it ended up and every event of the way there. */
@@ -13,6 +12,9 @@ final class ReportTicket
     public readonly string $id;
 
     public readonly string $customerId;
+
+    /** The message of the last reply(). */
+    public string $said = '';
 
     /** @var array<string, mixed> */
     private array $row;
@@ -27,8 +29,7 @@ final class ReportTicket
     public function __construct(private readonly ReportWorld $world, private readonly string $chat, string $created, array $row)
     {
         $this->id = (string) Str::uuid7();
-        $customer = DB::connection('pgsql_platform')->table('conversations')->where('id', $chat)->value('customer_id');
-        $this->customerId = is_string($customer) ? $customer : '';
+        $this->customerId = $world->customerOf($chat);
         $this->row = $row + [
             'id' => $this->id, 'conversation_id' => $chat, 'customer_id' => $this->customerId, 'number' => $world->nextNumber(), 'status' => 'new', 'priority' => 'normal', 'source' => 'agent',
             'subject' => '[FIXTURE] ticket', 'created_at' => $world->at($created), 'last_status_changed_at' => $world->at($created), 'updated_at' => $world->at($created),
@@ -80,7 +81,7 @@ final class ReportTicket
     /** A person's public answer; the first one is the ticket's first reply. */
     public function reply(string $local, string $userId, string $state = 'delivered'): self
     {
-        $message = $this->world->message($local, $this->chat, 'agent', $userId, $state);
+        $message = $this->said = $this->world->message($local, $this->chat, 'agent', $userId, $state);
         $this->row['first_response_at'] ??= $this->world->at($local);
         $this->row['agent_first_response_at'] ??= $this->world->at($local);
         $this->row['first_response_message_id'] ??= $message;

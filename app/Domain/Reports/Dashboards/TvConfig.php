@@ -19,7 +19,7 @@ final readonly class TvConfig
     public const PAGES = 12;
 
     /** Rows of the grid that a wall shows at once; more would be too small to read from four metres. */
-    public const PAGE_ROWS = 12;
+    public const PAGE_ROWS = 8;
 
     /** @param list<array{name: string, widgets: list<string>}> $pages */
     private function __construct(

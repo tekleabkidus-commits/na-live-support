@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Reports\Exports;
 
+use App\Domain\Reports\Query\MetricQuery;
+use App\Domain\Reports\Query\MetricRefused;
 use App\Domain\Reports\Query\ReportAsk;
 use App\Domain\Reports\Query\ReportViewer;
 use App\Domain\Reports\Registry\Metric;
@@ -28,6 +30,7 @@ final class ExportList
         private readonly ExportPanels $panels,
         private readonly ExportRights $rights,
         private readonly MetricRegistry $registry,
+        private readonly MetricQuery $query,
         private readonly ReportClock $clock,
     ) {}
 
@@ -92,7 +95,7 @@ final class ExportList
             'step' => $running ? $this->words->say('step.'.match (true) {
                 $export->state === 'queued' => $export->attempts > 0 ? 'again' : 'waiting', $export->progress < 70 => 'reading', $export->progress < 90 => 'writing', default => 'storing'
             }) : null,
-            'left' => $export->state === 'running' && $export->progress >= 10 && $elapsed >= 2 ? $this->words->say('step.left', ['seconds' => max(1, (int) ceil($elapsed * (100 - $export->progress) / $export->progress))]) : null,
+            'left' => $export->state === 'running' && $export->progress >= 10 && $elapsed >= 2 ? $this->left((int) ceil($elapsed * (100 - $export->progress) / $export->progress)) : null,
             'asked' => $this->words->moment($this->local($export->createdUs), $language),
             'until' => $export->expiresUs === null ? null : $this->words->moment($this->local($export->expiresUs), $language),
             'there' => $export->state === 'done' && $export->there,
@@ -110,10 +113,22 @@ final class ExportList
         ];
     }
 
+    /** A guess from the pace so far: seconds while it is soon, whole minutes when it is not. */
+    private function left(int $seconds): string
+    {
+        return match (true) {
+            $seconds <= 90 => $this->words->say('step.left', ['seconds' => max(1, $seconds)]),
+            default => $this->words->say('step.left_minutes', ['minutes' => (int) ceil($seconds / 60)]),
+        };
+    }
+
     /**
      * What will be in the file, before anybody commits to it (B5-I01): the chips, and what will be left out (B5-I04).
      *
+     *
      * @return array{title: string, chips: list<string>, business_hours: bool, scope: string, left_out: list<array{title: string, reason: string}>, pdf_rows: ?int}
+     *
+     * @throws MetricRefused where the list behind the number is not for this person
      */
     public function preview(ExportTarget $target, ReportAsk $ask, User $user, string $language): array
     {
@@ -124,6 +139,8 @@ final class ExportList
         $out = [];
         $business = false;
         if ($target->kind === 'list') {
+            // The door of the file refuses what the door of the list refuses, with the same reason, before a file is kept.
+            $this->query->permit($this->registry->get($target->key), [], $ask->filters, $viewer);
             $business = $this->registry->get($target->key)->clock === 'business';
         } else {
             foreach ($this->panels->of($target, $user)['panels'] as $panel) {
@@ -132,7 +149,7 @@ final class ExportList
                     $spec === null => 'needs_update',
                     $spec->live($this->registry) => 'live',
                     $spec->faults($this->registry) !== [] => 'needs_update',
-                    ! $viewer->seesPeople && $viewer->scope !== 'Own' && $this->panels->personal($spec) => 'restricted',
+                    ! $viewer->seesPeople && $viewer->scope !== 'Own' && ($this->panels->personal($spec) || isset($ask->filters->chosen['agent'])) => 'restricted',
                     default => null,
                 };
                 if ($reason !== null) {

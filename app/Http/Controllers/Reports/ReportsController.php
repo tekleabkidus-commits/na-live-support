@@ -76,10 +76,10 @@ final class ReportsController extends Controller
             'family' => $family,
             'viewer' => $user->name, // who printed it (B5-I)
             'ask' => $ask->toArray(),
-            'filters' => array_values(array_filter([...ReportBook::FILTERS, ...$this->book->filters($family)], static fn (string $dimension): bool => $dimension !== 'agent' || $viewer->seesPeople)),
+            'filters' => array_values(array_filter($this->book->bar($family), static fn (string $dimension): bool => $dimension !== 'agent' || $viewer->seesPeople)),
             'own_filters' => $this->book->filters($family),
             'chosen' => $this->chosen($ask, $viewer),
-            'kpis' => array_map(static fn (PanelSpec $spec): array => $spec->toArray(), $this->book->kpis($family)),
+            'kpis' => array_map(fn (PanelSpec $spec): array => $spec->toArray() + ['named' => $this->panels->named($spec)], $this->book->kpis($family)),
             'panels' => array_map(static fn (array $panel): array => ['role' => $panel['role']] + $panel['spec']->toArray(), $this->book->panels($family)),
             'pinned' => DB::table('report_preferences')->where('user_id', $user->identifier())->where('report', $family)->where('pinned', true)->exists(),
         ]);
@@ -115,8 +115,9 @@ final class ReportsController extends Controller
     /** One panel somebody describes: a widget of a dashboard, or one being built. A read, though it comes as a POST. */
     public function panel(Request $request): JsonResponse
     {
+        $given = Cast::map($request->input('spec'));
         try {
-            $spec = PanelSpec::read(Cast::map($request->input('spec')));
+            $spec = $given === [] ? throw new InvalidArgumentException('a panel is described in "spec"') : PanelSpec::read($given);
             $ask = ReportAsk::from(Cast::map($request->input('ask')));
         } catch (InvalidArgumentException $e) {
             return $this->refused($e);
@@ -138,7 +139,7 @@ final class ReportsController extends Controller
                 continue;
             }
             $key = $this->book->headline($family);
-            $spec = PanelSpec::read(['type' => 'kpi_card', 'metrics' => [$key, ...($registry->has($key) ? $registry->get($key)->companions : [])]]);
+            $spec = PanelSpec::read(['type' => 'kpi_card', 'metrics' => [$key, ...($registry->find($key)->companions ?? [])]]);
             $out[$family] = $this->panels->read($spec, $ask->range, $ask->filters, $viewer, app()->getLocale(), $ask->compare);
         }
 
@@ -189,7 +190,7 @@ final class ReportsController extends Controller
     {
         $viewer = $this->viewer($request);
         $out = [];
-        foreach ($registry->all() as $metric) {
+        foreach ($registry->working() as $metric) {
             if ($metric->deprecated()) {
                 continue;
             }
@@ -294,7 +295,7 @@ final class ReportsController extends Controller
     {
         $out = [];
         foreach ($ask->filters->chosen as $dimension => $values) {
-            foreach (app(Names::class)->of($dimension, $values, $viewer, app()->getLocale()) as $id => $name) {
+            foreach (app(Names::class)->chosen($dimension, $values, $viewer, app()->getLocale()) as $id => $name) {
                 $out[] = ['dimension' => $dimension, 'id' => (string) $id] + $name;
             }
         }

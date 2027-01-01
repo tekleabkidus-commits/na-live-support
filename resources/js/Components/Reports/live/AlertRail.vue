@@ -133,7 +133,7 @@ function running(alert: AlertRow): string {
                         <span v-if="running(alert)" class="lf-soft">{{ running(alert) }}</span>
                     </p>
                     <p class="lf-alert-t">
-                        {{ alert.text }}<template v-if="alert.note"> {{ alert.note }}</template>
+                        {{ alert.note ? `${alert.text} ${alert.note}` : alert.text }}
                     </p>
                     <a v-if="alert.link?.href" class="lf-go" :href="alert.link.href"
                         >{{ alert.link.label }} <span aria-hidden="true">→</span></a

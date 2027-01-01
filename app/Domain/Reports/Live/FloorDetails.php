@@ -215,13 +215,12 @@ final class FloorDetails
         $ids = array_column($payload['candidates'], 'user_id');
         $names = DB::table('users')->whereIn('id', $ids)->pluck('name', 'id')->all();
         $homes = [];
-        $elsewhere = [];
+        // asked now, not taken from the picture: a visit that ended a second ago must not lock the person in this dialog
+        $elsewhere = array_fill_keys(Cast::strings(DB::table('queue_members')->where('kind', 'temporary')->whereNull('ended_at')->whereRaw('expires_at > clock_timestamp()')->whereIn('user_id', $ids)->pluck('user_id')->all()), true);
         $scope = new FloorScope(ReportViewer::of($user), $picture);
         foreach ($picture['queues'] as $other) {
             foreach ($other['members'] as $member) {
-                if ($member['until_us'] !== null) {
-                    $elsewhere[$member['id']] = true;
-                } elseif (! $scope->hidesQueue($other['id'])) {
+                if ($member['until_us'] === null && ! $scope->hidesQueue($other['id'])) {
                     $homes[$member['id']][] = $other['name'];
                 }
             }

@@ -107,3 +107,52 @@ test('the live floor on a wall: the numbers of now, a feed without a ticket or a
     expect($values['live.waiting'])->toBe(3)
         ->and(collect($seen)->firstWhere('type', 'activity_feed')['feed'])->toHaveCount(3);
 })->with(['its maker may see everything' => false, 'its maker may see no people' => true]);
+
+test('B5-D01, US-05: the wall of the floor has its six numbers, its queues and what needs attention on one page, and a lock where the people would be', function (string $locale): void {
+    ['scene' => $s, 'boss' => $boss] = liveScene();
+    $boss->forceFill(['locale' => $locale])->save();
+    commitFixtures();
+    $url = knockAs($boss, 'POST', '/reports/walls', ['dashboard_id' => null, 'label' => 'Ops room', 'days' => 1])->assertCreated()->json('url');
+    auth('staff')->forgetUser();
+    test()->flushSession();
+    $answer = test()->getJson($url.'/numbers')->assertOk();
+    $panels = $answer->json('panels');
+
+    expect($answer->json('wall.pages'))->toHaveCount(1)
+        ->and(array_keys($panels))->toEqualCanonicalizing(['waiting', 'oldest_wait', 'active_chats', 'agents_online', 'sla_at_risk', 'breaches_today', 'queues', 'attention', 'people'])
+        ->and($panels['people'])->toMatchArray(['state' => 'restricted'])->not->toHaveKeys(['rows', 'metrics', 'agents'])
+        // the queue of the protected players is absent, not locked: a lock would say that there is one
+        ->and($panels['queues']['queues'])->toHaveCount(2)
+        ->and(array_keys($panels['queues']['queues'][0]))->toEqualCanonicalizing(['name', 'depth', 'oldest_wait_seconds', 'eligible', 'online'])
+        ->and(array_sum(array_column($panels['queues']['queues'], 'depth')))->toBe($panels['waiting']['metrics'][0]['total']['value'])
+        ->and((string) $answer->getContent())->not->toContain($s->saferQueue)->not->toContain($s->deposits);
+
+    // every tile says under its number what the number is, as the tile of the page does
+    foreach (['waiting', 'active_chats', 'agents_online'] as $tile) {
+        expect($panels[$tile]['metrics'][0]['note'] ?? '')->not->toBe('', $tile);
+    }
+    foreach ($panels['attention']['feed'] as $line) {
+        expect($line['text'])->not->toBe('')->not->toContain('reports_live.')->not->toContain(':')
+            ->and($line['href'])->toBeNull();
+    }
+})->with(['en', 'am']);
+
+test('B5-D01: an alarm stands on the card of the number that caused it, and nowhere else', function (): void {
+    ['boss' => $boss] = liveScene();
+    $cards = [];
+    foreach (['waiting', 'oldest_wait', 'sla_at_risk', 'breaches_today'] as $name) {
+        $cards[$name] = ['type' => 'kpi_card', 'metrics' => ['live.'.$name]];
+    }
+    $panels = livePreview($boss, $cards);
+    $heads = array_map(static fn (array $panel): array => $panel['metrics'][0], $panels);
+    foreach ($heads as $name => $head) {
+        $expected = match ($name) {
+            'waiting' => null,
+            'oldest_wait' => ($head['total']['value'] ?? 0) > 1800 ? 'warning' : null,
+            'sla_at_risk' => ($head['total']['value'] ?? 0) > 0 ? 'warning' : null,
+            default => ($head['total']['value'] ?? 0) > 0 ? 'bad' : null,
+        };
+        expect($head['alarm'] ?? null)->toBe($expected, $name);
+    }
+    expect(array_filter(array_column($heads, 'alarm')))->not->toBe([]); // the scene has at least one: otherwise this proves nothing
+});

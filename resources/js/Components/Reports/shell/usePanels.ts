@@ -13,6 +13,8 @@ export interface Spec {
     metrics: string[];
     by?: string[];
     options?: Record<string, unknown>;
+    /** The names of its numbers, so that a card that could not be read says which one it is. */
+    named?: string[];
 }
 export type Clock = 'business' | 'calendar';
 
@@ -62,7 +64,10 @@ export function usePanels(options: {
 
     /** A number and its twin on the other clock, learned from the answers (Formula.other_clock). */
     const twins = ref<Record<string, string>>({});
-    const twoClocks = computed(() => Object.keys(twins.value).length > 0);
+    const mayHaveTwo = [...Object.values(options.kpis), ...Object.values(options.panels)].some(
+        (one) => one.metrics.some((metric) => metric.includes('_bh.')),
+    ); // known before the first answer, so the filter bar does not grow when it comes
+    const twoClocks = computed(() => mayHaveTwo || Object.keys(twins.value).length > 0);
 
     let stop: AbortController | null = null;
 

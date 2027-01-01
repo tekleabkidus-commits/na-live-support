@@ -185,7 +185,7 @@ final class AiContactFacts implements FactSource
 
         return [
             'departmentId' => $of['departmentId'] ?? null, 'queueId' => $of['queueId'] ?? null, 'teamIds' => [], 'channel' => $chat->channel,
-            'language' => $chat->language, 'priority' => $of['priority'] ?? null, 'tags' => $of['tags'] ?? [], 'rg' => $rg,
+            'language' => $chat->language, 'priority' => $of['priority'] ?? null, 'tags' => $of['tags'] ?? [], 'rg' => $rg || $life?->rg === true,
             'ticketId' => $ticketId, 'conversationId' => $conversationId, 'refType' => 'conversation', 'refId' => $conversationId,
         ];
     }

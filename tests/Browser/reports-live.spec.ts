@@ -11,6 +11,7 @@ import { dismissCoachMarks } from './support/coach';
  *  - pull-in, status and message say who and how many before they run; a phone asks once more (B5-C15);
  *  - what the server leaves out is not on the page (BR-04), and nobody may do what they have no right to;
  *  - loading, quiet, stale, polling, one broken tile: the board survives each of them (B5-B11 … B17);
+ *  - the floor hangs on a wall: the same queues, nobody's name, nothing to press (B5-D01);
  *  - new alerts are read out together, a missed target at once, numbers never (Doc 15 §13).
  */
 function artisan(...args: string[]): void {
@@ -417,4 +418,65 @@ test('Doc 15 §13: a missed target is said at once, other alerts together after 
     await expect(polite).toHaveText('3 new alerts. Most urgent: Rescue. [FIXTURE] c', {
         timeout: 7_000,
     });
+});
+
+test('B5-D01, US-05, SEC-04: the floor on a wall has the six numbers, the queues and a lock, no name and nothing to press', async ({
+    page,
+    browser,
+}) => {
+    await open(page, BOSS);
+    await ready(page);
+    await page.getByTestId('tv').click();
+    await page.getByTestId('wall-label').fill('Ops room');
+    await page.getByTestId('wall-open').click();
+    const { pathname } = new URL(await page.getByTestId('wall-url').inputValue());
+
+    const context = await browser.newContext({
+        ignoreHTTPSErrors: true,
+        viewport: { width: 1920, height: 1080 },
+        reducedMotion: 'reduce',
+    });
+    const wall = await context.newPage();
+    await wall.goto(new URL(page.url()).origin + pathname);
+    await expect(wall.locator('[data-widget="waiting"]')).toContainText('3'); // without the protected queue
+    for (const name of ['oldest_wait', 'active_chats', 'agents_online', 'sla_at_risk']) {
+        await expect(wall.locator(`[data-widget="${name}"]`)).toContainText(/\d/);
+    }
+    await expect(wall.getByTestId('wall-queues')).toContainText('Deposits');
+    await expect(wall.locator('[data-widget="attention"]')).toContainText('SLA breached');
+    await expect(wall.locator('[data-widget="people"]').getByTestId('wall-lock')).toBeVisible();
+
+    const html = await wall.content();
+    for (const secret of ['Sara', 'Hana', 'አቤል', '#1', '/inbox/'])
+        expect(html).not.toContain(secret);
+    expect(
+        await wall
+            .locator('a, button, input, select, textarea, summary, [tabindex], [onclick]')
+            .count(),
+    ).toBe(0);
+
+    // read from four metres: no word smaller than 24 px, nothing cut off
+    const small = await wall.evaluate(() =>
+        [...document.querySelectorAll('.wall *')]
+            .filter((one) =>
+                [...one.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim()),
+            )
+            .filter((one) => !one.closest('.sr-only') && one.getClientRects().length > 0)
+            .filter((one) => parseFloat(getComputedStyle(one).fontSize) < 24)
+            .map((one) => `${one.className} ${one.textContent?.trim()}`),
+    );
+    expect(small).toEqual([]);
+    const cut = await wall.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('.wall-w')]
+            .filter(
+                (one) =>
+                    one.scrollHeight > one.clientHeight + 1 ||
+                    one.scrollWidth > one.clientWidth + 1,
+            )
+            .map((one) => one.dataset.widget),
+    );
+    expect(cut).toEqual([]);
+    const found = await new AxeBuilder({ page: wall }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(found.violations.map((v) => v.id)).toEqual([]);
+    await context.close();
 });

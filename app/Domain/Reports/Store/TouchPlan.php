@@ -44,14 +44,14 @@ final class TouchPlan
 
     private const LINE = ['telegram.connection.active', 'telegram.connection.paused', 'telegram.connection.revoked', 'channel.health.changed'];
 
-    public function __construct(private readonly TenantContext $context, private readonly Touches $touches, private readonly ReportClock $clock) {}
+    public function __construct(private readonly TenantContext $context, private readonly Touches $touches, private readonly ReportClock $clock, private readonly EventTime $time) {}
 
     /** @return list<string> every event the reports listen to — the registry's rows are exactly these */
     public static function events(): array
     {
         $all = [
             ...self::TICKET, ...self::WHOLE_CASE, ...self::MESSAGE, ...self::SMS, ...self::LINE, ...array_keys(EventFacts::MAP),
-            'note.added', 'ai.decision.logged', 'ai.handoff.created', 'ai.resolved', 'csat.sent', 'csat.received', 'csat.expired', 'kb.feedback.received', 'hours.calendar.updated', 'tenant.setting_changed',
+            'note.added', 'ai.decision.logged', 'ai.handoff.created', 'ai.resolved', 'csat.sent', 'csat.received', 'csat.expired', 'kb.feedback.received', 'hours.calendar.updated', 'tenant.setting_changed', 'org.queue.updated',
         ];
         $all = array_values(array_unique($all));
         sort($all);
@@ -124,6 +124,15 @@ final class TouchPlan
         }
         if (in_array($name, self::WHOLE_CASE, true) && $ticketId !== null) {
             $this->wholeCase($ticketId);
+        }
+        if ($name === 'ticket.waiting' && $ticketId !== null && $this->time->rgQueue(Cast::str($payload['queue'] ?? null))) {
+            $this->wholeCase($ticketId); // from now on it is a responsible-gaming case, and so is what was counted before (P15-14)
+        }
+        if ($name === 'org.queue.updated' && in_array('is_rg', Cast::strings($payload['changed'] ?? []), true)) {
+            /** @var object{id: ?string} $row */
+            foreach (DB::select("SELECT DISTINCT payload->>'ticket_id' AS id FROM events WHERE tenant_id = ? AND name = 'ticket.waiting' AND payload->>'queue' = ?", [$this->context->tenantId(), Cast::str($payload['queue_id'] ?? null)]) as $row) {
+                $row->id === null || $this->wholeCase($row->id);
+            }
         }
 
         $this->touches->add($out);

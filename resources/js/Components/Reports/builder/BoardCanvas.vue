@@ -6,6 +6,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import ReportPanel from '../ReportPanel.vue';
 import type { ChartCopy, Drill, Panel } from '../types';
 import type { Say } from '../shell/words';
+import { emptied } from './panels';
 import { COLUMNS, put, reading, rowsOf, step } from './layout';
 import type { Entry, Grid, Place, Spec, Widget } from './types';
 
@@ -14,6 +15,8 @@ const props = defineProps<{
     panels: Record<string, Panel | null>;
     wrong: Record<string, { code: string; text: string }[]>;
     building: boolean;
+    /** one column, every card as high as it likes */
+    phone?: boolean;
     selected: string | null;
     grid: Grid;
     dictionary: Map<string, Entry>;
@@ -21,6 +24,8 @@ const props = defineProps<{
     timezone: string;
     title: (widget: Widget) => string;
     say: Say;
+    /** may this person open the live floor? Behind a live number stands no list, the floor itself does */
+    floor?: boolean;
 }>();
 const emit = defineEmits<{
     select: [id: string];
@@ -199,9 +204,10 @@ function swap(widget: Widget, from: string, to: string): void {
 /** Only where nothing is left to show: a deleted queue keeps its past, and ReportPanel says so beside it. */
 const goneOf = (widget: Widget): string => {
     const panel = props.panels[widget.id];
-    return panel?.state === 'empty' ? (panel.gone ?? []).map((one) => one.label).join(', ') : '';
+    return emptied(panel) ? (panel?.gone ?? []).map((one) => one.label).join(', ') : '';
 };
 
+const isLow = (widget: Widget): boolean => !props.phone && widget.h <= 2;
 const place = (at: Place): Record<string, string> => ({
     gridColumn: `${at.x + 1} / span ${at.w}`,
     gridRow: `${at.y + 1} / span ${at.h}`,
@@ -225,6 +231,7 @@ const place = (at: Place): Record<string, string> => ({
                 'is-selected': building && selected === widget.id,
                 'is-wrong': building && (wrong[widget.id]?.length ?? 0) > 0,
                 'is-held': held === widget.id,
+                'is-low': isLow(widget),
             }"
             :style="place(widget)"
             :data-widget="widget.id"
@@ -290,12 +297,13 @@ const place = (at: Place): Record<string, string> => ({
             <ReportPanel
                 v-else
                 class="rb-panel"
+                :fit="!phone"
                 :panel="panels[widget.id] ?? null"
                 :copy="charts"
                 :timezone="timezone"
                 :title="title(widget)"
                 :compact="widget.w <= 3 && widget.spec.type !== 'kpi_card'"
-                :drill="!building"
+                :drill="!building && (panels[widget.id]?.state !== 'live' || floor)"
                 @drill="emit('drill', $event, widget.id)"
                 @retry="emit('retry', widget.id)"
             />

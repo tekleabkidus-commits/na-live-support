@@ -105,6 +105,12 @@ function money(value: number, lang: string, currency: string, exact: boolean): s
 }
 
 /** Doc 15 §9: a number as a person reads it. No data is a dash, never a zero. */
+/** A time that is still running: minutes are enough, and seconds only below one minute. */
+export function wholeMinutes(seconds: number): number {
+    const whole = Math.max(0, Math.floor(seconds));
+    return whole < 60 ? whole : whole - (whole % 60);
+}
+
 export function formatValue(
     value: number | null | undefined,
     unit: Unit,
@@ -286,7 +292,11 @@ export function formatRange(given: Range, locale?: string, withYear = false): st
     const options: Intl.DateTimeFormatOptions = { timeZone: 'UTC', day: 'numeric', month: 'short' };
     if (withYear) options.year = 'numeric';
     const format = date(localeOf(locale), options);
-    return given.from === given.to ? format.format(from) : range(format, from, to);
+    if (given.from === given.to) return format.format(from);
+    // Over New Year the browser would add the years by itself; where they were not asked for, the days are enough.
+    if (!withYear && given.from.slice(0, 4) !== given.to.slice(0, 4))
+        return `${format.format(from)}–${format.format(to)}`;
+    return range(format, from, to);
 }
 
 /** A plain day: "2026-07-14" → "14 Jul". */

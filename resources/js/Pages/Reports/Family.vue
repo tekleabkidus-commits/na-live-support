@@ -223,6 +223,13 @@ const zone = computed(() => zoneName(props.timezone));
 const rangeText = computed(() =>
     range.value.from === '' ? '' : formatRange(range.value, undefined, true),
 );
+/** What the assistant solves alone has no department, so for a part of the company its rates tell only half. */
+const ofPart = computed(
+    () =>
+        props.scope !== 'All' ||
+        ['department', 'queue', 'priority', 'tag'].some((one) => ask.value.filters[one]?.length),
+);
+const shortRange = computed(() => (range.value.from === '' ? '' : formatRange(range.value)));
 const nameOf = (dimension: string): string =>
     say(`filter.dim_family.${props.family}.${dimension}`) || say('filter.dim.' + dimension);
 
@@ -263,13 +270,21 @@ const lag = computed(() => {
 function drawn(name: string): Panel | null {
     const type = (props.kpis[name] ?? props.panels[name])?.type ?? 'line';
     return failed.value[name]
-        ? { type, by: [], options: {}, state: 'error' }
+        ? { type, by: [], options: {}, state: 'error', named: props.kpis[name]?.named }
         : (shown.value[name] ?? null);
 }
 const title = (name: string): string => say(`page.${props.family}.${name}.title`);
 function sub(name: string): string {
-    const words = say(`page.${props.family}.${name}.sub`);
-    if (props.panels[name]?.by?.[0] !== 'agent') return words;
+    const spec = props.panels[name];
+    const heads = shown.value[name]?.metrics ?? [];
+    const said = [say(`page.${props.family}.${name}.sub`)];
+    // How it was counted and how fine, under every line (B5-S05 §A: "median, business hours · daily").
+    const by = heads.find((head) => head.clock !== null)?.clock;
+    if (by) said.push(say('clock.' + by).toLocaleLowerCase());
+    if (spec?.type === 'line' && shown.value[name]?.grain)
+        said.push(say('grain.' + shown.value[name].grain));
+    const words = said.filter((one) => one !== '').join(' · ');
+    if (spec?.by?.[0] !== 'agent') return words;
     return `${words} · ${say(props.can['reports.agents.individual'] ? 'actions.people_visible' : 'actions.people_hidden')}`;
 }
 /** The table that has every row of a chart cut to six series. */
@@ -322,12 +337,20 @@ let lit: string | undefined; // the theme of the screen while a light page goes 
 const stampNow = (): void => {
     printedAt.value = stamp(new Date(), props.timezone);
 };
+/** A sheet is narrower than a screen, and a drawing cannot be measured anew while it is printed: it is made smaller (B5-F18). */
+const PAPER = 690;
+const plots = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.rp-content .plot')];
 function toPaper(): void {
     stampNow();
+    for (const plot of plots()) {
+        const room = plot.parentElement?.classList.contains('is-split') ? PAPER / 2 - 22 : PAPER;
+        plot.style.setProperty('zoom', String(Math.min(1, room / Math.max(1, plot.offsetWidth))));
+    }
     lit = document.documentElement.dataset.theme;
     if (lit !== undefined) document.documentElement.dataset.theme = 'light';
 }
 function toScreen(): void {
+    for (const plot of plots()) plot.style.removeProperty('zoom');
     if (lit !== undefined) document.documentElement.dataset.theme = lit;
 }
 const filterStamp = computed(() =>
@@ -355,17 +378,28 @@ onBeforeUnmount(() => {
     <ReportShell :copy="copy" :active="family" :title="say(`family.${family}.title`)">
         <template #sub>
             <span data-testid="report-sub"
-                >{{ rangeText
-                }}<template v-if="before">
-                    ·
-                    {{
-                        say('compare.with', { range: formatRange(before, undefined, true) })
-                    }}</template
-                ><span class="rp-wide-only"> · {{ say('zone', { zone }) }}</span
-                ><span class="rp-narrow-only"> · {{ zone }}</span
-                ><template v-if="grain"> · {{ say('grain.' + grain) }}</template> ·
-                {{ say('scope.' + scope)
-                }}<template v-if="clock === 'calendar' && twoClocks">
+                ><span class="rp-wide-only"
+                    >{{ rangeText
+                    }}<template v-if="before">
+                        ·
+                        {{
+                            say('compare.with', { range: formatRange(before, undefined, true) })
+                        }}</template
+                    >
+                    · {{ say('zone', { zone })
+                    }}<template v-if="grain"> · {{ say('grain.' + grain) }}</template> ·
+                    {{ say('scope.' + scope) }}</span
+                ><!-- a phone says it in few words; that not the whole company is shown is never left out (FR-08, B5-F14) --><span
+                    class="rp-narrow-only"
+                    >{{ shortRange
+                    }}<template v-if="before">
+                        · {{ say('compare.vs_range', { range: formatRange(before) }) }}</template
+                    >
+                    · {{ zone
+                    }}<template v-if="scope !== 'All'">
+                        · {{ say('scope.' + scope) }}</template
+                    ></span
+                ><template v-if="clock === 'calendar' && twoClocks">
                     · {{ say('clock.calendar') }}</template
                 ></span
             >
@@ -480,7 +514,12 @@ onBeforeUnmount(() => {
         </p>
 
         <!-- BR-05: the triad is one bordered group and stands first -->
-        <section v-if="panels.triad" class="rp-triad" data-testid="panel-triad">
+        <section
+            v-if="panels.triad"
+            class="rp-triad"
+            :class="{ waits: shown.triad === null }"
+            data-testid="panel-triad"
+        >
             <ReportPanel
                 :panel="drawn('triad')"
                 :title="title('triad')"
@@ -492,7 +531,11 @@ onBeforeUnmount(() => {
                 @retry="numbers.retry('triad')"
                 @clock="setClock(clock === 'business' ? 'calendar' : 'business')"
             />
-            <p v-if="shown.triad?.state === 'ok'" class="rp-say">{{ say('triad.say') }}</p>
+            <p v-if="shown.triad?.state === 'ok'" class="rp-say" data-testid="triad-say">
+                <template v-if="ofPart"
+                    ><span aria-hidden="true">◷ </span>{{ say('triad.part') }}</template
+                ><template v-else>{{ say('triad.say') }}</template>
+            </p>
         </section>
 
         <section :aria-label="say('kpis')" class="rp-kpis" data-testid="kpi-row">
@@ -521,7 +564,12 @@ onBeforeUnmount(() => {
                 v-for="[name, width] in layout.order"
                 :id="'panel-' + name"
                 :key="name"
-                :class="['rp-card rp-cell', width]"
+                :class="[
+                    'rp-card rp-cell',
+                    width,
+                    shown[name] === null ? `waits for-${panels[name]?.type}` : '',
+                    { blank: shown[name]?.state === 'empty' },
+                ]"
                 :data-testid="'panel-' + name"
             >
                 <ReportPanel
@@ -661,6 +709,28 @@ onBeforeUnmount(() => {
 .rp-cell.narrow {
     grid-column: span 5;
 }
+/* What is on its way already has about its height, so that nothing below jumps when it comes (B5-F19). */
+.waits {
+    min-height: 290px;
+}
+.blank {
+    justify-content: start;
+    min-height: 240px;
+}
+.waits.for-bar,
+.waits.for-pie {
+    min-height: 250px;
+}
+.waits.for-table,
+.waits.for-heatmap {
+    min-height: 330px;
+}
+.waits.for-kpi_card {
+    min-height: 130px;
+}
+.rp-triad.waits {
+    min-height: 201px;
+}
 .rp-say {
     margin: 9px 0 0;
     color: var(--ds-text-secondary);
@@ -693,6 +763,26 @@ onBeforeUnmount(() => {
     }
 }
 @media (max-width: 639px) {
+    .waits,
+    .waits.for-bar,
+    .waits.for-pie {
+        min-height: 320px;
+    }
+    .waits.for-table {
+        min-height: 420px;
+    }
+    .waits.for-heatmap {
+        min-height: 800px;
+    }
+    .waits.for-kpi_card {
+        min-height: 270px;
+    }
+    .rp-triad.waits {
+        min-height: 524px;
+    }
+    .rp-kpi {
+        min-height: 70px;
+    }
     .rp-kpis {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 10px;

@@ -23,12 +23,16 @@ final readonly class FloorScope
     /** @var array<string, true> */
     private array $rgQueues;
 
+    /** The second limit of a viewer who has two (ReportViewer::and). */
+    private ?self $within;
+
     /**
      * @param  Picture  $picture
      * @param  string|null  $only  one department, chosen on the screen
      */
     public function __construct(private ReportViewer $viewer, array $picture, private ?string $only = null)
     {
+        $this->within = $viewer->within === null ? null : new self($viewer->within, $picture, $only);
         $this->teamsOf = array_column($picture['agents'], 'teams', 'id');
         $this->rgQueues = array_fill_keys(array_column(array_filter($picture['queues'], static fn (array $queue): bool => $queue['is_rg']), 'id'), true);
     }
@@ -36,6 +40,10 @@ final readonly class FloorScope
     /** Does this department belong to the person's part? A department that is not chosen now still does. */
     public function reaches(?string $department): bool
     {
+        if ($this->within?->reaches($department) === false) {
+            return false;
+        }
+
         return match ($this->viewer->scope) {
             'All' => true,
             'Dept', 'Team' => $department !== null && in_array($department, $this->viewer->departmentIds, true),
@@ -62,7 +70,7 @@ final readonly class FloorScope
     /** Work somebody holds, or work that waits (agent = null). */
     public function seesWork(?string $department, ?string $queue, ?string $agent): bool
     {
-        if ($this->hidesQueue($queue) || ! $this->chosen($department)) {
+        if ($this->hidesQueue($queue) || ! $this->chosen($department) || $this->within?->seesWork($department, $queue, $agent) === false) {
             return false;
         }
 
@@ -77,7 +85,7 @@ final readonly class FloorScope
     /** @param Agent $agent */
     public function seesAgent(array $agent): bool
     {
-        if ($this->only !== null && ! in_array($this->only, $agent['departments'], true)) {
+        if (($this->only !== null && ! in_array($this->only, $agent['departments'], true)) || $this->within?->seesAgent($agent) === false) {
             return false;
         }
 

@@ -31,6 +31,17 @@ function keep(): void {
 }
 
 /**
+ * Whose places are remembered together. A queue is the same queue on every chart; a "reason" is another list for every
+ * number (why the AI handed over, why an SMS failed), so each number has its own places for it.
+ */
+export function slotsOf(panel: { by: string[]; metrics?: { key: string }[] }): string {
+    const by = panel.by[0] ?? '';
+    return ['reason', 'status', 'kind', 'source'].includes(by)
+        ? `${by}:${panel.metrics?.[0]?.key ?? ''}`
+        : by;
+}
+
+/**
  * The slots (0…5) for the values one chart shows together. A value that was seen before keeps its slot. Only where two of
  * them would look the same on this one chart, the later one borrows a free slot here, and its written label says who it is.
  */

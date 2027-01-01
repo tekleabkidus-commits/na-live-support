@@ -1,4 +1,4 @@
-import type { PanelType } from '../types';
+import type { Panel, PanelType } from '../types';
 
 /** What a wall is told about itself (TvController::describe). */
 export interface WallView {
@@ -21,5 +21,17 @@ export interface WallWidget {
     y: number;
     w: number;
     h: number;
-    type: PanelType;
+    /** `floor_*`: the two cards that only the live floor's own wall has (WallFloor). */
+    type: PanelType | 'floor_queues' | 'floor_people';
 }
+
+export interface WallQueue {
+    name: string;
+    depth: number;
+    oldest_wait_seconds: number | null;
+    eligible: number;
+    online: number;
+}
+
+/** What a card on the wall shows: a panel, or the queues of the floor. */
+export type WallPanel = Panel & { queues?: WallQueue[]; cap_minutes?: number };

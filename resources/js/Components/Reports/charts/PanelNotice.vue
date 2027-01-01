@@ -6,7 +6,13 @@ import { dimensionName } from './words';
 
 // B5-A15, FR-14, FS-05, T-07: what stands in place of numbers. Never a part of the data, never a broken chart, never a
 // line at zero; always the reason and what can be done.
-const props = defineProps<{ panel: Panel; copy: ChartCopy; tv?: boolean }>();
+const props = defineProps<{
+    panel: Panel;
+    copy: ChartCopy;
+    tv?: boolean;
+    /** In the place of one card: the name of the number and the reason, without the long words. */
+    card?: boolean;
+}>();
 defineEmits<{ retry: [] }>();
 
 const state = computed(() => props.panel.state);
@@ -52,7 +58,10 @@ const replacements = computed(() =>
 </script>
 
 <template>
-    <div class="notice" :class="[`is-${state}`, { 'is-locked': locked, 'is-tv': tv }]">
+    <div
+        class="notice"
+        :class="[`is-${state}`, { 'is-locked': locked, 'is-tv': tv, 'is-card': card }]"
+    >
         <svg
             v-if="locked"
             class="lock"
@@ -70,6 +79,7 @@ const replacements = computed(() =>
             <rect x="3" y="7" width="10" height="7" rx="1.6" fill="currentColor" />
         </svg>
         <div class="words">
+            <p v-if="card && panel.named?.length" class="name">{{ panel.named.join(', ') }}</p>
             <p class="title">
                 <span v-if="state === 'error' || state === 'needs_update'" aria-hidden="true"
                     >▲ </span
@@ -81,7 +91,9 @@ const replacements = computed(() =>
             <p v-if="replacements.length" class="text">
                 {{ say(copy.replacement, { metric: replacements.join(', ') }) }}
             </p>
-            <p v-if="lines.text" class="text">{{ lines.text }}</p>
+            <p v-if="lines.text && !(card && (locked || state === 'unavailable'))" class="text">
+                {{ lines.text }}
+            </p>
             <p v-if="state === 'needs_update'" class="text">{{ copy.needs_update_text }}</p>
             <template v-if="state === 'error'">
                 <p class="keys">{{ (panel.keys ?? []).join(', ') }}</p>
@@ -126,7 +138,18 @@ ul {
 .is-unavailable .words {
     max-width: 400px;
 }
-.is-locked {
+.is-card.is-unavailable {
+    justify-content: start;
+    padding: 0;
+    text-align: start;
+}
+.name {
+    margin-bottom: 4px;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--ds-text-muted);
+}
+.is-locked:not(.is-card) {
     padding: 11px 12px;
     border: 1px dashed var(--ds-border-strong);
     border-radius: 8px;
@@ -173,9 +196,9 @@ ul {
     overflow-wrap: anywhere;
 }
 .is-tv {
-    font-size: 20px;
+    font-size: 26px;
 }
 .is-tv .title {
-    font-size: 24px;
+    font-size: 30px;
 }
 </style>

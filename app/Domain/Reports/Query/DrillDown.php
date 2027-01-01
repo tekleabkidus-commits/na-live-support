@@ -13,6 +13,7 @@ use App\Domain\Reports\Support\Cast;
 use App\Domain\Sms\Support\PhoneMask;
 use App\Domain\Tickets\Storage\TicketScope;
 use App\Models\User;
+use App\Support\Rbac\CapabilityMapProvider;
 use App\Support\Tenancy\TenantContext;
 use DateTimeInterface;
 use Generator;
@@ -39,6 +40,7 @@ final class DrillDown
         private readonly FactCatalog $facts,
         private readonly Names $names,
         private readonly TicketScope $tickets,
+        private readonly CapabilityMapProvider $maps,
     ) {}
 
     /**
@@ -48,9 +50,10 @@ final class DrillDown
     public function page(string $key, string $side, ReportRange $range, ReportFilters $filters, ReportViewer $viewer, User $user, string $language, ?string $cursor = null, int $size = self::PAGE): array
     {
         [$metric, $measure] = $this->pick($key, $side);
-        $this->query->permit($metric, [], $filters, $viewer);
+        [$plain, $clock] = $filters->withoutClock();
+        $this->query->permit($metric, [], $plain, $viewer);
         $list = $this->facts->listOf($measure->fact);
-        $base = $this->base($measure, $range, $filters, $viewer);
+        $base = $this->base($metric, $measure, $range, $plain, $viewer)->append($this->clock($clock, $range));
 
         $count = (new Sql)->add('SELECT count(*) AS n FROM (SELECT 1 ')->append($base)->add(' LIMIT ?) q', self::CAP + 1);
         /** @var object{n: int|string} $row */
@@ -83,9 +86,10 @@ final class DrillDown
     public function all(string $key, string $side, ReportRange $range, ReportFilters $filters, ReportViewer $viewer, User $user, string $language): Generator
     {
         [$metric, $measure] = $this->pick($key, $side);
-        $this->query->permit($metric, [], $filters, $viewer);
+        [$plain, $clock] = $filters->withoutClock();
+        $this->query->permit($metric, [], $plain, $viewer);
         $list = $this->facts->listOf($measure->fact);
-        $base = $this->base($measure, $range, $filters, $viewer);
+        $base = $this->base($metric, $measure, $range, $plain, $viewer)->append($this->clock($clock, $range));
         $after = null;
         do {
             $rows = $this->read($base, $after, 1000);
@@ -101,12 +105,12 @@ final class DrillDown
     private function pick(string $key, string $side): array
     {
         $metric = $this->registry->get($key);
-        $rate = ! in_array($metric->kind, ['value', 'per_day', 'pace', 'live'], true);
+        $rate = ! in_array($metric->kind, ['value', 'per_day', 'pace', 'live', ...Metric::ONE_LIST], true);
 
         return [$metric, $rate && $side === 'per' && $metric->per !== null ? $metric->per : $metric->of];
     }
 
-    private function base(Measure $measure, ReportRange $range, ReportFilters $filters, ReportViewer $viewer): Sql
+    private function base(Metric $metric, Measure $measure, ReportRange $range, ReportFilters $filters, ReportViewer $viewer): Sql
     {
         $running = $measure->op === 'running';
         $sql = (new Sql)->add('FROM report_facts f WHERE f.tenant_id = ? AND f.fact = ? AND f.occurred_at < ?::timestamptz', $this->context->tenantId(), $measure->fact, $range->end->format(DateTimeInterface::ATOM));
@@ -124,10 +128,34 @@ final class DrillDown
             $sql->append(MetricQuery::matches($name, $values, 'f'));
         }
         $sql->append(MetricQuery::scope($viewer, 'f'));
+        if (in_array($metric->kind, Metric::ONE_LIST, true)) {
+            $sql->add(' AND f.agent_id IS NOT NULL');   // the work of people: a ticket nobody holds takes no room
+        }
         if ($running) {
             // Open at the end of the range: it came in and nothing later of the same thing, under the same conditions, took it out.
             $sql->add(' AND f.value > 0 AND NOT EXISTS (SELECT 1 FROM report_facts g WHERE g.tenant_id = f.tenant_id AND g.source_type = f.source_type AND g.source_id = f.source_id AND g.fact = f.fact AND g.value < 0 AND g.occurred_at >= f.occurred_at AND g.occurred_at < ?::timestamptz
                          AND g.team_ids = f.team_ids AND g.agent_id IS NOT DISTINCT FROM f.agent_id AND g.queue_id IS NOT DISTINCT FROM f.queue_id AND g.department_id IS NOT DISTINCT FROM f.department_id AND g.priority IS NOT DISTINCT FROM f.priority)', $range->end->format(DateTimeInterface::ATOM));
+        }
+
+        return $sql;
+    }
+
+    /**
+     * The cell of a heat map or the point of an hourly line, by the same expressions the heat map is grouped with.
+     *
+     * @param  array<string, list<string>>  $clock
+     */
+    private function clock(array $clock, ReportRange $range): Sql
+    {
+        $sql = new Sql;
+        if (isset($clock['weekday'])) {
+            $sql->add(' AND extract(isodow from f.bucket AT TIME ZONE ?)::int = ANY(?::int[])', $range->zone->getName(), Cast::toPgArray($clock['weekday']));
+        }
+        if (isset($clock['hour'])) {
+            $sql->add(' AND extract(hour from f.bucket AT TIME ZONE ?)::int = ANY(?::int[])', $range->zone->getName(), Cast::toPgArray($clock['hour']));
+        }
+        if (isset($clock['moment'])) {
+            $sql->add(' AND f.bucket = ANY(?::timestamptz[])', Cast::toPgArray($clock['moment']));
         }
 
         return $sql;
@@ -159,26 +187,31 @@ final class DrillDown
             return [];
         }
         $ticketIds = array_values(array_unique(array_filter(array_map(static fn (object $row): ?string => $row->ticket_id, $rows))));
-        $visible = array_fill_keys($this->tickets->visibleIds($user, $ticketIds), true);
+        // What the inbox would open for this person, and nothing else: the right to tickets and their ticket scope.
+        $may = $this->maps->mapFor($user);
+        $opens = $may->allows('tickets.view');
+        $visible = array_fill_keys($opens ? $this->tickets->visibleIds($user, $ticketIds) : [], true);
         $tickets = $this->ticketsOf(array_keys($visible));
         $departments = $this->names->of('department', array_map(static fn (object $row): ?string => $row->department_id, $rows), $viewer, $language);
         $queues = $this->names->of('queue', array_map(static fn (object $row): ?string => $row->queue_id, $rows), $viewer, $language);
         $agents = $this->names->of('agent', array_map(static fn (object $row): ?string => $row->agent_id, $rows), $viewer, $language);
         $sms = $list === 'sms' ? $this->smsOf(array_values(array_filter(array_map(static fn (object $row): ?string => $row->ref_id, $rows)))) : [];
-        $chats = in_array($list, ['conversation', 'message'], true) ? $this->chatsOf(array_values(array_unique(array_filter(array_map(static fn (object $row): ?string => $row->conversation_id, $rows))))) : [];
+        $chatIds = $opens && in_array($list, ['conversation', 'message'], true) ? array_values(array_unique(array_filter(array_map(static fn (object $row): ?string => $row->conversation_id, $rows)))) : [];
+        $open = array_fill_keys($this->openChats($user, $chatIds), true);
+        // A chat the AI settled alone has no ticket and no page in the inbox; whoever sees every ticket still reads whose it was.
+        $chats = $this->chatsOf($may->scopeFor('tickets') === 'All' ? $chatIds : array_keys($open), $open);
 
         $out = [];
         foreach ($rows as $row) {
             $ticket = $row->ticket_id === null ? null : ($tickets[$row->ticket_id] ?? null);
             $chat = $row->conversation_id === null ? null : ($chats[$row->conversation_id] ?? null);
-            $seesChat = $row->ticket_id !== null ? $ticket !== null : ($chat !== null && ($viewer->seesAll() || isset($visible[$chat['ticket_id'] ?? ''])));
             $line = [
                 'id' => $row->id, 'at_us' => $row->us, 'value' => (float) $row->value,
                 'ticket' => $ticket, 'hidden' => $row->ticket_id !== null && $ticket === null,
                 'department' => $row->department_id === null ? null : ($departments[$row->department_id]['label'] ?? null),
                 'queue' => $row->queue_id === null ? null : ($queues[$row->queue_id]['label'] ?? null),
                 'channel' => $row->channel,
-                'chat' => $seesChat && $chat !== null ? $chat : null,
+                'chat' => $row->ticket_id !== null && $ticket === null ? null : $chat,
                 'details' => $this->details(Cast::map($row->dims), $viewer, $language),
             ];
             if ($viewer->seesPeople || $viewer->scope === 'Own') {
@@ -210,16 +243,34 @@ final class DrillDown
     }
 
     /**
+     * The chats whose page opens for this person: the inbox asks for a ticket of the chat in their scope (Doc 07 BR-03).
+     *
      * @param  list<string>  $ids
-     * @return array<string, array{id: string, channel: string, customer: ?string, ticket_id: ?string}>
+     * @return list<string>
      */
-    private function chatsOf(array $ids): array
+    private function openChats(User $user, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        return array_values(array_unique(Cast::strings($this->tickets->query($user)->whereIn('conversation_id', $ids)->pluck('conversation_id')->all())));
+    }
+
+    /**
+     * @param  list<string>  $ids
+     * @param  array<string, true>  $open
+     * @return array<string, array{id: string, channel: string, customer: ?string, open: bool}>
+     */
+    private function chatsOf(array $ids, array $open): array
     {
         $out = [];
-        /** @var object{id: string, channel: string, customer: ?string, ticket_id: ?string} $row */
-        foreach (DB::select('SELECT c.id, c.channel, coalesce(u.display_name, u.username) AS customer, (SELECT t.id FROM tickets t WHERE t.conversation_id = c.id ORDER BY t.created_at DESC LIMIT 1) AS ticket_id
-               FROM conversations c LEFT JOIN customers u ON u.id = c.customer_id WHERE c.id = ANY(?::uuid[])', [Cast::toPgArray($ids)]) as $row) {
-            $out[$row->id] = ['id' => $row->id, 'channel' => $row->channel, 'customer' => $row->customer, 'ticket_id' => $row->ticket_id];
+        if ($ids === []) {
+            return $out;
+        }
+        /** @var object{id: string, channel: string, customer: ?string} $row */
+        foreach (DB::select('SELECT c.id, c.channel, coalesce(u.display_name, u.username) AS customer FROM conversations c LEFT JOIN customers u ON u.id = c.customer_id WHERE c.id = ANY(?::uuid[])', [Cast::toPgArray($ids)]) as $row) {
+            $out[$row->id] = ['id' => $row->id, 'channel' => $row->channel, 'customer' => $row->customer, 'open' => isset($open[$row->id])];
         }
 
         return $out;

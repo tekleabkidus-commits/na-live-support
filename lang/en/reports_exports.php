@@ -38,6 +38,7 @@ return [
         'hour' => 'Hour',
         'unit' => ['seconds' => 's', 'points' => 'points'],
         'empty' => 'Nothing in this period.',
+        'gone_filter' => 'This part filters on :names, which was deleted. It does not count everything instead.',
         'more' => ':count more are not shown here, as on the page.',
         'no_filters' => 'no filters',
         'business_hours' => 'business hours',
@@ -87,6 +88,7 @@ return [
     'step' => [
         'waiting' => 'Waiting for its turn', 'again' => 'It did not work; trying again', 'reading' => 'Reading the numbers', 'writing' => 'Writing the file', 'storing' => 'Almost done',
         'left' => 'about :seconds seconds left',
+        'left_minutes' => 'about :minutes minutes left',
     ],
     'refused' => [
         'person_off' => 'The account that asked for this file was switched off.',
@@ -226,6 +228,7 @@ return [
         'name' => 'Name',
         'name_hint' => 'Weekly Payments SLA',
         'send' => 'Send',
+        'send_choose' => 'Choose a report…',
         'reports' => 'Reports',
         'dashboards' => 'Dashboards',
         'range' => 'Period in the report',

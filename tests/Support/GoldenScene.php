@@ -79,13 +79,20 @@ final class GoldenScene
      * @param  array<string, mixed>  $ask
      * @return array<string, string>
      */
-    public function fileOf(array $target, array $ask): array
+    public function fileOf(array $target, array $ask, ?User $user = null): array
     {
         bindTenant($this->tenant);
         $store = app(ExportStore::class);
-        $id = $store->request($this->boss, ExportTarget::from($target), 'csv', ReportAsk::from($ask), $this->viewer(), 'en');
+        $id = $store->request($user ?? $this->boss, ExportTarget::from($target), 'csv', ReportAsk::from($ask), $this->viewer($user), 'en');
         app(ExportMaker::class)->run($id);
-        $row = $store->find($id);
+
+        return $this->numbersIn($id);
+    }
+
+    /** @return array<string, string> the numbers of a finished CSV, by key */
+    public function numbersIn(string $exportId): array
+    {
+        $row = app(ExportStore::class)->find($exportId);
         expect($row?->state)->toBe('done');
         $out = [];
         $lines = array_map(static fn (string $line): array => array_map(strval(...), str_getcsv($line, ',', '"', '')), explode("\r\n", substr((string) Storage::disk('media')->get((string) $row?->path), 3)));

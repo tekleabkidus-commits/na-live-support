@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Reports\Query;
 
+use App\Domain\Reports\Registry\Dimensions;
 use App\Domain\Reports\Support\Cast;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
@@ -11,6 +12,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * What a value of a dimension is called today. A thing that was deleted keeps its name and says that it is gone (EC-11);
  * a person's name is given to those only who may see people's figures (BR-04).
+ *
+ * A name in an answer belongs to a row the viewer's scope let through. A name somebody asks for — a filter, a list to choose
+ * from — does not, so `chosen()` and `choices()` look first whether this viewer has anything to do with it (US-03, SEC-05).
  */
 final class Names
 {
@@ -29,7 +33,9 @@ final class Names
         $wanted = [];
         foreach ($ids as $id) {
             if ($id === null || $id === '') {
-                $out[''] = ['label' => $this->text('none.'.$dimension) ?? $this->text('none.other') ?? '—', 'deleted' => false];
+                $out[''] = $this->none($dimension);
+            } elseif ($id === ReportFilters::NONE) {
+                $out[$id] = $this->none($dimension);
             } elseif ($dimension === 'agent' && ! $viewer->mayName($id)) {
                 $out[$id] = ['label' => $this->text('hidden_agent') ?? '—', 'deleted' => false];
             } else {
@@ -49,16 +55,46 @@ final class Names
     }
 
     /**
-     * Every value a filter of this dimension can offer (FR-07), by name.
+     * The names of values that stand in a filter: of an address, a shared dashboard, a schedule. One that lies outside the
+     * viewer's part is not named, and it looks the same as one that never existed (C-10).
+     *
+     * @param  list<string>  $ids
+     * @return array<string, array{label: string, deleted: bool}>
+     */
+    public function chosen(string $dimension, array $ids, ReportViewer $viewer, string $language): array
+    {
+        $names = $this->of($dimension, $ids, $viewer, $language);
+        $rule = PanelSpec::named($dimension) ? $this->inPart($dimension, $viewer) : null;
+        if ($rule === null) {
+            return $names;
+        }
+        $sql = (new Sql)->add('SELECT q.id FROM unnest(?::text[]) q(id) WHERE ', Cast::toPgArray(array_map(strval(...), array_keys($names))))->append($rule);
+        $seen = array_column(DB::select($sql->text, $sql->bindings), 'id');
+        foreach (array_keys($names) as $id) {
+            if ($id !== '' && $id !== ReportFilters::NONE && $id !== $viewer->userId && ! in_array((string) $id, $seen, true)) {
+                $names[$id] = ['label' => $this->text($dimension === 'agent' ? 'hidden_agent' : 'hidden_value') ?? '—', 'deleted' => false];
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * Every value a filter of this dimension can offer this viewer (FR-07), by name: what occurs in the part of the numbers
+     * they see, and the departments and queues of their scope even before anything happened there.
      *
      * @return list<array{id: string, label: string}>
      */
     public function choices(string $dimension, ReportViewer $viewer, string $language, ?string $search = null): array
     {
+        if ($dimension === 'agent' && ! $viewer->seesPeople) {
+            return [];
+        }
         $tenant = $this->context->tenantId();
+        $rows = MetricQuery::scope($viewer);
         [$sql, $bindings] = match ($dimension) {
             'department' => ["SELECT id::text, coalesce(name->>?, name->>'en') AS label FROM departments WHERE tenant_id = ? AND deleted_at IS NULL", [$language, $tenant]],
-            'queue' => ['SELECT id::text, name AS label, department_id FROM queues WHERE tenant_id = ? AND deleted_at IS NULL', [$tenant]],
+            'queue' => ['SELECT id::text, name AS label FROM queues WHERE tenant_id = ? AND deleted_at IS NULL', [$tenant]],
             'team' => ['SELECT id::text, name AS label FROM teams WHERE tenant_id = ? AND deleted_at IS NULL', [$tenant]],
             'agent' => ["SELECT id::text, name AS label FROM users WHERE tenant_id = ? AND id IN (SELECT DISTINCT agent_id FROM reports_aggregates WHERE tenant_id = ? AND grain = 'day' AND agent_id IS NOT NULL)", [$tenant, $tenant]],
             'policy' => ['SELECT id::text, name AS label FROM sla_policies WHERE tenant_id = ?', [$tenant]],
@@ -70,31 +106,81 @@ final class Names
             'macro' => ['SELECT id::text, name AS label FROM macros WHERE tenant_id = ?', [$tenant]],
             'rule' => ['SELECT id::text, name AS label FROM automation_rules WHERE tenant_id = ?', [$tenant]],
             'article' => ["SELECT v.article_id::text AS id, (array_agg(v.title ORDER BY (v.language = ?) DESC, v.language))[1] AS label FROM kb_article_variants v WHERE v.tenant_id = ? AND v.title <> '' GROUP BY v.article_id", [$language, $tenant]],
-            'tag' => ["SELECT DISTINCT t AS id, t AS label FROM reports_aggregates a, unnest(a.tags) t WHERE a.tenant_id = ? AND a.grain = 'day'", [$tenant]],
-            'channel', 'language', 'priority' => ["SELECT DISTINCT {$dimension} AS id, {$dimension} AS label FROM reports_aggregates WHERE tenant_id = ? AND grain = 'day' AND {$dimension} IS NOT NULL", [$tenant]],
-            default => ["SELECT DISTINCT dims->>'{$this->plain($dimension)}' AS id, dims->>'{$this->plain($dimension)}' AS label FROM reports_aggregates WHERE tenant_id = ? AND grain = 'day' AND jsonb_exists(dims, '{$this->plain($dimension)}')", [$tenant]],
+            'tag' => ["SELECT DISTINCT t AS id, t AS label FROM reports_aggregates a, unnest(a.tags) t WHERE a.tenant_id = ? AND a.grain = 'day'".$rows->text, [$tenant, ...$rows->bindings]],
+            'channel', 'language', 'priority' => ["SELECT DISTINCT a.{$dimension} AS id, a.{$dimension} AS label FROM reports_aggregates a WHERE a.tenant_id = ? AND a.grain = 'day' AND a.{$dimension} IS NOT NULL".$rows->text, [$tenant, ...$rows->bindings]],
+            default => ["SELECT DISTINCT a.dims->>'{$this->plain($dimension)}' AS id, a.dims->>'{$this->plain($dimension)}' AS label FROM reports_aggregates a WHERE a.tenant_id = ? AND a.grain = 'day' AND jsonb_exists(a.dims, '{$this->plain($dimension)}')".$rows->text, [$tenant, ...$rows->bindings]],
         };
-        if ($dimension === 'agent' && ! $viewer->seesPeople) {
-            return [];
-        }
-        $where = '';
-        if (in_array($dimension, ['department', 'queue'], true) && in_array($viewer->scope, ['Dept', 'Team'], true)) {
-            $where = ' WHERE '.($dimension === 'queue' ? 'q.department_id' : 'q.id::uuid').' = ANY(?::uuid[])';
-            $bindings[] = Cast::toPgArray($viewer->departmentIds);
-        }
+        $rule = PanelSpec::named($dimension) ? $this->inPart($dimension, $viewer) : null;
+        $where = $rule === null ? '' : ' WHERE '.$rule->text;
+        array_push($bindings, ...($rule->bindings ?? []));
         if ($search !== null && $search !== '') {
             $where .= ($where === '' ? ' WHERE ' : ' AND ').'q.label ILIKE ?';
             $bindings[] = '%'.addcslashes($search, '%_\\').'%';
         }
         $out = [];
+        if (($search === null || $search === '') && $this->someWithout($dimension, $rows)) {
+            $out[] = ['id' => ReportFilters::NONE, 'label' => $this->none($dimension)['label']]; // "no queue", "nobody": first, and only where there is something of it
+        }
         /** @var object{id: ?string, label: ?string} $row */
         foreach (DB::select("SELECT q.* FROM ({$sql}) q{$where} ORDER BY q.label, q.id LIMIT 200", $bindings) as $row) {
             if ($row->id !== null) {
-                $out[] = ['id' => $row->id, 'label' => $this->word($dimension, $row->id) ?? $row->label ?? $row->id];
+                $out[] = ['id' => $row->id, 'label' => $this->word($dimension, $row->id) ?? ($row->label === null ? $row->id : $this->inWords($dimension, $row->label))];
             }
         }
 
         return $out;
+    }
+
+    /** Is there anything in this viewer's part of the numbers that could have a value of this dimension and has none? */
+    private function someWithout(string $dimension, Sql $scope): bool
+    {
+        $column = Dimensions::COLUMNS[$dimension] ?? null;
+        $sql = (new Sql)->add('SELECT 1 AS yes FROM reports_aggregates a WHERE a.tenant_id = ?', $this->context->tenantId())->add(" AND a.grain = 'day'");
+        if ($column === null) {
+            $sql->add(' AND jsonb_exists(a.dims, ?)', $dimension);
+        }
+        $sql->append(MetricQuery::matches($dimension, [ReportFilters::NONE]))->append($scope)->add(' LIMIT 1');
+
+        return DB::selectOne($sql->text, $sql->bindings) !== null;
+    }
+
+    /**
+     * The condition "q.id is of this viewer's part of the company", or null when that is all of it.
+     *
+     * Department and queue: those of the scope. Everything: what stands in the stored numbers the viewer's own rows are
+     * read from, by the same condition (MetricQuery::scope).
+     */
+    private function inPart(string $dimension, ReportViewer $viewer): ?Sql
+    {
+        $tenant = $this->context->tenantId();
+        $noRg = $dimension === 'queue' && ! $viewer->seesRg ? new Sql('q.id NOT IN (SELECT r.id::text FROM queues r WHERE r.tenant_id = ? AND r.is_rg)', [$tenant]) : null;
+        if ($viewer->seesAll()) {
+            return $noRg;
+        }
+        $column = Dimensions::COLUMNS[$dimension] ?? null;
+        $sql = new Sql('(');
+        if ($viewer->scope === 'Team' && $dimension === 'team') {
+            return new Sql('q.id = ANY(?::text[])', [Cast::toPgArray($viewer->teamIds)]);
+        }
+        if ($column === 'team_ids') {
+            $sql->add('q.id IN (SELECT t.item::text FROM reports_aggregates a CROSS JOIN LATERAL unnest(a.team_ids) t(item)');
+        } elseif ($column !== null) {
+            $sql->add("q.id IN (SELECT a.{$column}::text FROM reports_aggregates a");
+        } else {
+            $sql->add('q.id IN (SELECT a.dims->>? FROM reports_aggregates a', $dimension);
+        }
+        $sql->add(" WHERE a.tenant_id = ? AND a.grain = 'day'", $tenant)->append(MetricQuery::scope($viewer))->add(')');
+        if ($viewer->within === null && in_array($viewer->scope, ['Dept', 'Team'], true)) {
+            $mine = Cast::toPgArray($viewer->departmentIds);
+            if ($dimension === 'department') {
+                $sql->add(' OR q.id = ANY(?::text[])', $mine);
+            } elseif ($dimension === 'queue') {
+                $sql->add(' OR q.id IN (SELECT m.id::text FROM queues m WHERE m.tenant_id = ? AND m.department_id = ANY(?::uuid[]))', $tenant, $mine);
+            }
+        }
+        $sql->add(')');
+
+        return $noRg === null ? $sql : $sql->add(' AND ')->append($noRg);
     }
 
     /**
@@ -131,10 +217,18 @@ final class Names
         }
         /** @var object{id: string, label: ?string, gone: bool} $row */
         foreach ($rows as $row) {
-            $out[$row->id] = ['label' => $row->label === null || $row->label === '' ? $row->id : $row->label, 'deleted' => $row->gone];
+            $out[$row->id] = ['label' => $row->label === null || $row->label === '' ? $row->id : $this->inWords($dimension, $row->label), 'deleted' => $row->gone];
         }
 
         return $out;
+    }
+
+    /** One SMS template exists once per language: "Announcement · am" is for machines, "Announcement · Amharic" for people. */
+    private function inWords(string $dimension, string $label): string
+    {
+        $cut = $dimension === 'template' ? strrpos($label, ' · ') : false;
+
+        return $cut === false ? $label : substr($label, 0, $cut).' · '.($this->word('language', substr($label, $cut + 4)) ?? substr($label, $cut + 4));
     }
 
     /** The word for a fixed value: a stage, a reason, a channel … */
@@ -146,10 +240,30 @@ final class Names
             return is_string($name) && $name !== 'ref.'.$dimension.'.'.$value ? $name : null;
         }
         if ($dimension === 'opened') {
-            return $value; // a day; the screen writes it the reader's way
+            return str_replace('..', ' – ', $value); // a day; the screen writes it the reader's way
+        }
+        if ($dimension === 'permission') {
+            $name = __('perm.'.$value); // as the roles page says it
+
+            return is_string($name) && $name !== 'perm.'.$value ? $name : $value;
+        }
+        if ($dimension === 'weekday') {
+            return $this->text('weekday.'.$value);
+        }
+        if ($dimension === 'hour') {
+            return sprintf('%02d:00–%02d:00', (int) $value, (int) $value + 1);
+        }
+        if ($dimension === 'moment') {
+            return str_replace('T', ' ', substr($value, 0, 16));
         }
 
         return $this->text($dimension.'.'.str_replace([':', '.'], '_', $value));
+    }
+
+    /** @return array{label: string, deleted: bool} */
+    private function none(string $dimension): array
+    {
+        return ['label' => $this->text('none.'.$dimension) ?? $this->text('none.other') ?? '—', 'deleted' => false];
     }
 
     private function text(string $key): ?string

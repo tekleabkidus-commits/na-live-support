@@ -112,10 +112,11 @@ final class ScheduleList
             $target = $row->target();
             $title = $this->words->target($target);
             $read = $row->ask($now, $zone);
-            $chips = $this->words->filters($read->filters, $row->viewer, $language);
+            $eyes = ReportViewer::of($reader); // the file is the owner's, this screen is the reader's: no name they may not see (BR-04)
+            $chips = $this->words->filters($read->filters, $eyes, $language);
             $chosen = [];
             foreach ($read->filters->chosen as $dimension => $values) {
-                foreach ($this->names->of($dimension, $values, $row->viewer, $language) as $id => $name) {
+                foreach ($this->names->chosen($dimension, $values, $eyes, $language) as $id => $name) {
                     $chosen[] = ['dimension' => $dimension, 'id' => (string) $id, 'label' => $name['label']];
                 }
             }

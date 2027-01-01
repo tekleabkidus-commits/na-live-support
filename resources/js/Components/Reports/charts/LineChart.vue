@@ -46,7 +46,17 @@ const split = computed(() => plots.value.length > 1);
                 @drill="$emit('drill', $event)"
                 @clock="$emit('clock', $event)"
             />
+            <!-- an axis without a line would look like a line at zero (B5-F10) -->
+            <p
+                v-if="
+                    split && !plot.series.some((one) => one.values.some((value) => value !== null))
+                "
+                class="nothing"
+            >
+                {{ copy.empty_title }}
+            </p>
             <LinePlot
+                v-else
                 :heads="plot.heads"
                 :series="plot.series"
                 :buckets="panel.buckets ?? []"
@@ -68,6 +78,15 @@ const split = computed(() => plots.value.length > 1);
 </template>
 
 <style scoped>
+.nothing {
+    display: grid;
+    place-items: center;
+    min-height: 96px;
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ds-text-secondary);
+}
 .is-split {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));

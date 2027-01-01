@@ -62,7 +62,7 @@ final class AiDecisionFacts implements FactSource
         $of = $life?->dims($us);
         $dims = [
             'departmentId' => $of['departmentId'] ?? null, 'queueId' => $of['queueId'] ?? null, 'channel' => $row->channel, 'language' => $row->language,
-            'priority' => $of['priority'] ?? null, 'tags' => $of['tags'] ?? [], 'rg' => $row->rg, 'ticketId' => $row->ticket_id, 'conversationId' => $row->conversation_id,
+            'priority' => $of['priority'] ?? null, 'tags' => $of['tags'] ?? [], 'rg' => $row->rg || $life?->rg === true, 'ticketId' => $row->ticket_id, 'conversationId' => $row->conversation_id,
             'refType' => $row->conversation_id === null ? 'ai_decision' : 'conversation', 'refId' => $row->conversation_id ?? $sourceId,
         ];
         $own = ['endpoint' => $row->endpoint_ref];

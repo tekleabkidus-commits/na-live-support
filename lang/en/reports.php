@@ -111,7 +111,7 @@ return [
             'counts' => 'Every ticket that was neither resolved, closed nor spam at that moment, with a person or without one.',
         ],
         'tickets_backlog_age' => [
-            'label' => 'Age of the backlog',
+            'label' => 'Backlog by age',
             'formula' => 'The open tickets at the end of the period, by the day they were created.',
             'counts' => 'The same tickets as the backlog, sorted into age groups.',
         ],
@@ -610,14 +610,14 @@ return [
 
         // ── Platform ────────────────────────────────────────────────────────
         'signin_failure_rate' => [
-            'label' => 'Failed sign-ins',
+            'label' => 'Failed sign-ins, share',
             'formula' => 'Of all attempts to sign in, the share that failed: failed ÷ (failed + succeeded).',
             'counts' => 'Attempts of staff.',
             'of' => 'Failed',
             'per' => 'Succeeded',
         ],
         'signin_failures' => [
-            'label' => 'Failed sign-ins by reason',
+            'label' => 'Failed sign-ins',
             'formula' => 'Attempts to sign in that failed.',
             'counts' => 'Attempts of staff, by reason.',
         ],
@@ -663,12 +663,12 @@ return [
         ],
 
         // ── Now ─────────────────────────────────────────────────────────────
-        'live_waiting' => ['label' => 'Waiting now', 'formula' => 'Tickets that wait in a queue without a person at this moment.', 'counts' => 'The live counters of the queues.'],
-        'live_oldest_wait' => ['label' => 'Longest wait now', 'formula' => 'How long the ticket at the front has been waiting.', 'counts' => 'The live counters of the queues.'],
-        'live_active_chats' => ['label' => 'Active chats now', 'formula' => 'Open tickets that a person works on at this moment.', 'counts' => 'The live counters of the people.'],
-        'live_agents_online' => ['label' => 'People online now', 'formula' => 'People who are signed in and take work at this moment.', 'counts' => 'People who are away are shown on their own.'],
-        'live_sla_at_risk' => ['label' => 'SLA at risk now', 'formula' => 'Promises that will be broken soon if nobody answers.', 'counts' => 'Promises that have reached their warning time.'],
-        'live_breaches_today' => ['label' => 'Broken today', 'formula' => 'SLA promises that were broken since midnight.', 'counts' => 'In the time zone of your organisation.'],
+        'live_waiting' => ['label' => 'Waiting', 'formula' => 'Tickets that wait in a queue without a person at this moment.', 'counts' => 'The live counters of the queues.'],
+        'live_oldest_wait' => ['label' => 'Oldest wait', 'formula' => 'How long the ticket at the front has been waiting.', 'counts' => 'The live counters of the queues.'],
+        'live_active_chats' => ['label' => 'Active chats', 'formula' => 'Open tickets that a person works on at this moment.', 'counts' => 'The live counters of the people.'],
+        'live_agents_online' => ['label' => 'Agents online', 'formula' => 'People who are signed in and take work at this moment.', 'counts' => 'People who are away are shown on their own.'],
+        'live_sla_at_risk' => ['label' => 'SLA at risk', 'formula' => 'Promises that will be broken soon if nobody answers.', 'counts' => 'Promises that have reached their warning time.'],
+        'live_breaches_today' => ['label' => 'Breaches today', 'formula' => 'SLA promises that were broken since midnight.', 'counts' => 'In the time zone of your organisation.'],
         'live_alerts' => ['label' => 'Alerts now', 'formula' => 'Alerts that nobody has dealt with yet.', 'counts' => 'Alerts of the live floor.'],
     ],
 
@@ -717,6 +717,7 @@ return [
         'too_many_metrics' => 'This kind of panel cannot show so many numbers.',
         'dimension_missing' => 'Choose what this panel is broken down by.',
         'too_many_dimensions' => 'This kind of panel cannot be broken down in so many ways.',
+        'metric_broken' => 'The number “:metric” cannot be calculated right now.',
         'metric_unknown' => 'The number “:metric” is not in the dictionary any more.',
         'metric_deprecated' => '“:metric” was replaced. Use “:needs” instead.',
         'live_in_history' => '“:metric” is a live number. It cannot stand in a report about the past.',
@@ -756,10 +757,13 @@ return [
         'kind' => 'kind', 'by' => 'who', 'article' => 'article', 'surface' => 'place', 'provider' => 'provider', 'macro' => 'macro', 'rule' => 'rule',
         'opened' => 'age', 'band' => 'promised wait', 'event' => 'occasion', 'permission' => 'right', 'status' => 'state', 'task' => 'task',
         'ended' => 'how it ended', 'how' => 'how it was used', 'line' => 'kind of line', 'currency' => 'currency',
+        'weekday' => 'weekday', 'hour' => 'hour', 'moment' => 'hour',
     ],
 
     'value' => [
         'hidden_agent' => 'A person',
+        'hidden_value' => 'Outside what you can see',
+        'weekday' => [1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday', 7 => 'Sunday'],
         'none' => [
             'department' => 'No department', 'queue' => 'No queue', 'team' => 'No team', 'agent' => 'Nobody', 'channel' => 'No channel',
             'language' => 'Language not known', 'priority' => 'No priority', 'tag' => 'No tag', 'intent' => 'Topic not known', 'country' => 'Country not known',
@@ -790,7 +794,7 @@ return [
         'ended' => ['resolved' => 'Solved by the AI', 'handoff' => 'Handed over', 'silent' => 'Customer went quiet'],
         'how' => ['view' => 'Opened by the customer', 'citation' => 'Given by the AI'],
         'line' => ['account' => 'Business account', 'bot' => 'Bot'],
-        'band' => ['short' => 'Short', 'medium' => 'Medium', 'long' => 'Long', 'unknown' => 'No time shown'],
+        'band' => ['short' => 'We said “~5 min”', 'medium' => 'We said “~20 min”', 'long' => 'We said “over an hour”', 'unknown' => 'No time shown'],
         'surface' => ['chatbot' => 'Chatbot', 'copilot' => 'Help for agents', 'supervisor' => 'Supervisor', 'widget' => 'Widget', 'telegram' => 'Telegram', 'staff' => 'Staff'],
         'status' => ['healthy' => 'Working', 'degraded' => 'Slow or unstable', 'down' => 'Down'],
         'intent' => [

@@ -30,7 +30,7 @@ final class PdfWriter
             $sections[] = ['title' => $section->title, 'note' => $section->note] + $drawn;
         }
 
-        $html = view('reports.export', ['content' => $content, 'words' => $words, 'sections' => $sections, 'stamp' => $this->stamp($content, $words), 'fonts' => resource_path('fonts')])->render();
+        $html = view('reports.export', ['content' => $content, 'words' => $words, 'sections' => $this->together($sections), 'stamp' => $this->stamp($content, $words), 'fonts' => resource_path('fonts')])->render();
         $cache = storage_path('framework/cache/report-fonts');
         if (! is_dir($cache) && ! @mkdir($cache, 0775, true) && ! is_dir($cache)) {
             throw new RuntimeException('no place for the measured fonts');
@@ -61,6 +61,49 @@ final class PdfWriter
         }
 
         return $rows;
+    }
+
+    /**
+     * The single numbers of a dashboard stand beside each other on the screen, and so they do on paper: neighbours become one
+     * row of cards, each under the name its widget has.
+     *
+     * @param  list<array{title: string, note: ?string, kind: string, wide: bool, count: int, data: array<string, mixed>}>  $sections
+     * @return list<array{title: ?string, note: ?string, kind: string, wide: bool, count: int, data: array<string, mixed>}>
+     */
+    private function together(array $sections): array
+    {
+        $out = [];
+        /** @var list<array<string, mixed>> $row */
+        $row = [];
+        foreach ([...$sections, null] as $section) {
+            $card = $section === null || $section['kind'] !== 'cards' ? null : $this->alone($section['data']);
+            if ($section !== null && $card !== null) {
+                $row[] = ['label' => $section['title'], 'note' => $section['note'] ?? $card['note'] ?? null] + $card;
+
+                continue;
+            }
+            if (count($row) > 0) {
+                $out[] = ['title' => null, 'note' => null, 'kind' => 'cards', 'wide' => false, 'count' => count($row), 'data' => ['rows' => array_chunk($row, 4)]];
+                $row = [];
+            }
+            if ($section !== null) {
+                $out[] = $section;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>|null the card, when there is exactly one
+     */
+    private function alone(array $data): ?array
+    {
+        $rows = is_array($data['rows'] ?? null) ? array_values($data['rows']) : [];
+        $first = is_array($rows[0] ?? null) ? array_values($rows[0]) : [];
+
+        return count($rows) === 1 && count($first) === 1 ? Cast::map($first[0]) : null;
     }
 
     /** @return list<string> the lines under the title (B5-I02) */
@@ -105,10 +148,34 @@ final class PdfWriter
         $cards = [];
         foreach ($this->list($panel, 'metrics') as $head) {
             $key = Cast::str($head['key'] ?? null) ?? '';
-            $cards[$key] ??= ['label' => $this->label($head), 'value' => $this->number($head, $head['total'] ?? null, $language), 'delta' => $this->delta($head['delta'] ?? null, $words)];
+            $cards[$key] ??= ['label' => $this->label($head), 'value' => $this->number($head, $head['total'] ?? null, $language), 'delta' => $this->delta($head['delta'] ?? null, $words), 'note' => $this->band($panel, $head)];
         }
 
         return ['kind' => 'cards', 'wide' => false, 'count' => 1, 'data' => ['rows' => array_chunk(array_values($cards), 4)]];
+    }
+
+    /**
+     * The words of the target band in which the number lies (B5-H05): on paper there is no colour to say it.
+     *
+     * @param  array<string, mixed>  $panel
+     * @param  array<string, mixed>  $head
+     */
+    private function band(array $panel, array $head): ?string
+    {
+        $options = Cast::map(is_object($panel['options'] ?? null) ? (array) $panel['options'] : ($panel['options'] ?? null));
+        $value = Cast::number(Cast::map($head['total'] ?? null)['value'] ?? null);
+        $bands = $this->list($options, 'targets');
+        if ($value === null) {
+            return null;
+        }
+        usort($bands, static fn (array $a, array $b): int => (Cast::number($a['upto'] ?? null) ?? INF) <=> (Cast::number($b['upto'] ?? null) ?? INF));
+        foreach ($bands as $band) {
+            if ($value <= (Cast::number($band['upto'] ?? null) ?? INF)) {
+                return Cast::str($band['text'] ?? null);
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -251,7 +318,7 @@ final class PdfWriter
             $rows[] = ['label' => $words->say('file.total'), 'total' => true, 'cells' => array_map(fn (array $head): array => ['text' => $this->number($head, $head['total'] ?? null, $language), 'delta' => $this->delta($head['delta'] ?? null, $words)], $heads)];
         }
 
-        return ['kind' => 'table', 'wide' => count($heads) > 6, 'count' => max(0, count($rows) - 1), 'data' => ['heads' => [implode(' · ', array_map($words->dimension(...), $by)), ...array_map($this->label(...), $heads)], 'rows' => $rows]];
+        return ['kind' => 'table', 'wide' => count($heads) > 6, 'count' => max(0, count($rows) - 1), 'data' => ['heads' => [implode(' · ', array_map($words->heading(...), $by)), ...array_map($this->label(...), $heads)], 'rows' => $rows]];
     }
 
     /**

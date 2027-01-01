@@ -129,7 +129,7 @@ final class FloorView
      * @param  array<string, string>  $departments
      * @return list<array<string, mixed>>
      */
-    private function queues(array $picture, FloorScope $scope, array $departments): array
+    public function queues(array $picture, FloorScope $scope, array $departments = []): array
     {
         $names = array_column($picture['agents'], 'name', 'id');
         $out = [];

@@ -14,8 +14,6 @@ use App\Support\Rbac\CapabilityMapProvider;
  */
 final class ExportRights
 {
-    private const ORDER = ['None' => 0, 'Own' => 1, 'Team' => 2, 'Dept' => 3, 'All' => 4];
-
     public function __construct(private readonly CapabilityMapProvider $maps, private readonly ExportPanels $panels) {}
 
     /** @throws ExportRefused */
@@ -28,8 +26,8 @@ final class ExportRights
             throw new ExportRefused(ExportRefused::NO_EXPORT);
         }
         $now = ReportViewer::of($user);
-        $both = self::intersect($frozen, $now);
-        if ($both->scope === 'None') {
+        $both = $frozen->and($now);
+        if ($both->reachesNothing()) {
             throw new ExportRefused(ExportRefused::NO_VIEW);
         }
         if (! self::opens($target, $both)) {
@@ -63,21 +61,9 @@ final class ExportRights
         return $this->maps->verdictFor($user, 'reports.schedule')->allowed;
     }
 
-    /** The narrower of the two in every respect. */
-    public static function intersect(ReportViewer $a, ReportViewer $b): ReportViewer
-    {
-        [$low, $high] = self::ORDER[$a->scope] <= self::ORDER[$b->scope] ? [$a, $b] : [$b, $a];
-        $bounded = in_array($low->scope, ['Team', 'Dept'], true);
-        $departments = $bounded && $high->scope !== 'All' ? array_values(array_intersect($low->departmentIds, $high->departmentIds)) : $low->departmentIds;
-        $teams = $low->scope === 'Team' && $high->scope === 'Team' ? array_values(array_intersect($low->teamIds, $high->teamIds)) : $low->teamIds;
-        $nothing = ($low->scope === 'Dept' && $departments === []) || ($low->scope === 'Team' && $teams === []) || $a->userId !== $b->userId;
-
-        return new ReportViewer($a->userId, $nothing ? 'None' : $low->scope, $departments, $teams, $a->seesPeople && $b->seesPeople, $a->seesRg && $b->seesRg);
-    }
-
     /** Whether somebody may still see everything that was frozen for them: a standing order stops where this is false (FR-17). */
     public static function covers(ReportViewer $now, ReportViewer $frozen): bool
     {
-        return self::intersect($frozen, $now)->toArray() === $frozen->toArray();
+        return $frozen->and($now)->toArray() === $frozen->toArray();
     }
 }

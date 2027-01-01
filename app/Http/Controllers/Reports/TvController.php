@@ -8,12 +8,12 @@ use App\Domain\Foundation\Tenancy\TenantState;
 use App\Domain\Reports\Dashboards\BoardPanels;
 use App\Domain\Reports\Dashboards\BoardReader;
 use App\Domain\Reports\Dashboards\BoardRefused;
-use App\Domain\Reports\Dashboards\BoardStarters;
 use App\Domain\Reports\Dashboards\BoardWidget;
 use App\Domain\Reports\Dashboards\TvConfig;
 use App\Domain\Reports\Dashboards\TvScreen;
 use App\Domain\Reports\Dashboards\TvScreens;
 use App\Domain\Reports\Dashboards\TvToken;
+use App\Domain\Reports\Dashboards\WallFloor;
 use App\Domain\Reports\Query\ReportAsk;
 use App\Domain\Reports\Store\ReportClock;
 use App\Domain\Reports\Support\Cast;
@@ -41,7 +41,7 @@ final class TvController extends Controller
 {
     use RunsWithinTenant;
 
-    public function __construct(private readonly TvScreens $screens, private readonly BoardPanels $panels) {}
+    public function __construct(private readonly TvScreens $screens, private readonly BoardPanels $panels, private readonly WallFloor $floor) {}
 
     public function wall(Request $request, string $token): Response
     {
@@ -69,7 +69,7 @@ final class TvController extends Controller
             $at = Cast::int($request->query('page'));
             $widgets = $pages[$at]['widgets'] ?? $pages[0]['widgets'] ?? [];
 
-            return $this->unkept(response()->json(['state' => 'on', 'page' => isset($pages[$at]) ? $at : 0, 'wall' => $this->describe($screen), 'panels' => (object) $this->panels->read($widgets, $this->ask($screen), $screen->viewer, app()->getLocale())]));
+            return $this->unkept(response()->json(['state' => 'on', 'page' => isset($pages[$at]) ? $at : 0, 'wall' => $this->describe($screen), 'panels' => (object) $this->read($widgets, $screen)]));
         });
     }
 
@@ -168,7 +168,22 @@ final class TvController extends Controller
     /** @return list<array{name: string, widgets: list<BoardWidget>}> */
     private function pages(TvScreen $screen): array
     {
-        return $this->config($screen)->turn($screen->board->widgets ?? BoardStarters::get('live_floor')['widgets'] ?? [], $this->name($screen));
+        $name = $this->name($screen);
+
+        // the live floor is one page, made for this height; a board is cut into pages or has its own
+        return $screen->board === null ? [['name' => $name, 'widgets' => WallFloor::widgets()]] : $this->config($screen)->turn($screen->board->widgets, $name);
+    }
+
+    /**
+     * @param  list<BoardWidget>  $widgets
+     * @return array<string, array<string, mixed>>
+     */
+    private function read(array $widgets, TvScreen $screen): array
+    {
+        $own = $screen->board === null ? $this->floor->read($widgets, $screen->viewer) : [];
+        $rest = array_values(array_filter($widgets, static fn (BoardWidget $widget): bool => ! isset($own[$widget->id])));
+
+        return $own + $this->panels->read($rest, $this->ask($screen), $screen->viewer, app()->getLocale(), wall: true);
     }
 
     private function config(TvScreen $screen): TvConfig

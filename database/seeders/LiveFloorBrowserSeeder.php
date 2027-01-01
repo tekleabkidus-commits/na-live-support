@@ -22,7 +22,8 @@ use Illuminate\Support\Facades\DB;
  * Doc 15, the browser proof of the live floor (reports-live.spec.ts): the scene that LiveFloorTest counts by hand, a
  * supervisor who may do everything, and a leader of one department without the right to people's figures.
  *
- * The scene is written once. Every further run signs the two agents in again, because presence ends after 90 seconds
+ * The scene is written once and is about now: the run that finds it older than twenty-five minutes puts the company aside
+ * and writes a new one, because an hour later its missed target would have left the feed. Every further run signs the two agents in again, because presence ends after 90 seconds
  * without a browser, and nobody has a browser open for them, and puts back the tickets that the tests moved. Refuses to run outside local/testing/ci (the base seeder).
  */
 final class LiveFloorBrowserSeeder extends Seeder
@@ -37,6 +38,9 @@ final class LiveFloorBrowserSeeder extends Seeder
     {
         $accounts = new BrowserFixtureSeeder;
         $boss = $accounts->authorizedScenarioAgent(self::TENANT, self::BOSS);
+        if ($this->putAsideWhenOld($boss->tenantId())) {
+            $boss = $accounts->authorizedScenarioAgent(self::TENANT, self::BOSS);
+        }
         $leader = $accounts->authorizedScenarioAgent(self::TENANT, self::LEADER);
         $tenant = $boss->tenantId();
         $people = [];
@@ -73,5 +77,21 @@ final class LiveFloorBrowserSeeder extends Seeder
         FloorPoke::changed();
         app(RlsSession::class)->clear();
         app(TenantContext::class)->clear();
+    }
+
+    private function putAsideWhenOld(string $tenant): bool
+    {
+        $platform = DB::connection('pgsql_platform');
+        // 1004 is ticket D, which waited three minutes when the scene was written
+        if (! $platform->table('tickets')->where('tenant_id', $tenant)->where('number', 1004)->whereRaw("created_at < clock_timestamp() - interval '28 minutes'")->exists()) {
+            return false;
+        }
+        $aside = substr(str_replace('-', '', $tenant), -8);
+        $platform->transaction(static function () use ($platform, $tenant, $aside): void {
+            $platform->update("UPDATE users SET email = ? || '-' || email WHERE tenant_id = ?", [$aside, $tenant]);
+            $platform->table('tenants')->where('id', $tenant)->update(['name' => self::TENANT.' '.$aside, 'slug' => 'live-aside-'.$aside]);
+        });
+
+        return true;
     }
 }

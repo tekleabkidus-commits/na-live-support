@@ -25,7 +25,7 @@ const props = defineProps<{
     version: number;
     mine: boolean;
     walls: Wall[];
-    choices: { rotation: number[]; refresh: number[]; life: number[]; pages: number };
+    choices: { rotation: number[]; refresh: number[]; life: number[]; pages: number; rows: number };
     ask: Ask;
     charts: ChartCopy;
     timezone: string;
@@ -48,14 +48,13 @@ const draft = ref<TvSettings>(JSON.parse(JSON.stringify(props.tv)) as TvSettings
 const changed = computed(() => JSON.stringify(draft.value) !== JSON.stringify(props.tv));
 const ordered = computed(() => reading(props.widgets));
 
-/** The same cut as the server's (TvConfig::cut): as many rows to a page as a wall can hold. */
-const PAGE_ROWS = 12;
+/** The same cut as the server's (TvConfig::cut): as many rows to a page as can be read from four metres. */
 const automatic = computed<TvPage[]>(() => {
     const pages: TvPage[] = [];
     let top = 0;
     for (const widget of ordered.value) {
         const last = pages[pages.length - 1];
-        if (!last || widget.y + widget.h - top > PAGE_ROWS) {
+        if (!last || widget.y + widget.h - top > props.choices.rows) {
             pages.push({ name: props.name, widgets: [widget.id] });
             top = widget.y;
         } else last.widgets.push(widget.id);

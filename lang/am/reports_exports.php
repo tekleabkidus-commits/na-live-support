@@ -38,6 +38,7 @@ return [
         'hour' => 'ሰዓት',
         'unit' => ['seconds' => 'ሰከንድ', 'points' => 'ነጥብ'],
         'empty' => 'በዚህ ጊዜ ውስጥ ምንም የለም።',
+        'gone_filter' => 'ይህ ክፍል በተሰረዘው :names ያጣራል። በምትኩ ሁሉንም አይቆጥርም።',
         'more' => 'ተጨማሪ :count እንደ ገጹ ሁሉ እዚህ አልታዩም።',
         'no_filters' => 'ማጣሪያ የለም',
         'business_hours' => 'የሥራ ሰዓት',
@@ -87,6 +88,7 @@ return [
     'step' => [
         'waiting' => 'ተራውን እየጠበቀ ነው', 'again' => 'አልሠራም፤ እንደገና እየተሞከረ ነው', 'reading' => 'ቁጥሮቹ እየተነበቡ ነው', 'writing' => 'ፋይሉ እየተጻፈ ነው', 'storing' => 'ሊያልቅ ነው',
         'left' => 'ወደ :seconds ሰከንድ ይቀራል',
+        'left_minutes' => 'ወደ :minutes ደቂቃ ይቀራል',
     ],
     'refused' => [
         'person_off' => 'ይህን ፋይል የጠየቀው መለያ ተዘግቷል።',
@@ -226,6 +228,7 @@ return [
         'name' => 'ስም',
         'name_hint' => 'ሳምንታዊ የክፍያዎች SLA',
         'send' => 'የሚላከው',
+        'send_choose' => 'ሪፖርት ይምረጡ…',
         'reports' => 'ሪፖርቶች',
         'dashboards' => 'ዳሽቦርዶች',
         'range' => 'በሪፖርቱ ውስጥ ያለው ጊዜ',

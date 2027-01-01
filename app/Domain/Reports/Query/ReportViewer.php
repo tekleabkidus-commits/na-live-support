@@ -18,10 +18,13 @@ use App\Support\Rbac\Scopes\MembershipSource;
  */
 final readonly class ReportViewer
 {
+    private const ORDER = ['None' => 0, 'Own' => 1, 'Team' => 2, 'Dept' => 3, 'All' => 4];
+
     /**
      * @param  'Own'|'Team'|'Dept'|'All'|'None'  $scope
      * @param  list<string>  $departmentIds
      * @param  list<string>  $teamIds
+     * @param  self|null  $within  a second limit of another kind that must hold as well: a team's work, but only in one department
      */
     public function __construct(
         public string $userId,
@@ -30,6 +33,7 @@ final readonly class ReportViewer
         public array $teamIds,
         public bool $seesPeople,
         public bool $seesRg,
+        public ?self $within = null,
     ) {}
 
     public static function of(User $user): self
@@ -42,19 +46,39 @@ final readonly class ReportViewer
 
     /**
      * FR-15's preview "as role X": that role's scope and rights, with the previewer's own departments and teams — and never
-     * a right the previewer does not have, so the preview gives nothing away.
+     * more than the previewer sees, so the preview gives nothing away.
      */
     public static function previewAs(Role $role, User $previewer): self
     {
-        $own = self::of($previewer);
         $keys = Cast::strings($role->permissions);
         $scope = in_array('reports.view', $keys, true) ? (Cast::str($role->scopes['reports'] ?? null) ?? 'None') : 'None';
-        $order = ['None' => 0, 'Own' => 1, 'Team' => 2, 'Dept' => 3, 'All' => 4];
-        if (($order[$scope] ?? 0) > $order[$own->scope]) {
-            $scope = $own->scope;
+
+        return self::with($previewer, $scope, in_array('reports.agents.individual', $keys, true), in_array('customers.rg_flag.view', $keys, true))->and(self::of($previewer));
+    }
+
+    /**
+     * What both may see, and nothing else. Two limits of one kind become their common part. Two of different kinds are both
+     * kept: a team's people also work in other departments, so "team" is not simply less than "department".
+     */
+    public function and(self $other): self
+    {
+        [$low, $high] = self::ORDER[$this->scope] <= self::ORDER[$other->scope] ? [$this, $other] : [$other, $this];
+        $people = $this->seesPeople && $other->seesPeople;
+        $rg = $this->seesRg && $other->seesRg;
+        $alike = $low->scope === $high->scope;
+        $departments = $alike ? array_values(array_intersect($low->departmentIds, $high->departmentIds)) : $low->departmentIds;
+        $teams = $alike ? array_values(array_intersect($low->teamIds, $high->teamIds)) : $low->teamIds;
+        $apart = $alike && (($low->scope === 'Dept' && $departments === []) || ($low->scope === 'Team' && $teams === [])) && ! $low->reachesNothing();
+        if ($apart || $low->scope === 'None' || $this->userId !== $other->userId) {
+            return new self($this->userId, 'None', [], [], $people, $rg);
+        }
+        $limits = array_filter([$low->within, $high->within, $alike || $high->scope === 'All' ? null : new self($high->userId, $high->scope, $high->departmentIds, $high->teamIds, $people, $rg)]);
+        $within = array_shift($limits);
+        foreach ($limits as $limit) {
+            $within = $within?->and($limit);
         }
 
-        return self::with($previewer, $scope, $own->seesPeople && in_array('reports.agents.individual', $keys, true), $own->seesRg && in_array('customers.rg_flag.view', $keys, true));
+        return $within?->scope === 'None' ? $within : new self($this->userId, $low->scope, $departments, $teams, $people, $rg, $within);
     }
 
     private static function with(User $user, string $scope, bool $people, bool $rg): self
@@ -69,10 +93,22 @@ final readonly class ReportViewer
         }, $scope === 'Team' ? $membership->teamIdsFor($user) : [], $people, $rg);
     }
 
+    /** No scope at all, or a department or team scope of somebody who is in none. */
+    public function reachesNothing(): bool
+    {
+        return $this->scope === 'None' || ($this->scope === 'Dept' && $this->departmentIds === []) || ($this->scope === 'Team' && $this->teamIds === []);
+    }
+
     /** The same person without people's figures: a wall screen never ranks anybody (US-05, FR-12). */
     public function withoutPeople(): self
     {
-        return new self($this->userId, $this->scope, $this->departmentIds, $this->teamIds, false, false);
+        return new self($this->userId, $this->scope, $this->departmentIds, $this->teamIds, false, false, $this->within);
+    }
+
+    /** The same person and part of the company, without the names: the file somebody may have after losing that right. */
+    public function unnamed(): self
+    {
+        return new self($this->userId, $this->scope, $this->departmentIds, $this->teamIds, false, $this->seesRg, $this->within);
     }
 
     public function seesAll(): bool
@@ -89,7 +125,8 @@ final readonly class ReportViewer
     /** @return array<string, mixed> */
     public function toArray(): array
     {
-        return ['user_id' => $this->userId, 'scope' => $this->scope, 'department_ids' => $this->departmentIds, 'team_ids' => $this->teamIds, 'people' => $this->seesPeople, 'rg' => $this->seesRg];
+        return ['user_id' => $this->userId, 'scope' => $this->scope, 'department_ids' => $this->departmentIds, 'team_ids' => $this->teamIds, 'people' => $this->seesPeople, 'rg' => $this->seesRg]
+            + ($this->within === null ? [] : ['within' => $this->within->toArray()]);
     }
 
     /** @param array<string, mixed> $kept */
@@ -104,6 +141,7 @@ final readonly class ReportViewer
             Cast::strings($kept['team_ids'] ?? []),
             ($kept['people'] ?? false) === true,
             ($kept['rg'] ?? false) === true,
+            isset($kept['within']) ? self::fromArray(Cast::map($kept['within'])) : null,
         );
     }
 }

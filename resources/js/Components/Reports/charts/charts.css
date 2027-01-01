@@ -107,9 +107,19 @@
 .rc-button:hover {
     background: var(--ds-row-hover);
 }
+/* Under a finger every place to press is 44 by 44; what is seen stays as small as it is drawn. */
 @media (pointer: coarse) {
+    .rc-open {
+        position: relative;
+    }
+    .rc-open::after {
+        content: '';
+        position: absolute;
+        inset: calc(50% - max(50%, 22px));
+    }
     .rc-button {
-        min-height: 40px;
+        min-width: 44px;
+        min-height: 44px;
         padding-inline: 14px;
         font-size: 12px;
     }

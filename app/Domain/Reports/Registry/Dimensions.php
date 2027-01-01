@@ -28,8 +28,14 @@ final class Dimensions
 
     public const NAMED = ['department', 'queue', 'team', 'agent'];
 
+    /**
+     * Cuts by the clock, for the list behind one cell of a heat map (weekday 1 = Monday, hour 0–23) or one point of an
+     * hourly line (`moment`, the instant the hour begins). No number can be filtered by them, only its list (BR-06).
+     */
+    public const CLOCK = ['weekday', 'hour', 'moment'];
+
     public static function known(string $name): bool
     {
-        return isset(self::COLUMNS[$name]) || isset(self::FAMILY[$name]);
+        return isset(self::COLUMNS[$name]) || isset(self::FAMILY[$name]) || in_array($name, self::CLOCK, true);
     }
 }

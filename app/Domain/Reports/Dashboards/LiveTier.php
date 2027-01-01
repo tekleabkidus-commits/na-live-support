@@ -34,15 +34,16 @@ final class LiveTier
 
     /**
      * @param  array<string, mixed>  $panel  PanelReader's answer with the state `live`: the words, no value yet
+     * @param  bool  $wall  it hangs on a wall: the feed says what happened without whom it happened to
      * @return array<string, mixed>
      */
-    public function fill(array $panel, PanelSpec $spec, ReportViewer $viewer, bool $inPerson): array
+    public function fill(array $panel, PanelSpec $spec, ReportViewer $viewer, bool $inPerson, bool $wall = false): array
     {
         if ($viewer->scope === 'None') {
             return ['state' => 'no_scope'] + array_diff_key($panel, ['metrics' => 1]);
         }
         try {
-            return $spec->type === 'activity_feed' ? $this->feed($panel, $spec, $viewer, $inPerson) : $this->numbers($panel, $spec, $viewer);
+            return $spec->type === 'activity_feed' ? $this->feed($panel, $spec, $viewer, $inPerson, $wall) : $this->numbers($panel, $spec, $viewer, $wall);
         } catch (MetricRefused) {
             return ['state' => 'no_scope'] + array_diff_key($panel, ['metrics' => 1]);
         } catch (Throwable $e) {
@@ -56,7 +57,7 @@ final class LiveTier
      * @param  array<string, mixed>  $panel
      * @return array<string, mixed>
      */
-    private function numbers(array $panel, PanelSpec $spec, ReportViewer $viewer): array
+    private function numbers(array $panel, PanelSpec $spec, ReportViewer $viewer, bool $wall): array
     {
         // The floor can be cut to one department. Any other filter would be ignored, so the widget says it cannot follow it.
         $departments = $spec->filters->chosen['department'] ?? [];
@@ -71,7 +72,7 @@ final class LiveTier
             $now = $this->numbers->value(Cast::str($head['key'] ?? null) ?? '', $viewer, $departments[0] ?? null);
             $read += $now['state'] === 'live' ? 1 : 0;
             $of = $now['more']['of'] ?? null;
-            $heads[] = $head + ['total' => ['value' => $now['value'], 'n' => $now['value'] === null ? 0 : 1, 'of' => is_int($of) ? $of : null, 'per' => null]];
+            $heads[] = $head + self::note($now, count($departments) === 1, $wall) + ['total' => ['value' => $now['value'], 'n' => $now['value'] === null ? 0 : 1, 'of' => is_int($of) ? $of : null, 'per' => null]];
             $panel['as_of'] = $now['as_of'];
             $panel['degraded'] = $now['degraded'];
         }
@@ -80,14 +81,56 @@ final class LiveTier
     }
 
     /**
+     * The line under a live number, in the words of the live floor's own tile, and whether it is an alarm. An empty queue has
+     * no oldest wait: that is good news and is said, not a number that is still missing. A wall has room for a few letters.
+     *
+     * @param  array{state: string, key: string, value: ?int, more: array<string, mixed>, ...}  $now
+     * @return array{note?: string, alarm?: 'warning'|'bad'}
+     */
+    private static function note(array $now, bool $oneDepartment, bool $wall): array
+    {
+        if ($now['state'] !== 'live') {
+            return [];
+        }
+        $more = $now['more'];
+        $value = $now['value'] ?? 0;
+        $short = $wall ? '_short' : '';
+
+        return match ($now['key']) {
+            'live.waiting' => ['note' => self::say($wall ? 'tile.waiting_sub_short' : ($oneDepartment ? 'tile.waiting_sub_one' : 'tile.waiting_sub'))],
+            'live.oldest_wait' => match (true) {
+                $now['value'] === null => ['note' => self::say('tile.nobody_waits')],
+                ($more['past_cap'] ?? false) === true => ['note' => self::say('tile.cap'.$short, ['minutes' => Cast::int($more['cap_minutes'] ?? null)]), 'alarm' => 'warning'],
+                default => ['note' => self::say('tile.cap_ok', ['minutes' => Cast::int($more['cap_minutes'] ?? null)])],
+            },
+            'live.active_chats' => ['note' => self::say('tile.active_sub')],
+            'live.agents_online' => ['note' => implode(' · ', array_filter([
+                Cast::int($more['away'] ?? null) > 0 ? self::say('tile.away', ['count' => Cast::int($more['away'] ?? null)]) : '',
+                Cast::int($more['lost'] ?? null) > 0 ? self::say('tile.lost'.$short, ['count' => Cast::int($more['lost'] ?? null)]) : '',
+            ])) ?: self::say('tile.all_there')],
+            'live.sla_at_risk' => $value === 0
+                ? ['note' => self::say('tile.no_risk')]
+                : ['note' => implode(', ', array_map(static fn (int|string $stage): string => self::say('stage.'.$stage), array_keys((array) ($more['stages'] ?? [])))), 'alarm' => 'warning'],
+            'live.breaches_today' => ['note' => self::say('tile.yesterday'.$short, ['count' => Cast::int($more['yesterday'] ?? null)])] + ($value > 0 ? ['alarm' => 'bad'] : []),
+            default => [],
+        };
+    }
+
+    /** @param array<string, int> $fill */
+    private static function say(string $key, array $fill = []): string
+    {
+        return (string) __('reports_live.'.$key, $fill);
+    }
+
+    /**
      * The alerts of the floor. Numbers and names of tickets and people are written for one reader only: the person who
-     * looks, with the right to the live floor. A wall, a preview as another role and everybody else read "a ticket in
-     * Payments" (SEC-05), which is what the feed says to somebody out of scope.
+     * looks, with the right to the live floor. A preview as another role and everybody else read "a ticket in Payments"
+     * (SEC-05), which is what the feed says to somebody out of scope. A wall reads which queue it was, and never who.
      *
      * @param  array<string, mixed>  $panel
      * @return array<string, mixed>
      */
-    private function feed(array $panel, PanelSpec $spec, ReportViewer $viewer, bool $inPerson): array
+    private function feed(array $panel, PanelSpec $spec, ReportViewer $viewer, bool $inPerson, bool $wall): array
     {
         $user = User::query()->findOrFail($viewer->userId);
         $own = $inPerson && $this->maps->mapFor($user)->allows('reports.supervisor.live');
@@ -96,9 +139,9 @@ final class LiveTier
             return ['state' => 'error', 'keys' => []] + $panel;
         }
         $departments = $spec->filters->chosen['department'] ?? [];
-        $scope = new FloorScope($own ? $viewer : new ReportViewer($viewer->userId, 'None', [], [], false, false), $picture, count($departments) === 1 ? $departments[0] : null);
+        $scope = new FloorScope($own || $wall ? $viewer : new ReportViewer($viewer->userId, 'None', [], [], false, false), $picture, count($departments) === 1 ? $departments[0] : null);
         $lines = [];
-        foreach ($this->feed->write($picture['alerts'], $picture, $scope, $user) as $line) {
+        foreach ($this->feed->write($picture['alerts'], $picture, $scope, $user, $wall) as $line) {
             $link = Cast::map($line['link'] ?? null);
             $href = $own ? Cast::str($link['href'] ?? null) : null;
             $tone = Cast::str($line['tone'] ?? null);

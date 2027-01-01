@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Domain\Reports\Registry;
 
 use Closure;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Doc 15 §4.1 — the one dictionary (BR-01). A family file adds entries; nothing else in the product may define a number.
@@ -21,6 +23,9 @@ final class MetricRegistry
 
     /** @var array<string, Metric> */
     private array $made = [];
+
+    /** @var array<string, true> those whose fault is in the log already */
+    private array $broken = [];
 
     public function has(string $key): bool
     {
@@ -50,6 +55,31 @@ final class MetricRegistry
     public function all(): array
     {
         return array_map($this->get(...), $this->keys());
+    }
+
+    /**
+     * The entry, or null when it is unknown or its class fails. For everything that only wants to name a number or walk past
+     * it: one broken class takes itself out and is named in the log, and the others stay (FS-05). `get()` and `all()` stay
+     * strict, so that the card of that number, and every gate, sees the fault.
+     */
+    public function find(string $key): ?Metric
+    {
+        try {
+            return $this->has($key) ? $this->get($key) : null;
+        } catch (Throwable $e) {
+            if (! isset($this->broken[$key])) {
+                $this->broken[$key] = true;
+                Log::error('reports: a number cannot be built', ['metric' => 'reports.metric_broken', 'keys' => [$key], 'exception' => $e::class, 'error' => $e->getMessage()]);
+            }
+
+            return null;
+        }
+    }
+
+    /** @return list<Metric> all that can be built */
+    public function working(): array
+    {
+        return array_values(array_filter(array_map($this->find(...), $this->keys())));
     }
 
     /** For a test or a later module: one more entry, never a second meaning for a key (FR-03). */

@@ -50,7 +50,7 @@ test('CSV: two header rows, and every number of the agent table is the number of
         [$page, $hana] = pageRow($scene, 'by_agent', 'ሃና ግርማ');
         $keys = array_column($page['metrics'], 'key');
         expect($table[0])->toBe(['agent', ...$keys]) // R-05: dictionary keys first
-            ->and($table[1][0])->toBe(__('reports.dimension.agent') === 'reports.dimension.agent' ? 'agent' : __('reports.dimension.agent'))
+            ->and($table[1][0])->toBe('Agent')
             ->and($table[1][1])->toBe($page['metrics'][0]['full_label']);
         $mine = array_values(array_filter($table, static fn (array $line): bool => $line[0] === 'ሃና ግርማ'))[0];
         foreach ($keys as $i => $key) {
@@ -201,3 +201,29 @@ test('the file is written in the language that was asked for', function (): void
         expect($scene->bytes($row))->toContain(trans('reports_exports.file.about', [], 'am'))->toContain('ሁሉም ክፍሎች')->not->toContain('About this file')->and(app()->getLocale())->toBe('en');
     });
 });
+
+test('a board on paper: single numbers stand beside each other, each says its target in words, and a deleted filter is named (B5-H05, B5-I02, EC-11)', function (string $format): void {
+    ExportScene::run(function (ExportScene $scene) use ($format): void {
+        [, $promotions] = $scene->world->department('Promotions', 4);
+        DB::connection('pgsql_platform')->table('queues')->where('id', $promotions)->update(['deleted_at' => $scene->world->at($scene->world->day(1))]);
+        $bands = ['targets' => [['upto' => 240, 'tone' => 'good', 'text' => 'on target'], ['upto' => null, 'tone' => 'bad', 'text' => 'target missed']]];
+        $id = (string) Str::uuid7();
+        DB::table('report_dashboards')->insert(['id' => $id, 'tenant_id' => $scene->tenant->identifier(), 'owner_id' => $scene->boss->identifier(), 'name' => 'Monthly board', 'widgets' => json_encode([
+            ['id' => 'a', 'x' => 0, 'y' => 0, 'w' => 3, 'h' => 2, 'spec' => ['type' => 'kpi_card', 'metrics' => ['tickets.frt_bh.median'], 'title' => 'First answer', 'options' => $bands]],
+            ['id' => 'b', 'x' => 3, 'y' => 0, 'w' => 3, 'h' => 2, 'spec' => ['type' => 'kpi_card', 'metrics' => ['tickets.created'], 'title' => 'New tickets']],
+            ['id' => 'c', 'x' => 6, 'y' => 0, 'w' => 3, 'h' => 2, 'spec' => ['type' => 'kpi_card', 'metrics' => ['tickets.created'], 'title' => 'Promotions only', 'filters' => ['queue' => [$promotions]]]],
+        ])]);
+        $row = $scene->make(['kind' => 'dashboard', 'key' => $id], $format);
+        expect($row->state)->toBe('done')->and($row->skipped)->toBe([]);
+        $gone = trans('reports_exports.file.gone_filter', ['names' => 'Promotions'], 'en');
+        $text = $format === 'csv' ? $scene->bytes($row) : $scene->pdf($row);
+        if ($text === null) {
+            return; // no reader on this machine
+        }
+        expect(preg_replace('/\s+/', ' ', $text))->toContain('New tickets')->toContain($format === 'csv' ? $gone : 'Promotions, which was deleted');
+        if ($format === 'pdf') {
+            expect($text)->toContain('on target')->not->toContain('target missed') // the median is 150 s
+                ->and($text)->toMatch('/First answer +New tickets +Promotions only/i'); // one line of the page: one row of cards
+        }
+    });
+})->with(['csv', 'pdf']);

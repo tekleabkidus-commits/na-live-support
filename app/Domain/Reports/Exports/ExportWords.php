@@ -75,9 +75,9 @@ final class ExportWords
     {
         $out = [];
         foreach ($filters->chosen as $dimension => $values) {
-            $names = $this->names->of($dimension, $values, $viewer, $language);
+            $names = $this->names->chosen($dimension, $values, $viewer, $language);
             $written = array_map(fn (string $value): string => $names[$value]['label'].($names[$value]['deleted'] ? ' '.$this->say('file.deleted') : ''), $values);
-            $out[] = ['dimension' => $dimension, 'label' => $this->dimension($dimension), 'values' => implode(', ', $written)];
+            $out[] = ['dimension' => $dimension, 'label' => $this->heading($dimension), 'values' => implode(', ', $written)];
         }
 
         return $out;
@@ -88,6 +88,14 @@ final class ExportWords
         $text = __('reports.dimension.'.$dimension);
 
         return is_string($text) && $text !== 'reports.dimension.'.$dimension ? $text : $dimension;
+    }
+
+    /** The same word where it begins: the head of a column, the front of a filter. */
+    public function heading(string $dimension): string
+    {
+        $text = $this->dimension($dimension);
+
+        return mb_strtoupper(mb_substr($text, 0, 1)).mb_substr($text, 1);
     }
 
     /** Whose eyes: "all departments, individual agent figures included" (SEC-03, B5-I09). */
@@ -141,7 +149,7 @@ final class ExportWords
     {
         return match ($target->kind) {
             'report' => $this->family($target->key),
-            'list' => $this->say('file.list_title', ['name' => $this->registry->has($target->key) ? $this->formula->fullLabel($this->registry->get($target->key)) : $target->key]),
+            'list' => $this->say('file.list_title', ['name' => ($metric = $this->registry->find($target->key)) === null ? $target->key : $this->formula->fullLabel($metric)]),
             default => Cast::str(DB::table('report_dashboards')->where('id', $target->key)->value('name')) ?? $this->say('file.dashboard'),
         };
     }

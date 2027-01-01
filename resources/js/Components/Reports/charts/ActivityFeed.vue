@@ -9,7 +9,7 @@ const GLYPHS = { good: '✓', warning: '◷', bad: '▲', neutral: '·' } as con
 </script>
 
 <template>
-    <p v-if="!entries.length" class="none">{{ copy.feed_empty }}</p>
+    <p v-if="!entries.length" class="none" :class="{ 'is-tv': tv }">{{ copy.feed_empty }}</p>
     <ol v-else class="feed" :class="{ 'is-tv': tv }">
         <li v-for="entry in entries" :key="entry.id">
             <time :datetime="entry.at" class="rc-num">{{
@@ -88,11 +88,25 @@ a {
     margin: 0;
     color: var(--ds-text-muted);
 }
+.none.is-tv {
+    font-size: 28px;
+}
+.is-tv li {
+    gap: 20px;
+    padding: 14px 0;
+}
 .is-tv p {
-    font-size: 20px;
+    font-size: 28px;
+    line-height: 1.35;
+}
+.is-tv .sign {
+    padding: 3px 16px;
+}
+.is-tv .glyph {
+    margin-inline-end: 8px;
 }
 .is-tv .sign,
 .is-tv time {
-    font-size: 17px;
+    font-size: 24px;
 }
 </style>

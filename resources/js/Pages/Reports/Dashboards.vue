@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Doc 15 FR-13, EC-05: a person's own dashboards, those shared with them, and the walls. For an own shared board the page
 // says how many of the people it is shared with cannot see it, or not all of it.
-import { computed, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import ConfirmBox from '../../Components/Reports/builder/ConfirmBox.vue';
 import '../../Components/Reports/builder/builder.css';
 import { call, sentence, type Refusal } from '../../Components/Reports/builder/api';
@@ -113,7 +113,13 @@ async function remove(): Promise<void> {
     boards.value = boards.value.filter((board) => board.id !== one.id);
     walls.value = walls.value.filter((wall) => wall.dashboard_id !== one.id);
 }
+// "TV mode" of the live floor leads here: to the walls, with the one for the floor begun
 const floor = ref(false);
+onMounted(() => {
+    if (window.location.hash !== '#walls' || !may('reports.supervisor.live')) return;
+    floor.value = true;
+    void nextTick(() => document.getElementById('walls')?.scrollIntoView({ block: 'end' }));
+});
 </script>
 
 <template>
@@ -220,7 +226,7 @@ const floor = ref(false);
             </ul>
         </section>
 
-        <section v-if="may('reports.dashboards.create')" data-testid="walls-section">
+        <section v-if="may('reports.dashboards.create')" id="walls" data-testid="walls-section">
             <h2 class="rb-over">{{ say('walls.title') }}</h2>
             <div class="rp-card rb-wallbox">
                 <p class="rb-hint">{{ say('walls.sub') }}</p>

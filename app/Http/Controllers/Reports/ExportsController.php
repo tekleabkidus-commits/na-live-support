@@ -10,6 +10,7 @@ use App\Domain\Reports\Exports\ExportRefused;
 use App\Domain\Reports\Exports\ExportRow;
 use App\Domain\Reports\Exports\ExportStore;
 use App\Domain\Reports\Exports\ExportTarget;
+use App\Domain\Reports\Query\MetricRefused;
 use App\Domain\Reports\Query\ReportAsk;
 use App\Domain\Reports\Query\ReportViewer;
 use App\Domain\Reports\Support\Cast;
@@ -60,6 +61,8 @@ final class ExportsController extends Controller
             return response()->json($this->list->preview(ExportTarget::from($query), ReportAsk::from(self::ask($query)), $this->user($request), app()->getLocale()));
         } catch (ExportRefused $e) {
             return $this->refused($e->reason);
+        } catch (MetricRefused $e) {
+            return ReportsController::refusal($e);
         } catch (InvalidArgumentException $e) {
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage());
         }
@@ -78,6 +81,8 @@ final class ExportsController extends Controller
             $this->list->preview($target, $ask, $user, app()->getLocale()); // refuses what this person may not open
         } catch (ExportRefused $e) {
             return $this->refused($e->reason);
+        } catch (MetricRefused $e) {
+            return ReportsController::refusal($e);
         } catch (InvalidArgumentException $e) {
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage());
         }
@@ -105,13 +110,15 @@ final class ExportsController extends Controller
             $this->list->preview($target, $ask, $user, app()->getLocale());
         } catch (ExportRefused $e) {
             return $this->refused($e->reason);
+        } catch (MetricRefused $e) {
+            return ReportsController::refusal($e);
         } catch (InvalidArgumentException $e) {
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, $e->getMessage());
         }
         $viewer = ReportViewer::of($user);
         $without = $request->boolean('without_people');
         if ($without) {
-            $viewer = new ReportViewer($viewer->userId, $viewer->scope, $viewer->departmentIds, $viewer->teamIds, false, $viewer->seesRg);
+            $viewer = $viewer->unnamed();
         }
 
         return $this->shown($this->store->request($user, $target, $old->format, $ask, $viewer, $old->language, ['now' => new \DateTimeImmutable(Cast::str($old->params['now'] ?? null) ?? 'now'), 'without_people' => $without]), $user, 202);

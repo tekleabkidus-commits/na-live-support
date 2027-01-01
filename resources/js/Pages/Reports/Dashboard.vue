@@ -77,7 +77,13 @@ const props = defineProps<{
     grid?: Grid;
     names?: FilterNames;
     screens?: Wall[];
-    tvChoices?: { rotation: number[]; refresh: number[]; life: number[]; pages: number };
+    tvChoices?: {
+        rotation: number[];
+        refresh: number[];
+        life: number[];
+        pages: number;
+        rows: number;
+    };
     starters?: { key: string; name: string; text: string }[];
 }>();
 
@@ -180,6 +186,10 @@ const locked = computed(
 const settledPanels = computed(() => widgets.value.every((one) => panels.value[one.id] !== null));
 const role = computed(() => props.roles?.find((one) => one.id === as.value)?.name ?? '');
 watch(as, () => load());
+/** A lock says what it hides by name; a locked panel itself has none, so the dictionary is asked. */
+watch(locked, (now) => {
+    if (now > 0) void readDictionary();
+});
 
 function choose(next: Range): void {
     ask.value = { ...ask.value, ...next };
@@ -276,7 +286,12 @@ const title = (widget: Widget): string => {
             panels.value[widget.id]?.metrics?.find((head) => head.key === key)?.label;
         return label ? [label] : [];
     });
-    return labels.length ? labels.slice(0, 2).join(', ') : say(`type.${widget.spec.type}`);
+    if (labels.length > 3)
+        return say('canvas.title_more', {
+            names: labels.slice(0, 2).join(', '),
+            count: labels.length - 2,
+        });
+    return labels.length ? labels.join(', ') : say(`type.${widget.spec.type}`);
 };
 const TYPES = [
     'kpi_card',
@@ -554,6 +569,7 @@ const tvOpen = ref(false);
 // ── the list behind a number ──
 const list = ref<ListState | null>(null);
 function drill(payload: Drill, of: string): void {
+    if (panels.value[of]?.state === 'live') return go('/reports/live'); // what it counts stands there, and changes there
     const head = panels.value[of]?.metrics?.find((one) => one.key === payload.metric);
     list.value = openList(of, payload, head !== undefined && head.formula.per !== null);
 }
@@ -881,7 +897,7 @@ const trusted = computed(() => trust.value as Health | null);
                 <!-- H16: an empty board says how to begin -->
                 <div v-if="widgets.length === 0" class="rb-empty" data-testid="board-empty">
                     <h2>{{ say('canvas.empty') }}</h2>
-                    <p>{{ say('canvas.empty_text') }}</p>
+                    <p>{{ say(phone ? 'canvas.empty_phone' : 'canvas.empty_text') }}</p>
                     <div class="rb-row">
                         <button
                             type="button"
@@ -967,6 +983,7 @@ const trusted = computed(() => trust.value as Health | null);
             </div>
             <BoardCanvas
                 v-else
+                :phone="phone"
                 :widgets="widgets"
                 :panels="panels"
                 :wrong="{}"
@@ -978,6 +995,7 @@ const trusted = computed(() => trust.value as Health | null);
                 :timezone="timezone"
                 :title="title"
                 :say="say"
+                :floor="may('reports.supervisor.live')"
                 @drill="drill"
                 @retry="load([$event])"
             />
@@ -1064,7 +1082,9 @@ const trusted = computed(() => trust.value as Health | null);
             :version="version"
             :mine="given.mine"
             :walls="walls"
-            :choices="tvChoices ?? { rotation: [20], refresh: [30], life: [30], pages: 12 }"
+            :choices="
+                tvChoices ?? { rotation: [20], refresh: [30], life: [30], pages: 12, rows: 8 }
+            "
             :ask="opening"
             :charts="charts"
             :timezone="timezone"
