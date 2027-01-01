@@ -19,7 +19,7 @@ export function values(of: unknown, into: Set<string>): void {
 
 /** What the browser writes itself (months, days, units of time), and names of keys on a keyboard. */
 const BROWSER_WORDS =
-    /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December|Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|UTC|GMT|now|yesterday|today|tomorrow|ago|seconds?|minutes?|hours?|days?|weeks?|months?|sec|min|hrs?|Esc|Enter|Space|Home|End|Tab|Shift|Alt|Ctrl)$/i;
+    /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December|Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|UTC|GMT|EAT|now|yesterday|today|tomorrow|ago|seconds?|minutes?|hours?|days?|weeks?|months?|sec|min|hrs?|Esc|Enter|Space|Home|End|Tab|Shift|Alt|Ctrl)$/i;
 
 export async function faults(page: Page | Frame, data: Set<string>): Promise<string[]> {
     const found = await page.evaluate(() => {
@@ -164,6 +164,7 @@ export async function faults(page: Page | Frame, data: Set<string>): Promise<str
             /https?:\/\/\S+|[a-z_]+(\.[a-z_]+)+|[a-z0-9]+(-[a-z0-9]+){2,}|^(English|አማርኛ)$/g,
             ' ',
         );
+        rest = rest.replace(/\bthis (minute|hour)\b/g, ' '); // what Intl says for "0 minutes ago"
         for (let was = ''; was !== rest;) {
             was = rest;
             rest = rest.replace(/⟦[^⟦⟧]*⟧/g, ' ');

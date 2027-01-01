@@ -26,6 +26,20 @@ it('every page of the platform is in the list of the sweep, or says why it is no
         ->and(array_values(array_filter($known, static fn (string $page): bool => ! is_file(resource_path("js/Pages/{$page}.vue")))))->toBe([]);
 });
 
+it('every address the sweep opens belongs to a page', function (): void {
+    $list = json_decode((string) file_get_contents(base_path('tests/Browser/support/surfaces.json')), true, 8, JSON_THROW_ON_ERROR);
+    $lost = array_filter(array_column($list['pages'], 'path'), static function (string $path): bool {
+        try {
+            app('router')->getRoutes()->match(Illuminate\Http\Request::create('https://localhost'.str_replace('{id}', '01900000-0000-7000-8000-000000000001', $path)));
+
+            return false;
+        } catch (Symfony\Component\HttpKernel\Exception\HttpExceptionInterface) {
+            return true;
+        }
+    });
+    expect(array_values($lost))->toBe([]);
+});
+
 it('the made-up language leaves alone what is filled in later, plural ranges and tags', function (): void {
     expect(TestLanguage::say('Hello :name'))->toBe('⟦Hëllö :name łöñg⟧')
         ->and(TestLanguage::say('{0} None|[2,*] :count bots'))->toStartWith('{0} ⟦')->toContain('|[2,*] ⟦:count bötš')

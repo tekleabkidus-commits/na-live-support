@@ -469,7 +469,8 @@ test('B5-D01, US-05, SEC-04: the floor on a wall has the six numbers, the queues
     await expect(wall.locator('[data-widget="attention"]')).toContainText('SLA breached');
     await expect(wall.locator('[data-widget="people"]').getByTestId('wall-lock')).toBeVisible();
 
-    const html = await wall.content();
+    // Without the styles: a color can begin with #1 too.
+    const html = (await wall.content()).replace(/<style[\s\S]*?<\/style>/g, '');
     for (const secret of ['Sara', 'Hana', 'አቤል', '#1', '/inbox/'])
         expect(html).not.toContain(secret);
     expect(

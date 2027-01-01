@@ -841,6 +841,9 @@
     .og-panel {
         padding-inline: 12px;
     }
+    .og-head {
+        flex-wrap: wrap;
+    }
     .og-tabs {
         margin-inline: 12px;
     }

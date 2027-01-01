@@ -260,7 +260,7 @@
             "path": "/admin/workflow/sla"
         },
         "Workflow/Webhooks": {
-            "path": "/admin/workflow/webhooks"
+            "path": "/admin/workflow/webhook-destinations"
         }
     },
     "elsewhere": {
