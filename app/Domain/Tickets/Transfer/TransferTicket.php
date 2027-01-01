@@ -107,12 +107,6 @@ final class TransferTicket
         // N-11 / Doc 11 BR-02: the department writer asks the one guard before anything is read or written.
         $this->guard->permit($ticket, $move, $actor, $queueId);
 
-        // A second press of the same button: the ticket is there already. No second event, no second entry.
-        if ($move === Move::StaffTransfer && $ticket->department_id === $departmentId
-            && ($queueId === null || $queueId === $ticket->getAttribute('queue_id'))) {
-            return $ticket;
-        }
-
         $oldDepartmentId = $ticket->department_id;
         $assigneeId = $ticket->assignee_id;
         $retained = $assigneeId !== null && $this->assigneeRetained($assigneeId, $departmentId);
