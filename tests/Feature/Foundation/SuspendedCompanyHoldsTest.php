@@ -142,7 +142,10 @@ it('holds an SMS that is asked for, one that is already on its way, and even the
     Artisan::call('sms:release-held', ['--now' => $later]);
     bindTenant($tenant);
     expect([$state($asked), $state($onItsWay), $state($stop)])->toBe(['held', 'held', 'held'])
-        ->and(app(DueSet::class)->due('sms_hold_release', $later * 2))->toHaveCount(3);
+        // Contained, not counted: the candidate list is one for all companies, and other tests leave theirs in it.
+        ->and(app(DueSet::class)->due('sms_hold_release', $later * 2))->toContain(...array_map(
+            static fn (string $id): string => DueSet::member($tenant->identifier(), $id), [$asked, $onItsWay, $stop],
+        ));
 
     resumeCompany($tenant);
     Artisan::call('sms:release-held', ['--now' => $later + 7_200_000_000]);
