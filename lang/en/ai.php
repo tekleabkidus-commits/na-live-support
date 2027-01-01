@@ -530,6 +530,8 @@ return [
         'meaning_search_off' => 'Search by meaning is off: no embeddings service is set up.',
         'meaning_search_off_sub' => 'The AI finds an article only when the question uses the same words, so it hands over to a person more often. “Similar tickets” stays empty.',
         'tier_embeddings' => 'Embeddings — retrieval',
+        'cannot_read_photos' => 'The AI cannot read photos and receipts: no provider for them is set up. It says so, or hands over to a person.',
+        'cannot_read_voice' => 'The AI cannot hear voice messages: no provider for them is set up. It says so, or hands over to a person.',
         'tier_embeddings_desc' => 'KB chunks, similar-ticket index (pgvector)',
         'node_serving' => 'Serving',
         'node_standby' => 'Standby',

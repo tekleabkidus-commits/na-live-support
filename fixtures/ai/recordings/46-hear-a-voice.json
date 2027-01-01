@@ -1,0 +1,11 @@
+{
+  "name": "46-hear-a-voice",
+  "match": {
+    "contains": "[FIXTURE] replay voice"
+  },
+  "response": {
+    "content": "[FIXTURE] my deposit has not arrived",
+    "tokens_in": 0,
+    "tokens_out": 0
+  }
+}

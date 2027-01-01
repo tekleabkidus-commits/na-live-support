@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs\Ai;
 
+use App\Domain\Ai\Media\ReadingWait;
 use App\Domain\Ai\Pipeline\InboundClassification;
 use App\Domain\Ai\Pipeline\TicketlessSweep;
 use App\Domain\Ai\Rg\RgLanding;
@@ -34,6 +35,8 @@ final class ClassifyInboundMessage extends OutboxConsumer
 {
     private const BUSY_RETRY_SECONDS = 10;
 
+    private const LOOK_FOR_READING_SECONDS = 5;
+
     /**
      * Set by TicketlessSweep only: this copy is a second try for a message that had no
      * ticket and no answer a moment ago. It looks again before it acts.
@@ -58,6 +61,16 @@ final class ClassifyInboundMessage extends OutboxConsumer
         $early = app(CustomerBurst::class)->secondsUntilFinal($messageId);
         if ($early > 0 && $this->job !== null) {
             $this->release($early + 1);
+
+            return;
+        }
+
+        // FR-05 comes before FR-06: a receipt or a voice message is read first. A new copy, because a wait is not a
+        // failed try; it finds the decision that is there already, or makes it (C-09).
+        if ($this->job !== null && app(ReadingWait::class)->isOn($messageId)) {
+            $next = new self($this->eventId);
+            $next->onlyIfStillWaiting = $this->onlyIfStillWaiting;
+            dispatch($next->delay(self::LOOK_FOR_READING_SECONDS));
 
             return;
         }

@@ -14,7 +14,7 @@ use InvalidArgumentException;
  * (kb_draft_from_source, kb_faq_variants, kb_draft_from_conversations);
  * Doc 10's Translate rides `translate`, Simplify rides `improve_text`.
  * Each declares tier (fast = classification-grade, strong =
- * drafting-grade), max_tokens, timeout, retries, and whether output is
+ * drafting-grade; image and audio = a provider that can see or hear, ADR 0088), max_tokens, timeout, retries, and whether output is
  * customer-visible (the stricter guardrail set — FR-01's own axis).
  */
 final class TaskCatalog
@@ -27,8 +27,8 @@ final class TaskCatalog
         'improve_text' => ['tier' => 'strong', 'max_tokens' => 600, 'timeout_s' => 15, 'retries' => 1, 'customer_visible' => false],
         'summarize_thread' => ['tier' => 'fast', 'max_tokens' => 400, 'timeout_s' => 15, 'retries' => 1, 'customer_visible' => false],
         'translate' => ['tier' => 'strong', 'max_tokens' => 800, 'timeout_s' => 15, 'retries' => 1, 'customer_visible' => true],
-        'transcribe_voice' => ['tier' => 'fast', 'max_tokens' => 1000, 'timeout_s' => 60, 'retries' => 2, 'customer_visible' => false],
-        'ocr_receipt' => ['tier' => 'fast', 'max_tokens' => 400, 'timeout_s' => 60, 'retries' => 2, 'customer_visible' => false],
+        'transcribe_voice' => ['tier' => 'audio', 'max_tokens' => 1000, 'timeout_s' => 60, 'retries' => 2, 'customer_visible' => false],
+        'ocr_receipt' => ['tier' => 'image', 'max_tokens' => 400, 'timeout_s' => 60, 'retries' => 2, 'customer_visible' => false],
         'generate_subject' => ['tier' => 'fast', 'max_tokens' => 60, 'timeout_s' => 10, 'retries' => 1, 'customer_visible' => false],
         'qa_prescore' => ['tier' => 'fast', 'max_tokens' => 300, 'timeout_s' => 30, 'retries' => 1, 'customer_visible' => false],
         'daily_digest' => ['tier' => 'strong', 'max_tokens' => 800, 'timeout_s' => 60, 'retries' => 1, 'customer_visible' => false],

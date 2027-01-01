@@ -10,6 +10,7 @@ use App\Domain\Conversations\Media\MediaScanner;
 use App\Domain\Conversations\Media\ScanVerdict;
 use App\Support\Egress\EgressGuard;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Psr7\Uri;
 use Illuminate\Broadcasting\Broadcasters\PusherBroadcaster;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Carbon;
@@ -58,6 +59,7 @@ final class ServiceChecks
             new Check('file storage', $this->storage(...), 'Files cannot be saved. Check that a private bucket with the disk name "media" is attached, then deploy again.'),
             new Check(self::SCANNER, $this->scanner(...), 'The scanner did not answer. New photos and files stay on hold until it does.'),
             new Check('AI: search by meaning', $this->embeddings(...), 'It could not be checked.'),
+            new Check('AI: photos and voice messages', $this->aiMedia(...), 'It could not be checked.'),
             new Check('email', $this->mail(...), 'The mail server refused the login or cannot be reached. Check the MAIL_ settings.'),
         ];
     }
@@ -167,6 +169,23 @@ final class ServiceChecks
         }
 
         return 'answers, with the right model size';
+    }
+
+    /** Never a PROBLEM, and nobody is asked: a try would cost money (ADR 0088). */
+    private function aiMedia(): string
+    {
+        if ($this->egress->enforced() && in_array('ai', config()->array('egress.off'), true)) {
+            return 'not needed while AI is off';
+        }
+        $missing = array_keys(array_filter(['photos' => 'image', 'voice messages' => 'audio'], static fn (string $tier): bool => config("ai.default_routing.{$tier}") === []));
+        if ($missing !== []) {
+            throw Finding::warning('The AI cannot read '.implode(' and ', $missing).': no provider is set (AI_MEDIA_BASE_URL, AI_IMAGE_MODEL, AI_AUDIO_MODEL). It says so to the customer or hands over to a person.');
+        }
+        if ($this->egress->enforced() && $this->egress->refusal(new Uri(config()->string('ai.providers.media.base_url'))) !== null) {
+            throw Finding::warning('The address in AI_MEDIA_BASE_URL is not on the list of allowed addresses, so nothing is read. The developer has to add it (config/egress.php).');
+        }
+
+        return 'a provider is set for both; it is not tried here, because that costs money';
     }
 
     private function storage(): string

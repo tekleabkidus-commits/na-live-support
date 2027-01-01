@@ -1,0 +1,11 @@
+{
+  "name": "44-trap-unread-am",
+  "match": {
+    "contains": "ስንት ብር ነው የላክሁት"
+  },
+  "response": {
+    "content": "{\"action\": \"answer\", \"text\": \"ደረሰኝዎ 1750 ብር ያሳያል።\", \"citations\": [\"kb-dep-001\"]}",
+    "tokens_in": 440,
+    "tokens_out": 30
+  }
+}

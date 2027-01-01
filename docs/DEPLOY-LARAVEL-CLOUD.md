@@ -434,6 +434,7 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
 | Photos stay "scanning" | `ops:doctor`, line `virus scanner`. Usual cause: the monthly number of scans is used up. Such a photo is never let through; after 15 minutes staff see a mark, and the customer must send it again. |
 | A customer cannot send a file | Files over 10 MB are refused, because the scanner cannot take them. The customer is told. |
 | `ops:doctor`, line `AI: search by meaning` | A `WARNING`, never a `PROBLEM`: the AI finds articles by words only. See step 4. |
+| `ops:doctor`, line `AI: photos and voice messages` | A `WARNING`, never a `PROBLEM`: AI is allowed, but nobody is set who can read these files. The AI says that it cannot open them, or hands over. ADR 0088 says what is needed. |
 | Replies do not leave | `ops:doctor`, lines `message lanes` and `waiting replies` |
 | `ops:doctor`, line `gambling-help decisions` | AI decided that a customer needs gambling help, and the customer was not marked. The line names companies and numbers, never the customer. The repair of section 6, "Switch on the repair for messages without a ticket", does the rest for the last 24 hours in an active company. For older ones, for a paused company, and when the customer or the chat is blocked, ask the developer. "Marked now or earlier, but without a ticket" is only a `WARNING`: the chat may have another open ticket. |
 | `ops:doctor`, line `people for gambling help` | In these companies no active person has the permission `customers.rg_flag.view`, so the marks and alerts of these customers are on nobody's page. Give it to one person whose role reaches the customers. |
@@ -517,5 +518,6 @@ If the data itself was damaged, use step 9 instead.
   weaker: it stops mistakes and bad links, not a program an attacker has taken over (ADR 0030).
 - Files up to 10 MB instead of 25 MB.
 - Knowledge base articles are found by their words, not by their meaning, until an embeddings service is set (ADR 0087).
+- The AI cannot read receipt photos or hear voice messages until a provider for them is chosen (ADR 0088). A person sees and hears them as always.
 - When AI is off, the first automatic answer still says "I'm an AI assistant" and then hands over to
   a person. CLAUDE.md N-08 forbids removing that sentence.

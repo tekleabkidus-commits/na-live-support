@@ -82,6 +82,7 @@ final class AiBackofficeController extends Controller
             'credentials' => $this->credentialRefs($json['providers']),
             'versions' => $this->configVersionsOverview(),
             'meaning_search' => app(AiOrchestrator::class)->embeddingsConfigured(),
+            'reads' => ['photos' => app(AiOrchestrator::class)->serves('image'), 'voice' => app(AiOrchestrator::class)->serves('audio')],
             'honesty_hash' => \App\Domain\Ai\Prompt\ImmutableLayer::hash(),
             'quota' => $this->quotaState(),
             'setup' => $this->setupState(),

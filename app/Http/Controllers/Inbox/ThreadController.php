@@ -215,6 +215,10 @@ final class ThreadController extends Controller
                         // the door address above and never a storage key.
                         if (is_array($item)) {
                             unset($item['storage_key'], $item['thumb_key']);
+                            foreach (['ocr_ref' => ['receipt', 'fields'], 'transcript_ref' => ['text']] as $ref => $shown) {
+                                $read = $item[$ref] ?? null; // what was read, not by whom (Doc 09 EC-03)
+                                $item[$ref] = is_array($read) && ($read['status'] ?? 'read') === 'read' ? array_intersect_key($read, array_flip($shown)) : null;
+                            }
                         }
                         $media[] = $item;
                     }

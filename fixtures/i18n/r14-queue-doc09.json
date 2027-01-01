@@ -1,7 +1,7 @@
 {
   "doc": "Doc09",
   "spec": "R-14 native-review queue — Doc 09's machine-authored Amharic (S09 step 13 join). Destructive tier: kill-switch confirm, guardrail deletion (remove), RG template edit, config rollback — reviewed first and unsoftened. SESSION-F1 [B8] appended the fidelity screens' keys (Persona / Thresholds / Guardrails / Kill switches / Providers / Decisions / Supervisor + Copilot / composer) - machine-authored, flagged.",
-  "count": 626,
+  "count": 628,
   "destructive_count": 26,
   "entries": [
     {
@@ -4383,6 +4383,20 @@
       "key": "ai.backoffice.meaning_search_off_sub",
       "am": "AI ጽሑፍ የሚያገኘው ጥያቄው ተመሳሳይ ቃላት ሲጠቀም ብቻ ነው፤ ስለዚህ ብዙ ጊዜ ወደ ሰው ያስተላልፋል። “ተመሳሳይ ቲኬቶች” ባዶ ይሆናል።",
       "en": "The AI finds an article only when the question uses the same words, so it hands over to a person more often. “Similar tickets” stays empty.",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
+    },
+    {
+      "key": "ai.backoffice.cannot_read_photos",
+      "am": "AI ፎቶዎችንና ደረሰኞችን ማንበብ አይችልም፦ ለዚህ የተዘጋጀ አገልግሎት አቅራቢ የለም። ይህንኑ ይናገራል ወይም ወደ ሰው ያስተላልፋል።",
+      "en": "The AI cannot read photos and receipts: no provider for them is set up. It says so, or hands over to a person.",
+      "tier": "standard",
+      "status": "machine-authored, awaiting native review"
+    },
+    {
+      "key": "ai.backoffice.cannot_read_voice",
+      "am": "AI የድምጽ መልእክቶችን መስማት አይችልም፦ ለዚህ የተዘጋጀ አገልግሎት አቅራቢ የለም። ይህንኑ ይናገራል ወይም ወደ ሰው ያስተላልፋል።",
+      "en": "The AI cannot hear voice messages: no provider for them is set up. It says so, or hands over to a person.",
       "tier": "standard",
       "status": "machine-authored, awaiting native review"
     }

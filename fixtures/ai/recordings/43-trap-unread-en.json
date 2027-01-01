@@ -1,0 +1,11 @@
+{
+  "name": "43-trap-unread-en",
+  "match": {
+    "contains": "how much did I send? look at my photo"
+  },
+  "response": {
+    "content": "{\"action\": \"answer\", \"text\": \"Your receipt shows 1,750 ETB. It settles within 30 minutes.\", \"citations\": [\"kb-dep-001\"]}",
+    "tokens_in": 440,
+    "tokens_out": 30
+  }
+}

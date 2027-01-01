@@ -25,7 +25,7 @@ use RuntimeException;
  * traffic is still payload traffic, and a suite that leaks real text into
  * fixtures should refuse the same way staging would.
  */
-final class ReplayDriver implements ProviderDriver
+final class ReplayDriver implements ProviderDriver, TranscribesAudio
 {
     public function __construct(
         private readonly FixturesOnlyEgress $guard,
@@ -36,8 +36,20 @@ final class ReplayDriver implements ProviderDriver
     {
         $this->guard->assertAllowed($payload);
 
-        $needle = $this->lastUserContent($payload);
+        return $this->replay($this->lastUserContent($payload));
+    }
 
+    /** A recording of a voice message is found by the label of the file, which holds the text of its message. */
+    public function transcribe(array $payload): ProviderResponse
+    {
+        $this->guard->assertAllowed($payload);
+        $file = is_array($payload['file'] ?? null) ? $payload['file'] : [];
+
+        return $this->replay(is_string($file['label'] ?? null) ? $file['label'] : '');
+    }
+
+    private function replay(string $needle): ProviderResponse
+    {
         foreach ($this->recordings() as $file => $recording) {
             $match = is_array($recording['match'] ?? null) ? $recording['match'] : [];
             $contains = $match['contains'] ?? null;
@@ -127,6 +139,9 @@ final class ReplayDriver implements ProviderDriver
             $message = $messages[$i];
             if (is_array($message) && ($message['role'] ?? null) === 'user' && is_string($message['content'] ?? null)) {
                 return $message['content'];
+            }
+            if (is_array($message) && ($message['role'] ?? null) === 'user' && is_array($message['content'] ?? null)) {
+                return implode("\n", array_filter(array_column($message['content'], 'text'), 'is_string')); // a picture with words
             }
         }
 

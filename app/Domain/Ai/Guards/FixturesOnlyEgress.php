@@ -67,6 +67,12 @@ final class FixturesOnlyEgress
             }
         }
 
+        // A sound file carries no tag of its own: the message it came with has to (ADR 0088).
+        $file = $payload['file'] ?? null;
+        if ($file !== null && ! str_contains(is_array($file) && is_string($file['label'] ?? null) ? $file['label'] : '', self::TAG)) {
+            throw NonFixturePayloadRefused::forInput(0);
+        }
+
         $inputs = $payload['input'] ?? null;
         if ($inputs !== null) {
             foreach (is_array($inputs) ? $inputs : [$inputs] as $index => $input) {
