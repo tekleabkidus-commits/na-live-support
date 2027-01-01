@@ -165,7 +165,7 @@ it('keeps an automation webhook waiting without using one of its tries', functio
     Queue::fake();
     Http::fake(['*' => Http::response('', 200)]);
     app(SettingsRepository::class)->set('tenant.outbound_webhook_secret', 'fixture-secret-0001');
-    $destination = app(WebhookDestinations::class)->create('CRM', 'https://hooks.example.test/live', grantAllPermissions(ticketActor([], 'Fixture Hooks'))->identifier());
+    $destination = app(WebhookDestinations::class)->create('CRM', 'https://hooks.example.test/live', grantAllPermissions(ticketActor([], 'Fixture Hooks'))->identifier())['id'];
     $delivery = app(WebhookDeliveries::class)->enqueue($destination, null, null, 'ticket.created', ['ticket' => ['id' => 'x']]);
 
     holdCompany($tenant);
@@ -186,7 +186,7 @@ it('stops looking at what waits once the company is archived, and sends none of 
     Queue::fake();
     Http::fake(['*' => Http::response('', 200)]);
     app(SettingsRepository::class)->set('sms.quiet_hours', ['start' => '00:00', 'end' => '00:00']);
-    $destination = app(WebhookDestinations::class)->create('CRM', 'https://hooks.example.test/live', grantAllPermissions(ticketActor([], 'Fixture Hooks'))->identifier());
+    $destination = app(WebhookDestinations::class)->create('CRM', 'https://hooks.example.test/live', grantAllPermissions(ticketActor([], 'Fixture Hooks'))->identifier())['id'];
     $delivery = app(WebhookDeliveries::class)->enqueue($destination, null, null, 'ticket.created', ['ticket' => ['id' => 'x']]);
     holdCompany($tenant);
     $sms = (string) DB::transaction(fn () => app(EnqueueSms::class)->enqueue(
