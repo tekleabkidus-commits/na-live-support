@@ -23,8 +23,19 @@ final class OutboundGate
 
     public function isOpen(): bool
     {
+        return $this->state()?->stopsOutboundSends() !== true;
+    }
+
+    /** An archived company never comes back, so nobody has to look again at what waits. */
+    public function isShutForGood(): bool
+    {
+        return $this->state() === TenantState::Archived;
+    }
+
+    private function state(): ?TenantState
+    {
         $state = DB::table('tenants')->where('id', $this->context->tenantId())->value('state');
 
-        return ! is_string($state) || ! TenantState::from($state)->stopsOutboundSends();
+        return is_string($state) ? TenantState::from($state) : null;
     }
 }

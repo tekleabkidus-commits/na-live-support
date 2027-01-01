@@ -13,7 +13,8 @@ already queued, a webhook of an automation rule and the AI answer went out.
    place for every channel, so N-20 holds), before an SMS leaves and when a held one is released, before an automation webhook,
    before and after each AI call, before a number moves on a waiting visitor's screen. It reads the company's row each time.
 2. **Closed means wait.** Replies keep their place in the lane; an SMS becomes `held` and the sweep looks again each minute; a
-   webhook looks again every 15 minutes and uses none of its tries. Nothing is dropped and nothing new is stored for it.
+   webhook looks again every 15 minutes and uses none of its tries. Nothing is dropped and nothing new is stored for it. An archived company never comes back, so there
+   nobody looks again.
 3. **AI counts as switched off** (the kill switch's own way out): a customer's message becomes a ticket for a person. The
    reading of each message for signs of a gambling problem goes on, because N-11 does not stop with an invoice.
 4. **Automation rules still run.** They sort and mark what comes in; what they would send waits with the rest.

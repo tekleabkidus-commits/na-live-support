@@ -34,8 +34,11 @@ final class WebhookDeliveryJob implements ShouldQueue
     public function handle(WebhookDeliveries $deliveries): void
     {
         // Doc 01 FR-05: the company is suspended. The delivery waits, and no attempt is counted.
-        if (! app(OutboundGate::class)->isOpen()) {
-            self::dispatch($this->deliveryId)->onQueue('automation')->delay(self::LOOK_AGAIN_SECONDS);
+        $gate = app(OutboundGate::class);
+        if (! $gate->isOpen()) {
+            if (! $gate->isShutForGood()) {
+                self::dispatch($this->deliveryId)->onQueue('automation')->delay(self::LOOK_AGAIN_SECONDS);
+            }
 
             return;
         }

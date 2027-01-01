@@ -56,8 +56,9 @@ final class ReleaseHeldSms extends Command
                     if ($row === null || $row->state !== 'held') {
                         return 'stale'; // the DB re-check is the authority; a stale member drops
                     }
-                    if (! app(OutboundGate::class)->isOpen()) {
-                        return 'still_held'; // Doc 01 FR-05: the company is suspended
+                    $gate = app(OutboundGate::class);
+                    if (! $gate->isOpen()) {
+                        return $gate->isShutForGood() ? 'stale' : 'still_held'; // Doc 01 FR-05: suspended waits, archived is over
                     }
                     if ((bool) app(SettingsRepository::class)->get('sms.hold_all_sends')) {
                         return 'still_held';

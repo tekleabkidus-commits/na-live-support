@@ -11,6 +11,8 @@ use App\Domain\Conversations\Adapters\ReplyWindow;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
 use App\Domain\Conversations\Outbound\LaneWorker;
 use App\Domain\Conversations\Storage\ConversationRepository;
+use App\Domain\Foundation\Tenancy\TenantLifecycle;
+use App\Domain\Foundation\Tenancy\TenantState;
 use App\Domain\Sms\Catalog\SendableEvent;
 use App\Domain\Sms\Pipeline\EnqueueSms;
 use App\Domain\Sms\Pipeline\SendRequest;
@@ -20,6 +22,7 @@ use App\Models\Customer;
 use App\Models\Message;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\Audit\AuditActor;
 use App\Support\Auth\Sessions\SessionRegistry;
 use App\Support\Auth\Sessions\TenantPrefixedSessionHandler;
 use App\Support\Settings\SettingsRepository;
@@ -175,6 +178,33 @@ it('keeps an automation webhook waiting without using one of its tries', functio
     resumeCompany($tenant);
     (new WebhookDeliveryJob($delivery))->handle(app(WebhookDeliveries::class));
     expect(DB::table('automation_webhook_deliveries')->where('id', $delivery)->value('state'))->toBe('delivered');
+});
+
+it('stops looking at what waits once the company is archived, and sends none of it', function (): void {
+    $scene = smsPipeScene();
+    $tenant = $scene['tenant'];
+    Queue::fake();
+    Http::fake(['*' => Http::response('', 200)]);
+    app(SettingsRepository::class)->set('sms.quiet_hours', ['start' => '00:00', 'end' => '00:00']);
+    $destination = app(WebhookDestinations::class)->create('CRM', 'https://hooks.example.test/live', grantAllPermissions(ticketActor([], 'Fixture Hooks'))->identifier());
+    $delivery = app(WebhookDeliveries::class)->enqueue($destination, null, null, 'ticket.created', ['ticket' => ['id' => 'x']]);
+    holdCompany($tenant);
+    $sms = (string) DB::transaction(fn () => app(EnqueueSms::class)->enqueue(
+        new SendRequest(SendableEvent::TicketCreated, $scene['ticket']->customer_id, $scene['ticket']->identifier()),
+    ))->smsMessageId;
+    app(TenantLifecycle::class)->transition(Tenant::query()->findOrFail($tenant->identifier()), TenantState::Archived, AuditActor::System, reason: 'test fixture');
+    bindTenant($tenant);
+
+    Queue::fake();
+    (new WebhookDeliveryJob($delivery))->handle(app(WebhookDeliveries::class));
+    Queue::assertNothingPushed();
+
+    $later = (int) ((microtime(true) + 3600) * 1_000_000);
+    Artisan::call('sms:release-held', ['--now' => $later]);
+    bindTenant($tenant);
+    expect(DB::table('sms_messages')->where('id', $sms)->value('state'))->toBe('held')
+        ->and(app(DueSet::class)->due('sms_hold_release', $later * 2))->not->toContain(DueSet::member($tenant->identifier(), $sms));
+    Http::assertNothingSent();
 });
 
 it('switches every AI surface off, and back on', function (): void {
