@@ -140,6 +140,8 @@ Route::middleware([
     Route::prefix('sms/api/routes')->name('sms.routes.')->group(function (): void {
         $g = App\Http\Controllers\Sms\SmsGatewaysController::class;
         Route::post('/', [$g, 'storeRoute'])->middleware(['permission:sms.gateways.manage', 'audit:sms.route.created'])->name('store');
+        // FR-08's "no match" line is two registered settings, so it takes the settings key like every other one.
+        Route::put('no-match', [$g, 'noMatch'])->middleware(['permission:settings.edit', 'audit:tenant.setting_changed'])->name('no_match');
         Route::post('reorder', [$g, 'reorderRoutes'])->middleware(['permission:sms.gateways.manage', 'audit:sms.route.updated'])->name('reorder');
         Route::patch('{routeId}', [$g, 'updateRoute'])->middleware(['permission:sms.gateways.manage', 'audit:sms.route.updated'])->name('update');
         Route::post('{routeId}/deactivate', [$g, 'deactivateRoute'])->middleware(['permission:sms.gateways.manage', 'audit:sms.route.deactivated'])->name('deactivate');
@@ -433,9 +435,9 @@ Route::middleware([
         ->middleware('permission:telegram.bots.manage')->name('telegram.screens.window');
 
     // Step 11 — B6-S04/S05/S06 (menu designer, templates & commands, health).
-    Route::get('menu', [App\Http\Controllers\Telegram\TelegramScreensController::class, 'menu'])
+    Route::get('menu/{botId?}', [App\Http\Controllers\Telegram\TelegramScreensController::class, 'menu'])
         ->middleware('permission:telegram.bots.manage')->name('telegram.screens.menu');
-    Route::get('templates', [App\Http\Controllers\Telegram\TelegramScreensController::class, 'templates'])
+    Route::get('templates/{botId?}', [App\Http\Controllers\Telegram\TelegramScreensController::class, 'templates'])
         ->middleware('permission:telegram.bots.manage')->name('telegram.screens.templates');
     Route::get('health/{botId?}', [App\Http\Controllers\Telegram\TelegramScreensController::class, 'health'])
         ->middleware('permission:telegram.health.view')->name('telegram.screens.health');
@@ -538,6 +540,20 @@ Route::middleware([
     // Doc 04 FR-13: failed(final) → manual retry (permission tickets.reply).
     Route::post('thread/{conversationId}/messages/{messageId}/retry', [App\Http\Controllers\Inbox\ComposerController::class, 'retry'])
         ->middleware(['permission:tickets.reply', 'audit:conversation.message_retried'])->name('inbox.composer.retry');
+    // Doc 04 FR-22: change a sent reply (its writer), or take it back (telegram.message.delete). Capability-gated.
+    Route::patch('thread/{conversationId}/messages/{messageId}', [App\Http\Controllers\Inbox\SentMessageController::class, 'update'])
+        ->middleware(['permission:tickets.reply', 'audit:conversation.message_edited'])->name('inbox.message.update');
+    Route::delete('thread/{conversationId}/messages/{messageId}', [App\Http\Controllers\Inbox\SentMessageController::class, 'destroy'])
+        ->middleware(['permission:telegram.message.delete', 'audit:conversation.message_deleted'])->name('inbox.message.destroy');
+    // Doc 07 FR-18 (ADR 0083): the files of the reply box. Scanned before they are stored; sent by the reply door.
+    Route::get('thread/{conversationId}/files', [App\Http\Controllers\Inbox\ReplyFilesController::class, 'index'])
+        ->middleware('permission:tickets.reply')->name('inbox.composer.files.index');
+    Route::post('thread/{conversationId}/files', [App\Http\Controllers\Inbox\ReplyFilesController::class, 'store'])
+        ->middleware([App\Http\Middleware\RefuseForeignQueuedSend::class, 'permission:tickets.reply', 'audit:conversation.file_uploaded'])->name('inbox.composer.files.store');
+    Route::get('thread/{conversationId}/files/{uploadId}', [App\Http\Controllers\Inbox\ReplyFilesController::class, 'show'])
+        ->middleware('permission:tickets.reply')->name('inbox.composer.files.show');
+    Route::delete('thread/{conversationId}/files/{uploadId}', [App\Http\Controllers\Inbox\ReplyFilesController::class, 'destroy'])
+        ->middleware(['permission:tickets.reply', 'audit:conversation.file_removed'])->name('inbox.composer.files.destroy');
     Route::post('thread/{conversationId}/note', [App\Http\Controllers\Inbox\ComposerController::class, 'note'])
         ->middleware([App\Http\Middleware\RefuseForeignQueuedSend::class, 'permission:tickets.note', 'audit:conversation.note_added'])->name('inbox.composer.note');
     Route::get('thread/{conversationId}/draft', [App\Http\Controllers\Inbox\ComposerController::class, 'draftShow'])
@@ -546,6 +562,13 @@ Route::middleware([
         ->middleware([App\Http\Middleware\RefuseForeignQueuedSend::class, 'permission:tickets.reply'])->name('inbox.composer.draft');
     Route::post('thread/{conversationId}/transition', [App\Http\Controllers\Inbox\ComposerController::class, 'transition'])
         ->middleware(['permission:tickets.status.change', 'audit:ticket.status_changed'])->name('inbox.composer.transition');
+    // Doc 07 FR-19 / Doc 12 FR-16: the ready answers behind "/" in the reply box.
+    Route::get('thread/{conversationId}/macros', [App\Http\Controllers\Inbox\MacroPaletteController::class, 'index'])
+        ->middleware('permission:tickets.reply')->name('inbox.macros.index');
+    Route::get('thread/{conversationId}/macros/{macroId}', [App\Http\Controllers\Inbox\MacroPaletteController::class, 'show'])
+        ->middleware('permission:tickets.reply')->name('inbox.macros.show');
+    Route::post('thread/{conversationId}/macros/{macroId}/insert', [App\Http\Controllers\Inbox\MacroPaletteController::class, 'insert'])
+        ->middleware('permission:tickets.reply')->name('inbox.macros.insert');
     // ── Doc 09 FR-14/15/16 (S09 step 10): the Copilot's doors — the Doc 07
     // Copilot-tab + composer-AI-slot fills. Generation is QUEUED (202 +
     // request id; the card streams to the agent's user channel) — no
@@ -590,6 +613,13 @@ Route::middleware([
         ->middleware(['permission:tickets.tags.manage', 'audit:ticket.untagged'])->name('inbox.ticket.tags.remove');
     Route::post('t/{ticketId}/subject', [App\Http\Controllers\Inbox\TicketActionsController::class, 'subject'])
         ->middleware(['permission:tickets.edit', 'audit:ticket.subject_changed'])->name('inbox.ticket.subject');
+    // Doc 06 FR-12 / Doc 07 FR-03: "+ New ticket", from a conversation.
+    Route::get('new-ticket/options', [App\Http\Controllers\Inbox\NewTicketController::class, 'options'])
+        ->middleware('permission:tickets.create')->name('inbox.new_ticket.options');
+    Route::get('new-ticket/conversations', [App\Http\Controllers\Inbox\NewTicketController::class, 'conversations'])
+        ->middleware('permission:tickets.create')->name('inbox.new_ticket.conversations');
+    Route::post('new-ticket', [App\Http\Controllers\Inbox\NewTicketController::class, 'store'])
+        ->middleware(['permission:tickets.create', 'audit:ticket.created'])->name('inbox.new_ticket.store');
     Route::get('merge/preview', [App\Http\Controllers\Inbox\MergeController::class, 'preview'])
         ->middleware('permission:tickets.merge')->name('inbox.merge.preview');
     Route::post('merge', [App\Http\Controllers\Inbox\MergeController::class, 'merge'])
@@ -618,6 +648,10 @@ Route::middleware([
         ->middleware(['permission:tickets.escalate', 'audit:ticket.deescalated'])->name('inbox.ticket.deescalate');
     Route::post('t/{ticketId}/split', [App\Http\Controllers\Inbox\TicketOperationsController::class, 'split'])
         ->middleware(['permission:tickets.split', 'audit:ticket.split'])->name('inbox.ticket.split');
+    Route::get('t/{ticketId}/transfer-options', [App\Http\Controllers\Inbox\TicketOperationsController::class, 'transferOptions'])
+        ->middleware('permission:tickets.department.change')->name('inbox.ticket.transfer_options');
+    Route::get('t/{ticketId}/escalation-targets', [App\Http\Controllers\Inbox\TicketOperationsController::class, 'escalationTargets'])
+        ->middleware('permission:tickets.escalate')->name('inbox.ticket.escalation_targets');
     Route::post('t/{ticketId}/transfer', [App\Http\Controllers\Inbox\TicketOperationsController::class, 'transfer'])
         ->middleware(['permission:tickets.department.change', 'audit:ticket.transferred'])->name('inbox.ticket.transfer');
     Route::post('t/{ticketId}/reopen', [App\Http\Controllers\Inbox\TicketOperationsController::class, 'reopen'])
@@ -770,8 +804,17 @@ Route::middleware([
     Route::post('rules/{ruleId}/reorder', [$w, 'reorderRule'])->middleware(['permission:automation.rules.edit', 'audit:automation.rule.updated'])->name('workflow.rules.reorder');
     Route::post('keyword-sets', [$w, 'createKeywordSet'])->middleware(['permission:automation.rules.edit', 'audit:automation.keyword_set.changed'])->name('workflow.keyword_sets.create');
     Route::post('keyword-sets/{setId}', [$w, 'updateKeywordSet'])->middleware(['permission:automation.rules.edit', 'audit:automation.keyword_set.changed'])->name('workflow.keyword_sets.update');
-    Route::post('webhook-destinations', [$w, 'createDestination'])->middleware(['permission:automation.rules.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.create');
-    Route::post('webhook-destinations/{destinationId}', [$w, 'updateDestination'])->middleware(['permission:automation.rules.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.update');
+
+    // Webhook destinations (SEC-02, EC-13; frozen B9-S13 M05): the admin-managed allowlist and its delivery log.
+    // "Admin-managed": a change takes settings.edit, not the key of the people who write rules (ADR 0091).
+    $d = App\Http\Controllers\Workflow\WebhookDestinationsController::class;
+    Route::get('webhook-destinations', [$d, 'index'])->middleware('permission:automation.rules.view')->name('workflow.destinations');
+    Route::get('webhook-destinations/{destinationId}/deliveries', [$d, 'deliveries'])->middleware('permission:automation.rules.view')->name('workflow.destinations.deliveries');
+    Route::post('webhook-destinations', [$d, 'create'])->middleware(['permission:settings.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.create');
+    Route::post('webhook-destinations/{destinationId}', [$d, 'update'])->middleware(['permission:settings.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.update');
+    Route::post('webhook-destinations/{destinationId}/secret/rotate', [$d, 'rotateSecret'])->middleware(['permission:settings.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.secret');
+    Route::post('webhook-destinations/{destinationId}/test', [$d, 'test'])->middleware(['permission:settings.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.test');
+    Route::post('webhook-destinations/{destinationId}/remove', [$d, 'remove'])->middleware(['permission:settings.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.remove');
 
     // SLA policies (FR-08…FR-11, §8 live example)
     Route::get('sla', [$w, 'sla'])->middleware('permission:sla.policies.view')->name('workflow.sla');

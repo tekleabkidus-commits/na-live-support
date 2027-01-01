@@ -265,6 +265,9 @@ return [
         'current_password_label' => 'Current password',
         'change_submit' => 'Change password',
         'changed_ok' => 'Your password has been changed. Other sessions have been signed out.',
+        'needs_title' => 'What this password needs',
+        'need_history' => 'Not one of your last :count passwords.',
+        'need_not_breached' => 'Not found in a known data breach. This is checked privately; your password is never sent.',
     ],
 
     // FR-16/FR-17 email copy (§14). :workspace is the operator's name — data,

@@ -14,8 +14,9 @@ use Throwable;
  * language filter and Doc 01's fallback chain (customer language → tenant
  * default → en), PUBLISHED + AI-usable + retrievable only; `internal`
  * chunks serve COPILOT tasks only, never the chatbot (FR-10). When no query
- * vector is available (sidecar down, FS-02 posture) the keyword half
- * serves alone and the result says so — the caller's grounding rule does
+ * vector is available (sidecar down, FS-02 posture; or no embeddings service
+ * at all, ADR 0087) the keyword half serves alone, by ANY of the question's
+ * words, and the result says so — the caller's grounding rule does
  * the rest (no citation, no answer).
  *
  * S10 step 7 (STOP-B packet, countersigned): the TABLE is a constructor fact.
@@ -61,7 +62,8 @@ final class HybridRetriever
                 [$literal, $query],
             );
         } else {
-            $builder->selectRaw("article_ref, version_id, heading_path, content, language, {$keywordRank} AS score", [$query]);
+            $builder->selectRaw('article_ref, version_id, heading_path, content, language, ts_rank(content_tsv, ?::tsquery) AS score', [$anyWord = $this->anyWordOf($query)])
+                ->whereRaw('content_tsv @@ ?::tsquery', [$anyWord]);
         }
 
         /** @var list<object{article_ref: string, version_id: string, heading_path: string, content: string, language: string, score: string|float}> $rows */
@@ -86,5 +88,20 @@ final class HybridRetriever
         }
 
         return ['chunks' => $chunks, 'degraded' => $vector === null];
+    }
+
+    /**
+     * Beside a vector the words only sharpen the rank, so all of them at once is right. Alone, that would find nothing:
+     * a question always has a word that no article has. So here one word is enough, except the little English ones
+     * ("how", "the") that every article has.
+     */
+    private function anyWordOf(string $query): string
+    {
+        $words = DB::scalar(<<<'SQL'
+            SELECT string_agg(plainto_tsquery('simple', lexeme)::text, ' | ')
+              FROM unnest(to_tsvector('simple', ?)) WHERE ts_lexize('english_stem', lexeme) IS DISTINCT FROM '{}'
+            SQL, [$query]);
+
+        return is_string($words) ? $words : '';
     }
 }

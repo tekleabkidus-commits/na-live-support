@@ -15,6 +15,8 @@ export interface Message {
         bytes: number | null;
         scan: string | null;
         url: string | null;
+        name?: string | null; // a file that staff sent keeps its name
+        duration_seconds?: number | null;
     }>;
     delivery_state: string | null;
     external_message_id: string | null;
@@ -23,6 +25,13 @@ export interface Message {
     /** client-side only: the visitor's own pending sends */
     local?: DeliveryState;
     client_id?: string;
+}
+
+/** A file that the intake took (`POST media`), as it goes along with a message. */
+export interface SentMedia {
+    reference: string;
+    mime: string;
+    duration_seconds?: number; // a voice note's length
 }
 
 export interface MessagesPage {

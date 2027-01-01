@@ -310,7 +310,7 @@ final class EventCatalog
             'producers' => ['Doc04/InboundPersister'],
             // Doc06/TicketReopenConsumer is the first DURABLE consumer (ADR 0011):
             // the relay's dispatch map queues it with this event's id.
-            'consumers' => ['Doc09/AiTurnDecision', 'Doc06/TicketReopenConsumer', 'Doc07/Realtime', 'Doc07/UnreadCounters', 'Doc08/Rollups', 'Doc13/PreChat'],
+            'consumers' => ['Doc09/AiTurnDecision', 'Doc06/TicketReopenConsumer', 'Doc07/Realtime', 'Doc07/UnreadCounters', 'Doc08/Rollups', 'Doc13/PreChat', 'Doc05/BotTurnConsumer'],
             'description' => 'An inbound customer message persisted with its row (Doc 04 FR-10 step 4) — THE fan-out signal; quarantined rows (FR-11) never emit it.',
         ],
         'message.queued' => [
@@ -340,7 +340,7 @@ final class EventCatalog
             // maps to messaging.fail.* guidance — a stable identifier, not text.
             'payload' => ['tenant_id', 'message_id', 'conversation_id', 'reason'],
             'producers' => ['Doc04/DeliveryStateMachine'],
-            'consumers' => ['Doc07/Realtime', 'Doc15/Reporting', 'Doc18/Alerting', 'Doc07/ListProjector'],
+            'consumers' => ['Doc07/Realtime', 'Doc15/Reporting', 'Doc18/Alerting', 'Doc07/ListProjector', 'Doc05/WindowCalibration'],
             'description' => 'A send reached failed_final — non-retryable class immediately, or the FR-13 backoff exhausted (×5). Retryable interim failures are event-silent by design.',
         ],
         'message.canceled' => [
@@ -358,11 +358,12 @@ final class EventCatalog
             'description' => 'FR-15\'s 10-minute head-block cap fired: the stuck head was demoted and the lane drains past it (event name filed as interpretation A-4).',
         ],
         'telegram.handoff_requested' => [
-            'schema_version' => 1,
-            'payload' => ['tenant_id', 'conversation_id', 'external_chat_id'],
+            // v2 (2027-01-01): message_id and form_checkpoint_id, each may be null. No consumer read v1.
+            'schema_version' => 2,
+            'payload' => ['tenant_id', 'conversation_id', 'external_chat_id', 'message_id', 'form_checkpoint_id'],
             'producers' => ['Doc05/CommandHandler'],
-            'consumers' => ['Doc09/AI', 'Doc06/Routing'],
-            'description' => 'FR-25: /human — the customer asked for a human. The Doc 09/06 handoff seam acts on it. Name filed as A-24 (the trigger event is unnamed by Doc 09 FR-12 / Doc 06).',
+            'consumers' => ['Doc05/HandoffRequestedConsumer'],
+            'description' => 'FR-25: the customer asked for a person (/human, a menu button), or finished a form that goes to one (Doc 12 FR-20/FR-21). HandoffRequestedConsumer makes sure ONE ticket is open (Doc 09 FR-12, Doc 06 FR-08/FR-10) and answers with the handoff template. Name filed as A-24 (the trigger event is unnamed by Doc 09 FR-12 / Doc 06).',
         ],
         'telegram.window.reopened' => [
             'schema_version' => 1,
@@ -381,7 +382,7 @@ final class EventCatalog
         'telegram.window.expired' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'conversation_id', 'expires_at'],
-            'producers' => ['Doc05/WindowSweep'],
+            'producers' => ['Doc05/WindowSweep', 'Doc05/WindowCalibration'],
             'consumers' => ['Doc07/Inbox', 'Doc12/Automation'],
             'description' => 'FR-22: the reply window closed. The composer disables (Doc 07); a customer message reopens it (FR-24).',
         ],
@@ -488,14 +489,14 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'message_id', 'conversation_id'],
             'producers' => ['Doc04/MessageEditing'],
-            'consumers' => ['Doc07/Realtime', 'Doc17/Audit'],
+            'consumers' => ['Doc07/Realtime', 'Doc07/ListProjector', 'Doc17/Audit'],
             'description' => 'A message body was revised — the prior content moved into message_revisions, never overwritten (FR-21/FR-22, BR-03).',
         ],
         'message.deleted' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'message_id', 'conversation_id'],
             'producers' => ['Doc04/MessageEditing'],
-            'consumers' => ['Doc07/Realtime', 'Doc17/Audit'],
+            'consumers' => ['Doc07/Realtime', 'Doc07/ListProjector', 'Doc17/Audit'],
             'description' => 'A message was tombstoned (deleted_at) — staff still see the tombstone, content survives per retention (FR-21/FR-22, US-02).',
         ],
         'transcript.exported' => [
@@ -876,7 +877,7 @@ final class EventCatalog
             'payload' => ['tenant_id', 'article_id', 'variant_id', 'version_id', 'language', 'surface', 'conversation_id'],
             'producers' => ['Doc10/UsageEvents'],
             'consumers' => ['Doc10/Analytics', 'Doc15/Reporting'],
-            'description' => 'Doc 10 FR-12: a published article was rendered on a surface (widget | telegram | staff | copilot); conversation_id (nullable) is the deflection-attribution key Doc 15 joins on.',
+            'description' => 'Doc 10 FR-12: a published article was rendered on a surface (widget | telegram | staff | copilot | link); conversation_id (nullable) is the deflection-attribution key Doc 15 joins on.',
         ],
         'kb.feedback.received' => [
             'schema_version' => 1,
@@ -1128,10 +1129,10 @@ final class EventCatalog
         ],
         'ticket.waiting' => [
             'schema_version' => 1,
-            'payload' => ['tenant_id', 'ticket_id', 'conversation_id', 'queue', 'position'],
+            'payload' => ['tenant_id', 'ticket_id', 'conversation_id', 'queue', 'position', 'old_department_id', 'new_department_id'],
             'producers' => ['Doc11/Routing'],
-            'consumers' => ['Doc07/Inbox', 'Doc09/Chatbot', 'Doc15/Reporting', 'Doc13/QueuePositionPush'],
-            'description' => 'Doc 11 FR-19/FR-08 step 5: the ticket waits in `queue` at integer `position` (null = placed, not yet ranked); the estimator recomputes on it (T-06).',
+            'consumers' => ['Doc07/Inbox', 'Doc09/Chatbot', 'Doc15/Reporting', 'Doc13/QueuePositionPush', 'Doc08/SearchIndexer'],
+            'description' => 'Doc 11 FR-19/FR-08 step 5: the ticket waits in `queue` at integer `position` (null = placed, not yet ranked); the estimator recomputes on it (T-06). `old_department_id` and `new_department_id` differ when the place took the ticket to another department (Doc 15 EC-04).',
         ],
         'routing.starvation_boosted' => [
             'schema_version' => 1,

@@ -8,6 +8,7 @@ use App\Domain\Ai\DecisionLog\DecisionRecord;
 use App\Domain\Ai\DecisionLog\DecisionWriter;
 use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
 use App\Domain\Ai\KillSwitch\SwitchScope;
+use App\Domain\Ai\Media\AttachmentText;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Prompt\LayeredAssembly;
 use App\Domain\Ai\Providers\AllProvidersExhausted;
@@ -61,12 +62,13 @@ final class GenerateTicketSubject extends OutboxConsumer
 
         $rows = DB::table('messages')->where('conversation_id', $ticket->conversation_id)
             ->where('author_type', 'customer')->where('is_internal', false)
-            ->orderBy('created_at')->limit(3)->get(['body', 'language']);
+            ->orderBy('created_at')->limit(3)->get(['body', 'media', 'deleted_at', 'language']);
         $window = [];
         $language = 'en';
         foreach ($rows as $row) {
-            if (is_string($row->body) && $row->body !== '') {
-                $window[] = ['role' => 'user', 'content' => $row->body];
+            // A file that nobody has read is no reason to make up a subject; the row in the list shows that it is a file.
+            if (AttachmentText::saysSomething($row)) {
+                $window[] = ['role' => 'user', 'content' => AttachmentText::of($row)];
                 if (in_array($row->language, ['en', 'am'], true)) {
                     $language = $row->language;
                 }

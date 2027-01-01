@@ -34,6 +34,11 @@ import TicketStateBanner from './TicketStateBanner.vue';
 import HandoffCard from './HandoffCard.vue';
 import MediaLightbox from './MediaLightbox.vue';
 import MessageBubble from './MessageBubble.vue';
+import FileDrop from './FileDrop.vue';
+import ReviseDialog from './ReviseDialog.vue';
+import RevisionHistory from './RevisionHistory.vue';
+import { boxOf } from '../../../lib/replyFiles';
+import type { Revision } from '../../../lib/sentMessage';
 
 type Msg = Record<string, unknown> & { id: string; created_at: string };
 type Ticket = {
@@ -97,16 +102,19 @@ const windowState = ref<'open' | 'closing' | 'expired' | 'none'>('none');
 const connectionState = ref('active');
 const connectionAccount = ref('');
 const customerHasPhone = ref(false);
+const windowGuidance = ref<string | null>(null); // Doc 05 FR-28
 const smsAvailable = ref(false); // P-EXPIRED-CARD (Doc 14 §8): no gateway → phone-guidance-only
 const blockedByUser = ref(false);
 const lightbox = ref<Record<string, unknown> | null>(null);
 const history = ref<{
     open: boolean;
     denied: boolean;
-    revisions: { body: string; edited_at: string }[];
+    message: Msg | null;
+    revisions: { body: string | null; edited_at: string }[];
 }>({
     open: false,
     denied: false,
+    message: null,
     revisions: [],
 });
 const expandedEvents = ref<Record<string, boolean>>({});
@@ -270,6 +278,7 @@ async function load(anchor?: string, quiet = false, keep: string | null = null):
         blocked_by_user?: boolean;
         connection_state?: string;
         connection_account?: string;
+        window_guidance?: string | null;
     };
     customerName.value = customerLabel(
         conversationMeta.customer_display_name,
@@ -286,6 +295,7 @@ async function load(anchor?: string, quiet = false, keep: string | null = null):
     blockedByUser.value = conversationMeta.blocked_by_user ?? false;
     connectionState.value = conversationMeta.connection_state ?? 'active';
     connectionAccount.value = conversationMeta.connection_account ?? '';
+    windowGuidance.value = conversationMeta.window_guidance ?? null;
     const rawWindow = conversationMeta.reply_window_state ?? 'none';
     windowState.value =
         rawWindow === 'open' || rawWindow === 'closing' || rawWindow === 'expired'
@@ -542,6 +552,26 @@ async function retryMessage(messageId: string): Promise<void> {
     await load();
 }
 
+// Doc 04 FR-22: change or take back a reply that was sent. The list then shows what the server has.
+const revising = ref<{ message: Msg; kind: 'edit' | 'delete' } | null>(null);
+function openRevise(messageId: string, kind: 'edit' | 'delete'): void {
+    const message = messages.value.find((one) => one.id === messageId);
+    if (message) revising.value = { message, kind };
+}
+async function revised(done: boolean): Promise<void> {
+    const gone = revising.value?.kind === 'delete' && done;
+    revising.value = null;
+    await refreshQuietly();
+    if (gone) scroller.value?.focus(); // its button is gone with the message
+}
+const takesFiles = computed(
+    () =>
+        loadState.value === 'ready' &&
+        props.canReply === true &&
+        !composerReplaced.value &&
+        boxOf(props.conversationId).maxBytes !== 0,
+);
+
 async function openHistory(messageId: string): Promise<void> {
     const response = await fetch(`/inbox/messages/${messageId}/history`, {
         headers: { Accept: 'application/json' },
@@ -549,11 +579,15 @@ async function openHistory(messageId: string): Promise<void> {
     history.value = {
         open: true,
         denied: response.status === 403,
+        message: messages.value.find((message) => message.id === messageId) ?? null,
         revisions:
             response.status === 403
                 ? []
-                : ((await response.json()) as { revisions: { body: string; edited_at: string }[] })
-                      .revisions,
+                : (
+                      (await response.json()) as {
+                          revisions: { body: string | null; edited_at: string }[];
+                      }
+                  ).revisions,
     };
 }
 
@@ -603,7 +637,12 @@ onMounted(async () => {
 </script>
 
 <template>
-    <div class="flex min-h-0 flex-1 flex-col" data-testid="thread-pane">
+    <FileDrop
+        data-testid="thread-pane"
+        :takes="takesFiles"
+        :words="composerT.files_drop ?? ''"
+        @files="(files) => composerRef?.addFiles(files)"
+    >
         <h2
             v-if="customerName"
             data-testid="thread-customer-name"
@@ -649,6 +688,7 @@ onMounted(async () => {
         <div
             ref="scroller"
             data-testid="thread-scroll"
+            tabindex="-1"
             class="min-h-0 flex-1 space-y-2 overflow-y-auto p-3"
         >
             <!-- D14 (step 14): the thread's own universal states. -->
@@ -783,6 +823,7 @@ onMounted(async () => {
                         @open-history="openHistory"
                         @jump-to="jumpTo"
                         @retry="retryMessage"
+                        @revise="openRevise"
                     />
                 </div>
             </template>
@@ -853,6 +894,7 @@ onMounted(async () => {
             :connection-account="connectionAccount"
             :customer-has-phone="customerHasPhone"
             :sms-available="smsAvailable"
+            :window-guidance="windowGuidance"
             :blocked-by-user="blockedByUser"
             :channel-unreachable="latestTicket?.channel_unreachable === true"
             :thread-ready="loadState === 'ready'"
@@ -867,6 +909,18 @@ onMounted(async () => {
         </ComposerPane>
 
         <MediaLightbox v-if="lightbox" :media="lightbox" :t="t" @close="lightbox = null" />
+
+        <ReviseDialog
+            v-if="revising"
+            :conversation-id="conversationId"
+            :message-id="revising.message.id"
+            :kind="revising.kind"
+            :text="String(revising.message.body ?? '')"
+            :seconds-left="(revising.message.revision as Revision | null)?.seconds_left ?? null"
+            :has-file="Array.isArray(revising.message.media) && revising.message.media.length > 0"
+            :t="t"
+            @close="revised"
+        />
 
         <!-- B12-S02: history modal — content by capability, refusal plain. -->
         <div
@@ -905,24 +959,14 @@ onMounted(async () => {
                 >
                     {{ t.history_denied }}
                 </p>
-                <ul v-else class="space-y-2">
-                    <li
-                        v-for="(revision, index) in history.revisions"
-                        :key="index"
-                        data-role="revision"
-                        class="rounded border p-2 text-xs"
-                        :style="{
-                            borderColor: 'var(--ds-border-soft)',
-                            color: 'var(--ds-text-secondary)',
-                        }"
-                    >
-                        <p class="whitespace-pre-wrap">{{ revision.body }}</p>
-                        <p class="mt-1 text-[10px]" :style="{ color: 'var(--ds-text-faint)' }">
-                            {{ revision.edited_at }}
-                        </p>
-                    </li>
-                </ul>
+                <RevisionHistory
+                    v-else
+                    :current="String(history.message?.body ?? '')"
+                    :sent-at="history.message?.created_at ?? ''"
+                    :revisions="history.revisions"
+                    :t="t"
+                />
             </div>
         </div>
-    </div>
+    </FileDrop>
 </template>

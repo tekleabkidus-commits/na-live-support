@@ -353,6 +353,8 @@ final class MediaPipeline
             'image/webp' => 'webp',
             'audio/ogg' => 'ogg',
             'audio/mpeg' => 'mp3',
+            'audio/webm' => 'weba',
+            'audio/mp4' => 'm4a',
             'video/mp4' => 'mp4',
             'application/pdf' => 'pdf',
             default => 'bin',

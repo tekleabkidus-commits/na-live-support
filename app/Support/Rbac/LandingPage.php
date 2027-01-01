@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace App\Support\Rbac;
 
 use App\Models\User;
-use Illuminate\Routing\Router;
-use RuntimeException;
 
 /**
  * Where a signed-in person starts: the inbox when they may open it, otherwise
@@ -54,29 +52,18 @@ final class LandingPage
 
     public function __construct(
         private readonly CapabilityMapProvider $maps,
-        private readonly Router $router,
+        private readonly PagePermission $pages,
     ) {}
 
     /** The route name of the page this person starts on. */
     public function for(User $user): string
     {
         foreach (self::PAGES as $name) {
-            if ($this->maps->verdictFor($user, $this->permissionOf($name))->allowed) {
+            if ($this->maps->verdictFor($user, $this->pages->of($name))->allowed) {
                 return $name;
             }
         }
 
         return self::FALLBACK;
-    }
-
-    private function permissionOf(string $name): string
-    {
-        foreach ($this->router->getRoutes()->getByName($name)?->gatherMiddleware() ?? [] as $middleware) {
-            if (is_string($middleware) && str_starts_with($middleware, 'permission:')) {
-                return substr($middleware, strlen('permission:'));
-            }
-        }
-
-        throw new RuntimeException("Landing page {$name} is not a route with a permission");
     }
 }

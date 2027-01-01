@@ -33,6 +33,13 @@ function outboundAdapter(ScriptedTelegramApi $api, string $token = '8144038606:F
         ),
         botKey: 'out-bot',
         tokenResolver: static fn (array $channelMeta): string => $token,
+        openFile: static function (string $storageKey) {
+            $stream = fopen('php://temp', 'w+b');
+            fwrite($stream, 'bytes of '.$storageKey);
+            rewind($stream);
+
+            return $stream;
+        },
     );
 }
 

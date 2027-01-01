@@ -18,6 +18,16 @@ final class TelegramNav
     /** The pages whose shells draw the menu. */
     private const PAGES = ['admin', 'admin/*', 'conversations/*'];
 
+    /** Page => the permission of its route (routes/web.php). */
+    private const TABS = [
+        'bots' => 'telegram.bots.view',
+        'connections' => 'telegram.connections.manage',
+        'health' => 'telegram.health.view',
+        'menu' => 'telegram.bots.manage',
+        'templates' => 'telegram.bots.manage',
+        'reply-window' => 'telegram.bots.manage',
+    ];
+
     public function __construct(private readonly CapabilityMapProvider $maps) {}
 
     /** @return array{href: string, label: string}|null */
@@ -32,9 +42,28 @@ final class TelegramNav
         $href = match (true) {
             $map->allows('telegram.bots.view') => '/admin/telegram/bots',
             $map->allows('telegram.connections.manage') => '/admin/telegram/connections',
+            $map->allows('telegram.health.view') => '/admin/telegram/health',
             default => null,
         };
 
         return $href === null ? null : ['href' => $href, 'label' => (string) __('telegram.ui.nav')];
+    }
+
+    /**
+     * The tabs between the Telegram pages (frames B6-S01…S06): those this person may open.
+     *
+     * @return list<array{key: string, href: string, label: string, active: bool}>
+     */
+    public function tabs(User $user, string $active): array
+    {
+        $map = $this->maps->mapFor($user);
+        $tabs = [];
+        foreach (self::TABS as $key => $permission) {
+            if ($map->allows($permission)) {
+                $tabs[] = ['key' => $key, 'href' => '/admin/telegram/'.$key, 'label' => (string) __('telegram.ui.tabs.'.$key), 'active' => $key === $active];
+            }
+        }
+
+        return $tabs;
     }
 }

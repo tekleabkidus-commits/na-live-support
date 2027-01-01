@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Inbox\Views;
 
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * FR-06's filter set, defined ONCE in the two executable forms the read-model
@@ -88,7 +89,8 @@ final class SavedViewFilters
             $query->whereIn('li.priority', self::strings($filters['priority']));
         }
         if (isset($filters['department_id'])) {
-            $query->where('li.department_id', self::str($filters['department_id']));
+            $query->where('li.department_id', self::str($filters['department_id']))
+                ->whereNotExists(fn (Builder $shielded): Builder => self::inShieldedQueue($shielded)->whereColumn('placed.id', 'li.ticket_id'));
         }
         if (isset($filters['queue_id'])) {
             $query->where('li.queue_id', self::str($filters['queue_id']));
@@ -133,7 +135,7 @@ final class SavedViewFilters
      * equality between the two is asserted in SavedViewsTest.
      *
      * @param  array<string, mixed>  $filters
-     * @param  object{status: string, priority: string, department_id: string|null, queue_id: string|null, assignee_id: string|null, language: string|null, channel: string, tags: string, ticket_created_at: string, last_activity_at: string}  $row
+     * @param  object{ticket_id: string, status: string, priority: string, department_id: string|null, queue_id: string|null, assignee_id: string|null, language: string|null, channel: string, tags: string, ticket_created_at: string, last_activity_at: string}  $row
      */
     public static function matches(array $filters, object $row): bool
     {
@@ -143,7 +145,8 @@ final class SavedViewFilters
         if (isset($filters['priority']) && ! in_array($row->priority, self::strings($filters['priority']), true)) {
             return false;
         }
-        if (isset($filters['department_id']) && $row->department_id !== self::str($filters['department_id'])) {
+        if (isset($filters['department_id']) && ($row->department_id !== self::str($filters['department_id'])
+            || self::inShieldedQueue(DB::query())->where('placed.id', $row->ticket_id)->exists())) {
             return false;
         }
         if (isset($filters['queue_id']) && $row->queue_id !== self::str($filters['queue_id'])) {
@@ -181,5 +184,14 @@ final class SavedViewFilters
         }
 
         return true;
+    }
+
+    /**
+     * Doc 08 BR-03: a saved view is one list for everybody it is shared with, so a filter by department
+     * never says which tickets wait for the gambling-help team. That team has its own queue view.
+     */
+    private static function inShieldedQueue(Builder $query): Builder
+    {
+        return $query->selectRaw('1')->from('tickets as placed')->join('queues as pq', 'pq.id', '=', 'placed.queue_id')->where('pq.is_rg', true);
     }
 }

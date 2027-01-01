@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Contract\AdapterConformance;
 
 use App\Domain\Conversations\Adapters\Capabilities;
+use App\Domain\Conversations\Adapters\CarriesFiles;
 use App\Domain\Conversations\Adapters\ChannelAdapter;
 use App\Domain\Conversations\Adapters\DeliverableKind;
 use App\Domain\Conversations\Adapters\DeliverablePayload;
@@ -188,6 +189,8 @@ abstract class AdapterConformanceCase extends TestCase
             DeliveryFailureReason::NetworkError->value => true,
             DeliveryFailureReason::ChannelUnavailable->value => true,
             DeliveryFailureReason::CredentialsUnavailable->value => true,
+            // ADR 0083: added with its enum case, the A-20 way.
+            DeliveryFailureReason::FileUnavailable->value => true,
         ];
 
         $induced = 0;
@@ -247,6 +250,17 @@ abstract class AdapterConformanceCase extends TestCase
         } else {
             $this->assertSame(SendState::Failed, $mediaResult->state, "[$label] undeclared media kind must refuse");
             $this->assertSame(DeliveryFailureReason::InvalidContent, $mediaResult->error?->reason, "[$label] undeclared kind classifies invalid_content");
+        }
+
+        // A file with words under it (ADR 0083): sent when they fit, never cut and never sent when they do not.
+        if ($capabilities->allowsMediaKind(DeliverableKind::Photo)) {
+            $photoWith = static fn (string $caption): DeliverablePayload => DeliverablePayload::media(DeliverableKind::Photo, new OutboundMedia('t/fixture/photo-1', 'image/jpeg', 1024, 64, 64, fileName: 'slip.jpg'), $caption);
+            $captioned = $adapter->send(new OutboundMessage('fixture-chat-3', $photoWith('words under it')));
+            $this->assertSame(SendState::Sent, $captioned->state, "[$label] a caption that fits must send");
+            $over = str_repeat('a', $capabilities->maxText + 1);
+            $this->assertFalse($adapter instanceof CarriesFiles && $adapter->captionFits($over), "[$label] a caption never holds more than a text");
+            $refused = $adapter->send(new OutboundMessage('fixture-chat-3', $photoWith($over)));
+            $this->assertSame(DeliveryFailureReason::InvalidContent, $refused->error?->reason, "[$label] a caption that does not fit classifies invalid_content");
         }
 
         // supports_typing (FR-18): declared ⇒ implemented and callable; not declared ⇒ refuses.

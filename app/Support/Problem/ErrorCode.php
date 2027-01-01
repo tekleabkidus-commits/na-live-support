@@ -166,9 +166,23 @@ enum ErrorCode: string
     /** Inside a repeated answer: the ticket is not in the status the first attempt asked for. */
     case TransitionNotApplied = 'transition_not_applied';
 
+    // Files on a reply, and changes of a sent reply (ADR 0083, 0084). `refusal_code` carries the reason.
+    /** The file was not taken: too large, not a type that may be sent, infected, not checked … */
+    case FileRefused = 'file_refused';
+    /** The reply names a file that is not there any more (or never was this person's). Nothing was sent. */
+    case FileGone = 'file_gone';
+    /** The sent message stays as it is. */
+    case RevisionRefused = 'revision_refused';
+
     // S07 step 13 — Doc 06 FR-16's claim race surfaces over HTTP: the loser
     // DECIDES on this code (renders "claimed by {name}"), so it is enum-stable.
     case AlreadyClaimed = 'already_claimed';
+
+    /** Doc 06 FR-10/FR-12: the conversation has an open ticket; the answer names it when the person may open it. */
+    case OpenTicketExists = 'open_ticket_exists';
+
+    /** Doc 12 FR-15/BR-04: a reply still holds a {{variable}} nobody filled in. Nothing was sent. */
+    case BlankVariable = 'blank_variable';
 
     // The ticket is in the actor's scope, but this action is not available for it. ONE calm answer with no
     // reason in it (Doc 08 BR-03) — not the 404 pattern: the agent has the ticket open on the screen.
@@ -197,6 +211,9 @@ enum ErrorCode: string
     /** Doc 05 FR-01/FR-03/FR-04: Telegram refused or did not answer an admin action. Safe to retry. */
     case TelegramUnavailable = 'telegram_unavailable';
 
+    /** Doc 05 FR-27/FR-28: somebody else changed the menu or the message while this page was open. */
+    case TelegramSaveConflict = 'telegram_save_conflict';
+
     /**
      * The i18n key for this code's human-readable title (C-08/N-03).
      *
@@ -210,4 +227,7 @@ enum ErrorCode: string
 
     /** ADR 0022: the invitation could not be handed to the mail queue. Safe to retry. */
     case MailUnavailable = 'mail_unavailable';
+
+    /** Doc 01 FS-03: the company is in emergency read-only mode. The same request works later. */
+    case EmergencyReadOnly = 'emergency_read_only';
 }

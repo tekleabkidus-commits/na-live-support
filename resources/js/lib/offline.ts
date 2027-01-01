@@ -55,6 +55,7 @@ import {
     updateSend,
     type QueuedSend,
 } from './sendQueue';
+import type { InsertedMacro, MacroOutcome } from './macros';
 import { clearSeries, clearStoredSeries, hydrateSeries } from './sendSeries';
 import { dropAllTexts } from './leftTexts';
 import { useInboxConnection } from '../stores/inbox/connection';
@@ -499,6 +500,8 @@ export async function queueSend(input: {
     previousKeys: string[];
     staleDraft: string | null;
     customer: string;
+    macros?: InsertedMacro[];
+    files?: { id: string; name: string }[];
 }): Promise<QueuedSend | null> {
     if (options === null || options.userId === '') {
         return null;
@@ -673,6 +676,7 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
             },
             body: JSON.stringify({
                 body: send.body,
+                ...(send.files?.length ? { files: send.files.map((file) => file.id) } : {}),
                 idempotency_key: send.id,
                 queued_by: send.ownerUserId,
                 // Doc 04 FR-20: the server clears this draft or the sent text's, no other.
@@ -681,6 +685,9 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
                 ...(send.mode === 'reply' && send.then ? { then: send.then } : {}),
                 ...(send.mode === 'reply' && send.ticketId ? { ticket_id: send.ticketId } : {}),
                 ...(send.mode === 'reply' && send.confirmReopen ? { confirm_reopen: true } : {}),
+                ...(send.mode === 'reply' && send.macros?.length
+                    ? { macros: send.macros.map((macro) => macro.id) }
+                    : {}),
             }),
             signal: controller.signal,
         });
@@ -710,6 +717,7 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
         title?: unknown;
         transition?: { ok: boolean; to: string; detail?: string } | null;
         superseded?: { arrived?: boolean; waiting?: boolean } | null;
+        macro_actions?: MacroOutcome[];
     } | null;
     clearTimeout(timeout);
     if (timedOut) {
@@ -729,17 +737,20 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
                 ticketId: send.ticketId ?? null,
             });
         }
+        connection.macrosDone(send.conversationId, answer.macro_actions);
         if (answer.superseded?.arrived === true) {
             connection.previousSent[send.conversationId] = send.mode;
         } else if (answer.superseded?.waiting === true) {
             connection.previousSent[send.conversationId] = 'waiting';
         }
         // The server has this text now: a reply box that shows exactly it lets go of it.
-        connection.sentAway[send.conversationId] = {
-            mode: send.mode,
-            text: send.body,
-            exact: true,
-        };
+        if (send.body.trim() !== '') {
+            connection.sentAway[send.conversationId] = {
+                mode: send.mode,
+                text: send.body,
+                exact: true,
+            };
+        }
         await removeSend(send.id);
         clearRetry();
         counters.sent += 1;

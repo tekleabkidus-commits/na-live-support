@@ -6,7 +6,14 @@
  * decides what a labeled degrade looks like (§8, NFR-06).
  */
 import type { ChannelAuth } from './transport/reverb';
-import type { ConfigEnvelope, FormContract, HelpArticle, HelpTree, MessagesPage } from './types';
+import type {
+    ConfigEnvelope,
+    FormContract,
+    HelpArticle,
+    HelpTree,
+    MessagesPage,
+    SentMedia,
+} from './types';
 
 export class WidgetApi {
     private token: string | null = null;
@@ -42,7 +49,7 @@ export class WidgetApi {
         body: string | null;
         page_url?: string;
         form?: unknown;
-        media?: Array<{ reference: string; mime: string }>;
+        media?: SentMedia[];
     }): Promise<boolean> {
         const r = await this.call('POST', '/api/widget/v1/messages', body);
         return !!r && r.status === 202;

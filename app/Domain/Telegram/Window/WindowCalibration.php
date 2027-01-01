@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Telegram\Window;
 
+use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -29,7 +30,35 @@ final class WindowCalibration
     public function __construct(
         private readonly WindowTracker $tracker,
         private readonly TenantContext $context,
+        private readonly WindowObservations $observations,
+        private readonly EventPublisher $events,
     ) {}
+
+    /**
+     * FR-21: Telegram refused this reply because the window was closed. Keep what that shows about the account,
+     * and close the chat now, unless the customer has written again since: that opened a new window. One
+     * transaction, so a second delivery of the event finds all of it or nothing.
+     */
+    public function learnFromRefusal(string $messageId): bool
+    {
+        return DB::transaction(function () use ($messageId): bool {
+            $chat = DB::selectOne(<<<'SQL'
+                SELECT c.id, c.business_connection_id, EXISTS (
+                         SELECT 1 FROM messages i WHERE i.conversation_id = c.id AND i.author_type = 'customer'
+                            AND i.created_at > (m.delivery_error->>'failed_final_at')::timestamptz) AS wrote_again
+                  FROM conversations c JOIN messages m ON m.conversation_id = c.id
+                 WHERE m.id = ?
+                   FOR UPDATE OF c
+                SQL, [$messageId]);
+
+            if (! is_object($chat) || ! is_string($chat->id ?? null) || ! is_string($chat->business_connection_id ?? null)
+                || ! $this->observations->record($messageId)) {
+                return false;
+            }
+
+            return ($chat->wrote_again ?? false) === true || $this->tightenOnEarlyExpiry($chat->id, $chat->business_connection_id);
+        });
+    }
 
     /**
      * EC-14: tighten to now IF the current expiry is still in the future
@@ -38,6 +67,11 @@ final class WindowCalibration
      * (earlier) expiry immediately.
      */
     public function tightenOnEarlyExpiry(string $conversationId, ?string $connectionId): bool
+    {
+        return DB::transaction(fn (): bool => $this->tighten($conversationId, $connectionId));
+    }
+
+    private function tighten(string $conversationId, ?string $connectionId): bool
     {
         // clock_timestamp() is the tightening instant; the WHERE enforces
         // BR-05 — we only ever move the expiry EARLIER (to now), and only when
@@ -58,6 +92,12 @@ final class WindowCalibration
             return false; // nothing to tighten (already expired, or no window)
         }
 
+        // FR-22: the state changed, so the inbox, the automations and the SLA clock hear it as from the sweep.
+        $this->events->publish('telegram.window.expired', [
+            'tenant_id' => $this->context->tenantId(),
+            'conversation_id' => $conversationId,
+            'expires_at' => $expiry,
+        ]);
         $this->tracker->index($conversationId, $expiry);
 
         Log::info('telegram window calibrated tighter', [

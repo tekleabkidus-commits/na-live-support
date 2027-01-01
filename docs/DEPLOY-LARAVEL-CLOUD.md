@@ -105,6 +105,11 @@ without you.
 
 Do **not** make a "managed queue". Horizon does that work.
 
+**Files that agents send (Doc 07 FR-18).** PHP takes uploads of 2 MB unless it is told otherwise, and Laravel Cloud runs its own PHP, not
+our `docker/app/uploads.ini`. After the deploy, open a chat and press the paper clip: the menu names the largest file. It should say
+10 MB (the virus scanner's limit). If it says 2 MB, larger photos are refused in words; `upload_max_filesize` and `post_max_size` have
+to be raised to 20 MB for this environment.
+
 Laravel Cloud attaches only one cache to an environment. Attach neither or one, it does not matter:
 we name both caches in full below. Their addresses are at **Organization > Resources > Caches >
 (the cache) > View credentials**.
@@ -228,10 +233,28 @@ Laravel Cloud uses another log channel (`stderr`) while it builds. That is norma
 `LOG_CHANNEL`, `LOG_STACK` and `LOG_LEVEL` from its `.env` file, so it uses `laravel-cloud-socket`, as
 written here. In `ops:doctor`, the line `log cleaner` shows which one is in use.
 
+**Search by meaning for the AI: not set up, and nothing to do for the start.** The AI finds a knowledge base article by
+the words of the question. Our Docker stack also has a small service that compares the meaning (`sidecars/embeddings`);
+this host has none. When AI is allowed without it, `ops:doctor` shows a `WARNING` at `AI: search by meaning`: the AI then hands
+over to a person more often, it does not invent. To add it later, the folder must run as an application of its own on Laravel Cloud
+(**not tried yet**, so how much memory it needs there is not measured), with the secret `EMBEDDINGS_KEY` there. Then set here `AI_EMBEDDINGS_BASE_URL`
+(`https://….laravel.cloud/v1`) and the secret `AI_EMBEDDINGS_KEY` with the same value, and deploy. Within an hour the published articles get
+their vectors, twenty for each company an hour. An address of another company is refused (ADR 0087).
+
 Leave out every line you do not need. The words on the right are explanations; do not type them.
+
+**Only when SMS is switched on later:** links in SMS use a name that leads to this platform. The platform's own address works without a
+setting. For a shorter name (for example `s.yourcompany.com`): connect it first at **Domains**, like the main one, then add
+`SMS_LINK_HOSTS=s.yourcompany.com` and deploy. After that it can be chosen in the SMS settings. A name that is not in this list is refused,
+so that no customer gets a link that opens nothing. Delivery reports of the SMS gateway come to `APP_URL` by themselves.
 
 **Do not set:** `DB_URL`, `EGRESS_MODE`, `TRUSTED_PROXIES`, `MEDIA_SSE`, `AWS_TEMPORARY_URL`. Laravel
 Cloud needs none of them, and some would break a protection.
+
+**Webhook destinations** (Backoffice > Workflow > Automation rules > Webhook destinations). An admin adds the address there, but
+the platform sends only to hosts on its own list. For a new host, add one line to `config/egress.php` (`'crm.example.com' =>
+'webhook'`) and the same host to `docker/egress-proxy/filter`, and deploy. Until then the screen says that the platform does not
+send to this address yet.
 
 **Never add `-pooler` to `DB_HOST`.** The platform refuses to start with it, because it keeps the
 companies apart with a setting that belongs to one direct connection.
@@ -414,12 +437,49 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
   this runs every new message and ticket waits behind it before search finds it. How long: the number of tickets divided by
   five, in seconds (3,000 tickets: about 10 minutes). **Never start it a second time before the queue shows `[0]`**; after that
   it may be run again.
+- **One time only, after the first deploy with the command `tickets:places-refresh`:** run `php artisan tickets:places-refresh` in the
+  same console. Tickets that already wait in a queue get the department of that queue, so that the people of that department see them.
+  It answers with one line for each company and ends with `tickets:places-refresh complete`. Choose a quiet hour and wait for the
+  `search` queue as above. It may be run again at any time.
 - **Logs** are kept for 7 days on the Growth plan.
+
+### Stop or start a company
+
+Open **Commands > Open console**. A company is named by its short id, the one in small letters with dashes (`best-bets`).
+`--reason` is written in the audit trail of that company; add `--by="Your Name"` and your name is written there too.
+
+| You want | Command |
+|---|---|
+| Stop a company, for example because it did not pay | `php artisan tenant:suspend best-bets --confirm-name="Best Bets" --reason="Invoice 7 unpaid"` |
+| Let it work again | `php artisan tenant:reactivate best-bets --reason="Paid"` |
+| End a company for good | `php artisan tenant:archive best-bets --confirm-name="Best Bets" --reason="Contract ended"` |
+
+- **Suspended:** everybody is signed out and nobody can sign in. Nothing leaves: no reply, no SMS, no webhook, no AI answer.
+  What customers write still arrives and is kept in full for 30 days; after that only the number of messages is kept. When the
+  company works again, what waited goes out by itself: replies within a minute, SMS within three minutes, webhooks within 15 minutes.
+  A reply that waited so long that Telegram does not take it any more is shown to the staff as not sent.
+- **Archived** cannot be taken back. All keys of the company stop working, so its bot and its chat window no longer answer.
+
+### Read-only mode, for an emergency
+
+For the day when something looks wrong with the data and nobody may change anything until it is understood:
+
+```
+php artisan tenant:read-only on --all --reason="Looking into a fault"
+php artisan tenant:read-only off --all --reason="Solved"
+```
+
+For one company write its short id in place of `--all`. While it is on, staff can sign in, read and sign out. Every button
+that changes or sends something answers that read-only mode is on, and a yellow line at the top of each page says so.
+Messages from customers still arrive and are saved. It does **not** stop the work in the background: replies written before,
+automation and AI go on. The company itself can still switch the AI off and cancel a group SMS. To stop everything, suspend the company.
 
 | What you see | What to do |
 |---|---|
 | Photos stay "scanning" | `ops:doctor`, line `virus scanner`. Usual cause: the monthly number of scans is used up. Such a photo is never let through; after 15 minutes staff see a mark, and the customer must send it again. |
 | A customer cannot send a file | Files over 10 MB are refused, because the scanner cannot take them. The customer is told. |
+| `ops:doctor`, line `AI: search by meaning` | A `WARNING`, never a `PROBLEM`: the AI finds articles by words only. See step 4. |
+| `ops:doctor`, line `AI: photos and voice messages` | A `WARNING`, never a `PROBLEM`: AI is allowed, but nobody is set who can read these files. The AI says that it cannot open them, or hands over. ADR 0088 says what is needed. |
 | Replies do not leave | `ops:doctor`, lines `message lanes` and `waiting replies` |
 | `ops:doctor`, line `gambling-help decisions` | AI decided that a customer needs gambling help, and the customer was not marked. The line names companies and numbers, never the customer. The repair of section 6, "Switch on the repair for messages without a ticket", does the rest for the last 24 hours in an active company. For older ones, for a paused company, and when the customer or the chat is blocked, ask the developer. "Marked now or earlier, but without a ticket" is only a `WARNING`: the chat may have another open ticket. |
 | `ops:doctor`, line `people for gambling help` | In these companies no active person has the permission `customers.rg_flag.view`, so the marks and alerts of these customers are on nobody's page. Give it to one person whose role reaches the customers. |
@@ -502,5 +562,7 @@ If the data itself was damaged, use step 9 instead.
 - The list of allowed addresses is checked **inside the app**, not by a separate machine. That is
   weaker: it stops mistakes and bad links, not a program an attacker has taken over (ADR 0030).
 - Files up to 10 MB instead of 25 MB.
+- Knowledge base articles are found by their words, not by their meaning, until an embeddings service is set (ADR 0087).
+- The AI cannot read receipt photos or hear voice messages until a provider for them is chosen (ADR 0088). A person sees and hears them as always.
 - When AI is off, the first automatic answer still says "I'm an AI assistant" and then hands over to
   a person. CLAUDE.md N-08 forbids removing that sentence.

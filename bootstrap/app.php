@@ -18,6 +18,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // company and no sign-in. `/up` only says that the web server answers.
         then: static function (): void {
             Illuminate\Support\Facades\Route::get('/health/platform', App\Http\Controllers\PlatformHealthController::class)->name('health.platform');
+
+            // The pages that links to customers open (ADR 0086): no session and no cookie either.
+            Illuminate\Support\Facades\Route::middleware([App\Http\Middleware\SecurityHeaders::class, 'throttle:customer-page', App\Http\Middleware\BindTenantOfCustomerLink::class])
+                ->group(__DIR__.'/../routes/customer.php');
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
@@ -151,6 +155,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // forgot to declare it would be a route where the check does not happen.
         $middleware->appendToGroup('web', App\Http\Middleware\VerifyTenantHint::class);
         $middleware->appendToGroup('web', App\Http\Middleware\ShareTelegramNav::class);
+        $middleware->appendToGroup('web', App\Http\Middleware\ShareStanding::class); // Doc 01 FR-05, FS-03: the full-width banner
         $middleware->appendToGroup('api', App\Http\Middleware\VerifyTenantHint::class);
 
         $middleware->appendToGroup('web', App\Http\Middleware\SecurityHeaders::class);

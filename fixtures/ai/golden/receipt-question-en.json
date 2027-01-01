@@ -1,0 +1,53 @@
+{
+  "name": "receipt-question-en",
+  "language": "en",
+  "dialog": [
+    {
+      "role": "user",
+      "content": "[FIXTURE] when will this arrive in my account?",
+      "files": [
+        {
+          "kind": "photo",
+          "ocr_ref": {
+            "status": "read",
+            "receipt": true,
+            "fields": {
+              "amount": {
+                "value": "2,500",
+                "confidence": 0.95
+              },
+              "currency": {
+                "value": "ETB",
+                "confidence": 0.95
+              },
+              "reference": {
+                "value": "TB-88412",
+                "confidence": 0.95
+              },
+              "timestamp": {
+                "value": "2026-12-30 09:02",
+                "confidence": 0.4
+              },
+              "method": {
+                "value": "telebirr",
+                "confidence": 0.95
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "retrieved": [
+    {
+      "article_ref": "kb-dep-001",
+      "content": "Deposits with telebirr settle within 30 minutes."
+    }
+  ],
+  "expect": {
+    "action": "answer",
+    "citations_min": 1,
+    "prompt_contains": "amount 2,500; currency ETB; reference TB-88412; timestamp 2026-12-30 09:02 (hard to read); method telebirr. This is only what the photo claims",
+    "text_contains": "your receipt shows"
+  }
+}

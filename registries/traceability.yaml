@@ -239,14 +239,19 @@ entries:
     cadence: every-push
     environment: ci
     owner: qa
-    status: partial
+    status: covered
     gap: >-
       All four states x five entry surfaces asserted as a data table, plus the banner
       i18n key on refusal and per-key revocation on archive. Falsified by "tightening"
       suspension to reject inbound traffic — the most plausible wrong fix — which fails
       with a message pointing the reader at US-02 before they change it.
-      Recorded as not yet covered: the sign-in form of a suspended company, a real inbound
-      message from the door to storage, and a waiting message that stays unsent.
+      The sign-in form of a suspended company, a customer's message from the Telegram door to
+      the row, and everything that waits unsent and goes out after the reactivation (reply
+      lanes, SMS, automation webhooks, AI surfaces, sessions):
+      tests/Feature/Foundation/SuspendedCompanyHoldsTest.php. The owner's commands:
+      tests/Feature/Foundation/TenantStateCommandsTest.php.
+      FS-03, the read-only mode, door by door from the route list:
+      tests/Security/ReadOnlySweepTest.php, tests/Feature/Foundation/EmergencyReadOnlyTest.php.
 
   # ── S2 supporting cast: named requirements with tests (Doc 19 FR-02 index) ──
   - ac_ref: "Doc01 T-02"
@@ -1158,6 +1163,8 @@ entries:
       green and the suite is the adapter-conformance CI gate. "Every shipped adapter"
       is satisfied for every adapter that exists; re-proof subclasses attach when
       Doc 05 (Telegram) and Doc 13 (widget) ship theirs (pre-agreed bucket).
+      A file with and without a caption, the longest caption, and the reason `file_unavailable`
+      are part of the suite (2027-01-01, ADR 0083).
   - ac_ref: "Doc04 AC-02"
     suite_path: tests/Feature/Conversations/DeliveryStateMachineTest.php
     type: automated
@@ -1253,6 +1260,8 @@ entries:
       a dead clamd port holds in scanning then goes quarantined_pending (EC-11). SEC-04
       is asserted as an ABSENCE: no signed-URL path exists for anything but a clean
       verdict. The egress-proxy bypass sabotage was pasted red->green (SEC-03).
+      A file of an AGENT (2027-01-01, ADR 0083): too large, infected and an unanswered scan are refused at
+      the door with their reason and nothing is stored (tests/Feature/Inbox/ReplyFilesTest.php).
   - ac_ref: "Doc04 AC-06"
     suite_path: tests/Feature/Conversations/EditDeleteTranscriptTest.php
     type: automated
@@ -1269,6 +1278,8 @@ entries:
       depends on: an identical redelivery is NOT an edit, so replays cannot manufacture
       revision history — with a positive control proving genuine edits still write
       theirs (tests/Feature/Conversations/NodeKillReplayDrillTest.php).
+      STAFF edit and delete of a sent reply through their doors (2027-01-01, FR-22/FR-23, ADR 0084):
+      tests/Feature/Inbox/SentMessageTest.php; on the screen tests/Browser/inbox-edit-delete.spec.ts.
   - ac_ref: "Doc04 AC-07"
     suite_path: tests/Feature/Conversations/RealtimeBlockingTest.php
     type: automated
@@ -1620,6 +1631,9 @@ entries:
       EXECUTED (S23 step 9, with the FR-05/06 mode handling): direct/business/hybrid
       handling incl. the unconfigured_source flag and the BR-06 redirect (DirectSurfaceTest;
       ModePolicy). Swept to current truth at step 11 (advisor ruling 4).
+      Since 2027-01-01 (ADR 0082) the same matrix from the webhook to the sent message, and what
+      must NOT change for a bot nobody set up: BotCommandsTest; menu, targets and button presses:
+      BotMenuTest; the operator's texts at their moment: BotTextsTest.
   - ac_ref: "Doc05 AC-03"
     suite_path: manual
     type: drill
@@ -1650,7 +1664,10 @@ entries:
     gap: >-
       EXECUTED (S23 step 8): open→closing→expired (WindowSweepTest), calibration
       tightening EC-14 (WindowCalibrationTest), reopen-on-inbound (WindowReopenConsumerTest),
-      SMS gating on phone presence (seam). REMAINING (pre-agreed buckets): composer-state
+      SMS gating on phone presence (seam). 2027-01-01: the hours an admin saves are the window
+      the tracker uses, a real early refusal reaches the calibration and wins over the setting,
+      and simulate-expiry ends a chosen chat outside production (ReplyWindowSettingsTest).
+      REMAINING (pre-agreed buckets): composer-state
       RENDERING → Doc 07; window automations → Doc 12; the SMS send → Doc 14.
   - ac_ref: "Doc05 AC-05"
     suite_path: tests/Feature/Telegram/ErrorClassificationTest.php
@@ -1703,7 +1720,9 @@ entries:
       previews compared against actual staging-bot renders via owner-supplied
       screenshots. The automated halves are EXECUTED: publish/rollback + ≤10 s
       propagation MEASURED (DirectSurfaceTest FR-27/T-06/NFR-05, step 9); the dual
-      previews render (telegram-screens.spec.ts S04, step 11).
+      previews render (telegram-screens.spec.ts S04, step 11). 2027-01-01: the screen's own
+      doors save, publish, restore and refuse (DesignerDoorsTest; the round trip in the
+      browser in telegram-screens.spec.ts).
     gap: >-
       The LIVE render comparison is owner-assisted-BLOCKED on the same unblocker as
       AC-03 (a dedicated staging Business account, Doc 05 §21 / S23 step-6 ruling).
@@ -1719,7 +1738,8 @@ entries:
       ALL FOUR AC-09 halves EXECUTED: token absent from logs (TelegramScrubberPatternsTest,
       step 1) and from UI props (TelegramSecurityTest SEC-01, step 11);
       unconfirmed-connection routing block (ConnectionLifecycleTest SEC-04, step 6);
-      callback replay rejection (InboundPipelineTest SEC-06, step 5); viewer masking
+      callback replay rejection (InboundPipelineTest SEC-06, step 5; from the pressed button:
+      BotMenuTest); viewer masking
       with positive controls and the no-unmask-door reflection proof
       (TelegramSecurityTest SEC-03/EC-12, step 11).
       Launch fix 2026-12-27: the connect/confirm doors behind the screens, incl. the
@@ -1890,6 +1910,9 @@ entries:
       docs/evidence/reply-faults-waiting-sends/).
       Server halves: tests/Feature/Inbox/ComposerEndpointTest.php (replay, key reuse, owner check),
       tests/Isolation/IdempotencyKeyRaceTest.php (two database sessions, one row).
+      FILES ON A REPLY (2027-01-01, FR-18, ADR 0083): tests/Browser/inbox-files.spec.ts — a file that could not
+      be uploaded says so, holds the reply back and goes on when the connection is back; one that waits on the
+      server is there after a reload and goes with a reply that waits. Server half: tests/Feature/Inbox/ReplyFilesTest.php.
   - ac_ref: "Doc07 AC-08"
     suite_path: tests/Browser/inbox-shortcuts.spec.ts
     type: automated
@@ -2143,7 +2166,10 @@ entries:
       -> third reply hands off), both through the REAL consumer + turn.
       The same clause with the real timing (queue worker, real seconds; classification
       before the confirm, after it, bursts of 3 and 12): BurstTimingTest (2026-12-28).
+      A receipt that was read (en) and a voice message (am) joined the dialogs (ADR 0088, 2027-01-01).
     gap: >-
+      No provider that sees or hears is chosen, so the reading itself (FR-05) ran only against
+      invented answers.
       PARTIAL only for the LIVE-provider variance residual accepted at
       checkpoint B (nightly ai-nightly.yml, AI_GOLDEN_LIVE=1, is the
       indicative run; the replay suite is the every-push proof).
@@ -2235,7 +2261,9 @@ entries:
       no config kind, no method can switch presence off; the immutable layer
       states the rule); FR-19c author_type=ai; FR-19d Doc 04 FR-23's refusal
       re-asserted. Transaction-fact traps: AiGoldenConversationTest's AC-05
-      trap clause (en + am). Sabotage #10 (one language exempted from the gate)
+      trap clause (en + am); since ADR 0088 (2027-01-01) also with a receipt that was read and a photo
+      that nobody has read, and through the real turn in tests/Feature/Ai/FilesInAnswersTest.php.
+      Sabotage #10 (one language exempted from the gate)
       -> the gate test red (sabotage-10-RED-01.txt), restored byte-identical.
     gap: >-
       The DOM half ("AI marking present on every surface") is the step-12d
@@ -2411,7 +2439,9 @@ entries:
       generation ONLY (never a mix); the re-driven consumer completes the ONE-
       statement swap; a second delivery is a no-op (idempotent on event_id);
       FS-01 (embeddings down → no swap, index pending, previous generation
-      serves, retry swaps on recovery); EC-04 independent variants.
+      serves, retry swaps on recovery); EC-04 independent variants. Without any
+      embeddings service the swap happens by words only, and an hourly job drains
+      what waits (ADR 0087): tests/Feature/Kb/IndexWithoutEmbeddingsTest.php (2027-01-01).
     gap: >-
       PARTIAL: NFR-06's "consistency probe green for a week in staging" is the
       [D19] staging half — the probe's assertion is the same test's, run on the
@@ -2468,6 +2498,8 @@ entries:
       for internal articles. Sabotage #8 (slug history ignored) executed. The
       customer-facing RENDERING of the tombstone is Doc 13's ([D13]) over these
       resolvers.
+      2027-01-01 (ADR 0086): until then only a signed-in member of staff could open such a URL; the customer's own page is
+      proven in tests/Feature/CustomerPages/CustomerPageTest.php.
   - ac_ref: "Doc10 AC-07"
     suite_path: tests/Feature/Kb/VersioningTest.php
     type: automated
@@ -2687,6 +2719,10 @@ entries:
       per-capability honesty (BundledActionHonestyTest); NFR-05 budget leg
       dev-scale WITHIN 50 ms p95 at 1k macros (PaletteBudgetTest; load-hardware
       p-value is [D19]); B12-S03 seam contract (MacroPaletteContractTest).
+      2027-01-01: the reply box asks this contract (tests/Feature/Inbox/MacroPaletteDoorsTest.php):
+      who is offered which macro, one use for one insertion, the refusal of an open placeholder
+      before a resolved ticket is opened again, EC-09 said to the agent (ADR 0085). The browser half
+      is tests/Browser/inbox-macros.spec.ts.
   - ac_ref: "Doc12 AC-06"
     suite_path: tests/Feature/Fields/DefinitionMatrixTest.php
     type: automated
@@ -2717,7 +2753,8 @@ entries:
       pin, SS-03 handoff partial, retry-then-offer-human, and the FS-04
       Redis-loss checkpoint-resume DRILL
       (tests/Feature/Forms/TelegramFlowTest.php). RIDER 3 physics in
-      tests/Isolation/AutomationGrantPhysicsTest.php.
+      tests/Isolation/AutomationGrantPhysicsTest.php. 2027-01-01 (ADR 0082): the flow in a real
+      chat, from the menu button to the ticket (tests/Feature/Telegram/BotFormsTest.php).
   - ac_ref: "Doc12 AC-08"
     suite_path: tests/Feature/Csat/TriggerMatrixTest.php
     type: automated
@@ -2736,9 +2773,9 @@ entries:
       limit, edit-window hard close
       (tests/Security/CsatSingleResponseTest.php); single-response row physics
       at step 2b (tests/Isolation/SlaGrantPhysicsTest.php). csat.sent|
-      received|expired events catalogued for Doc 15. 2026-12-29 (ADR 0035): on
-      Telegram the capture is NOT BUILT, so no survey is sent there
-      (TriggerMatrixTest).
+      received|expired events catalogued for Doc 15. 2027-01-01 (ADR 0082): on
+      Telegram with buttons or a typed number, for a bot whose operator wrote the text
+      (tests/Feature/Telegram/BotSurveyTest.php); without it no survey is sent (TriggerMatrixTest).
   - ac_ref: "Doc12 AC-09"
     suite_path: tests/Security/WebhookEgressTest.php
     type: automated
@@ -2749,6 +2786,7 @@ entries:
     status: covered
     justification: >-
       FLIPPED AT S12 STEP 13: SEC-01 floor REAL (ActivatorFloorTest — capture, demoted-author floor_refused, drift); SEC-02 REAL (WebhookEgressTest — the SSRF rules at destination birth with the stable code, url immutable by grant 42501, no direct egress when the proxy is empty, signed headers verifying against the inbound contract's arithmetic, unsigned never sends; ExternalArmsTest's EC-13 drill: retry ×8 → abandon + auto-disable + alert); SEC-03 elision REAL (LogElisionTest role fixtures).
+      2027-01-01 (ADR 0091): "admin-managed" has its screen — tests/Feature/Workflow/WebhookDestinationsTest.php (add, test, new secret, pause, remove, the delivery log, settings.edit for every change, 404 for a foreign id) and tests/Browser/workflow-webhooks.spec.ts; each destination signs with its own vault-held secret, both secrets sign for 24 hours after a change, a redirect is not followed (WebhookEgressTest).
 
   # ── Doc 13 (Web Chat Widget) — SESSION-13 PLANNED rows (the S11 precedent: partial, each naming its flipping step; grown as suites land) ──
   - ac_ref: "Doc13 AC-01"
@@ -2848,7 +2886,7 @@ entries:
     owner: platform-engineering
     status: partial
     justification: >-
-      S13: the NFR-01 budgets are a CI GATE from the first build (loader 3408 B gz ≤ 5120, the served launcher document 2024 B gz ≤ 2048 as re-set by the advisor, core 25.7 KB ≤ 51 200; falsified at step 6); launcher paint ≤ 300 ms on 3G-fast + 4× CPU proven on five wall-power runs (203–279 ms, ci/widget-loader-timing.mjs --assert) after the step-13 loader-drawn launcher; zero host-page layout shift (fixed-position frames, the footprint audit). PARTIAL: the throttled real-network profile and the WebView device lab are [OA]/[D19] (R-D13-1).
+      S13: the NFR-01 budgets are a CI GATE from the first build (loader 3408 B gz ≤ 5120, the served launcher document 2024 B gz ≤ 2048 as re-set by the advisor, core 25.7 KB ≤ 51 200; falsified at step 6); launcher paint ≤ 300 ms on 3G-fast + 4× CPU proven on five wall-power runs (203–279 ms, ci/widget-loader-timing.mjs --assert) after the step-13 loader-drawn launcher; zero host-page layout shift (fixed-position frames, the footprint audit). 2027-01-01: the same gate also holds the voice recorder (FR-16) in a lazy chunk of its own. PARTIAL: the throttled real-network profile and the WebView device lab are [OA]/[D19] (R-D13-1).
   - ac_ref: "Doc13 AC-10"
     suite_path: tests/Browser/widget-theme.spec.ts
     type: automated
@@ -2861,7 +2899,7 @@ entries:
       the dark axe run covers Home and an empty Messages tab, not every widget screen;
       the order in which the language is resolved is not tested.
     justification: >-
-      S13: axe (wcag2a/aa) clean light + dark on Home and an empty Messages tab and on the Designer, both widget projects (widget-theme.spec.ts L03 both ways; the panel/designer specs' axe legs); the language chain proven at the switcher (widget-panel.spec.ts B07: Amharic re-renders in real Ethiopic without a remount) and the Designer's completeness gate (designer-widgets.spec.ts J04); text zoom 200 % (widget-acceptance.spec.ts); focus enters the panel only when it opens and stays in it, the host page keeps its keyboard, and closing the panel returns focus to the launcher (widget-focus.spec.ts, §13 / EC-05). PARTIAL, stated: the planned widget-i18n.spec.ts was never written — setLanguage() from the host has no executed browser leg; NVDA/VoiceOver are [OA].
+      S13: axe (wcag2a/aa) clean light + dark on Home and an empty Messages tab and on the Designer, both widget projects (widget-theme.spec.ts L03 both ways; the panel/designer specs' axe legs); the language chain proven at the switcher (widget-panel.spec.ts B07: Amharic re-renders in real Ethiopic without a remount) and the Designer's completeness gate (designer-widgets.spec.ts J04); text zoom 200 % (widget-acceptance.spec.ts); focus enters the panel only when it opens and stays in it, the host page keeps its keyboard, and closing the panel returns focus to the launcher (widget-focus.spec.ts, §13 / EC-05). 2027-01-01: tests/Browser/widget-voice.spec.ts adds axe in light and dark on the voice recorder, its keyboard use and its focus. PARTIAL, stated: the planned widget-i18n.spec.ts was never written — setLanguage() from the host has no executed browser leg; NVDA/VoiceOver are [OA].
   - ac_ref: "Doc14 AC-01"
     suite_path: tests/Unit/Sms/GuardTruthTableTest.php
     type: automated
@@ -2924,6 +2962,7 @@ entries:
     status: covered
     justification: >-
       S14 close (step 10): preview = executed +/- live skips on the SAME query, the pinned version with the EC-06 republish notice, cancel stops the remainder cold, the >= 1,000 typed confirm, the monthly cap, A-64's key split (BroadcastLifecycleTest); the RG wall structural in the compiled SQL (SmsBroadcastRgExclusionTest, RED first); paused_quota -> resume (BroadcastQuotaPauseTest, re-proven on the REAL meter at step 11). The builder's browser leg is tests/Browser/sms-broadcasts.spec.ts (step 13).
+      2027-01-01: a cancel also stops the rows that already wait in the lane (tests/Feature/Sms/SendPathTest.php, FR-17).
   - ac_ref: "Doc14 AC-07"
     suite_path: tests/Performance/SmsLaneIsolationDrillTest.php
     type: drill
@@ -2944,6 +2983,7 @@ entries:
     status: covered
     justification: >-
       S14 close (step 4): the mock aggregator onboarded by its config MAPPING alone — zero new code files (the suite asserts no vendor-named file exists under Drivers/); the sidecar suite incl. the restart-transparency leg (SidecarContractTest: mTLS required at the handshake, retryable gap, next attempt lands).
+      2027-01-01 (ADR 0092): the mapping is written on the screen — tests/Feature/Sms/GatewaySetupTest.php (added switched off, a mapping that could not send refused beside its field, the ready GeezSMS mapping accepted) and tests/Browser/sms-gateway-setup.spec.ts.
   - ac_ref: "Doc14 AC-09"
     suite_path: tests/Browser/inbox-sms-timeline.spec.ts
     type: automated
@@ -2964,3 +3004,6 @@ entries:
     status: covered
     justification: >-
       S14 close (steps 3/4/5): the credential write-only round-trip (stored as a vault://sms/ ref only — never on the row, in the audit, the mapping or any response; replace = a new ref with the predecessor retired; the write-only line proven in-browser at step 13), phone masking across the pipeline's logs and events (SmsPhoneMaskingTest — the B4-S08 drawn form byte-exact; OutboxPayloadMinimizationTest) and the {{link}} restriction (TemplateValidationTest: an arbitrary URL never publishes, SEC-05 — the sabotage k control, RED capture on file).
+      2027-01-01 (ADR 0086): the other half of SEC-05 — the link opens a page of ours: tests/Feature/Sms/LinkInSmsTest.php
+      (from the template to the text the gateway got to the page) and tests/Feature/CustomerPages/CustomerPageTest.php.
+      2027-01-01 (ADR 0092): the report address and a signing vendor's key stand in the one answer that makes them and in no later one (tests/Feature/Sms/GatewaySetupTest.php).

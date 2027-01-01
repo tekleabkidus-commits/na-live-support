@@ -183,9 +183,26 @@ Route::group([], function (): void {
             Route::post('admin/telegram/bots/{botId}/re-register', [App\Http\Controllers\Telegram\BotAdminController::class, 'reRegister'])
                 ->middleware(['permission:telegram.bots.manage', 'audit:telegram.bot_webhook_reregistered'])
                 ->name('telegram.bots.re_register');
+            Route::put('admin/telegram/bots/{botId}/mode', [App\Http\Controllers\Telegram\BotAdminController::class, 'changeMethod'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.bot_mode_changed'])
+                ->name('telegram.bots.mode');
             Route::delete('admin/telegram/bots/{botId}', [App\Http\Controllers\Telegram\BotAdminController::class, 'destroy'])
                 ->middleware(['permission:telegram.bots.manage', 'audit:telegram.bot_archived'])
                 ->name('telegram.bots.archive');
+
+            // Doc 05 FR-27/FR-28: the menu designer and the bot's messages (B6-S04, B6-S05).
+            Route::put('admin/telegram/bots/{botId}/menu/draft', [App\Http\Controllers\Telegram\MenuAdminController::class, 'saveDraft'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.menu_draft_saved'])
+                ->name('telegram.menu.draft');
+            Route::post('admin/telegram/bots/{botId}/menu/publish', [App\Http\Controllers\Telegram\MenuAdminController::class, 'publish'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.menu_published'])
+                ->name('telegram.menu.publish');
+            Route::post('admin/telegram/bots/{botId}/menu/restore', [App\Http\Controllers\Telegram\MenuAdminController::class, 'restore'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.menu_restored'])
+                ->name('telegram.menu.restore');
+            Route::post('admin/telegram/bots/{botId}/templates', [App\Http\Controllers\Telegram\TemplateAdminController::class, 'publish'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.templates_published'])
+                ->name('telegram.templates.publish');
 
             // Doc 05 FR-07/SEC-04/EC-01: connection confirm/reject
             // (telegram.connections.manage; B6-S02's server side).
@@ -196,10 +213,9 @@ Route::group([], function (): void {
                 ->middleware(['permission:telegram.connections.manage', 'audit:telegram.connection_rejected'])
                 ->name('telegram.connections.reject');
 
-            // FR-08: the admin reset — permission DECLARED from Doc 03's
-            // catalog (admin.2fa.reset, high risk), enforced when its resolver
-            // lands.
+            // FR-08: an admin clears a colleague's two-step sign-in (the Staff screen).
             Route::delete('admin/users/{userId}/two-factor', [TwoFactorAdminResetController::class, 'destroy'])
+                ->whereUuid('userId')
                 ->middleware(['permission:admin.2fa.reset', 'audit:auth.2fa.reset_by_admin'])
                 ->name('auth.2fa.admin_reset');
 

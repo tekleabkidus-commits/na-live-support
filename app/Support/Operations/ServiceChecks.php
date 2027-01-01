@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Support\Operations;
 
+use App\Domain\Ai\Orchestrator\AiOrchestrator;
+use App\Domain\Ai\Providers\ProviderRegistry;
 use App\Domain\Conversations\Media\MediaScanner;
 use App\Domain\Conversations\Media\ScanVerdict;
 use App\Support\Egress\EgressGuard;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Psr7\Uri;
 use Illuminate\Broadcasting\Broadcasters\PusherBroadcaster;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Carbon;
@@ -18,13 +21,14 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 use Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream;
+use Throwable;
 
 /** Can the platform really USE each service it rents? (ADR 0026.) Test data is removed again. */
 final class ServiceChecks
 {
     public const SCANNER = 'virus scanner';
 
-    public function __construct(private readonly EgressGuard $egress) {}
+    public function __construct(private readonly EgressGuard $egress, private readonly ProviderRegistry $providers) {}
 
     /** @return list<Check> */
     public function all(): array
@@ -54,6 +58,8 @@ final class ServiceChecks
             new Check('search', $this->search(...), 'The search service cannot be reached. Check MEILISEARCH_HOST.'),
             new Check('file storage', $this->storage(...), 'Files cannot be saved. Check that a private bucket with the disk name "media" is attached, then deploy again.'),
             new Check(self::SCANNER, $this->scanner(...), 'The scanner did not answer. New photos and files stay on hold until it does.'),
+            new Check('AI: search by meaning', $this->embeddings(...), 'It could not be checked.'),
+            new Check('AI: photos and voice messages', $this->aiMedia(...), 'It could not be checked.'),
             new Check('email', $this->mail(...), 'The mail server refused the login or cannot be reached. Check the MAIL_ settings.'),
         ];
     }
@@ -137,6 +143,49 @@ final class ServiceChecks
         }
 
         return 'accepts our key';
+    }
+
+    /** Never a PROBLEM: without it the AI still finds articles by their words (ADR 0087). */
+    private function embeddings(): string
+    {
+        $address = config('ai.providers.local-embeddings.base_url');
+        if (! is_string($address) || $address === '') {
+            if ($this->egress->enforced() && in_array('ai', config()->array('egress.off'), true)) {
+                return 'not set up, and not needed while AI is off';
+            }
+            throw Finding::warning('It is off: AI_EMBEDDINGS_BASE_URL is empty. The AI finds an article only when the question has the same words as the article, so it will hand over to a person more often. "Similar tickets" stays empty.');
+        }
+
+        try {
+            $vectors = $this->providers->driver('local-embeddings', 10)->embeddings([
+                'model' => config('ai.default_routing.embeddings.0.model'),
+                'input' => ['[FIXTURE] ops:doctor'], // the marker lets it through the guard of a test system
+            ])->vectors;
+        } catch (Throwable) {
+            throw Finding::warning('The embeddings service does not answer, or refuses AI_EMBEDDINGS_KEY. New articles wait until it does; the AI searches by words meanwhile.');
+        }
+        if (count($vectors[0] ?? []) !== AiOrchestrator::EMBEDDING_DIMENSIONS) {
+            throw Finding::warning('The embeddings service runs another model: it must give '.AiOrchestrator::EMBEDDING_DIMENSIONS.' numbers for a text (bge-m3). New articles wait until it does.');
+        }
+
+        return 'answers, with the right model size';
+    }
+
+    /** Never a PROBLEM, and nobody is asked: a try would cost money (ADR 0088). */
+    private function aiMedia(): string
+    {
+        if ($this->egress->enforced() && in_array('ai', config()->array('egress.off'), true)) {
+            return 'not needed while AI is off';
+        }
+        $missing = array_keys(array_filter(['photos' => 'image', 'voice messages' => 'audio'], static fn (string $tier): bool => config("ai.default_routing.{$tier}") === []));
+        if ($missing !== []) {
+            throw Finding::warning('The AI cannot read '.implode(' and ', $missing).': no provider is set (AI_MEDIA_BASE_URL, AI_IMAGE_MODEL, AI_AUDIO_MODEL). It says so to the customer or hands over to a person.');
+        }
+        if ($this->egress->enforced() && $this->egress->refusal(new Uri(config()->string('ai.providers.media.base_url'))) !== null) {
+            throw Finding::warning('The address in AI_MEDIA_BASE_URL is not on the list of allowed addresses, so nothing is read. The developer has to add it (config/egress.php).');
+        }
+
+        return 'a provider is set for both; it is not tried here, because that costs money';
     }
 
     private function storage(): string

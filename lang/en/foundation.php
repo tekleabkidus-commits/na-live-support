@@ -30,6 +30,12 @@ return [
             'archived' => 'This workspace is archived and can no longer be changed.',
             'active' => '',
         ],
+        'state_name' => [
+            'provisioning' => 'being set up',
+            'active' => 'active',
+            'suspended' => 'suspended',
+            'archived' => 'archived',
+        ],
         'state_forbidden' => 'This workspace is :state, so this action is not available.',
     ],
 
@@ -41,7 +47,9 @@ return [
         'kb_category_has_articles' => 'The category still holds articles',
         'routing_refused' => 'The routing operation was refused',
         'telegram_unavailable' => 'Telegram did not accept the request',
+        'telegram_save_conflict' => 'Somebody else changed this meanwhile',
         'mail_unavailable' => 'The email could not be sent',
+        'emergency_read_only' => 'Read-only mode is on',
         // Titles for the RFC 9457 `code` enum (T-07). Short, human, and safe to
         // translate — clients branch on `code`, never on these.
         'quota_exceeded' => 'Usage limit reached',
@@ -78,10 +86,51 @@ return [
         'transition_rejected' => 'The status change was refused',
         'conversation_blocked' => 'This conversation cannot receive replies',
         'queued_send_owner_mismatch' => 'This waiting message belongs to another person and was not sent',
+        'file_refused' => 'This file cannot be sent',
+        'file_gone' => 'A file of this reply is not there any more — nothing was sent. Add the file again',
+        'revision_refused' => 'The sent message was not changed',
         'idempotency_key_reused' => 'This send was already used for a different message — nothing was sent',
         'transition_not_applied' => 'The status change was not applied',
         'already_claimed' => 'Someone claimed this ticket first',
         'operation_refused' => 'This action is not available for this ticket.',
+        'open_ticket_exists' => 'This conversation already has an open ticket',
+        'blank_variable' => 'A placeholder in the reply is not filled in — nothing was sent',
+    ],
+
+    // FS-03: the emergency read-only mode.
+    'read_only' => [
+        'banner' => 'Read-only mode. You can read everything, but nothing can be changed or sent from here right now. Only stopping the AI and canceling a group SMS still work. Messages from customers still arrive and are saved.',
+        'refused' => 'The workspace is in read-only mode while a problem is being looked into. Nothing was changed. Try again later.',
+    ],
+
+    // The platform owner's console commands (docs/DEPLOY-LARAVEL-CLOUD.md, "Stop or start a company").
+    'command' => [
+        'unknown_company' => 'Nothing was done. There is no company ":company". Give its short id, for example best-bets.',
+        'ask_reason' => 'Why? This is written in the audit trail',
+        'reason_missing' => 'Nothing was done. Say why with --reason="...". It is written in the audit trail.',
+        'ask_name' => 'Type the company name ":name" to confirm',
+        'name_differs' => 'Nothing was done. To confirm, add the exact company name: --confirm-name=":name".',
+        'not_from_here' => 'Nothing was done. ":name" is :state now, and this step is not possible from there.',
+        'read_only_usage' => 'Nothing was done. Write on or off, and then either one company or --all. Example: tenant:read-only on best-bets --reason="..."',
+        'read_only_failed' => '":name" could not be changed. The details are in the log. Run the same command again.',
+        'read_only_now' => [
+            'on' => '":name" is in read-only mode. Staff can read, nothing can be changed. Messages from customers still arrive.',
+            'off' => '":name" works normally again.',
+        ],
+        'read_only_already' => [
+            'on' => '":name" was in read-only mode already. Nothing was changed.',
+            'off' => '":name" was not in read-only mode. Nothing was changed.',
+        ],
+        'already' => [
+            'active' => '":name" is already active. Nothing was changed.',
+            'suspended' => '":name" is already suspended. Nothing was changed.',
+            'archived' => '":name" is already archived. Nothing was changed.',
+        ],
+        'done' => [
+            'active' => '":name" is active again. Staff can sign in, and the messages that waited go out now.',
+            'suspended' => '":name" is suspended. Staff are signed out and nothing is sent. Messages from customers are still received and kept in full for :days days; after that they are only counted.',
+            'archived' => '":name" is archived. Its keys are revoked, its channels no longer answer, and it cannot be brought back.',
+        ],
     ],
 
     'provisioning' => [

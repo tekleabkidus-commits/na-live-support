@@ -44,6 +44,13 @@ final class SecurityHeaders
     public const REQUEST_ANCESTOR_SOURCES_ATTRIBUTE = 'csp_ancestor_sources';
 
     /**
+     * Doc 13 FR-16: a widget frame says here whether it records voice notes (bool). `true` lets that one document
+     * use the microphone and play a recording that is still on the device (`blob:`); `false` closes the microphone
+     * to it. Pages that do not say anything are answered as before.
+     */
+    public const REQUEST_RECORDER_ATTRIBUTE = 'widget_recorder';
+
+    /**
      * @param  Closure(Request): Response  $next
      */
     public function handle(Request $request, Closure $next, string $surface = 'staff'): Response
@@ -57,6 +64,11 @@ final class SecurityHeaders
         $response->headers->set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
         $response->headers->set('X-Content-Type-Options', 'nosniff');
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+        $recorder = $request->attributes->get(self::REQUEST_RECORDER_ATTRIBUTE);
+        if (is_bool($recorder)) {
+            $response->headers->set('Permissions-Policy', $recorder ? 'microphone=(self)' : 'microphone=()');
+        }
 
         // Belt for pre-CSP user agents; frame-ancestors is the braces. The ONE exception
         // (P-FRAME-ANCESTORS, condition 2): a widget panel with a NON-EMPTY ancestor list —
@@ -102,7 +114,7 @@ final class SecurityHeaders
             'script-src '.implode(' ', $script),
             'style-src '.implode(' ', $style),
             implode(' ', ["img-src 'self' data:", ...$media]),
-            implode(' ', ["media-src 'self'", ...$media]),
+            implode(' ', ["media-src 'self'", ...$media, ...($request->attributes->get(self::REQUEST_RECORDER_ATTRIBUTE) === true ? ['blob:'] : [])]),
             "font-src 'self'",
             'connect-src '.implode(' ', $connect),
             "object-src 'none'",

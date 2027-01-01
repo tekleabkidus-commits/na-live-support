@@ -76,6 +76,7 @@ final class WidgetMessagesController
             'media.*.mime' => ['nullable', 'string', 'max:100'],
             'media.*.width' => ['nullable', 'integer'],
             'media.*.height' => ['nullable', 'integer'],
+            'media.*.duration_seconds' => ['nullable', 'integer', 'between:0,86400'],
             'reply_to' => ['nullable', 'string', 'max:64'],
             'occurred_at' => ['nullable', 'date'],
             'page_url' => ['nullable', 'string', 'max:2048'],

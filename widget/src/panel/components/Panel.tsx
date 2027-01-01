@@ -17,7 +17,7 @@ import {
     messages,
 } from '../state';
 import { theme } from '../theme';
-import type { Shortcut } from '../types';
+import type { SentMedia, Shortcut } from '../types';
 import { lazy, Suspense } from 'preact/compat';
 import type { WidgetApi } from '../api';
 import { Composer } from './Composer';
@@ -26,7 +26,7 @@ import { lightbox, Thread } from './Thread';
 
 interface Props {
     onClose: () => void;
-    onSend: (text: string, media?: { reference: string; mime: string }) => void;
+    onSend: (text: string, media?: SentMedia) => void;
     onTranscript: () => void;
     onTyping: () => void;
     onStar: (token: string, score: number) => void;

@@ -105,8 +105,9 @@ return [
         'entity' => 'customer',
         // FR-01/EC-11: every profile-attribute edit, old/new pairs in the
         // entry (the event carries NAMES only, Q7). Both EC-11 writers land
-        // here — the LWW trail holds the full story.
-        'actor_types' => ['staff'],
+        // here — the LWW trail holds the full story. The customer: Doc 05 FR-25,
+        // the language chosen with /language.
+        'actor_types' => ['staff', 'customer'],
         'required_fields' => ['old', 'new'],
         'owning_doc' => 'Doc08',
     ],
@@ -182,6 +183,14 @@ return [
         // admin cannot suspend or archive their tenant.
         'actor_types' => ['system', 'platform_admin'],
         'required_fields' => ['old_state', 'new_state'],
+        'owning_doc' => 'Doc01',
+    ],
+    [
+        // Doc 01 FS-03: the emergency read-only mode, moved by the platform owner only.
+        'action_key' => 'tenant.read_only_changed',
+        'entity' => 'tenant',
+        'actor_types' => ['platform_admin'],
+        'required_fields' => ['old', 'new', 'reason'],
         'owning_doc' => 'Doc01',
     ],
     [
@@ -645,6 +654,29 @@ return [
         'owning_doc' => 'Doc04',
     ],
     [
+        // Doc 07 FR-18 (ADR 0083): a file added to a reply box; the message that carries it has its own trail.
+        'action_key' => 'conversation.file_uploaded',
+        'entity' => 'message_upload',
+        'actor_types' => ['staff'],
+        'required_fields' => ['conversation_id', 'upload_id', 'mime', 'bytes'],
+        'owning_doc' => 'Doc04',
+    ],
+    [
+        'action_key' => 'conversation.file_removed',
+        'entity' => 'message_upload',
+        'actor_types' => ['staff'],
+        'required_fields' => ['conversation_id', 'upload_id'],
+        'owning_doc' => 'Doc04',
+    ],
+    [
+        // SEC-04: an agent's own file failed the virus scan. Nothing was stored.
+        'action_key' => 'conversation.file_blocked',
+        'entity' => 'conversation',
+        'actor_types' => ['staff'],
+        'required_fields' => ['conversation_id', 'signature'],
+        'owning_doc' => 'Doc04',
+    ],
+    [
         // AC-06: ACCESS to preserved history is itself the audited mutation of
         // record — who read the disputed content, and when.
         'action_key' => 'conversation.history_viewed',
@@ -954,6 +986,13 @@ return [
         'owning_doc' => 'Doc05',
     ],
     [
+        'action_key' => 'telegram.bot_mode_changed',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'mode_before', 'mode'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
         'action_key' => 'telegram.bot_archived',
         'entity' => 'telegram_bot',
         'actor_types' => ['staff'],
@@ -973,6 +1012,39 @@ return [
         'entity' => 'telegram_business_connection',
         'actor_types' => ['staff'],
         'required_fields' => ['route'],
+        'owning_doc' => 'Doc05',
+    ],
+
+    [
+        // FR-27: the draft of a bot's menu; nothing changed for customers.
+        'action_key' => 'telegram.menu_draft_saved',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'buttons'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
+        // FR-27: what customers see from their next message on.
+        'action_key' => 'telegram.menu_published',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'version'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
+        // FR-27: rollback to an earlier version.
+        'action_key' => 'telegram.menu_restored',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'version'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
+        // FR-28: each changed message with its old and its new words.
+        'action_key' => 'telegram.templates_published',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'changes'],
         'owning_doc' => 'Doc05',
     ],
 
@@ -1766,7 +1838,7 @@ return [
         'owning_doc' => 'Doc12',
     ],
     [
-        // S12 step 13 (RIDER 5): the SEC-02 destination allowlist — created|updated|activated|deactivated by staff, auto_disabled by the system (EC-13).
+        // SEC-02: the destination allowlist — created|updated|activated|deactivated|secret_rotated|tested|removed by staff, auto_disabled by the system (EC-13). Never a secret, never its reference.
         'action_key' => 'automation.webhook_destination.changed',
         'entity' => 'automation_webhook_destination',
         'actor_types' => ['staff', 'system'],

@@ -39,7 +39,7 @@ export function formatBytes(n: number): string {
 interface Props {
     api: WidgetApi;
     maxMb: number;
-    voice: boolean;
+    onVoice?: () => void; // absent: voice notes are not offered here, and the row is absent too
     pending: Pending | null;
     onPending: (p: Pending | null) => void;
 }
@@ -47,7 +47,7 @@ interface Props {
 export const AttachMenu: FunctionComponent<Props & { open: boolean; onToggle: () => void }> = ({
     api,
     maxMb,
-    voice,
+    onVoice,
     pending,
     onPending,
     open,
@@ -136,12 +136,21 @@ export const AttachMenu: FunctionComponent<Props & { open: boolean; onToggle: ()
                     >
                         📄 {t('upload.document')}
                     </button>
-                    {voice ? (
-                        <button type="button" role="menuitem" onClick={() => pick('audio/*')}>
+                    {onVoice ? (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                                onToggle();
+                                onVoice();
+                            }}
+                        >
                             🎤 {t('upload.voice')}
                         </button>
                     ) : null}
-                    <span class="nlw-meta">{t('upload.limits', { max_mb: maxMb })}</span>
+                    <span class="nlw-meta">
+                        {t(onVoice ? 'voice.hold' : 'upload.limits', { max_mb: maxMb })}
+                    </span>
                 </div>
             ) : null}
             {pending ? (

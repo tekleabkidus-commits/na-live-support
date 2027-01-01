@@ -7,6 +7,9 @@ namespace App\Http\Controllers\Inbox;
 use App\Domain\Conversations\Revisions\HistoryReader;
 use App\Domain\Customers\Profile\CustomerNames;
 use App\Domain\Inbox\ReadModels\ListReadModel;
+use App\Domain\Inbox\ReadModels\ThreadRevisions;
+use App\Domain\Inbox\ReadModels\TicketPlaces;
+use App\Domain\Telegram\Direct\OperatorTexts;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -16,6 +19,7 @@ use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * FR-14/FR-15's data door (S07 step 10): one conversation's thread page —
@@ -41,6 +45,8 @@ final class ThreadController extends Controller
     public function __construct(
         private readonly ScopeSets $scopes,
         private readonly HistoryReader $history,
+        private readonly TicketPlaces $places,
+        private readonly ThreadRevisions $revisions,
     ) {}
 
     public function show(Request $request, string $conversationId): JsonResponse
@@ -111,7 +117,7 @@ final class ThreadController extends Controller
         // FULL property set rides the same read the boundary markers use.
         // Reads only; the literal status KEY never appears as an assignment
         // in this file (the ticket-status-writer gate's design constraint).
-        /** @var list<object{id: string, number: int|string, status: string, created_at: string, source: string, priority: string, pending_reason: string|null, assignee_id: string|null, tags: string|null, subject: string|null, subject_source: string|null, reopened_count: int, channel_unreachable: bool, department_id: string|null, merged_into: string|null, origin_ticket_id: string|null, auto_close_at: string|null, closed_at: string|null, resolved_at: string|null, spam_marked_at: string|null, spam_marked_by: string|null, escalation: string|null, previous_ticket_id: string|null}> $tickets */
+        /** @var list<object{id: string, number: int|string, status: string, created_at: string, source: string, priority: string, pending_reason: string|null, assignee_id: string|null, tags: string|null, subject: string|null, subject_source: string|null, reopened_count: int, channel_unreachable: bool, department_id: string|null, queue_id: string|null, merged_into: string|null, origin_ticket_id: string|null, auto_close_at: string|null, closed_at: string|null, resolved_at: string|null, spam_marked_at: string|null, spam_marked_by: string|null, escalation: string|null, previous_ticket_id: string|null}> $tickets */
         $tickets = DB::table('tickets')
             ->where('conversation_id', $conversation->identifier())
             ->orderBy('created_at')
@@ -119,7 +125,7 @@ final class ThreadController extends Controller
                 'id', 'number', 'status', 'created_at', 'source',
                 'priority', 'pending_reason', 'assignee_id', 'tags',
                 'subject', 'subject_source', 'reopened_count', 'channel_unreachable',
-                'department_id', 'merged_into', 'origin_ticket_id',
+                'department_id', 'queue_id', 'merged_into', 'origin_ticket_id',
                 // B2-S04 (step 14): the state banners render from these —
                 // C8's auto-close countdown, C9's reopen window boundary,
                 // C10's spam window + marker, C11's escalation record, C13's
@@ -150,6 +156,8 @@ final class ThreadController extends Controller
             ->whereIn('id', array_values(array_filter($nameIds)))
             ->pluck('name', 'id')
             ->all();
+
+        $places = $this->places->of($tickets, $user);
 
         // D11 (step 14): the linked-work list rides EVERY ticket row and is
         // CONVERSATION-scoped — FR-21's own cap arithmetic ("capped at 3 per
@@ -195,13 +203,16 @@ final class ThreadController extends Controller
         $first = $messages->first();
         $oldest = $first !== null ? base64_encode($first->created_at.'|'.$first->id) : null;
 
+        // B12-S02: what this person may do with each sent reply, and what the "edited" and "deleted" marks say.
+        $revisions = $this->revisions->of($conversation, $user, array_values($messages->all()));
+
         return new JsonResponse([
             'conversation' => $this->conversationMeta($conversation),
-            'messages' => $messages->map(function (object $row): array {
+            'messages' => $messages->map(function (object $row) use ($revisions): array {
                 /** @var array<string, mixed> $data */
                 $data = (array) $row;
                 $data['media'] = is_string($row->media ?? null) ? json_decode((string) $row->media, true, 8, JSON_THROW_ON_ERROR) : null;
-                $data['channel_meta'] = is_string($row->channel_meta ?? null) ? json_decode((string) $row->channel_meta, true, 8, JSON_THROW_ON_ERROR) : null;
+                $data['channel_meta'] = self::metaForStaff($row->channel_meta ?? null);
                 // Each CLEAN stored item names the staff media door as its
                 // url (Doc 04 T-04: the signed link is minted there, at the
                 // click). Anything else gets NO url — SEC-04 as an absence.
@@ -214,7 +225,11 @@ final class ThreadController extends Controller
                         // Where the bytes live is the server's business: the page gets
                         // the door address above and never a storage key.
                         if (is_array($item)) {
-                            unset($item['storage_key'], $item['thumb_key']);
+                            unset($item['storage_key'], $item['thumb_key'], $item['upload_id']);
+                            foreach (['ocr_ref' => ['receipt', 'fields'], 'transcript_ref' => ['text']] as $ref => $shown) {
+                                $read = $item[$ref] ?? null; // what was read, not by whom (Doc 09 EC-03)
+                                $item[$ref] = is_array($read) && ($read['status'] ?? 'read') === 'read' ? array_intersect_key($read, array_flip($shown)) : null;
+                            }
                         }
                         $media[] = $item;
                     }
@@ -226,10 +241,10 @@ final class ThreadController extends Controller
                     $data['media'] = null;
                 }
 
-                return $data;
+                return $data + ($revisions[is_string($row->id ?? null) ? $row->id : ''] ?? []);
             })->all(),
             'prev_cursor' => $hasMore ? $oldest : null,
-            'tickets' => array_map(function (object $ticket) use ($assigneeNames, $reopenDays, $conversationMessageCount, $conversationLinkedWork): array {
+            'tickets' => array_map(function (object $ticket) use ($assigneeNames, $places, $reopenDays, $conversationMessageCount, $conversationLinkedWork): array {
                 /** @var array<string, mixed> $row */
                 $row = (array) $ticket;
                 $row['tags'] = is_string($ticket->tags ?? null)
@@ -291,7 +306,7 @@ final class ThreadController extends Controller
                         'reason' => $escalation['reason'] ?? null,
                         'at' => $escalation['at'] ?? null,
                         'by_name' => is_string($escalation['by'] ?? null) ? ($assigneeNames[$escalation['by']] ?? null) : null,
-                        'target_name' => is_string($escalation['target'] ?? null) ? ($assigneeNames[$escalation['target']] ?? null) : null,
+                        'target_name' => is_string($escalation['target'] ?? null) ? ($assigneeNames[$escalation['target']] ?? $places['departments'][$escalation['target']] ?? null) : null,
                     ];
                 } else {
                     $row['escalation'] = null;
@@ -316,7 +331,7 @@ final class ThreadController extends Controller
                     'unmerge_until' => $snapshot !== null ? $this->boundary($snapshot->created_at, 1) : null,
                     'merged_message_count' => is_string($ticket->merged_into ?? null) ? $conversationMessageCount : null,
                     'linked_work' => $conversationLinkedWork,
-                ]);
+                ], $places['tickets'][$ticket->id]);
                 $row['subject_was_ai'] = ($ticket->subject_source ?? null) === 'ai'
                     || DB::table('events')->where('name', 'ticket.subject_changed')
                         ->where('payload->ticket_id', $ticket->id)
@@ -455,7 +470,30 @@ final class ThreadController extends Controller
             'blocked_by_user' => $this->latestBlockedByUser($conversation->identifier()),
             'connection_state' => $connection->state ?? 'active',
             'connection_account' => $connection->account_name ?? '',
+            // Doc 05 FR-28: the operator's own words for the closed composer; null = the platform's.
+            'window_guidance' => $this->windowGuidance($conversation),
         ];
+    }
+
+    private function windowGuidance(Conversation $conversation): ?string
+    {
+        return $conversation->business_connection_id !== null && Str::isUuid($conversation->channel_ref_id)
+            ? app(OperatorTexts::class)->windowGuidance($conversation, app()->getLocale())
+            : null;
+    }
+
+    /**
+     * What a message's channel_meta holds for the page. The survey's token, the data of buttons and
+     * the bot's own notes are between the platform and the customer.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function metaForStaff(mixed $json): ?array
+    {
+        /** @var array<string, mixed>|null $meta */
+        $meta = is_string($json) ? json_decode($json, true, 16, JSON_THROW_ON_ERROR) : null;
+
+        return $meta === null ? null : array_diff_key($meta, ['csat' => 1, 'bot' => 1, 'buttons' => 1, 'keyboard' => 1]);
     }
 
     private function latestBlockedByUser(string $conversationId): bool

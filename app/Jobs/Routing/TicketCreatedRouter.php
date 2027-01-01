@@ -43,7 +43,9 @@ final class TicketCreatedRouter extends OutboxConsumer
             return; // already assigned, or not open-family — nothing to route
         }
         $connection = DB::table('conversations')->where('id', $ticket->conversation_id)->value('channel_ref_id');
-        $inputs = ['explicit_department_id' => is_string($ticket->department_id) ? $ticket->department_id : null, 'connection_id' => is_string($connection) ? $connection : null];
+        // A queue a person chose with the department. The pipeline takes it only when it belongs to that department.
+        $chosen = $ticket->getAttribute('queue_id');
+        $inputs = ['explicit_queue_id' => is_string($chosen) ? $chosen : null, 'explicit_department_id' => is_string($ticket->department_id) ? $ticket->department_id : null, 'connection_id' => is_string($connection) ? $connection : null];
         $pipeline->route($ticket, 'created', $inputs);
     }
 }

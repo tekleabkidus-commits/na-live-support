@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Domain\Kb\Help;
 
+use App\Domain\Conversations\Media\MediaStore;
 use App\Domain\Kb\Cache\KbCaches;
 use App\Domain\Kb\Media\ArticleMedia;
 use App\Domain\Kb\Translation\VariantForLanguage;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Doc 10 FR-18 / BR-01 / BR-05 / EC-05 (S10 step 11) — the customer-consumption read model:
@@ -102,5 +104,27 @@ final class HelpContent
         $this->caches->putRender($articleId, $served['language'], $payload);
 
         return $payload + ['served_language_matches' => $served['served_language_matches']];
+    }
+
+    /**
+     * FR-05: where a picture of an article can be fetched now, or null. Only while the article is public with a
+     * published variant; an internal, a draft, a deleted and an unknown one look the same (C-10).
+     */
+    public function mediaUrl(string $articleId, string $file): ?string
+    {
+        $servable = DB::table('kb_articles as a')
+            ->join('kb_article_variants as v', 'v.article_id', '=', 'a.id')
+            ->where('a.id', $articleId)->where('a.audience', 'public')->whereNull('a.deleted_at')
+            ->where('v.status', 'published')->exists();
+        if (! $servable) {
+            return null;
+        }
+        try {
+            $key = $this->media->key($articleId, $file);
+
+            return $this->media->exists($key) ? app(MediaStore::class)->signedUrl($key, 'clean') : null;
+        } catch (Throwable) {
+            return null;
+        }
     }
 }

@@ -62,6 +62,7 @@ final class Tenant extends Model implements TenantScoped
             'provisioned_at' => 'immutable_datetime',
             'suspended_at' => 'immutable_datetime',
             'archived_at' => 'immutable_datetime',
+            'read_only_since' => 'immutable_datetime', // moved by EmergencyReadOnly alone
         ];
     }
 

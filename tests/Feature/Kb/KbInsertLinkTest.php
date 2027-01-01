@@ -26,7 +26,7 @@ it('P3: the door emits the event with the version pin and returns the draft line
 
     $inserted = $this->actingAs($agent, 'staff')->postJson('https://localhost/admin/kb/insert-link', ['article_id' => $a['article_id'], 'conversation_id' => '018f6b2e-0000-7000-8000-00000000c0f1']);
     $inserted->assertOk();
-    expect($inserted->json('text'))->toBe('📄 [FIXTURE] Verification guide /kb/cite/'.$a['article_id'].'/'.$published->json('version_id'))
+    expect($inserted->json('text'))->toBe('📄 [FIXTURE] Verification guide '.rtrim((string) config('app.url'), '/').'/kb/cite/'.$a['article_id'].'/'.$published->json('version_id'))
         ->and($inserted->json('recorded'))->toBeTrue();
     bindTenant($s['tenant']);
     $payload = json_decode((string) DB::table('outbox')->where('name', 'kb.article.inserted_by_agent')->value('payload'), true);
@@ -39,4 +39,16 @@ it('P3: the door emits the event with the version pin and returns the draft line
     expect($legacy->json('recorded'))->toBeFalse();
     bindTenant($s['tenant']);
     expect(DB::table('outbox')->where('name', 'kb.article.inserted_by_agent')->count())->toBe(1);
+});
+
+it('Doc 10 FR-10: an internal article never becomes a line for the customer', function (): void {
+    $s = kbScene();
+    $a = kbArticle($s, '[FIXTURE] Payout playbook', 'internal');
+    $this->actingAs($s['admin'], 'staff')->postJson('https://localhost/admin/kb/variants/'.$a['variant_id'].'/publish')->assertOk();
+    bindTenant($s['tenant']);
+    $agent = kbActor(['ai.copilot.insert_draft', 'kb.view_internal'], 'agent');
+
+    $this->actingAs($agent, 'staff')->postJson('https://localhost/admin/kb/insert-link', ['article_id' => $a['article_id'], 'conversation_id' => '018f6b2e-0000-7000-8000-00000000c0f1'])->assertStatus(422);
+    bindTenant($s['tenant']);
+    expect(DB::table('outbox')->where('name', 'kb.article.inserted_by_agent')->count())->toBe(0);
 });

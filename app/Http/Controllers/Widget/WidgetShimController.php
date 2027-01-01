@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Widget;
 
 use App\Domain\Webchat\Bundle\WidgetBundleResolver;
+use App\Domain\Webchat\Config\VoiceNotes;
 use App\Domain\Webchat\Config\WidgetConfigReader;
 use App\Http\Middleware\ResolveTenant;
 use App\Http\Middleware\SecurityHeaders;
@@ -38,6 +39,7 @@ final class WidgetShimController
         private readonly WidgetBundleResolver $bundles,
         private readonly WidgetConfigReader $config,
         private readonly SettingsRepository $settings,
+        private readonly VoiceNotes $voice,
     ) {}
 
     public function script(Request $request, string $widget_key): Response
@@ -70,6 +72,7 @@ final class WidgetShimController
             'position' => $appearance['position'] ?? 'bottom_right',
             'offset' => ['side' => (int) ($appearance['offset']['side'] ?? 16), 'bottom' => (int) ($appearance['offset']['bottom'] ?? 20)],
             'proactive' => $behavior['proactive'] ?? [],
+            'voice' => $this->voice->offered($live), // the loader gives the microphone to the panel frame only then
 
             // The copy the panel needs BEFORE any session exists (K03's last-resort card + its header), both languages.
 
@@ -93,7 +96,9 @@ final class WidgetShimController
         $bundle = $this->bundles->forWidget($widget);
         $nonce = $request->attributes->get(SecurityHeaders::REQUEST_NONCE_ATTRIBUTE);
         $nonce = is_string($nonce) ? $nonce : '';
-        if ($request->query('frame') === 'launcher') {
+        $launcher = $request->query('frame') === 'launcher';
+        $request->attributes->set(SecurityHeaders::REQUEST_RECORDER_ATTRIBUTE, ! $launcher && $this->voice->offered($this->config->live($widget)['config']));
+        if ($launcher) {
             return $this->launcherDocument($widget, $bundle, $nonce);
         }
         $src = '/w/'.$bundle['panel'];

@@ -143,6 +143,9 @@ function rowCopy(row: BellRow): string {
             return accountCopy('row_connection_pending', row);
         case 'notify.telegram.connection_flap_digest':
             return accountCopy('row_connection_unstable', row);
+        // Doc 05 FR-05: the bot is set to "direct" and a support account sends through it.
+        case 'notify.telegram.misconfigured_source':
+            return accountCopy('row_connection_misconfigured', row);
         default:
             return number;
     }
@@ -156,7 +159,10 @@ function accountCopy(key: string, row: BellRow): string {
 }
 
 function openRow(row: BellRow): void {
-    if (row.category.startsWith('notify.telegram.connection_')) {
+    if (
+        row.category.startsWith('notify.telegram.connection_') ||
+        row.category === 'notify.telegram.misconfigured_source'
+    ) {
         window.location.assign('/admin/telegram/bots');
         return;
     }

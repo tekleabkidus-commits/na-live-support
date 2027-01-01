@@ -51,7 +51,7 @@ final class ErrorClassifier
             if ($remainingWindowSeconds !== null
                 && $error->retryAfter !== null
                 && $error->retryAfter >= $remainingWindowSeconds) {
-                return new AdapterError(DeliveryFailureReason::WindowExpired);
+                return new AdapterError(DeliveryFailureReason::WindowExpired, foreseen: true);
             }
 
             // Zero means "was not asked" (TelegramAdapter); Telegram's own answer is never that.
@@ -64,7 +64,10 @@ final class ErrorClassifier
 
         $description = strtoupper($error->description);
 
-        if (str_contains($description, 'REPLY_WINDOW') || str_contains($description, 'WINDOW_EXPIRED')) {
+        // BUSINESS_PEER_USAGE_MISSING is Telegram's own word for it: "You cannot send a message to a user through
+        // a business connection if the user hasn't recently contacted us" (core.telegram.org, messages.sendMessage).
+        if (str_contains($description, 'BUSINESS_PEER_USAGE_MISSING')
+            || str_contains($description, 'REPLY_WINDOW') || str_contains($description, 'WINDOW_EXPIRED')) {
             return new AdapterError(DeliveryFailureReason::WindowExpired);
         }
 

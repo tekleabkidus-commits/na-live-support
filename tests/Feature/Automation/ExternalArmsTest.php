@@ -43,8 +43,8 @@ it('webhook_out: names a destination BY ID from the allowlist, queues a signed d
     [$tenant, $ticket, $admin] = externalScene();
     Queue::fake();
     $destinations = app(WebhookDestinations::class);
-    $live = $destinations->create('CRM', 'https://hooks.example.test/live', $admin->identifier());
-    $off = $destinations->create('Old CRM', 'https://hooks.example.test/old', $admin->identifier());
+    $live = $destinations->create('CRM', 'https://hooks.example.test/live', $admin->identifier())['id'];
+    $off = $destinations->create('Old CRM', 'https://hooks.example.test/old', $admin->identifier())['id'];
     $destinations->update($off, ['active' => false], $admin->identifier());
 
     $actions = [
@@ -87,7 +87,7 @@ it('EC-13 drill: a failing target retries with backoff up to EXACTLY 8 attempts,
     app(SettingsRepository::class)->set('tenant.outbound_webhook_secret', 'fixture-secret-0001');
     $destinations = app(WebhookDestinations::class);
     $deliveries = app(WebhookDeliveries::class);
-    $id = $destinations->create('Flaky CRM', 'https://hooks.example.test/flaky', $admin->identifier());
+    $id = $destinations->create('Flaky CRM', 'https://hooks.example.test/flaky', $admin->identifier())['id'];
 
     expect(WebhookDeliveries::MAX_ATTEMPTS)->toBe(8, "EC-13's number is the document's")
         ->and(WebhookDeliveries::BACKOFF_S)->toBe([60, 300, 900, 3600, 10800, 21600, 43200])

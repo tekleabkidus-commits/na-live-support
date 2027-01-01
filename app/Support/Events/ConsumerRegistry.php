@@ -47,7 +47,10 @@ final class ConsumerRegistry
         //    (Doc 04's fan-out contract; batch-tail debounced; idempotent on
         //    the message's existing classify decision). The ReopenConsumerDrillTest
         //    pin moves in THIS commit (the routine line).
-        'message.received' => [TicketReopenConsumer::class, \App\Jobs\Telegram\WindowReopenConsumer::class, ListProjectorConsumer::class, RollupConsumer::class, \App\Jobs\Ai\ClassifyInboundMessage::class, \App\Jobs\Automation\AutomationEventConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class, \App\Jobs\Webchat\PreChatConsumer::class],
+        // Doc 05 FR-25/FR-27 (ADR 0082): BotTurnConsumer answers what the bot's self-service took.
+        'message.received' => [TicketReopenConsumer::class, \App\Jobs\Telegram\WindowReopenConsumer::class, ListProjectorConsumer::class, RollupConsumer::class, \App\Jobs\Ai\ClassifyInboundMessage::class, \App\Jobs\Automation\AutomationEventConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class, \App\Jobs\Webchat\PreChatConsumer::class, \App\Jobs\Telegram\BotTurnConsumer::class],
+        // Doc 05 FR-25 (ADR 0082): the customer asked for a person — one ticket, one answer.
+        'telegram.handoff_requested' => [\App\Jobs\Telegram\HandoffRequestedConsumer::class],
 
         // Doc 09 FR-05 (S09 step 6): the T-05 media hooks' subscribers —
         //    transcript/OCR write-back through the Doc 04 repository door;
@@ -98,7 +101,8 @@ final class ConsumerRegistry
         'queue.membership_changed' => [\App\Jobs\Routing\AvailabilityConsumer::class],
         // Doc 13 (S13 step 5b, P-QPOS countersigned): the visitor's queue card follows the truth —
         // the waiting set's order moves on placement, assignment and the age-cap boost (bounded fan-out).
-        'ticket.waiting' => [\App\Jobs\Webchat\QueuePositionPush::class],
+        // The queue and the department of the row, and the search's scope keys, follow the placement.
+        'ticket.waiting' => [\App\Jobs\Webchat\QueuePositionPush::class, ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class],
         'routing.starvation_boosted' => [\App\Jobs\Webchat\QueuePositionPush::class],
         // Doc 13 (S13 step 9b): a scan verdict wakes the visitor's thread — the cursor page is the record.
         'media.stored' => [\App\Jobs\Webchat\MediaStatePush::class, ConversationSignalConsumer::class],
@@ -122,6 +126,8 @@ final class ConsumerRegistry
         // P-FIELDS (S12 batch D, countersigned): the Doc 08 betting trio lands as REAL customer
         //    field definitions at provisioning — the KB seeder shape (fixture doc12.json; the
         //    ReopenConsumerDrillTest + OrganizationSeederTest pins move in THIS commit).
+        // Doc 01 FR-05/EC-03: a suspended or archived company's people are signed out.
+        'tenant.state_changed' => [\App\Jobs\Auth\SessionInvalidationConsumer::class],
         'tenant.provisioned' => [\App\Jobs\Kb\KnowledgeBaseSeederConsumer::class, \App\Jobs\Fields\CustomerFieldSeederConsumer::class],
         'ticket.assigned' => [ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, \App\Jobs\Routing\AssignmentStatsConsumer::class, \App\Jobs\Routing\TicketUnassignedRouter::class, \App\Jobs\Routing\AvailabilityConsumer::class, \App\Jobs\Webchat\QueuePositionPush::class, \App\Jobs\Sms\Consumers\TicketAssignedSms::class, ConversationSignalConsumer::class],
         'ticket.assignee_deactivated' => [ListProjectorConsumer::class, \App\Jobs\Customers\CustomerSearchIndexer::class, \App\Jobs\Routing\AssignmentStatsConsumer::class, \App\Jobs\Routing\AssigneeDeactivatedRouter::class],
@@ -227,10 +233,12 @@ final class ConsumerRegistry
         //    mark) and queued (a reply sent again, or a newer one, takes the mark off) and canceled (brings it back).
         'message.queued' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'message.delivered' => [ConversationSignalConsumer::class],
-        'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
+        // Doc 05 FR-21/EC-14: a reply that Telegram refused for a closed window teaches the account's real window.
+        'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class, \App\Jobs\Telegram\WindowCalibrationConsumer::class],
         'message.canceled' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
-        'message.edited' => [ConversationSignalConsumer::class],
-        'message.deleted' => [ConversationSignalConsumer::class],
+        // The projector: the row's last message and the words in search are the present ones (Doc 04 BR-03).
+        'message.edited' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
+        'message.deleted' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'note.added' => [ConversationSignalConsumer::class],
         // Doc 04 FR-15: the reply that newer ones may pass says so in the open conversation.
         'conversation.lane_skipped' => [ConversationSignalConsumer::class],

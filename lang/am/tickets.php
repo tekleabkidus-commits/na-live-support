@@ -76,6 +76,7 @@ return [
         // FR-22 transfer: the destination is looked up first.
         'department_not_found' => 'ይህ ክፍል አይገኝም። ገጹን እንደገና ይክፈቱና ሌላ ይምረጡ።',
         'queue_not_found' => 'ይህ ወረፋ አይገኝም። ገጹን እንደገና ይክፈቱና ሌላ ይምረጡ።',
+        'field_not_permitted' => 'ከእነዚህ መስኮች አንዱን ለመሙላት ሚናዎ አይፈቅድልዎትም። ባዶ ይተዉትና እንደገና ይሞክሩ።',
 
         // FR-23 escalation (step 6).
         'escalation_target_invalid' => 'ያ ሰው ከስራ ውጭ ሆኗል ወይም ይህን ትኬት ማየት አይችልም። ሌላ ሰው ይምረጡ፣ ወይም የተቆጣጣሪ ግምገማ ይጠቀሙ።',

@@ -33,9 +33,10 @@ final class AutomationEventConsumer extends OutboxConsumer
         $name = $event->name;
         // FR-01's trigger is "message.received (customer)": a reply the account owner types on
         // the phone wakes no rule — a rule may answer, and that would be an automatic answer.
+        // Neither does a message the channel's self-service answers itself.
         if ($name === 'message.received') {
             $payload = json_decode($event->payload, true);
-            if (! is_array($payload) || ! CustomerInbound::wrote($payload['message_id'] ?? null)) {
+            if (! is_array($payload) || ! CustomerInbound::asksSupport($payload['message_id'] ?? null)) {
                 return;
             }
         }

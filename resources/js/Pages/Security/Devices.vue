@@ -21,6 +21,8 @@
 import { onMounted, ref } from 'vue';
 import SegmentedCodeInput from '../../Components/Auth/SegmentedCodeInput.vue';
 import SessionTimeoutSentinel from '../../Components/Auth/SessionTimeoutSentinel.vue';
+import PasswordCard from '../../Components/Security/PasswordCard.vue';
+import type { PasswordCardProps } from '../../Components/Security/password';
 
 interface SessionRow {
     digest: string;
@@ -97,7 +99,12 @@ interface SentinelProps {
     };
 }
 
-const props = defineProps<{ copy: Copy; twoFactorEnabled: boolean; sentinel: SentinelProps }>();
+const props = defineProps<{
+    copy: Copy;
+    twoFactorEnabled: boolean;
+    sentinel: SentinelProps;
+    password: PasswordCardProps;
+}>();
 
 const sessions = ref<SessionRow[]>([]);
 const loading = ref(true);
@@ -105,6 +112,13 @@ const loadFailed = ref(false);
 const confirmingDigest = ref<string | null>(null);
 const showRevokeOthersModal = ref(false);
 const busy = ref(false);
+// FR-15: until an expired password is changed, no other door answers, so nothing else is shown.
+const passwordExpired = ref(props.password.expired);
+
+function passwordChanged(): void {
+    passwordExpired.value = false;
+    void load(); // FR-14: the other sessions are gone from the list
+}
 
 function xsrfToken(): string {
     const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
@@ -349,7 +363,7 @@ async function copyAllCodes(): Promise<void> {
 }
 
 onMounted(() => {
-    void load();
+    if (!passwordExpired.value) void load();
 });
 </script>
 
@@ -363,7 +377,7 @@ onMounted(() => {
         <p class="mt-1 text-sm text-slate-400">{{ props.copy.subtitle }}</p>
 
         <p
-            v-if="loadFailed"
+            v-if="!passwordExpired && loadFailed"
             role="alert"
             data-testid="devices-load-failed"
             class="mt-6 rounded border border-red-800 bg-red-950 p-3 text-sm text-red-200"
@@ -373,7 +387,7 @@ onMounted(() => {
 
         <!-- §9: skeleton while the table loads — never a full-page blocker. -->
         <div
-            v-else-if="loading"
+            v-else-if="!passwordExpired && loading"
             class="mt-6 space-y-3"
             data-testid="devices-skeleton"
             aria-hidden="true"
@@ -388,7 +402,7 @@ onMounted(() => {
              (the revoke button is other-rows-only) — so the wrapper itself
              must be keyboard-focusable, with a name for what focus landed on. -->
         <div
-            v-else
+            v-else-if="!passwordExpired"
             class="mt-6 overflow-x-auto"
             role="region"
             tabindex="0"
@@ -477,10 +491,17 @@ onMounted(() => {
             </button>
         </div>
 
+        <PasswordCard
+            v-bind="props.password"
+            :expired="passwordExpired"
+            @changed="passwordChanged"
+        />
+
         <!-- FR-06: the 2FA card. Off → the §8 wizard (scan → verify → codes,
              gate on the codes step) → on (disable / regenerate, code-proven;
              regenerate re-enters the codes step). -->
         <section
+            v-if="!passwordExpired"
             class="mt-10 rounded-lg border border-slate-800 bg-slate-900 p-6"
             data-testid="two-factor-card"
         >

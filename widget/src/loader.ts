@@ -57,6 +57,7 @@ interface ShimConfig {
     bundle: { panel: string; version: string };
     position: 'bottom_right' | 'bottom_left';
     offset: { side: number; bottom: number };
+    voice?: boolean;
     proactive: Array<{
         id: string;
         condition: {
@@ -514,7 +515,11 @@ declare const __NLW_CFG: ShimConfig | undefined;
         f.id = id;
         f.title = id === 'nlw-launcher' ? 'chat' : 'chat panel';
         if (withDocument) f.src = frameUrl(c, id === 'nlw-launcher' ? 'launcher' : 'panel');
-        f.setAttribute('allow', 'microphone; clipboard-write');
+        // FR-16: only the frame that records, and only where voice notes are offered.
+        f.setAttribute(
+            'allow',
+            (c.voice && id === 'nlw-panel' ? 'microphone; ' : '') + 'clipboard-write',
+        );
         f.setAttribute('aria-hidden', id === 'nlw-panel' ? 'true' : 'false');
         const side = c.position === 'bottom_left' ? 'left' : 'right';
         // Every inline property carries !important: a hostile host's `* { all: unset !important }`

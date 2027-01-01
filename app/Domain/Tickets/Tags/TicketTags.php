@@ -191,7 +191,7 @@ final class TicketTags
      * @param  list<string>  $tags
      * @return list<string>
      */
-    private function normalise(array $tags): array
+    public function normalise(array $tags): array
     {
         $clean = [];
         foreach ($tags as $tag) {

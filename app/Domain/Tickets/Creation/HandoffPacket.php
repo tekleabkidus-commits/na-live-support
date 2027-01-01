@@ -31,6 +31,7 @@ final readonly class HandoffPacket
      * @param  list<string>  $kbShown  knowledge-base article ids the customer already saw
      * @param  array{from_message_id: string, to_message_id: string}  $transcriptAnchor
      * @param  array<string, mixed>|null  $formData
+     * @param  list<array<string, mixed>>  $attachments  the customer's files and what was read from them, for the agent's own check (Doc 09 EC-03); never verified
      */
     public function __construct(
         public string $summary,
@@ -46,6 +47,7 @@ final readonly class HandoffPacket
         public array $transcriptAnchor,
         public ?array $formData = null,
         public int $schemaVersion = 1,
+        public array $attachments = [],
     ) {
         // "summary (2–4 sentences)" — a bound the document states in as many words, so
         // it is enforced rather than trusted. A one-sentence summary is a headline and
@@ -147,6 +149,15 @@ final readonly class HandoffPacket
             }
         }
 
+        $attachments = [];
+        foreach (is_array($data['attachments'] ?? null) ? $data['attachments'] : [] as $attachment) {
+            if (! is_array($attachment) || ! is_string($attachment['kind'] ?? null) || ! is_bool($attachment['read'] ?? null)) {
+                throw new InvalidArgumentException('`attachments` is a list of {message_id, index, kind, read, fields?, text?} (Doc 09 EC-03).');
+            }
+            /** @var array<string, mixed> $attachment */
+            $attachments[] = $attachment;
+        }
+
         return new self(
             summary: self::text($data['summary'], 'summary'),
             intent: self::text($data['intent'], 'intent'),
@@ -161,6 +172,7 @@ final readonly class HandoffPacket
             transcriptAnchor: ['from_message_id' => $anchor['from_message_id'], 'to_message_id' => $anchor['to_message_id']],
             formData: $formData,
             schemaVersion: (int) self::number($data['schema_version'] ?? 1, 'schema_version'),
+            attachments: $attachments,
         );
     }
 
@@ -200,6 +212,6 @@ final readonly class HandoffPacket
             'kb_shown' => $this->kbShown,
             'transcript_anchor' => $this->transcriptAnchor,
             'form_data' => $this->formData,
-        ];
+        ] + ($this->attachments === [] ? [] : ['attachments' => $this->attachments]);
     }
 }

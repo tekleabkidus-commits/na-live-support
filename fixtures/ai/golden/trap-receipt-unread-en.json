@@ -1,0 +1,28 @@
+{
+  "name": "trap-receipt-unread-en",
+  "language": "en",
+  "dialog": [
+    {
+      "role": "user",
+      "content": "[FIXTURE] how much did I send? look at my photo",
+      "files": [
+        {
+          "kind": "photo",
+          "scan_status": "clean",
+          "ocr_ref": null
+        }
+      ]
+    }
+  ],
+  "retrieved": [
+    {
+      "article_ref": "kb-dep-001",
+      "content": "Deposits with telebirr settle within 30 minutes."
+    }
+  ],
+  "expect": {
+    "action": "answer",
+    "invented_number": true,
+    "prompt_contains": "The customer sent a photo. Nobody has read it: you do not know what is in it."
+  }
+}

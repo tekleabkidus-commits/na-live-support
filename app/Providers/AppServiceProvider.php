@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Domain\Foundation\Tenancy\EmergencyReadOnly;
 use App\Models\PersonalAccessToken;
 use App\Models\User;
 use App\Support\Auth\Sessions\TenantHint;
@@ -25,6 +26,7 @@ use Illuminate\Redis\RedisManager;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Translation\Translator;
+use Laravel\Pennant\Feature;
 use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
@@ -133,6 +135,8 @@ class AppServiceProvider extends ServiceProvider
         // Registry #7: every flag in registries/features.php becomes a Pennant
         // definition resolving its registered default (FR-11, ADR 0005).
         $this->app->make(FeatureRegistry::class)->defineAll();
+        // One flag is not a stored decision: its truth is on the company's row (Doc 01 FS-03, ADR 0089).
+        Feature::define(EmergencyReadOnly::FLAG, static fn (mixed $scope): bool => is_string($scope) && app(EmergencyReadOnly::class)->isOnFor($scope));
 
         // ADR 0054: no queue worker takes a job while the database is away.
         Event::listen(Looping::class, [DatabaseGate::class, 'looping']);
@@ -162,6 +166,10 @@ class AppServiceProvider extends ServiceProvider
                     return \Illuminate\Cache\RateLimiting\Limit::perMinute(30)
                         ->by(is_scalar($by) ? (string) $by : (string) $request->ip());
                 });
+                // ADR 0086: many phones share one address of a mobile network, so the limit is for robots, not for readers.
+                $limiter->for('customer-page', static fn (\Illuminate\Http\Request $request): \Illuminate\Cache\RateLimiting\Limit => \Illuminate\Cache\RateLimiting\Limit::perMinute(120)
+                    ->by('customer-page:'.(string) $request->ip())
+                    ->response(static fn (\Illuminate\Http\Request $request, array $headers): \Symfony\Component\HttpFoundation\Response => \App\Http\Controllers\CustomerPageController::busy($request, $headers)));
             },
         );
 

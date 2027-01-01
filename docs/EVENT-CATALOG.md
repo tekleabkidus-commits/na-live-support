@@ -538,7 +538,7 @@ Doc 10 FR-13: a variant was published — humans see it immediately; the index c
 
 ## `kb.article.viewed`
 
-Doc 10 FR-12: a published article was rendered on a surface (widget | telegram | staff | copilot); conversation_id (nullable) is the deflection-attribution key Doc 15 joins on.
+Doc 10 FR-12: a published article was rendered on a surface (widget | telegram | staff | copilot | link); conversation_id (nullable) is the deflection-attribution key Doc 15 joins on.
 
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `article_id`, `variant_id`, `version_id`, `language`, `surface`, `conversation_id`
@@ -669,7 +669,7 @@ A message was tombstoned (deleted_at) — staff still see the tombstone, content
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`
 - **Producers:** Doc04/MessageEditing
-- **Consumers:** Doc07/Realtime, Doc17/Audit
+- **Consumers:** Doc07/Realtime, Doc07/ListProjector, Doc17/Audit
 
 ## `message.delivered`
 
@@ -687,7 +687,7 @@ A message body was revised — the prior content moved into message_revisions, n
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`
 - **Producers:** Doc04/MessageEditing
-- **Consumers:** Doc07/Realtime, Doc17/Audit
+- **Consumers:** Doc07/Realtime, Doc07/ListProjector, Doc17/Audit
 
 ## `message.failed`
 
@@ -696,7 +696,7 @@ A send reached failed_final — non-retryable class immediately, or the FR-13 ba
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`, `reason`
 - **Producers:** Doc04/DeliveryStateMachine
-- **Consumers:** Doc07/Realtime, Doc15/Reporting, Doc18/Alerting, Doc07/ListProjector
+- **Consumers:** Doc07/Realtime, Doc15/Reporting, Doc18/Alerting, Doc07/ListProjector, Doc05/WindowCalibration
 
 ## `message.queued`
 
@@ -714,7 +714,7 @@ An inbound customer message persisted with its row (Doc 04 FR-10 step 4) — THE
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`, `customer_id`, `kind`
 - **Producers:** Doc04/InboundPersister
-- **Consumers:** Doc09/AiTurnDecision, Doc06/TicketReopenConsumer, Doc07/Realtime, Doc07/UnreadCounters, Doc08/Rollups, Doc13/PreChat
+- **Consumers:** Doc09/AiTurnDecision, Doc06/TicketReopenConsumer, Doc07/Realtime, Doc07/UnreadCounters, Doc08/Rollups, Doc13/PreChat, Doc05/BotTurnConsumer
 
 ## `message.sent`
 
@@ -1231,12 +1231,12 @@ FR-09/FR-10: the owner disconnected; open tickets flag channel_unreachable and t
 
 ## `telegram.handoff_requested`
 
-FR-25: /human — the customer asked for a human. The Doc 09/06 handoff seam acts on it. Name filed as A-24 (the trigger event is unnamed by Doc 09 FR-12 / Doc 06).
+FR-25: the customer asked for a person (/human, a menu button), or finished a form that goes to one (Doc 12 FR-20/FR-21). HandoffRequestedConsumer makes sure ONE ticket is open (Doc 09 FR-12, Doc 06 FR-08/FR-10) and answers with the handoff template. Name filed as A-24 (the trigger event is unnamed by Doc 09 FR-12 / Doc 06).
 
-- **Schema version:** 1
-- **Payload:** `tenant_id`, `conversation_id`, `external_chat_id`
+- **Schema version:** 2
+- **Payload:** `tenant_id`, `conversation_id`, `external_chat_id`, `message_id`, `form_checkpoint_id`
 - **Producers:** Doc05/CommandHandler
-- **Consumers:** Doc09/AI, Doc06/Routing
+- **Consumers:** Doc05/HandoffRequestedConsumer
 
 ## `telegram.window.closing`
 
@@ -1253,7 +1253,7 @@ FR-22: the reply window closed. The composer disables (Doc 07); a customer messa
 
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `conversation_id`, `expires_at`
-- **Producers:** Doc05/WindowSweep
+- **Producers:** Doc05/WindowSweep, Doc05/WindowCalibration
 - **Consumers:** Doc07/Inbox, Doc12/Automation
 
 ## `telegram.window.reopened`
@@ -1528,12 +1528,12 @@ FR-19: tags were removed.
 
 ## `ticket.waiting`
 
-Doc 11 FR-19/FR-08 step 5: the ticket waits in `queue` at integer `position` (null = placed, not yet ranked); the estimator recomputes on it (T-06).
+Doc 11 FR-19/FR-08 step 5: the ticket waits in `queue` at integer `position` (null = placed, not yet ranked); the estimator recomputes on it (T-06). `old_department_id` and `new_department_id` differ when the place took the ticket to another department (Doc 15 EC-04).
 
 - **Schema version:** 1
-- **Payload:** `tenant_id`, `ticket_id`, `conversation_id`, `queue`, `position`
+- **Payload:** `tenant_id`, `ticket_id`, `conversation_id`, `queue`, `position`, `old_department_id`, `new_department_id`
 - **Producers:** Doc11/Routing
-- **Consumers:** Doc07/Inbox, Doc09/Chatbot, Doc15/Reporting, Doc13/QueuePositionPush
+- **Consumers:** Doc07/Inbox, Doc09/Chatbot, Doc15/Reporting, Doc13/QueuePositionPush, Doc08/SearchIndexer
 
 ## `transcript.exported`
 

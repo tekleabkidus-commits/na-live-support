@@ -85,6 +85,7 @@ final class WidgetConfigPublisher
             'content.offline_form_id' => ['nullable', 'uuid'],
             'behavior.hours_source' => ['required', 'string', 'regex:/^(tenant|department:[0-9a-f-]{36})$/'],
             'behavior.file_upload' => ['required', 'boolean'],
+            'behavior.voice' => ['required', 'boolean'],
             'behavior.sound' => ['nullable', 'boolean'],
             'behavior.csat' => ['required', 'boolean'],
             'behavior.proactive' => ['array', 'max:10'],

@@ -8,6 +8,7 @@ use App\Domain\Ai\Chatbot\ContextBuilder;
 use App\Domain\Ai\KillSwitch\KillSwitches;
 use App\Domain\Ai\KillSwitch\SurfaceSwitchedOff;
 use App\Domain\Ai\KillSwitch\SwitchScope;
+use App\Domain\Ai\Media\AttachmentText;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Prompt\LayeredAssembly;
 use App\Domain\Ai\Providers\AllProvidersExhausted;
@@ -208,9 +209,9 @@ final class CopilotPanel
 
     private function latestCustomerBody(string $conversationId): string
     {
-        $body = DB::table('messages')->where('conversation_id', $conversationId)->where('author_type', 'customer')->orderByDesc('created_at')->value('body');
+        $message = DB::table('messages')->where('conversation_id', $conversationId)->where('author_type', 'customer')->orderByDesc('created_at')->first(['body', 'media', 'deleted_at']);
 
-        return is_string($body) ? $body : '';
+        return $message === null ? '' : AttachmentText::toSearch($message);
     }
 
     private function language(string $conversationId, Conversation $conversation): string
@@ -232,8 +233,9 @@ final class CopilotPanel
             ->orderByDesc('created_at')->limit(30)->get()->reverse();
         $window = [];
         foreach ($rows as $row) {
-            if (is_string($row->body) && $row->body !== '') {
-                $window[] = ['role' => $row->author_type === 'customer' ? 'user' : 'assistant', 'content' => $row->body, 'kind' => self::str($row->kind)];
+            $content = AttachmentText::of($row);
+            if ($content !== '') {
+                $window[] = ['role' => $row->author_type === 'customer' ? 'user' : 'assistant', 'content' => $content, 'kind' => self::str($row->kind)];
             }
         }
 

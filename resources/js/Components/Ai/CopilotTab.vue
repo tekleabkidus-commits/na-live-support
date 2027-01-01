@@ -246,6 +246,7 @@ async function onDiscard(): Promise<void> {
 async function insertKbLink(item: {
     article_ref: string;
     url?: string;
+    customer_url?: string | null;
     title?: string;
     version_id?: string;
 }): Promise<void> {
@@ -256,6 +257,7 @@ async function insertKbLink(item: {
         props.insert('📄 ' + item.article_ref, 'kb_link', '');
         return;
     }
+    const line = '📄 ' + (item.title ?? item.article_ref) + ' ' + (item.customer_url ?? '');
     try {
         const response = await fetch('/admin/kb/insert-link', {
             method: 'POST',
@@ -273,14 +275,11 @@ async function insertKbLink(item: {
                 conversation_id: props.conversationId,
             }),
         });
+        if (response.status === 422) return; // not (or no longer) for customers: nothing to insert
         const data = (await response.json()) as { text?: string };
-        props.insert(
-            data.text ?? '📄 ' + (item.title ?? item.article_ref) + ' ' + item.url,
-            'kb_link',
-            '',
-        );
+        props.insert(data.text ?? line, 'kb_link', '');
     } catch {
-        props.insert('📄 ' + (item.title ?? item.article_ref) + ' ' + item.url, 'kb_link', '');
+        props.insert(line, 'kb_link', '');
     }
 }
 
@@ -587,7 +586,11 @@ defineExpose({ loadPanel });
                                 item.article_ref
                             }}</span></span
                         >
-                        <button type="button" class="cp-ins" @click="insertKbLink(item)">
+                        <!-- Doc 10 FR-10: only a public article becomes a link for the customer -->
+                        <span v-if="item.customer_url === null" class="cp-staff-only">{{
+                            t.kb_staff_only
+                        }}</span>
+                        <button v-else type="button" class="cp-ins" @click="insertKbLink(item)">
                             {{ t.insert_link }}
                         </button>
                     </div>

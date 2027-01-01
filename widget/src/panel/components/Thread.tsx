@@ -12,6 +12,7 @@ import {
     messages,
 } from '../state';
 import type { Message } from '../types';
+import { Player } from './Player';
 
 function dayLabel(iso: string): string {
     const d = new Date(iso);
@@ -78,9 +79,16 @@ const MediaItem: FunctionComponent<{ item: Message['media'][number] }> = ({ item
             </button>
         );
     }
+    if (item.kind === 'voice') {
+        return (
+            <span data-role="media" data-kind="voice">
+                <Player url={item.url} seconds={item.duration_seconds ?? null} />
+            </span>
+        );
+    }
     return (
         <a class="nlw-media-doc" data-role="media" href={item.url} target="_blank" rel="noopener">
-            <span aria-hidden="true">▤</span> {item.mime ?? item.kind ?? ''}{' '}
+            <span aria-hidden="true">▤</span> {item.name ?? item.mime ?? item.kind ?? ''}{' '}
             {item.bytes ? '· ' + Math.round(item.bytes / 1024) + ' KB' : ''}
         </a>
     );

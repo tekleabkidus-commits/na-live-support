@@ -116,7 +116,9 @@
         "tenant_id",
         "ticket_id",
         "conversation_id",
-        "queue"
+        "queue",
+        "old_department_id",
+        "new_department_id"
       ]
     },
     {

@@ -4,7 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Auth;
 
+use App\Domain\Auth\Password\PasswordExpiry;
+use App\Domain\Auth\Password\PasswordPolicy;
 use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Support\Tenancy\RunsWithinTenant;
+use App\Support\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -19,21 +25,59 @@ use Inertia\Response;
  */
 final class SecurityPageController extends Controller
 {
+    use RunsWithinTenant;
+
+    public function __construct(
+        private readonly PasswordPolicy $policy,
+        private readonly PasswordExpiry $expiry,
+        private readonly TenantContext $context,
+    ) {}
+
     public function show(): Response
     {
         $user = auth('staff')->user();
+        abort_unless($user instanceof User, 401);
 
         return Inertia::render('Security/Devices', [
             // FR-06: the page needs to know which face of the 2FA card to show;
             // everything else about 2FA state stays server-side.
-            'twoFactorEnabled' => $user?->getAttribute('two_factor_confirmed_at') !== null,
+            'twoFactorEnabled' => $user->getAttribute('two_factor_confirmed_at') !== null,
+
+            // FR-14/FR-15: the change-password card. With an expired password it is the
+            // only thing on the page, because nothing else answers until it is used.
+            'password' => [
+                'expired' => $this->expiry->hasExpired($user, CarbonImmutable::now()),
+                ...$this->withinTenant($user->tenantId(), fn (): array => [
+                    'minLength' => $this->policy->minLength(),
+                    'rules' => $this->policy->inWords(),
+                ], $this->context),
+                'copy' => [
+                    'title' => __('auth.password.change_title'),
+                    'expiredNotice' => __('auth.password.expired_notice'),
+                    'currentLabel' => __('auth.password.current_password_label'),
+                    'passwordLabel' => __('auth.password.password_label'),
+                    'confirmLabel' => __('auth.password.confirm_label'),
+                    'needsTitle' => __('auth.password.needs_title'),
+                    'submit' => __('auth.password.change_submit'),
+                    'done' => __('auth.password.changed_ok'),
+                    'mismatch' => __('auth.password.confirm_mismatch'),
+                    'failed' => __('auth.login.error_fallback'),
+                    'continue' => __('auth.login.continue'),
+                    'showPassword' => __('auth.login.show_password'),
+                    'hidePassword' => __('auth.login.hide_password'),
+                    'strengthLabel' => __('auth.password.strength_label'),
+                    'strengthWeak' => __('auth.password.strength_weak'),
+                    'strengthFair' => __('auth.password.strength_fair'),
+                    'strengthStrong' => __('auth.password.strength_strong'),
+                ],
+            ],
 
             // Step 13: the sentinel (§8 timeout toast + EC-02 re-login modal).
             // The email is the caller's OWN — the modal re-authenticates the
             // same person; there is no account chooser in a session-recovery
             // dialog.
             'sentinel' => [
-                'email' => is_string($email = $user?->getAttribute('email')) ? $email : '',
+                'email' => is_string($email = $user->getAttribute('email')) ? $email : '',
                 'copy' => [
                     'timeoutWarning' => __('auth.session.timeout_warning'),
                     'staySignedIn' => __('auth.session.stay_signed_in'),

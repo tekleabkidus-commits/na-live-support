@@ -37,14 +37,16 @@ final class TemplateWriter
     ) {}
 
     /**
-     * @param  array{quiet_hours_policy?: string, on_missing?: string, fallback_text?: ?string, active?: bool, note?: ?string}  $options
+     * @param  array{quiet_hours_policy?: string, on_missing?: string, fallback_text?: ?string, active?: bool, note?: ?string, link_article_id?: ?string}  $options
      */
     public function create(string $event, string $language, string $name, string $body, string $actorId, array $options = []): SmsTemplate
     {
-        $analysis = $this->publisher->validate($event, $body);
+        $link = $options['link_article_id'] ?? null;
+        $analysis = $this->publisher->validate($event, $body, $link);
+        $this->publisher->validateFallback($event, $options['fallback_text'] ?? null);
         $policy = $options['quiet_hours_policy'] ?? $this->defaultQuietHoursPolicy($event)->value;
 
-        return DB::transaction(function () use ($event, $language, $name, $body, $actorId, $options, $analysis, $policy): SmsTemplate {
+        return DB::transaction(function () use ($event, $language, $name, $body, $actorId, $options, $analysis, $policy, $link): SmsTemplate {
             if (SmsTemplate::query()->where('event', $event)->where('language', $language)->whereNull('deleted_at')->exists()) {
                 throw new TemplateRefused('duplicate_template', 'one template per event per language (FR-01)', ['event' => $event, 'language' => $language]);
             }
@@ -57,7 +59,7 @@ final class TemplateWriter
                 'on_missing' => $options['on_missing'] ?? 'skip_send',
                 'fallback_text' => $options['fallback_text'] ?? null,
             ]);
-            $version = $this->insertVersion($template, 1, $body, $analysis, $actorId, 'live', $options['note'] ?? null);
+            $version = $this->insertVersion($template, 1, $body, $analysis, $actorId, 'live', $options['note'] ?? null, $link);
             $template->forceFill(['live_version_id' => $version->getKey()])->save();
 
             $this->audit->record('sms.template.created', 'sms_template', $template->identifier(), AuditActor::Staff, [
@@ -74,6 +76,7 @@ final class TemplateWriter
     public function update(SmsTemplate $template, array $attributes, string $actorId): SmsTemplate
     {
         $allowed = array_intersect_key($attributes, array_flip(['name', 'active', 'quiet_hours_policy', 'on_missing', 'fallback_text']));
+        $this->publisher->validateFallback($template->event, $allowed['fallback_text'] ?? null);
 
         return DB::transaction(function () use ($template, $allowed, $actorId): SmsTemplate {
             $template->forceFill($allowed)->save();
@@ -85,13 +88,13 @@ final class TemplateWriter
         });
     }
 
-    public function publish(SmsTemplate $template, string $body, string $actorId, ?string $note = null): SmsTemplateVersion
+    public function publish(SmsTemplate $template, string $body, string $actorId, ?string $note = null, ?string $linkArticleId = null): SmsTemplateVersion
     {
-        $analysis = $this->publisher->validate($template->event, $body);
+        $analysis = $this->publisher->validate($template->event, $body, $linkArticleId);
 
-        return DB::transaction(function () use ($template, $body, $actorId, $note, $analysis): SmsTemplateVersion {
+        return DB::transaction(function () use ($template, $body, $actorId, $note, $analysis, $linkArticleId): SmsTemplateVersion {
             $next = $this->nextVersion($template);
-            $version = $this->insertVersion($template, $next, $body, $analysis, $actorId, 'live', $note);
+            $version = $this->insertVersion($template, $next, $body, $analysis, $actorId, 'live', $note, $linkArticleId);
             $template->forceFill(['live_version_id' => $version->getKey()])->save();
             $this->audit->record('sms.template.published', 'sms_template', $template->identifier(), AuditActor::Staff, [
                 'template_id' => $template->identifier(), 'version' => $next, 'encoding' => $analysis['encoding'], 'segments_estimate' => $analysis['segments_estimate'],
@@ -110,9 +113,9 @@ final class TemplateWriter
             if ($source === null) {
                 throw new TemplateRefused('version_not_found', 'no such version to roll back to', ['version' => $toVersion]);
             }
-            $analysis = $this->publisher->validate($template->event, $source->body);
+            $analysis = $this->publisher->validate($template->event, $source->body, $source->link_article_id);
             $next = $this->nextVersion($template);
-            $version = $this->insertVersion($template, $next, $source->body, $analysis, $actorId, 'rolled_back', 'rollback to v'.$toVersion);
+            $version = $this->insertVersion($template, $next, $source->body, $analysis, $actorId, 'rolled_back', 'rollback to v'.$toVersion, $source->link_article_id);
             $template->forceFill(['live_version_id' => $version->getKey()])->save();
             $this->audit->record('sms.template.rolled_back', 'sms_template', $template->identifier(), AuditActor::Staff, [
                 'template_id' => $template->identifier(), 'version' => $next, 'rolled_back_to' => $toVersion,
@@ -152,7 +155,7 @@ final class TemplateWriter
     /**
      * @param  array{variables_used: list<string>, encoding: string, segments_estimate: int}  $analysis
      */
-    private function insertVersion(SmsTemplate $template, int $number, string $body, array $analysis, string $actorId, string $statusAtBirth, ?string $note): SmsTemplateVersion
+    private function insertVersion(SmsTemplate $template, int $number, string $body, array $analysis, string $actorId, string $statusAtBirth, ?string $note, ?string $linkArticleId): SmsTemplateVersion
     {
         return SmsTemplateVersion::query()->create([
             'template_id' => $template->getKey(),
@@ -164,6 +167,7 @@ final class TemplateWriter
             'published_by' => $actorId,
             'status_at_birth' => $statusAtBirth,
             'note' => $note,
+            'link_article_id' => in_array('link', $analysis['variables_used'], true) ? $linkArticleId : null,
         ]);
     }
 }

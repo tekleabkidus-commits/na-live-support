@@ -16,19 +16,24 @@ use Illuminate\Foundation\Queue\Queueable;
  * and NOTHING else — no phone, no text, no code rides a queue payload (C-13's
  * spirit; the row is re-read under the job's own tenant context).
  *
- * `$tries` is deliberately generous: a shaping WAIT and a circuit cool-down
- * release the job without consuming the send's retry budget — the ×4 rounds
- * live on the row's `attempts` (SendPipeline::RETRY_ROUNDS), where they are
- * visible and auditable.
+ * The job lives as long as its message may wait (`sms.queued_ttl_hours`, EC-12), not for a number of tries: a
+ * shaping WAIT and a gateway that is down give the job back again and again, and a count would drop the message
+ * of a long broadcast after a minute. The ×4 rounds of a failing SEND live on the row's `attempts`
+ * (SendPipeline::RETRY_ROUNDS). An error in our own code is tried `$maxExceptions` times.
  */
 final class SendSmsJob implements ShouldQueue
 {
     use Queueable, TenantAware;
 
-    public int $tries = 40;
+    public int $maxExceptions = 5;
 
-    public function __construct(public readonly string $smsMessageId, string $lane)
+    /** @var list<int> */
+    public array $backoff = [10, 30, 60, 120];
+
+    /** @param  ?int  $retryUntil  the second until which the message may wait */
+    public function __construct(public readonly string $smsMessageId, string $lane, public ?int $retryUntil = null)
     {
+        $this->retryUntil ??= time() + 24 * 3600;
         $this->captureTenant();
         $this->onQueue($lane);
     }

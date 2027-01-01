@@ -235,6 +235,64 @@ it('SEC-01: pasting a new token for a connected bot replaces it; another connect
     expect($bot->refresh()->mode)->toBe('direct')->and($bot->bot_token)->toBe(ADMIN_BOT_TOKEN_2);
 });
 
+it('FR-06: the method of a live bot changes at once; leaving the business method asks for the typed word and disconnects nothing', function (): void {
+    [$tenant, $admin, $telegram] = telegramAdmin();
+    connectBot($tenant, $admin, 'business')->assertCreated();
+    $bot = TelegramBot::query()->sole();
+    $key = $bot->key_id;
+    $lifecycle = app(ConnectionLifecycle::class);
+    $lifecycle->applyUpdate($bot->id, supportAccount('conn-ours'));
+    $lifecycle->confirm('conn-ours', $admin->identifier());
+    $asked = count($telegram->methods);
+    $change = fn (string $mode, array $more = []): TestResponse => telegramDoor($tenant, $admin, 'PUT', "bots/{$bot->id}/mode", ['mode' => $mode] + $more);
+
+    foreach (['direct', 'hybrid'] as $mode) {
+        $change($mode)->assertStatus(422)->assertJsonPath('errors.confirmed.0', trans('telegram.error.method_confirm'));
+        $change($mode, ['confirmed' => false])->assertStatus(422);
+    }
+    expect($bot->refresh()->mode)->toBe('business');
+
+    $change('hybrid', ['confirmed' => true])->assertOk()->assertExactJson(['mode' => 'hybrid', 'redirect_missing' => false]);
+    $change('direct')->assertStatus(422); // from "hybrid" too: this method expects no account at all
+    $change('direct', ['confirmed' => true])->assertOk();
+    expect($bot->refresh()->mode)->toBe('direct')
+        ->and(connectionState('conn-ours'))->toBe('active')
+        ->and($bot->key_id)->toBe($key)
+        ->and(count($telegram->methods))->toBe($asked, 'a change of the method is ours alone: Telegram is not asked');
+
+    // Towards the accounts nothing is taken away, so no word is asked for.
+    $change('hybrid')->assertOk();
+    $change('business')->assertOk();
+    $change('business')->assertOk(); // a second press is no second line in the log
+
+    $trail = array_values(array_filter(telegramTrail(), static fn (array $row): bool => $row['action_key'] === 'telegram.bot_mode_changed'));
+    $steps = array_map(static fn (array $row): array => array_intersect_key((array) json_decode($row['payload'], true), ['mode_before' => 1, 'mode' => 1]), $trail);
+    expect(array_map(static fn (array $step): string => $step['mode_before'].' > '.$step['mode'], $steps))->toBe([
+        'business > hybrid', 'hybrid > direct', 'direct > hybrid', 'hybrid > business',
+    ])->and($trail[0]['actor_id'])->toBe($admin->identifier());
+});
+
+it('FR-06/BR-06: a bot without accounts changes without a word; going to "business" says when the message for direct writers is missing', function (): void {
+    [$tenant, $admin] = telegramAdmin();
+    connectBot($tenant, $admin, 'direct')->assertCreated();
+    $bot = TelegramBot::query()->sole();
+
+    telegramDoor($tenant, $admin, 'PUT', "bots/{$bot->id}/mode", ['mode' => 'hybrid'])->assertOk();
+    telegramDoor($tenant, $admin, 'PUT', "bots/{$bot->id}/mode", ['mode' => 'business'])->assertOk()->assertJsonPath('redirect_missing', true);
+
+    // The bot handles the next message in the new way: who writes to it directly is sent to the account.
+    expect(app(App\Domain\Telegram\ModePolicy::class)->classifyInbound((string) $bot->refresh()->mode, 'direct'))->toBe('redirect');
+
+    telegramDoor($tenant, $admin, 'PUT', "bots/{$bot->id}/mode", ['mode' => 'channel'])->assertStatus(422)->assertJsonPath('errors.mode.0', trans('telegram.error.mode'));
+    telegramDoor($tenant, $admin, 'PUT', "bots/{$bot->id}/mode")->assertStatus(422);
+
+    $viewer = User::factory()->create();
+    $viewer->forceFill(['role_id' => Role::query()->where('name', 'Agent')->firstOrFail()->identifier(), 'password_set_at' => '2026-01-01T00:00:00Z'])->save();
+    app(CapabilityCacheInvalidator::class)->forgetUser($viewer);
+    telegramDoor($tenant, $viewer, 'PUT', "bots/{$bot->id}/mode", ['mode' => 'direct'])->assertForbidden();
+    expect($bot->refresh()->mode)->toBe('business');
+});
+
 it('FR-04: archive asks before it disconnects accounts, then really disconnects them; the bot leaves the list and can come back', function (): void {
     [$tenant, $admin, $telegram] = telegramAdmin();
     connectBot($tenant, $admin, 'business')->assertCreated();
@@ -257,9 +315,10 @@ it('FR-04: archive asks before it disconnects accounts, then really disconnects 
         ->and(DB::table('outbox')->where('name', 'telegram.connection.revoked')->count())->toBe(1)
         ->and(telegramPage($tenant, $admin, '/admin/telegram/bots')['bots'])->toBe([]);
 
-    // An archived bot is out of reach of both row actions…
+    // An archived bot is out of reach of every row action…
     telegramDoor($tenant, $admin, 'POST', "bots/{$bot->id}/re-register")->assertStatus(404);
     telegramDoor($tenant, $admin, 'DELETE', "bots/{$bot->id}")->assertStatus(404);
+    telegramDoor($tenant, $admin, 'PUT', "bots/{$bot->id}/mode", ['mode' => 'direct', 'confirmed' => true])->assertStatus(404);
     // …and comes back by connecting it again, with any method.
     connectBot($tenant, $admin, 'direct')->assertCreated();
     expect(TelegramBot::query()->sole()->only(['status', 'mode']))->toBe(['status' => 'active', 'mode' => 'direct']);
@@ -341,8 +400,8 @@ it('C-10: another company\'s bot and account answer 404 and stay untouched', fun
     app(ConnectionLifecycle::class)->applyUpdate($foreignBot, supportAccount('conn-foreign'));
 
     [$tenant, $admin] = telegramAdmin();
-    foreach ([['POST', "bots/{$foreignBot}/re-register"], ['DELETE', "bots/{$foreignBot}"], ['POST', 'connections/conn-foreign/confirm'], ['POST', 'connections/conn-foreign/reject'], ['DELETE', 'bots/not-an-id'], ['DELETE', 'bots/'.Str::uuid7()]] as [$method, $path]) {
-        telegramDoor($tenant, $admin, $method, $path)->assertStatus(404);
+    foreach ([['POST', "bots/{$foreignBot}/re-register"], ['DELETE', "bots/{$foreignBot}"], ['PUT', "bots/{$foreignBot}/mode", ['mode' => 'direct', 'confirmed' => true]], ['POST', 'connections/conn-foreign/confirm'], ['POST', 'connections/conn-foreign/reject'], ['DELETE', 'bots/not-an-id'], ['DELETE', 'bots/'.Str::uuid7()]] as $door) {
+        telegramDoor($tenant, $admin, ...$door)->assertStatus(404);
     }
     expect(telegramTrail())->toBe([]);
 

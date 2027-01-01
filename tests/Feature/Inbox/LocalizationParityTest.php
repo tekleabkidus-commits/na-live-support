@@ -57,6 +57,7 @@ it('§14: no am value is an untranslated copy of its en sibling beyond the delib
     $sanctioned = [
         'inbox.composer.telegram_name', // channel product noun
         'inbox.list.loaded',            // ':shown / :total' figure-only
+        'inbox.composer.macro_key_escape', // the word that is printed on the key
     ];
 
     $en = flattenLang(require base_path('lang/en/inbox.php'));
