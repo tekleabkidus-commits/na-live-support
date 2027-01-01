@@ -58,9 +58,21 @@ test('L07: Tab from the last control wraps to the first (the trap); the header c
     expect(['More options', 'Minimize', 'Close']).toContain(active);
 });
 
-test('B07: the overflow menu offers sound, both languages and privacy; switching to Amharic re-renders the tab bar in real Ethiopic without a remount (the dialog node stays)', async ({
+test('B07: the overflow menu offers sound, both languages and the privacy link of the company; switching to Amharic re-renders the tab bar in real Ethiopic without a remount (the dialog node stays)', async ({
     page,
 }) => {
+    // Doc 16 FR-01: the links are the company's own. Before, "privacy" was a button that did nothing.
+    await page.addInitScript(() => {
+        const real = window.fetch;
+        window.fetch = async (...asked) => {
+            const answer = await real(...asked);
+            const url = asked[0] instanceof Request ? asked[0].url : String(asked[0]);
+            if (!url.includes('/api/widget/v1/config') || !answer.ok) return answer;
+            const json = (await answer.json()) as Record<string, unknown>;
+            json.links = [{ label: 'Privacy', url: 'https://company.example/privacy' }];
+            return new Response(JSON.stringify(json), answer);
+        };
+    });
     const panel = await openPanel(page);
     const dialogId = await panel
         .locator('[role=dialog]')
@@ -72,6 +84,9 @@ test('B07: the overflow menu offers sound, both languages and privacy; switching
         panel.locator('[role=menu] [role=menuitem], [role=menu] [role=menuitemradio]'),
     ).toHaveCount(6);
     await expect(panel.locator('[role=menu] [data-role=transcript]')).toHaveCount(1);
+    const privacy = panel.locator('[role=menu] a[role=menuitem]', { hasText: 'Privacy' });
+    await expect(privacy).toHaveAttribute('href', 'https://company.example/privacy');
+    await expect(privacy).toHaveAttribute('rel', 'noopener noreferrer');
     await panel.locator('[role=menuitemradio]', { hasText: 'አማርኛ' }).click();
     await expect(panel.locator('[role=tab]').first()).toHaveText(/መነሻ/);
     const same = await panel

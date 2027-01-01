@@ -111,6 +111,9 @@ Tables, all with row protection and column grants: `pending_changes`, `tenant_fe
 - Budgets in `SettingsBudgetsTest` are asserted five times over in CI, whose machines are slower and shared;
   `PERF_BUDGETS_ENFORCE=1` asserts them as they are written.
 
+- The menu of the website chat had a "Privacy" button that only closed the menu. The company's own links stand
+  there now; a company without a link has no row for it.
+
 **Left out, on purpose**
 
 - A company's own web address for the staff app (§19 names it as later work).

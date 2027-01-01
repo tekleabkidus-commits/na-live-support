@@ -52,6 +52,7 @@ test('a setting is found with the keyboard, warns before it is saved, and goes b
     page,
 }) => {
     await page.goto(BASE + '/general');
+    await page.getByTestId('settings-shell').waitFor(); // before it stands, nobody listens to the keys
     await page.keyboard.press('Control+k');
     await expect(page.getByTestId('settings-search')).toBeFocused();
     await page.keyboard.type('close');
