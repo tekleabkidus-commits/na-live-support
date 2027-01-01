@@ -986,6 +986,13 @@ return [
         'owning_doc' => 'Doc05',
     ],
     [
+        'action_key' => 'telegram.bot_mode_changed',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'mode_before', 'mode'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
         'action_key' => 'telegram.bot_archived',
         'entity' => 'telegram_bot',
         'actor_types' => ['staff'],

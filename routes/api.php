@@ -183,6 +183,9 @@ Route::group([], function (): void {
             Route::post('admin/telegram/bots/{botId}/re-register', [App\Http\Controllers\Telegram\BotAdminController::class, 'reRegister'])
                 ->middleware(['permission:telegram.bots.manage', 'audit:telegram.bot_webhook_reregistered'])
                 ->name('telegram.bots.re_register');
+            Route::put('admin/telegram/bots/{botId}/mode', [App\Http\Controllers\Telegram\BotAdminController::class, 'changeMethod'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.bot_mode_changed'])
+                ->name('telegram.bots.mode');
             Route::delete('admin/telegram/bots/{botId}', [App\Http\Controllers\Telegram\BotAdminController::class, 'destroy'])
                 ->middleware(['permission:telegram.bots.manage', 'audit:telegram.bot_archived'])
                 ->name('telegram.bots.archive');
